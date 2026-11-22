@@ -57,7 +57,7 @@ export function ReplyActions({ text, onRegenerate, onFork }: {
 }
 
 function MessageActionButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="icon-button msg-action" onClick={onClick} title={label} aria-label={label}>{children}</button>;
+  return <button type="button" className="icon-button msg-action" onClick={onClick} data-tip={label} aria-label={label}>{children}</button>;
 }
 
 /** Copies a message's raw text; the icon turns into a check for a moment. */
@@ -77,7 +77,7 @@ function MessageCopyButton({ text, label }: { text: string; label: string }) {
     timer.current = setTimeout(() => setCopied(false), 2000);
   };
   const title = copied ? tr("web.copied") : label;
-  return <button type="button" className="icon-button msg-action" onClick={copy} title={title} aria-label={title}>
+  return <button type="button" className="icon-button msg-action" onClick={copy} data-tip={title} aria-label={title}>
     {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
   </button>;
 }

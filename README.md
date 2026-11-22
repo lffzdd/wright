@@ -35,12 +35,13 @@ Put the model, which must support native function calling, in
 }
 ```
 
-Common models from OpenAI, Anthropic, Google, DeepSeek, Zhipu and Qwen are
-built in: Wright finds their endpoint and context window, and the model picker
-offers current models of every provider whose key is set
-(`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …). For any other model, or a
-gateway, set `llm.base_url` to its OpenAI-compatible endpoint; `OPENAI_API_KEY`
-is then sent there. See [docs/settings.md](docs/settings.md#model-catalog).
+OpenAI, Anthropic, Google, DeepSeek, Zhipu and Qwen are built-in providers:
+set a provider's key (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …) and the
+model picker offers its current models. OpenAI also works with a ChatGPT plan
+(`wright --chatgpt-login`). Any other OpenAI- or Anthropic-compatible endpoint
+(OpenRouter, Ollama, a company gateway) can be added as a provider in
+Settings → Models, with its own key; its models are fetched from the endpoint.
+See [docs/models-and-providers.md](docs/models-and-providers.md).
 
 A project's `.wright/settings.json` may only choose the model
 (`llm.model`, `llm.context_limit`, `llm.context_limits`, `llm.memory_model`); a project `.env` only

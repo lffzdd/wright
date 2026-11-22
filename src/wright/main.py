@@ -23,6 +23,27 @@ def main() -> None:
     if getattr(args, "interface_language", None):
         set_locale(args.interface_language, persist=True)
     load_env()
+    if args.chatgpt_login or args.chatgpt_logout or args.chatgpt_status:
+        import json
+
+        from .application.composition.settings import chatgpt_service, model_directory
+        from .domain.gateway.chatgpt import ChatGPTAuthError
+
+        service = chatgpt_service()
+        try:
+            if args.chatgpt_login:
+                print(t("cli.chatgpt.consent"), file=sys.stderr)
+                result = service.login_loopback()
+                # The sign-in may unlock OpenAI; fetch its models for the pickers.
+                model_directory().refresh("openai")
+            elif args.chatgpt_logout:
+                result = service.logout()
+            else:
+                result = service.status()
+        except ChatGPTAuthError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     if args.sandbox_setup or args.sandbox_cleanup or args.sandbox_status:
         import json
 

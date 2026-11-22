@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.model_helpers import use_local_provider
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
@@ -603,8 +604,8 @@ def test_scripted_web_session_projects_diff_wait_policy_and_history(
 
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("OPENAI_MODEL", "offline")
-    # Not a catalog model: it needs an endpoint and key, as a real one would.
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    # Not a catalog model: it needs a provider that lists it, as a real one would.
+    use_local_provider(monkeypatch, models=("offline",))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())

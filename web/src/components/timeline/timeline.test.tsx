@@ -170,6 +170,23 @@ describe("real timeline projection", () => {
     expect(screen.getByText("ls").closest(".tl-indent")!.classList.contains("enter")).toBe(false);
   });
 
+  it("rises the result row when a turn finishes after the session has loaded", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    let state = emit(fresh(), "turn.started", { prompt: "First" });
+    state = emit(state, "content.final", { content: "Loaded answer" });
+    state = emit(state, "turn.completed", {});
+    const { container, rerender } = render(transcript(state));
+    expect(container.querySelector(".turn-footer-block")?.classList.contains("enter")).toBe(false);
+
+    now.mockReturnValue(2_000);
+    state = emit(state, "turn.started", { prompt: "Second" }, "turn-2");
+    state = emit(state, "content.final", { content: "Next" }, "turn-2");
+    state = emit(state, "turn.completed", {}, "turn-2");
+    rerender(transcript(state));
+    const feet = [...container.querySelectorAll(".turn-footer-block")];
+    expect(feet.map((foot) => foot.classList.contains("enter"))).toEqual([false, true]);
+  });
+
   it("renders replies without a header and marks tool cards open only when expanded", () => {
     let state = emit(fresh(), "turn.started", { prompt: "List it" });
     state = emit(state, "tool.planned", { call_id: "c", name: "ls", arguments: { path: "src" } });
@@ -518,12 +535,6 @@ describe("revealing a tool call", () => {
     expect(scrollTo).toHaveBeenCalled();
   });
 
-  it("reveals the turn's first call from the footer's tool-call count", async () => {
-    const { container } = render(view(folded(), null));
-    fireEvent.click(screen.getByRole("button", { name: "2 tool calls" }));
-    await waitFor(() => expect(container.querySelector('[data-call-id="c1"]')?.classList.contains("reveal-flash")).toBe(true));
-  });
-
   it("says so when the call is not in the conversation", async () => {
     const { rerender } = render(view(folded(), null));
     rerender(view(folded(), { callId: "elsewhere", request: 1 }));
@@ -577,23 +588,59 @@ describe("message actions", () => {
     const { container } = render(<Timeline state={settled()} messageActions={actions()} />);
     const feet = [...container.querySelectorAll(".turn-footer-block")];
     expect(feet).toHaveLength(2);
-    // Each reply's actions appear once, in its footer, not under the reply text.
     expect(container.querySelectorAll(".assistant-msg .msg-actions")).toHaveLength(0);
     const last = feet[1].querySelector(".turn-foot")!;
-    expect([...last.querySelectorAll(".tf-actions button")].map((button) => button.getAttribute("aria-label")))
-      .toEqual(["Copy reply as Markdown", "Fork into a new session from here", "Regenerate reply"]);
-    expect(last.textContent).toContain("1 tool call");
-    // A normal finish shows no status; only the newest turn keeps its actions in view.
-    expect(container.querySelector(".tf-status")).toBeNull();
+    const labels = ["Copy reply as Markdown", "Fork into a new session from here", "Regenerate reply"];
+    const buttons = [...last.querySelectorAll(".tf-actions button")];
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(labels);
+    expect(buttons.map((button) => button.getAttribute("data-tip"))).toEqual(labels);
+    expect(buttons.every((button) => !button.getAttribute("title"))).toBe(true);
+    expect(last.textContent).toContain("Done");
+    expect(last.querySelector(".ok")).toBeTruthy();
+    expect(container.querySelector(".sum")).toBeNull();
+    expect(last.textContent).not.toContain("tool call");
+    expect(last.textContent).not.toContain("rounds");
+    expect(last.querySelector(".warn")).toBeNull();
     expect(feet.map((foot) => foot.classList.contains("latest"))).toEqual([false, true]);
+  });
+
+  it("shows original Loom duration, tokens, and the file summary card", () => {
+    const onViewChanges = vi.fn();
+    const state = settled();
+    state.timeline = [
+      { id: "msg_1", kind: "text", role: "user", text: "first", order: 0 },
+      { id: "msg_2", kind: "text", role: "assistant", text: "one", order: 1, turn_elapsed_ms: 94_000, model_turns: 9,
+        turn_usage: { input_tokens: 48210, output_tokens: 6120, cost_usd: 0.92 } },
+      { id: "msg_3", kind: "text", role: "user", text: "second", order: 2 },
+      { id: "call-1", kind: "edit", name: "edit", phase: "succeeded", arguments: { path: "a.ts" },
+        result: { display: { additions: 1, deletions: 0 } }, order: 3 },
+      { id: "msg_4", kind: "text", role: "assistant", text: "two", order: 4,
+        turn_elapsed_ms: 21_000, model_turns: 2, turn_usage: { input_tokens: 21000, output_tokens: 3900 } },
+    ];
+    render(<Timeline state={state} messageActions={actions()} onViewChanges={onViewChanges} />);
+    const feet = document.querySelectorAll(".turn-foot");
+    const first = feet[0];
+    const last = feet[1];
+    expect(first.textContent).toContain("9 rounds");
+    expect(first.textContent).toContain("$0.92");
+    expect([...first.querySelectorAll(".tf-meta")].map((node) => node.textContent)).toEqual(["·", "9 rounds", "·", "$0.92"]);
+    expect(last.textContent).toContain("Done");
+    expect(last.textContent).toContain("21s");
+    expect(last.textContent).toContain("24.9k tokens");
+    expect(last.textContent).toContain("2 rounds");
+    expect(last.textContent).not.toContain("$");
+    expect(last.textContent).not.toContain("Elapsed");
+    expect(last.textContent).not.toContain("Input");
+    expect(screen.getByText("Modified 1 file")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View changes" }));
+    expect(onViewChanges).toHaveBeenCalled();
   });
 
   it("names the outcome in the footer only when a turn did not finish", () => {
     const state = settled();
     state.timeline = [...state.timeline!, { id: "s1", kind: "status", status: "failed", order: 5 }];
     const { container } = render(<Timeline state={state} />);
-    expect(container.querySelectorAll(".tf-status")).toHaveLength(1);
-    expect(container.querySelector(".tf-status.danger")).toBeTruthy();
+    expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(1);
   });
 
   it("does not offer regenerate when the last prompt has no reply yet", () => {

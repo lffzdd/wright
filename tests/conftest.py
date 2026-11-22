@@ -20,6 +20,16 @@ def no_session_title_queries(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_background_model_lists(monkeypatch, request):
+    """Stale model lists are fetched in the background; tests never reach real providers."""
+    if request.node.get_closest_marker("background_model_lists"):
+        return
+    from wright.application.models.directory import ModelDirectory
+
+    monkeypatch.setattr(ModelDirectory, "refresh_stale_in_background", lambda self, llm: None)
+
+
+@pytest.fixture(autouse=True)
 def public_test_resolver(monkeypatch, request):
     """HTTP tools check where a host resolves; tests use fake public hosts."""
     if request.node.get_closest_marker("real_resolver"):

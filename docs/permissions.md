@@ -117,7 +117,7 @@ sandbox 模式的命令能写工作区，所以 Wright 在沙箱外读取工作�
 
 * 主机侧 `git` 统一走 `core/git.py`。仓库本地配置只保留白名单内的键，其余（`core.fsmonitor`、`filter.*`、`diff.*`、`include` 引入的键以及今后新增的键）都被覆盖为空；钩子一律不运行，包括界面发起的提交。用户级和系统级 Git 配置仍然生效。
 * 沙箱内不能写 `.git/config`、`.git/config.worktree` 和 `.git/hooks`，启动时已存在的子模块 gitdir 里的这三项同样只读（命令运行中新初始化的子模块不会再次匹配），所以沙箱内的 `git config` 和安装钩子会失败，`git add`、`git commit` 正常。沙箱内也不能重命名 `.git`。
-* 项目 `.env` 只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（`OPENAI_BASE_URL`、全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。项目 `.env` 声明了 `OPENAI_BASE_URL` 而可信来源没有时，它的 `OPENAI_API_KEY` 也不加载，避免密钥发到默认地址。
+* 项目 `.env` 只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。模型厂商（决定 Key 发往哪里）只能写在用户的 `~/.wright/providers.json`，项目无法添加，所以 `OPENAI_API_KEY` 只会发给 OpenAI。
 * `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`skills`、`memory`、`preferences.json`、`workspaces.json`、`backups`。`worktrees` 不在其中，因为 worktree 会话以它为工作区。
 * `pre_tool_use` 钩子失败时拒绝工具调用，其余事件的钩子失败只记录。
 

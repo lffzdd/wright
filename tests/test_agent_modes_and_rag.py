@@ -120,17 +120,16 @@ def test_create_agent_respects_profile_role_instruction(tmp_path):
 
 def test_optional_knowledge_tools_explicit_switches():
     # When enabled=False, returns empty even if the setting is on
-    assert optional_knowledge_tools(KnowledgeSettings(enabled=True), enabled=False) == []
+    assert optional_knowledge_tools(KnowledgeSettings(enabled=True), api_key=lambda: "k", enabled=False) == []
 
     # When enabled=True (--with-rag), returns tools even if the setting is off
-    tools = optional_knowledge_tools(KnowledgeSettings(), enabled=True)
+    tools = optional_knowledge_tools(KnowledgeSettings(), api_key=lambda: "k", enabled=True)
     assert len(tools) == 1
     assert tools[0].name == "knowledge_search"
 
 
 def test_assemble_runtime_mode_and_rag(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
     monkeypatch.delenv("WRIGHT_KNOWLEDGE_ENABLED", raising=False)
     # Keep the repository's own .env from supplying a search key.
     monkeypatch.chdir(tmp_path)
@@ -201,7 +200,6 @@ def test_user_settings_pick_execution_and_search_for_new_sessions(tmp_path, monk
     import os
 
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
     monkeypatch.chdir(tmp_path)
     for name in ("BRAVE_API_KEY", "WRIGHT_SEARCH_PROVIDER", "WRIGHT_DEFAULT_EXECUTION"):
         monkeypatch.delenv(name, raising=False)

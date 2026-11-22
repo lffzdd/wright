@@ -2,33 +2,81 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from ...core.logger import set_configured_terminal_level
 from ...core.paths import skill_directories, user_skills_dir
+from ...domain.model.llm.providers import ProviderRegistry
 from ...domain.model.settings import SettingsError, WrightSettings
+from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.config.permission_store import (
     FilePermissionRepository,
     default_settings_path,
 )
+from ...infrastructure.config.provider_store import JsonProviderConfigStore
 from ...infrastructure.config.secret_store import DotenvSecretStore
 from ...infrastructure.config.settings_store import JsonSettingsStore
+from ...infrastructure.llm.model_listing import HttpModelLister
+from ...infrastructure.persistence.model_list_cache import JsonModelListCache
 from ...infrastructure.storage.skill_registry import SkillRegistry
+from ..models import (
+    ChatGPTService,
+    ChatGPTSignIn,
+    EnvironmentCredentials,
+    ModelDirectory,
+    ProviderConfigService,
+)
 from ..permission.defaults import PermissionDefaults
 from ..settings import SettingsService
 from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
 
+_chatgpt_lock = threading.Lock()
+_chatgpt: ChatGPTService | None = None
+
+
+def chatgpt_service() -> ChatGPTService:
+    """Process-wide Sign in with ChatGPT adapter; profiles follow WRIGHT_HOME."""
+    global _chatgpt
+    with _chatgpt_lock:
+        if _chatgpt is None:
+            _chatgpt = ChatGPTService(LocalChatGPTAuth())
+        return _chatgpt
+
+
+def provider_config_service() -> ProviderConfigService:
+    return ProviderConfigService(JsonProviderConfigStore(), JsonModelListCache())
+
+
+def model_directory() -> ModelDirectory:
+    """Providers from ~/.wright/providers.json, keys from the live environment."""
+    return ModelDirectory(
+        provider_config_service(),
+        EnvironmentCredentials(os.environ, [ChatGPTSignIn(chatgpt_service())]),
+        JsonModelListCache(),
+        HttpModelLister(),
+    )
+
 
 def settings_service(project_root: Path | None) -> SettingsService:
-    return SettingsService(JsonSettingsStore(project_root))
+    return SettingsService(JsonSettingsStore(project_root), models=model_directory(), chatgpt=chatgpt_service())
 
 
 def secrets_service() -> SecretsService:
-    return SecretsService(DotenvSecretStore())
+    return SecretsService(DotenvSecretStore(), model_keys=_model_keys)
+
+
+def _model_keys() -> tuple[str, ...]:
+    try:
+        return provider_config_service().registry().key_envs()
+    except ValueError:
+        # An unreadable provider file still leaves the built-in keys editable.
+        return ProviderRegistry().key_envs()
 
 
 def permission_defaults(project_root: Path | None) -> PermissionDefaults:
@@ -99,10 +147,13 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 
 
 __all__ = [
+    "chatgpt_service",
     "disabled_skills",
     "load_settings",
     "mcp_config_service",
+    "model_directory",
     "permission_defaults",
+    "provider_config_service",
     "sandbox_egress",
     "secrets_service",
     "settings_service",

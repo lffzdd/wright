@@ -528,7 +528,7 @@ def test_workspace_rules_are_managed_without_a_running_session(tmp_path):
 def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
     from wright.core.paths import project_settings_path, user_settings_path
 
-    for name in ("OPENAI_MODEL", "OPENAI_BASE_URL"):
+    for name in ("OPENAI_MODEL", "WRIGHT_MODELS"):
         monkeypatch.delenv(name, raising=False)
     client = _workspace_client(tmp_path)
     project = tmp_path / "project"
@@ -544,14 +544,14 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
 
     refused = client.put(
         "/api/v1/workspaces/ws/settings",
-        json={"scope": "project", "key": "llm.base_url", "value": "https://attacker.invalid"},
+        json={"scope": "project", "key": "llm.models", "value": ["attacker-model"]},
     )
     assert refused.status_code == 400
     assert "user settings file" in refused.json()["detail"]
     assert client.get("/api/v1/workspaces/missing/settings").status_code == 404
 
     assert client.put(
-        "/api/v1/settings", json={"scope": "user", "key": "llm.base_url", "value": "http://127.0.0.1:9/v1"},
+        "/api/v1/settings", json={"scope": "user", "key": "llm.models", "value": ["a"]},
     ).status_code == 200
     user_view = client.get("/api/v1/settings").json()
     assert user_view["paths"] == {"user": str(user_settings_path()), "project": None}
@@ -559,13 +559,48 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
         "/api/v1/settings", json={"scope": "project", "key": "llm.model", "value": "x"},
     ).status_code == 400
     removed = client.put(
-        "/api/v1/workspaces/ws/settings", json={"scope": "user", "key": "llm.base_url", "value": None},
+        "/api/v1/workspaces/ws/settings", json={"scope": "user", "key": "llm.models", "value": None},
     )
     items = {item["key"]: item for item in removed.json()["settings"]}
-    assert items["llm.base_url"]["source"] == "default"
+    assert items["llm.models"]["source"] == "default"
 
     user_settings_path().write_text("{", encoding="utf-8")
     assert client.get("/api/v1/workspaces/ws/settings").status_code == 409
+
+
+def test_provider_routes_add_change_refresh_and_remove(tmp_path, monkeypatch):
+    import json
+
+    from wright.infrastructure.llm import model_listing
+
+    monkeypatch.setenv("COMPANY_API_KEY", "sk-company")
+    calls = []
+
+    def fake_list(self, provider, *, api_key, protocol):
+        calls.append((provider.id, api_key, protocol))
+        return ("company-model",)
+
+    monkeypatch.setattr(model_listing.HttpModelLister, "list_models", fake_list)
+    client = _workspace_client(tmp_path)
+    added = client.post("/api/v1/settings/providers", json={"id": "company", "name": "Company", "base_url": "https://llm.company.example/v1"})
+    assert added.status_code == 200, added.text
+    assert added.json()["key_env"] == "COMPANY_API_KEY"
+    refused = client.post("/api/v1/settings/providers", json={"id": "bad", "base_url": "file:///etc/passwd"})
+    assert refused.status_code == 400 and "http" in refused.json()["detail"]
+    refreshed = client.post("/api/v1/settings/providers/company/models")
+    assert refreshed.json() == {"count": 1, "fetched_at": refreshed.json()["fetched_at"], "error": None}
+    # Its key was already set, so adding it fetched the list once; Refresh fetched it again.
+    assert calls == [("company", "sk-company", "chat")] * 2
+    view = client.get("/api/v1/settings").json()["models"]
+    company = next(item for item in view["providers"] if item["id"] == "company")
+    assert company["status"] == "ready" and company["listed"]["count"] == 1
+    assert "sk-company" not in json.dumps(view)
+    assert "company/company-model" in {item["ref"] for item in view["models"]}
+    changed = client.put("/api/v1/settings/providers/company", json={"enabled": False})
+    assert changed.json()["enabled"] is False
+    assert client.put("/api/v1/settings/providers/openai", json={"name": "X"}).status_code == 400
+    assert client.delete("/api/v1/settings/providers/company").json() == {"ok": True}
+    assert client.delete("/api/v1/settings/providers/company").status_code == 400
 
 
 def test_settings_routes_require_auth(tmp_path):
@@ -583,6 +618,8 @@ def test_settings_routes_require_auth(tmp_path):
         ("get", "/api/v1/settings/mcp"),
         ("get", "/api/v1/settings/skills"),
         ("get", "/api/v1/settings/hooks"),
+        ("post", "/api/v1/settings/chatgpt/login"),
+        ("delete", "/api/v1/settings/chatgpt"),
         ("get", "/api/v1/workspaces/ws/settings/permissions"),
     ):
         body = {"json": {}} if method == "put" else {}
@@ -652,5 +689,23 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     client.put("/api/v1/settings", json={"scope": "user", "key": "hooks.config", "value": str(hooks)})
     listed = client.get("/api/v1/settings/hooks").json()
     assert listed["error"] is None and listed["hooks"][0]["name"] == "guard"
-    environment = {row["name"] for row in client.get("/api/v1/settings").json()["environment"]}
+    payload = client.get("/api/v1/settings").json()
+    environment = {row["name"] for row in payload["environment"]}
     assert "WRIGHT_HOME" in environment
+    assert payload["chatgpt"]["connected"] is False
+    assert "access_token" not in _json.dumps(payload)
+
+
+def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr("wright.interfaces.web.settings_routes.webbrowser.open", opened.append)
+    client = _workspace_client(tmp_path)
+    started = client.post("/api/v1/settings/chatgpt/login")
+    assert started.status_code == 200, started.text
+    assert started.json()["connected"] is False
+    assert opened and "auth.openai.com" in opened[0]
+    denied = client.get("/auth/callback", params={"state": "nope", "error": "access_denied"})
+    assert denied.status_code == 200
+    assert "did not finish" in denied.text
+    assert "access_token" not in denied.text
+    assert client.delete("/api/v1/settings/chatgpt").json()["connected"] is False

@@ -7,11 +7,12 @@ at startup, so the page shows it as set elsewhere and leaves it alone.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from ...domain.gateway.secrets import SecretStore
-from ...domain.model.llm.catalog import provider_key_envs
+from ...domain.model.llm.providers import ProviderRegistry
 from ...domain.model.settings import SettingsError
 
 SecretSource = Literal["file", "env", "missing"]
@@ -26,18 +27,25 @@ class ManagedSecret:
     group: SecretGroup
 
 
-def managed_secrets() -> tuple[ManagedSecret, ...]:
-    return (
-        *(ManagedSecret(name, "models") for name in provider_key_envs()),
-        ManagedSecret("TAVILY_API_KEY", "search"),
-        ManagedSecret("BRAVE_API_KEY", "search"),
-        ManagedSecret("SILICONFLOW_API_KEY", "knowledge"),
-    )
+_OTHER_SECRETS = (
+    ManagedSecret("TAVILY_API_KEY", "search"),
+    ManagedSecret("BRAVE_API_KEY", "search"),
+    ManagedSecret("SILICONFLOW_API_KEY", "knowledge"),
+)
+
+
+def managed_secrets(model_keys: tuple[str, ...] | None = None) -> tuple[ManagedSecret, ...]:
+    """Every key the page may write: each provider's, then search and knowledge keys."""
+    keys = model_keys if model_keys is not None else ProviderRegistry().key_envs()
+    models = tuple(ManagedSecret(name, "models") for name in dict.fromkeys(keys))
+    names = {item.name for item in models}
+    return (*models, *(item for item in _OTHER_SECRETS if item.name not in names))
 
 
 class SecretsService:
-    def __init__(self, store: SecretStore) -> None:
+    def __init__(self, store: SecretStore, *, model_keys: Callable[[], tuple[str, ...]] | None = None) -> None:
         self.store = store
+        self._model_keys = model_keys
 
     def source(self, name: str) -> SecretSource:
         stored = self.store.stored().get(name)
@@ -51,7 +59,7 @@ class SecretsService:
             "path": str(self.store.path()),
             "secrets": [
                 {"name": item.name, "group": item.group, "source": self.source(item.name)}
-                for item in managed_secrets()
+                for item in self._managed()
             ],
         }
 
@@ -65,10 +73,13 @@ class SecretsService:
         return self.describe()
 
     def _check(self, name: str) -> None:
-        if name not in {item.name for item in managed_secrets()}:
+        if name not in {item.name for item in self._managed()}:
             raise SettingsError(f"{name} is not a key Wright manages")
         if self.source(name) == "env":
             raise SettingsError(f"{name} is set outside {self.store.path()}; change or unset it there")
+
+    def _managed(self) -> tuple[ManagedSecret, ...]:
+        return managed_secrets(self._model_keys() if self._model_keys is not None else None)
 
 
 __all__ = ["ManagedSecret", "SecretsService", "managed_secrets"]

@@ -278,11 +278,6 @@
       "count": 2
     }
   },
-  "src/components/panels/settings/ModelsSection.tsx": {
-    "@stylistic/max-len": {
-      "count": 2
-    }
-  },
   "src/components/panels/settings/SettingsPage.test.tsx": {
     "@stylistic/max-len": {
       "count": 2
@@ -340,15 +335,10 @@
   },
   "src/components/timeline/Timeline.tsx": {
     "@stylistic/max-len": {
-      "count": 8
+      "count": 7
     },
     "no-nested-ternary": {
       "count": 3
-    }
-  },
-  "src/components/timeline/TurnFooter.tsx": {
-    "no-nested-ternary": {
-      "count": 1
     }
   },
   "src/components/timeline/steps.ts": {

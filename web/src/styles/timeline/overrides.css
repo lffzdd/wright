@@ -145,11 +145,6 @@
 
 /* ── Plan card, turn footer, permission lines ─────────────────────────────── */
 .timeline .plan-card { margin: 10px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); padding: 10px 14px 10px; }
-.timeline .sum { margin: 14px 0 4px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-card); overflow: hidden; }
-.timeline .sum-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 14px; font-size: 13px; font-weight: 500; border-bottom: 1px solid var(--border-subtle); }
-
-/* ── .sum-row ── */
-.timeline .sum-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px; font-family: var(--font-mono); font-size: 12.5px; border: 0; background: transparent; color: var(--text-primary); text-align: left; transition: background .12s; }
 .timeline .tag-new { font-family: var(--font-sans); font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: var(--green-soft); color: var(--ok); line-height: 17px; }
 
 /* ── .fu ── */
@@ -180,6 +175,9 @@
 
 /* ── .turn ── */
 .timeline .turn > * { grid-column: 2; animation: rise .25s var(--ease); }
+/* Restored .item rise: only when the result row first appears. */
+.timeline .turn > .turn-footer-block { animation: none; }
+.timeline .turn > .turn-footer-block.enter { animation: rise .28s var(--ease) both; }
 
 /* ── .perm ── */
 .timeline .perm { animation: pop .25s var(--ease); }

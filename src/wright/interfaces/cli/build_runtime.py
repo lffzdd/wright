@@ -8,7 +8,11 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from ...application.composition.runtime import WrightRuntime, assemble_runtime
+from ...application.composition.runtime import (
+    RuntimeAssemblyError,
+    WrightRuntime,
+    assemble_runtime,
+)
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
 from .args import runtime_config_from_args
@@ -32,11 +36,14 @@ def build_runtime(
     if prompter is None:
         prompter = ConsolePrompter(renderer)
     kwargs.setdefault("resume_chooser", choose_resume_session)
-    runtime = assemble_runtime(
-        runtime_config_from_args(args),
-        interaction_broker=hub,
-        prompter=prompter,
-        **kwargs,
-    )
+    try:
+        runtime = assemble_runtime(
+            runtime_config_from_args(args),
+            interaction_broker=hub,
+            prompter=prompter,
+            **kwargs,
+        )
+    except RuntimeAssemblyError as exc:
+        raise SystemExit(str(exc)) from exc
     attach_renderer(runtime.publisher, renderer, session=runtime.session_state)
     return runtime

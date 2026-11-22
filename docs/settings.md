@@ -37,10 +37,9 @@ sessions.
 | `llm.context_limit` | integer ≥ 0 | 0 (catalog, then 128000) | `OPENAI_CONTEXT_LIMIT` | yes |
 | `llm.context_limits` | list of `model=tokens` | empty | `WRIGHT_CONTEXT_LIMITS` (comma-separated) | yes |
 | `llm.memory_model` | string | empty (uses `llm.model`) | `OPENAI_MEMORY_MODEL` | yes |
-| `llm.models` | list of strings | empty (catalog presets) | `WRIGHT_MODELS` (comma-separated) | no |
+| `llm.models` | list of strings | empty (presets of ready providers) | `WRIGHT_MODELS` (comma-separated) | no |
 | `llm.prices` | list of `model=input/output[/cache_read]` | empty | `WRIGHT_MODEL_PRICES` (comma-separated) | no |
-| `llm.transport` | `auto` \| `chat` \| `responses` \| `messages` | `auto` | `WRIGHT_LLM_TRANSPORT` | no |
-| `llm.base_url` | string | empty (the model's provider) | `OPENAI_BASE_URL` | no |
+| `llm.model_list_refresh_hours` | integer ≥ 0 | 24 (0: only on Refresh) | `WRIGHT_MODEL_LIST_REFRESH_HOURS` | no |
 | `session.auto_title` | boolean | true | `WRIGHT_AUTO_TITLE` | no |
 | `skills.disabled` | list of skill ids | empty | `WRIGHT_DISABLED_SKILLS` (comma-separated) | yes |
 | `memory.enabled` | boolean | true | `WRIGHT_MEMORY_ENABLED` | no |
@@ -70,44 +69,14 @@ code execution, so only the user file or the environment may set them; see
 `--hooks-config` still win for one run. An empty environment variable counts as unset. Booleans in the
 environment accept `1/true/yes/on` and `0/false/no/off`.
 
-## Model catalog
+## Models and providers
 
-Wright knows common models from Anthropic, OpenAI, Google, DeepSeek, Zhipu and
-Qwen (`domain/model/llm/catalog.py`, with the date it was checked and the
-pages the values came from). For a model in the catalog, setting `llm.model`
-and its provider's API key is enough; the endpoint, context window and model
-picker follow from it. Model names match the way prices do: a gateway prefix
-such as `openai/` and a dated snapshot suffix still find the family.
-
-**Endpoint and key.** With `llm.base_url` set, every model goes to that
-endpoint with `OPENAI_API_KEY`, as before the catalog. Without it, a catalog
-model goes to its provider's documented OpenAI-compatible endpoint with that
-provider's own key:
-
-| Provider | Endpoint | Key |
-|---|---|---|
-| OpenAI | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
-| Anthropic | `https://api.anthropic.com/v1/` | `ANTHROPIC_API_KEY` |
-| Google | `https://generativelanguage.googleapis.com/v1beta/openai/` | `GEMINI_API_KEY` |
-| DeepSeek | `https://api.deepseek.com` | `DEEPSEEK_API_KEY` |
-| Zhipu | `https://api.z.ai/api/paas/v4/` (international) | `ZAI_API_KEY` |
-| Qwen | depends on the account: set `llm.base_url` | `OPENAI_API_KEY` |
-
-A missing key stops with an error that names it; Wright never sends one
-provider's key to another. A model outside the catalog needs `llm.base_url`.
-Zhipu's China endpoint (`open.bigmodel.cn`) and Qwen's workspace endpoints
-are set through `llm.base_url`.
-
-**Switching models.** Choosing a model of another provider in a session moves
-the session to that provider's endpoint and transport. A conversation whose
-history needs the Responses API (OpenAI) cannot continue on a Chat endpoint;
-Wright refuses that switch and keeps the current model.
-
-**Transport.** `auto` picks `responses` for `api.openai.com`, `messages` (the
-native Anthropic Messages API) for `api.anthropic.com`, and `chat` for every
-other endpoint. A session keeps the transport it started with, so sessions
-created before `messages` existed stay on `chat`. Anthropic and Chat histories
-can continue on each other's endpoint.
+Providers (built-in and the user's own in `~/.wright/providers.json`), their
+keys, Sign in with ChatGPT, model names, fetched model lists and the pickers
+are described in [models-and-providers.md](models-and-providers.md). In
+short: set a provider's key and its models work; add any OpenAI- or
+Anthropic-compatible endpoint as a provider of its own; name a model bare
+(`gpt-5`) or as `provider/model`.
 
 **Context window.** The first of these that applies:
 
@@ -121,9 +90,8 @@ catalog uses the input limit. A malformed `llm.context_limits` entry is
 skipped with a warning.
 
 **Model picker.** `llm.models` replaces the picker's list. When it is empty
-the picker offers a few current catalog models of each provider you can
-reach: those with a key set, or with `llm.base_url` set, the provider that
-serves that host. A gateway or other unknown host offers no presets.
+the picker offers the presets of every ready provider, and models listed by a
+ready provider without presets.
 
 ## Model prices
 
@@ -161,10 +129,11 @@ them in a project file and logs a warning naming the file and key.
   stands.
 - Keys that look like credentials (`api_key`, `token`, `secret`, `password`)
   are rejected in any file. Put secrets in the environment or `.env`.
-- An unreadable user file, or an invalid `llm.base_url`, `knowledge.rag_dir`,
+- An unreadable user file, or an invalid `knowledge.rag_dir`,
   `knowledge.index` or `hooks.config` in the user file, stops startup instead
-  of falling back. A fallback could send the API key to the default endpoint,
-  load code from somewhere else, or drop the hooks that deny tool calls. An
+  of falling back. A fallback could load code from somewhere else or drop the
+  hooks that deny tool calls. An unreadable `~/.wright/providers.json` stops
+  new sessions the same way. An
   unreadable project file is only a warning.
 - `sandbox.default_execution` and `sandbox.egress` fall back to their default
   on an invalid value, because the default (`sandbox`, `proxy`) is the
@@ -182,8 +151,7 @@ These stay environment-only:
 
 API keys are not settings either. They live in `~/.wright/.env` or the
 environment and are never written to a settings file. The web console can
-set and remove the keys it knows (see below); `LLM_API_KEY` and the RAG
-embedder's other variables are still edited by hand.
+set and remove the keys it knows (see below).
 
 ## API keys
 
@@ -215,12 +183,14 @@ all of them.
   which file is in effect when it edits the other one.
 - A key set by an environment variable is locked, with a lock icon on the
   row and one summary at the top of the page listing every such key.
-- Models first asks how models are reached: provider keys (each catalog
-  provider with its key and whether it is ready) or one custom endpoint (its
-  URL, `OPENAI_API_KEY` and the API). Leaving the endpoint removes
-  `llm.base_url` after asking. When the effective `llm.model` or
+- Models lists every provider: whether it is ready, its endpoint, its key,
+  the models it last listed with a Refresh button, and a menu to change the
+  endpoint, switch it off or remove it. OpenAI also offers Continue with
+  ChatGPT. Saving a key fetches that provider's models. Add provider takes a
+  template or any compatible endpoint. When the effective `llm.model` or
   `llm.memory_model` cannot be routed, the row shows the error a new session
-  would stop with. `llm.prices` and `llm.context_limits` are edited as tables.
+  would stop with. `llm.prices` and
+  `llm.context_limits` are edited as tables.
 - Permissions edits the default permission mode, where commands run,
   sandbox networking and project MCP trust, and lists the stored rules; see
   [permissions.md](permissions.md#在设置页修改默认值). Loosening values ask first.
@@ -244,10 +214,10 @@ comma-separated lists.
 **HTTP API:** `GET /api/v1/workspaces/{id}/settings` describes every key for
 that project: effective value, source layer (`default`, `user`, `project`,
 `env`), the raw value in each file, whether an environment variable
-overrides it, and which files may hold it. Its `models` field lists the
-catalog providers with whether each key is set and reachable, the custom
-endpoint, every catalog model with its context window and price, and
-`problems`: the routing error for `llm.model` or `llm.memory_model`, if any. `PUT` with `{"scope": "user" |
+overrides it, and which files may hold it. Its `models` field describes
+providers and models (see
+[models-and-providers.md](models-and-providers.md#http-api)) and `chatgpt`
+whether a ChatGPT plan is connected, never tokens. `PUT` with `{"scope": "user" |
 "project", "key": "llm.model", "value": ...}` writes one key, and
 `"value": null` removes it. `/api/v1/settings` does the same with no project
 (user file only). Writes follow the same rules as loading: a project-scope
@@ -267,8 +237,11 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, and a `null` value keeps the stored one |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
-/api/v1/settings/secrets/{name}` (`{"value": ...}`), and `GET
-/api/v1/settings/hooks`, which parses the file `hooks.config` names.
+/api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET
+/api/v1/settings/hooks`, which parses the file `hooks.config` names,
+`POST /api/v1/settings/chatgpt/login` (opens the system browser; the
+callback is `GET /auth/callback` on this process), and `DELETE
+/api/v1/settings/chatgpt`. Those ChatGPT routes never return tokens.
 
 ## Adding a key
 

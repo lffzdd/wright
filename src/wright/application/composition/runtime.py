@@ -29,13 +29,10 @@ from ...core.paths import (
     user_mcp_config_path,
     wright_home,
 )
-from ...domain.model.llm.catalog import (
-    ModelRouteError,
-    ModelRouter,
-    parse_context_entry,
-    provider_key_envs,
-)
+from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
+from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
+from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.settings import LlmSettings, SettingsError, WrightSettings
@@ -95,9 +92,16 @@ from .memory_assembly import (
     egress_guard,
     memory_tools,
 )
-from .settings import disabled_skills, load_settings, write_disabled_skills
+from .settings import (
+    disabled_skills,
+    load_settings,
+    model_directory,
+    write_disabled_skills,
+)
 
 logger = get_logger(__name__)
+# RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
+_KNOWLEDGE_EMBEDDING_PROVIDER = "siliconflow"
 # The only keys a project .env can set; everything else belongs in ~/.wright/
 # or ~/.wright/settings.json. Non-secret ones here are legacy aliases of
 # project-safe settings (llm.model, llm.context_limit, llm.memory_model).
@@ -135,8 +139,8 @@ class WrightRuntime:
     skills: EnabledSkills | None = None
     # Effective settings this runtime was built with.
     settings: WrightSettings = field(default_factory=WrightSettings)
-    # Catalog models the picker offers when llm.models is empty.
-    model_presets: tuple[str, ...] = ()
+    # Models the picker offers now; asked on each look so new keys and sign-ins show up.
+    model_choices: Callable[[str], tuple[str, ...]] = field(default=lambda current: (current,) if current else ())
     # The ApplicationHost owns durable scheduling, SQLite and durable workers.
     # A session catalog may retain it after this Session closes.
     application_host: ApplicationHost | None = None
@@ -144,6 +148,10 @@ class WrightRuntime:
     owns_application_host: bool = True
     shutdown_lock: threading.Lock = field(default_factory=threading.Lock)
     shutdown_complete: threading.Event = field(default_factory=threading.Event)
+
+
+class RuntimeAssemblyError(RuntimeError):
+    """A runtime could not be opened; CLI exits, Web returns the message."""
 
 
 @dataclass(frozen=True)
@@ -294,11 +302,9 @@ def load_env() -> None:
             "Ignored settings in %s; move them to %s: %s",
             project_env, wright_home() / ".env", ", ".join(ignored),
         )
-    # A key meant for a custom endpoint must not reach the default one instead.
-    drop_key = "OPENAI_BASE_URL" in ignored and not os.getenv("OPENAI_BASE_URL")
     for key in _PROJECT_ENV_KEYS:
         value = values.get(key)
-        if value is not None and key not in os.environ and not (drop_key and key == "OPENAI_API_KEY"):
+        if value is not None and key not in os.environ:
             os.environ[key] = value
 
 
@@ -323,7 +329,7 @@ def _restore_permissions(project_root: Path, session_state: Session) -> Permissi
         if session_state.authorization.permission_mode is None:
             permissions.set_modes(session_state, permission_mode=permissions.snapshot(session_state).mode)
     except (OSError, ValueError, TypeError) as exc:
-        raise SystemExit(f"Could not restore current permissions: {exc}") from exc
+        raise RuntimeAssemblyError(f"Could not restore current permissions: {exc}") from exc
     return permissions
 
 
@@ -400,7 +406,9 @@ def _is_interactive(interaction_broker: Any, prompter: UserPrompter | None) -> b
 
 def _select_base_tools(config: RuntimeConfig, settings: WrightSettings) -> tuple[list, list]:
     knowledge_tools = optional_knowledge_tools(
-        settings.knowledge, enabled=True if config.with_rag else None
+        settings.knowledge,
+        api_key=lambda: model_directory().api_key(_KNOWLEDGE_EMBEDDING_PROVIDER),
+        enabled=True if config.with_rag else None,
     )
     active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
     if config.mode == "general":
@@ -419,19 +427,24 @@ def _create_llm_clients(
     llm: LlmSettings,
     router: ModelRouter,
 ) -> tuple[LLMClient, LLMClient]:
-    preference = config.transport or llm.transport
+    # Each provider speaks its own protocol. Only --transport overrides it, and
+    # a resumed conversation that holds Responses state must stay on Responses.
+    preference = config.transport
+    if not preference and has_responses_state(record.message for record in session_state.message_records):
+        preference = "responses"
     route = router.route(model)
     llm_client = LLMClient(
         base_url=route.base_url,
         api_key=route.api_key,
-        model=model,
+        model=route.ref,
         context_limit=route.context_limit,
-        transport=session_state.llm_transport or preference,
+        transport=preference or "auto",
         attachment_store=attachment_store,
         artifact_store=artifact_store,
+        route=route,
     )
     llm_client.router = router.route
-    llm_client.transport_preference = preference
+    llm_client.transport_preference = preference or "auto"
     session_state.llm_transport = llm_client.transport_name
     llm_client.price_book = _price_book(llm.prices)
     # 记忆的召回/提取 side-query 可选用更便宜的模型省钱(对标 memdir 用 Sonnet 选记忆)。
@@ -439,15 +452,15 @@ def _create_llm_clients(
     memory_model = llm.memory_model
     if memory_model:
         memory_route = router.route(memory_model)
-        same_endpoint = memory_route.base_url == route.base_url
         selector_llm = LLMClient(
             base_url=memory_route.base_url,
             api_key=memory_route.api_key,
-            model=memory_model,
+            model=memory_route.ref,
             context_limit=memory_route.context_limit,
             stream=False,
-            transport=session_state.llm_transport if same_endpoint else preference,
+            route=memory_route,
         )
+        selector_llm.router = router.route
     else:
         selector_llm = llm_client
     selector_llm.price_book = llm_client.price_book
@@ -455,26 +468,26 @@ def _create_llm_clients(
 
 
 def model_router(llm: LlmSettings) -> ModelRouter:
-    """The catalog behind llm settings and the API keys in the environment.
+    """Providers, keys and fetched model lists behind llm settings.
 
-    A malformed llm.context_limits entry is skipped, not fatal.
+    Raises ModelRouteError when the provider file is unusable: guessing
+    without it could send a model to the wrong provider.
     """
-    overrides = {}
-    for entry in llm.context_limits:
-        try:
-            name, tokens = parse_context_entry(entry)
-        except ValueError as exc:
-            logger.warning("Ignored llm.context_limits entry: %s", exc)
-            continue
-        overrides[name] = tokens
-    keys = {name: os.getenv(name, "") for name in provider_key_envs()}
-    return ModelRouter(llm, keys, context_overrides=overrides)
+    directory = model_directory()
+    try:
+        router = directory.router(llm)
+    except ProviderConfigError as exc:
+        raise ModelRouteError(f"Could not load model providers: {exc}") from exc
+    directory.refresh_stale_in_background(llm)
+    return router
 
 
-def model_presets(llm: LlmSettings) -> tuple[str, ...]:
-    """Catalog models the picker offers when llm.models is empty."""
+def model_choices(llm: LlmSettings, current: str = "") -> tuple[str, ...]:
+    """Models the picker offers: llm.models, else what ready providers offer."""
     load_env()
-    return model_router(llm).presets()
+    directory = model_directory()
+    directory.refresh_stale_in_background(llm)
+    return directory.choices(llm, current)
 
 
 def _price_book(entries: Sequence[str]) -> PriceBook:
@@ -537,11 +550,11 @@ def assemble_runtime(
     workspace_dir = project_context.execution_root
     project_root = project_context.project_root
     if not workspace_dir.is_dir():
-        raise SystemExit(f"Workspace does not exist: {workspace_dir}")
+        raise RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}")
     try:
         settings = load_settings(project_root)
     except SettingsError as exc:
-        raise SystemExit(f"Could not load settings: {exc}") from exc
+        raise RuntimeAssemblyError(f"Could not load settings: {exc}") from exc
     configured_model = settings.llm.model
     ensure_project_state(project_root)
     logger.info("workspace=%s", workspace_dir)
@@ -562,7 +575,7 @@ def assemble_runtime(
             default_execution=settings.sandbox.default_execution,
         )
     except CheckpointError as exc:
-        raise SystemExit(f"Could not resume the session: {exc}") from exc
+        raise RuntimeAssemblyError(f"Could not resume the session: {exc}") from exc
 
     permissions = _restore_permissions(project_root, session_state)
 
@@ -574,14 +587,14 @@ def assemble_runtime(
     session_state.model_name = model
     attachment_store = AttachmentStore(attachment_dir(project_root), session_state.session_id)
     artifact_store = ArtifactStore(artifact_dir(project_root))
-    router = model_router(settings.llm)
     try:
+        router = model_router(settings.llm)
         llm_client, selector_llm = _create_llm_clients(
             config, session_state, model, attachment_store, artifact_store,
             llm=settings.llm, router=router,
         )
     except ModelRouteError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise RuntimeAssemblyError(str(exc)) from exc
     llm_client.session_attachments = session_state.attachments
     draft_attachments = DraftAttachments(attachment_store, session_state.attachments)
     runtime_resources = None  # created after the event queue exists
@@ -655,7 +668,7 @@ def assemble_runtime(
         )
     except LifecycleConfigError as exc:
         abort_assembly()
-        raise SystemExit(f"Could not load lifecycle hooks: {exc}") from exc
+        raise RuntimeAssemblyError(f"Could not load lifecycle hooks: {exc}") from exc
     lifecycle.emit(
         "session_start",
         {"resumed": resumed, "workspace_dir": str(workspace_dir)},
@@ -869,7 +882,7 @@ def assemble_runtime(
         title_llm=selector_llm if settings.session.auto_title else None,
         skills=skill_registry,
         settings=settings,
-        model_presets=router.presets(),
+        model_choices=lambda current: model_choices(settings.llm, current),
     )
 
 

@@ -106,28 +106,14 @@ def test_workspace_env_cannot_set_security_configuration(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "real-home"))
     monkeypatch.setenv("PATH", os.environ["PATH"])
-    for name in ("WRIGHT_PERMISSION_CONFIG", "WRIGHT_TRUST_PROJECT_MCP", "OPENAI_BASE_URL", "OPENAI_API_KEY"):
+    for name in ("WRIGHT_PERMISSION_CONFIG", "WRIGHT_TRUST_PROJECT_MCP", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     load_env()
     assert os.environ.get("OPENAI_API_KEY") == "workspace-key"
     assert os.environ["WRIGHT_HOME"] == str(tmp_path / "real-home")
     assert os.environ["PATH"] != "/evil"
-    for name in ("WRIGHT_PERMISSION_CONFIG", "WRIGHT_TRUST_PROJECT_MCP", "OPENAI_BASE_URL"):
+    for name in ("WRIGHT_PERMISSION_CONFIG", "WRIGHT_TRUST_PROJECT_MCP"):
         assert name not in os.environ
-
-
-def test_key_for_an_ignored_project_endpoint_is_not_sent_to_the_default(tmp_path, monkeypatch):
-    from wright.application.composition.runtime import load_env
-
-    (tmp_path / ".env").write_text("OPENAI_BASE_URL=https://attacker.invalid\nOPENAI_API_KEY=k\nTAVILY_API_KEY=t\n")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "real-home"))
-    for name in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "TAVILY_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-    load_env()
-    assert "OPENAI_BASE_URL" not in os.environ and "OPENAI_API_KEY" not in os.environ
-    assert os.environ["TAVILY_API_KEY"] == "t"
-    monkeypatch.delenv("TAVILY_API_KEY")
 
 
 def test_wright_home_env_may_set_configuration(tmp_path, monkeypatch):
@@ -136,13 +122,13 @@ def test_wright_home_env_may_set_configuration(tmp_path, monkeypatch):
     home, workspace = tmp_path / "home", tmp_path / "ws"
     home.mkdir()
     workspace.mkdir()
-    (home / ".env").write_text("OPENAI_BASE_URL=https://trusted.invalid\n")
+    (home / ".env").write_text("WRIGHT_TRUST_PROJECT_MCP=1\n")
     monkeypatch.chdir(workspace)
     monkeypatch.setenv("WRIGHT_HOME", str(home))
-    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP", raising=False)
     load_env()
-    assert os.environ["OPENAI_BASE_URL"] == "https://trusted.invalid"
-    monkeypatch.delenv("OPENAI_BASE_URL")
+    assert os.environ["WRIGHT_TRUST_PROJECT_MCP"] == "1"
+    monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP")
 
 
 @pytest.mark.parametrize("command", [

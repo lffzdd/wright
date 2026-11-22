@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 
 from ..application.composition.runtime import (
+    RuntimeAssemblyError,
     RuntimeConfig,
     assemble_runtime,
     shutdown_runtime,
@@ -23,12 +24,15 @@ def run_headless_host(
     stop_event: threading.Event | None = None,
 ) -> None:
     """Run one opened project's persisted automations until explicitly stopped."""
-    runtime = assemble_runtime(
-        config,
-        prompter=DeniedPrompter(),
-        start_automation=False,
-        automation_session_id=source_session_id,
-    )
+    try:
+        runtime = assemble_runtime(
+            config,
+            prompter=DeniedPrompter(),
+            start_automation=False,
+            automation_session_id=source_session_id,
+        )
+    except RuntimeAssemblyError as exc:
+        raise SystemExit(str(exc)) from exc
     host = runtime.application_host
     if host is None:
         raise RuntimeError("headless runtime has no application host")

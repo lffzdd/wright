@@ -1,0 +1,148 @@
+# Models and providers
+
+How Wright decides where a model's requests go, which key they carry, which
+API they speak, and which models a picker offers.
+
+## Pieces
+
+| Piece | Where | What it holds |
+|---|---|---|
+| Provider | `domain/model/llm/providers.py` | id, name, endpoint, key variable, protocol, on/off, optional sign-in |
+| Provider file | `~/.wright/providers.json` | the user's changes to built-in providers and their own providers |
+| Keys | `~/.wright/.env` or the environment | one variable per provider; never in the provider file |
+| ChatGPT sign-in | `~/.wright/chatgpt/` | tokens of Sign in with ChatGPT (mode 0600) |
+| Model table | `domain/model/llm/catalog.py` | context windows and picker presets of common models |
+| Model lists | `~/.wright/cache/models/<id>.json` | what each provider's `/models` returned when last fetched |
+| Router | `ModelRouter` in `catalog.py` | model name → provider, endpoint, key, protocol, context window |
+| Directory | `application/models/directory.py` | the one place settings, pickers and sessions ask |
+
+## Providers
+
+Six providers are built in: OpenAI, Anthropic, Google, DeepSeek, Zhipu and
+Alibaba Qwen. They are always present. A user can switch one off, or give it
+an endpoint; Qwen needs one because its endpoint contains the account's
+workspace id.
+
+A user can add any OpenAI- or Anthropic-compatible endpoint as a provider.
+The Settings page offers templates for OpenRouter, Moonshot, SiliconFlow and
+Ollama, and a form for anything else.
+
+```json
+{
+  "providers": {
+    "qwen": {"base_url": "https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"},
+    "deepseek": {"enabled": false},
+    "gateway": {"name": "Company gateway", "base_url": "https://llm.example.com/v1",
+                "key_env": "GATEWAY_API_KEY", "protocol": "chat",
+                "model_protocols": {"anthropic/claude-x": "messages"}},
+    "ollama": {"name": "Ollama", "base_url": "http://localhost:11434/v1", "key_env": ""}
+  }
+}
+```
+
+Rules, all checked when the file is read:
+
+- Only the user's file holds providers. A project cannot add one, because a
+  provider decides where a key is sent.
+- An unreadable file stops new sessions with an error rather than guessing
+  without it. The Settings page shows the error and the built-in providers.
+- A built-in provider takes only `base_url` and `enabled`.
+- `base_url` is http(s) and carries no credentials.
+- Each provider has its own key variable. A custom provider's defaults to
+  `<ID>_API_KEY`; it must end in `_API_KEY`, so the key editor cannot be used
+  to set `PATH` or `WRIGHT_HOME`. Two providers cannot share one, and only
+  OpenAI uses `OPENAI_API_KEY`. An empty `key_env` means the endpoint takes
+  no key.
+- `protocol` is `auto`, `chat`, `responses` or `messages`. `auto` picks
+  `responses` for `api.openai.com`, `messages` for `api.anthropic.com` and
+  `chat` for everything else.
+- `model_protocols` (custom providers only) maps a model name, as sent to the
+  API and ignoring case, to `chat`, `responses` or `messages`, for a gateway
+  whose models do not all speak one API. Everything else follows `protocol`.
+
+## Credentials
+
+A provider is ready when it is on, has an endpoint, and has a credential:
+
+1. its key variable is set; or
+2. it is OpenAI and the user signed in with ChatGPT with plan usage on; or
+3. it takes no key.
+
+A key wins over the sign-in. A sign-in is a `SignIn` (`domain/gateway/credentials.py`)
+matched by the provider's `sign_in` id; it may fix the protocol and its token
+is fetched again before each request. Credential kinds are `api_key`, `none`
+or a sign-in id, so adding another sign-in needs no change to the router.
+The ChatGPT sign-in (`ChatGPTSignIn`) only ever unlocks OpenAI, always speaks
+`responses`, and is refreshed when the stored token is near expiry. A sign-in that can no longer be refreshed
+fails the request with a message asking to sign in again.
+
+A caller that is not chat, such as the knowledge embedder, asks
+`ModelDirectory.api_key(provider_id)`. It returns only that provider's own key
+(or nothing for a keyless provider) and refuses a sign-in, which stands in for
+chat only. A key in the environment is not enough: the provider has to be in
+the registry, so the user decides where the key goes.
+
+## Naming a model
+
+- Bare, `gpt-5`: the model table names its provider. A name the table does
+  not know is looked up in the fetched model lists; one provider serving it
+  is enough, several is an error that lists the `provider/model` choices.
+- Qualified, `openrouter/anthropic/claude-x`: the part before the first `/`
+  names a configured provider, and the rest is sent to the API as is. Any
+  model the provider serves works, listed or not.
+
+A session stores what was picked. The API only ever sees the name without
+the provider prefix.
+
+## Model lists
+
+A list is fetched:
+
+- on the Refresh button, after saving a provider's key on the Settings page,
+  after a ChatGPT sign-in or `wright --chatgpt-login`;
+- when a provider is added, given a new endpoint or switched on, if it is
+  ready then (Ollama needs no key, so it is listed at once);
+- in the background, at most one run per process, for every ready provider
+  whose list is missing or older than `llm.model_list_refresh_hours`
+  (default 24; 0 turns this off). Opening the Settings page, a model picker
+  or a new session starts it; what it fetches shows on the next look.
+
+Building a view never waits on the network.
+A failed fetch keeps the previous list and shows the error on the provider.
+Embedding, speech, image and moderation models are left out.
+
+## Pickers
+
+Every picker (the Settings page, the Web composer, TUI `/model`) asks the
+directory:
+
+1. `llm.models`, when set, replaces everything else;
+2. otherwise the table's presets of every ready provider;
+3. plus, for a ready provider without presets, up to 30 of its listed models.
+
+The current model is always first. Sessions ask on every look, so a key
+added or a sign-in finished while a session is open shows up without
+restarting it.
+
+## Protocol of a session
+
+A session speaks its provider's protocol. `--transport` overrides it for one
+run, and a scheduled task's `transport` for that run; ChatGPT sign-in
+refuses anything but `responses`. A resumed conversation whose history holds
+Responses state stays on `responses`, and switching such a conversation to a
+model on a Chat endpoint is refused.
+
+## HTTP API
+
+Under `/api/v1`, user layer only:
+
+| Route | Does |
+|---|---|
+| `GET /settings` (and the workspace variant) | `models`: providers with status, credential kind, whether the key is set and the last fetch; every known model with its `ref`, context window and price; templates; routing problems of `llm.model` and `llm.memory_model` |
+| `POST /settings/providers` | add one: `{"template": "openrouter"}` or `{"name", "base_url", "protocol", "needs_key"}`; one that is ready at once is listed |
+| `PUT /settings/providers/{id}` | change `name`, `base_url`, `protocol`, `model_protocols` or `enabled`; a new endpoint or switching it on lists its models again |
+| `DELETE /settings/providers/{id}` | remove a custom provider; a built-in one returns to its defaults |
+| `POST /settings/providers/{id}/models` | fetch its model list now |
+| `POST /settings/chatgpt/login`, `DELETE /settings/chatgpt` | sign in and out of ChatGPT |
+
+No response ever includes a key or a token.

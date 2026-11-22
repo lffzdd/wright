@@ -7,6 +7,7 @@ API keys and hooks belong to the user alone, so they have only the first.
 
 from __future__ import annotations
 
+import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -16,15 +17,21 @@ from pydantic import BaseModel
 
 from ...application.composition.lifecycle_loader import describe_hooks
 from ...application.composition.settings import (
+    chatgpt_service,
     load_settings,
     mcp_config_service,
+    model_directory,
     permission_defaults,
+    provider_config_service,
     secrets_service,
     settings_service,
     skill_switches,
 )
 from ...application.permission.defaults import PermissionDefaultsError
 from ...application.workspace.mcp_config import McpConfigError
+from ...domain.gateway.chatgpt import ChatGPTAuthError
+from ...domain.model.chatgpt import CALLBACK_PATH
+from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
 
@@ -85,6 +92,24 @@ def update_setting(project_root: Path | None, body: SettingUpdateRequest) -> dic
     except SettingsError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return describe_settings(project_root)
+
+
+class ProviderBody(BaseModel):
+    template: str | None = None
+    id: str | None = None
+    name: str | None = None
+    base_url: str | None = None
+    protocol: Literal["auto", "chat", "responses", "messages"] | None = None
+    needs_key: bool | None = None
+
+
+class ProviderChange(BaseModel):
+    name: str | None = None
+    base_url: str | None = None
+    protocol: Literal["auto", "chat", "responses", "messages"] | None = None
+    enabled: bool | None = None
+    # {"model": "chat" | "responses" | "messages"}; empty removes them.
+    model_protocols: dict[str, str] | None = None
 
 
 def _refused(exc: Exception, status: int = 400) -> HTTPException:
@@ -206,6 +231,55 @@ def _add_user_routes(router: APIRouter, auth: Any) -> None:
         except SettingsError as exc:
             raise _refused(exc, 409) from exc
         return describe_hooks(path)
+
+    @router.post("/settings/chatgpt/login")
+    def chatgpt_login(request: Request, _: None = auth) -> dict[str, Any]:
+        host = request.url.hostname or ""
+        if host not in {"127.0.0.1", "localhost", "testserver"}:
+            raise HTTPException(status_code=400, detail="ChatGPT sign-in is only available on this machine")
+        port = request.url.port or 80
+        redirect_uri = f"http://127.0.0.1:{port}{CALLBACK_PATH}"
+        try:
+            url = chatgpt_service().start_login(redirect_uri)
+        except ChatGPTAuthError as exc:
+            raise _refused(exc) from exc
+        webbrowser.open(url)
+        return {"ok": True, **chatgpt_service().status()}
+
+    @router.delete("/settings/chatgpt")
+    def chatgpt_logout(_: None = auth) -> dict[str, Any]:
+        return chatgpt_service().logout()
+
+    # Providers are user-only: a provider decides where a key is sent.
+    @router.post("/settings/providers")
+    def add_provider(body: ProviderBody, _: None = auth) -> dict[str, Any]:
+        try:
+            return model_directory().add_provider(body.model_dump(exclude_none=True)).as_dict()
+        except ProviderConfigError as exc:
+            raise _refused(exc) from exc
+
+    @router.put("/settings/providers/{provider_id}")
+    def change_provider(provider_id: str, body: ProviderChange, _: None = auth) -> dict[str, Any]:
+        try:
+            return model_directory().update_provider(provider_id, body.model_dump(exclude_unset=True)).as_dict()
+        except ProviderConfigError as exc:
+            raise _refused(exc) from exc
+
+    @router.delete("/settings/providers/{provider_id}")
+    def remove_provider(provider_id: str, _: None = auth) -> dict[str, Any]:
+        try:
+            provider_config_service().remove(provider_id)
+        except ProviderConfigError as exc:
+            raise _refused(exc) from exc
+        return {"ok": True}
+
+    @router.post("/settings/providers/{provider_id}/models")
+    def refresh_provider_models(provider_id: str, _: None = auth) -> dict[str, Any]:
+        try:
+            listed = model_directory().refresh(provider_id)
+        except ProviderConfigError as exc:
+            raise _refused(exc) from exc
+        return {"count": len(listed.models), "fetched_at": listed.fetched_at, "error": listed.error or None}
 
 
 def _skills_view(root: Path | None) -> dict[str, Any]:

@@ -126,7 +126,7 @@ Checkpoint 不另存一份技能正文。没有 `retention` 的工具结果按�
 把 RAG 目录插入 `sys.path`、导入 `RAGChain` 并 `load_index()`。导入
 Wright 不会触发 RAG 导入、模型加载或网络请求。
 
-初始化失败（缺索引、缺 `SILICONFLOW_API_KEY`、RAG 导入失败）返回
+初始化失败（缺索引、缺 SiliconFlow 的 Key、RAG 导入失败）返回
 `ToolResult.fail`，说明缺什么、怎么补；同一 provider 实例会缓存失败原因，
 不再反复重初始化。查询期的瞬时网络错误不缓存。
 
@@ -141,11 +141,12 @@ Wright 不会触发 RAG 导入、模型加载或网络请求。
 | `WRIGHT_RAG_DIR` | 含 `rag_chain.py` 的外部 RAG 目录 | 无（不导入 RAG） |
 | `WRIGHT_KNOWLEDGE_RETRIEVER` | `dense` 或 `hybrid` | `dense` |
 | `WRIGHT_KNOWLEDGE_RERANKER` | 是否启用 reranker | 关闭 |
-| `SILICONFLOW_API_KEY` | embedding API；缺省时可回退 `LLM_API_KEY` | 无 |
 
-凭据按 `SILICONFLOW_API_KEY` 优先、`LLM_API_KEY` 后备解析；每个名称都先看进程
-环境，再只读 `$WRIGHT_RAG_DIR/.env`。显式传给 `RagKnowledgeProvider` 的
-`api_key` 会继续注入 `RAGChain`，不会只做存在性检查。
+RAGChain 的 embedding 和 reranker 调 SiliconFlow，所以 Key 来自设置页里的
+SiliconFlow 厂商：composition 在第一次检索时调 `ModelDirectory.api_key("siliconflow")`
+传给 `RagKnowledgeProvider`。没添加这个厂商、它被关掉或没设 `SILICONFLOW_API_KEY`
+时，工具返回失败并说明要补什么。`RagKnowledgeProvider` 不读环境变量，也不读 RAG
+目录里的 `.env`；RAGChain 用不到的生成 LLM 只拿到占位 Key。
 
 检索结果带来源，正文包在 `<untrusted-knowledge>` 里，并有“未经验证”的警告。
 `top_k` 限制 1..10，单条 content 截断 2000 字符，总输出 8000 字符。

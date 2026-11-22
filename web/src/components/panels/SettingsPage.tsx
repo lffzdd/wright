@@ -60,7 +60,8 @@ export function SettingsPage({
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), runtime, field, secrets, permissions, skills, mcp, hooks, showKeys,
+    tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
+    secrets, permissions, skills, mcp, hooks, showKeys,
     setShowKeys: (value) => { setShowKeysState(value); writeShowKeys(value); },
     appearance: {
       theme, thoughtStyle, inspectorOpen,
@@ -155,5 +156,5 @@ function StatusBar({ notice, loadError, warnings, locked }: { notice: Notice; lo
 
 function LockedItem({ item }: { item: RuntimeSetting }) {
   const { label } = useSettingText(item);
-  return <li><span>{label}</span><code>{item.env.join(" / ")}</code></li>;
+  return <li><span>{label}</span><code>{item.env_set ?? item.env.join(" / ")}</code></li>;
 }

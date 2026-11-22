@@ -2,7 +2,7 @@ import { ArrowDown, X } from "@phosphor-icons/react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { present, useT } from "../../i18n";
-import type { TimelineItem, ViewState } from "../../types";
+import type { ViewState } from "../../types";
 import { AssistantMessage, ReasoningRow, UserMessage } from "../cards/Messages";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
@@ -151,10 +151,7 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
     state.active_turn?.tools.length,
     state.timeline?.length,
   ]);
-  // A footer's tool-call count reveals the turn's first call; an outside reveal replaces it.
-  const [footReveal, setFootReveal] = useState<RevealCall | null>(null);
-  useEffect(() => setFootReveal(null), [revealCall]);
-  const reveal = footReveal ?? revealCall ?? null;
+  const reveal = revealCall ?? null;
   const [revealMissed, setRevealMissed] = useState(false);
   useEffect(() => {
     if (!reveal) return;
@@ -255,26 +252,22 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   };
   // The newest settled turn keeps its actions in view.
   const latestKey = keys.length && keys[keys.length - 1] !== openKey ? keys[keys.length - 1] : undefined;
-  const findIn = (key: string, test: (item: TimelineItem) => boolean) => timeline.find((item, i) => keys[i] === key && test(item));
   const footerAt = (segment: Segment, index: number) => {
     const key = segmentKey(segment);
     const summary = key && closingSegment.get(key) === index ? turnSummaries.get(key) : undefined;
     if (!summary || !key) return null;
     const reply = lastAssistantOf(key);
     const canRegenerate = Boolean(actions && editableId && reply && reply.id === regenerateReplyId);
-    const callId = findIn(key, (item) => ["tool", "shell", "edit"].includes(item.kind) && Boolean(item.call_id))?.call_id;
-    const tocId = findIn(key, (item) => item.kind === "text" && item.role === "user")?.id;
-    const showTools = callId ? () => setFootReveal({ callId, tocId, request: Date.now() }) : undefined;
     return <TurnFooter
       key={`${key}:footer`}
       summary={summary}
       latest={key === latestKey}
+      enter={entering(`${key}:footer`)}
       reply={reply?.text}
       onViewChanges={onViewChanges}
       onSuggest={onSuggest}
       onRegenerate={canRegenerate ? () => actions?.regenerate(editableId!) : undefined}
       onFork={reply && actions && persisted(reply.id) ? () => actions.fork(reply.id) : undefined}
-      onShowTools={showTools}
     />;
   };
   const renderSegment = (segment: Segment, index: number) => {

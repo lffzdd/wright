@@ -175,11 +175,11 @@ export type TimelineItem = {
   order?: number;
   interaction?: Interaction;
   /**
-   * Turn totals on the turn's closing status item. Not sent by the server yet;
-   * the turn footer shows each one once it arrives.
+   * Totals for the user run's result row, stamped on the last item of that turn.
    */
   turn_elapsed_ms?: number | null;
   turn_usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_read_tokens?: number | null; cost_usd?: number | null } | null;
+  model_turns?: number | null;
   /** Follow-up prompts the agent suggests after a turn; not sent by the server yet. */
   suggestions?: string[];
 };
@@ -466,34 +466,74 @@ export type RuntimeSetting = {
   project_value: unknown;
   env: string[];
   env_override: boolean;
+  /** The variable that decides the value, when one does. */
+  env_set?: string | null;
   scopes: SettingScope[];
 };
 
+export type ProviderProtocol = "auto" | "chat" | "responses" | "messages";
+export type ProviderState = "ready" | "key_refused" | "needs_key" | "needs_base_url" | "disabled";
+
+/** One provider as ~/.wright/providers.json and the environment leave it; never a key. */
 export type ProviderStatus = {
   id: string;
   name: string;
   base_url: string | null;
+  /** Variable holding the key; empty when the endpoint takes none. */
   key_env: string;
+  protocol: ProviderProtocol;
+  builtin: boolean;
+  enabled: boolean;
+  /** "chatgpt" when the provider also takes a ChatGPT sign-in. */
+  sign_in: string;
+  needs_base_url: boolean;
+  status: ProviderState;
+  credential: "api_key" | "chatgpt" | "none" | null;
   key_set: boolean;
-  reachable: boolean;
+  protocol_in_use: string;
+  /** The model list last fetched from the provider, if ever. */
+  listed: { count: number; fetched_at: number; error: string | null } | null;
+};
+
+export type ProviderTemplate = Pick<ProviderStatus, "id" | "name" | "base_url" | "key_env" | "protocol">;
+
+export type ProviderForm = {
+  template?: string;
+  id?: string;
+  name?: string;
+  base_url?: string;
+  protocol?: ProviderProtocol;
+  needs_key?: boolean;
 };
 
 export type ModelPriceInfo = { input: number; output: number; cache_read: number | null };
 
 export type CatalogModelInfo = {
+  /** What to store in llm.model: the bare name, or provider/model. */
+  ref: string;
   name: string;
   provider: string;
   context_window: number | null;
   preset: boolean;
   price: ModelPriceInfo | null;
+  source: "catalog" | "listed";
 };
 
 export type ModelOverview = {
+  config: { path: string; error: string | null };
   /** Why a new session would not start with the effective llm.model or llm.memory_model. */
   problems?: Record<string, string>;
-  endpoint: { base_url: string; key_env: string; key_set: boolean; provider: string };
   providers: ProviderStatus[];
   models: CatalogModelInfo[];
+  /** Providers the add form can prefill. */
+  templates: ProviderTemplate[];
+};
+
+export type ChatGPTView = {
+  connected: boolean;
+  sharing: boolean;
+  email: string;
+  usage_url: string;
 };
 
 export type RuntimeSettingsView = {
@@ -502,6 +542,8 @@ export type RuntimeSettingsView = {
   warnings: string[];
   /** Absent from servers older than the provider overview. */
   models?: ModelOverview;
+  /** Local ChatGPT plan connection; never includes tokens. */
+  chatgpt?: ChatGPTView;
   /** Process switches that stay environment-only, shown read-only. */
   environment?: Array<{ name: string; value: string | null; description: string }>;
 };

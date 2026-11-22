@@ -31,6 +31,7 @@ from ..session_runtime.loops import (
 )
 from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command
+from ..workspace.timeline import run_result_fields
 from .history_projection import (
     current_run_id,
     latest_turn_history_id,
@@ -311,6 +312,9 @@ def _publish_turn_terminal(
     run_id = current_run_id(session)
     identity = latest_turn_history_id(session, run_id) or run_id or started_turn_id
     payload: dict[str, object] = {"command_id": command_id, "run_id": run_id}
+    run = session.current_run()
+    if run is not None:
+        payload.update(run_result_fields(run, session))
     if error is not None:
         payload["error"] = error
         rt.publisher.publish("turn.failed", payload, turn_id=identity)

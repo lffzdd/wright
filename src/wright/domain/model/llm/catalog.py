@@ -1,59 +1,44 @@
-"""Built-in catalog of common models: provider, endpoint and context window.
+"""Built-in model table, and the router from a picked model to its provider.
 
-With the catalog, naming a common model and setting its provider's API key is
-enough: the endpoint, context window and model picker follow from it. Values
+The table holds context windows and picker presets of common models. Values
 come from each provider's official documentation on ``CATALOG_CHECKED``:
 
 - Anthropic: https://platform.claude.com/docs/en/about-claude/models/overview
-  and https://platform.claude.com/docs/en/api/openai-sdk (endpoint)
-- OpenAI: https://developers.openai.com/api/docs/models; the endpoint is the
-  OpenAI SDK's default
-- Google: https://aistudio.google.com/docs/models and
-  https://aistudio.google.com/docs/openai (endpoint)
+- OpenAI: https://developers.openai.com/api/docs/models
+- Google: https://aistudio.google.com/docs/models
 - DeepSeek: https://api-docs.deepseek.com/ and
   https://api-docs.deepseek.com/quick_start/pricing
-- Zhipu: https://docs.z.ai/guides/overview/overview and
-  https://docs.z.ai/guides/overview/quick-start (international endpoint)
-- Alibaba Qwen: https://www.alibabacloud.com/help/en/model-studio/text-generation-model.
-  Its OpenAI-compatible endpoint contains the account's workspace id, so Qwen
-  models need ``llm.base_url``.
+- Zhipu: https://docs.z.ai/guides/overview/overview
+- Alibaba Qwen: https://www.alibabacloud.com/help/en/model-studio/text-generation-model
 
 A model with no published context window has ``None`` here and falls back to
 ``DEFAULT_CONTEXT_LIMIT``. Where a provider publishes a smaller input limit
-than the context window (GPT-5, Qwen4 Max), the input limit is used. Settings
-override everything here: ``llm.base_url`` pins one endpoint for every model,
-``llm.context_limit`` and ``llm.context_limits`` set context windows, and
-``llm.models`` replaces the picker's presets.
+than the context window (GPT-5, Qwen4 Max), the input limit is used.
+
+A model is named either bare (``gpt-5``), which finds its provider through
+this table or through the model lists fetched from providers, or as
+``provider/model`` (``openrouter/anthropic/claude-x``), which names the
+provider directly and accepts any model it serves.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from typing import Literal
 
-from ..settings import LlmSettings
+from ...gateway.credentials import (
+    API_KEY,
+    Credential,
+    CredentialError,
+    CredentialKind,
+    CredentialSource,
+)
 from .model_names import name_and_bare, normalize_model_name, snapshot_family
+from .providers import PROTOCOLS, SIGN_IN_NAMES, ProviderRegistry, ProviderSpec
 
 CATALOG_CHECKED = "2026-11-18"
 DEFAULT_CONTEXT_LIMIT = 128_000
-# Key sent to ``llm.base_url``, exactly as before the catalog existed.
-BASE_URL_KEY_ENV = "OPENAI_API_KEY"
-
-
-@dataclass(frozen=True)
-class Provider:
-    id: str
-    name: str
-    # OpenAI-compatible endpoint; None when it depends on the account.
-    base_url: str | None
-    key_env: str
-    # Hosts (and their subdomains) that identify this provider in llm.base_url.
-    hosts: tuple[str, ...]
-
-    def serves(self, url: str) -> bool:
-        host = (urlparse(url).hostname or "").lower()
-        return any(host == item or host.endswith("." + item) for item in self.hosts)
 
 
 @dataclass(frozen=True)
@@ -64,19 +49,6 @@ class CatalogModel:
     # Offered by the model picker when llm.models is empty.
     preset: bool = False
 
-
-PROVIDERS: tuple[Provider, ...] = (
-    Provider("openai", "OpenAI", "https://api.openai.com/v1", "OPENAI_API_KEY", ("api.openai.com",)),
-    Provider("anthropic", "Anthropic", "https://api.anthropic.com/v1/", "ANTHROPIC_API_KEY", ("api.anthropic.com",)),
-    Provider(
-        "google", "Google", "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "GEMINI_API_KEY", ("generativelanguage.googleapis.com",),
-    ),
-    Provider("deepseek", "DeepSeek", "https://api.deepseek.com", "DEEPSEEK_API_KEY", ("api.deepseek.com",)),
-    # Zhipu publishes no key variable name; ZAI_API_KEY is Wright's.
-    Provider("zhipu", "Zhipu", "https://api.z.ai/api/paas/v4/", "ZAI_API_KEY", ("api.z.ai", "open.bigmodel.cn")),
-    Provider("qwen", "Alibaba Qwen", None, "DASHSCOPE_API_KEY", ("aliyuncs.com",)),
-)
 
 _M = 1_000_000
 
@@ -141,19 +113,38 @@ _CATALOG: dict[str, CatalogModel] = {
 
 
 class ModelRouteError(ValueError):
-    """A model that cannot be reached with the current settings and keys."""
+    """A model that cannot be reached with the current providers and keys."""
 
 
 @dataclass(frozen=True)
 class ModelRoute:
     """Where requests for one model go."""
 
+    # What the user picked: ``gpt-5`` or ``openrouter/anthropic/claude-x``.
+    ref: str
+    # The name sent to the API.
     model: str
+    provider: str
     base_url: str
     api_key: str
+    protocol: str
     context_limit: int
-    # Catalog provider id; empty when the endpoint is not a known provider.
-    provider: str = ""
+    # "api_key", "none", or the id of the sign-in that supplied api_key.
+    auth: CredentialKind = API_KEY
+    # The only protocol the credential speaks; None allows any.
+    fixed_protocol: str | None = None
+    # api_key expires; route again before each request for a live one.
+    refreshes: bool = False
+
+
+ProviderStatus = Literal["ready", "needs_key", "needs_base_url", "disabled"]
+
+
+@dataclass(frozen=True)
+class ProviderState:
+    provider: ProviderSpec
+    status: ProviderStatus
+    credential: Credential | None
 
 
 def parse_context_entry(entry: str) -> tuple[str, int]:
@@ -166,23 +157,8 @@ def parse_context_entry(entry: str) -> tuple[str, int]:
 
 
 class ModelCatalog:
-    def __init__(
-        self,
-        models: Mapping[str, CatalogModel] | None = None,
-        providers: Iterable[Provider] | None = None,
-    ) -> None:
+    def __init__(self, models: Mapping[str, CatalogModel] | None = None) -> None:
         self._models = {name.lower(): item for name, item in (models if models is not None else _CATALOG).items()}
-        self._providers = {item.id: item for item in (providers if providers is not None else PROVIDERS)}
-
-    @property
-    def providers(self) -> tuple[Provider, ...]:
-        return tuple(self._providers.values())
-
-    def provider(self, provider_id: str) -> Provider | None:
-        return self._providers.get(provider_id)
-
-    def provider_for_url(self, url: str) -> Provider | None:
-        return next((item for item in self._providers.values() if item.serves(url)), None)
 
     def model(self, name: str) -> CatalogModel | None:
         for candidate in name_and_bare(normalize_model_name(name)):
@@ -203,21 +179,67 @@ class ModelCatalog:
         )
 
 
+def choose_protocol(route: ModelRoute, requested: str | None) -> str:
+    """The protocol a request uses: the route's own unless one was asked for."""
+    choice = (requested or "auto").strip().lower()
+    if choice not in PROTOCOLS:
+        raise ModelRouteError(f"protocol must be one of: {', '.join(PROTOCOLS)}")
+    if choice == "auto":
+        return route.protocol
+    if route.fixed_protocol and choice != route.fixed_protocol:
+        raise ModelRouteError(
+            f"{route.ref} uses {SIGN_IN_NAMES.get(route.auth, route.auth)} sign-in, "
+            f"which only speaks the {route.fixed_protocol} protocol"
+        )
+    return choice
+
+
 class ModelRouter:
-    """Settings first, then the catalog: endpoint, key and context window of a model."""
+    """From a picked model to its provider, endpoint, credential and context window."""
 
     def __init__(
         self,
-        llm: LlmSettings,
-        api_keys: Mapping[str, str],
+        providers: ProviderRegistry,
+        credentials: CredentialSource,
         *,
-        context_overrides: Mapping[str, int] | None = None,
         catalog: ModelCatalog | None = None,
+        context_limit: int = 0,
+        context_overrides: Mapping[str, int] | None = None,
+        listed: Mapping[str, Iterable[str]] | None = None,
     ) -> None:
-        self._llm = llm
-        self._keys = {name: value for name, value in api_keys.items() if value}
-        self._context = {normalize_model_name(name): tokens for name, tokens in (context_overrides or {}).items()}
+        self.providers = providers
         self.catalog = catalog or ModelCatalog()
+        self._credentials = credentials
+        self._default_limit = context_limit
+        self._context = {normalize_model_name(name): tokens for name, tokens in (context_overrides or {}).items()}
+        # Model lists fetched from providers, by provider id.
+        self._listed = {
+            provider_id: tuple(dict.fromkeys(str(name) for name in names))
+            for provider_id, names in (listed or {}).items()
+        }
+
+    def state(self, provider: ProviderSpec) -> ProviderState:
+        if not provider.enabled:
+            return ProviderState(provider, "disabled", None)
+        if not provider.base_url:
+            return ProviderState(provider, "needs_base_url", None)
+        credential = self._credentials.credential(provider)
+        if credential is None:
+            return ProviderState(provider, "needs_key", None)
+        return ProviderState(provider, "ready", credential)
+
+    @staticmethod
+    def protocol(provider: ProviderSpec, credential: Credential | None, model: str | None = None) -> str:
+        """The credential's own protocol, else the model's, else the provider's."""
+        if credential is not None and credential.protocol:
+            return credential.protocol
+        return provider.protocol_for(model)
+
+    def ready(self) -> tuple[ProviderSpec, ...]:
+        return tuple(item for item in self.providers.providers if self.state(item).status == "ready")
+
+    def listed(self, provider_id: str) -> tuple[str, ...]:
+        return self._listed.get(provider_id, ())
 
     def context_limit(self, model: str) -> int:
         """llm.context_limits, then llm.context_limit, then the catalog, then 128000."""
@@ -225,74 +247,101 @@ class ModelRouter:
             found = self._context.get(candidate) or self._context.get(snapshot_family(candidate))
             if found:
                 return found
-        if self._llm.context_limit > 0:
-            return self._llm.context_limit
+        if self._default_limit > 0:
+            return self._default_limit
         known = self.catalog.model(model)
         if known is not None and known.context_window:
             return known.context_window
         return DEFAULT_CONTEXT_LIMIT
 
-    def route(self, model: str) -> ModelRoute:
-        name = model.strip()
+    def resolve(self, ref: str) -> tuple[ProviderSpec, str]:
+        """The provider and the API model name of ``ref``."""
+        name = ref.strip()
         if not name:
             raise ModelRouteError("model name cannot be empty")
-        limit = self.context_limit(name)
-        if self._llm.base_url:
-            # An explicit endpoint wins for every model and keeps its old key.
-            key = self._require_key(BASE_URL_KEY_ENV, f"llm.base_url ({self._llm.base_url})")
-            found = self.catalog.provider_for_url(self._llm.base_url)
-            return ModelRoute(name, self._llm.base_url, key, limit, found.id if found else "")
+        head, sep, rest = name.partition("/")
+        explicit = self.providers.get(head) if sep and rest.strip() else None
+        if explicit is not None:
+            return self._usable(explicit, name), rest.strip()
         known = self.catalog.model(name)
-        provider = self.catalog.provider(known.provider) if known is not None else None
-        if provider is None:
-            raise ModelRouteError(
-                f"{name} is not in Wright's model catalog; set llm.base_url (OPENAI_BASE_URL) "
-                f"to its OpenAI-compatible endpoint and {BASE_URL_KEY_ENV} to its key"
-            )
-        if provider.base_url is None:
-            raise ModelRouteError(
-                f"{provider.name}'s endpoint depends on your account; set llm.base_url (OPENAI_BASE_URL) "
-                f"to it and {BASE_URL_KEY_ENV} to its key to use {name}"
-            )
-        # Never fall back to another provider's key.
-        key = self._require_key(provider.key_env, f"{provider.name} ({name})")
-        return ModelRoute(name, provider.base_url, key, limit, provider.id)
+        if known is not None:
+            provider = self.providers.get(known.provider)
+            if provider is not None and provider.enabled:
+                return provider, name
+        wanted = normalize_model_name(name)
+        serving = [
+            provider for provider in self.providers.providers
+            if provider.enabled and any(normalize_model_name(item) == wanted for item in self.listed(provider.id))
+        ]
+        if len(serving) == 1:
+            return serving[0], name
+        if len(serving) > 1:
+            choices = ", ".join(f"{item.id}/{name}" for item in serving)
+            raise ModelRouteError(f"{name} is served by several providers; pick one of {choices}")
+        if known is not None:
+            provider = self.providers.get(known.provider)
+            label = provider.name if provider is not None else known.provider
+            raise ModelRouteError(f"{label} is switched off; turn it on in Settings > Models to use {name}")
+        raise ModelRouteError(
+            f"No provider serves {name}; add its provider in Settings > Models, "
+            "then pick the model as provider/model"
+        )
+
+    def route(self, ref: str) -> ModelRoute:
+        provider, model = self.resolve(ref)
+        state = self.state(provider)
+        if state.status == "needs_base_url":
+            raise ModelRouteError(f"{provider.name} needs its endpoint; set it in Settings > Models to use {ref.strip()}")
+        if state.status == "needs_key" or state.credential is None:
+            label = SIGN_IN_NAMES.get(provider.sign_in, provider.sign_in)
+            extra = f" or sign in with {label}" if provider.sign_in else ""
+            raise ModelRouteError(f"Set {provider.key_env}{extra} to use {provider.name} ({ref.strip()})")
+        credential = state.credential
+        try:
+            secret = self._credentials.secret(provider, credential)
+        except CredentialError as exc:
+            raise ModelRouteError(str(exc)) from exc
+        return ModelRoute(
+            ref=ref.strip(),
+            model=model,
+            provider=provider.id,
+            base_url=str(provider.base_url),
+            # The OpenAI SDK needs some key even for an endpoint that takes none.
+            api_key=secret or "unused",
+            protocol=self.protocol(provider, credential, model),
+            context_limit=self.context_limit(ref),
+            auth=credential.kind,
+            fixed_protocol=credential.protocol,
+            refreshes=credential.refreshes,
+        )
+
+    def display_ref(self, provider_id: str, model: str) -> str:
+        """The shortest name that routes back to this provider and model."""
+        known = self.catalog.model(model)
+        if known is not None and known.provider == provider_id and known.name == model:
+            return model
+        return f"{provider_id}/{model}"
 
     def presets(self) -> tuple[str, ...]:
-        """Catalog models the picker can offer with the current endpoint and keys."""
-        if self._llm.base_url:
-            found = self.catalog.provider_for_url(self._llm.base_url)
-            return self.catalog.presets([found.id]) if found is not None else ()
-        reachable = [
-            item.id for item in self.catalog.providers
-            if item.base_url is not None and item.key_env in self._keys
-        ]
-        return self.catalog.presets(reachable)
+        """Catalog presets of every ready provider."""
+        return self.catalog.presets(item.id for item in self.ready())
 
-    def _require_key(self, env: str, purpose: str) -> str:
-        key = self._keys.get(env)
-        if not key:
-            raise ModelRouteError(f"Set {env} in .env to use {purpose}")
-        return key
-
-
-def provider_key_envs(catalog: ModelCatalog | None = None) -> tuple[str, ...]:
-    """Every environment variable that may hold a model API key."""
-    catalog = catalog or ModelCatalog()
-    return tuple(dict.fromkeys([BASE_URL_KEY_ENV, *(item.key_env for item in catalog.providers)]))
+    def _usable(self, provider: ProviderSpec, ref: str) -> ProviderSpec:
+        if not provider.enabled:
+            raise ModelRouteError(f"{provider.name} is switched off; turn it on in Settings > Models to use {ref}")
+        return provider
 
 
 __all__ = [
-    "BASE_URL_KEY_ENV",
     "CATALOG_CHECKED",
     "DEFAULT_CONTEXT_LIMIT",
-    "PROVIDERS",
     "CatalogModel",
     "ModelCatalog",
     "ModelRoute",
     "ModelRouteError",
     "ModelRouter",
-    "Provider",
+    "ProviderState",
+    "ProviderStatus",
+    "choose_protocol",
     "parse_context_entry",
-    "provider_key_envs",
 ]

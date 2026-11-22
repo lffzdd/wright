@@ -1,0 +1,56 @@
+"""Model lists last fetched from each provider, under ``~/.wright/cache/models/``."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from ...core.paths import wright_home
+from ...domain.model.llm.providers import ListedModels
+from ..config.files import replace_text
+
+_SAFE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+class JsonModelListCache:
+    def __init__(self, home: Path | None = None) -> None:
+        self._home = home
+
+    def _path(self, provider_id: str) -> Path | None:
+        if not _SAFE.match(provider_id):
+            return None
+        return (self._home or wright_home()) / "cache" / "models" / f"{provider_id}.json"
+
+    def load(self, provider_id: str) -> ListedModels | None:
+        path = self._path(provider_id)
+        if path is None or not path.is_file():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            models = tuple(str(item) for item in data.get("models", []) if str(item).strip())
+            return ListedModels(
+                models,
+                float(data.get("fetched_at") or 0),
+                str(data.get("error") or ""),
+                str(data.get("credential") or ""),
+                data.get("refused") is True,
+            )
+        except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
+            # A cache is only a cache: an unreadable one is the same as none.
+            return None
+
+    def save(self, provider_id: str, listed: ListedModels) -> None:
+        path = self._path(provider_id)
+        if path is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        replace_text(path, json.dumps(listed.as_dict(), ensure_ascii=False) + "\n", mode=0o600)
+
+    def clear(self, provider_id: str) -> None:
+        path = self._path(provider_id)
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+__all__ = ["JsonModelListCache"]

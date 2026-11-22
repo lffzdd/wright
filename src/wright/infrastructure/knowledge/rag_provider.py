@@ -4,17 +4,18 @@
 RAGChain 构造和 load_index 推迟到第一次 search()。
 RAG 实现不在本仓库内；通过 knowledge.rag_dir / knowledge.index 设置接入
 （环境变量 WRIGHT_RAG_DIR / WRIGHT_KNOWLEDGE_INDEX 仍可覆盖）。
+RAGChain 的 embedding 和 reranker 调 SiliconFlow；key 由调用方从 SiliconFlow
+provider 取来传入，这里不读环境变量。
 """
 
 from __future__ import annotations
 
-import os
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
-from dotenv import dotenv_values
-
+from ...domain.gateway.credentials import CredentialError
 from ...domain.model.knowledge import (
     KnowledgeHit,
     KnowledgeUnavailable,
@@ -37,6 +38,9 @@ def knowledge_index_path(rag_dir: Path | None, index: str = "") -> Path:
     return Path("simple_index.json").resolve()
 
 
+_UNUSED_LLM_KEY = "unused"
+
+
 class RagKnowledgeProvider:
     """懒加载、失败缓存的 RAG 检索适配器。"""
 
@@ -46,7 +50,7 @@ class RagKnowledgeProvider:
         index_path: Path | None = None,
         retriever_type: str | None = None,
         use_reranker: bool | None = None,
-        api_key: str | None = None,
+        api_key: Callable[[], str],
         rag_dir: Path | None = None,
     ) -> None:
         self._rag_dir: Path | None = (
@@ -64,15 +68,16 @@ class RagKnowledgeProvider:
         self._chain: object | None = None
         self._init_error: str | None = None
         self._init_attempts = 0
-        self._dotenv_cache: dict[str, str] | None = None
 
     @classmethod
-    def from_settings(cls, knowledge: KnowledgeSettings) -> RagKnowledgeProvider:
+    def from_settings(cls, knowledge: KnowledgeSettings, api_key: Callable[[], str]) -> RagKnowledgeProvider:
+        """``api_key`` returns the SiliconFlow key; it raises CredentialError when there is none."""
         rag_dir = _setting_path(knowledge.rag_dir)
         return cls(
             index_path=knowledge_index_path(rag_dir, knowledge.index),
             retriever_type=knowledge.retriever,
             use_reranker=knowledge.reranker,
+            api_key=api_key,
             rag_dir=rag_dir,
         )
 
@@ -113,12 +118,14 @@ class RagKnowledgeProvider:
             return None
 
     def _initialize(self) -> object:
-        api_key = self._resolved_api_key()
+        try:
+            api_key = self._api_key().strip()
+        except CredentialError as exc:
+            raise KnowledgeUnavailable(f"knowledge_search needs the SiliconFlow embedding API: {exc}") from exc
         if not api_key:
             raise KnowledgeUnavailable(
-                "Missing SILICONFLOW_API_KEY. knowledge_search uses the SiliconFlow "
-                "embedding API. Set that variable and start a new session, "
-                "or set LLM_API_KEY as a fallback."
+                "knowledge_search needs the SiliconFlow embedding API: "
+                "set SILICONFLOW_API_KEY in Settings > Models"
             )
         if not self.index_path.is_file():
             raise KnowledgeUnavailable(
@@ -134,9 +141,9 @@ class RagKnowledgeProvider:
             use_reranker=self.use_reranker,
             query_rewrite="none",
             embedding_api_key=api_key,
-            # knowledge_search 只使用检索器，不调用 RAGChain 的生成 LLM。
-            # 仍给 OpenAI client 一个有效凭据，避免无关的构造期失败。
-            llm_api_key=self._resolved_llm_api_key() or api_key,
+            # knowledge_search 只用检索器，不调 RAGChain 的生成 LLM；
+            # 给它一个占位值，不把任何真实 key 交给用不到它的客户端。
+            llm_api_key=_UNUSED_LLM_KEY,
             reranker_api_key=api_key,
         )
         loaded = chain.load_index(self.index_path)
@@ -146,39 +153,6 @@ class RagKnowledgeProvider:
                 "The file may be corrupt or empty. Rebuild the index."
             )
         return chain
-
-    def _resolved_api_key(self) -> str:
-        if self._api_key is not None:
-            return self._api_key.strip()
-        return (
-            os.environ.get("SILICONFLOW_API_KEY", "").strip()
-            or self._dotenv_value("SILICONFLOW_API_KEY")
-            or os.environ.get("LLM_API_KEY", "").strip()
-            or self._dotenv_value("LLM_API_KEY")
-        )
-
-    def _resolved_llm_api_key(self) -> str:
-        return (
-            os.environ.get("LLM_API_KEY", "").strip()
-            or self._dotenv_value("LLM_API_KEY")
-        )
-
-    def _dotenv_value(self, name: str) -> str:
-        """只读 RAG 自己的 .env，不修改进程环境，也不暴露其他配置。"""
-        if self._rag_dir is None:
-            return ""
-        if self._dotenv_cache is None:
-            env_path = self._rag_dir / ".env"
-            try:
-                values = dotenv_values(env_path) if env_path.is_file() else {}
-            except (OSError, ValueError):
-                values = {}
-            self._dotenv_cache = {
-                str(key): str(value).strip()
-                for key, value in values.items()
-                if value is not None
-            }
-        return self._dotenv_cache.get(name, "")
 
     def _import_rag_chain(self):
         if self._rag_dir is None:

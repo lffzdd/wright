@@ -117,6 +117,12 @@
 
 ## Web UI
 
+### 回合结束后没有 follow-up 建议芯片
+- 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」
+- 为什么没做：截图要对齐的是完成勾、耗时和 tokens；建议芯片是另一档产品，模型或规则从哪来还没定
+- 什么时候做：要在回复下面给可点的下一步时，先定建议从哪来（模型另写、固定模板、还是从回复里抽），再接到现有 `suggestions` 口
+- 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
+
 ### Files 面板的"本会话"每个工具只能跳到最近一次
 - 现状：每个文件对每个工具只记最近一次调用（`last_calls`），标签里的 "read ×2" 只能跳到最后那次读
 - 为什么没做：要逐次保存每个文件的调用 id，快照会变大；多数时候看最近一次就够，回看改动有 Changes 页
@@ -163,3 +169,23 @@
 - 为什么没做：钩子会以用户身份执行任意命令，在网页里编辑需要额外的确认和审计设计
 - 什么时候做：有人需要频繁调整钩子，或者钩子配置需要按项目区分时
 - 相关：`src/wright/application/composition/lifecycle_loader.py`（`read_hook_config`）、`web/src/components/panels/settings/ToolsSection.tsx`
+
+## 模型厂商
+
+### 嵌入模型还不能选
+- 现状：`knowledge_search` 走外部 RAGChain，它的 embedding 和 reranker 固定调 SiliconFlow，所以只从 SiliconFlow 厂商取 Key（`ModelDirectory.api_key`）。`ApiEmbedder` 和 `KnowledgeService` 已经不读环境变量，但生产代码里还没人用它们。模型列表会把 `embed` 类模型过滤掉
+- 为什么没做：没有用得上的地方，加一个选嵌入模型的设置也改不了 RAGChain 调谁
+- 什么时候做：用 `KnowledgeService` 替换 RAGChain 时：加 `knowledge.embedding_model`（`provider/model`），composition 用 `ModelRouter.route()` 取地址和模型、用 `ModelDirectory.api_key()` 取 Key 来构造 `ApiEmbedder`；模型列表保留嵌入模型并标上类型，让两个选择器共用一份缓存
+- 相关：`application/composition/runtime.py`（`_select_base_tools`）、`infrastructure/llm/model_listing.py`（`_NOT_CHAT`）
+
+### Web 输入框的模型菜单没有按厂商分组
+- 现状：设置页的模型选择按厂商分组、标出不可用原因；输入框旁的菜单只列 `provider/model` 字符串
+- 为什么没做：会话快照里的 `models` 还是字符串列表，分组要改快照结构和 Composer
+- 什么时候做：可用厂商多到菜单难找时
+- 相关：`application/session/service.py`（`model_choices`）、`web/src/components/composer/Composer.tsx`
+
+### 登录 ChatGPT 失败时页面只能等到超时
+- 现状：回调失败（拒绝授权、state 不匹配）时，设置页一直显示「正在等待浏览器」，直到 3 分钟超时或手动取消
+- 为什么没做：服务端没有保存最近一次登录的失败原因
+- 什么时候做：用户反馈登录失败不好排查时，在 ChatGPT 状态里加上最近一次错误
+- 相关：`interfaces/web/server.py`（`chatgpt_callback`）、`web/src/components/panels/settings/providers.ts`

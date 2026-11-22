@@ -71,12 +71,12 @@ def test_tool_wraps_untrusted_content_and_truncates():
 
 
 def test_knowledge_tools_absent_when_disabled():
-    assert optional_knowledge_tools() == []
-    assert optional_knowledge_tools(KnowledgeSettings(enabled=False)) == []
+    assert optional_knowledge_tools(KnowledgeSettings(), api_key=lambda: "k") == []
+    assert optional_knowledge_tools(KnowledgeSettings(enabled=False), api_key=lambda: "k") == []
 
 
 def test_knowledge_tools_present_when_enabled():
-    names = [tool.name for tool in optional_knowledge_tools(KnowledgeSettings(enabled=True))]
+    names = [tool.name for tool in optional_knowledge_tools(KnowledgeSettings(enabled=True), api_key=lambda: "k")]
     assert names == ["knowledge_search"]
 
 

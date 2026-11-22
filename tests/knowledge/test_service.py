@@ -150,7 +150,7 @@ def test_knowledge_service_end_to_end(tmp_path: Path):
 
 
 def test_api_embedder_missing_key_raises():
-    embedder = ApiEmbedder(api_key="", base_url="http://localhost:8000/v1")
+    embedder = ApiEmbedder(base_url="http://localhost:8000/v1", api_key="", model="m")
     with pytest.raises(Exception) as exc_info:
         embedder.embed_texts(["hello"])
     assert "Missing embedding API key" in str(exc_info.value)

@@ -27,6 +27,7 @@ WRIGHT_SANDBOX_INTEGRATION=1 uv run pytest -q tests/runtime/test_native_sandbox.
 
 - 权限、审批、沙箱：[docs/permissions.md](docs/permissions.md)
 - 运行时设置（settings.json、分层、环境变量覆盖）：[docs/settings.md](docs/settings.md)
+- 模型厂商、Key、ChatGPT 登录、模型列表和路由：[docs/models-and-providers.md](docs/models-and-providers.md)
 - 工具调用协议：[docs/native-tool-calling.md](docs/native-tool-calling.md)
 - 子 Agent 和多 Agent：[docs/multiagent-control-plane.md](docs/multiagent-control-plane.md)
 - Agent 和 Shell 任务的统一控制入口：[docs/unified-task-runtime.md](docs/unified-task-runtime.md)

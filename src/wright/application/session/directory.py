@@ -21,7 +21,7 @@ from uuid import uuid4
 
 from ...core.paths import project_id, session_dir
 from ...domain.gateway.scheduling import JobNotFoundError
-from ...domain.model.llm.model_adapters import available_models, process_model_name
+from ...domain.model.llm.model_adapters import process_model_name
 from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.settings import SettingsError
@@ -29,10 +29,11 @@ from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..composition.host import ApplicationHost, ProjectHostBusyError
 from ..composition.runtime import (
+    RuntimeAssemblyError,
     RuntimeConfig,
     WrightRuntime,
     assemble_runtime,
-    model_presets,
+    model_choices,
     shutdown_runtime,
 )
 from ..composition.settings import load_settings, permission_defaults
@@ -172,7 +173,7 @@ class SessionDirectory:
             "default_model": base_model,
             "default_execution": getattr(self.base_args, "execution_mode", None) or settings.sandbox.default_execution,
             "default_permission_mode": default_permission_mode,
-            "models": list(available_models(base_model, llm.models, model_presets(llm))),
+            "models": list(model_choices(llm, base_model)),
             **_git_fields(self.project_root),
         }
 
@@ -324,6 +325,9 @@ class SessionDirectory:
             except ProjectHostBusyError as exc:
                 self._rollback_worktree(created_worktree, context)
                 raise SessionDirectoryError(str(exc), kind="host_busy") from exc
+            except RuntimeAssemblyError as exc:
+                self._rollback_worktree(created_worktree, context)
+                raise SessionDirectoryError(str(exc), kind="config") from exc
             except BaseException:
                 self._rollback_worktree(created_worktree, context)
                 raise

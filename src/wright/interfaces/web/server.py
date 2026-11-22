@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request, Response, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ...application.composition.settings import chatgpt_service, model_directory
+from ...domain.gateway.chatgpt import ChatGPTAuthError
+from ...domain.model.chatgpt import CALLBACK_PATH
 from .auth import BootstrapAuth
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager
@@ -62,6 +65,29 @@ def create_app(
         return response
 
     app.include_router(create_api_router(manager, auth))
+
+    @app.get(CALLBACK_PATH)
+    def chatgpt_callback(request: Request) -> HTMLResponse:
+        params = dict(request.query_params)
+        error = bool(params.get("error"))
+        try:
+            chatgpt_service().finish_login(params)
+        except ChatGPTAuthError:
+            error = True
+        if not error:
+            # The sign-in may unlock OpenAI; fetch its models while the tab is open.
+            try:
+                model_directory().refresh("openai")
+            except ValueError:
+                pass
+        message = (
+            "Sign-in did not finish. You can close this window."
+            if error
+            else "Signed in with ChatGPT. You can close this window."
+        )
+        return HTMLResponse(
+            f"<!doctype html><meta charset=utf-8><title>Wright</title><p>{message}</p>"
+        )
 
     @app.websocket("/api/v1/sessions/{session_id}/stream")
     async def stream(websocket: WebSocket, session_id: str) -> None:

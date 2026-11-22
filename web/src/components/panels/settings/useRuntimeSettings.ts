@@ -11,12 +11,20 @@ export function asView(value: unknown): RuntimeSettingsView | null {
   const candidate = value as Partial<RuntimeSettingsView> | null;
   if (!candidate || !Array.isArray(candidate.settings) || !candidate.paths || typeof candidate.paths.user !== "string") return null;
   const models = candidate.models;
-  const wellFormed = models && Array.isArray(models.providers) && Array.isArray(models.models) && models.endpoint;
+  const wellFormed = models && Array.isArray(models.providers) && Array.isArray(models.models) && models.config;
+  const chatgpt = candidate.chatgpt;
+  const chatgptOk = chatgpt && typeof chatgpt.connected === "boolean" && typeof chatgpt.sharing === "boolean";
   return {
     paths: candidate.paths,
     settings: candidate.settings,
     warnings: Array.isArray(candidate.warnings) ? candidate.warnings : [],
-    models: wellFormed ? models : undefined,
+    models: wellFormed ? { ...models, templates: Array.isArray(models.templates) ? models.templates : [] } : undefined,
+    chatgpt: chatgptOk ? {
+      connected: chatgpt.connected,
+      sharing: chatgpt.sharing,
+      email: typeof chatgpt.email === "string" ? chatgpt.email : "",
+      usage_url: typeof chatgpt.usage_url === "string" ? chatgpt.usage_url : "",
+    } : undefined,
     environment: Array.isArray(candidate.environment) ? candidate.environment : [],
   };
 }

@@ -24,7 +24,7 @@ from openai import APIConnectionError, APIStatusError, OpenAI, omit
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.llm import ModelRequest
 from ...domain.model.llm.anthropic_adapter import MessagesAdapter
-from ...domain.model.llm.catalog import ModelRoute
+from ...domain.model.llm.catalog import ModelRoute, ModelRouteError, choose_protocol
 from ...domain.model.llm.events import (
     ContentDelta,
     ContentDone,
@@ -61,6 +61,7 @@ class LLMClient(ILLMProvider):
         transport: str = "auto",
         attachment_store: AttachmentStore | None = None,
         artifact_store: ArtifactStore | None = None,
+        route: ModelRoute | None = None,
     ):
 
         if base_url is None or api_key is None or model is None:
@@ -71,10 +72,15 @@ class LLMClient(ILLMProvider):
         self.client = OpenAI(base_url=base_url, api_key=api_key)
         self.base_url = base_url
         self._api_key = api_key
-        self.transport_name = resolve_transport(base_url, transport)
-        # Set by composition: finds the endpoint of a newly selected model,
-        # and the transport asked for when that endpoint changes.
+        # Where the current model was routed; None for a client built from a bare endpoint.
+        self._route = route
+        if route is not None:
+            self.transport_name = choose_protocol(route, transport)
+        else:
+            self.transport_name = resolve_transport(base_url, transport)
+        # Set by composition: finds the endpoint of a newly selected model.
         self.router: Callable[[str], ModelRoute] | None = None
+        # An explicitly asked-for protocol (--transport); "auto" follows each provider.
         self.transport_preference = "auto"
         self.attachment_store = attachment_store
         self.artifact_store = artifact_store
@@ -96,6 +102,33 @@ class LLMClient(ILLMProvider):
         # Tests inject an httpx2 client with a mock transport here.
         self.anthropic_http_client: Any = None
 
+    @classmethod
+    def for_route(cls, route: ModelRoute, *, transport: str | None = None, **options: Any) -> "LLMClient":
+        """A client for one routed model; ``transport`` overrides the provider's protocol."""
+        client = cls(
+            base_url=route.base_url,
+            api_key=route.api_key,
+            model=route.ref,
+            context_limit=route.context_limit,
+            transport=transport or "auto",
+            route=route,
+            **options,
+        )
+        client.transport_preference = transport or "auto"
+        return client
+
+    @property
+    def route(self) -> ModelRoute | None:
+        return self._route
+
+    @property
+    def api_model(self) -> str:
+        """The name sent to the API: the routed name for the current model, else the model itself."""
+        route = self._route
+        if route is not None and route.ref == self.model:
+            return route.model
+        return self.model
+
     def retarget(self, model: str) -> Callable[[], None]:
         """Select ``model``, moving to its endpoint; returns an undo.
 
@@ -103,23 +136,39 @@ class LLMClient(ILLMProvider):
         the client unchanged. A new endpoint gets a new SDK client, so a
         shallow copy of this client can be retargeted without touching it.
         """
-        previous = (self.client, self.base_url, self._api_key, self.transport_name, self.model, self.context_limit)
+        previous = (
+            self.client, self.base_url, self._api_key, self.transport_name,
+            self.model, self.context_limit, self._route,
+        )
 
         def undo() -> None:
             (self.client, self.base_url, self._api_key, self.transport_name,
-             self.model, self.context_limit) = previous
+             self.model, self.context_limit, self._route) = previous
 
         if self.router is None:
             self.model = model
             return undo
         route = self.router(model)
+        transport = choose_protocol(route, self.transport_preference)
         if (route.base_url, route.api_key) != (self.base_url, self._api_key):
-            transport = resolve_transport(route.base_url, self.transport_preference)
             self.client = OpenAI(base_url=route.base_url, api_key=route.api_key)
-            self.base_url, self._api_key, self.transport_name = route.base_url, route.api_key, transport
+            self.base_url, self._api_key = route.base_url, route.api_key
+        self.transport_name = transport
+        self._route = route
         self.model = model
         self.context_limit = route.context_limit
         return undo
+
+    def _refresh_credential(self) -> None:
+        """A sign-in token expires within the hour; ask the router for a live one."""
+        route = self._route
+        if route is None or not route.refreshes or self.router is None or route.ref != self.model:
+            return
+        fresh = self.router(route.ref)
+        self._route = fresh
+        if fresh.api_key != self._api_key:
+            self._api_key = fresh.api_key
+            self.client = OpenAI(base_url=self.base_url, api_key=fresh.api_key)
 
     def __call__(
         self,
@@ -136,17 +185,18 @@ class LLMClient(ILLMProvider):
         Yields:
             LLMEvent: ReasoningDelta / ContentDelta /   ContentDone / UsageEvent
         """
+        self._refresh_credential()
         cache_prefix_messages: int | None = None
         if isinstance(request, ModelRequest):
             messages = request.copied_messages()
             tools = list(request.tools) if request.tools else tools
             response_format = request.response_format or response_format
-            model = request.model or self.model
+            model = self._api_name(request.model or self.model)
             transport = request.transport or self.transport_name
             cache_prefix_messages = request.cache_prefix_messages
         else:
             messages = request
-            model = self.model
+            model = self.api_model
             transport = self.transport_name
         if transport != "responses" and has_responses_state(messages):
             raise ValueError(
@@ -177,6 +227,16 @@ class LLMClient(ILLMProvider):
             )
         for event in events:
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
+
+    def _api_name(self, model: str) -> str:
+        if model == self.model:
+            return self.api_model
+        if self.router is not None:
+            try:
+                return self.router(model).model
+            except ModelRouteError:
+                return model
+        return model
 
     def _messages_client(self) -> AnthropicMessagesClient:
         current = self._anthropic

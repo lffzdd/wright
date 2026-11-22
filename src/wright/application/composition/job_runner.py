@@ -21,6 +21,7 @@ from ...domain.gateway.scheduling import RunExecution
 from ...domain.model.agent import AgentProfile
 from ...domain.model.agent.control import AgentControlError, AgentControlPlane
 from ...domain.model.llm import UsageRecord
+from ...domain.model.llm.catalog import choose_protocol
 from ...domain.model.llm.model_errors import resolve_transport
 from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
@@ -290,9 +291,16 @@ def launch_job_run(
             return None
     configured_transport = run.run_config.get("transport")
     if configured_transport:
-        run_llm.transport_name = resolve_transport(
-            run_llm.base_url, str(configured_transport)
-        )
+        route = getattr(run_llm, "route", None)
+        try:
+            run_llm.transport_name = (
+                choose_protocol(route, str(configured_transport)) if route is not None
+                else resolve_transport(run_llm.base_url, str(configured_transport))
+            )
+        except ValueError as exc:
+            scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
+            release_directory()
+            return None
     control = control_plane or (
         root_session.control_plane if root_session is not None else AgentControlPlane()
     )

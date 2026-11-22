@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.model_helpers import use_local_provider
 from wright.application.agent.context import (
     MAX_OUTPUT_RESERVE,
     ContextBuilder,
@@ -871,8 +872,8 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
 
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("OPENAI_MODEL", "offline")
-    # Not a catalog model: it needs an endpoint and key, as a real one would.
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    # Not a catalog model: it needs a provider that lists it, as a real one would.
+    use_local_provider(monkeypatch, models=("offline",))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())

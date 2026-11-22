@@ -263,9 +263,18 @@ describe("UI event reducer", () => {
     next = applyEvent(next, event(2, "turn.started", { prompt: "write the note" }));
     next = applyEvent(next, event(3, "tool.finished", { call_id: "call-1", name: "write", ok: true, data: { path: "note.txt" } }));
     next = applyEvent(next, event(4, "content.final", { content: "Preview turn completed." }));
-    next = applyEvent(next, event(5, "turn.completed", { run_id: "run-1" }));
+    next = applyEvent(next, event(5, "turn.completed", {
+      run_id: "run-1",
+      turn_elapsed_ms: 21000,
+      model_turns: 2,
+      turn_usage: { input_tokens: 21000, output_tokens: 3900, cost_usd: 0.12 },
+    }));
     expect(next.timeline?.find((item) => item.id === "call-1")?.phase).toBe("succeeded");
     expect(next.timeline?.some((item) => item.text === "Preview turn completed.")).toBe(true);
+    const last = next.timeline?.at(-1);
+    expect(last?.turn_elapsed_ms).toBe(21000);
+    expect(last?.model_turns).toBe(2);
+    expect(last?.turn_usage).toEqual({ input_tokens: 21000, output_tokens: 3900, cost_usd: 0.12 });
     expect(next.active_turn).toBeNull();
   });
 

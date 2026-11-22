@@ -20,7 +20,7 @@ export function SecretControl({ name, secrets, onChanged }: {
   if (!source) return null;
   if (source === "env") {
     return <span className="secret-control">
-      <Tag tone="ok">{tr("web.secret.set_outside")}</Tag>
+      <Tag>{tr("web.secret.set_outside")}</Tag>
     </span>;
   }
   const save = async (next: string | null) => {

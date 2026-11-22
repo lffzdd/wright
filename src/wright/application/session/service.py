@@ -1096,17 +1096,18 @@ class SessionService:
             "active_command_id": active_command,
             "active_run": active_run,
             "pending_interactions": self._interaction_snapshot(),
-            "models": list(available_models(
-                str(self.runtime.session_state.model_name or ""),
-                self._configured_models(),
-                getattr(self.runtime, "model_presets", ()),
-            )),
+            "models": list(self.model_choices()),
         }
 
-    def _configured_models(self) -> tuple[str, ...]:
-        # Test doubles of the runtime may not carry settings.
+    def model_choices(self) -> tuple[str, ...]:
+        """What the model picker offers now, the current model first."""
+        current = str(self.runtime.session_state.model_name or "")
+        choose = getattr(self.runtime, "model_choices", None)
+        if callable(choose):
+            return tuple(choose(current))
+        # Test doubles of the runtime may carry neither choices nor settings.
         settings = getattr(self.runtime, "settings", None)
-        return settings.llm.models if settings is not None else ()
+        return available_models(current, settings.llm.models if settings is not None else ())
 
     def activity(self) -> dict[str, Any]:
         """Canonical execution projection for every interface.

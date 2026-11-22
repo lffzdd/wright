@@ -167,6 +167,18 @@ function permissionRecord(pending: Interaction | undefined, event: UiEvent): Tim
   };
 }
 
+function stampTurnResult(items: TimelineItem[], turnId: string | undefined, payload: Record<string, unknown>) {
+  const usage = payload.turn_usage;
+  const fields: Partial<TimelineItem> = {};
+  if (typeof payload.turn_elapsed_ms === "number") fields.turn_elapsed_ms = payload.turn_elapsed_ms;
+  if (usage && typeof usage === "object") fields.turn_usage = usage as TimelineItem["turn_usage"];
+  if (typeof payload.model_turns === "number") fields.model_turns = payload.model_turns;
+  if (!Object.keys(fields).length) return items;
+  let last = items.length - 1;
+  for (let i = 0; i < items.length; i += 1) if (items[i].turn_id === turnId) last = i;
+  return items.map((item, i) => i === last ? { ...item, ...fields } : item);
+}
+
 function closeSegment(state: ViewState, event: UiEvent): ViewState {
   if (!state.active_turn || !state.timeline) return state;
   const open = state.timeline.some((item) => (item.id === segmentId(state, event) || item.id === segmentId(state, event, "reasoning")) && item.text);
@@ -283,6 +295,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       const id = `${runId || turnId || event.event_id}:status`;
       next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail }];
     }
+    if (next.timeline) next.timeline = stampTurnResult(next.timeline, turnId, event.payload);
     next.active_turn = null;
     next.session = { ...next.session, status: "idle", agent_status: event.type.split(".")[1] };
     if (event.type !== "turn.completed" && !next.timeline) next = addNotice(next, event);

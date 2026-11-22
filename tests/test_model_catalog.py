@@ -1,4 +1,4 @@
-"""Built-in model catalog: endpoint, key, context window and picker presets."""
+"""Model routing: providers, keys, context windows and picker presets."""
 
 from __future__ import annotations
 
@@ -8,31 +8,43 @@ from types import SimpleNamespace
 
 import pytest
 
+from wright.application.models import EnvironmentCredentials
 from wright.application.session.service import SessionServiceError, set_session_model
+from wright.domain.gateway.credentials import CredentialError
 from wright.domain.model.llm.catalog import (
     DEFAULT_CONTEXT_LIMIT,
-    PROVIDERS,
     ModelCatalog,
     ModelRouteError,
     ModelRouter,
+    choose_protocol,
     parse_context_entry,
 )
 from wright.domain.model.llm.model_adapters import available_models
 from wright.domain.model.llm.pricing import _CATALOG as PRICED
+from wright.domain.model.llm.providers import (
+    BUILTIN_PROVIDERS,
+    ProviderRegistry,
+    ProviderSpec,
+    providers_from_config,
+)
 from wright.domain.model.session import Session
-from wright.domain.model.settings import LlmSettings
 from wright.infrastructure.llm.llm import LLMClient
 
 KEYS = {"OPENAI_API_KEY": "sk-openai", "DEEPSEEK_API_KEY": "sk-deepseek", "ANTHROPIC_API_KEY": "sk-ant"}
+QWEN_URL = "https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
 
 
-def _router(keys=KEYS, overrides=None, **llm) -> ModelRouter:
-    return ModelRouter(LlmSettings(**llm), keys, context_overrides=overrides)
+def _router(keys=KEYS, overrides=None, providers=None, listed=None, context_limit=0) -> ModelRouter:
+    registry = ProviderRegistry(providers_from_config(providers or {}))
+    return ModelRouter(
+        registry, EnvironmentCredentials(keys),
+        context_limit=context_limit, context_overrides=overrides, listed=listed,
+    )
 
 
 def test_every_priced_model_is_in_the_catalog_with_a_known_provider():
     catalog = ModelCatalog()
-    provider_ids = {item.id for item in PROVIDERS}
+    provider_ids = {item.id for item in BUILTIN_PROVIDERS}
     for name in PRICED:
         found = catalog.model(name)
         assert found is not None, name
@@ -58,26 +70,135 @@ def test_missing_provider_key_fails_without_falling_back_to_openai_key():
         _router().route("glm-5.3")
 
 
-def test_base_url_wins_for_every_model_and_keeps_openai_key():
-    router = _router(base_url="https://gateway.example/v1")
-    route = router.route("deepseek-v4-pro")
-    assert (route.base_url, route.api_key, route.provider) == ("https://gateway.example/v1", "sk-openai", "")
-    # The catalog still supplies the context window.
-    assert route.context_limit == 1_000_000
-    with pytest.raises(ModelRouteError, match="OPENAI_API_KEY"):
-        _router(keys={"DEEPSEEK_API_KEY": "x"}, base_url="https://api.deepseek.com").route("deepseek-flash")
+def test_a_custom_provider_sits_beside_the_built_in_ones():
+    providers = {"gateway": {"name": "Gateway", "base_url": "https://gateway.example/v1"}}
+    router = _router(keys={**KEYS, "GATEWAY_API_KEY": "sk-gw"}, providers=providers)
+    route = router.route("gateway/anthropic/claude-x")
+    assert (route.base_url, route.api_key, route.provider) == ("https://gateway.example/v1", "sk-gw", "gateway")
+    # The provider prefix is stripped from the name sent to the API.
+    assert route.model == "anthropic/claude-x"
+    assert route.ref == "gateway/anthropic/claude-x"
+    assert route.protocol == "chat"
+    # Built-in providers keep working with their own keys.
+    assert router.route("deepseek-v4-pro").api_key == "sk-deepseek"
+    with pytest.raises(ModelRouteError, match="GATEWAY_API_KEY"):
+        _router(providers=providers).route("gateway/m")
 
 
-def test_unknown_model_without_base_url_asks_for_one():
-    with pytest.raises(ModelRouteError, match=r"llm\.base_url"):
+def test_unknown_model_is_found_in_a_fetched_model_list():
+    providers = {"gateway": {"base_url": "https://gateway.example/v1"}, "other": {"base_url": "https://other.example/v1"}}
+    keys = {"GATEWAY_API_KEY": "a", "OTHER_API_KEY": "b"}
+    router = _router(keys=keys, providers=providers, listed={"gateway": ["my-local-model"]})
+    assert router.route("my-local-model").provider == "gateway"
+    both = _router(keys=keys, providers=providers, listed={"gateway": ["m"], "other": ["m"]})
+    with pytest.raises(ModelRouteError, match="gateway/m, other/m"):
+        both.route("m")
+    with pytest.raises(ModelRouteError, match="No provider serves"):
         _router().route("my-local-model")
 
 
-def test_qwen_endpoint_depends_on_the_account_so_it_needs_base_url():
-    with pytest.raises(ModelRouteError, match=r"llm\.base_url"):
+def test_qwen_endpoint_depends_on_the_account_so_it_needs_one():
+    with pytest.raises(ModelRouteError, match="needs its endpoint"):
         _router(keys={"DASHSCOPE_API_KEY": "x"}).route("qwen4-max")
-    route = _router(base_url="https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1").route("qwen4-max")
-    assert route.provider == "qwen"
+    route = _router(keys={"DASHSCOPE_API_KEY": "x"}, providers={"qwen": {"base_url": QWEN_URL}}).route("qwen4-max")
+    assert (route.provider, route.base_url) == ("qwen", QWEN_URL)
+
+
+def test_a_switched_off_provider_routes_nothing():
+    router = _router(providers={"deepseek": {"enabled": False}})
+    with pytest.raises(ModelRouteError, match="switched off"):
+        router.route("deepseek-flash")
+    with pytest.raises(ModelRouteError, match="switched off"):
+        router.route("deepseek/deepseek-flash")
+
+
+def test_a_provider_without_a_key_sends_a_placeholder():
+    router = _router(providers={"local": {"base_url": "http://localhost:11434/v1", "key_env": ""}})
+    route = router.route("local/qwen3:8b")
+    assert route.auth == "none" and route.api_key == "unused" and route.model == "qwen3:8b"
+
+
+def test_protocol_follows_the_provider_unless_asked():
+    router = _router(providers={"proxy": {"base_url": "https://proxy.example", "protocol": "messages"}},
+                     keys={"PROXY_API_KEY": "k", **KEYS})
+    assert router.route("proxy/claude-x").protocol == "messages"
+    assert router.route("gpt-4o").protocol == "responses"
+    assert router.route("claude-opus-5-5").protocol == "messages"
+    assert router.route("deepseek-flash").protocol == "chat"
+    assert choose_protocol(router.route("gpt-4o"), "chat") == "chat"
+    with pytest.raises(ModelRouteError):
+        choose_protocol(router.route("gpt-4o"), "smoke-signals")
+
+
+def test_a_model_can_speak_another_protocol_than_its_provider():
+    router = _router(
+        providers={"gw": {"base_url": "https://gw.example/v1", "protocol": "chat",
+                          "model_protocols": {"Anthropic/Claude-X": "messages"}}},
+        keys={"GW_API_KEY": "k"},
+    )
+    # The override matches the name sent to the API, ignoring case.
+    assert router.route("gw/anthropic/claude-x").protocol == "messages"
+    assert router.route("gw/openai/gpt-x").protocol == "chat"
+    assert router.providers.get("gw").as_dict()["model_protocols"] == {"Anthropic/Claude-X": "messages"}
+
+
+class _OtherSignIn:
+    id = "acme"
+    protocol = "messages"
+
+    def __init__(self, token: str = "acme-token") -> None:
+        self._token = token
+
+    def available(self) -> bool:
+        return True
+
+    def token(self) -> str:
+        if not self._token:
+            raise CredentialError("acme sign-in expired")
+        return self._token
+
+
+def test_any_sign_in_can_stand_in_for_a_key_and_fix_the_protocol():
+    acme = ProviderSpec("acme", "Acme", "https://api.acme.example/v1", "ACME_API_KEY", sign_in="acme")
+    router = ModelRouter(ProviderRegistry([acme]), EnvironmentCredentials({}, [_OtherSignIn()]))
+    route = router.route("acme/model-1")
+    assert (route.auth, route.api_key, route.protocol) == ("acme", "acme-token", "messages")
+    assert route.fixed_protocol == "messages" and route.refreshes
+    with pytest.raises(ModelRouteError, match="only speaks the messages protocol"):
+        choose_protocol(route, "chat")
+    # A key still wins, and then any protocol may be asked for.
+    keyed = ModelRouter(ProviderRegistry([acme]), EnvironmentCredentials({"ACME_API_KEY": "k"}, [_OtherSignIn()]))
+    assert keyed.route("acme/model-1").auth == "api_key"
+    assert choose_protocol(keyed.route("acme/model-1"), "chat") == "chat"
+    expired = ModelRouter(ProviderRegistry([acme]), EnvironmentCredentials({}, [_OtherSignIn("")]))
+    with pytest.raises(ModelRouteError, match="expired"):
+        expired.route("acme/model-1")
+
+
+@pytest.mark.parametrize(("entries", "message"), [
+    ({"x": {"base_url": "ftp://x"}}, "http"),
+    ({"x": {"base_url": "https://u:p@x.example"}}, "credentials"),
+    ({"X!": {"base_url": "https://x.example"}}, "provider id"),
+    ({"x": {"base_url": "https://x.example", "key_env": "PATH"}}, "_API_KEY"),
+    ({"x": {"base_url": "https://x.example", "key_env": "OPENAI_API_KEY"}}, "belongs to OpenAI"),
+    ({"x": {"base_url": "https://x.example", "key_env": "DEEPSEEK_API_KEY"}}, "already used"),
+    ({"x": {"base_url": "https://x.example", "protocol": "grpc"}}, "protocol"),
+    ({"openai": {"base_url": "https://x.example", "key_env": "X_API_KEY"}}, "only takes"),
+    ({"x": {"base_url": "https://x.example", "surprise": 1}}, "unknown fields"),
+    ({"x": {"base_url": "https://x.example", "model_protocols": ["m"]}}, "map model names"),
+    ({"x": {"base_url": "https://x.example", "model_protocols": {"m": "auto"}}}, "protocol must be one of"),
+    ({"openai": {"model_protocols": {"gpt-5": "chat"}}}, "only takes"),
+])
+def test_provider_entries_are_checked(entries, message):
+    with pytest.raises(ValueError, match=message):
+        providers_from_config(entries)
+
+
+def test_display_ref_is_bare_only_for_the_catalog_owner():
+    router = _router()
+    assert router.display_ref("openai", "gpt-4o") == "gpt-4o"
+    assert router.display_ref("deepseek", "gpt-4o") == "deepseek/gpt-4o"
+    assert router.display_ref("openai", "gpt-new") == "openai/gpt-new"
 
 
 def test_context_limit_precedence():
@@ -107,14 +228,13 @@ def test_parse_context_entry_rejects_malformed(entry):
         parse_context_entry(entry)
 
 
-def test_presets_follow_reachable_providers():
+def test_presets_follow_ready_providers():
     assert _router(keys={"DEEPSEEK_API_KEY": "x"}).presets() == ("deepseek-v4-pro", "deepseek-flash")
-    # Qwen has a key but no endpoint, so it offers nothing without base_url.
+    # Qwen has a key but no endpoint, so it offers nothing until it has one.
     assert _router(keys={"DASHSCOPE_API_KEY": "x"}).presets() == ()
     assert _router(keys={}).presets() == ()
-    by_host = _router(keys={}, base_url="https://api.z.ai/api/paas/v4/").presets()
-    assert by_host == ("glm-5.3", "glm-5.3-flash", "glm-5.3-flashx")
-    assert _router(base_url="https://gateway.example/v1").presets() == ()
+    with_endpoint = _router(keys={"DASHSCOPE_API_KEY": "x"}, providers={"qwen": {"base_url": QWEN_URL}})
+    assert with_endpoint.presets() == ("qwen4-max", "qwen3.7-plus", "qwen3.8-flash")
 
 
 def test_available_models_prefers_configured_list_over_presets():
@@ -214,3 +334,60 @@ def test_switch_to_unreachable_model_reports_the_missing_key(tmp_path):
     with pytest.raises(SessionServiceError, match="ZAI_API_KEY"):
         set_session_model(runtime, "glm-5.3")
     assert runtime.llm.model == "gpt-6.2-sol"
+
+
+def test_a_provider_prefix_never_reaches_the_api(monkeypatch):
+    router = _router(keys={"GW_API_KEY": "k"}, providers={"gw": {"base_url": "https://gw.example/v1"}})
+    route = router.route("gw/vendor/model-x")
+    client = LLMClient(
+        base_url=route.base_url, api_key=route.api_key, model=route.ref,
+        context_limit=route.context_limit, route=route,
+    )
+    client.router = router.route
+    assert client.model == "gw/vendor/model-x"
+    assert client.api_model == "vendor/model-x"
+    sent = []
+    monkeypatch.setattr(client, "_call_stream", lambda messages, options, model: sent.append(model) or iter(()))
+    list(client([{"role": "user", "content": "hi"}]))
+    assert sent == ["vendor/model-x"]
+
+
+def test_session_picker_asks_the_runtime_each_time(tmp_path):
+    from wright.application.session.service import SessionService
+
+    offered = [("a",)]
+    runtime = SimpleNamespace(
+        session_state=Session.create("goal", tmp_path),
+        model_choices=lambda current: (current, *offered[0]) if current else offered[0],
+    )
+    service = SessionService.__new__(SessionService)
+    service.runtime = runtime
+    assert service.model_choices() == ("a",)
+    # A key added or a sign-in after the session started shows up without a restart.
+    offered[0] = ("a", "b")
+    assert service.model_choices() == ("a", "b")
+
+
+def test_a_resumed_responses_conversation_stays_on_responses(tmp_path):
+    from wright.application.composition.runtime import (
+        RuntimeConfig,
+        _create_llm_clients,
+    )
+    from wright.domain.model.settings import LlmSettings
+
+    session = Session.create("goal", tmp_path)
+    fresh, _ = _create_llm_clients(
+        RuntimeConfig(workspace=tmp_path), session, "deepseek-flash", None, None,
+        llm=LlmSettings(), router=_router(),
+    )
+    assert fresh.transport_name == "chat"
+    session.append_message({
+        "role": "assistant", "content": "hi",
+        "provider_state": {"responses_output": [{"type": "message"}]},
+    })
+    resumed, _ = _create_llm_clients(
+        RuntimeConfig(workspace=tmp_path), session, "gpt-4o", None, None,
+        llm=LlmSettings(), router=_router(),
+    )
+    assert resumed.transport_name == "responses"
+    assert session.llm_transport == "responses"

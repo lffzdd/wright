@@ -6,6 +6,7 @@ from typing import Any
 
 from ...core.logger import get_logger
 from ...domain.gateway.settings import SettingsStore
+from ...domain.model.chatgpt import disconnected
 from ...domain.model.settings import (
     SETTING_SPECS,
     SettingScope,
@@ -19,7 +20,8 @@ from ...domain.policy.settings import (
     resolve_settings,
     validate_write,
 )
-from .models import model_overview
+from ..models.chatgpt import ChatGPTService
+from ..models.directory import ModelDirectory
 
 logger = get_logger(__name__)
 
@@ -34,8 +36,16 @@ ENVIRONMENT_ONLY: tuple[tuple[str, str], ...] = (
 
 
 class SettingsService:
-    def __init__(self, store: SettingsStore) -> None:
+    def __init__(
+        self,
+        store: SettingsStore,
+        *,
+        models: ModelDirectory | None = None,
+        chatgpt: ChatGPTService | None = None,
+    ) -> None:
         self.store = store
+        self.models = models
+        self.chatgpt = chatgpt
 
     def resolve(self) -> ResolvedSettings:
         """Merge every layer. Raises SettingsError when a trusted layer is unusable.
@@ -73,7 +83,8 @@ class SettingsService:
         """Every key with its effective value and layer, for a settings editor."""
         resolved = self.resolve()
         settings = resolved.settings
-        env_keys = environment_layer(self.store.environment())
+        environ = self.store.environment()
+        env_keys = environment_layer(environ)
         user = flatten(self.store.read("user"))
         try:
             project = flatten(self.store.read("project"))
@@ -95,8 +106,14 @@ class SettingsService:
                 "project_value": project.get(spec.key),
                 "env": list(spec.env),
                 "env_override": spec.key in env_keys,
+                # The variable that decides it, when one does.
+                "env_set": next((name for name in spec.env if (environ.get(name) or "").strip()), None)
+                if spec.key in env_keys else None,
                 "scopes": ["user", "project"] if spec.project_safe else ["user"],
             })
+        if self.models is not None:
+            # Lists that are missing or old show up on the next look.
+            self.models.refresh_stale_in_background(settings.llm)
         return {
             "paths": {
                 "user": str(self.store.path("user")),
@@ -104,7 +121,11 @@ class SettingsService:
             },
             "settings": items,
             "warnings": list(resolved.warnings),
-            "models": model_overview(settings.llm, self.store.environment()),
+            "models": (
+                self.models.overview(settings.llm, self.store.environment())
+                if self.models is not None else None
+            ),
+            "chatgpt": self.chatgpt.status() if self.chatgpt is not None else disconnected().as_dict(),
             "environment": [
                 {"name": name, "value": self.store.environment().get(name) or None, "description": text}
                 for name, text in ENVIRONMENT_ONLY

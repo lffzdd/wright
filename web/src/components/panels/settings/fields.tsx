@@ -84,13 +84,15 @@ export function SettingRow({ item, ctx, control, stacked = false, problem, confi
         {ctx.showKeys && <code className="runtime-key">{item.key}</code>}
         {elsewhere && <span className="hint">{tr(`web.settings.row.in_use_${item.source}`, { value: display(item.value) || tr("web.runtime.empty") })}</span>}
       </div>}
+      {locked && <p className="settings-locked-note">
+        <LockSimple size={12} weight="bold" aria-hidden="true" />
+        <span>{tr("web.settings.locked_note", { name: item.env_set ?? item.env.join(" / ") })}</span>
+      </p>}
       {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
     </div>
     <div className="runtime-control">
       {body}
       <div className="settings-row-tools">
-        {locked && <span className="settings-lock" role="img" aria-label={tr("web.settings.locked_by", { name: item.env.join(" / ") })}
-          title={tr("web.settings.locked_by", { name: item.env.join(" / ") })}><LockSimple size={14} /></span>}
         {menu.length > 0 && <MenuButton label={tr("web.settings.row.more", { name: label })} items={menu}>
           <DotsThree size={16} weight="bold" />
         </MenuButton>}

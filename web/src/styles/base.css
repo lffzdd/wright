@@ -120,6 +120,7 @@
   --red-soft: var(--del-bg);
   --accent-ink: var(--on-accent);
   --radius-xs: 4px;
+  --font: var(--font-sans);
 }
 * { box-sizing: border-box; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 html, body, #root { margin: 0; height: 100%; }
@@ -216,6 +217,17 @@ html.light {
   --active: rgba(0, 0, 0, 0.075);
 }
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+
+/* ── [data-tip] ── original Loom hover tip (agent-harness-ui). */
+[data-tip] { position: relative; }
+[data-tip]:hover::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 50%;
+  transform: translateX(-50%); white-space: nowrap; background: var(--text); color: var(--bg);
+  font: 400 11.5px/1.4 var(--font); padding: 4px 8px; border-radius: 6px; pointer-events: none; z-index: 80;
+}
+[data-tip-pos="bottom"]:hover::after { bottom: auto; top: calc(100% + 7px); }
+[aria-expanded="true"][data-tip]:hover::after { display: none; }
+[data-tip-pos="left"]:hover::after { left: auto; right: 0; transform: none; }
 .pill, .search-trigger, .select, .icon-button, .button {
   background: var(--bg-card);
   border-radius: var(--radius-md);

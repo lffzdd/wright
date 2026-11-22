@@ -112,7 +112,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     ),
     SettingSpec(
         "llm.models", "list", (), env=("WRIGHT_MODELS",),
-        description="Models offered by the model picker; empty offers catalog models whose provider is reachable.",
+        description="Models offered by the model picker; empty offers the presets and listed models of every ready provider.",
     ),
     SettingSpec(
         "llm.memory_model", "str", "", env=("OPENAI_MEMORY_MODEL",), project_safe=True,
@@ -132,13 +132,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Prices for models the built-in list lacks or prices differently, as model=input/output[/cache_read] in USD per million tokens.",
     ),
     SettingSpec(
-        "llm.transport", "choice", "auto", env=("WRIGHT_LLM_TRANSPORT",),
-        choices=("auto", "chat", "responses", "messages"),
-        description="Model API: chat completions, responses, Anthropic messages, or chosen from the endpoint.",
-    ),
-    SettingSpec(
-        "llm.base_url", "str", "", env=("OPENAI_BASE_URL",), fail_closed=True,
-        description="OpenAI-compatible endpoint for every model, sent with OPENAI_API_KEY; empty picks the endpoint of a catalog model's provider.",
+        "llm.model_list_refresh_hours", "int", 24, env=("WRIGHT_MODEL_LIST_REFRESH_HOURS",), minimum=0,
+        description="Hours before a provider's fetched model list is fetched again in the background; 0 only fetches on Refresh.",
     ),
     SettingSpec(
         "session.auto_title", "bool", True, env=("WRIGHT_AUTO_TITLE",),
@@ -225,8 +220,7 @@ class LlmSettings:
     context_limit: int = 0
     context_limits: tuple[str, ...] = ()
     prices: tuple[str, ...] = ()
-    transport: str = "auto"
-    base_url: str = ""
+    model_list_refresh_hours: int = 24
 
 
 @dataclass(frozen=True)

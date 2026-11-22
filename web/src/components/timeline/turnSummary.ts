@@ -7,7 +7,12 @@ export type TurnSummary = {
   toolCalls: number; files: number; additions: number; deletions: number; ended: "done" | "failed" | "cancelled";
   fileChanges?: TurnFileChange[];
   /** Present only when the server reports turn totals. */
-  elapsedMs?: number; tokens?: number; costUsd?: number; suggestions?: string[];
+  elapsedMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+  modelTurns?: number;
+  suggestions?: string[];
 };
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -60,10 +65,11 @@ export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): M
       turns.set(key, turn);
     }
     if (typeof item.turn_elapsed_ms === "number") turn.elapsedMs = item.turn_elapsed_ms;
+    if (typeof item.model_turns === "number") turn.modelTurns = item.model_turns;
     if (item.turn_usage) {
       const usage = item.turn_usage;
-      const tokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
-      if (tokens > 0) turn.tokens = tokens;
+      if (usage.input_tokens != null) turn.inputTokens = usage.input_tokens;
+      if (usage.output_tokens != null) turn.outputTokens = usage.output_tokens;
       if (typeof usage.cost_usd === "number") turn.costUsd = usage.cost_usd;
     }
     if (item.suggestions?.length) turn.suggestions = item.suggestions;

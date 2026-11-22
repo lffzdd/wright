@@ -66,12 +66,20 @@ def stack(tmp_path_factory):
     env = {**os.environ, "FAKE_LLM_QUEUE": str(queue), "FAKE_LLM_LOG": str(root / "requests.jsonl")}
     model = subprocess.Popen([sys.executable, str(HERE / "fake_llm.py"), str(llm_port)], env=env)
     web_log = (root / "web.log").open("w")
+    # The fake endpoint is a user provider that lists fake-model.
+    home = root / "home"
+    (home / "cache" / "models").mkdir(parents=True)
+    (home / "providers.json").write_text(json.dumps(
+        {"providers": {"fake": {"name": "Fake", "base_url": f"http://127.0.0.1:{llm_port}/v1"}}}
+    ))
+    (home / "cache" / "models" / "fake.json").write_text(json.dumps(
+        {"models": ["fake-model"], "fetched_at": time.time(), "error": ""}
+    ))
     web = subprocess.Popen(
         [sys.executable, "-m", "wright.main", "--ui", "web", "--no-open",
          "--web-port", str(web_port), "--workspace", str(workspace)],
-        env={**os.environ, "OPENAI_BASE_URL": f"http://127.0.0.1:{llm_port}/v1",
-             "OPENAI_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
-             "WRIGHT_HOME": str(root / "home")},
+        env={**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
+             "WRIGHT_HOME": str(home)},
         stdout=web_log, stderr=subprocess.STDOUT,
     )
     url = ""

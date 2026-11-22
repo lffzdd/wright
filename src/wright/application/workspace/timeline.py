@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...domain.model.session import USER_AUTHORED_SOURCES, USER_INTERJECTION_SOURCE
+from ...domain.model.session import (
+    TERMINAL_RUN_STATUSES,
+    USER_AUTHORED_SOURCES,
+    USER_INTERJECTION_SOURCE,
+)
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 
 _SHELL = frozenset({"shell"})
@@ -110,21 +114,59 @@ def project_timeline(
 _UNSUCCESSFUL = frozenset({"failed", "cancelled", "interrupted"})
 
 
+def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
+    """Elapsed, usage and model-round count for a finished user run's result row."""
+    fields: dict[str, Any] = {}
+    started = getattr(run, "started_at", None)
+    ended = getattr(run, "ended_at", None)
+    if isinstance(started, (int, float)) and isinstance(ended, (int, float)) and ended >= started:
+        fields["turn_elapsed_ms"] = int((ended - started) * 1000)
+    usage = getattr(run, "usage", None) or {}
+    if isinstance(usage, dict):
+        prompt = int(usage.get("prompt_tokens") or 0)
+        completion = int(usage.get("completion_tokens") or 0)
+        cache_read = int(usage.get("cache_read_tokens") or 0)
+        if prompt or completion or cache_read:
+            turn_usage: dict[str, Any] = {"input_tokens": prompt, "output_tokens": completion}
+            if cache_read:
+                turn_usage["cache_read_tokens"] = cache_read
+            unpriced = int(usage.get("unpriced_requests") or 0)
+            cost = usage.get("cost_usd")
+            if unpriced == 0 and isinstance(cost, (int, float)) and cost:
+                turn_usage["cost_usd"] = float(cost)
+            fields["turn_usage"] = turn_usage
+    run_id = str(getattr(run, "run_id", "") or "")
+    rounds = sum(
+        1 for turn in getattr(session, "turns", None) or []
+        if str(getattr(turn, "run_id", "") or "") == run_id
+    )
+    if rounds:
+        fields["model_turns"] = rounds
+    return fields
+
+
+def _user_positions(items: list[dict[str, Any]]) -> list[int]:
+    return [
+        index for index, item in enumerate(items)
+        if item.get("kind") == "text" and item.get("role") == "user" and not item.get("interjection")
+    ]
+
+
 def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled user turn ended.
 
     Runs are created in the order people sent messages, so the n-th user Run
     belongs to the n-th user message. Alignment starts from the newest turn,
     which keeps recent history right even if an old Run never recorded input.
+    Terminal runs also stamp elapsed, usage and model-round count on the last
+    item of that slice so the result row can show them. Completed runs do not
+    get a status item.
     """
     runs = [
         run for run in (getattr(session, "runs", {}) or {}).values()
         if getattr(run, "source", "") == "user_input"
     ]
-    user_positions = [
-        index for index, item in enumerate(items)
-        if item.get("kind") == "text" and item.get("role") == "user" and not item.get("interjection")
-    ]
+    user_positions = _user_positions(items)
     if not runs or not user_positions:
         return items
     pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
@@ -143,16 +185,27 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
             "text": str(getattr(run, "error", "") or "") if status != "cancelled" else "",
             "order": items[end_of[position] - 1].get("order", 0) if end_of[position] else 0,
         }
-    if not inserts:
-        return items
-    result: list[dict[str, Any]] = []
-    for index, item in enumerate(items):
-        if index in inserts:
-            result.append(inserts[index])
-        result.append(item)
-    if len(items) in inserts:
-        result.append(inserts[len(items)])
-    return result
+    if inserts:
+        result: list[dict[str, Any]] = []
+        for index, item in enumerate(items):
+            if index in inserts:
+                result.append(inserts[index])
+            result.append(item)
+        if len(items) in inserts:
+            result.append(inserts[len(items)])
+        items = result
+        user_positions = _user_positions(items)
+        pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
+        boundaries = [*user_positions[1:], len(items)]
+        end_of = dict(zip(user_positions, boundaries, strict=True))
+    for position, run in pairs:
+        if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
+            continue
+        end = end_of[position]
+        if end <= 0:
+            continue
+        items[end - 1].update(run_result_fields(run, session))
+    return items
 
 
 def _tool_item(execution: Any, order: int) -> dict[str, Any]:
@@ -276,4 +329,4 @@ def _text(message: dict[str, Any]) -> str:
     return content.strip() if isinstance(content, str) else ""
 
 
-__all__ = ["project_accessed_files", "project_subagents", "project_timeline"]
+__all__ = ["project_accessed_files", "project_subagents", "project_timeline", "run_result_fields"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ....domain.gateway.knowledge_provider import IKnowledgeProvider, KnowledgeProvider
@@ -116,18 +117,18 @@ def build_knowledge_tools(provider: KnowledgeProvider | IKnowledgeProvider) -> l
 
 
 def optional_knowledge_tools(
-    knowledge: KnowledgeSettings | None = None, *, enabled: bool | None = None
+    knowledge: KnowledgeSettings, *, api_key: Callable[[], str], enabled: bool | None = None
 ) -> list[Tool]:
     """未显式启用时返回空列表，避免不可用工具占住每个新会话。
 
-    ``enabled`` (--with-rag) overrides ``knowledge.enabled``.
+    ``enabled`` (--with-rag) overrides ``knowledge.enabled``. ``api_key`` returns
+    the SiliconFlow key and is only called on the first search.
     """
-    knowledge = knowledge or KnowledgeSettings()
     is_active = enabled if enabled is not None else knowledge.enabled
     if not is_active:
         return []
 
-    return build_knowledge_tools(RagKnowledgeProvider.from_settings(knowledge))
+    return build_knowledge_tools(RagKnowledgeProvider.from_settings(knowledge, api_key))
 
 
 __all__ = [

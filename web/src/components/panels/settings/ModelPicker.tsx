@@ -3,7 +3,7 @@ import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ModelOverview } from "../../../types";
 import { formatTokens, formatUsd } from "./fields";
 
-type Option = CatalogModelInfo & { reachable: boolean; providerName: string };
+type Option = CatalogModelInfo & { reachable: boolean; providerName: string; providerState: string };
 
 /** Catalog models, reachable providers first, filtered by what was typed. */
 function useOptions(overview: ModelOverview | undefined, query: string, exclude: readonly string[]): Option[] {
@@ -13,11 +13,17 @@ function useOptions(overview: ModelOverview | undefined, query: string, exclude:
     const needle = query.trim().toLowerCase();
     const skip = new Set(exclude.map((name) => name.toLowerCase()));
     return overview.models
-      .filter((model) => !skip.has(model.name.toLowerCase()))
-      .filter((model) => !needle || model.name.toLowerCase().includes(needle) || (providers.get(model.provider)?.name ?? "").toLowerCase().includes(needle))
+      .filter((model) => !skip.has(model.ref.toLowerCase()))
+      .filter((model) => !needle || model.ref.toLowerCase().includes(needle)
+        || (providers.get(model.provider)?.name ?? "").toLowerCase().includes(needle))
       .map((model) => {
         const provider = providers.get(model.provider);
-        return { ...model, reachable: Boolean(provider?.reachable), providerName: provider?.name ?? model.provider };
+        return {
+          ...model,
+          reachable: provider?.status === "ready",
+          providerName: provider?.name ?? model.provider,
+          providerState: provider?.status ?? "needs_key",
+        };
       })
       .sort((a, b) => {
         if (a.reachable !== b.reachable) return a.reachable ? -1 : 1;
@@ -30,8 +36,8 @@ function useOptions(overview: ModelOverview | undefined, query: string, exclude:
 }
 
 /**
- * A text field that suggests catalog models. Any name can still be typed:
- * a model outside the catalog works with a custom endpoint.
+ * A text field that suggests known models. Any name can still be typed:
+ * provider/model reaches any model a provider serves.
  */
 export function ModelPicker({ label, value, placeholder, overview, disabled = false, exclude = [], clearOnCommit = false, onCommit }: {
   label: string;
@@ -94,7 +100,7 @@ export function ModelPicker({ label, value, placeholder, overview, disabled = fa
       onKeyDown={(event) => {
         if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); setActive((index) => Math.min(index + 1, shown.length - 1)); }
         else if (event.key === "ArrowUp") { event.preventDefault(); setActive((index) => Math.max(index - 1, -1)); }
-        else if (event.key === "Enter") { event.preventDefault(); commit(active >= 0 && shown[active] ? shown[active].name : draft); }
+        else if (event.key === "Enter") { event.preventDefault(); commit(active >= 0 && shown[active] ? shown[active].ref : draft); }
         else if (event.key === "Escape") {
           event.preventDefault();
           if (open) { setOpen(false); setActive(-1); } else setDraft(clearOnCommit ? "" : value);
@@ -107,17 +113,17 @@ export function ModelPicker({ label, value, placeholder, overview, disabled = fa
         if (index === 0 || shown[index - 1].provider !== option.provider) {
           rows.push(<li key={`group:${option.provider}`} role="presentation" className="model-group">
             {option.providerName}
-            {!option.reachable && <span className="model-group-note">{tr("web.models.no_key_short")}</span>}
+            {!option.reachable && <span className="model-group-note">{tr(`web.providers.status.${option.providerState}`)}</span>}
           </li>);
         }
         rows.push(<li
-          key={option.name}
+          key={option.ref}
           id={`${listId}-${index}`}
           data-index={index}
           role="option"
           aria-selected={index === active}
           className={`model-option${option.reachable ? "" : " unreachable"}`}
-          onMouseDown={(event) => { event.preventDefault(); commit(option.name); }}
+          onMouseDown={(event) => { event.preventDefault(); commit(option.ref); }}
           onMouseEnter={() => setActive(index)}
         >
           <span className="model-option-name">{option.name}</span>

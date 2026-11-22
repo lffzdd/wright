@@ -4,7 +4,7 @@ import type { RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import { SettingRow, type FieldContext } from "./fields";
 import type { HooksState, McpConfigState, PermissionDefaultsState, SecretsState, SkillSwitchesState } from "./resources";
-import type { RuntimeSettingsState } from "./useRuntimeSettings";
+import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
 export type SectionId = "general" | "models" | "context" | "permissions" | "tools" | "memory" | "knowledge" | "advanced";
 export const SECTIONS: SectionId[] = ["general", "models", "context", "permissions", "tools", "memory", "knowledge", "advanced"];
@@ -24,6 +24,8 @@ export type SectionContext = {
   projectId: string | null;
   searching: boolean;
   runtime: RuntimeSettingsState;
+  /** Runs one write and reports it in the page header. */
+  run: Run;
   field: FieldContext;
   secrets: SecretsState;
   permissions: PermissionDefaultsState;

@@ -310,8 +310,6 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── Tool rows: a check or spinner says how each call ended ───────────────── */
 
-/* ── Turn footer: what a finished turn did ────────────────────────────────── */
-.turn-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 22px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Wrapper only: children must still participate in timeline subgrid. */
 .timeline .tool-group { display: contents; }
 /* Tool rows: icon, arguments, meta and status. */
@@ -370,35 +368,46 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .plan-card .todo li.active .cb { border-color: var(--accent); }
 .timeline .plan-card .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
 .timeline .plan-card .todo li.active .tx { font-weight: 500; }
-.timeline .turn-footer-block { margin: 2px 0 6px; display: grid; gap: 0; }
+.timeline .turn-footer-block { margin: 0; display: grid; gap: 0; }
+
+/* ── .sum ── original Loom file card (agent-harness-ui). */
+.timeline .sum { margin: 14px 0 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elev); overflow: hidden; }
+.timeline .sum .ic { display: block; flex: none; }
+.timeline .sum-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 9px 14px; font-size: 13px; font-weight: 500; border-bottom: 1px solid var(--border); }
 .timeline .sum-head .nums { font-family: var(--font-mono); font-size: 12px; font-weight: 400; }
-
-/* ── .sum-row ── */
-.timeline .sum-row:hover:not(:disabled) { background: var(--hover); }
-.timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
+.timeline .sum-head .spacer { flex: 1; }
+/* Original is `.btn.ghost.sm`: inherit the head colour, hover only tints the fill. */
+.timeline .sum-head .text-button {
+  display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 8px; font-size: 12.5px; font-weight: 500; font-family: var(--font-sans);
+  color: inherit; background: transparent; white-space: nowrap;
+}
+.timeline .sum-head .text-button:hover:not(:disabled) { background: var(--bg-hover); color: inherit; }
+.timeline .sum-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 14px;
+  border: 0; background: none; color: inherit; text-align: inherit;
+  font-family: var(--font-mono); font-size: 12.5px; transition: background .12s;
+}
+.timeline .sum-row:hover { background: var(--bg-hover); }
 .timeline .sum-row .ic { color: var(--text-3); }
+.timeline .sum-row .fs { margin-left: auto; font-size: 12px; }
 
-/* ── .turn-foot ── */
-/* One row per turn: the reply's actions, then quiet stats right beside them. */
-.timeline .turn-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-height: 28px; }
+/* ── .turn-foot ── original Loom endTurn. */
+.timeline .turn-foot {
+  display: flex; align-items: center; gap: 8px; margin-top: 12px;
+  font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; min-height: 26px;
+}
+.timeline .turn-foot .ok { color: var(--green); }
+.timeline .turn-foot .warn { color: var(--amber); }
 .timeline .turn-foot .sep { opacity: .5; }
-.timeline .tf-stats { margin-left: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.timeline .tf-status { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
-.timeline .tf-status.warn { color: var(--warning); }
-.timeline .tf-status.danger { color: var(--danger); }
-/* Clickable like the icon buttons beside it: a soft pill on hover, no underline. */
-.timeline .tf-tools { padding: 2px 6px; margin: 0 -6px; border-radius: 6px; font: inherit; color: inherit; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.timeline .tf-tools:hover { color: var(--text-primary); background: var(--hover); text-decoration: none; }
+.timeline .turn-foot .tf-meta { opacity: .55; }
+.timeline .turn-foot .ic { display: block; flex: none; }
 
-/* ── .tf-actions ── */
-/* Older turns show their actions on hover or focus; the newest keeps them in view. */
-.timeline .tf-actions { display: flex; gap: 2px; margin-left: -6px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.timeline .turn:hover .tf-actions, .timeline .tf-actions:focus-within,
-.timeline .turn-footer-block.latest .tf-actions { opacity: 1; }
-/* An older turn with no stats takes no row: its hover actions float into the gap before the next prompt. */
-.timeline .turn-footer-block:not(.latest) .turn-foot:not(:has(.tf-stats)) { min-height: 0; height: 0; margin-top: 2px; overflow: visible; align-items: flex-start; }
-.timeline .tf-actions .icon-button { width: 28px; height: 28px; color: var(--text-muted); }
-.timeline .tf-actions .icon-button:hover { background: var(--hover); color: var(--text-primary); }
+/* ── .tf-actions ── original: appear while the pointer is on the turn. */
+.timeline .tf-actions { margin-left: auto; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+.timeline .turn:hover .tf-actions, .timeline .tf-actions:focus-within { opacity: 1; }
+.timeline .tf-actions .icon-button { width: 26px; height: 26px; color: var(--text-3); }
+.timeline .tf-actions .icon-button:hover { color: var(--text); background: transparent; }
 @media (hover: none) {
   .timeline .tf-actions { opacity: 1; } }
 

@@ -689,9 +689,16 @@ class WrightTUI(App):
         if not self._model_change_available():
             return
         current = str(self.service.summary()["model"]) if self.service is not None else str(self.rt.llm.model)
-        settings = getattr(self.rt, "settings", None)
-        configured = settings.llm.models if settings is not None else ()
-        model = await self.push_screen_wait(ModelModal(available_models(current, configured), current))
+        if self.service is not None:
+            choices = self.service.model_choices()
+        else:
+            choose = getattr(self.rt, "model_choices", None)
+            settings = getattr(self.rt, "settings", None)
+            choices = (
+                tuple(choose(current)) if callable(choose)
+                else available_models(current, settings.llm.models if settings is not None else ())
+            )
+        model = await self.push_screen_wait(ModelModal(choices, current))
         if model:
             self._set_model(model)
 

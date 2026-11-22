@@ -1,7 +1,8 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, SkillView, ChangeActionResult, ChangePatch,
   ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, McpConfigView, McpServerForm,
-  PermissionDefaultsView, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary, SettingScope,
+  PermissionDefaultsView, ProviderForm, ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView,
+  SessionSummary, SettingScope,
   SkillSwitchesView, Snapshot,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
@@ -67,6 +68,21 @@ export const api = {
   runtimeSettings: (projectId: string | null) => json<RuntimeSettingsView>(settingsPath(projectId)),
   setRuntimeSetting: (projectId: string | null, body: { scope: SettingScope; key: string; value: unknown }) => json<RuntimeSettingsView>(settingsPath(projectId), { method: "PUT", body: JSON.stringify(body) }),
   secrets: () => json<SecretsView>("/api/v1/settings/secrets"),
+  chatgptLogin: () => json<{ ok: boolean; connected: boolean; sharing: boolean; email: string; usage_url: string }>(
+    "/api/v1/settings/chatgpt/login",
+    { method: "POST", body: JSON.stringify({}) },
+  ),
+  chatgptLogout: () => json<{ connected: boolean; sharing: boolean; email: string; usage_url: string }>(
+    "/api/v1/settings/chatgpt",
+    { method: "DELETE" },
+  ),
+  addProvider: (body: ProviderForm) => json<ProviderStatus>("/api/v1/settings/providers", { method: "POST", body: JSON.stringify(body) }),
+  updateProvider: (id: string, body: Partial<Pick<ProviderStatus, "name" | "base_url" | "protocol" | "enabled">>) =>
+    json<ProviderStatus>(`/api/v1/settings/providers/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  removeProvider: (id: string) => json<{ ok: boolean }>(`/api/v1/settings/providers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  refreshProviderModels: (id: string) => json<{ count: number; fetched_at: number; error: string | null }>(
+    `/api/v1/settings/providers/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({}) },
+  ),
   // A null or empty value removes the key. The response never carries a value.
   setSecret: (name: string, value: string | null) => json<SecretsView>(`/api/v1/settings/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   permissionDefaults: (projectId: string | null) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions`),

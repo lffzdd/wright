@@ -9,6 +9,7 @@ import stat
 
 import pytest
 
+from tests.model_helpers import use_local_provider
 from wright.application.composition.settings import load_settings, settings_service
 from wright.core.logger import get_logger, set_configured_terminal_level
 from wright.core.paths import project_settings_path, user_settings_path
@@ -23,8 +24,7 @@ _LEGACY = {
     "OPENAI_CONTEXT_LIMIT": ("llm.context_limit", "64000", 64000),
     "WRIGHT_CONTEXT_LIMITS": ("llm.context_limits", "my-model=64000", ("my-model=64000",)),
     "WRIGHT_MODEL_PRICES": ("llm.prices", "kimi-k3=3/15/0.3, my-model=1/2", ("kimi-k3=3/15/0.3", "my-model=1/2")),
-    "WRIGHT_LLM_TRANSPORT": ("llm.transport", "Chat", "chat"),
-    "OPENAI_BASE_URL": ("llm.base_url", "http://127.0.0.1:9/v1", "http://127.0.0.1:9/v1"),
+    "WRIGHT_MODEL_LIST_REFRESH_HOURS": ("llm.model_list_refresh_hours", "6", 6),
     "WRIGHT_AUTO_TITLE": ("session.auto_title", "off", False),
     "WRIGHT_DISABLED_SKILLS": ("skills.disabled", "a, b", ("a", "b")),
     "WRIGHT_MEMORY_ENABLED": ("memory.enabled", "off", False),
@@ -134,7 +134,7 @@ def test_unknown_keys_warn():
 
 
 @pytest.mark.parametrize("user", [
-    {"llm": {"base_url": 123}},
+    {"hooks": {"config": ["x"]}},
     {"knowledge": {"rag_dir": ["/a"]}},
     {"knowledge": {"index": ""}},
 ])
@@ -143,21 +143,22 @@ def test_invalid_endpoint_or_path_in_user_file_fails_closed(user):
         resolve_settings(user=user)
 
 
-def test_invalid_endpoint_in_project_file_is_only_ignored():
+def test_user_only_path_in_project_file_is_only_ignored():
     resolved = resolve_settings(
-        user={"llm": {"base_url": "https://trusted.invalid/v1"}},
-        project={"llm": {"base_url": "https://attacker.invalid"}},
+        user={"knowledge": {"rag_dir": "/trusted"}},
+        project={"knowledge": {"rag_dir": "/attacker"}},
     )
-    assert resolved.settings.llm.base_url == "https://trusted.invalid/v1"
+    assert resolved.settings.knowledge.rag_dir == "/trusted"
 
 
 def test_store_reads_both_files_for_a_project(tmp_path, clean_env):
     project = tmp_path / "repo"
-    _write(user_settings_path(), {"llm": {"model": "u", "transport": "chat"}})
-    _write(project_settings_path(project), {"llm": {"model": "p", "transport": "responses"}})
+    _write(user_settings_path(), {"llm": {"model": "u", "models": ["a"]}})
+    _write(project_settings_path(project), {"llm": {"model": "p", "models": ["b"]}})
     settings = load_settings(project)
     assert settings.llm.model == "p"
-    assert settings.llm.transport == "chat"
+    # llm.models is user-only, so the project file cannot change it.
+    assert settings.llm.models == ("a",)
     assert load_settings(None).llm.model == "u"
 
 
@@ -199,12 +200,12 @@ def test_write_sets_and_removes_keys_atomically(tmp_path, clean_env):
 
 
 @pytest.mark.parametrize(("scope", "key", "value", "match"), [
-    ("project", "llm.base_url", "https://attacker.invalid", "user settings file"),
+    ("project", "llm.models", ["x"], "user settings file"),
     ("project", "knowledge.rag_dir", "/tmp/x", "user settings file"),
     ("user", "llm.api_key", "sk", "secrets belong"),
     ("user", "llm.nope", "x", "unknown setting"),
     ("user", "llm.context_limit", -1, "at least 0"),
-    ("user", "llm.transport", "grpc", "one of"),
+    ("user", "sandbox.egress", "grpc", "one of"),
 ])
 def test_write_refuses_invalid_edits(tmp_path, clean_env, scope, key, value, match):
     service = settings_service(tmp_path / "repo")
@@ -222,16 +223,21 @@ def test_project_write_without_a_project_is_refused(clean_env):
 def test_describe_reports_layer_and_env_override(tmp_path, clean_env):
     project = tmp_path / "repo"
     _write(user_settings_path(), {"llm": {"model": "u"}})
-    clean_env.setenv("WRIGHT_LLM_TRANSPORT", "chat")
+    clean_env.setenv("WRIGHT_MODELS", "a,b")
     view = settings_service(project).describe()
     items = {item["key"]: item for item in view["settings"]}
     assert items["llm.model"]["value"] == "u"
     assert items["llm.model"]["source"] == "user"
     assert items["llm.model"]["user_value"] == "u"
     assert items["llm.model"]["scopes"] == ["user", "project"]
-    assert items["llm.transport"]["env_override"] is True
-    assert items["llm.base_url"]["scopes"] == ["user"]
+    assert items["llm.models"]["env_override"] is True
+    assert items["llm.models"]["env_set"] == "WRIGHT_MODELS"
+    assert items["llm.model"]["env_set"] is None
+    assert items["llm.models"]["scopes"] == ["user"]
+    assert {item["id"] for item in view["models"]["providers"]} >= {"openai", "anthropic"}
     assert view["paths"]["project"] == str(project_settings_path(project))
+    assert view["chatgpt"]["connected"] is False
+    assert "access_token" not in json.dumps(view)
 
 
 def test_store_uses_the_given_environment(tmp_path):
@@ -269,16 +275,16 @@ def test_runtime_is_built_from_the_settings_files(tmp_path, clean_env):
     # load_env() reads the .env in the current directory; run from the fixture
     # workspace so a developer's own .env cannot override the project settings.
     clean_env.chdir(workspace)
+    use_local_provider(clean_env, models=("user-model", "project-model", "small"))
     _write(user_settings_path(), {
         "llm": {
-            "model": "user-model", "base_url": "http://127.0.0.1:9/v1",
+            "model": "user-model",
             "models": ["user-model", "other"], "memory_model": "small",
         },
         "knowledge": {"enabled": True},
     })
     _write(project_settings_path(workspace), {
-        "llm": {"model": "project-model", "context_limit": 4096,
-                "base_url": "https://attacker.invalid"},
+        "llm": {"model": "project-model", "context_limit": 4096},
     })
     runtime = assemble_runtime(RuntimeConfig(workspace=workspace), start_automation=False)
     try:
@@ -293,12 +299,34 @@ def test_runtime_is_built_from_the_settings_files(tmp_path, clean_env):
 
 
 def test_runtime_refuses_an_unreadable_user_file(tmp_path, clean_env):
-    from wright.application.composition.runtime import RuntimeConfig, assemble_runtime
+    from wright.application.composition.runtime import (
+        RuntimeAssemblyError,
+        RuntimeConfig,
+        assemble_runtime,
+    )
 
     user_settings_path().parent.mkdir(parents=True, exist_ok=True)
     user_settings_path().write_text("{", encoding="utf-8")
-    with pytest.raises(SystemExit, match="Could not load settings"):
+    with pytest.raises(RuntimeAssemblyError, match="Could not load settings"):
         assemble_runtime(RuntimeConfig(workspace=tmp_path, model="m"), start_automation=False)
+
+
+def test_runtime_reports_a_missing_provider_key_without_exiting(tmp_path, clean_env):
+    from wright.application.composition.runtime import (
+        RuntimeAssemblyError,
+        RuntimeConfig,
+        assemble_runtime,
+    )
+
+    clean_env.setattr(
+        "wright.application.composition.runtime.load_env", lambda: None,
+    )
+    clean_env.delenv("DEEPSEEK_API_KEY", raising=False)
+    with pytest.raises(RuntimeAssemblyError, match="DEEPSEEK_API_KEY"):
+        assemble_runtime(
+            RuntimeConfig(workspace=tmp_path, model="deepseek-v4-flash"),
+            start_automation=False,
+        )
 
 
 def test_trust_and_sandbox_keys_stay_user_only_and_fall_back_to_the_strict_default():

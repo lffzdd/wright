@@ -29,6 +29,7 @@ dependencies = [
     "uvicorn[standard]>=0.35,<1",
     "python-multipart>=0.0.20",
     "anthropic>=1",
+    "pyjwt[crypto]>=2.8",
 ]
 
 [project.scripts]
@@ -58,7 +59,7 @@ packages = ["src/wright"]
 pythonpath = ["src", "."]
 testpaths = ["tests"]
 addopts = ["-n", "auto", "--dist=worksteal"]
-markers = ["native_sandbox: real OS isolation acceptance (enabled explicitly in CI)", "real_resolver: use the system DNS resolver in network permission checks"]
+markers = ["native_sandbox: real OS isolation acceptance (enabled explicitly in CI)", "real_resolver: use the system DNS resolver in network permission checks", "background_model_lists: let model directories start background model list refreshes"]
 python_files = ["test_*.py"]
 
 [tool.ruff]

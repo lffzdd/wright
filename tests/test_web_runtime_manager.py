@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.model_helpers import use_local_provider
 from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.domain.model.llm import UsageRecord
@@ -359,10 +360,10 @@ def test_manager_set_model_missing_session_is_404(tmp_path):
 def _without_model_keys(monkeypatch):
     """No API key in the environment, so the picker has no catalog presets."""
     from wright.application.composition import runtime as assembly
-    from wright.domain.model.llm.catalog import provider_key_envs
+    from wright.domain.model.llm.providers import ProviderRegistry
 
     monkeypatch.setattr(assembly, "load_env", lambda: None)
-    for name in (*provider_key_envs(), "OPENAI_BASE_URL"):
+    for name in ProviderRegistry().key_envs():
         monkeypatch.delenv(name, raising=False)
 
 
@@ -388,6 +389,18 @@ def test_project_exposes_configured_models_not_a_hardcoded_default(monkeypatch, 
     overridden = cli_manager.project()
     assert overridden["default_model"] == "cli-model"
     assert overridden["models"] == ["cli-model", "deepseek-v4-flash", "deepseek-chat"]
+
+
+def test_create_without_a_provider_key_is_a_recoverable_error(monkeypatch, tmp_path):
+    _without_model_keys(monkeypatch)
+    manager = RuntimeManager(tmp_path, capacity=1, base_args=argparse.Namespace())
+    try:
+        with pytest.raises(RuntimeManagerError, match="DEEPSEEK_API_KEY") as error:
+            manager.create(environment="local", model="deepseek-v4-flash")
+        assert error.value.status_code == 409
+        assert manager.list_sessions() == []
+    finally:
+        manager.shutdown()
 
 
 def test_project_offers_catalog_presets_of_providers_with_a_key(monkeypatch, tmp_path):
@@ -418,8 +431,8 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
 
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("OPENAI_MODEL", "offline")
-    # Not a catalog model: it needs an endpoint and key, as a real one would.
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    # Not a catalog model: it needs a provider that lists it, as a real one would.
+    use_local_provider(monkeypatch, models=("offline",))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
@@ -538,8 +551,8 @@ def offline_manager(monkeypatch, tmp_path):
 
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("OPENAI_MODEL", "offline")
-    # Not a catalog model: it needs an endpoint and key, as a real one would.
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    # Not a catalog model: it needs a provider that lists it, as a real one would.
+    use_local_provider(monkeypatch, models=("offline",))
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())

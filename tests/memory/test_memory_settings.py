@@ -6,6 +6,7 @@ import pytest
 
 from tests.memory.helpers import write
 from tests.memory.test_tools_and_manager import _setup
+from tests.model_helpers import use_local_provider
 from tests.settings.test_settings import _write
 from wright.application.composition.runtime import (
     RuntimeConfig,
@@ -55,8 +56,9 @@ def test_runtime_leaves_memory_out_when_disabled_but_keeps_the_egress_check(tmp_
     workspace = tmp_path / "repo"
     workspace.mkdir()
     monkeypatch.chdir(workspace)
+    use_local_provider(monkeypatch, models=("m",))
     _write(user_settings_path(), {
-        "llm": {"model": "m", "base_url": "http://127.0.0.1:9/v1"},
+        "llm": {"model": "m"},
         "memory": {"enabled": enabled},
     })
     runtime = assemble_runtime(RuntimeConfig(workspace=workspace), start_automation=False)

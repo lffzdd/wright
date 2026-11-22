@@ -65,13 +65,13 @@ def test_set_and_unset_write_the_right_file(runtime):
 
 def test_mentions_an_env_override(runtime, monkeypatch):
     rt, renderer, _project = runtime
-    monkeypatch.setenv("WRIGHT_LLM_TRANSPORT", "chat")
-    dispatch_slash("/settings set llm.transport responses", rt)
-    assert "WRIGHT_LLM_TRANSPORT is set and overrides" in renderer.notices[-1]
+    monkeypatch.setenv("WRIGHT_MODELS", "a")
+    dispatch_slash("/settings set llm.models b", rt)
+    assert "WRIGHT_MODELS is set and overrides" in renderer.notices[-1]
 
 
 @pytest.mark.parametrize(("line", "match"), [
-    ("/settings set --project llm.base_url https://attacker.invalid", "user settings file"),
+    ("/settings set --project llm.models x", "user settings file"),
     ("/settings set llm.context_limit lots", "integer"),
     ("/settings set llm.nope x", "Unknown setting"),
     ("/settings set llm.model", "Usage"),
