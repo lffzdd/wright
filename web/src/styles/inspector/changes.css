@@ -33,8 +33,6 @@ html.light .diff-header {
 .changes-panel .pane-empty > svg { width: 28px; height: 28px; opacity: .6; }
 .changes-panel .pane-empty .empty-small { padding: 0; margin: 0; font-size: 13px; color: var(--text-3); }
 .changes-panel .changes-group-title small { color: var(--text-3); font: 11.5px var(--font-mono); }
-.changes-panel .segmented-option:hover, .files-panel .segmented-option:hover, .context-panel .segmented-option:hover, .ctx-detail .segmented-option:hover, .ctx-request .segmented-option:hover { color: var(--text); }
-.changes-panel .segmented-option[aria-checked="true"], .files-panel .segmented-option[aria-checked="true"], .context-panel .segmented-option[aria-checked="true"], .ctx-detail .segmented-option[aria-checked="true"], .ctx-request .segmented-option[aria-checked="true"] { background: var(--bg-elev-2); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 0 0 1px var(--border); }
 .changes-panel .btn:active:not(:disabled), .files-panel .btn:active:not(:disabled), .files-preview .btn:active:not(:disabled) { transform: translateY(1px); }
 .changes-panel .btn-ghost:hover:not(:disabled), .files-panel .btn-ghost:hover:not(:disabled), .files-preview .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .changes-panel .btn-outline:hover:not(:disabled) { background: var(--bg-elev-2); }
@@ -73,7 +71,6 @@ html.light .diff-header {
 .changes-panel .diff-table .diff-feedback-cell { width: 22px; padding: 0; position: relative; }
 .changes-toolbar, .changes-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .changes-view-switch { min-width: 0; }
-.inspector-body .changes-view-switch .segmented-option { padding: 6px 4px; font-size: var(--text-2xs); font-weight: 500; line-height: 1.25; }
 .changes-toolbar-actions { flex: 0 0 auto; }
 .changes-scope-help { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--text-muted); }
 .changes-summary { font-size: var(--text-sm); font-weight: 500; color: var(--text-secondary); }
@@ -173,7 +170,7 @@ html.light .diff-header {
 
 
 /* ── .changes-fold ── */
-/* Build output and directory folds read as rows of the list: same chevron, padding and divider. */
+/* Directory folds read as rows of the list: same chevron, padding and divider. */
 .changes-fold > summary {
   display: flex; align-items: center; gap: 8px; min-width: 0; list-style: none; cursor: pointer;
   padding: 6px 10px 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg-elev);
@@ -208,5 +205,3 @@ html.light .diff-header {
   padding-top: 5px; padding-bottom: 5px; border-bottom: 0;
 }
 .changes-fold > summary { padding-top: 5px; padding-bottom: 5px; }
-.changes-action-slot { display: block; width: 26px; height: 1px; }
-.changes-summary-note { color: var(--text-muted); font-size: var(--text-xs); font-weight: 400; }

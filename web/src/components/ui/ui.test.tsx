@@ -7,6 +7,7 @@ import { SessionRail } from "../session/SessionRail";
 import { confirmDialog, DialogHost, promptDialog } from "./dialogs";
 import { MenuButton } from "./Menu";
 import { Select } from "./Select";
+import { SegmentedControl } from "./SegmentedControl";
 
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -52,6 +53,25 @@ describe("MenuButton", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     expect(onSelect).toHaveBeenCalledOnce();
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
+
+describe("SegmentedControl", () => {
+  it("uses the shared .seg skin and selects by aria-checked", () => {
+    const onChange = vi.fn();
+    render(<SegmentedControl ariaLabel="Scope" value="session" onChange={onChange}
+      options={[{ value: "git", label: "Uncommitted" }, { value: "session", label: "This session" }]} />);
+    const group = screen.getByRole("radiogroup", { name: "Scope" });
+    expect(group.classList.contains("seg")).toBe(true);
+    const session = screen.getByRole("radio", { name: "This session" });
+    const git = screen.getByRole("radio", { name: "Uncommitted" });
+    expect(session.getAttribute("aria-checked")).toBe("true");
+    expect(git.getAttribute("aria-checked")).toBe("false");
+    expect(session.classList.contains("active")).toBe(false);
+    fireEvent.click(git);
+    expect(onChange).toHaveBeenCalledWith("git");
+    fireEvent.click(session);
+    expect(onChange).not.toHaveBeenCalledTimes(2);
   });
 });
 

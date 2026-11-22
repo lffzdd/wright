@@ -143,9 +143,6 @@ body.inspector-resizing * {
 .inspector-plan .section-label { height: 15px; padding: 0 4px; }
 .current-step { padding: 1px 5px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); font-size: var(--text-2xs); font-weight: 700; text-transform: uppercase; }
 
-/* ── .segmented ── */
-.segmented { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card-secondary); align-self: flex-start; }
-.segmented button { height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--text-sm); cursor: pointer; white-space: nowrap; }
 .inspector-backdrop { display: none; }
 @media (max-width: 1024px) {
   .inspector-backdrop { display: block; position: fixed; inset: 38px 0 0; background: var(--backdrop-soft); border: 0; z-index: 24; animation: fade-in 200ms var(--ease-out); }
@@ -158,18 +155,6 @@ body.inspector-resizing * {
 @media (max-width: 1180px) {
   .inspector.narrow-open { transition: transform .28s var(--ease), visibility 0s; }
 }
-.segmented-control {
-  display: flex; width: 100%; padding: 2px; gap: 2px;
-  border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-card-secondary);
-}
-
-/* ── .segmented-option ── */
-.segmented-option {
-  flex: 1 1 0; min-width: 0; border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-secondary); font-size: var(--text-xs); font-weight: 600; line-height: 1.2;
-  padding: 7px 3px; cursor: pointer; text-align: center;
-}
-.segmented-option:disabled { opacity: .6; cursor: not-allowed; }
 /* Inspector: one quiet line instead of a stack of empty cards. */
 .inspector-task-empty { margin: 4px 2px 0; }
 /* Destructive actions look like their neighbours until pointed at. */

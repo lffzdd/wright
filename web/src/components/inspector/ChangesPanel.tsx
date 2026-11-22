@@ -6,9 +6,9 @@ import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import type { ChangeAction, ChangePatch, ChangesSummary, GitChange, GitChangeScope, ReviewChange, ViewState } from "../../types";
-import { ActionSlots, ChangeFold } from "./ChangeFold";
+import { ChangeFold } from "./ChangeFold";
 import { CommitBar } from "./CommitBar";
-import { isGenerated, layoutRows } from "./changeTree";
+import { layoutRows } from "./changeTree";
 
 type Row = GitChange & { review?: ReviewChange };
 type Group = GitChangeScope | "session";
@@ -352,40 +352,22 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       {groupRows(group, rows)}
     </section>;
   };
-  // A fold opens by itself when it holds a file opened from elsewhere.
-  const holdsOpen = (group: Group, rows: Row[]) => rows.some((row) => isOpen({ group, path: row.path })) || undefined;
-  const generatedFold = (group: Group, rows: Row[]) => {
-    const total = sumStats(rows);
-    const slots = (onOpenFile ? 1 : 0) + (group === "unstaged" ? 2 : 1);
-    const aside = <><span className="changes-file-stats"><span className="stat-add">+{total.add}</span>
-      <span className="stat-del">−{total.del}</span></span><ActionSlots count={slots} /></>;
-    return <ChangeFold className="changes-generated" title={tr("web.changes.generated", { count: rows.length })}
-      aside={aside} open={holdsOpen(group, rows)}>{rows.map((row) => fileRow(group, row))}</ChangeFold>;
-  };
-  // Build output first, so it is seen without scrolling past every reviewed file.
   const groupRows = (group: Group, rows: Row[]) => {
-    const { folded, visible, entries } = layoutRows(rows);
-    const generated = folded.length > 0 && generatedFold(group, folded);
-    if (!entries.length) {
-      return <>{generated}
-        {visible.length > 0 && <div className="changes-file-list">{visible.map((row) => fileRow(group, row))}</div>}</>;
-    }
-    return <>{generated}<div className="changes-file-list">{entries.map((entry) => entry.kind === "file"
+    const entries = layoutRows(rows);
+    if (!entries.length) return null;
+    return <div className="changes-file-list">{entries.map((entry) => entry.kind === "file"
       ? fileRow(group, entry.row)
       : <ChangeFold key={entry.dir} className="changes-dir" open
         title={<><bdi>{entry.dir}</bdi><small>{entry.rows.length}</small></>}>
-        {entry.rows.map((row) => fileRow(group, row, false))}</ChangeFold>)}</div></>;
+        {entry.rows.map((row) => fileRow(group, row, false))}</ChangeFold>)}</div>;
   };
 
-  const expandable = allRows.filter((row) => !isGenerated(row.path));
-  const allOpen = expandable.length > 0 && expandable.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
+  const allOpen = allRows.length > 0 && allRows.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
   const toggleAll = () => {
     if (allOpen) { setExpanded([]); return; }
-    setExpanded(groupsShown.flatMap((group) => rowsOf(group).filter((row) => !isGenerated(row.path)).map((row) => ({ group, path: row.path }))));
+    setExpanded(groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
   };
   const showSummary = !!owned && !error && owned.git !== false && allRows.length > 0;
-  const generatedCount = new Set(groupsShown.flatMap((group) => layoutRows(rowsOf(group)).folded)
-    .map((row) => row.path)).size;
 
   return <div className="changes-panel" ref={panelRef}>
     <div className="changes-top" ref={topRef}>
@@ -396,7 +378,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
           onChange={setView} />
         <div className="changes-toolbar-actions">
           <span className="changes-scope-info" title={tr(`web.changes.help.${view}`)} aria-hidden="true"><Info size={14} /></span>
-          {expandable.length > 0 && expandable.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-btn sm" onClick={toggleAll}
+          {allRows.length > 0 && allRows.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-btn sm" onClick={toggleAll}
             aria-label={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")} title={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")}>
             {allOpen ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
           <button type="button" className="icon-btn sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "spin" : undefined} /></button>
@@ -404,8 +386,6 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       </div>
       {showSummary && <div className="changes-summary pane-head">
         <b>{tr("web.changes.count", { count: fileCount })}</b>
-        {generatedCount > 0 && <small className="changes-summary-note">
-          {tr("web.changes.generated_count", { count: generatedCount })}</small>}
         <span className="diff-stat"><span className="add stat-add">+{stats.add}</span><span className="del stat-del">−{stats.del}</span></span>
         <span className="grow" />
         {soloGroup && <div className="changes-actions">{groupActions(soloGroup)}</div>}

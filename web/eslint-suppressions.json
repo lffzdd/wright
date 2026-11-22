@@ -124,7 +124,7 @@
   },
   "src/components/inspector/ChangesPanel.tsx": {
     "@stylistic/max-len": {
-      "count": 13
+      "count": 12
     },
     "no-nested-ternary": {
       "count": 13

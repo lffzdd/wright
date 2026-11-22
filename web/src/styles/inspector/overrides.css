@@ -1,9 +1,5 @@
 /* Rules that must load after the sections above: each overrides an earlier rule of equal specificity on the same element, so moving it up would change the result. */
 
-/* ── .segmented ── */
-.segmented button:hover { color: var(--text-primary); }
-.segmented button[aria-checked="true"] { background: var(--bg-card); color: var(--text-primary); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border-subtle); }
-
 /* ── .changes-panel ── */
 .changes-panel .badge.M, .files-preview .badge.M, .files-panel .badge.M { background: var(--amber-soft); color: var(--amber); }
 .changes-panel .badge.A, .files-preview .badge.A { background: var(--green-soft); color: var(--green); }
@@ -42,8 +38,6 @@
 .changes-panel .pane-head b, .files-panel .pane-head b, .files-panel .files-project-name { color: var(--text); font-weight: 600; }
 .changes-panel .changes-toolbar { justify-content: space-between; }
 .changes-panel .changes-scope-info { display: inline-grid; place-items: center; color: var(--text-3); }
-/* .segmented */
-.changes-panel .segmented-control, .files-panel .segmented-control, .context-panel .segmented-control, .ctx-detail .segmented-control, .ctx-request .segmented-control { display: inline-flex; width: auto; flex: 0 1 auto; padding: 2px; gap: 0; border-radius: 8px; background: var(--bg-sunken); border: 1px solid var(--border); }
 /* .btn / .icon-btn */
 .changes-panel .btn, .files-panel .btn, .files-preview .btn {
   display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
@@ -93,12 +87,6 @@
 
 /* ── .grant-add-summary ── */
 .grant-add-summary:hover { background: color-mix(in srgb, var(--bg-sidebar) 70%, transparent); }
-
-/* ── .segmented-option ── */
-.segmented-option.active { background: var(--bg-card); color: var(--text-primary); box-shadow: var(--shadow-sm); }
-
-/* ── .changes-panel ── */
-.changes-panel .segmented-option, .files-panel .segmented-option, .context-panel .segmented-option, .ctx-detail .segmented-option, .ctx-request .segmented-option { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; font-size: var(--text-xs); font-weight: 400; color: var(--text-3); box-shadow: none; transition: color var(--dur), background var(--dur); }
 
 /* ── .glance ── */
 /* Permissions: tables get a soft grouped container; prose stays flat.

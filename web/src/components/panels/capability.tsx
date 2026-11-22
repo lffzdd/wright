@@ -2,6 +2,7 @@ import { DotsThree } from "@phosphor-icons/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { MenuButton, type MenuEntry } from "../ui/Menu";
+import { SegmentedControl } from "../ui/SegmentedControl";
 
 /** A capability screen shown in place of the conversation. */
 export function CapabilityPage({ id, title, subtitle, actions, notice, wide = false, children }: {
@@ -80,9 +81,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   options: Array<{ value: T; label: string }>;
   onChange: (value: T) => void;
 }) {
-  return <div className="segmented" role="radiogroup" aria-label={label}>
-    {options.map((option) => <button key={option.value} type="button" role="radio" aria-checked={option.value === value} onClick={() => { if (option.value !== value) onChange(option.value); }}>{option.label}</button>)}
-  </div>;
+  return <SegmentedControl ariaLabel={label} value={value} options={options} onChange={onChange} />;
 }
 
 export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (next: boolean) => void }) {

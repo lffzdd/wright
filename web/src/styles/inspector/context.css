@@ -201,15 +201,12 @@ div.ctx-group-head { padding-left: 23px; }
 .ctx-cat-head:hover .ctx-caret, .ctx-cat-head:focus-visible .ctx-caret { opacity: 1; }
 @media (hover: none) { .ctx-cat-head .ctx-caret { opacity: 1; } }
 
-/* ── Segmented toggles: conversation view and detail sort ── */
-.context-panel .segmented-control.ctx-view { width: max-content; max-width: 100%; margin: 2px 0 8px 23px; }
 /* A group's rows sit under its label, not under its caret: 4px padding + 11px caret + 8px gap. */
 .context-panel .ctx-group > .ctx-legend, .context-panel .ctx-group > .ctx-turns { margin-left: 19px; }
 /* One number column: headings and caret-less rows keep the slot a row's hover caret takes (2px + 11px + 8px gap). */
 .context-panel .ctx-group > .ctx-group-head, .context-panel div.ctx-cat-head { padding-right: 25px; }
 /* Counts are a quiet aside, not a badge, so they don't jump out wherever a name ends. */
 .ctx-legend .ctx-count { padding: 0; background: none; font-size: var(--text-2xs); }
-.context-panel .ctx-view .segmented-option { flex: none; padding: 4px 10px; }
 
 /* ── Per-turn view ── */
 .ctx-p-text { --ctx: #3b82f6; }
@@ -239,7 +236,6 @@ div.ctx-group-head { padding-left: 23px; }
 /* Its height is set from the rows (see TurnList), so it holds whole rows only. */
 .ctx-turn-list.capped { position: relative; overflow-y: auto; overscroll-behavior: contain; }
 .ctx-view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 2px 0 8px 23px; }
-.context-panel .ctx-view-row .segmented-control.ctx-view { margin: 0; }
 .ctx-view-row .ctx-turn-legend { flex: 1; margin: 0; }
 .ctx-turns-toggle { flex: none; margin-left: auto; padding: 2px 7px; border: 0; border-radius: 6px; background: transparent; font-size: var(--text-2xs); color: var(--text-muted); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 /* Like the icon buttons: a soft pill on hover, no underline. */

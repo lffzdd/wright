@@ -61,7 +61,6 @@
 .files-panel .tree-slot { width: 12px; flex: none; }
 /* "This session" view: one row per file the session touched, in the tree's padding. */
 .files-panel .files-view-switch { min-width: 0; }
-.files-panel .files-view-switch .segmented-option { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-panel .files-count-label { flex: none; white-space: nowrap; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .files-panel .files-session { padding: 10px 12px 20px; }
 .files-panel .list-rows { display: flex; flex-direction: column; }
