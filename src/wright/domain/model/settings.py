@@ -202,6 +202,50 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("proxy", "legacy"),
         description="Sandboxed network: proxy decides each host; legacy opens or closes all of it per command. Windows always uses legacy.",
     ),
+    SettingSpec(
+        "sandbox.network_policy", "choice", "ask", env=("WRIGHT_SANDBOX_NETWORK_POLICY",),
+        choices=("deny", "ask", "allow"), fail_closed=True,
+        description="Sandbox Shell network: deny, ask under existing permission rules, or allow public proxy destinations.",
+    ),
+    SettingSpec("ui.send_key", "choice", "enter", env=("WRIGHT_UI_SEND_KEY",), choices=("enter", "mod"), description="Key that sends a message in Web."),
+    SettingSpec("ui.restore_session", "bool", True, env=("WRIGHT_UI_RESTORE_SESSION",), description="Restore the last Web conversation and scroll position."),
+    SettingSpec("ui.notifications", "bool", False, env=("WRIGHT_UI_NOTIFICATIONS",), description="Browser notifications for completion and approval."),
+    SettingSpec("ui.approval_sound", "bool", False, env=("WRIGHT_UI_APPROVAL_SOUND",), description="Play a sound when an approval is requested."),
+    SettingSpec("ui.accent", "choice", "indigo", env=("WRIGHT_UI_ACCENT",), choices=("indigo", "blue", "teal", "orange", "rose", "graphite"),
+                description="Web accent color."),
+    SettingSpec("ui.message_size", "choice", "14", env=("WRIGHT_UI_MESSAGE_SIZE",), choices=("12", "13", "14", "15", "16", "17", "18"),
+                description="Web message font size in pixels."),
+    SettingSpec("ui.mono_font", "choice", "jetbrains", env=("WRIGHT_UI_MONO_FONT",), choices=("jetbrains", "system"),
+                description="Web monospaced font for code and output."),
+    SettingSpec("ui.code_wrap", "bool", False, env=("WRIGHT_UI_CODE_WRAP",), description="Wrap long lines in Web code blocks."),
+    SettingSpec("ui.terminal_dock", "choice", "right", env=("WRIGHT_UI_TERMINAL_DOCK",), choices=("right", "bottom"),
+                description="Location of the shell output panel."),
+    SettingSpec("ui.reduce_motion", "bool", False, env=("WRIGHT_UI_REDUCE_MOTION",), description="Reduce animation in the Web console."),
+    SettingSpec("session.reply_language", "choice", "auto", env=("WRIGHT_SESSION_REPLY_LANGUAGE",), choices=("auto", "en", "zh-CN"),
+                description="Preferred language for Agent replies."),
+    SettingSpec("llm.monthly_budget", "int", 0, env=("WRIGHT_LLM_MONTHLY_BUDGET",), minimum=0, fail_closed=True,
+                description="Global monthly model budget in USD. Zero disables the cap."),
+    SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
+    SettingSpec("llm.output_limit", "int", 0, env=("WRIGHT_LLM_OUTPUT_LIMIT",), minimum=0,
+                description="Maximum output tokens per model request. Zero uses the provider default."),
+    SettingSpec("llm.fast_model", "str", "", env=("WRIGHT_FAST_MODEL",), description="Model for titles and light tasks."),
+    SettingSpec("llm.plan_model", "str", "", env=("WRIGHT_PLAN_MODEL",), description="Model for Plan mode."),
+    SettingSpec("llm.fallback_model", "str", "", env=("WRIGHT_FALLBACK_MODEL",),
+                description="Fallback when a provider returns a retriable failure before sending output."),
+    SettingSpec("llm.reasoning_effort", "choice", "default", env=("WRIGHT_REASONING_EFFORT",),
+                choices=("default", "low", "medium", "high", "max"), description="Reasoning effort for supported models."),
+    SettingSpec("llm.auto_compact", "bool", True, env=("WRIGHT_AUTO_COMPACT",), description="Fold older tool results."),
+    SettingSpec("llm.compact_threshold", "choice", "75", env=("WRIGHT_COMPACT_THRESHOLD",),
+                choices=("50", "55", "60", "65", "70", "75", "80", "85", "90", "95"),
+                description="Context usage percent that triggers folding."),
+    SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
+    SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
+                description="Hard Shell timeout in seconds (zero keeps current behavior)."),
+    SettingSpec("tools.shell_output", "choice", "default", env=("WRIGHT_SHELL_OUTPUT",),
+                choices=("default", "10000", "30000", "100000"), description="Shell output retention in bytes."),
+    SettingSpec("llm.disabled_models", "list", (), env=("WRIGHT_DISABLED_MODELS",),
+                description="Provider-qualified models hidden from the catalog and unavailable to new requests."),
+    SettingSpec("ui.shortcuts", "list", (), env=("WRIGHT_UI_SHORTCUTS",), description="Web shortcut overrides."),
     # Losing a hooks file would also lose the hooks that deny tool calls.
     SettingSpec(
         "hooks.config", "path", "", env=("WRIGHT_HOOKS_CONFIG",), fail_closed=True,
@@ -221,11 +265,22 @@ class LlmSettings:
     context_limits: tuple[str, ...] = ()
     prices: tuple[str, ...] = ()
     model_list_refresh_hours: int = 24
+    monthly_budget: int = 0
+    budget_alert: bool = True
+    output_limit: int = 0
+    fast_model: str = ""
+    plan_model: str = ""
+    fallback_model: str = ""
+    disabled_models: tuple[str, ...] = ()
+    reasoning_effort: str = "default"
+    auto_compact: bool = True
+    compact_threshold: str = "75"
 
 
 @dataclass(frozen=True)
 class SessionSettings:
     auto_title: bool = True
+    reply_language: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -257,6 +312,9 @@ class KnowledgeSettings:
 @dataclass(frozen=True)
 class ToolsSettings:
     web_search: str = "auto"
+    disabled: tuple[str, ...] = ()
+    shell_timeout: int = 0
+    shell_output: str = "default"
 
 
 @dataclass(frozen=True)
@@ -268,11 +326,27 @@ class McpSettings:
 class SandboxSettings:
     default_execution: str = "sandbox"
     egress: str = "proxy"
+    network_policy: str = "ask"
 
 
 @dataclass(frozen=True)
 class HooksSettings:
     config: str = ""
+
+
+@dataclass(frozen=True)
+class UiSettings:
+    send_key: str = "enter"
+    restore_session: bool = True
+    notifications: bool = False
+    approval_sound: bool = False
+    accent: str = "indigo"
+    message_size: str = "14"
+    mono_font: str = "jetbrains"
+    code_wrap: bool = False
+    terminal_dock: str = "right"
+    reduce_motion: bool = False
+    shortcuts: tuple[str, ...] = ()
 
 
 _SECTIONS: Mapping[str, type] = {
@@ -286,6 +360,7 @@ _SECTIONS: Mapping[str, type] = {
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
     "hooks": HooksSettings,
+    "ui": UiSettings,
 }
 
 
@@ -306,6 +381,7 @@ class WrightSettings:
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     hooks: HooksSettings = field(default_factory=HooksSettings)
+    ui: UiSettings = field(default_factory=UiSettings)
     sources: Mapping[str, SettingSource] = field(default_factory=dict, compare=False)
 
     @classmethod

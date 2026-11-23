@@ -86,6 +86,7 @@ class PreparedInvocation:
     # Bound to this invocation; None when nothing was granted.
     execution: AuthorizedExecutionPort | None = None
     before_execute: Callable[[], None] | None = None
+    permission_audit: dict | None = None
 
 
 class ToolDispatchService:
@@ -470,8 +471,19 @@ class ToolDispatchService:
             "source": permission.source,
             "approval_wait_ms": round(approval_wait_ms, 3),
         })
+        audit = {
+            "decision": permission.decision,
+            "source": permission.source,
+            "reason_code": permission.reason_code,
+            "decided_at": time.time(),
+        }
+        if permission.grant is not None:
+            operations = permission.grant.operations
+            audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
+        if permission.prompt is not None:
+            audit["request_id"] = permission.prompt.request_id
         if permission.decision != "allow":
-            return ToolResult.fail(
+            denied = ToolResult.fail(
                 err=f"Permission denied: {permission.reason}",
                 data={
                     "permission": {
@@ -486,6 +498,8 @@ class ToolDispatchService:
                     "display_params": dict(permission.reason_params),
                 },
             )
+            denied.permission_audit = audit
+            return denied
         if permission.grant is None:
             return ToolResult.fail(
                 "Permission resolver returned allow without an invocation grant"
@@ -520,6 +534,7 @@ class ToolDispatchService:
             runtime=runtime,
             execution=authorized,
             before_execute=validate_permission,
+            permission_audit=audit,
         )
 
     def _current_cwd(self) -> Path:

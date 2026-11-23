@@ -1,0 +1,101 @@
+"""Settings and Permissions against the real Web server."""
+
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
+import pytest
+
+from .conftest import tool_call
+
+expect = pytest.importorskip("playwright.sync_api").expect
+
+
+def open_settings(page):
+    page.get_by_role("button", name="Settings", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_settings_reopening_and_failed_save(page):
+    dialog = open_settings(page)
+    auto_title = dialog.get_by_role("switch", name="Name sessions automatically")
+    expect(auto_title).to_be_checked()
+    auto_title.click()
+    expect(auto_title).not_to_be_checked()
+    expect(dialog.locator(".set-head .set-saved.show")).to_contain_text("Saved")
+    dialog.get_by_role("button", name="Close settings").click()
+    expect(dialog).not_to_be_visible()
+    expect(open_settings(page).get_by_role("switch", name="Name sessions automatically")).not_to_be_checked()
+
+    dialog.get_by_role("tab", name="Tools", exact=True).click()
+    timeout = dialog.get_by_role("textbox", name="Command time limit")
+    timeout.fill("-1")
+    timeout.press("Enter")
+    expect(dialog.get_by_role("alert")).to_contain_text("at least 0")
+    expect(dialog.locator(".set-head .set-saved.show")).to_have_count(0)
+    for section in ("Models", "MCP servers", "Context & cost", "Memory", "Knowledge search", "Advanced"):
+        dialog.get_by_role("tab", name=section, exact=True).click()
+        expect(dialog.get_by_role("tabpanel", name=section, exact=True)).to_be_visible()
+    dialog.get_by_role("button", name="Close settings").click()
+
+
+def test_host_network_and_http_approval_stay_independent(stack, console):
+    class LocalEndpoint(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            return
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"permission acceptance")
+
+    page = console.page
+    console.new_task()
+    stack.script([{"content": "Settings migration fixture ready.", "finish_reason": "stop"}])
+    console.send("prepare the session")
+    expect(page.get_by_text("Settings migration fixture ready.", exact=True)).to_be_visible()
+    tabs = page.locator("#workspace-inspector")
+    if not tabs.is_visible():
+        page.get_by_role("button", name="Open inspector").click()
+    tabs.get_by_role("tab", name="Permissions", exact=True).click()
+    permission = tabs.get_by_role("tabpanel", name="Permissions", exact=True)
+    host = permission.get_by_role("radio", name="Host (no sandbox)")
+    expect(host).to_be_enabled()
+    host.click()
+    expect(host).to_be_checked()
+    expect(permission.get_by_text("Host Shell has network access", exact=True)).to_be_visible()
+    sandbox = permission.get_by_role("radio", name="Sandbox (default)")
+    sandbox.click()
+    expect(sandbox).to_be_checked()
+    host.click()
+    expect(host).to_be_checked()
+    settings = open_settings(page)
+    settings.get_by_role("tab", name="Permissions", exact=True).click()
+    default_backend = settings.get_by_role("radiogroup", name="Where commands run")
+    expect(default_backend.get_by_role("radio", name="Sandbox")).to_be_checked()
+    settings.get_by_role("button", name="Close settings").click()
+    expect(host).to_be_checked()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), LocalEndpoint)
+    runner = Thread(target=server.serve_forever, daemon=True)
+    runner.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        stack.script([
+            {"tool_calls": [tool_call("settings-http", "http_request", {"url": url})]},
+            {"content": "HTTP approval path finished.", "finish_reason": "stop"},
+        ])
+        console.send("try the controlled HTTP service")
+        pending = permission.locator(".pm-pend")
+        expect(pending).to_be_visible(timeout=10_000)
+        expect(host).to_be_disabled()
+        pending.get_by_role("button", name="Allow once", exact=False).first.click()
+        expect(pending).not_to_be_visible(timeout=10_000)
+        expect(page.get_by_text("HTTP approval path finished.", exact=True)).to_be_visible()
+    finally:
+        server.shutdown()
+        server.server_close()
+        runner.join(timeout=2)

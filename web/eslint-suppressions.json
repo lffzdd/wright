@@ -1,8 +1,5 @@
 {
   "src/App.tsx": {
-    "@stylistic/max-len": {
-      "count": 20
-    },
     "max-lines": {
       "count": 1
     },
@@ -11,11 +8,6 @@
     },
     "react-hooks/exhaustive-deps": {
       "count": 2
-    }
-  },
-  "src/api.ts": {
-    "@stylistic/max-len": {
-      "count": 1
     }
   },
   "src/app/browser.ts": {
@@ -101,19 +93,11 @@
       "count": 2
     }
   },
-  "src/components/composer/Composer.test.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/composer/Composer.tsx": {
     "@stylistic/max-len": {
-      "count": 12
-    },
-    "no-nested-ternary": {
       "count": 1
     },
-    "react-hooks/exhaustive-deps": {
+    "no-nested-ternary": {
       "count": 1
     }
   },
@@ -221,11 +205,6 @@
       "count": 1
     }
   },
-  "src/components/panels/SettingsPage.tsx": {
-    "@stylistic/max-len": {
-      "count": 2
-    }
-  },
   "src/components/panels/capability.tsx": {
     "@stylistic/max-len": {
       "count": 2
@@ -296,9 +275,6 @@
   },
   "src/components/permissions/permissions.tsx": {
     "@stylistic/max-len": {
-      "count": 13
-    },
-    "no-nested-ternary": {
       "count": 4
     }
   },

@@ -6,7 +6,6 @@
 .policy-card small { color: var(--text-muted); font-size: var(--text-2xs); }
 
 /* ── .glance-row ── */
-.glance-row.allow .switch[aria-checked="true"] { background: var(--ok); }
 .glance-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 12px; font-size: var(--text-sm); align-items: center; }
 .glance-row.deny .glance-decision { color: var(--text-muted); }
 .inspector-body .glance-row.allow .glance-decision,
@@ -95,13 +94,13 @@
 /* Sections stand on their uppercase labels and spacing; the boxed tables
    already mark where content starts, so no rule runs between sections. */
 .inspector-body .permissions-panel { gap: 0; }
-.inspector-body .permissions-panel > * + * { margin-top: 30px; }
+.inspector-body .permissions-panel > * + * { margin-top: 14px; }
 /* "Always blocked" and "How it was decided" follow "Add a rule" as one group of folds. */
 .inspector-body .permissions-panel > .perm-advanced { margin-top: 10px; }
 
 /* ── .perm-section ── */
 .perm-section { display: flex; flex-direction: column; }
-.inspector-body .perm-section { gap: 10px; }
+.inspector-body .perm-section:not(.pm-card) { gap: 10px; }
 .inspector-body .perm-section + .perm-section,
 .inspector-body .permission-manager,
 .inspector-body .perm-advanced { padding-top: 0; border-top: 0; }
@@ -206,9 +205,9 @@
 /* "Add a rule" is a fold like the others: chevron first, no card around it. */
 .inspector-body .grant-add-section { padding-top: 14px; margin-top: 4px; }
 /* Sandbox status reads as a line under the Shell choice. */
-.inspector-body .perm-execution .sandbox-card { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.inspector-body .perm-execution .sandbox-card strong { font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary); }
-.inspector-body .perm-execution .sandbox-card .interaction-actions { flex-basis: 100%; }
+.inspector-body .perm-policy .sandbox-card { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.inspector-body .perm-policy .sandbox-card strong { font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary); }
+.inspector-body .perm-policy .sandbox-card .interaction-actions { flex-basis: 100%; }
 /* A kept-mounted panel must stay hidden despite display: flex. */
 /* Switching tabs only cross-fades; a slide on every switch reads as the panel jumping. */
 @keyframes inspector-tab-in { from { opacity: 0; } }
@@ -220,3 +219,57 @@
   100% { background: transparent; box-shadow: inset 2px 0 0 transparent; }
 }
 
+
+
+.pm-card { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-elev); overflow: hidden; margin-bottom: 14px; }
+.pm-row { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; font-size: 12.5px; transition: background .12s; }
+.pm-row + .pm-row { border-top: 1px solid var(--border); }
+button.pm-row:hover { background: var(--bg-hover); }
+.pm-row > .ic:first-child { color: var(--text-3); }
+.pm-l { color: var(--text-2); }
+.pm-v { margin-left: auto; font-weight: 500; }
+.pm-row > .ic:last-child { color: var(--text-3); }
+.pm-row .select-trigger.pm-v {
+  min-height: 26px; padding: 0 2px 0 8px; gap: 8px; border: 0;
+  background: transparent; color: var(--text); box-shadow: none; font-size: inherit;
+}
+.pm-row .select-trigger.pm-v:not(:disabled):hover, .pm-row .select-trigger.pm-v[aria-expanded="true"] { background: var(--bg-hover); }
+.pm-row .select-trigger.pm-v .select-caret { color: var(--text-3); }
+
+.pm-pend { border: 1px solid var(--amber-border); background: var(--amber-soft); border-radius: 11px; padding: 12px; margin-bottom: 14px; animation: rise .2s var(--ease); }
+.pm-pend-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--amber); margin-bottom: 8px; }
+.pm-pend-h .wdot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); animation: pulse 1.6s infinite; }
+.pm-pend-h .tool-tag { margin-left: auto; }
+.pm-cmd { display: block; font-family: var(--font-mono); font-size: 12px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.pm-why { font-size: 12px; color: var(--text-2); margin: 8px 0 10px; line-height: 1.5; }
+.pm-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.pm-sec { margin-top: 18px; }
+.pm-sec .lnk { display: inline-flex; align-items: center; gap: 2px; }
+.pm-filter { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.pm-filter .seg button { height: 24px; padding: 0 9px; font-size: 12px; }
+.pm-ro { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+
+.plog { display: flex; flex-direction: column; padding: 0; margin: 0; list-style: none; }
+.pl { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--border); align-items: start; }
+.pl:last-child { border-bottom: 0; }
+.pl-ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px; }
+.pl.ok .pl-ic { background: var(--green-soft); color: var(--ok); }
+.pl.user .pl-ic { background: var(--accent-soft); color: var(--accent); }
+.pl.deny .pl-ic { background: var(--del-bg); color: var(--danger); }
+.pl.wait .pl-ic { background: var(--amber-soft); color: var(--amber); animation: pulse 1.6s infinite; }
+.pl.muted .pl-ic { background: var(--bg-active); color: var(--text-3); }
+.pl.readonly .pl-ic { color: var(--text-3); background: var(--bg-active); }
+.pl.auto .pl-ic { color: var(--ok); background: var(--green-soft); }
+.pl.rule .pl-ic { color: var(--ok); background: var(--green-soft); }
+.pl.allow .pl-ic, .pl.always .pl-ic { color: var(--accent); background: var(--accent-soft); }
+.pl.pending .pl-ic { color: var(--amber); background: var(--amber-soft); animation: pulse 1.6s infinite; }
+
+.pl-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pl-tool { flex: none; font-size: 11px; font-weight: 600; color: var(--text-2); }
+.pl-target { font: 11.5px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pl-why { font-size: 11.5px; line-height: 1.5; margin-top: 1px; color: var(--text-3); }
+.pl-why code { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.pl.deny .pl-why { color: var(--danger); }
+.pl.wait .pl-why, .pl.pending .pl-why { color: var(--amber); }
+.pl-time { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); margin-top: 2px; white-space: nowrap; }
+.perm-settings-link { align-self: flex-end; }

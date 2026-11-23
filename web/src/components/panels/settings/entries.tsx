@@ -1,13 +1,19 @@
+import type { IconName } from "../../ui/Icon";
 import type { ReactNode } from "react";
 import type { useT } from "../../../i18n";
-import type { RuntimeSetting } from "../../../types";
+import type { McpServerView, RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import { SettingRow, type FieldContext } from "./fields";
 import type { HooksState, McpConfigState, PermissionDefaultsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
-export type SectionId = "general" | "models" | "context" | "permissions" | "tools" | "memory" | "knowledge" | "advanced";
-export const SECTIONS: SectionId[] = ["general", "models", "context", "permissions", "tools", "memory", "knowledge", "advanced"];
+export const SECTION_ICONS = {
+  general: "sliders", appearance: "brush", models: "cpu", permissions: "shield", tools: "terminal",
+  mcp: "plug", shortcuts: "keyboard", usage: "card", about: "info",
+  context: "gauge", memory: "sparkle", knowledge: "search", advanced: "sliders",
+} as const satisfies Record<string, IconName>;
+export type SectionId = keyof typeof SECTION_ICONS;
+export const SECTIONS = Object.keys(SECTION_ICONS) as SectionId[];
 
 /**
  * One row of the page. ``group`` names the card it sits in; entries of one
@@ -16,12 +22,13 @@ export const SECTIONS: SectionId[] = ["general", "models", "context", "permissio
 export type Entry = { id: string; terms: string; node: ReactNode; group?: string };
 
 export type PreferencePatch = {
-  theme?: "dark" | "light"; inspector_open?: boolean; interface_language?: string; thought_style?: ThoughtStyle;
+  theme?: "dark" | "light" | "system"; inspector_open?: boolean; interface_language?: string; thought_style?: ThoughtStyle;
 };
 
 export type SectionContext = {
   tr: ReturnType<typeof useT>;
   projectId: string | null;
+  configurationApplied: () => void;
   searching: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */
@@ -31,10 +38,11 @@ export type SectionContext = {
   permissions: PermissionDefaultsState;
   skills: SkillSwitchesState;
   mcp: McpConfigState;
+  liveMcp?: { id: string; servers: McpServerView[] };
   hooks: HooksState;
   /** Appearance preferences live in preferences.json, not in settings. */
   appearance: {
-    theme: "dark" | "light"; thoughtStyle: ThoughtStyle; inspectorOpen: boolean; apply: (patch: PreferencePatch) => void;
+    theme: "dark" | "light" | "system"; thoughtStyle: ThoughtStyle; inspectorOpen: boolean; apply: (patch: PreferencePatch) => void;
   };
   showKeys: boolean;
   setShowKeys: (value: boolean) => void;

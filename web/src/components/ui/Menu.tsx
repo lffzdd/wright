@@ -1,6 +1,7 @@
-import { Check } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Icon } from "./Icon";
+import { placeMenu, type MenuPlacement } from "./menuPosition";
 
 export type MenuEntry = {
   label: string;
@@ -11,37 +12,39 @@ export type MenuEntry = {
   disabled?: boolean;
   /** Set for single-choice menus; renders a radio item. */
   checked?: boolean;
-} | "separator";
+} | "separator" | { section: string };
 
 export type Anchor = { left: number; right: number; top: number; bottom: number };
 
-const GAP = 4;
-const EDGE = 8;
-
 /** A small floating menu positioned next to an anchor rect or a pointer position. */
-export function MenuPopover({ anchor, items, onClose, label, align = "end", wide = false, className = "", matchWidth = false }: {
+export function MenuPopover({ anchor, items, onClose, label, header, align = "end", placement = "auto", wide = false, className = "", matchWidth = false }: {
   anchor: Anchor;
   items: MenuEntry[];
   onClose: (restoreFocus: boolean) => void;
   label?: string;
+  /** Loom `.menu-h` line above items (e.g. "Permission mode · ⇧Tab"). */
+  header?: string;
   align?: "start" | "end";
+  placement?: MenuPlacement;
   wide?: boolean;
   className?: string;
-  /** Make the menu at least as wide as the anchor (select-style triggers). */
+  /** Make the menu at least as wide as the anchor (form fields); composer menus leave this off. */
   matchWidth?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const { width, height } = node.getBoundingClientRect();
-    let left = align === "end" ? anchor.right - width : anchor.left;
-    let top = anchor.bottom + GAP;
-    if (top + height > window.innerHeight - EDGE) top = Math.max(EDGE, anchor.top - height - GAP);
-    left = Math.min(Math.max(EDGE, left), Math.max(EDGE, window.innerWidth - width - EDGE));
-    setPosition({ left, top });
-  }, [anchor.left, anchor.right, anchor.top, anchor.bottom, align]);
+    const rect = node.getBoundingClientRect();
+    setPosition(placeMenu(anchor, rect, align, placement));
+  }, [anchor, align, placement]);
+  useEffect(() => {
+    if (!position) { setShown(false); return; }
+    const frame = window.requestAnimationFrame(() => setShown(true));
+    return () => { window.cancelAnimationFrame(frame); setShown(false); };
+  }, [position]);
   useEffect(() => {
     const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)')
       ?? ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
@@ -71,22 +74,27 @@ export function MenuPopover({ anchor, items, onClose, label, align = "end", wide
   };
   return createPortal(<div
     ref={ref}
-    className={`menu-popover${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}
+    className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${className ? ` ${className}` : ""}`}
+    data-placement={placement}
     role="menu"
     aria-label={label}
     style={{
-      ...(position ? { left: position.left, top: position.top } : { left: anchor.left, top: anchor.bottom + GAP, visibility: "hidden" as const }),
+      ...(position ? { left: position.left, top: position.top } : { left: anchor.left, top: anchor.bottom + 6, visibility: "hidden" as const }),
       ...(matchWidth ? { minWidth: Math.round(anchor.right - anchor.left) } : {}),
     }}
     onKeyDown={onKeyDown}
     onClick={(event) => event.stopPropagation()}
     onContextMenu={(event) => event.preventDefault()}
   >
-    {items.map((item, index) => item === "separator"
-      ? <div className="menu-separator" role="separator" key={`separator-${index}`} />
-      : <button
+    {header ? <div className="menu-h">{header}</div> : null}
+    {items.map((item, index) => {
+      if (item === "separator") {
+        return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
+      }
+      if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
+      return <button
         type="button"
-        key={item.label}
+        key={`${index}-${item.label}`}
         role={item.checked === undefined ? "menuitem" : "menuitemradio"}
         aria-checked={item.checked === undefined ? undefined : item.checked}
         className={`menu-item${item.danger ? " danger" : ""}${item.hint ? " has-hint" : ""}`}
@@ -94,9 +102,11 @@ export function MenuPopover({ anchor, items, onClose, label, align = "end", wide
         onClick={() => { onClose(true); item.onSelect(); }}
       >
         {item.icon ? <span className="menu-icon ic">{item.icon}</span> : null}
-        <span className="menu-copy"><span className="menu-label">{item.label}</span>{item.hint && <span className="menu-hint">{item.hint}</span>}</span>
-        {item.checked ? <span className="menu-check mi-check"><Check size={14} weight="bold" /></span> : null}
-      </button>)}
+        <span className="menu-copy mi-main"><span className="menu-label">{item.label}</span>
+          {item.hint && <small className="menu-hint">{item.hint}</small>}</span>
+        {item.checked && <span className="menu-check mi-check"><Icon name="check" size={14} strokeWidth={2.2} /></span>}
+      </button>;
+    })}
   </div>, document.body);
 }
 

@@ -206,10 +206,12 @@ class ModelRouter:
         context_limit: int = 0,
         context_overrides: Mapping[str, int] | None = None,
         listed: Mapping[str, Iterable[str]] | None = None,
+        disabled: Iterable[str] = (),
     ) -> None:
         self.providers = providers
         self.catalog = catalog or ModelCatalog()
         self._credentials = credentials
+        self._disabled = frozenset(normalize_model_name(name) for name in disabled)
         self._default_limit = context_limit
         self._context = {normalize_model_name(name): tokens for name, tokens in (context_overrides or {}).items()}
         # Model lists fetched from providers, by provider id.
@@ -287,8 +289,13 @@ class ModelRouter:
             "then pick the model as provider/model"
         )
 
+    def model_enabled(self, provider: str, name: str) -> bool:
+        return normalize_model_name(f"{provider}/{name}") not in self._disabled
+
     def route(self, ref: str) -> ModelRoute:
         provider, model = self.resolve(ref)
+        if not self.model_enabled(provider.id, model):
+            raise ModelRouteError(f"{ref.strip()} is disabled in Settings > Models")
         state = self.state(provider)
         if state.status == "needs_base_url":
             raise ModelRouteError(f"{provider.name} needs its endpoint; set it in Settings > Models to use {ref.strip()}")

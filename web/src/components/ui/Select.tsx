@@ -1,13 +1,25 @@
-import { CaretDown } from "@phosphor-icons/react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { MenuPopover, rectOf, type Anchor } from "./Menu";
+import { Icon } from "./Icon";
+
+function toMenuItems(options: SelectOption[], value: string, onChange: (value: string) => void): MenuEntry[] {
+  return options.map((option) => ({
+    label: option.label,
+    hint: option.hint,
+    icon: option.icon,
+    disabled: option.disabled,
+    checked: option.value === value,
+    onSelect: () => { if (option.value !== value) onChange(option.value); },
+  }));
+}
+import { MenuPopover, rectOf, type Anchor, type MenuEntry } from "./Menu";
+import type { MenuPlacement } from "./menuPosition";
 
 export type SelectOption = { value: string; label: string; hint?: string; icon?: ReactNode; disabled?: boolean };
 
 /** Styled replacement for a native `<select>`: a trigger button plus the shared floating menu. */
-export function Select({ value, options, onChange, ariaLabel, labelledBy, title, disabled = false, className = "", wide = false, placeholder }: {
+export function Select({ value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false, className = "", wide = false, placeholder, actions = [], menuHeader, placement = "auto", matchWidth = false, menuItems, valueLabel, leading }: {
   value: string;
-  options: SelectOption[];
+  options?: SelectOption[];
   onChange: (value: string) => void;
   ariaLabel?: string;
   labelledBy?: string;
@@ -16,6 +28,14 @@ export function Select({ value, options, onChange, ariaLabel, labelledBy, title,
   className?: string;
   wide?: boolean;
   placeholder?: string;
+  actions?: MenuEntry[];
+  menuHeader?: string;
+  placement?: MenuPlacement;
+  matchWidth?: boolean;
+  /** Full menu rows (e.g. grouped models). When set, `options` is only used for the trigger fallback. */
+  menuItems?: MenuEntry[];
+  valueLabel?: string;
+  leading?: ReactNode;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -24,6 +44,8 @@ export function Select({ value, options, onChange, ariaLabel, labelledBy, title,
     if (restoreFocus) trigger.current?.focus();
   }).current;
   const current = options.find((option) => option.value === value);
+  const items = menuItems ?? [...toMenuItems(options, value, onChange), ...actions];
+  const shown = valueLabel ?? current?.label ?? placeholder ?? value;
   const open = () => { if (trigger.current) setAnchor(rectOf(trigger.current)); };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); open(); }
@@ -45,26 +67,21 @@ export function Select({ value, options, onChange, ariaLabel, labelledBy, title,
         if (anchor) setAnchor(null); else open();
       }}
     >
-      {current?.icon && <span className="select-icon ic" aria-hidden="true">{current.icon}</span>}
-      <span className="select-value">{current?.label ?? placeholder ?? value}</span>
-      <CaretDown className="select-caret" size={10} weight="bold" aria-hidden="true" />
+      {leading ?? (current?.icon ? <span className="select-icon ic" aria-hidden="true">{current.icon}</span> : null)}
+      <span className="select-value">{shown}</span>
+      <Icon name="chevDown" className="select-caret" size={14} />
     </button>
     {anchor && <MenuPopover
       anchor={anchor}
       align="start"
-      matchWidth
+      header={menuHeader}
+      placement={placement}
+      matchWidth={matchWidth}
       wide={wide}
       className="select-popover"
       label={ariaLabel}
       onClose={close}
-      items={options.map((option) => ({
-        label: option.label,
-        hint: option.hint,
-        icon: option.icon,
-        disabled: option.disabled,
-        checked: option.value === value,
-        onSelect: () => { if (option.value !== value) onChange(option.value); },
-      }))}
+      items={items}
     />}
   </>;
 }

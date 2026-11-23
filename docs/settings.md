@@ -55,6 +55,7 @@ sessions.
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |
+| `sandbox.network_policy` | `deny\|ask\|allow` | `ask` | `WRIGHT_SANDBOX_NETWORK_POLICY` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
@@ -68,6 +69,33 @@ code execution, so only the user file or the environment may set them; see
 [permissions.md](permissions.md). `--trust-project-mcp`, `--execution-mode` and
 `--hooks-config` still win for one run. An empty environment variable counts as unset. Booleans in the
 environment accept `1/true/yes/on` and `0/false/no/off`.
+
+Web preferences in `settings.json` use the `ui` section. The user layer holds
+`send_key`, `restore_session`, `notifications`, `approval_sound`, `accent`,
+`message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `reduce_motion` and `shortcuts`.
+See `.env.example` for their environment overrides. User-only
+`session.reply_language` selects automatic, English or Simplified Chinese.
+
+`llm.output_limit` sets a per-request output ceiling (zero uses the provider
+default). `llm.monthly_budget` enables a user-wide monthly list-price ceiling
+in whole USD (zero disables it). `llm.budget_alert` displays the 80 percent
+threshold. The ledger covers new requests and uses Wright's list-price
+estimates. When the cap is active, a request pauses if Wright cannot establish
+its maximum cost. This currently includes the Anthropic Messages transport,
+whose cache write prices are outside the available bound.
+
+Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
+optional named models. Use `llm.disabled_models` for provider-qualified
+exclusions. `llm.reasoning_effort` applies to supported OpenAI model families.
+`llm.auto_compact` and `llm.compact_threshold` configure context folding.
+`tools.disabled` excludes named built-ins from new sessions, `tools.shell_timeout`
+caps command lifetime, and `tools.shell_output` caps retained output.
+
+The About section supports selected configuration categories. Bundles exclude
+credential files and MCP credential values; Hooks bundles carry the file
+reference. Project values can be imported only into their source project.
+Import and reset preview the affected files and changed key names before
+applying a revision.
 
 ## Models and providers
 

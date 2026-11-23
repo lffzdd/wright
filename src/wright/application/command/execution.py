@@ -71,12 +71,14 @@ class CommandExecution:
         allow_background: bool = True,
         notify: Callable[[str], None] | None = None,
         max_output_bytes: int = 1_048_576,
+        hard_timeout: int = 0,
     ) -> None:
         self._session = session
         self._identity = identity
         self._allow_background = allow_background
         self._notify = notify
         self._max_output_bytes = max_output_bytes
+        self._hard_timeout = hard_timeout
         self._live: dict[str, _LiveCommand] = {}
         self._lock = threading.RLock()
         self._log_dir = Path(tempfile.mkdtemp(prefix=f"wright-cmd-{session.session_id}-"))
@@ -154,6 +156,11 @@ class CommandExecution:
         )
         live.reader.start()
 
+        if self._hard_timeout:
+            watchdog = threading.Timer(self._hard_timeout, self._expire, args=(live, record))
+            watchdog.daemon = True
+            watchdog.start()
+            threading.Thread(target=lambda: (live.done.wait(), watchdog.cancel()), daemon=True).start()
         if run_in_background:
             self._publish(command_id, record, live)
             return CommandOutcome(True, data=self._background_payload(
@@ -229,6 +236,14 @@ class CommandExecution:
             f"Command exited with code {process.returncode}",
             data,
         )
+
+    @staticmethod
+    def _expire(live, record) -> None:
+        if live.done.is_set():
+            return
+        record.cancel_requested = True
+        record.cancel_reason = "Configured Shell time limit reached"
+        live.process.terminate()
 
     def get(
         self, command_id: str, *, offset: int = 0, limit: int = DEFAULT_OUTPUT_LIMIT

@@ -235,8 +235,9 @@ describe("workspace panels", () => {
   it("saves settings from segmented controls", async () => {
     const save = vi.fn(async () => undefined);
     render(<SettingsPage theme="light" inspectorOpen save={save} />);
-    fireEvent.click(screen.getByRole("button", { name: "General" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("switch", { name: "Inspector open" }));
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save).toHaveBeenNthCalledWith(1, { theme: "dark" });

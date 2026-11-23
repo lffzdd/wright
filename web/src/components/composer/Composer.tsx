@@ -1,10 +1,16 @@
 import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
-import { FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import type { ModelOverview } from "../../types";
+import { resolveCatalogModel } from "../panels/settings/modelCatalog";
+import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, ViewState } from "../../types";
 import { emptyDraft, type Draft } from "./draft";
+import { MentionPopup } from "./MentionPopup";
+import { type MentionItem, useMentionMenu } from "./useMentionMenu";
+import { useFloatingAnchor } from "./useFloatingAnchor";
 import { MenuButton } from "../ui/Menu";
 import { Select } from "../ui/Select";
 import { shortPath } from "../session/session";
@@ -23,7 +29,9 @@ export function EnvironmentChoice({
   const local = (draft.environment ?? "local") === "local";
   const host = draft.execution_mode === "host";
   const setEnvironment = (environment: "local" | "worktree") => updateDraft(sessionId, (current) => ({ ...current, environment }));
-  const setExecution = (execution_mode: ExecutionMode) => updateDraft(sessionId, (current) => ({ ...current, execution_mode }));
+  const setExecution = (execution_mode: ExecutionMode) => updateDraft(
+    sessionId, (current) => ({ ...current, execution_mode, executionModeChosen: true }),
+  );
   return <div className="environment-choice">
     <div className="environment-pills">
       {workLabel && <span className="env-pill static" title={workLabel}><FolderSimple size={13} /><span className="env-pill-text">{shortPath(workLabel)}</span></span>}
@@ -44,17 +52,7 @@ export function EnvironmentChoice({
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const isImage = (file: File) => IMAGE_TYPES.has(file.type);
 
-export function visibleModels(models: string[], currentModel: string, extras: string[] = []): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const model of [...models, ...extras, currentModel]) {
-    const cleaned = model.trim();
-    if (!cleaned || seen.has(cleaned)) continue;
-    seen.add(cleaned);
-    result.push(cleaned);
-  }
-  return result;
-}
+export { visibleModels } from "./visibleModels";
 
 const MODES = ["agent", "plan", "ask"] as const;
 const MODE_ICONS = {
@@ -83,7 +81,7 @@ export function ComposerHints() {
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, running, models = [], currentModel = "", interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, onPolicy,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, onManageModels, onPolicy,
   projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context,
 }: {
   sessionId: string;
@@ -96,9 +94,12 @@ export function Composer({
   running: boolean;
   models?: string[];
   currentModel?: string;
+  modelOverview?: ModelOverview;
   interactionMode?: string;
   permissionMode?: string;
   executionMode?: ExecutionMode;
+  sendWithModifier?: boolean;
+  onManageModels?: () => void;
   onModel?: (model: string) => void;
   onPolicy?: (body: { interaction_mode?: string; permission_mode?: string }) => Promise<void>;
   projectId?: string | null;
@@ -111,13 +112,14 @@ export function Composer({
 }) {
   const tr = useT();
   const [uploading, setUploading] = useState(false);
-  const [menu, setMenu] = useState<null | { kind: "file" | "command"; query: string; index: number }>(null);
-  const [results, setResults] = useState<Array<{ id: string; label: string; insert: string; reference?: FileReference }>>([]);
-  const [menuError, setMenuError] = useState("");
-  const [menuLoading, setMenuLoading] = useState(false);
+  const {
+    menu, results, menuError, menuLoading, listRef, open, close, refresh, openFile, step,
+  } = useMentionMenu(sessionId, projectId);
   const composing = useRef(false);
+  const composerRef = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const anchor = useFloatingAnchor(Boolean(open && menu), composerRef);
   const [dragOver, setDragOver] = useState(false);
   const upload = async (files: FileList | File[]) => {
     const owner = sessionId;
@@ -126,7 +128,10 @@ export function Composer({
     if (deferUploads) {
       updateDraft(owner, (current) => ({
         ...current,
-        localFiles: [...(current.localFiles ?? []), ...selected.map((file) => ({ name: file.name, file, image: isImage(file) }))],
+        localFiles: [
+          ...(current.localFiles ?? []),
+          ...selected.map((file) => ({ name: file.name, file, image: isImage(file) })),
+        ],
       }));
       return;
     }
@@ -156,14 +161,19 @@ export function Composer({
     event?.preventDefault();
     if (sending.current || uploading || draft.phase === "awaiting") return;
     const current = draft;
-    if (!current.prompt.trim() && !current.command && !current.attachments.length && !(current.documents ?? []).length && !(current.references ?? []).length && !(current.localFiles ?? []).length) return;
+    const hasInput = current.prompt.trim() || current.command || current.attachments.length
+      || (current.documents ?? []).length || (current.references ?? []).length || (current.localFiles ?? []).length;
+    if (!hasInput) return;
     sending.current = true;
     try {
       const commandId = current.commandId && current.phase !== "rejected" ? current.commandId : crypto.randomUUID();
       const commandPrefix = current.command ? `/${current.command.replace(/^\/+/, "")}` : "";
       const prompt = [commandPrefix, current.prompt.trim()].filter(Boolean).join(" ");
       updateDraft(sessionId, (item) => ({ ...item, commandId, phase: "awaiting", reason: "" }));
-      const outcome = await submit(commandId, prompt, current.attachments.map((item) => item.id), (current.documents ?? []).map((item) => item.id), current.references ?? []);
+      const outcome = await submit(
+        commandId, prompt, current.attachments.map((item) => item.id),
+        (current.documents ?? []).map((item) => item.id), current.references ?? [],
+      );
       const next = commandAfter(outcome === "accepted" ? "accepted" : outcome === "rejected" ? "rejected" : "disconnected");
       if (next.phase === "accepted") updateDraft(sessionId, (item) => item.commandId === commandId ? emptyDraft() : item);
       else updateDraft(sessionId, (item) => ({
@@ -178,45 +188,7 @@ export function Composer({
       sending.current = false;
     }
   };
-  const refreshMenu = (value: string, caret: number) => {
-    const before = value.slice(0, caret);
-    const match = /(^|\s)([@/])([^\s]*)$/.exec(before);
-    if (!match) { setMenu(null); return; }
-    const kind = match[2] === "@" ? "file" : "command";
-    if (menu?.kind !== kind || menu.query !== match[3]) {
-      setResults([]);
-      setMenuError("");
-      setMenuLoading(true);
-    }
-    setMenu({ kind, query: match[3], index: 0 });
-  };
-  useEffect(() => {
-    if (!menu) return;
-    let cancelled = false;
-    setResults([]);
-    setMenuError("");
-    setMenuLoading(true);
-    const load = menu.kind === "command"
-      ? api.commands().then((commands) => commands.filter((command) => command.name.toLowerCase().includes(menu.query.toLowerCase())).map((command) => ({ id: command.name, label: `${command.name} ${command.description}`, insert: command.name })))
-      : (projectId ? api.references(projectId, menu.query) : api.search(sessionId, menu.query, "file")).then((found) => {
-          const rows = "results" in found ? found.results : [];
-          return rows.map((item) => ({
-            id: String(item.path),
-            label: String(item.path),
-            insert: "",
-            reference: {
-              kind: "file" as const,
-              path: String(item.path),
-              name: String(item.name ?? item.path),
-              project_id: String(item.project_id ?? projectId ?? ""),
-              external: Boolean(item.external),
-            },
-          }));
-        });
-    load.then((items) => { if (!cancelled) { setResults(items); setMenuLoading(false); } }).catch((error) => { if (!cancelled) { setMenuError(String(error)); setMenuLoading(false); } });
-    return () => { cancelled = true; };
-  }, [menu?.kind, menu?.query, sessionId, projectId]);
-  const applyMenu = (item: { insert: string; reference?: FileReference }) => {
+  const applyMenu = (item: MentionItem) => {
     const node = box.current;
     const value = draft.prompt;
     const caret = node?.selectionStart ?? value.length;
@@ -225,25 +197,48 @@ export function Composer({
       updateDraft(sessionId, (current) => ({
         ...current,
         prompt: before + value.slice(caret),
-        references: [...(current.references ?? []).filter((ref) => ref.path !== item.reference?.path), item.reference as FileReference],
+        references: [
+          ...(current.references ?? []).filter((ref) => ref.path !== item.reference?.path),
+          item.reference as FileReference,
+        ],
       }));
     } else {
       const before = value.slice(0, caret).replace(/(^|\s)([@/])([^\s]*)$/, "$1");
       updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret), command: item.insert }));
     }
-    setMenu(null);
+    close();
     node?.focus();
   };
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
-  return <form className={`composer${dragOver ? " drag" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
+  const modelMenuItems = useMemo(
+    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels) : []),
+    [models, currentModel, modelOverview, tr, onModel, onManageModels],
+  );
+  const modelRow = resolveCatalogModel(modelOverview, currentModel);
+  const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
+  return <form ref={composerRef} className={`composer${dragOver ? " drag" : ""}`} data-mode={composerMode} data-perm={permissionMode || "default"} data-drop={tr("web.drop_files")} onDragEnter={(event) => { event.preventDefault(); setDragOver(true); }} onDragOver={(event) => { event.preventDefault(); setDragOver(true); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragOver(false); }} onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files?.length) upload(event.dataTransfer.files); }} onSubmit={(event) => { send(event).catch((reason) => updateDraft(sessionId, (item) => ({ ...item, phase: "unknown", reason: String(reason) }))); }}>
     <input ref={fileInput} className="file-input" type="file" multiple tabIndex={-1} aria-hidden="true" onChange={(event) => { if (event.target.files) upload(event.target.files); event.target.value = ""; }} />
-    {chooseEnvironment && <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git} workLabel={workLabel} />}
+    {open && menu && anchor && <MentionPopup
+      menu={menu}
+      results={results}
+      menuError={menuError}
+      listRef={listRef}
+      anchor={anchor}
+      title={tr(menu.kind === "command" ? "web.commands_title" : "web.reference_file")}
+      hints={tr("web.mention_choose")}
+      onPick={applyMenu}
+    />}
+    {chooseEnvironment && (
+      <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git} workLabel={workLabel} />
+    )}
     {(draft.attachments.length > 0 || (draft.documents ?? []).length > 0 || (draft.references ?? []).length > 0 || (draft.localFiles ?? []).length > 0 || draft.command) && <div className="attachments chips">
       {draft.attachments.map((attachment) => <span className="att chip" key={attachment.id}><span>{attachment.filename}</span><button type="button" aria-label={tr("web.remove", { name: attachment.filename })} onClick={() => {
         const owner = sessionId;
         api.deleteAttachment(owner, attachment.id).then(() => {
-          updateDraft(owner, (current) => ({ ...current, attachments: current.attachments.filter((item) => item.id !== attachment.id) }));
+          updateDraft(owner, (current) => ({
+            ...current, attachments: current.attachments.filter((item) => item.id !== attachment.id),
+          }));
         }).catch((error) => updateDraft(owner, (current) => ({ ...current, reason: String(error) })));
       }}><X size={10} /></button></span>)}
       {(draft.documents ?? []).map((document) => <span className="chip" key={document.id}>{document.filename}<button type="button" aria-label={tr("web.remove", { name: document.filename })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, documents: (current.documents ?? []).filter((item) => item.id !== document.id) }))}><X size={10} /></button></span>)}
@@ -254,15 +249,16 @@ export function Composer({
     <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={running ? tr("web.queue_placeholder") : tr("web.message_placeholder")} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));
-      refreshMenu(value, event.target.selectionStart);
-    }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={(event) => {
+      refresh(value, event.target.selectionStart);
+    }} onCompositionStart={() => { composing.current = true; }}
+    onCompositionEnd={() => { composing.current = false; }} onKeyDown={(event) => {
       // Enter confirms an IME candidate before it can submit a message or choose a mention.
       if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMenu(null); return; }
+      if (menu && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
       if (menu && results.length) {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          setMenu({ ...menu, index: (menu.index + (event.key === "ArrowDown" ? 1 : results.length - 1)) % results.length });
+          step(event.key === "ArrowDown" ? 1 : -1);
           return;
         }
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
@@ -272,33 +268,36 @@ export function Composer({
       if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
         event.preventDefault();
         const next = MODES[(MODES.indexOf(interactionMode as typeof MODES[number]) + 1) % MODES.length];
-        onPolicy({ interaction_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })));
+        onPolicy({ interaction_mode: next }).catch(
+          (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
+        );
         return;
       }
-      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+      if (event.key === "Enter" && !event.shiftKey && (!sendWithModifier || event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        event.currentTarget.form?.requestSubmit();
+      }
     }} />
-    {menu && <div className="mention-menu popup" role="listbox" aria-busy={menuLoading}>
-      <div className="pop-h"><span>{tr(menu.kind === "command" ? "web.commands_title" : "web.reference_file")}</span></div>
-      {menuError && <p className="form-error" role="alert">{menuError}</p>}
-      {!menuLoading && !results.length && !menuError && <p className="empty-small">{tr("web.no_matches")}</p>}
-      {results.map((item, index) => <button type="button" className={`pop-i${index === menu.index ? " sel" : ""}`} role="option" aria-selected={index === menu.index} key={item.id} onMouseDown={(event) => { event.preventDefault(); applyMenu(item); }}>{item.label}</button>)}
-    </div>}
     <div className="composer-actions cbar">
       <button type="button" className="icon-button icon-btn" title={tr("web.attach_file")} aria-label={tr("web.attach_file")} onClick={() => fileInput.current?.click()}><Paperclip size={15} /></button>
-      <button type="button" className="icon-button icon-btn" title={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={() => { updateDraft(sessionId, (item) => ({ ...item, prompt: `${item.prompt}@` })); setMenu({ kind: "file", query: "", index: 0 }); box.current?.focus(); }}><At size={15} /></button>
-      {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (⇧Tab)`} value={interactionMode} wide
-        onChange={(next) => onPolicy({ interaction_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })))}
-        options={MODES.map((mode) => ({ value: mode, label: tr(`web.mode.${mode}`), hint: tr(`web.mode_help.${mode}`), icon: MODE_ICONS[mode] }))} />}
-      {onPolicy && interactionMode === "agent" && <Select className={`select composer-pill pill select-permissions perm-${permissionMode || "default"}`} wide ariaLabel={tr("web.permission_mode")}
+      <button type="button" className="icon-button icon-btn" title={tr("web.reference_file")} aria-label={tr("web.reference_file")} onClick={() => { updateDraft(sessionId, (item) => ({ ...item, prompt: `${item.prompt}@` })); openFile(); box.current?.focus(); }}><At size={15} /></button>
+      {onPolicy && <Select className={`select composer-pill pill select-mode mode mode-${interactionMode}`} ariaLabel={tr("web.interaction_mode")} title={`${tr(`web.mode_help.${interactionMode}`)} (⇧Tab)`} value={interactionMode} wide placement="above" menuHeader={tr("web.interaction_mode_menu_h")}
+        onChange={(next) => onPolicy({ interaction_mode: next }).catch(
+          (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
+        )}
+        options={MODES.map((mode) => ({ value: mode, label: tr(`web.mode.${mode}`), hint: tr(`web.mode_menu.${mode}`), icon: MODE_ICONS[mode] }))} />}
+      {onPolicy && interactionMode === "agent" && <Select className={`select composer-pill pill select-permissions perm-${permissionMode || "default"}`} wide placement="above" menuHeader={tr("web.permission_mode_menu_h")} ariaLabel={tr("web.permission_mode")}
         title={tr(permissionMode === "bypass" && executionMode === "host" ? "web.execution.host_bypass" : `web.perm_help.${permissionMode || "default"}`)}
         value={permissionMode || "default"} onChange={(next) => onPolicy({ permission_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })))}
         options={[
-          ...(["default", "acceptEdits", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm.${mode}`), icon: PERM_ICONS[mode] })),
-          ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), icon: PERM_ICONS.plan }] : []),
+          ...(["default", "acceptEdits", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
+          ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: PERM_ICONS.plan }] : []),
         ]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}
-      {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel} onChange={(next) => onModel(next)}
-        options={visibleModels(models, currentModel).map((model) => ({ value: model, label: model }))} />}
+      {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
+        valueLabel={modelRow?.name ?? currentModel} title={modelTitle}
+        leading={modelTriggerLeading(modelOverview, currentModel)}
+        placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel} />}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
       <span className="spacer" />
       {context && <span className="ctx-btn">{context}</span>}

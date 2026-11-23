@@ -8,6 +8,8 @@ canonicalisation; this module consumes the canonical strings it returns.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import ntpath
 import posixpath
 from dataclasses import dataclass
@@ -107,6 +109,10 @@ class AccessScope:
     def read_only(self) -> tuple[Path, ...]:
         """Additional roots that no write grant covers, for display."""
         return tuple(root for root in self.additional if not self.can_write(root))
+
+    def shell_fingerprint(self, execution_mode: str) -> str:
+        parts = [execution_mode, *map(str, self.roots), "writable", *map(str, self.writable_roots), *map(str, self.protected)]
+        return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     def with_additional(self, directories: tuple[Path, ...] | list[Path]) -> AccessScope:
         return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable)

@@ -172,6 +172,10 @@ class ConcurrentToolExecutor(IToolExecutor):
         else:
             status = "succeeded" if result.ok else "failed"
 
+        audit = getattr(prepared, "permission_audit", None)
+        if audit:
+            result.permission_audit = audit
+
         outcome = ToolExecutionOutcome(
             call=tool_call,
             result=result,

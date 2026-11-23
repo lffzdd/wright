@@ -23,6 +23,8 @@ def list_grants(session: Any, permissions: PermissionService, sandbox: dict | No
             "permission_mode": snapshot.mode,
             "execution_mode": session.execution_mode,
             "interaction_mode": snapshot.interaction_mode,
+            "sandbox_network_policy": permissions.sandbox_network_policy(),
+            "sandbox_egress_mode": permissions.sandbox_egress_mode(),
             "sandbox": sandbox, "permission_data_version": 2,
             "effective_policy": summarize_policy(PermissionPolicy(snapshot.settings),
                 roots=[str(path) for path in snapshot.scope.roots], read_only=tuple(str(path) for path in snapshot.scope.read_only), session_rules=snapshot.rules,

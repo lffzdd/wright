@@ -96,6 +96,8 @@ from .settings import (
     disabled_skills,
     load_settings,
     model_directory,
+    monthly_model_budget,
+    usage_ledger,
     write_disabled_skills,
 )
 
@@ -414,7 +416,7 @@ def _select_base_tools(config: RuntimeConfig, settings: WrightSettings) -> tuple
     if config.mode == "general":
         coding_only = {"edit", "write", "shell"}
         active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
-    return active_base_tools, knowledge_tools
+    return [tool for tool in active_base_tools if tool.name not in settings.tools.disabled], knowledge_tools
 
 
 def _create_llm_clients(
@@ -449,21 +451,28 @@ def _create_llm_clients(
     llm_client.price_book = _price_book(llm.prices)
     # 记忆的召回/提取 side-query 可选用更便宜的模型省钱(对标 memdir 用 Sonnet 选记忆)。
     # 配了 llm.memory_model 就单独建个非流式 client,否则复用主 client。
-    memory_model = llm.memory_model
-    if memory_model:
-        memory_route = router.route(memory_model)
-        selector_llm = LLMClient(
-            base_url=memory_route.base_url,
-            api_key=memory_route.api_key,
-            model=memory_route.ref,
-            context_limit=memory_route.context_limit,
-            stream=False,
-            route=memory_route,
-        )
-        selector_llm.router = router.route
-    else:
-        selector_llm = llm_client
-    selector_llm.price_book = llm_client.price_book
+    def auxiliary(name: str, *, stream: bool = False) -> LLMClient:
+        if not name:
+            return llm_client
+        route = router.route(name)
+        client = LLMClient.for_route(route, stream=stream, attachment_store=attachment_store, artifact_store=artifact_store)
+        client.router = router.route
+        return client
+
+    selector_llm = auxiliary(llm.memory_model)
+    fast_llm = auxiliary(llm.fast_model, stream=True) if llm.fast_model else selector_llm
+    plan_llm = auxiliary(llm.plan_model, stream=True) if llm.plan_model else None
+    fallback_llm = auxiliary(llm.fallback_model, stream=True) if llm.fallback_model else None
+    for client in {llm_client, selector_llm, fast_llm, plan_llm, fallback_llm} - {None}:
+        client.price_book = llm_client.price_book
+        client.usage_ledger = usage_ledger()
+        client.monthly_budget = monthly_model_budget
+        client.max_output_tokens = llm.output_limit
+        client.reasoning_effort = llm.reasoning_effort
+        client.session_attachments = session_state.attachments
+    llm_client.fast_client = fast_llm if llm.fast_model else None
+    llm_client.plan_client = plan_llm
+    llm_client.fallback_client = fallback_llm
     return llm_client, selector_llm
 
 
@@ -625,6 +634,8 @@ def assemble_runtime(
         session_state,
         identity,
         notify=lambda command_id: event_queue.put(("TASK_DONE", command_id)),
+        hard_timeout=settings.tools.shell_timeout,
+        max_output_bytes=int(settings.tools.shell_output) if settings.tools.shell_output != "default" else 1_048_576,
     )
     runtime_resources = RuntimeResources(
         session_state.session_id,
@@ -758,7 +769,7 @@ def assemble_runtime(
     skill_tools = resident_skill_tools(skill_registry)
     tools = [
         *build_agent_tools(
-            llm_client,
+            llm_client.fast_client or llm_client,
             assembled_base,
             depth=0,
             max_depth=1,
@@ -804,14 +815,18 @@ def assemble_runtime(
         permissions=permissions,
     )
 
-    prepared = prepare_model_tools(session_state, tools)
+    prepared = prepare_model_tools(session_state, [tool for tool in tools if tool.name not in settings.tools.disabled])
     role_instruction = get_role_instruction(config.mode)
+    reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
+    if reply_language:
+        role_instruction = f"{role_instruction}\nReply to the user in {reply_language} unless they request another language."
     ensure_system_prompt(session_state, prepared, memory_manager, role_instruction=role_instruction)
     components = assemble_agent_components(
         session_state=session_state,
         events=event_renderer,
         prepared=prepared,
         assembly=assembly,
+        context_watermark=int(settings.llm.compact_threshold) / 100 if settings.llm.auto_compact else float("inf"),
         keep_recent_tool_results=3,
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_event.is_set,
@@ -879,7 +894,7 @@ def assemble_runtime(
         application_host=constructed_application_host,
         directory_coordinator=coordinator,
         sandbox_control=LocalSandboxControl(),
-        title_llm=selector_llm if settings.session.auto_title else None,
+        title_llm=(llm_client.fast_client or selector_llm) if settings.session.auto_title else None,
         skills=skill_registry,
         settings=settings,
         model_choices=lambda current: model_choices(settings.llm, current),

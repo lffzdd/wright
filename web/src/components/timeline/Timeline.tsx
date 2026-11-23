@@ -83,8 +83,9 @@ export function QueuedCommands({ items, onCancel }: { items: ViewState["queued_c
   </div>;
 }
 
-export function Timeline({ state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest }: {
+export function Timeline({ state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false }: {
   state: ViewState;
+  restoreScroll?: boolean;
   /** Opens the Changes view from a turn's summary line. */
   onViewChanges?: () => void;
   /** Puts a suggested follow-up into the composer. */
@@ -106,6 +107,19 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   const stick = useRef(true);
   const [stuck, setStuck] = useState(true);
   const lastTop = useRef(0);
+  const scrollKey = `wright.scroll.${state.session.session_id}`;
+  useLayoutEffect(() => {
+    if (!restoreScroll || !scroller.current) return;
+    try {
+      const saved = sessionStorage.getItem(scrollKey);
+      if (saved && saved !== "bottom") {
+        stick.current = false;
+        lastTop.current = Number(saved);
+        scroller.current.scrollTop = lastTop.current;
+        setStuck(false);
+      }
+    } catch { /* Private browsing can disable storage. */ }
+  }, [restoreScroll, scrollKey]);
   const onScroll = () => {
     const node = scroller.current;
     if (!node) return;
@@ -117,6 +131,9 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
     if (near) stick.current = true;
     else if (movedUp) stick.current = false;
     setStuck(stick.current);
+    if (restoreScroll) {
+      try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
+    }
   };
   useEffect(() => {
     const node = scroller.current;

@@ -179,7 +179,9 @@ describe("backend data in workspace panels", () => {
     const bypass = { ...state, session: { ...state.session, permission_mode: "bypass" } };
     rerender(inspector(bypass));
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("radio", { name: /Auto-approve in-project edits and sandboxed commands/ }).getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(screen.getByRole("button", { name: "Permission mode" }));
+    expect(screen.getByRole("menuitemradio", { checked: true })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     rerender(inspector({ ...bypass, connection: "reconnecting" }));
     await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
     rerender(inspector({ ...bypass, connection: "connected" }));

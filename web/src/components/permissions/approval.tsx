@@ -12,11 +12,11 @@
  * "More options", as a plain list. Choices are always server option IDs;
  * the card never invents an authority the server did not offer.
  */
-import { Check, Copy, Globe, ShieldWarning, X } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "../ui/Icon";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { present, t, useT } from "../../i18n";
 import type { Interaction } from "../../types";
-import { useShellReadiness } from "./permissions";
+import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { commandRuleDetails, commandRuleLabel, networkRuleLabel } from "./permission-resource";
 
@@ -166,13 +166,15 @@ function isMac(): boolean {
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 }
 
-export function PermissionApproval({ sessionId, interaction, respond, root }: {
+export function PermissionApproval({ sessionId, interaction, respond, root, compact = false }: {
   sessionId: string;
   interaction: Interaction;
   respond: (requestId: string, answer: unknown) => boolean | Promise<boolean>;
   root?: string;
+  compact?: boolean;
 }) {
   const tr = useT();
+  const headingId = useId();
   const [submitting, setSubmitting] = useState("");
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
@@ -234,8 +236,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
 
   useEffect(() => {
     armedAt.current = Date.now() + DIGIT_ARM_MS;
-    card.current?.focus({ preventScroll: true });
-  }, [interaction.request_id]);
+    if (!compact) card.current?.focus({ preventScroll: true });
+  }, [interaction.request_id, compact]);
 
   const choose = (choiceId: string) => {
     if (sending.current) return;
@@ -270,9 +272,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
   return <div className="tl-indent">
     <section
       ref={card}
-      className={`approval-card perm ${elevated ? "elevated" : ""}`}
+      className={`approval-card perm${elevated ? " elevated" : ""}${compact ? " pm-pend" : ""}`}
       role="alert"
-      aria-labelledby={`approval-${interaction.request_id}`}
+      aria-labelledby={headingId}
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
@@ -284,11 +286,11 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
         }
       }}
     >
-      <header className="approval-head perm-head">
-        <ShieldWarning size={16} weight="fill" className="approval-icon" aria-hidden="true" />
-        <h3 id={`approval-${interaction.request_id}`}>{tr("web.approval.headline")}</h3>
+      <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`}>
+        {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
+        <h3 id={headingId}>{compact ? tr("web.approval.headline") : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" })}</h3>
         {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
-        <span className="hint-k">{tr("web.approval.digit_hint")}</span>
+        {!compact && <span className="hint-k">{tr("web.approval.digit_hint")}</span>}
       </header>
 
       <div className="approval-body">
@@ -297,7 +299,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
           <code className="perm-target" title={target}>{shownTarget}</code>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")} onClick={() => {
             navigator.clipboard?.writeText(target).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1200); }).catch(() => undefined);
-          }}>{copied ? <Check size={12} weight="bold" /> : <Copy size={12} />}</button>
+          }}>{copied ? <Icon name="check" size={12} strokeWidth={2.2} /> : <Icon name="copy" size={12} />}</button>
         </div>
         {action === "network" && interaction.command && <p className="approval-meta">{tr("web.approval.network_from", { command: interaction.command })}</p>}
         {action === "network" && <p className="approval-meta">{tr("web.approval.network_host_note")}</p>}
@@ -330,7 +332,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
 
         {onceNetwork && <label className="approval-toggle">
           <input type="checkbox" checked={network} onChange={(event) => setNetwork(event.target.checked)} disabled={busy || shellBlocked} />
-          <Globe size={13} aria-hidden="true" />
+          <Icon name="globe" size={13} />
           <span>{tr("web.approval.with_network")}<small>{tr("web.approval.with_network_hint")}</small></span>
         </label>}
 
@@ -340,11 +342,11 @@ export function PermissionApproval({ sessionId, interaction, respond, root }: {
 
       <footer className="approval-actions perm-actions">
         {once && <button type="button" className="perm-choice primary btn primary" disabled={busy || shellBlocked} onClick={() => onceId && choose(onceId)}>
-          <Check size={13} weight="bold" />{label(onceId, tr(network ? "web.allow_once_network" : action === "network" ? "web.approval.allow_for_command" : "web.allow_once"))}<kbd title={isMac() ? "⌥↵" : "Alt+Enter"}>1</kbd>
+          <Icon name="check" size={13} strokeWidth={2.2} />{label(onceId, tr(network ? "web.allow_once_network" : action === "network" ? "web.approval.allow_for_command" : "web.allow_once"))}<kbd title={isMac() ? "⌥↵" : "Alt+Enter"}>1</kbd>
         </button>}
         {!longRule && sessionButton}
         {deny && <button type="button" className="perm-choice deny btn ghost danger" disabled={busy} onClick={() => choose(deny.id)}>
-          <X size={12} weight="bold" />{label(deny.id, tr("permission.choice.deny"))}<kbd title="Esc">3</kbd>
+          <Icon name="x" size={12} />{label(deny.id, tr("permission.choice.deny"))}<kbd title="Esc">3</kbd>
         </button>}
         {remembered.length > 0 && <button type="button" className="text-button perm-more" aria-expanded={more} onClick={() => setMore((value) => !value)}>
           {tr(more ? "web.approval.fewer_options" : "web.approval.more_options")}

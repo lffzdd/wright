@@ -2,30 +2,88 @@ import type { ReactNode } from "react";
 import { getLocale } from "../../../i18n";
 import { Segmented, Switch } from "../capability";
 import { note, present, type Entry, type SectionContext } from "./entries";
+import { AccentSwatches, RangeControl } from "./AppearanceControls";
 import { SecretRow } from "./SecretField";
+import { SegmentedControl } from "../../ui/SegmentedControl";
+import { Select } from "../../ui/Select";
 
 /** A preference row: label, optional hint, control. */
 function plainRow(label: string, control: ReactNode, hint?: string) {
-  return <div className="settings-row">
-    <div className="runtime-meta"><span className="settings-label">{label}</span>{hint && <p className="hint">{hint}</p>}</div>
-    {control}
+  return <div className="settings-row srow">
+    <div className="runtime-meta row-txt"><span className="settings-label row-t">{label}</span>{hint && <p className="hint">{hint}</p>}</div>
+    <div className="row-ctl">{control}</div>
   </div>;
 }
 
 export function generalEntries(ctx: SectionContext): Entry[] {
   const { tr, appearance } = ctx;
   return present([
+    ctx.row("ui.send_key", {
+      control: ({ label, stored, disabled, apply }) => <SegmentedControl ariaLabel={label} disabled={disabled}
+        value={(stored ?? ctx.runtime.item("ui.send_key")?.value) === "mod" ? "mod" : "enter"}
+        onChange={apply} options={[
+          { value: "enter", label: "Enter" },
+          { value: "mod", label: /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘Enter" : "Ctrl Enter" },
+        ]} />,
+    }, "sessions"),
+    ctx.row("ui.restore_session", {}, "sessions"),
+    ctx.row("session.auto_title", {}, "sessions"),
+    ctx.row("ui.notifications", {
+      control: ({ label, stored, disabled, apply }) => <Switch label={label}
+        checked={typeof stored === "boolean" ? stored : ctx.runtime.item("ui.notifications")?.value === true}
+        disabled={disabled} onChange={(enabled) => {
+          if (enabled && typeof Notification !== "undefined" && Notification.permission === "default") {
+            void Notification.requestPermission();
+          }
+          apply(enabled);
+        }} />,
+    }, "notifications"),
+    ctx.row("ui.approval_sound", {}, "notifications"),
     {
-      id: "theme", group: "appearance", terms: `${tr("web.theme")} ${tr("web.theme.light")} ${tr("web.theme.dark")}`,
-      node: plainRow(tr("web.theme"), <Segmented label={tr("web.theme")} value={appearance.theme} onChange={(theme) => appearance.apply({ theme })}
-        options={[{ value: "light", label: tr("web.theme.light") }, { value: "dark", label: tr("web.theme.dark") }]} />),
+      id: "language", group: "language", terms: `${tr("web.language_label")} English 中文`,
+      node: plainRow(tr("web.language_label"), <Select className="field-select" ariaLabel={tr("web.language_label")}
+        value={getLocale()} onChange={(value) => { if (value === "en" || value === "zh-CN") appearance.apply({ interface_language: value }); }}
+        options={[{ value: "en", label: "English" }, { value: "zh-CN", label: tr("web.settings.language.zh") }]} />),
     },
+    ctx.row("session.reply_language", {}, "language"),
+  ]);
+}
+
+export function appearanceEntries(ctx: SectionContext): Entry[] {
+  const { tr, appearance } = ctx;
+  return present([
     {
-      id: "language", group: "appearance", terms: `${tr("web.language_label")} ${tr("web.language_note")} English 中文`,
-      node: plainRow(tr("web.language_label"), <Segmented label={tr("web.language_label")} value={getLocale()}
-        onChange={(value) => appearance.apply({ interface_language: value })}
-        options={[{ value: "en", label: "English" }, { value: "zh-CN", label: "中文" }]} />, tr("web.language_note")),
+      id: "theme", group: "theme", terms: `${tr("web.theme")} ${tr("web.theme.light")} ${tr("web.theme.dark")}`,
+      node: <div className="settings-row srow stack">
+        <div className="runtime-meta row-txt">
+          <span className="settings-label row-t">{tr("web.settings.color_scheme")}</span>
+          <p className="hint">{tr("web.settings.color_scheme.hint")}</p>
+        </div>
+        <div className="themes" role="radiogroup" aria-label={tr("web.theme")}>
+          {(["system", "light", "dark"] as const).map((theme) =>
+            <button key={theme} type="button" className="th-card" role="radio" aria-checked={appearance.theme === theme}
+              onClick={() => { if (appearance.theme !== theme) appearance.apply({ theme }); }}>
+              <span className="th-prev" aria-hidden="true">
+                {(theme === "system" ? ["light", "dark"] : [theme]).map((tone) =>
+                  <span className={`tp tp-${tone === "light" ? "l" : "d"}${theme === "system" ? " half" : ""}`} key={tone}>
+                    <i className="tp-sb"><b /><b /><b /></i>
+                    <i className="tp-main"><b /><b /><b className="a" /><b className="s" /></i>
+                  </span>)}
+              </span>
+              <span className="th-lbl"><span className="radio" aria-hidden="true" />{tr(`web.theme.${theme}`)}</span>
+            </button>)}
+        </div>
+      </div>,
     },
+    ctx.row("ui.accent", { control: (props) =>
+      <AccentSwatches {...props} effective={String(ctx.runtime.item("ui.accent")?.value ?? "indigo")} /> }, "theme"),
+    ctx.row("ui.message_size", { control: (props) =>
+      <RangeControl {...props} min={12} max={18} step={1} unit="px"
+        fallback={Number(ctx.runtime.item("ui.message_size")?.value ?? 14)} /> }, "text"),
+    ctx.row("ui.mono_font", {}, "text"),
+    ctx.row("ui.code_wrap", {}, "text"),
+    ctx.row("ui.terminal_dock", {}, "terminal"),
+    ctx.row("ui.reduce_motion", {}, "motion"),
     {
       id: "thought_style", group: "appearance",
       terms: `${tr("web.thought_style")} ${tr("web.thought_style.quiet")} ${tr("web.thought_style.lead")}`,
@@ -41,7 +99,6 @@ export function generalEntries(ctx: SectionContext): Entry[] {
       node: plainRow(tr("web.inspector_open"), <Switch label={tr("web.inspector_open")} checked={appearance.inspectorOpen}
         onChange={(next) => appearance.apply({ inspector_open: next })} />),
     },
-    ctx.row("session.auto_title", {}, "sessions"),
   ]);
 }
 

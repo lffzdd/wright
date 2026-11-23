@@ -1,9 +1,11 @@
-import { ArrowsInLineVertical, CaretRight, Check, Folder, GitDiff, ListChecks, ShieldCheck, SquareSplitVertical, Stack, X } from "@phosphor-icons/react";
+import { CaretRight, Check } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextDetailQuery, GitChange, Grants, MessageTarget, PlanStep, ViewState, WaitReason } from "../../types";
+import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
+import { Icon, type IconName } from "../ui/Icon";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
@@ -16,12 +18,12 @@ const clampSplit = (value: number) => Math.min(1 - SPLIT_MIN, Math.max(SPLIT_MIN
 const ACTIVE_STEP = ["in_progress", "running", "active"];
 /** Notes longer than this clamp to two lines and expand on click. */
 const LONG_STEP_NOTE = 80;
-const TAB_ICONS: Record<InspectorTab, typeof Folder> = {
-  task: ListChecks,
-  changes: GitDiff,
-  files: Folder,
-  context: Stack,
-  permissions: ShieldCheck,
+const TAB_ICONS: Record<InspectorTab, IconName> = {
+  task: "list",
+  changes: "diff",
+  files: "folder",
+  context: "book",
+  permissions: "shield",
 };
 
 /** A path relative to the project, or null when it lies outside it. */
@@ -43,7 +45,7 @@ export function projectRelative(path: string, root?: string): string | null {
   return null;
 }
 
-export function Inspector({ state, sessionId, open, narrow = false, focusPath = null, focusLine, focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage }: { state: ViewState; sessionId: string; open: boolean; narrow?: boolean; focusPath?: string | null; focusLine?: number; focusRequest?: number; tabRequest?: { tab: InspectorTab; request: number }; close: () => void; onResume?: () => Promise<unknown>; onFeedback?: (feedback: string) => void; onReference?: (path: string) => void; showCall?: (callId: string) => void; showMessage?: (target: MessageTarget) => void }) {
+export function Inspector({ onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine, focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage }: { onPermissionSettings?: () => void; respondToApproval?: (id: string, answer: unknown) => Promise<boolean>; state: ViewState; sessionId: string; open: boolean; narrow?: boolean; focusPath?: string | null; focusLine?: number; focusRequest?: number; tabRequest?: { tab: InspectorTab; request: number }; close: () => void; onResume?: () => Promise<unknown>; onFeedback?: (feedback: string) => void; onReference?: (path: string) => void; showCall?: (callId: string) => void; showMessage?: (target: MessageTarget) => void }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
   const loadContextDetail = useCallback((query: ContextDetailQuery) => api.contextDetail(sessionId, query), [sessionId]);
@@ -312,7 +314,6 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
       <div className="inspector-tablist" role="tablist" aria-label={tr("web.inspector")} ref={tablistRef}>
       {/* Tabs switch on press, as editor tabs do; click still covers keyboard and assistive activation. */}
       {tabs.map((item, index) => {
-        const Icon = TAB_ICONS[item];
         const pending = item === "permissions" && state.pending_interactions.length > 0;
         const count = tabCount(item);
         return <button key={item} id={`inspector-tab-${item}`} aria-controls={`inspector-panel-${item}`} tabIndex={tab === item ? 0 : -1} className={`in-tab${tab === item ? " on" : ""}${pending ? " pending-tab" : ""}`} role="tab" aria-selected={tab === item}
@@ -323,7 +324,7 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
           const button = panelRef.current?.querySelector<HTMLButtonElement>(`#inspector-tab-${tabs[next]}`);
           button?.focus(); button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         }} title={tr(`web.tab.${item}`)}>
-          <Icon className="tab-ico" size={14} aria-hidden="true" />
+          <Icon name={TAB_ICONS[item]} size={16} className="tab-ico" />
           <span className={`tab-label${compactTabs ? " sr-only" : ""}`}>{tr(`web.tab.${item}`)}</span>
           {count > 0 && <small className="cnt">{count}</small>}
           {pending && <span className="tab-alert" aria-hidden="true" />}
@@ -335,10 +336,10 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
           ? <button type="button" className={`icon-button inspector-split-toggle${split ? " on" : ""}`} aria-pressed={split}
             onClick={() => setSplit((value) => !value)}
             aria-label={splitToggle} title={splitToggle}>
-            {split ? <ArrowsInLineVertical size={15} /> : <SquareSplitVertical size={15} />}
+            <Icon name="panelBottom" size={16} />
           </button>
           : <span className="inspector-split-slot" aria-hidden="true" />}
-        <button type="button" className="icon-button" onClick={close} aria-label={tr("web.close_inspector")} title={tr("web.close_inspector")}><X size={15} weight="bold" /></button>
+        <button type="button" className="icon-button" onClick={close} aria-label={tr("web.close_inspector")} title={tr("web.close_inspector")}><Icon name="x" size={16} /></button>
       </div>
     </div>
     {tab === "task" && <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task" aria-labelledby="inspector-tab-task">
@@ -418,7 +419,6 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
       {historyOnly ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p> : <ChangesPanel sessionId={sessionId} state={state} onCount={setChangeCount} onWorkingChanges={setChanges} onFeedback={onFeedback} focus={changesFocus} onOpenFile={(path) => { setFilePath(path); setTab("files"); }} />}
     </div>}
     {splitTab && (() => {
-      const Icon = TAB_ICONS[splitTab];
       const name = tr(`web.tab.${splitTab}`);
       const count = tabCount(splitTab);
       return <div className="inspector-split-bar" style={{ order: 2 }}>
@@ -431,9 +431,9 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
             event.preventDefault(); setSplitRatio((value) => clampSplit(value + step));
           }} />
         <button type="button" className="inspector-split-title" onClick={() => setTab(splitTab)} title={tr("web.split_focus", { name })}>
-          <Icon size={13} aria-hidden="true" /><span>{name}</span>{count > 0 && <small className="cnt">{count}</small>}
+          <Icon name={TAB_ICONS[splitTab]} size={13} /><span>{name}</span>{count > 0 && <small className="cnt">{count}</small>}
         </button>
-        <button type="button" className="icon-button icon-btn inspector-split-close" onClick={() => setSplit(false)} aria-label={tr("web.split_close", { name })} title={tr("web.split_close", { name })}><X size={13} weight="bold" /></button>
+        <button type="button" className="icon-button icon-btn inspector-split-close" onClick={() => setSplit(false)} aria-label={tr("web.split_close", { name })} title={tr("web.split_close", { name })}><Icon name="x" size={13} /></button>
       </div>;
     })()}
     </div>}
@@ -444,6 +444,8 @@ export function Inspector({ state, sessionId, open, narrow = false, focusPath = 
         interactionMode={grants?.interaction_mode ?? state.session.interaction_mode ?? "agent"}
         permissionMode={state.session.permission_mode ?? "default"}
         executionMode={state.session.execution_mode ?? "sandbox"}
+        onPermissionSettings={onPermissionSettings}
+        activity={<InspectorPermissionActivity state={state} sessionId={sessionId} respond={respondToApproval} />}
         executionBusy={(state.session.execution !== "idle" && state.session.execution !== undefined) || state.pending_interactions.length > 0}
       />
       </>}

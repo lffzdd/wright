@@ -51,6 +51,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: visible;
 }
 .conversation-scroll {
   flex: 1 1 auto;
@@ -165,3 +166,21 @@
 .conversation-head.topbar .icon-btn.on, .conversation-head.topbar .icon-button.on { color: var(--accent); }
 .conversation-head .title:hover { background: var(--hover); }
 
+
+.conversation { position: relative; }
+.console-terminal {
+  display: flex; flex-direction: column; min-height: 120px; max-height: 45vh;
+  border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
+}
+.console-terminal.bottom { flex: 0 1 240px; }
+.console-terminal.right {
+  position: absolute; z-index: 8; inset: 38px 0 0 auto; width: min(400px, 100%); max-height: none;
+  border-left: 1px solid var(--border); box-shadow: var(--shadow-lg);
+}
+.console-terminal-head {
+  display: flex; align-items: center; gap: 8px; padding: 4px 12px;
+  font-size: 12.5px; border-bottom: 1px solid var(--border);
+}
+.console-terminal-head button { margin-left: auto; }
+.console-terminal-output { flex: 1; overflow: auto; padding: 10px 12px; font: 12px var(--font-mono); }
+.console-terminal-output .term-body { color: inherit; margin: 6px 0 14px; }

@@ -63,7 +63,9 @@ Web 设置页的 Permissions 分区不经过会话，直接修改新会话的默
 * 默认权限模式写入用户权限文件（`~/.wright/permission_settings.json` 或 `WRIGHT_PERMISSION_CONFIG` 指向的文件）的 `mode`，只接受 `default`、`acceptEdits`、`plan`、`bypass`。写入复用权限事务：加锁、写前写后整份校验、更新 revision、原子替换；校验失败时文件不变。选择 `bypass` 前界面会确认。只影响新会话，已有会话保持自己的模式。
 * 新会话的 Shell 执行方式和沙箱出网方式是用户设置 `sandbox.default_execution`、`sandbox.egress`，见 [settings.md](settings.md)。改成 `host` 前界面会确认。
 * `mcp.trust_project` 决定是否启动项目 `.wright/mcp.json` 里的服务器，只能写在用户设置里，项目文件不能信任自己。开启前界面会确认。
-* 规则表列出用户层和项目层的 allow、ask、deny 规则。界面只能新增 deny 和 ask 规则（文本形式，如 `shell(terraform destroy*)`、`read(**/.env)`），只收紧权限；allow 规则仍只能来自审批。任何非内置规则都可以删除，删除不会放行，之后由权限模式重新决定。内置 deny 规则锁定，不能删除。无法确定边界的规则（如 `web_fetch(https://x*)`）在写入前的校验中被拒绝。
+* 规则表列出用户层和项目层的 allow、ask、deny 规则。新增 deny 和 ask 使用现有规则文本（例如 `shell(terraform destroy*)`、`read(**/.env)`）。新增 allow 需确认类型、目标和作用域，服务端将其保存为类型化资源授权。文件和目录明确读写范围；沙箱程序授权解析实际可执行文件和参数前缀；主机授权沿用现有共享主机规则。任何非内置规则都可以删除，删除不会放行，之后由权限模式重新决定。内置 deny 规则锁定，不能删除。无法确定边界的规则（如 `web_fetch(https://x*)`）在写入前的校验中被拒绝。
+
+闲置会话可以明确确认将本会话规则移到用户层。移动保留匹配条件，工作区相对规则固定到当前工作区的绝对路径。移除本会话规则和写入用户规则共用一个权限事务，并支持按版本撤销上一次移动。
 
 ## Shell 后端
 
@@ -88,6 +90,8 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 管理员初始化和网络规则属于一次设置。日常执行不更改系统目录 ACL，不请求管理员权限。无法取得资源能力 ACL 时执行失败，不扩大到整个用户目录。
 
 ## Shell 网络出口
+
+用户配置 `sandbox.network_policy` 默认 `ask`，使用原有规则和审批。`deny` 强制断开沙箱网络。`allow` 允许代理访问普通公网目的地，ask／deny 主机规则和非公网保护继续有效。无按主机代理的平台或模式仍需整命令联网审批。Host 和 HTTP 工具各自维持原有策略。
 
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 

@@ -182,6 +182,6 @@ describe("web startup", () => {
     expect(screen.queryByText("api-gateway")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
   });
 });

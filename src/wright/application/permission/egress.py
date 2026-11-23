@@ -39,9 +39,11 @@ class ShellEgressPolicy:
         approve: Callable[[PermissionRequest], PermissionResponse] | None = None,
         commit: Callable[[AuthorizationChange], None] | None = None,
         tool_call: ToolCall | None = None,
+        network_policy: Callable[[], str] = lambda: "ask",
     ):
         """``rules`` returns (settings, session rules, access scope) as of now."""
         self._grant = grant
+        self._network_policy = network_policy
         self._rules = rules
         self._approve = approve
         self._commit = commit
@@ -73,9 +75,12 @@ class ShellEgressPolicy:
             return False
 
     def _decision(self, host: str, port: int, private: bool) -> EgressDecision:
+        policy = self._network_policy()
+        if policy not in {"ask", "allow"}:
+            return EgressDecision("deny", "permission.network_host_denied")
         settings, session_rules, _ = self._rules()
         decision = decide_egress(host, port, private=private, settings=settings, session_rules=session_rules,
-                                 all_public=self._grant.network_enabled)
+                                 all_public=self._grant.network_enabled or policy == "allow")
         if decision.verdict != "deny" and (host, port, private) in self._once:
             return EgressDecision("allow", "permission.network_host_once")
         return decision
@@ -97,7 +102,8 @@ class ShellEgressPolicy:
             if allowed:
                 with self._lock:
                     self._once.add(key)
-            return allowed
+                return self.still_allowed(host, port, private=private)
+            return False
         except Exception:
             return False
         finally:

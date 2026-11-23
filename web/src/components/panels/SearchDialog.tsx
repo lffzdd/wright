@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { MagnifyingGlass } from "@phosphor-icons/react";
+import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
 import { api } from "../../api";
 import { useT } from "../../i18n";
+import { SECTIONS, type SectionId } from "./settings/entries";
 import { PanelNotice, noteOf, type Notice } from "./shared";
 
 export function SearchDialog({
-  sessionId, projectId, close, openFile, openSession, previewFiles = false,
+  sessionId, projectId, close, openFile, openSession, openSettings, previewFiles = false,
 }: {
   sessionId: string | null;
   projectId: string | null;
   close: () => void;
   openFile: (path: string) => void;
   openSession?: (sessionId: string) => void | Promise<void>;
+  openSettings?: (section?: SectionId) => void;
   previewFiles?: boolean;
 }) {
   const tr = useT();
@@ -74,16 +76,27 @@ export function SearchDialog({
       setNotice({ tone: "ok", text: "" });
     } catch (error) { if (request === generation.current) setNotice(noteOf(error)); }
   };
+  const matchingSections = query.trim()
+    ? SECTIONS.filter((section) => `${tr("web.settings")} ${tr(`web.settings.section.${section}`)}`.toLowerCase()
+      .includes(query.trim().toLowerCase()))
+    : [];
   return <div className={`overlay palette-overlay${shown ? " show" : ""}`} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
     <div className="palette" role="dialog" aria-modal="true" aria-labelledby="search-title">
       <div className="pal-in">
-        <MagnifyingGlass size={16} aria-hidden="true" />
+        <Icon name="search" />
         <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); close(); } if (event.key === "Enter" && !event.nativeEvent.isComposing) run(); }} placeholder={tr("web.search")} />
         <Select className="field-select" ariaLabel="Search kind" value={kind} onChange={setKind}
           options={["file", "content", "task", "symbol"].map((value) => ({ value, label: tr(`web.panel.kind_${value}`) }))} />
       </div>
       <PanelNotice notice={notice} />
-      <div className="pal-list change-list">{results.length ? results.map((item, index) => {
+      <div className="pal-list change-list">
+        {openSettings && !query.trim() && <button type="button" className="pal-i" onClick={() => openSettings()}>
+          <Icon name="sliders" size={15} /><span className="lbl">{tr("web.settings")}</span>
+        </button>}
+        {openSettings && matchingSections.map((section) => <button type="button" className="pal-i" key={section}
+          onClick={() => openSettings(section)}><Icon name="sliders" size={15} />
+          <span className="lbl">{tr(`web.settings.section.${section}`)}</span></button>)}
+        {results.length ? results.map((item, index) => {
         const path = String(item.path ?? item.name ?? item.title ?? item.id ?? index);
         const line = item.line ? `:${item.line}` : "";
         return <button type="button" className={`pal-i${index === 0 ? " sel" : ""}`} key={`${path}-${index}`} onClick={() => activate(item)}>

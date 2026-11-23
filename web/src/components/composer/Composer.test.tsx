@@ -8,7 +8,7 @@ import { emptyDraft, type Draft } from "./draft";
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function mount(prompt = "Hello") {
-  const submit = vi.fn(async (..._args: unknown[]) => "accepted" as const);
+  const submit = vi.fn<(...args: unknown[]) => Promise<"accepted">>(async () => "accepted");
   function Harness() {
     const [draft, setDraft] = useState<Draft>({ ...emptyDraft(), prompt });
     return <Composer sessionId="session-a" connection="connected" draft={draft}
@@ -76,11 +76,47 @@ describe("composer input", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("lists files when @ is typed with an empty query", async () => {
+    vi.spyOn(api, "references").mockResolvedValue({ results: [
+      { kind: "file", path: "src/a.ts", name: "a.ts", project_id: "p1", external: false },
+      { kind: "file", path: "src/b.ts", name: "b.ts", project_id: "p1", external: false },
+    ] });
+    const submit = vi.fn(async () => "accepted" as const);
+    function Harness() {
+      const [draft, setDraft] = useState<Draft>({ ...emptyDraft(), prompt: "" });
+      return <Composer sessionId="session-a" projectId="p1" connection="connected" draft={draft}
+        updateDraft={(_, patch) => setDraft(patch)} submit={submit} cancel={async () => undefined} running={false} />;
+    }
+    render(<Harness />);
+    const box = screen.getByRole("textbox", { name: "Message Wright" });
+    fireEvent.change(box, { target: { value: "@", selectionStart: 1 } });
+    const listbox = await screen.findByRole("listbox");
+    expect(listbox.textContent).toContain("↑↓");
+    expect(screen.getByRole("option", { name: "src/a.ts" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "src/b.ts" })).toBeTruthy();
+    expect(document.querySelectorAll(".mention-menu.popup .pop-i .ic")).toHaveLength(2);
+  });
+
+  it("closes the mention menu when a filtered lookup has no matches", async () => {
+    vi.spyOn(api, "references").mockResolvedValue({ results: [] });
+    const submit = vi.fn(async () => "accepted" as const);
+    function Harness() {
+      const [draft, setDraft] = useState<Draft>({ ...emptyDraft(), prompt: "" });
+      return <Composer sessionId="session-a" projectId="p1" connection="connected" draft={draft}
+        updateDraft={(_, patch) => setDraft(patch)} submit={submit} cancel={async () => undefined} running={false} />;
+    }
+    render(<Harness />);
+    const box = screen.getByRole("textbox", { name: "Message Wright" });
+    fireEvent.change(box, { target: { value: "@nope", selectionStart: 5 } });
+    await act(async () => undefined);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("lets Escape dismiss a mention lookup even before results arrive", async () => {
     vi.spyOn(api, "search").mockReturnValue(new Promise(() => undefined));
     const { box } = mount("");
     fireEvent.change(box, { target: { value: "@slow", selectionStart: 5 } });
-    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.keyDown(box, { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull();
   });
@@ -90,10 +126,10 @@ describe("composer input", () => {
       submit={async () => "accepted"} cancel={async () => undefined} running={false}
       currentModel="model-a" permissionMode="bypass" onPolicy={async () => undefined}
       context={<span>meter</span>} />);
-    const toggle = screen.getByRole("button", { name: /model-a/ });
-    expect(toggle.textContent).toBe("model-a");
-    expect(screen.getByRole("img", { name: "Project auto" })).toBeTruthy();
-    expect(toggle.getAttribute("title")).toMatch(/^Project auto: /);
+    const permission = screen.getByRole("button", { name: /permission mode|权限模式/i });
+    expect(permission.textContent).toContain("Project auto");
+    expect(permission.getAttribute("title")).toMatch(/authorized directories|已授权目录/);
+    expect(screen.getByText("model-a")).toBeTruthy();
     expect(screen.getByText("meter")).toBeTruthy();
   });
 
@@ -102,17 +138,19 @@ describe("composer input", () => {
       submit={async () => "accepted"} cancel={async () => undefined} running={false}
       currentModel="model-a" onPolicy={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: /interaction mode|交互/i }));
+    expect(screen.getByText(/⇧Tab|Shift/i)).toBeTruthy();
     const items = screen.getAllByRole("menuitemradio");
     expect(items.map((item) => item.querySelector("svg.menu-icon, .menu-icon svg"))).toHaveLength(3);
     expect(items.every((item) => item.querySelector(".menu-icon svg"))).toBe(true);
     expect(items[0].querySelector(".menu-check, .mi-check")).toBeTruthy();
   });
 
-  it("names the mode only when it is not Agent", () => {
+  it("shows interaction mode and model as separate toolbar controls outside Agent", () => {
     render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={() => undefined}
       submit={async () => "accepted"} cancel={async () => undefined} running={false}
       currentModel="model-a" interactionMode="plan" onPolicy={async () => undefined} />);
-    expect(screen.getByRole("button", { name: /model-a/ }).textContent).toBe("Plan · model-a");
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("button", { name: /interaction mode|交互/i }).textContent).toContain("Plan");
+    expect(screen.queryByRole("button", { name: /permission mode|权限模式/i })).toBeNull();
+    expect(screen.getByText("model-a")).toBeTruthy();
   });
 });

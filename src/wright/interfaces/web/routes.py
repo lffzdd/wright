@@ -85,7 +85,7 @@ class TurnRequest(BaseModel):
 
 class PreferenceRequest(BaseModel):
     interface_language: str | None = None
-    theme: Literal["dark", "light"] | None = None
+    theme: Literal["dark", "light", "system"] | None = None
     inspector_open: bool | None = None
     inspector_width: int | None = None
     sidebar_open: bool | None = None

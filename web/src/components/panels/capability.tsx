@@ -84,8 +84,8 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   return <SegmentedControl ariaLabel={label} value={value} options={options} onChange={onChange} />;
 }
 
-export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (next: boolean) => void }) {
-  return <button type="button" className="switch" role="switch" aria-label={label} title={label} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
+export function Switch({ label, checked, disabled, compact, title, onChange }: { label: string; checked: boolean; disabled?: boolean; compact?: boolean; title?: string; onChange: (next: boolean) => void }) {
+  return <button type="button" className={`switch tgl${compact ? " sm" : ""}`} role="switch" aria-label={label} title={title ?? label} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
 }
 
 export function Tabs<T extends string>({ label, value, tabs, onChange }: {

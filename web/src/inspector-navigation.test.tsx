@@ -65,16 +65,21 @@ it("closes search with Escape without denying the background permission", async 
   expect(JSON.parse(send.mock.calls[0][0])).toMatchObject({ type: "interaction.respond", request_id: "approval", answer: "deny" });
 });
 
-it("leaves the settings page with Escape without denying the background permission", async () => {
+it("closes the settings dialog with Escape without denying the background permission", async () => {
   const send = vi.fn();
   vi.stubGlobal("WebSocket", class { static OPEN = 1; readyState = 1; send = send; close() {} });
   boot(false, true);
   await screen.findByRole("heading", { name: "Review task" });
-  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  const opener = screen.getByRole("button", { name: "Settings" });
+  fireEvent.click(opener);
   expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Review task" })).toBeNull();
-  fireEvent.keyDown(window, { key: "Escape" });
+  expect(document.querySelector(".workspace-grid")?.hasAttribute("inert")).toBe(true);
+  fireEvent.keyDown(screen.getByRole("searchbox", { name: "Search settings" }), { key: "Escape" });
+  expect(document.querySelector(".workspace-grid")?.hasAttribute("inert")).toBe(false);
   expect(await screen.findByRole("heading", { name: "Review task" })).toBeTruthy();
+  const fallback = document.querySelector(".rail-toggle");
+  expect(fallback).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(fallback));
   expect(send).not.toHaveBeenCalled();
   fireEvent.keyDown(window, { key: "Escape" });
   expect(send).toHaveBeenCalledOnce();

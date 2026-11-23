@@ -34,17 +34,17 @@ _JS = re.compile(
 
 
 def search_files(root: Path, query: str, *, limit: int = 50) -> list[dict[str, str]]:
+    """List project files whose path contains the query, or the first ``limit`` files when the query is empty."""
     needle = query.strip().lower()
-    if not needle:
-        return []
     matches: list[dict[str, str]] = []
     root_resolved = root.expanduser().resolve()
     for path in _iter_files(root_resolved):
         relative = path.relative_to(root_resolved).as_posix()
-        if needle in relative.lower() or needle in path.name.lower():
-            matches.append({"path": relative, "name": path.name, "kind": "file"})
-            if len(matches) >= limit:
-                break
+        if needle and needle not in relative.lower() and needle not in path.name.lower():
+            continue
+        matches.append({"path": relative, "name": path.name, "kind": "file"})
+        if len(matches) >= limit:
+            break
     return matches
 
 

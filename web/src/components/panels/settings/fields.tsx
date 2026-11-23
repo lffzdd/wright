@@ -1,4 +1,4 @@
-import { DotsThree, LockSimple } from "@phosphor-icons/react";
+import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import type { RuntimeSetting, SettingScope } from "../../../types";
@@ -73,9 +73,9 @@ export function SettingRow({ item, ctx, control, stacked = false, problem, confi
   const menu = rowMenu({ tr, projectSafe, scope, isSet: isSet && editable, projectSet, locked, setScope, write });
   // Editing one file while the other decides: say what is in effect.
   const elsewhere = !locked && item.source !== scope && item.source !== "default";
-  return <div className={`settings-row runtime-row${stacked ? " stacked" : ""}`} data-setting={item.key}>
-    <div className="runtime-meta">
-      <span className="settings-label">
+  return <div className={`settings-row srow runtime-row${stacked ? " stacked" : ""}`} data-setting={item.key}>
+    <div className="runtime-meta row-txt">
+      <span className="settings-label row-t">
         {label}
         {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
       </span>
@@ -85,16 +85,16 @@ export function SettingRow({ item, ctx, control, stacked = false, problem, confi
         {elsewhere && <span className="hint">{tr(`web.settings.row.in_use_${item.source}`, { value: display(item.value) || tr("web.runtime.empty") })}</span>}
       </div>}
       {locked && <p className="settings-locked-note">
-        <LockSimple size={12} weight="bold" aria-hidden="true" />
+        <Icon name="key" size={12} />
         <span>{tr("web.settings.locked_note", { name: item.env_set ?? item.env.join(" / ") })}</span>
       </p>}
       {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
     </div>
-    <div className="runtime-control">
+    <div className="runtime-control row-ctl">
       {body}
       <div className="settings-row-tools">
         {menu.length > 0 && <MenuButton label={tr("web.settings.row.more", { name: label })} items={menu}>
-          <DotsThree size={16} weight="bold" />
+          <Icon name="dots" size={16} />
         </MenuButton>}
       </div>
     </div>

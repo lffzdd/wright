@@ -61,6 +61,7 @@ from ...application.workspace.search import (
 )
 from ...application.workspace.session_commands import (
     add_grant,
+    move_session_rule,
     review_action,
     sandbox_action,
     session_grants,
@@ -116,6 +117,11 @@ class ReviewBody(ConfirmBody):
 class RevokeBody(BaseModel):
     source: Literal["session", "project", "user"]
     expected_version: str
+
+
+class MoveRuleBody(BaseModel):
+    expected_version: str = Field(min_length=1)
+    confirm: Literal[True]
 
 
 class SandboxBody(BaseModel):
@@ -419,6 +425,22 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return revoke_session_grant(service, rule_id, source=body.source, expected_version=body.expected_version)
         except PermissionConflict as exc:
             raise HTTPException(status_code=409, detail={"message": str(exc), "latest": session_grants(service)}) from exc
+        except SessionServiceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/sessions/{session_id}/grants/{identity}/{action}")
+    def move_grant(
+        session_id: str, identity: str, action: Literal["promote", "undo-promotion"],
+        body: MoveRuleBody, request: Request,
+    ) -> dict[str, Any]:
+        require(request)
+        service = _handle(manager, session_id).service
+        try:
+            return move_session_rule(service, identity, body.expected_version, undo=action == "undo-promotion")
+        except PermissionConflict as exc:
+            raise HTTPException(
+                status_code=409, detail={"message": str(exc), "latest": session_grants(service)},
+            ) from exc
         except SessionServiceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

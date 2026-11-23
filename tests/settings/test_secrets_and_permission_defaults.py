@@ -93,3 +93,34 @@ def test_without_a_project_only_the_user_layer_is_edited():
     with pytest.raises(PermissionDefaultsError):
         defaults.add_rule("shell(curl *)", "ask", "project")
     assert any(row["text"] == "shell(curl *)" for row in defaults.add_rule("shell(curl *)", "ask", "user")["rules"])
+
+
+def test_explicit_allow_grant_has_a_scoped_typed_resource(tmp_path):
+    defaults = permission_defaults(tmp_path)
+    file = tmp_path / "notes.txt"
+    file.touch()
+    record = {"kind": "file", "path": str(file), "operations": ["file_read"]}
+    view = defaults.add_allow(record, "project")
+    assert any(rule["scope"] == "project" and rule["effect"] == "allow" for rule in view["rules"])
+    settings, _ = defaults.repository.read()
+    grant = next(rule for rule in settings.allow if rule.lifetime == "project")
+    assert grant.kind == "file" and grant.exact
+    assert grant.operations == ("file_read",)
+    assert grant.root == str(tmp_path.resolve()) and grant.pattern == "notes.txt"
+    with pytest.raises(PermissionDefaultsError):
+        defaults.add_allow({**record, "kind": "tool"}, "project")
+
+
+def test_explicit_command_prefix_binds_resolved_program_and_sandbox(tmp_path):
+    program = tmp_path / "tool"
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o700)
+    defaults = permission_defaults(tmp_path)
+    defaults.add_allow({"kind": "command", "command": f"{program} test"}, "user")
+    settings, _ = defaults.repository.read()
+    grant = next(rule for rule in settings.allow if rule.kind == "command")
+    assert grant.covers(str(program.resolve()), str(program.resolve()), ("test", "one"), "sandbox")
+    assert not grant.covers(str(program.resolve()), str(program.resolve()), ("test",), "host")
+    assert not grant.covers(str(program.resolve()), str(program.resolve()), ("run",), "sandbox")
+    with pytest.raises(PermissionDefaultsError, match="literal"):
+        defaults.add_allow({"kind": "command", "command": f"{program} test | cat"}, "user")

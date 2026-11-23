@@ -62,6 +62,20 @@ def revoke_grant(service: Any, rule_id: str, *, source: str, expected_version: s
     return session_grants(service)
 
 
+def move_session_rule(service: Any, identity: str, version: str, *, undo: bool) -> dict[str, Any]:
+    require_idle(service)
+    try:
+        token = _permissions(service).move_session_rule(service.runtime.session_state, identity, version, undo=undo)
+    except PermissionConflict:
+        raise
+    except (ValueError, OSError) as exc:
+        raise SessionServiceError(str(exc)) from exc
+    result = session_grants(service)
+    if not undo:
+        result["promotion"] = token
+    return result
+
+
 def sandbox_action(service: Any, action: str) -> dict[str, Any]:
     control = getattr(service.runtime, "sandbox_control", None)
     if control is None or action not in {"setup", "cleanup"}:

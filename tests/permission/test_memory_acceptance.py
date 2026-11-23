@@ -137,3 +137,25 @@ def test_named_search_rule_is_revocable(boundary, tool):
     row = next(row for row in list_grants(session, service)["grants"] if row["tool"] == tool.name)
     service.revoke(session, row["id"], "user", service.snapshot(session).version)
     assert service.authorize(session, call, tool, backend=backend).resolution.decision == "deny"
+
+
+def test_promoting_a_session_path_is_atomic_versioned_and_reversible(boundary):
+    session, service, backend = boundary
+    path = session.workspace_dir / "notes.txt"
+    resource = {"kind": "file", "path": str(path), "operations": ["file_read"]}
+    service.grant_resource(session, backend, resource, "session", service.snapshot(session).version)
+    before = service.snapshot(session)
+    original = next(rule for rule in before.rules if rule.kind == "file")
+    token = service.move_session_rule(session, original.id, before.version)
+    after = service.snapshot(session)
+    assert original not in after.rules
+    promoted = next(rule for rule in after.settings.allow if rule.lifetime == "user")
+    assert promoted.root == str(session.workspace_dir.resolve())
+    assert promoted.pattern == original.pattern
+    assert promoted.operations == original.operations
+    with pytest.raises(PermissionConflict):
+        service.move_session_rule(session, token, before.version, undo=True)
+    service.move_session_rule(session, token, after.version, undo=True)
+    restored = service.snapshot(session)
+    assert original in restored.rules
+    assert promoted not in restored.settings.allow

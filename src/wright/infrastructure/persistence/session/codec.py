@@ -536,6 +536,7 @@ def _deserialize_executions(value: Any) -> dict[str, ToolExecutionRecord]:
                 retention=retention,
                 retention_key=retention_key,
                 display=raw_result.get("display"),
+                permission_audit=raw_result.get("permission_audit") if isinstance(raw_result.get("permission_audit"), dict) else None,
                 artifacts=tuple(
                     ArtifactRef(
                         id=_string(_object(row, "tool artifact").get("id"), "tool artifact.id"),

@@ -1,14 +1,18 @@
-import { BookOpen, Brain, Bug, Clock, Compass, Gear, GitBranch, Lightning, MagnifyingGlass, Moon, Scroll, Sun, Warning, X } from "@phosphor-icons/react";
+import { BookOpen, Brain, Bug, Clock, Compass, GitBranch, Lightning, MagnifyingGlass, Scroll, Warning, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, ApiError, bootstrap } from "./api";
 import { browserLocale, setLocale, useT } from "./i18n";
 import { paintTheme, paintedTheme, systemTheme } from "./theme";
 import { paintThoughtStyle, paintedThoughtStyle, type ThoughtStyle } from "./thoughtStyle";
-import type { ExecutionMode, FileReference, SessionSummary } from "./types";
+import type { ExecutionMode, FileReference, RuntimeSettingsView, SessionSummary } from "./types";
 import { downloadText, tabTitle } from "./app/browser";
+import { DEFAULT_SHORTCUTS, keyCombination } from "./app/shortcuts";
+import { useConsoleNotifications } from "./app/useConsoleNotifications";
+import { consoleSettings } from "./app/consoleSettings";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionStream, type Browsing } from "./app/useSessionStream";
+import { useSettingsDialog } from "./app/useSettingsDialog";
 import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { RunStatus } from "./components/composer/RunStatus";
 import { Composer, ComposerHints, EnvironmentChoice } from "./components/composer/Composer";
@@ -21,15 +25,17 @@ import { RulesPage } from "./components/panels/RulesPage";
 import { SchedulesPage } from "./components/panels/SchedulesPage";
 import { SearchDialog } from "./components/panels/SearchDialog";
 import { SettingsPage } from "./components/panels/SettingsPage";
-import type { PreferencePatch } from "./components/panels/settings/entries";
+import type { PreferencePatch, SectionId } from "./components/panels/settings/entries";
 import { defaultInspectorWidth, parseInspectorWidth } from "./components/inspector/inspectorWidth";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { HeaderTitle } from "./components/session/HeaderTitle";
+import { ConsoleTerminal } from "./components/session/ConsoleTerminal";
 import { ContextRing } from "./components/session/ContextRing";
 import { SessionRail } from "./components/session/SessionRail";
 import { conversationMarkdown, markdownFileName, rewindImpact, sessionTitle } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost, promptDialog } from "./components/ui/dialogs";
+import { Icon } from "./components/ui/Icon";
 import { CopyIcon, LogoMark, PanelIcon, ShareIcon, SidebarIcon } from "./components/ui/chromeIcons";
 import { InteractionDock, QueuedCommands, Timeline, type MessageActions } from "./components/timeline/Timeline";
 import { OpenFileContext } from "./components/code/openFile";
@@ -38,7 +44,7 @@ import { OpenFileContext } from "./components/code/openFile";
 type WorkspaceRow = { project_id: string; name: string; root: string; selected?: boolean; exists?: boolean };
 type Panel = null | "search";
 /** A capability screen that replaces the conversation in the main area. */
-type Page = null | "memory" | "rules" | "schedules" | "settings";
+type Page = null | "memory" | "rules" | "schedules";
 
 export default function App() {
   const tr = useT();
@@ -56,6 +62,18 @@ export default function App() {
     narrowInspector, setNarrowInspector, compactViewport, visibility: inspectorVisibility,
     openInspector, closeInspector, toggleInspector,
   } = useWorkspaceLayout();
+  const [settingsView, setSettingsView] = useState<RuntimeSettingsView | null>(null);
+  const ui = consoleSettings(settingsView);
+  const shortcutOverrides = useRef(ui.shortcuts);
+  shortcutOverrides.current = ui.shortcuts;
+  useEffect(() => {
+    document.documentElement.dataset.accent = ui.accent;
+    document.documentElement.dataset.mono = ui.monoFont;
+    document.documentElement.toggleAttribute("data-calm", ui.reducedMotion);
+  }, [ui.accent, ui.monoFont, ui.reducedMotion]);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
+  const [themeChoice, setThemeChoice] = useState<"system" | "dark" | "light">("system");
   const [theme, setTheme] = useState<"dark" | "light">(paintedTheme);
   const [thoughtStyle, setThoughtStyle] = useState<ThoughtStyle>(paintedThoughtStyle);
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([]);
@@ -63,19 +81,30 @@ export default function App() {
   const panelRef = useRef(panel);
   panelRef.current = panel;
   const [page, setPage] = useState<Page>(null);
+  const settings = useSettingsDialog();
+  const openSettings = (section?: SectionId, trigger?: HTMLElement) => {
+    settings.open(section, trigger);
+    setPanel(null);
+    setRailOpen(false);
+  };
   const pageRef = useRef(page);
   pageRef.current = page;
   const [renaming, setRenaming] = useState<string | null>(null);
   const beginHeaderRename = useRef<(() => void) | null>(null);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
-  const [callFocus, setCallFocus] = useState<{ sessionId: string; callId?: string; contextId?: string; tocId?: string; request: number } | null>(null);
+  const [callFocus, setCallFocus] = useState<{
+    sessionId: string; callId?: string; contextId?: string; tocId?: string; request: number;
+  } | null>(null);
   const [inspectorTab, setInspectorTab] = useState<{ tab: InspectorTab; request: number } | undefined>(undefined);
-  const [fileFocus, setFileFocus] = useState<{ sessionId: string; path: string; line?: number; request: number } | null>(null);
+  const [fileFocus, setFileFocus] = useState<{
+    sessionId: string; path: string; line?: number; request: number;
+  } | null>(null);
   const [booted, setBooted] = useState(false);
   const cancelId = useRef<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [draftPolicy, setDraftPolicy] = useState({ interaction_mode: "agent", permission_mode: "default" });
   const defaultExecution = useRef<ExecutionMode>("sandbox");
+  const draftPermissionChosen = useRef(false);
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
   const workspaceId = useRef<string | null>(null);
@@ -84,7 +113,8 @@ export default function App() {
   const sessionListGeneration = useRef(0);
   const workspaceSelection = useRef<Promise<unknown>>(Promise.resolve());
   const persistWorkspaceSelection = useCallback((projectId: string) => {
-    workspaceSelection.current = workspaceSelection.current.catch(() => undefined).then(() => api.selectWorkspace(projectId));
+    workspaceSelection.current = workspaceSelection.current.catch(() => undefined)
+      .then(() => api.selectWorkspace(projectId));
     workspaceSelection.current.catch((error) => { if (workspaceId.current === projectId) setFatal(String(error)); });
   }, []);
   const updateDraft = useCallback((sessionId: string, patch: (current: Draft) => Draft) => {
@@ -134,16 +164,20 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (event.defaultPrevented || event.isComposing) return;
+      const binding = keyCombination(event);
+      const shortcut = { ...DEFAULT_SHORTCUTS, ...shortcutOverrides.current };
+      if (binding === shortcut.settings) {
+        event.preventDefault();
+        if (settings.openRef.current) settings.close();
+        else openSettings();
+        return;
+      }
+      if (settings.openRef.current) return;
+      if (binding === shortcut.palette) {
         event.preventDefault();
         setPanel("search");
-      } else if (
-        // Browsers reserve Ctrl+N for a new window and never deliver it to the
-        // page, so Alt+N is the shortcut that works in a tab.
-        (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyN")
-        || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n")
-      ) {
+      } else if (binding === shortcut.newSession || (!shortcutOverrides.current.newSession && binding === "Mod+KeyN")) {
         event.preventDefault();
         setPage(null);
         setBrowsing("draft");
@@ -156,12 +190,15 @@ export default function App() {
         sendCommand({ type: "turn.cancel", command_id: id }).then((outcome) => {
           if (outcome === "accepted" || outcome === "rejected") cancelId.current = null;
         });
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
+      } else if (binding === shortcut.sidebar) {
         event.preventDefault();
         toggleRail();
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
+      } else if (binding === shortcut.inspector) {
         event.preventDefault();
         toggleInspector();
+      } else if (binding === shortcut.terminal) {
+        event.preventDefault();
+        setTerminalOpen((open) => !open);
       } else if (event.key === "Escape") {
         if (panelRef.current !== null) {
           event.preventDefault();
@@ -207,16 +244,19 @@ export default function App() {
     let cancelled = false;
     bootstrap().then(async () => {
       if (cancelled) return;
-      const [prefs, projectData, registry] = await Promise.all([
+      const [prefs, projectData, registry, runtimeSettings] = await Promise.all([
         api.preferences().catch(() => null),
         api.project(),
         api.workspaces().catch(() => null),
+        api.runtimeSettings(null).catch(() => null),
       ]);
       if (cancelled) return;
+      setSettingsView(runtimeSettings);
       if (prefs) {
         // Until a choice is saved, follow the browser's language and color scheme.
         setLocale(prefs.interface_language_saved === false ? browserLocale() : prefs.interface_language);
         themeFollowsSystem.current = prefs.theme_saved === false;
+        setThemeChoice(themeFollowsSystem.current ? "system" : prefs.theme);
         applyTheme(themeFollowsSystem.current ? systemTheme() : prefs.theme);
         setInspectorOpen(prefs.inspector_open);
         applyThoughtStyle(prefs.thought_style ?? "quiet");
@@ -235,7 +275,9 @@ export default function App() {
       launchId.current = String(projectData.project_id ?? "");
       launchRoot.current = typeof projectData.project_root === "string" ? projectData.project_root : undefined;
       if (registry) {
-        setWorkspaces(registry.projects.map((item) => ({ ...item, selected: item.project_id === registry.selected_project_id })));
+        setWorkspaces(registry.projects.map((item) => ({
+          ...item, selected: item.project_id === registry.selected_project_id,
+        })));
         workspaceId.current = registry.selected_project_id;
       }
       const items = await refreshSessions();
@@ -245,7 +287,7 @@ export default function App() {
       const ownItems = items.filter((item) => !item.project_id || item.project_id === storageKey);
       const byId = ownItems.find((item) => item.session_id === remembered);
       const latest = [...ownItems].sort((left, right) => String(right.saved_at || "").localeCompare(String(left.saved_at || "")))[0];
-      const match = byId ?? latest;
+      const match = consoleSettings(runtimeSettings).restoreSession ? byId ?? latest : undefined;
       if (match) {
         const key = String(workspaceId.current || projectData.project_id || "");
         if (key) localStorage.setItem(`wright.viewed.${key}`, match.session_id);
@@ -277,6 +319,16 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [booted, refreshSessions]);
 
+  const runtimeSaved = (view: RuntimeSettingsView) => {
+    setSettingsView(view);
+    const mode = view.settings.find((item) => item.key === "sandbox.default_execution")?.value;
+    if (mode !== "sandbox" && mode !== "host") return;
+    defaultExecution.current = mode;
+    setDrafts((current) => Object.fromEntries(Object.entries(current).map(([key, draft]) => [
+      key, key.startsWith("draft:") && !draft.executionModeChosen ? { ...draft, execution_mode: mode } : draft,
+    ])));
+  };
+
   const projectKey = () => String(workspaceId.current || launchId.current || "");
   const draftKey = projectKey() ? `draft:${projectKey()}` : "draft:local";
   const remember = (sessionId: string | null) => {
@@ -285,7 +337,10 @@ export default function App() {
     if (sessionId) localStorage.setItem(`wright.viewed.${key}`, sessionId);
     else localStorage.removeItem(`wright.viewed.${key}`);
   };
-  const beginTurn = async (owner: string, commandId: string, prompt: string, attachmentIds: string[], documentIds: string[] = [], references: FileReference[] = []) => {
+  const beginTurn = async (
+    owner: string, commandId: string, prompt: string, attachmentIds: string[],
+    documentIds: string[] = [], references: FileReference[] = [],
+  ) => {
     const surface = projectKey();
     const resumeOwner = selected && browsing === "preview"
       ? sessions.find((item) => item.session_id === selected)?.project_id || state?.session.project_id || surface
@@ -305,7 +360,8 @@ export default function App() {
       if (browsing === "preview" && selected) {
         const created = await open({ resume: selected, client_request_id: clientRequestId });
         sessionId = created.session.session_id;
-        updateDraft(owner, (item) => item.clientRequestId === clientRequestId ? { ...item, boundSessionId: sessionId } : item);
+        updateDraft(owner, (item) =>
+          item.clientRequestId === clientRequestId ? { ...item, boundSessionId: sessionId } : item);
       } else if (!sessionId) {
         const created = await open({
           environment,
@@ -315,7 +371,8 @@ export default function App() {
           permission_mode: draftPolicy.permission_mode,
         });
         sessionId = created.session.session_id;
-        updateDraft(owner, (item) => item.clientRequestId === clientRequestId ? { ...item, boundSessionId: sessionId } : item);
+        updateDraft(owner, (item) =>
+          item.clientRequestId === clientRequestId ? { ...item, boundSessionId: sessionId } : item);
       }
       if (!sessionId) return "rejected" as const;
       updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
@@ -358,7 +415,8 @@ export default function App() {
   const resumeSelected = async (): Promise<string> => {
     if (!selected) throw new Error("No session is selected");
     if (browsing === "live") return selected;
-    const owner = sessions.find((item) => item.session_id === selected)?.project_id || state?.session.project_id || projectKey();
+    const owner = sessions.find((item) => item.session_id === selected)?.project_id
+      || state?.session.project_id || projectKey();
     const body = { resume: selected, client_request_id: crypto.randomUUID() };
     const created = await (owner ? api.createInWorkspace(owner as string, body) : api.create(body));
     const sessionId = created.session.session_id;
@@ -375,7 +433,9 @@ export default function App() {
     try {
       await api.setModel(sessionId, newModel);
       if (epoch.current !== generation) return;
-      setState((current) => current && current.session.session_id === sessionId ? { ...current, session: { ...current.session, model: newModel } } : current);
+      setState((current) => current && current.session.session_id === sessionId
+        ? { ...current, session: { ...current.session, model: newModel } }
+        : current);
       refreshSessions().catch(() => undefined);
     } catch (error) {
       if (epoch.current === generation) setFatal(String(error));
@@ -384,9 +444,11 @@ export default function App() {
   const archiveSession = async (sessionId?: string) => {
     const id = sessionId || state?.session.session_id;
     if (!id) return;
-    const summary = sessions.find((item) => item.session_id === id) ?? (state?.session.session_id === id ? state.session : { session_id: id });
+    const summary = sessions.find((item) => item.session_id === id)
+      ?? (state?.session.session_id === id ? state.session : { session_id: id });
     if (!await confirmDialog({ title: tr("web.archive_title", { label: sessionTitle(summary, tr) }), message: tr("web.archive_help"), confirmLabel: tr("web.archive") })) return;
-    const owner = sessions.find((item) => item.session_id === id)?.project_id || state?.session.project_id || workspaceId.current || undefined;
+    const owner = sessions.find((item) => item.session_id === id)?.project_id
+      || state?.session.project_id || workspaceId.current || undefined;
     await api.archive(id, owner);
     if (selected === id) {
       remember(null);
@@ -397,7 +459,8 @@ export default function App() {
     await refreshSessions();
   };
   const closeSession = async (session: { session_id: string }) => {
-    const summary = sessions.find((item) => item.session_id === session.session_id) ?? (state?.session.session_id === session.session_id ? state.session : session);
+    const summary = sessions.find((item) => item.session_id === session.session_id)
+      ?? (state?.session.session_id === session.session_id ? state.session : session);
     if (!await confirmDialog({ title: tr("web.close_title", { label: sessionTitle(summary, tr) }), message: tr("web.close_help"), confirmLabel: tr("web.close_session"), danger: true })) return;
     await api.close(session.session_id);
     if (selected === session.session_id) {
@@ -410,9 +473,11 @@ export default function App() {
     setRenaming(null);
     const next = title;
     if (!next.trim() || next.trim() === sessionTitle(session, tr)) return;
-    const owner = sessions.find((item) => item.session_id === session.session_id)?.project_id || workspaceId.current || undefined;
+    const owner = sessions.find((item) => item.session_id === session.session_id)?.project_id
+      || workspaceId.current || undefined;
     await api.relabel(session.session_id, next.trim(), owner);
-    setSessions((items) => items.map((item) => item.session_id === session.session_id ? { ...item, user_goal: next.trim() } : item));
+    setSessions((items) => items.map((item) =>
+      item.session_id === session.session_id ? { ...item, user_goal: next.trim() } : item));
     setState((currentState) => currentState && currentState.session.session_id === session.session_id
       ? { ...currentState, session: { ...currentState.session, user_goal: next.trim() } }
       : currentState);
@@ -440,10 +505,31 @@ export default function App() {
     setThoughtStyle(next);
     paintThoughtStyle(next);
   };
+  const refreshConfiguration = (projectId: string | null) => {
+    api.preferences().then((prefs) => {
+      setLocale(prefs.interface_language_saved === false ? browserLocale() : prefs.interface_language);
+      themeFollowsSystem.current = prefs.theme_saved === false;
+      setThemeChoice(themeFollowsSystem.current ? "system" : prefs.theme);
+      applyTheme(themeFollowsSystem.current ? systemTheme() : prefs.theme);
+      applyThoughtStyle(prefs.thought_style ?? "quiet");
+      setInspectorOpen(prefs.inspector_open);
+      setInspectorWidth(parseInspectorWidth(prefs.inspector_width) ?? defaultInspectorWidth());
+      setSidebarOpen(prefs.sidebar_open ?? true);
+      setSidebarWidth(parseSidebarWidth(prefs.sidebar_width) ?? SIDEBAR_WIDTH_DEFAULT);
+    }).catch(() => undefined);
+    api.runtimeSettings(projectId).then(runtimeSaved).catch(() => undefined);
+    api.permissionDefaults(projectId).then(({ mode }) => {
+      if (!draftPermissionChosen.current) setDraftPolicy((current) => ({ ...current, permission_mode: mode }));
+    }).catch(() => undefined);
+  };
   const savePreference = async (patch: PreferencePatch & { inspector_width?: number }) => {
     const saved = await api.setPreference(patch);
     if (patch.thought_style) applyThoughtStyle(saved.thought_style ?? patch.thought_style);
-    if (patch.theme) { themeFollowsSystem.current = false; applyTheme(saved.theme); }
+    if (patch.theme) {
+      themeFollowsSystem.current = patch.theme === "system";
+      setThemeChoice(themeFollowsSystem.current ? "system" : saved.theme);
+      applyTheme(themeFollowsSystem.current ? systemTheme() : saved.theme);
+    }
     if (patch.inspector_open !== undefined) setInspectorOpen(saved.inspector_open);
     if (patch.interface_language) setLocale(saved.interface_language);
     if (patch.inspector_width !== undefined) {
@@ -464,7 +550,8 @@ export default function App() {
   const ensureLive = async (sessionId: string) => {
     if (browsing !== "preview") return sessionId;
     const summary = sessions.find((item) => item.session_id === sessionId);
-    const owner = summary?.project_id || state?.session.project_id || projectKey();
+    const owner = summary?.project_id
+      || state?.session.project_id || projectKey();
     const body = { resume: sessionId, client_request_id: crypto.randomUUID() };
     const created = owner ? await api.createInWorkspace(String(owner), body) : await api.create(body);
     const liveId = created.session.session_id;
@@ -492,7 +579,8 @@ export default function App() {
     edit: (messageId, text) => {
       const sessionId = state.session.session_id;
       promptDialog({ title: tr("web.edit_title"), message: rewindNotes(messageId), initial: text, multiline: true, confirmLabel: tr("web.resend") })
-        .then((edited) => edited !== null && edited.trim() && edited !== text ? rewind(sessionId, messageId, edited) : undefined)
+        .then((edited) => edited !== null && edited.trim() && edited !== text
+          ? rewind(sessionId, messageId, edited) : undefined)
         .catch((error) => setFatal(String(error)));
     },
     fork: (replyId) => {
@@ -555,10 +643,14 @@ export default function App() {
   const railToggle = <button type="button" className={`icon-button icon-btn rail-toggle${railExpanded && !compactViewport ? " on" : ""}`} onClick={toggleRail} aria-label={tr(railExpanded ? "web.close_sessions" : "web.open_sessions")} aria-expanded={railExpanded} title={tr("web.toggle_sessions_title")}><SidebarIcon /></button>;
   const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
   const statusPill = statusVisible ? <span className={`top-agent-state run-pill ${statusClass === "running" ? "running" : statusClass === "waiting" || statusClass === "waiting-input" || statusClass === "queued" ? "waiting" : statusClass}`} role="status"><span className="dot" />{statusText}</span> : null;
+  const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
+    ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
   const branchChip = branch ? <span className="branch-pill chip" title={branch}><GitBranch size={12} /><span>{branch}</span>{dirty > 0 ? <span className="dirty">{tr("web.uncommitted", { count: dirty })}</span> : null}</span> : null;
-  return <div className="app-viewport">
+  return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
+    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}>
     <div
       className="workspace-grid"
+      inert={settings.shown}
       data-inspector={!page && state && selected && inspectorOpen ? "open" : "closed"}
       data-sidebar={sidebarOpen ? "open" : "closed"}
       style={{ "--inspector-width": `${inspectorWidth}px`, "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
@@ -567,7 +659,11 @@ export default function App() {
         projectName={projectName}
         projectRoot={String(selectedWorkspace?.root ?? project?.project_root ?? "")}
         search={<button type="button" className="search-trigger sb-search" onClick={() => setPanel("search")}><MagnifyingGlass size={14} className="ic" /><span>{tr("web.search_bar")}</span><kbd className="kbd">{tr("web.shortcut_key", { key: "K" })}</kbd></button>}
-        footer={<button type="button" className="icon-button" title={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: theme === "dark" ? "light" : "dark" }).catch((error) => setFatal(String(error)))}>{theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}</button>}
+        footer={<><button type="button" className="icon-button" title={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: theme === "dark" ? "light" : "dark" }).catch((error) => setFatal(String(error)))}>{theme === "dark" ? <Icon name="sun" /> : <Icon name="moon" />}</button>
+          <button type="button" className="icon-button icon-btn settings-trigger" aria-haspopup="dialog"
+            aria-expanded={settings.shown} aria-label={tr("web.settings")} title={tr("web.settings")}
+            onClick={(event) => openSettings(undefined, event.currentTarget)}><Icon name="sliders" /></button>
+        </>}
         sessions={sessions}
         selected={page ? null : selected}
         onSelect={(session) => selectSession(session).catch((error) => setFatal(String(error)))}
@@ -587,7 +683,9 @@ export default function App() {
           confirmDialog({ title: tr("web.unregister_confirm", { name: target.name }), message: tr("web.unregister_help"), confirmLabel: tr("web.unregister_workspace"), danger: true }).then((ok) => {
             if (!ok) return;
             return api.unregisterWorkspace(target.project_id).then(() => api.workspaces()).then((registry) => {
-              setWorkspaces(registry.projects.map((item) => ({ ...item, selected: item.project_id === registry.selected_project_id })));
+              setWorkspaces(registry.projects.map((item) => ({
+          ...item, selected: item.project_id === registry.selected_project_id,
+        })));
               workspaceId.current = registry.selected_project_id;
               setSelected(null); setState(null); setBrowsing("draft"); setFileFocus(null);
               return refreshSessions();
@@ -604,7 +702,6 @@ export default function App() {
           <button type="button" className={`nav-row${page === "memory" ? " selected" : ""}`} aria-current={page === "memory" ? "page" : undefined} onClick={() => { setPage("memory"); setRailOpen(false); }}><Brain size={14} />{tr("web.memory")}{capabilityCounts.memory !== null && capabilityCounts.memory > 0 && <span className="nav-count">{capabilityCounts.memory}</span>}</button>
           <button type="button" className={`nav-row${page === "rules" ? " selected" : ""}`} aria-current={page === "rules" ? "page" : undefined} onClick={() => { setPage("rules"); setRailOpen(false); }}><Scroll size={14} />{tr("web.rules")}{capabilityCounts.rules !== null && capabilityCounts.rules > 0 && <span className="nav-count">{capabilityCounts.rules}</span>}</button>
           <button type="button" className={`nav-row${page === "schedules" ? " selected" : ""}`} aria-current={page === "schedules" ? "page" : undefined} onClick={() => { setPage("schedules"); setRailOpen(false); }}><Clock size={14} />{tr("web.schedules")}{capabilityCounts.schedules !== null && capabilityCounts.schedules > 0 && <span className="nav-count">{capabilityCounts.schedules}</span>}</button>
-          <button type="button" className={`nav-row${page === "settings" ? " selected" : ""}`} aria-current={page === "settings" ? "page" : undefined} onClick={() => { setPage("settings"); setRailOpen(false); }}><Gear size={14} />{tr("web.settings")}</button>
         </>}
       >
         {!workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}
@@ -628,7 +725,6 @@ export default function App() {
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
         {page === "rules" && <RulesPage projectId={selectedProjectId || null} />}
         {page === "schedules" && <SchedulesPage sessionId={selected} projectId={selectedProjectId || null} />}
-        {page === "settings" && <SettingsPage theme={theme} thoughtStyle={thoughtStyle} inspectorOpen={inspectorOpen} save={savePreference} projectId={selectedProjectId || null} />}
       </main> : <main className="conversation">
         {state ? <>
           <header className="conversation-head topbar">
@@ -655,6 +751,9 @@ export default function App() {
                 if (!timeline.some((item) => item.kind === "text" && item.text?.trim())) return;
                 downloadText(markdownFileName(headerTitle), conversationMarkdown(headerTitle, timeline, tr));
               }}><ShareIcon /></button>
+              <button type="button" className={`icon-button icon-btn${terminalOpen ? " on" : ""}`}
+                aria-label={tr("web.terminal.title")} aria-expanded={terminalOpen}
+                onClick={() => setTerminalOpen((open) => !open)}><Icon name="terminal" /></button>
               {selected && <button type="button" className={`icon-button icon-btn${inspectorShown ? " on" : ""}`} aria-label={tr(inspectorShown ? "web.close_inspector" : "web.open_inspector")} aria-expanded={inspectorShown} aria-controls="workspace-inspector" title={tr(inspectorShown ? "web.close_inspector" : "web.open_inspector")} onClick={toggleInspector}><PanelIcon /></button>}
             </div>
           </header>
@@ -662,6 +761,7 @@ export default function App() {
           <Timeline
             key={state.session.session_id}
             state={state}
+            restoreScroll={ui.restoreSession}
             revealCall={callFocus?.sessionId === state.session.session_id ? callFocus : null}
             messageActions={messageActions}
             onViewChanges={() => {
@@ -696,6 +796,7 @@ export default function App() {
             }} />}
             <Composer
               key={state.session.session_id}
+              sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => {
                 setInspectorTab((previous) => ({ tab: "context", request: (previous?.request ?? 0) + 1 }));
@@ -709,6 +810,8 @@ export default function App() {
               running={Boolean(running || directoryQueued)}
               models={Array.isArray(project?.models) ? project.models as string[] : []}
               currentModel={state.session.model ?? ""}
+              modelOverview={settingsView?.models}
+              onManageModels={() => openSettings("models")}
               onModel={(model) => changeModel(model).catch((error) => setFatal(String(error)))}
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
@@ -750,6 +853,8 @@ export default function App() {
           </>}
           </Timeline>
           </OpenFileContext.Provider>
+          {terminalOpen && <ConsoleTerminal state={state} placement={compactViewport ? "right" : ui.terminalDock}
+            close={() => setTerminalOpen(false)} />}
         </> : selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <>
           <div className="conversation-head topbar">{railToggle}<div className="task-heading crumbs"><h1>{tr("web.no_session")}</h1>{branchChip}</div></div>
           <div className="conversation-body welcome-body">
@@ -776,6 +881,7 @@ export default function App() {
             <div className="composer-inner">
             <Composer
               key={draftKey}
+              sendWithModifier={ui.sendWithModifier}
               sessionId={draftKey}
               projectId={projectKey() || null}
               deferUploads
@@ -788,8 +894,12 @@ export default function App() {
               interactionMode={draftPolicy.interaction_mode}
               permissionMode={draftPolicy.permission_mode}
               executionMode={draft.execution_mode ?? "sandbox"}
-              onPolicy={async (body) => { setDraftPolicy((current) => ({ ...current, ...body })); }}
-              submit={(commandId, prompt, attachmentIds, documentIds, references) => beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [])}
+              onPolicy={async (body) => {
+                if (body.permission_mode) draftPermissionChosen.current = true;
+                setDraftPolicy((current) => ({ ...current, ...body }));
+              }}
+              submit={(commandId, prompt, attachmentIds, documentIds, references) =>
+                beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [])}
               cancel={async () => undefined}
             />
             <ComposerHints />
@@ -801,9 +911,11 @@ export default function App() {
         </>}
       </main>}
       {!page && state && selected && inspectorOpen && !compactViewport ? (
-        <InspectorResizeHandle width={inspectorWidth} onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
+        <InspectorResizeHandle width={inspectorWidth}
+          onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
-      {!page && state && selected ? <Inspector key={selected} state={state} sessionId={selected} open={compactViewport ? inspectorOpen && narrowInspector : inspectorOpen} narrow={compactViewport && narrowInspector} focusPath={fileFocus?.sessionId === selected ? fileFocus.path : null} focusLine={fileFocus?.sessionId === selected ? fileFocus.line : undefined} focusRequest={fileFocus?.request} tabRequest={inspectorTab} close={closeInspector} showCall={(callId) => {
+      {!page && state && selected ? <Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={compactViewport ? inspectorOpen && narrowInspector : inspectorOpen} narrow={compactViewport && narrowInspector} focusPath={fileFocus?.sessionId === selected ? fileFocus.path : null} focusLine={fileFocus?.sessionId === selected ? fileFocus.line : undefined} focusRequest={fileFocus?.request} tabRequest={inspectorTab} close={closeInspector} showCall={(callId) => {
         setCallFocus((previous) => ({ sessionId: selected, callId, request: (previous?.request ?? 0) + 1 }));
         // On narrow screens the inspector covers the conversation.
         if (compactViewport) closeInspector();
@@ -836,10 +948,19 @@ export default function App() {
       setFileFocus((previous) => ({ sessionId: selected, path, request: (previous?.request ?? 0) + 1 }));
       setPanel(null); openInspector();
     }} openSession={async (sessionId) => {
-      const session = sessions.find((item) => item.session_id === sessionId) ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
+      const session = sessions.find((item) => item.session_id === sessionId)
+        ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
       if (!session) { setFatal("This task is no longer available."); return; }
       await selectSession(session); setPanel(null);
-    }} />}
+    }} openSettings={openSettings} />}
+    {settings.mounted && <SettingsPage key={settings.generation} theme={themeChoice} onRuntimeSaved={runtimeSaved}
+      onConfigurationApplied={() => refreshConfiguration(selectedProjectId || null)}
+      onPermissionDefault={(permission_mode) => {
+        if (!draftPermissionChosen.current) setDraftPolicy((current) => ({ ...current, permission_mode }));
+      }}
+      thoughtStyle={thoughtStyle} inspectorOpen={inspectorOpen} liveMcp={liveMcp}
+      save={savePreference} projectId={selectedProjectId || null} section={settings.section}
+      shown={settings.shown} onSection={settings.setSection} onClose={settings.close} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)} register={async (path) => {
       await api.registerWorkspace(path);
       const registry = await api.workspaces();

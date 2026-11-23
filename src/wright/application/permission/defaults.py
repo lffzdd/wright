@@ -3,17 +3,25 @@
 The Settings page reads and edits these without a session. Edits only touch
 the user and project files through the repository, which validates the whole
 file before and after each change and refuses anything that does not parse.
-Rules can be added only as deny or ask: allow rules come from approvals,
-which bound them to a resource. Removing a rule never grants access; the
+Allow rules added here are bound to an explicitly selected resource. Removing a rule never grants access; the
 mode decides again. Built-in deny rules stay locked.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
 from typing import Any, get_args
+from uuid import uuid4
 
 from ...domain.gateway.permissions import PermissionRepository
-from ...domain.policy.permission.settings import PermissionMode, PermissionRule
+from ...domain.policy.permission.scope import AccessScope
+from ...domain.policy.permission.settings import (
+    PermissionMode,
+    PermissionRule,
+    command_dialect,
+    direct_command_argv,
+)
 
 PERMISSION_MODES: tuple[str, ...] = get_args(PermissionMode)
 _BUILTIN = "builtin"
@@ -24,9 +32,11 @@ class PermissionDefaultsError(ValueError):
 
 
 class PermissionDefaults:
-    def __init__(self, repository: PermissionRepository, *, settings_path: str) -> None:
+    def __init__(self, repository: PermissionRepository, *, settings_path: str, project_root: Path | None = None, backend=None) -> None:
         self.repository = repository
         self.settings_path = settings_path
+        self.project_root = project_root
+        self.backend = backend
 
     @property
     def has_project(self) -> bool:
@@ -64,6 +74,78 @@ class PermissionDefaults:
             raise PermissionDefaultsError("Write one rule, such as shell(rm -rf *) or read(**/.env)")
         self._check_scope(scope)
         self._apply(lambda: self.repository.add_restriction(text, effect, scope))
+        return self.describe()
+
+    def add_allow(self, resource: dict[str, Any], scope: str) -> dict[str, Any]:
+        self._check_scope(scope)
+        if resource.get("kind") == "command":
+            return self._save_allow(self._command_allow(resource.get("command")), scope)
+        if resource.get("kind") == "network":
+            host = resource.get("host")
+            if not isinstance(host, str) or not host.strip():
+                raise PermissionDefaultsError("Enter a network host or host and port")
+            try:
+                rule = PermissionRule.host_grant_from_text(host.strip())
+            except ValueError as exc:
+                raise PermissionDefaultsError(str(exc)) from exc
+            return self._save_allow(rule, scope)
+        kind, raw = resource.get("kind"), resource.get("path")
+        operations = resource.get("operations")
+        if kind not in ("file", "directory") or not isinstance(raw, str) or not raw.strip():
+            raise PermissionDefaultsError("Choose a file or directory and enter its path")
+        if operations not in (["file_read"], ["file_read", "file_write"]):
+            raise PermissionDefaultsError("Choose read-only or read and write access")
+        path = Path(raw.strip()).expanduser()
+        if not path.is_absolute():
+            if scope != "project" or self.project_root is None:
+                raise PermissionDefaultsError("A user rule requires an absolute path")
+            path = self.project_root / path
+        try:
+            path = path.resolve()
+            protected = tuple(Path(value) for value in self.repository.protected_paths())
+            boundary = AccessScope(self.project_root or Path.home(), protected=protected)
+            if boundary.classify(path).value == "forbidden":
+                raise PermissionDefaultsError("Protected permission resources cannot be authorized")
+            if kind == "directory" and "file_write" in operations and Path.home().resolve().is_relative_to(path):
+                raise PermissionDefaultsError("A writable grant cannot cover the home directory or an ancestor")
+            rule = PermissionRule(
+                "*", kind=kind, root=str(path if kind == "directory" else path.parent),
+                pattern="" if kind == "directory" else path.name, operations=tuple(operations),
+                exact=kind == "file", recursive=kind == "directory",
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise PermissionDefaultsError(str(exc)) from exc
+        return self._save_allow(rule, scope)
+
+    def _command_allow(self, command: object) -> PermissionRule:
+        if self.backend is None or not isinstance(command, str) or not command.strip():
+            raise PermissionDefaultsError("Enter a literal Shell command or an executable with an argument prefix")
+        cwd = self.backend.cwd()
+        args = direct_command_argv(command.strip(), dialect=command_dialect(cwd.value))
+        if not args:
+            raise PermissionDefaultsError("Command grants require one literal POSIX command")
+        executable = self.backend.resolve_executable(args[0], cwd=cwd)
+        if not executable:
+            raise PermissionDefaultsError("The executable could not be resolved")
+        target = self.backend.resolve_path(executable, cwd=cwd)
+        protected = tuple(Path(path) for path in self.repository.protected_paths())
+        scope = AccessScope(Path(cwd.value), protected=protected)
+        return PermissionRule(
+            "shell", kind="command", argv=(executable, *args[1:]), cwd=cwd.value,
+            command_match="argv_prefix" if len(args) > 1 else "executable",
+            execution_mode="sandbox", sandbox_key=scope.shell_fingerprint("sandbox"), operations=("shell",),
+            executable_target=target.value,
+        )
+
+    def _save_allow(self, rule: PermissionRule, scope: str) -> dict[str, Any]:
+        stamped = replace(
+            rule, id=uuid4().hex, lifetime=scope, source="settings",
+            project_id=self.repository.project_identity if scope == "project" else "",
+        )
+        def write() -> None:
+            stamped.validate_grant()
+            self.repository.add((stamped.to_persistent(),), scope)
+        self._apply(write)
         return self.describe()
 
     def remove_rule(self, rule_id: str, scope: str) -> dict[str, Any]:

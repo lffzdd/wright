@@ -369,6 +369,8 @@ export type Grants = {
   version: string;
   grants: Array<{ id: string; source: string; lifetime: string; resource_kind: string; target: string; http_methods?: string[]; operations: string[]; recursive: boolean; cwd?: string; tool?: string; version?: string; project_id?: string; resource?: PermissionResource; command_match?: string; argv?: string[]; sandbox_key?: string; dialect?: string; path?: string; path_match?: string }>;
   sandbox?: SandboxStatus | null;
+  sandbox_network_policy?: "deny" | "ask" | "allow";
+  sandbox_egress_mode?: "proxy" | "legacy";
   permission_mode?: string; interaction_mode?: string; execution_mode?: ExecutionMode;
   boundary_codes?: string[];
 
@@ -517,6 +519,7 @@ export type CatalogModelInfo = {
   preset: boolean;
   price: ModelPriceInfo | null;
   source: "catalog" | "listed";
+  enabled?: boolean;
 };
 
 export type ModelOverview = {

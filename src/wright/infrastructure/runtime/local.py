@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from itertools import islice
 from pathlib import Path
 
@@ -134,11 +135,13 @@ class LocalExecutionBackend:
     def __init__(
         self, workspace_dir: Path, cwd_provider: Callable[[], Path], *,
         egress_setting: Callable[[], str] = lambda: "proxy",
+        network_policy: Callable[[], str] = lambda: "ask",
     ):
         self.workspace_dir = Path(workspace_dir).expanduser().resolve()
         self._cwd_provider = cwd_provider
         # Read per command, so a changed sandbox.egress reaches the next one.
         self._egress_setting = egress_setting
+        self._network_policy = network_policy
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         return ExecutionPath(self.environment_id, str(path.resolve()))
@@ -387,6 +390,9 @@ class LocalExecutionBackend:
                 process = host_launch(command, grant, scratch, cwd_path)
             else:
                 from .sandbox import launch as sandbox_launch
+                if self._network_policy() not in {"ask", "allow"}:
+                    grant = replace(grant, network_enabled=False)
+                    egress = None
                 process, lease = sandbox_launch(
                     command, grant, scratch, cwd_path, egress=egress, egress_setting=self._egress_setting(),
                 )

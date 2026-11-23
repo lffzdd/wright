@@ -116,6 +116,7 @@ class ModelDirectory:
             context_limit=llm.context_limit,
             context_overrides=context_overrides(llm.context_limits),
             listed=self._listed(registry),
+            disabled=llm.disabled_models,
         )
 
     def choices(self, llm: LlmSettings, current: str = "") -> tuple[str, ...]:
@@ -130,7 +131,14 @@ class ModelDirectory:
             if provider.id in with_presets:
                 continue
             offered.extend(router.display_ref(provider.id, name) for name in router.listed(provider.id)[:_LISTED_CHOICES])
-        return available_models(current, llm.models, offered)
+        def enabled(ref: str) -> bool:
+            try:
+                provider, name = router.resolve(ref)
+            except ModelRouteError:
+                return True
+            return router.model_enabled(provider.id, name)
+
+        return available_models(current, tuple(filter(enabled, llm.models)), tuple(filter(enabled, offered)))
 
     def refresh(self, provider_id: str) -> ListedModels:
         """Fetch one provider's model list now and keep it; a failure keeps the old list."""
@@ -300,6 +308,7 @@ class ModelDirectory:
                 "preset": item.preset,
                 "price": _price(prices.price_for(item.name)),
                 "source": "catalog",
+                "enabled": router.model_enabled(item.provider, item.name),
             })
         for provider in registry.providers:
             for name in router.listed(provider.id):
@@ -315,9 +324,14 @@ class ModelDirectory:
                     "preset": False,
                     "price": _price(prices.price_for(name)),
                     "source": "listed",
+                    "enabled": router.model_enabled(provider.id, name),
                 })
         problems: dict[str, str] = {}
-        for key, name in (("llm.model", llm.model), ("llm.memory_model", llm.memory_model)):
+        assignments = {
+            "llm.model": llm.model, "llm.memory_model": llm.memory_model, "llm.fast_model": llm.fast_model,
+            "llm.plan_model": llm.plan_model, "llm.fallback_model": llm.fallback_model,
+        }
+        for key, name in assignments.items():
             if not name:
                 continue
             try:

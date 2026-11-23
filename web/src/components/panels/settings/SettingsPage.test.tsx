@@ -153,13 +153,14 @@ function stubServer(responses: {
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET").map(({ url, method, body }) => ({ url, method, body }));
 const settingWrites = (calls: Call[]) => writes(calls).filter((call) => /\/settings$/.test(call.url)).map((call) => call.body);
 const page = (projectId: string | null = null) => render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={projectId} />);
-const openSection = (name: string) => fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name }));
+const openSection = (name: string) => fireEvent.click(within(screen.getByRole("navigation")).getByRole("tab", { name }));
 
 describe("SettingsPage rows", () => {
   it("saves how thinking is shown from the appearance card", async () => {
     stubServer();
     const save = vi.fn(async () => undefined);
     render(<SettingsPage theme="light" thoughtStyle="quiet" inspectorOpen save={save} projectId={null} />);
+    openSection("Appearance");
     expect((await screen.findByRole("radio", { name: "Quiet" })).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: "Prominent" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ thought_style: "lead" }));
@@ -403,13 +404,13 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer({ permissions: [permissions(), permissions("bypass")] });
     page("ws");
     openSection("Permissions");
-    fireEvent.click(await screen.findByRole("button", { name: "Permission mode" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Don't ask/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Don't ask/ }));
     await vi.waitFor(() => expect(writes(calls)).toEqual([
       { url: "/api/v1/workspaces/ws/settings/permissions/mode", method: "PUT", body: { mode: "bypass" } },
     ]));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Remove shell(rm -* /)" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Ask" }));
     expect(screen.getByRole("button", { name: "Remove shell(git push*)" })).toBeTruthy();
   });
 
@@ -417,6 +418,7 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer();
     page("ws");
     openSection("Permissions");
+    fireEvent.click(await screen.findByRole("radio", { name: "Deny" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "Rule" }), { target: { value: "shell(terraform destroy*)" } });
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await vi.waitFor(() => expect(writes(calls)).toEqual([{
@@ -431,8 +433,7 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer();
     page();
     openSection("Permissions");
-    fireEvent.click(await screen.findByRole("button", { name: "Where commands run" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Host" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Host" }));
     await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
     expect(settingWrites(calls)).toHaveLength(0);
   });
@@ -448,7 +449,8 @@ describe("SettingsPage tools", () => {
     page();
     openSection("Tools");
     fireEvent.click(await screen.findByRole("switch", { name: "Turn lint on or off" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
+    openSection("MCP servers");
+    fireEvent.click(await screen.findByRole("button", { name: "Add server" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "docs" } });
     fireEvent.change(screen.getByLabelText("Command and arguments, one per line"), { target: { value: "npx\ndocs" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -511,4 +513,21 @@ describe("SettingsPage memory", () => {
     expect(await screen.findByText(/Memory is off/)).toBeTruthy();
     expect(screen.queryByRole("switch", { name: "Recall each turn" })).toBeNull();
   });
+});
+
+it("switches panes and clears a Settings search before closing on Escape", () => {
+  stubServer();
+  const close = vi.fn();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} onClose={close} />);
+  const general = screen.getByRole("tab", { name: "General" });
+  fireEvent.keyDown(general, { key: "ArrowDown" });
+  expect(screen.getByRole("tab", { name: "Appearance" }).getAttribute("aria-selected")).toBe("true");
+  const search = screen.getByRole("searchbox", { name: "Search settings" });
+  fireEvent.change(search, { target: { value: "theme" } });
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  expect((search as HTMLInputElement).value).toBe("");
+  expect(document.activeElement).toBe(search);
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(close).toHaveBeenCalledTimes(1);
 });

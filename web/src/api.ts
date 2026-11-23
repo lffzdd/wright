@@ -19,7 +19,8 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({ detail: response.statusText }));
-    throw new ApiError(String(detail.detail?.message ?? detail.detail ?? response.statusText), response.status, detail.detail?.latest);
+    const message = String(detail.detail?.message ?? detail.detail ?? response.statusText);
+    throw new ApiError(message, response.status, detail.detail?.latest);
   }
   return response.json() as Promise<T>;
 }
@@ -37,6 +38,23 @@ function settingsPath(projectId: string | null): string {
 }
 
 export const api = {
+  exportConfiguration: (projectId: string | null, categories: string[]) =>
+    json<Record<string, unknown>>(`${settingsPath(projectId)}/configuration`, {
+      method: "POST", body: JSON.stringify({ operation: "export", categories }),
+    }),
+  applyConfiguration: (projectId: string | null, body: {
+    operation: "import" | "reset"; categories: string[]; document?: unknown; revision?: string;
+  }) => json<{ revision: string; files: string[]; changes: Array<{ path: string; keys: string[] }>; applied: boolean }>(`${settingsPath(projectId)}/configuration`, {
+    method: "POST", body: JSON.stringify(body),
+  }),
+  modelUsage: () => json<{
+    month: string;
+    days: Array<{
+      day: string; cost_usd: number; tokens: number; requests: number;
+      unknown: number; reserved_usd: number; pending: number;
+    }>;
+  }>("/api/v1/settings/usage"),
+  release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),
   preferences: () => json<{
     interface_language: string;
@@ -52,7 +70,7 @@ export const api = {
     thought_style?: ThoughtStyle;
   }>("/api/v1/preferences"),
   setPreference: (body: {
-    interface_language?: string; theme?: "dark" | "light"; inspector_open?: boolean; inspector_width?: number;
+    interface_language?: string; theme?: "dark" | "light" | "system"; inspector_open?: boolean; inspector_width?: number;
     sidebar_open?: boolean; sidebar_width?: number; thought_style?: ThoughtStyle;
   }) => json<{
     interface_language: string;
@@ -88,11 +106,20 @@ export const api = {
   permissionDefaults: (projectId: string | null) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions`),
   setPermissionMode: (projectId: string | null, mode: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   addPermissionRule: (projectId: string | null, body: { effect: "deny" | "ask"; scope: SettingScope; text: string }) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules`, { method: "POST", body: JSON.stringify(body) }),
+  addPermissionAllow: (projectId: string | null, scope: SettingScope, resource: Record<string, unknown>) =>
+    json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/allow`, {
+      method: "POST", body: JSON.stringify({ scope, resource, confirm: true }),
+    }),
   removePermissionRule: (projectId: string | null, scope: string, id: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   mcpConfig: (projectId: string | null) => json<McpConfigView>(`${settingsPath(projectId)}/mcp`),
   saveMcpServer: (projectId: string | null, name: string, body: McpServerForm) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
+  checkMcp: (projectId: string | null, scope: SettingScope, name: string, authenticate: boolean) =>
+    json<{ status: string; tool_count: number; log: string[] }>(
+      `${settingsPath(projectId)}/mcp/${scope}/${encodeURIComponent(name)}/check?authenticate=${authenticate}`,
+      { method: "POST" },
+    ),
   removeMcpServer: (projectId: string | null, scope: SettingScope, name: string) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}`, { method: "DELETE" }),
   hooks: () => json<HooksView>("/api/v1/settings/hooks"),
   sessions: (allProjects = false) => json<SessionSummary[]>(`/api/v1/sessions${allProjects ? "?all_projects=true" : ""}`),
@@ -151,6 +178,10 @@ export const api = {
   grants: (sessionId: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants`),
   revokeGrant: (sessionId: string, ruleId: string, source: string, expected_version: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants/${ruleId}/revoke`, { method: "POST", body: JSON.stringify({ source, expected_version }) }),
   addGrant: (sessionId: string, resource: Record<string, unknown>, lifetime: string, expected_version: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants`, { method: "POST", body: JSON.stringify({ resource, lifetime, expected_version }) }),
+  moveGrant: (sessionId: string, id: string, action: "promote" | "undo-promotion", expected_version: string) =>
+    json<Grants & { promotion?: string }>(`/api/v1/sessions/${sessionId}/grants/${encodeURIComponent(id)}/${action}`, {
+      method: "POST", body: JSON.stringify({ expected_version, confirm: true }),
+    }),
   sandbox: (sessionId: string, action: "setup" | "cleanup") => json<SandboxStatus>(`/api/v1/sessions/${sessionId}/sandbox`, { method: "POST", body: JSON.stringify({ action }) }),
   review: (sessionId: string) => json<ReviewSummary>(`/api/v1/sessions/${sessionId}/review`),
   reviewPatch: (sessionId: string, path: string) => json<ChangePatch>(`/api/v1/sessions/${sessionId}/review/patch?path=${encodeURIComponent(path)}`),

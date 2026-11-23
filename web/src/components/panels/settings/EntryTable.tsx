@@ -1,4 +1,4 @@
-import { Plus, X } from "@phosphor-icons/react";
+import { Icon } from "../../ui/Icon";
 import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 import { useT } from "../../../i18n";
 
@@ -93,7 +93,7 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
         />)}
         <button type="button" className="icon-button entry-remove" aria-label={tr("web.entries.remove", { row: rowIndex + 1 })} disabled={disabled}
           onClick={() => commit(rows.filter((item) => item.id !== row.id))}>
-          <X size={12} weight="bold" />
+          <Icon name="x" size={12} />
         </button>
       </div>
       {row.error && <p className="form-error entry-error" role="alert">{row.error}</p>}
@@ -102,7 +102,7 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
       const id = ++nextRowId;
       focusNew.current = id;
       setRows((current) => [...current, { id, cells: format.columns.map(() => "") }]);
-    }}><Plus size={12} weight="bold" /> {addLabel}</button>}
+    }}><Icon name="plus" size={12} /> {addLabel}</button>}
     {suggestions.length > 0 && <datalist id={listId}>{suggestions.map((name) => <option key={name} value={name} />)}</datalist>}
   </div>;
 }

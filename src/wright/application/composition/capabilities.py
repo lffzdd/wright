@@ -9,16 +9,21 @@ from ...domain.model.session import Session
 from ...infrastructure.config.permission_store import FilePermissionRepository
 from ...infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from ...infrastructure.runtime.network import AuthorizedNetwork
+from ...infrastructure.runtime.sandbox import egress_mode
 from ..permission.service import PermissionService
 from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
-from .settings import sandbox_egress
+from .settings import sandbox_egress, sandbox_network_policy
 
 
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.execution_factory = permissions.execution_factory or AuthorizedExecution
     permissions.network_factory = permissions.network_factory or AuthorizedNetwork
-    permissions.backend_factory = permissions.backend_factory or partial(LocalExecutionBackend, egress_setting=sandbox_egress)
+    permissions.sandbox_network_policy = sandbox_network_policy
+    permissions.sandbox_egress_mode = lambda: egress_mode(sandbox_egress())
+    permissions.backend_factory = permissions.backend_factory or partial(
+        LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
+    )
     return permissions
 
 

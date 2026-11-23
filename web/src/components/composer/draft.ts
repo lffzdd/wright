@@ -12,6 +12,7 @@ export type Draft = {
   boundSessionId?: string | null;
   environment?: "local" | "worktree";
   execution_mode?: ExecutionMode;
+  executionModeChosen?: boolean;
   localFiles?: Array<{ name: string; file: File; image: boolean }>;
   phase: "idle" | "awaiting" | "accepted" | "rejected" | "unknown";
   reason: string;

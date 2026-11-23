@@ -1,0 +1,70 @@
+import { Cpu, SlidersHorizontal } from "@phosphor-icons/react";
+import type { CSSProperties, ReactNode } from "react";
+import { catalogForRefs } from "../panels/settings/modelCatalog";
+import { providerBrand } from "../panels/settings/providerBrand";
+import { formatTokens, formatUsd } from "../panels/settings/fields";
+import type { MenuEntry } from "../ui/Menu";
+import type { ModelOverview } from "../../types";
+import { visibleModels } from "./visibleModels";
+
+type Tr = (key: string) => string;
+
+function modelHint(
+  model: { context_window: number | null; price: { input: number; output: number } | null }, tr: Tr,
+): string | undefined {
+  const parts: string[] = [];
+  if (model.context_window) parts.push(`${formatTokens(model.context_window)} ${tr("web.model_menu.ctx")}`);
+  if (model.price) parts.push(`${formatUsd(model.price.input)} / ${formatUsd(model.price.output)}`);
+  return parts.length ? parts.join(" · ") : undefined;
+}
+
+/** Loom-style model picker: provider headers, ctx/price hints, manage action. */
+export function buildComposerModelMenu(
+  models: string[],
+  current: string,
+  overview: ModelOverview | undefined,
+  tr: Tr,
+  pick: (ref: string) => void,
+  onManage?: () => void,
+): MenuEntry[] {
+  const listed = visibleModels(models, current);
+  const catalog = catalogForRefs(overview, listed);
+  const covered = new Set(catalog.flatMap((row) => [row.ref.toLowerCase(), row.name.toLowerCase()]));
+  const extras = listed.filter((id) => !covered.has(id.toLowerCase()));
+  const entries: MenuEntry[] = [];
+  let provider = "";
+
+  for (const row of catalog) {
+    if (row.provider !== provider) {
+      provider = row.provider;
+      entries.push({ section: row.providerName });
+    }
+    entries.push({
+      label: row.name,
+      hint: modelHint(row, tr),
+      icon: <Cpu size={15} aria-hidden />,
+      checked: row.ref === current || row.name === current,
+      disabled: !row.reachable,
+      onSelect: () => pick(row.ref),
+    });
+  }
+  for (const id of extras) {
+    entries.push({ label: id, checked: id === current, onSelect: () => pick(id) });
+  }
+  if (!entries.length) entries.push({ section: tr("web.model_menu.empty") });
+  if (onManage) {
+    entries.push("separator", {
+      label: tr("web.settings.manage_models"),
+      icon: <SlidersHorizontal size={15} aria-hidden />,
+      onSelect: onManage,
+    });
+  }
+  return entries;
+}
+
+export function modelTriggerLeading(overview: ModelOverview | undefined, value: string): ReactNode {
+  const row = catalogForRefs(overview, value ? [value] : [])[0];
+  if (!row) return null;
+  const { mark, color } = providerBrand(row.provider, row.providerName);
+  return <span className="pmark sm" style={{ "--pc": color } as CSSProperties} aria-hidden title={row.providerName}>{mark}</span>;
+}

@@ -50,13 +50,22 @@ export function useSecrets(run: Run) {
 }
 export type SecretsState = ReturnType<typeof useSecrets>;
 
-export function usePermissionDefaults(projectId: string | null, run: Run) {
-  const resource = useResource<PermissionDefaultsView>(() => api.permissionDefaults(projectId), `permissions:${projectId}`, run);
+export function usePermissionDefaults(
+  projectId: string | null, run: Run, onDefault?: (mode: string) => void,
+) {
+  const resourceState = useResource<PermissionDefaultsView>(() => api.permissionDefaults(projectId), `permissions:${projectId}`, run);
   return {
-    ...resource,
-    setMode: (mode: string) => resource.apply(() => api.setPermissionMode(projectId, mode)),
-    addRule: (body: { effect: "deny" | "ask"; scope: SettingScope; text: string }) => resource.apply(() => api.addPermissionRule(projectId, body)),
-    removeRule: (scope: string, id: string) => resource.apply(() => api.removePermissionRule(projectId, scope, id)),
+    ...resourceState,
+    setMode: (mode: string) => resourceState.apply(async () => {
+      const next = await api.setPermissionMode(projectId, mode);
+      onDefault?.(next.mode);
+      return next;
+    }),
+    addRule: (body: { effect: "deny" | "ask"; scope: SettingScope; text: string }) => resourceState.apply(() => api.addPermissionRule(projectId, body)),
+    addAllow: (scope: SettingScope, resource: Record<string, unknown>) =>
+      resourceState.apply(() => api.addPermissionAllow(projectId, scope, resource)),
+    removeRule: (scope: string, id: string) =>
+      resourceState.apply(() => api.removePermissionRule(projectId, scope, id)),
   };
 }
 export type PermissionDefaultsState = ReturnType<typeof usePermissionDefaults>;
@@ -75,6 +84,8 @@ export function useMcpConfig(projectId: string | null, run: Run) {
   return {
     ...resource,
     save: (name: string, form: McpServerForm) => resource.apply(() => api.saveMcpServer(projectId, name, form)),
+    check: (scope: SettingScope, name: string, authenticate: boolean) =>
+      api.checkMcp(projectId, scope, name, authenticate),
     remove: (scope: SettingScope, name: string) => resource.apply(() => api.removeMcpServer(projectId, scope, name)),
   };
 }

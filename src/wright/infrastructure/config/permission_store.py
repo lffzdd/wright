@@ -127,8 +127,8 @@ def _update_settings(update: Callable[[dict], None], path: Path | None) -> None:
         current = read_bytes(target)
         if current is not None:
             data = json.loads(current)
-        elif path is None and _packaged_path().is_file():
-            data = json.loads(_packaged_path().read_text(encoding="utf-8"))
+        elif path is None:
+            data = packaged_permission_document()
         else:
             data = {"version": 2, "mode": "default", "permissions": {"allow": [], "deny": []}}
         PermissionSettings.from_dict(data)
@@ -154,6 +154,13 @@ def _packaged_path() -> Path:
     return Path(__file__).resolve().parent / "permission_settings.json"
 
 
+def packaged_permission_document() -> dict:
+    data = read_bytes(_packaged_path())
+    if data is not None:
+        return json.loads(data)
+    return {"version": 2, "mode": "default", "permissions": {"allow": [], "deny": [], "ask": []}}
+
+
 def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     from ...core.paths import (
         project_permission_settings_path,
@@ -168,7 +175,8 @@ def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     paths = [default_settings_path(), _user_path(), _packaged_path(),
              home / "sandbox", home / "projects", home / "permission-transaction.lock", journal_directory(),
              home / ".env", user_mcp_config_path(), user_skills_dir(), home / "memory", user_preferences_path(),
-             workspace_registry_path(), home / "backups"]
+             workspace_registry_path(), home / "backups", home / "mcp-oauth", home / "model-usage.sqlite3",
+             home / "model-usage.sqlite3-journal"]
     if project is not None:
         paths.append(project_permission_settings_path(project))
     return tuple(dict.fromkeys(path.resolve() for path in paths))

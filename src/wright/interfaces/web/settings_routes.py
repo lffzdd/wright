@@ -18,6 +18,8 @@ from pydantic import BaseModel
 from ...application.composition.lifecycle_loader import describe_hooks
 from ...application.composition.settings import (
     chatgpt_service,
+    check_mcp_connection,
+    configuration_bundle,
     load_settings,
     mcp_config_service,
     model_directory,
@@ -26,8 +28,10 @@ from ...application.composition.settings import (
     secrets_service,
     settings_service,
     skill_switches,
+    usage_ledger,
 )
 from ...application.permission.defaults import PermissionDefaultsError
+from ...application.settings.releases import ReleaseCheckError, check_release
 from ...application.workspace.mcp_config import McpConfigError
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
@@ -58,6 +62,19 @@ class RuleRequest(BaseModel):
     effect: Literal["deny", "ask"]
     scope: Scope
     text: str
+
+
+class BundleRequest(BaseModel):
+    categories: list[str]
+    operation: Literal["export", "import", "reset"]
+    document: dict[str, Any] | None = None
+    revision: str | None = None
+
+
+class AllowRequest(BaseModel):
+    scope: Scope
+    resource: dict[str, Any]
+    confirm: Literal[True]
 
 
 class SkillRequest(BaseModel):
@@ -143,6 +160,31 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     def write_setting(body: SettingUpdateRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return update_setting(root, body)
 
+    @router.post(f"{base}/configuration")
+    def configuration(
+        body: BundleRequest, _: None = auth, root: Path | None = root_dependency,
+    ) -> dict[str, Any]:
+        try:
+            bundle = configuration_bundle(root)
+            if body.operation == "export":
+                return bundle.export(body.categories)
+            if body.operation == "import" and body.document is None:
+                raise ValueError("Choose a configuration backup to import")
+            return bundle.apply(body.categories, body.document if body.operation == "import" else None, body.revision)
+        except (ValueError, TypeError, OSError) as exc:
+            raise _refused(exc) from exc
+
+    @router.get(f"{base}/release")
+    def release(_: None = auth) -> dict[str, Any]:
+        try:
+            return check_release()
+        except ReleaseCheckError as exc:
+            raise _refused(exc, 502) from exc
+
+    @router.get(f"{base}/usage")
+    def model_usage(_: None = auth) -> dict[str, Any]:
+        return usage_ledger().month()
+
     @router.get(f"{base}/permissions")
     def read_permissions(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         try:
@@ -161,6 +203,13 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     def add_rule(body: RuleRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         try:
             return permission_defaults(root).add_rule(body.text, body.effect, body.scope)
+        except PermissionDefaultsError as exc:
+            raise _refused(exc) from exc
+
+    @router.post(f"{base}/permissions/allow")
+    def add_allow(body: AllowRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return permission_defaults(root).add_allow(body.resource, body.scope)
         except PermissionDefaultsError as exc:
             raise _refused(exc) from exc
 
@@ -195,6 +244,15 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
         try:
             return _mcp(root).save(body.scope, name, form, previous=body.previous)
         except McpConfigError as exc:
+            raise _refused(exc) from exc
+
+    @router.post(f"{base}/mcp/{{scope}}/{{name}}/check")
+    def check_mcp(
+        scope: Scope, name: str, authenticate: bool = False, _: None = auth, root: Path | None = root_dependency,
+    ) -> dict[str, Any]:
+        try:
+            return check_mcp_connection(root, scope, name, authenticate=authenticate)
+        except (ValueError, OSError, TimeoutError) as exc:
             raise _refused(exc) from exc
 
     @router.delete(f"{base}/mcp/{{scope}}/{{name}}")

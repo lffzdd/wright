@@ -1,25 +1,31 @@
-import { LockSimple, MagnifyingGlass } from "@phosphor-icons/react";
-import { useState } from "react";
+import { Icon } from "../ui/Icon";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
-import type { RuntimeSetting } from "../../types";
+import type { RuntimeSetting, RuntimeSettingsView } from "../../types";
 import type { ThoughtStyle } from "../../thoughtStyle";
-import { CapabilityPage } from "./capability";
-import { grouped, SECTIONS, settingTerms, type Entry, type PreferencePatch, type SectionContext, type SectionId } from "./settings/entries";
+import { grouped, SECTIONS, SECTION_ICONS, settingTerms, type Entry, type PreferencePatch, type SectionContext, type SectionId } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
-import { advancedEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
+import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
 import { useHooks, useMcpConfig, usePermissionDefaults, useSecrets, useSkillSwitches } from "./settings/resources";
-import { toolsEntries } from "./settings/ToolsSection";
+import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
-import { PanelNotice, type Notice } from "./shared";
+import { usageEntries, aboutEntries } from "./settings/ManagementSections";
+import { shortcutEntries } from "./settings/ShortcutSection";
+import { SettingsFrame } from "./settings/SettingsFrame";
 
 const BUILDERS: Record<SectionId, (ctx: SectionContext) => Entry[]> = {
   general: generalEntries,
+  appearance: appearanceEntries,
   models: modelsEntries,
   context: contextEntries,
   permissions: permissionsEntries,
   tools: toolsEntries,
+  mcp: mcpEntries,
+  shortcuts: shortcutEntries,
+  usage: usageEntries,
+  about: aboutEntries,
   memory: memoryEntries,
   knowledge: knowledgeEntries,
   advanced: advancedEntries,
@@ -38,22 +44,38 @@ function writeShowKeys(value: boolean) {
 
 export function SettingsPage({
   theme, thoughtStyle = "quiet", inspectorOpen, save, projectId = null,
+  section: requestedSection, onSection, onClose, onRuntimeSaved, onPermissionDefault, onConfigurationApplied,
+  liveMcp, shown = true,
 }: {
-  theme: "dark" | "light";
+  theme: "dark" | "light" | "system";
   thoughtStyle?: ThoughtStyle;
   inspectorOpen: boolean;
   projectId?: string | null;
   save: (patch: PreferencePatch) => Promise<void>;
+  section?: SectionId;
+  onSection?: (section: SectionId) => void;
+  onClose?: () => void;
+  liveMcp?: SectionContext["liveMcp"];
+  shown?: boolean;
+  onPermissionDefault?: (mode: string) => void;
+  onRuntimeSaved?: (view: RuntimeSettingsView) => void;
+  onConfigurationApplied?: () => void;
 }) {
   const tr = useT();
   const status = useSaveStatus();
-  const runtime = useRuntimeSettings(projectId, status.run);
+  const runtime = useRuntimeSettings(projectId, status.run, onRuntimeSaved);
   const secrets = useSecrets(status.run);
-  const permissions = usePermissionDefaults(projectId, status.run);
+  const permissions = usePermissionDefaults(projectId, status.run, onPermissionDefault);
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
   const hooks = useHooks(status.run);
-  const [section, setSection] = useState<SectionId>("general");
+  const [localSection, setSection] = useState<SectionId>("general");
+  const section = requestedSection ?? localSection;
+  const body = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [section]);
   const [query, setQuery] = useState("");
   const [showKeys, setShowKeysState] = useState(readShowKeys);
 
@@ -61,7 +83,14 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, hooks, showKeys,
+    secrets, permissions, skills, mcp, hooks, showKeys, liveMcp,
+    configurationApplied: () => {
+      runtime.reload();
+      permissions.reload();
+      mcp.reload();
+      hooks.reload();
+      onConfigurationApplied?.();
+    },
     setShowKeys: (value) => { setShowKeysState(value); writeShowKeys(value); },
     appearance: {
       theme, thoughtStyle, inspectorOpen,
@@ -80,34 +109,71 @@ export function SettingsPage({
     .map((id) => ({ id, items: sectionItems(id, ctx, needle) }))
     .filter((group) => !needle || group.items.length);
 
-  const search = <label className="settings-search">
-    <MagnifyingGlass size={14} aria-hidden="true" />
-    <input type="search" aria-label={tr("web.settings.search")} placeholder={tr("web.settings.search")} value={query}
-      onChange={(event) => setQuery(event.target.value)}
-      onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); } }} />
+  const go = (id: SectionId) => {
+    setQuery("");
+    setSection(id);
+    onSection?.(id);
+    if (body.current) body.current.scrollTop = 0;
+  };
+  const search = <label className="settings-search set-search">
+    <Icon name="search" size={14} />
+    <input ref={searchInput} type="search" aria-label={tr("web.settings.search")} placeholder={tr("web.settings.search")}
+      value={query} onChange={(event) => {
+        setQuery(event.target.value);
+        if (body.current) body.current.scrollTop = 0;
+      }} />
   </label>;
-
-  return <CapabilityPage id="settings-title" title={tr("web.settings")} subtitle={tr("web.settings_hint")} actions={search} wide>
-    <div className="settings-layout">
-      <nav className="settings-nav" aria-label={tr("web.settings.sections")}>
-        {SECTIONS.map((id) => <button key={id} type="button" aria-current={!needle && section === id ? "page" : undefined}
-          onClick={() => { setQuery(""); setSection(id); }}>
-          {tr(`web.settings.section.${id}`)}
-        </button>)}
-      </nav>
-      <div className="settings-content">
-        <StatusBar notice={status.notice} loadError={runtime.error} warnings={runtime.view?.warnings ?? []} locked={lockedSettings(runtime.view?.settings)} />
-        {visible.length === 0 && <p className="hint settings-no-match">{tr("web.settings.no_match", { query: query.trim() })}</p>}
-        {visible.map((group) => <section key={group.id} className="settings-section" aria-labelledby={`settings-section-${group.id}`}>
-          <header className="settings-section-head">
-            <h2 id={`settings-section-${group.id}`}>{tr(`web.settings.section.${group.id}`)}</h2>
-            {!needle && <p className="hint">{tr(`web.settings.section.${group.id}.hint`)}</p>}
-          </header>
-          {grouped(group.items).map((card) => <SettingsCard key={`${group.id}-${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
-        </section>)}
-      </div>
+  const total = visible.reduce((count, group) => count + group.items.length, 0);
+  const title = needle ? tr("web.settings.result_count", { count: total }) : tr(`web.settings.section.${section}`);
+  const escape = () => {
+    if (query) {
+      setQuery("");
+      searchInput.current?.focus({ preventScroll: true });
+      return;
+    }
+    onClose?.();
+  };
+  return <SettingsFrame
+    shown={shown} section={section} title={title} notice={status.notice} search={search} searching={Boolean(needle)}
+    onEscape={escape} onClose={onClose}
+    navigation={<div className="set-tabs" role="tablist" aria-orientation="vertical" onKeyDown={(event) => {
+      const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+      if (!direction) return;
+      const tabs = Array.from(event.currentTarget.querySelectorAll("button"));
+      const active = tabs.indexOf(event.target as HTMLButtonElement);
+      if (active < 0) return;
+      event.preventDefault();
+      const next = (active + direction + tabs.length) % tabs.length;
+      go(SECTIONS[next]);
+      tabs[next].focus();
+    }}>
+      {SECTIONS.map((id) => {
+        const count = visible.find((group) => group.id === id)?.items.length;
+        return <button key={id} type="button" role="tab" id={`settings-tab-${id}`} aria-controls={`settings-section-${id}`}
+          aria-selected={section === id} tabIndex={section === id ? 0 : -1} onClick={() => go(id)}
+          className={`set-tab${section === id ? " on" : ""}${needle && !count ? " nomatch" : ""}`}>
+          <Icon name={SECTION_ICONS[id]} size={15} /><span>{tr(`web.settings.section.${id}`)}</span>
+          {needle && Boolean(count) && <span className="cnt">{count}</span>}
+        </button>;
+      })}
+    </div>}
+  >
+    <div ref={body} className="settings-content set-body">
+      <StatusBar loadError={runtime.error} warnings={runtime.view?.warnings ?? []}
+        locked={lockedSettings(runtime.view?.settings)} />
+      {visible.length === 0 && <div className="settings-no-match set-empty">
+        <Icon name="search" size={28} strokeWidth={1.4} />
+        <b>{query ? tr("web.settings.no_match", { query }) : tr("web.settings.empty_title")}</b>
+        <p>{tr("web.settings.empty_hint")}</p>
+      </div>}
+      {visible.map((group) => <section key={group.id} className="settings-section pane" role="tabpanel"
+        id={`settings-section-${group.id}`} aria-labelledby={`settings-tab-${group.id}`}>
+        <h2 className="pane-title"><Icon name={SECTION_ICONS[group.id]} size={14} />{tr(`web.settings.section.${group.id}`)}</h2>
+        {grouped(group.items).map((card) =>
+          <SettingsCard key={`${card.group}-${card.items[0].id}`} group={card.group} items={card.items} />)}
+      </section>)}
     </div>
-  </CapabilityPage>;
+  </SettingsFrame>;
 }
 
 function sectionItems(id: SectionId, ctx: SectionContext, needle: string): Entry[] {
@@ -121,9 +187,9 @@ function sectionItems(id: SectionId, ctx: SectionContext, needle: string): Entry
 function SettingsCard({ group, items }: { group: string; items: Entry[] }) {
   const tr = useT();
   const hintKey = `web.settings.group.${group}.hint`;
-  return <div className="settings-card-group">
+  return <div className="settings-card-group set-sec">
     {group && <div className="settings-group-head">
-      <h3>{tr(`web.settings.group.${group}`)}</h3>
+      <h3 className="set-sec-h">{tr(`web.settings.group.${group}`)}</h3>
       {tr(hintKey) !== hintKey && <p className="hint">{tr(hintKey)}</p>}
     </div>}
     <div className="settings-panel">
@@ -137,17 +203,15 @@ function lockedSettings(settings: RuntimeSetting[] | undefined): RuntimeSetting[
 }
 
 /** Save state, load errors, and which keys the environment decides. */
-function StatusBar({ notice, loadError, warnings, locked }: { notice: Notice; loadError: string; warnings: string[]; locked: RuntimeSetting[] }) {
+function StatusBar({ loadError, warnings, locked }: {
+  loadError: string; warnings: string[]; locked: RuntimeSetting[];
+}) {
   const tr = useT();
   return <div className="settings-status-bar">
-    <div className="settings-status-line">
-      <span className="hint">{tr("web.runtime.applies_to_new")}</span>
-      <PanelNotice notice={notice} />
-    </div>
     {loadError && <p className="settings-problem" role="alert">{loadError}</p>}
     {warnings.map((warning) => <p key={warning} className="settings-problem">{warning}</p>)}
     {locked.length > 0 && <details className="settings-locked">
-      <summary><LockSimple size={13} aria-hidden="true" />{tr("web.settings.locked_count", { count: locked.length })}</summary>
+      <summary><Icon name="key" size={13} />{tr("web.settings.locked_count", { count: locked.length })}</summary>
       <ul>{locked.map((item) => <LockedItem key={item.key} item={item} />)}</ul>
       <p className="hint">{tr("web.settings.locked_hint")}</p>
     </details>}

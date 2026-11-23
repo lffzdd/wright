@@ -6,7 +6,10 @@ import asyncio
 import time
 from types import SimpleNamespace
 
+from mcp.shared.auth import OAuthToken
+
 from wright.infrastructure.tools.mcp_client import McpManager, McpServerConfig
+from wright.infrastructure.tools.mcp_oauth import OAuthStorage
 
 
 class _FakeSession:
@@ -22,6 +25,23 @@ class _FakeSession:
 
     async def list_tools(self):
         return SimpleNamespace(tools=self._tools)
+
+
+def test_browser_oauth_keeps_previous_credentials_until_probe_succeeds(tmp_path):
+    config = tmp_path / "mcp.json"
+    url = "https://example.test/mcp"
+    original = OAuthStorage(config, "origin", url)
+    first = OAuthToken(access_token="first", token_type="Bearer")
+    replacement = OAuthToken(access_token="replacement", token_type="Bearer")
+    asyncio.run(original.set_tokens(first))
+
+    browser = OAuthStorage(config, "origin", url, staged=True)
+    assert asyncio.run(browser.get_tokens()) is None
+    asyncio.run(browser.set_tokens(replacement))
+    assert asyncio.run(original.get_tokens()) == first
+
+    browser.commit()
+    assert asyncio.run(original.get_tokens()) == replacement
 
 
 def _config(name: str) -> McpServerConfig:

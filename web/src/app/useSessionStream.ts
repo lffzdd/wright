@@ -47,6 +47,7 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
   const commandWaiters = useRef(new Map<string, (outcome: CommandOutcome) => void>());
   const epoch = useRef(0);
   const streamId = useRef("");
+  const pendingResponses = useRef(new Map<string, Promise<boolean>>());
   const respondIds = useRef(new Map<string, string>());
   const activeSent = useRef(new Set<string>());
 
@@ -248,13 +249,17 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
 
   /** Answers an approval or question; a retry reuses the first command id. */
   const respondToInteraction = useCallback((requestId: string, answer: unknown) => {
+    const pending = pendingResponses.current.get(requestId);
+    if (pending) return pending;
     const existing = respondIds.current.get(requestId);
     const id = existing ?? crypto.randomUUID();
     respondIds.current.set(requestId, id);
-    return sendCommand({ type: "interaction.respond", command_id: id, request_id: requestId, answer }).then((outcome) => {
+    const response = sendCommand({ type: "interaction.respond", command_id: id, request_id: requestId, answer }).then((outcome) => {
       if (outcome === "accepted" || outcome === "rejected") respondIds.current.delete(requestId);
       return outcome === "accepted";
-    });
+    }).finally(() => pendingResponses.current.delete(requestId));
+    pendingResponses.current.set(requestId, response);
+    return response;
   }, [sendCommand]);
 
   return { state, setState, stateRef, epoch, sendCommand, respondToInteraction };

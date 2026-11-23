@@ -50,6 +50,7 @@ from ...domain.model.tool import ArtifactRef, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ...domain.model.tool_runtime import ToolRuntime
 from ..storage.artifacts import ArtifactStore
+from .mcp_oauth import OAuthBrowser, OAuthStorage, oauth_provider
 
 logger = get_logger(__name__)
 
@@ -76,6 +77,7 @@ class McpServerConfig:
     # sse / http 用:
     url: str | None = None
     headers: dict[str, str] | None = None
+    config_file: Path | None = None
 
 
 def load_mcp_config(path: Path) -> list[McpServerConfig]:
@@ -140,6 +142,7 @@ def load_mcp_config(path: Path) -> list[McpServerConfig]:
                     transport=transport,
                     url=url,
                     headers=entry.get("headers"),
+                    config_file=path,
                 )
             )
         else:
@@ -307,10 +310,14 @@ class McpManager:
                 ready.set_result([])
 
     async def _connect_one(
-        self, stack: AsyncExitStack, cfg: McpServerConfig
+        self, stack: AsyncExitStack, cfg: McpServerConfig, auth=None,
     ) -> ClientSession:
         # 按 transport 建立 read/write 流;子进程/连接的生命周期挂在 stack 上,
         # _serve 退出时一次性按相反顺序拆掉。三种 transport 之后的 session 处理完全一致。
+        if auth is None and cfg.url and cfg.config_file:
+            storage = OAuthStorage(cfg.config_file, cfg.name, cfg.url)
+            if storage.path.exists() and not any(name.lower() == "authorization" for name in (cfg.headers or {})):
+                auth = oauth_provider(cfg.url, storage)
         if cfg.transport == "stdio":
             assert cfg.command is not None  # load_mcp_config 已保证 stdio 必有 command
             params = StdioServerParameters(
@@ -320,13 +327,13 @@ class McpManager:
         elif cfg.transport == "sse":
             assert cfg.url is not None  # 远端 transport 必有 url
             read, write = await stack.enter_async_context(
-                sse_client(url=cfg.url, headers=cfg.headers)
+                sse_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
             )
         elif cfg.transport == "http":
             assert cfg.url is not None
             # streamable http 产出 3 元组,第三个是 get_session_id,本系统用不到。
             read, write, _ = await stack.enter_async_context(
-                streamablehttp_client(url=cfg.url, headers=cfg.headers)
+                streamablehttp_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
             )
         else:
             raise ValueError(f"unknown transport: {cfg.transport!r}")
@@ -334,6 +341,30 @@ class McpManager:
         session = await stack.enter_async_context(ClientSession(read, write))
         await session.initialize()
         return session
+
+    async def check_connection(self, config: McpServerConfig, *, authenticate: bool = False) -> dict[str, Any]:
+        browser = None
+        auth = None
+        storage = None
+        try:
+            if authenticate:
+                if not config.url or config.config_file is None:
+                    raise ValueError("Browser authorization is only available for remote MCP services")
+                browser = OAuthBrowser()
+                storage = OAuthStorage(config.config_file, config.name, config.url, staged=True)
+                auth = oauth_provider(config.url, storage, browser)
+            async with AsyncExitStack() as stack:
+                session = await self._connect_one(stack, config, auth=auth)
+                tools = await session.list_tools()
+            if storage is not None:
+                storage.commit()
+            return {"status": "connected", "tool_count": len(tools.tools), "log": ["connected", "tools_listed"]}
+        except Exception as exc:
+            status = _failed_status(exc)
+            return {"status": status["status"], "tool_count": 0, "log": [status["status"]]}
+        finally:
+            if browser is not None:
+                browser.close()
 
     def _wrap(self, server: str, session: ClientSession, mcp_tool) -> Tool:
         """把一个 MCP tool 包装成本系统的 Tool。"""

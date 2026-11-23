@@ -103,6 +103,7 @@ class ToolResult:
     # Structured payload for interfaces only. It is persisted and projected to
     # the UI but never sent to the model, so ``data`` stays the model's view.
     display: Any = None
+    permission_audit: dict[str, Any] | None = None
 
     @classmethod
     def success(
@@ -154,12 +155,15 @@ class ToolResult:
             payload["retention_key"] = self.retention_key
         if self.display is not None:
             payload["display"] = self.display
+        if self.permission_audit is not None:
+            payload["permission_audit"] = dict(self.permission_audit)
         return payload
 
     def to_model_dict(self) -> dict[str, Any]:
         """The result as the model sees it: ``to_dict`` without interface-only fields."""
         payload = self.to_dict()
         payload.pop("display", None)
+        payload.pop("permission_audit", None)
         return payload
 
 

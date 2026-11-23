@@ -71,7 +71,8 @@ it("disables busy switching and localizes the host scope", () => {
 it("spells out mode caveats only for the broadest mode", () => {
   const { rerender } = render(<PermissionsPanel sessionId="s" grants={grants} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
   expect(document.querySelector(".perm-mode-help")).toBeNull();
-  expect(screen.getByRole("radio", { name: /Ask/ }).getAttribute("title")).toMatch(/ask first/);
+  fireEvent.click(screen.getByRole("button", { name: "Permission mode" }));
+  expect(screen.getByRole("menuitemradio", { name: /Ask first/ }).getAttribute("aria-checked")).toBe("true");
   rerender(<PermissionsPanel sessionId="s" grants={{ ...grants, permission_mode: "bypass" }} update={vi.fn()} interactionMode="agent" permissionMode="bypass" />);
   expect(document.querySelector(".perm-mode-help")?.textContent).toBeTruthy();
 });

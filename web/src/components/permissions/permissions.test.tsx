@@ -366,22 +366,22 @@ it("localizes broad program, HTTP path and recursive directory scope in Chinese"
   expect(screen.getByText("包括此目录和所有子目录中的全部文件。")).toBeTruthy();
 });
 
-it("toggles session sandbox network from the permissions glance", async () => {
+it("toggles session sandbox network from the permission status card", async () => {
   const update = vi.fn();
   const empty = { ...readyGrants, grants: [] };
   vi.spyOn(api, "addGrant").mockResolvedValue({ ...empty, grants: [{ id: "net", source: "session", lifetime: "session", resource_kind: "sandbox_network", target: "sandbox network", operations: ["network_read", "network_write"], recursive: false }] });
   render(<PermissionsPanel sessionId="s" grants={empty} update={update} interactionMode="agent" permissionMode="bypass" />);
   const toggle = screen.getByRole("switch", { name: "Network access" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(toggle.closest("li")?.textContent).toContain("Asks first");
+  expect(toggle.closest(".pm-row")?.textContent).toContain("Asks first");
   fireEvent.click(toggle);
   await waitFor(() => expect(api.addGrant).toHaveBeenCalledWith("s", { kind: "sandbox_network" }, "session", empty.version));
 });
 
-it("explains the network switch inside the glance instead of a separate button", () => {
+it("explains the network switch below the status card", () => {
   const empty = { ...readyGrants, grants: [] };
   render(<PermissionsPanel sessionId="s" grants={empty} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
-  expect(screen.getByRole("switch", { name: "Network access" }).closest("li")?.textContent).toContain("Needed for installing packages");
+  expect(screen.getByText(/Needed for installing packages/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Also allow sandbox network for this session" })).toBeNull();
 });
 
@@ -396,13 +396,13 @@ it("on host includes network with the shell and still asks before commands", () 
   };
   render(<PermissionsPanel sessionId="s" grants={{ ...readyGrants, grants: [], execution_mode: "host", effective_policy: [shell] }} update={vi.fn()} interactionMode="agent" permissionMode="bypass" executionMode="host" />);
   expect(screen.getByText("Run commands in this project").closest("li")?.textContent).toMatch(/Asks first/);
-  const network = screen.getByText("Network access").closest("li")!;
+  const network = screen.getByText("Network access").closest(".pm-row")!;
   expect(network.textContent).toMatch(/Automatic/);
-  expect(network.textContent).toContain("Host Shell has network access");
+  expect(screen.getByText("Host Shell has network access")).toBeTruthy();
   expect(screen.queryByRole("switch", { name: "Network access" })).toBeNull();
 });
 
-it("revokes a session sandbox network grant from the glance", async () => {
+it("revokes a session sandbox network grant from the status card", async () => {
   const update = vi.fn();
   const granted: Grants = { ...readyGrants, grants: [{ id: "net", source: "session", lifetime: "session", resource_kind: "sandbox_network", target: "sandbox network", operations: ["network_read", "network_write"], recursive: false }] };
   vi.spyOn(api, "revokeGrant").mockResolvedValue({ ...readyGrants, grants: [] });

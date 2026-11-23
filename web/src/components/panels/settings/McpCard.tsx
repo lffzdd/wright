@@ -1,16 +1,21 @@
-import { DotsThree, Plus, X } from "@phosphor-icons/react";
+import { Icon } from "../../ui/Icon";
+import { api } from "../../../api";
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
-import type { McpServerForm, McpServerRow, McpTransport, SettingScope } from "../../../types";
+import type { McpServerForm, McpServerRow, McpServerView, McpTransport, SettingScope } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { MenuButton } from "../../ui/Menu";
 import { SegmentedControl } from "../../ui/SegmentedControl";
-import { Tag } from "../capability";
+import { Switch, Tag } from "../capability";
 import { Field } from "../shared";
 import type { McpConfigState } from "./resources";
 
 /** MCP servers in the user and project files. Connection status lives in each session's inspector. */
-export function McpCard({ mcp, hasProject }: { mcp: McpConfigState; hasProject: boolean }) {
+export function McpCard({ mcp, hasProject, live }: {
+  mcp: McpConfigState;
+  hasProject: boolean;
+  live?: { id: string; servers: McpServerView[] };
+}) {
   const tr = useT();
   const [editing, setEditing] = useState<McpServerRow | "new" | null>(null);
   const view = mcp.data;
@@ -34,11 +39,13 @@ export function McpCard({ mcp, hasProject }: { mcp: McpConfigState; hasProject: 
         <code className="mcp-server-target">{server.url || [server.command, ...server.args].join(" ")}</code>
         {[...server.env, ...server.headers].length > 0 && <span className="hint">{tr("web.mcp.stored_values", { names: [...server.env, ...server.headers].join(", ") })}</span>}
         {server.problem && <p className="settings-problem">{server.problem}</p>}
+        {server.active && !server.shadowed && !server.problem && <McpConnection
+          key={`${server.scope}:${server.name}:${server.url || server.command}`} server={server} check={mcp.check} live={live} />}
         <div className="mcp-server-menu">
           <MenuButton label={tr("web.panel.actions_for", { name: server.name })} items={[
             { label: tr("web.mcp.edit"), onSelect: () => setEditing(server) },
             { label: tr("web.mcp.remove"), danger: true, onSelect: () => { remove(server).catch(() => undefined); } },
-          ]}><DotsThree size={16} weight="bold" /></MenuButton>
+          ]}><Icon name="dots" size={16} /></MenuButton>
         </div>
       </li>)}
     </ul>}
@@ -47,9 +54,67 @@ export function McpCard({ mcp, hasProject }: { mcp: McpConfigState; hasProject: 
       ? <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`} server={editing === "new" ? null : editing}
         hasProject={hasProject} mcp={mcp} onDone={() => setEditing(null)} />
       : <div className="settings-card-foot">
-        <button type="button" className="text-button entry-add" onClick={() => setEditing("new")}><Plus size={12} weight="bold" />{tr("web.mcp.add")}</button>
+        <button type="button" className="text-button entry-add" onClick={() => setEditing("new")}><Icon name="plus" size={12} />{tr("web.mcp.add")}</button>
         <span className="hint">{tr("web.mcp.status_hint")}</span>
       </div>}
+  </div>;
+}
+
+function McpConnection({ server, check, live }: {
+  server: McpServerRow; check: McpConfigState["check"]; live?: { id: string; servers: McpServerView[] };
+}) {
+  const tr = useT();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof check>> | null>(null);
+  const [error, setError] = useState("");
+  const sessionServer = live?.servers.find((item) => item.name === server.name);
+  const toggle = async (enabled: boolean) => {
+    if (!live) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.setMcpServer(live.id, server.name, enabled);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const connect = async (authenticate: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      setResult(await check(server.scope, server.name, authenticate));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <div className="mcp-connection">
+    {sessionServer && <span className="hint">
+      {tr(`web.mcp.connection.${sessionServer.status}`, { count: sessionServer.tool_count })}
+    </span>}
+    {sessionServer?.toggleable && <Switch compact label={tr("web.mcp.toggle_session", { name: server.name })}
+      checked={sessionServer.status !== "disabled"} disabled={busy} onChange={(value) => void toggle(value)} />}
+
+    <button type="button" className="button sbtn" disabled={busy} onClick={() => void connect(false)}>
+      {tr("web.mcp.retry")}
+    </button>
+    {(server.transport === "http" || server.transport === "sse") &&
+      <button type="button" className="button sbtn" disabled={busy} onClick={() => void connect(true)}>
+        {tr("web.mcp.oauth")}
+      </button>}
+    {busy && <span role="status" className="hint">{tr("web.mcp.connecting")}</span>}
+    {error && <p className="settings-problem" role="alert">{error}</p>}
+    {result && <div role="status" className="hint">
+      {tr(`web.mcp.connection.${result.status}`, { count: result.tool_count })}
+      <details><summary>{tr("web.mcp.logs")}</summary>
+        <ul>{result.log.map((event) => <li key={event}>{tr(`web.mcp.connection.${event}`, {
+          count: result.tool_count,
+        })}</li>)}</ul>
+      </details>
+    </div>}
   </div>;
 }
 
@@ -123,10 +188,10 @@ function McpForm({ server, hasProject, mcp, onDone }: {
           <input className="mono-input" type="password" autoComplete="off" aria-label={tr("web.mcp.pair_value", { name: pair.key })}
             placeholder={pair.stored ? tr("web.mcp.keep_value") : ""} value={pair.value} onChange={(event) => setPair(index, { value: event.target.value })} />
           <button type="button" className="icon-button" aria-label={tr("web.entries.remove", { row: index + 1 })}
-            onClick={() => setPairs((current) => current.filter((_, at) => at !== index))}><X size={12} weight="bold" /></button>
+            onClick={() => setPairs((current) => current.filter((_, at) => at !== index))}><Icon name="x" size={12} /></button>
         </div>)}
         <button type="button" className="text-button entry-add" onClick={() => setPairs((current) => [...current, { key: "", value: "", stored: false }])}>
-          <Plus size={12} weight="bold" />{tr("web.mcp.add_pair")}
+          <Icon name="plus" size={12} />{tr("web.mcp.add_pair")}
         </button>
       </div>
     </div>

@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../api";
+import type { FileReference } from "../../types";
+
+export type MentionItem = {
+  id: string;
+  label: string;
+  hint?: string;
+  insert: string;
+  reference?: FileReference;
+};
+
+export type MentionMenu = { kind: "file" | "command"; query: string; index: number };
+
+const MENTION = /(^|\s)([@/])([^\s]*)$/;
+
+function scrollSelectedOption(listbox: HTMLDivElement | null) {
+  const selected = listbox?.querySelector<HTMLElement>(".pop-i.sel");
+  if (typeof selected?.scrollIntoView === "function") {
+    selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
+/** Loom-style @ / mention list: fetch when the active token changes, render only when results are ready. */
+export function useMentionMenu(sessionId: string, projectId?: string | null) {
+  const [menu, setMenu] = useState<MentionMenu | null>(null);
+  const [results, setResults] = useState<MentionItem[]>([]);
+  const [menuError, setMenuError] = useState("");
+  const [menuLoading, setMenuLoading] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const menuKind = menu?.kind;
+  const menuQuery = menu?.query;
+  const menuIndex = menu?.index;
+
+  const close = () => setMenu(null);
+
+  const refresh = (value: string, caret: number) => {
+    const match = MENTION.exec(value.slice(0, caret));
+    if (!match) { close(); return; }
+    setMenu({ kind: match[2] === "@" ? "file" : "command", query: match[3], index: 0 });
+  };
+
+  const openFile = () => setMenu({ kind: "file", query: "", index: 0 });
+
+  const step = (direction: 1 | -1) => {
+    setMenu((current) => {
+      if (!current || !results.length) return current;
+      const next = (current.index + direction + results.length) % results.length;
+      return next === current.index ? current : { ...current, index: next };
+    });
+  };
+
+  useEffect(() => {
+    if (menuKind === undefined || menuQuery === undefined) return;
+    let cancelled = false;
+    setResults([]);
+    setMenuError("");
+    setMenuLoading(true);
+    const load = menuKind === "command"
+      ? api.commands().then((commands) => commands
+        .filter((command) => command.name.toLowerCase().includes(menuQuery.toLowerCase()))
+        .map((command) => ({
+          id: command.name, label: command.name, hint: command.description, insert: command.name,
+        })))
+      : (projectId ? api.references(projectId, menuQuery) : api.search(sessionId, menuQuery, "file"))
+        .then((found) => {
+          const rows = "results" in found ? found.results : [];
+          return rows.map((item) => ({
+            id: String(item.path),
+            label: String(item.path),
+            insert: "",
+            reference: {
+              kind: "file" as const,
+              path: String(item.path),
+              name: String(item.name ?? item.path),
+              project_id: String(item.project_id ?? projectId ?? ""),
+              external: Boolean(item.external),
+            },
+          }));
+        });
+    load.then((items) => {
+      if (cancelled) return;
+      if (!items.length) { setMenuLoading(false); setMenu(null); return; }
+      setResults(items);
+      setMenuLoading(false);
+    }).catch((error) => {
+      if (!cancelled) { setMenuError(String(error)); setMenuLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, [menuKind, menuQuery, sessionId, projectId]);
+
+  useEffect(() => {
+    if (menuLoading || menuIndex === undefined) return;
+    scrollSelectedOption(listRef.current);
+  }, [menuIndex, menuLoading]);
+
+  const open = Boolean(menu && (menuError || (!menuLoading && results.length > 0)));
+
+  return {
+    menu, results, menuError, menuLoading, listRef, open, close, refresh, openFile, step,
+  };
+}

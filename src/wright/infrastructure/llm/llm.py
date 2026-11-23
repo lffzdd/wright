@@ -17,6 +17,7 @@ import base64
 import random
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from typing import Any
 
 from openai import APIConnectionError, APIStatusError, OpenAI, omit
@@ -24,7 +25,12 @@ from openai import APIConnectionError, APIStatusError, OpenAI, omit
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.llm import ModelRequest
 from ...domain.model.llm.anthropic_adapter import MessagesAdapter
-from ...domain.model.llm.catalog import ModelRoute, ModelRouteError, choose_protocol
+from ...domain.model.llm.catalog import (
+    ModelCatalog,
+    ModelRoute,
+    ModelRouteError,
+    choose_protocol,
+)
 from ...domain.model.llm.events import (
     ContentDelta,
     ContentDone,
@@ -44,6 +50,7 @@ from ...domain.model.tool import ArtifactRef
 from ..storage.artifacts import ArtifactStore
 from ..storage.attachments import AttachmentError, AttachmentStore
 from .anthropic_client import AnthropicMessagesClient
+from .usage_ledger import UsageLedger
 
 
 class LLMClient(ILLMProvider):
@@ -89,6 +96,13 @@ class LLMClient(ILLMProvider):
         self.context_limit = context_limit
         # Set by composition from the built-in list and llm.prices.
         self.price_book: PriceBook | None = None
+        self.usage_ledger: UsageLedger | None = None
+        self.monthly_budget: Callable[[], int] = lambda: 0
+        self.max_output_tokens = 0
+        self.reasoning_effort = "default"
+        self.fast_client: LLMClient | None = None
+        self.plan_client: LLMClient | None = None
+        self.fallback_client: LLMClient | None = None
         self.stream = stream
         self.max_attempts = max_attempts
         self.base_wait = base_wait
@@ -185,6 +199,84 @@ class LLMClient(ILLMProvider):
         Yields:
             LLMEvent: ReasoningDelta / ContentDelta /   ContentDone / UsageEvent
         """
+        primary = self
+        if isinstance(request, ModelRequest) and request.metadata.get("interaction_mode") == "plan" and self.plan_client:
+            if not has_responses_state(request.messages) or self.plan_client.transport_name == "responses":
+                primary = self.plan_client
+        selected = request if primary is self else primary._for_client(request)
+        started = False
+        try:
+            for event in primary._accounted_request(selected, tools=tools, response_format=response_format):
+                started = True
+                yield event
+        except Exception as exc:
+            fallback = self.fallback_client
+            status = getattr(exc, "status_code", 0)
+            messages = request.messages if isinstance(request, ModelRequest) else request
+            compatible = fallback is not None and (
+                not has_responses_state(messages) or fallback.transport_name == "responses"
+            )
+            retryable = isinstance(status, int) and (status == 429 or status >= 500)
+            if started or not compatible or not retryable:
+                raise
+            yield from fallback._accounted_request(
+                fallback._for_client(request), tools=tools, response_format=response_format,
+            )
+
+    def _for_client(self, request: ModelRequest | list[dict[str, Any]]):
+        if isinstance(request, ModelRequest):
+            return replace(request, model=self.model, transport=self.transport_name)
+        return request
+
+    def _accounted_request(
+        self, request: ModelRequest | list[dict[str, Any]], *, tools: list[dict] | None, response_format: dict | None,
+    ) -> Iterator[LLMEvent]:
+        ledger = self.usage_ledger
+        budget = self.monthly_budget() if ledger else 0
+        if not ledger:
+            yield from self._request(request, tools=tools, response_format=response_format)
+            return
+        transport = (request.transport if isinstance(request, ModelRequest) else None) or self.transport_name
+        model = self._api_name(request.model or self.model) if isinstance(request, ModelRequest) else self.api_model
+        output_limit = self.max_output_tokens or (4096 if budget else 0)
+        # Budget mode has a single provider attempt and an explicit output limit.
+        # The Messages adapter has separate cache-write prices and cannot yet
+        # prove a request's upper bound.
+        bound = self._cost_bound(model, output_limit) if transport != "messages" else None
+        identity = ledger.begin(budget, bound if budget else None)
+        cost = None
+        tokens = 0
+        try:
+            for event in self._request(
+                request, tools=tools, response_format=response_format, budgeted=bool(budget), output_limit=output_limit,
+            ):
+                if isinstance(event, UsageEvent):
+                    cost = event.cost_usd
+                    usage = usage_from_provider(event.usage)
+                    tokens = usage.prompt_tokens + usage.completion_tokens
+                yield event
+        finally:
+            ledger.settle(identity, cost, tokens)
+
+    def _cost_bound(self, model: str, output_limit: int) -> float | None:
+        price = self.price_book.price_for(model) if self.price_book else None
+        model_spec = ModelCatalog().model(model)
+        # A configured context window can be lower than the provider enforces.
+        # The hard budget only admits calls with a known upper bound.
+        context_limit = model_spec.context_window if model_spec is not None else None
+        if price is None or not context_limit or not output_limit:
+            return None
+        levels = (price, price.long_context or price)
+        return max(
+            (max(level.input, level.cache_read or 0) * context_limit + level.output * output_limit)
+            * max(1, level.off_peak_factor) / 1_000_000
+            for level in levels
+        )
+
+    def _request(
+        self, request: ModelRequest | list[dict[str, Any]], *, tools: list[dict] | None, response_format: dict | None,
+        budgeted: bool = False, output_limit: int = 0,
+    ) -> Iterator[LLMEvent]:
         self._refresh_credential()
         cache_prefix_messages: int | None = None
         if isinstance(request, ModelRequest):
@@ -202,15 +294,22 @@ class LLMClient(ILLMProvider):
             raise ValueError(
                 "Responses continuation state cannot be sent through Chat transport"
             )
+        effort = self.reasoning_effort
+        reasoning = None
+        if effort != "default" and model.startswith(("gpt-5", "o1", "o3", "o4")) and transport != "messages":
+            reasoning = "high" if effort == "max" else effort
         if transport == "messages":
             yield from self._call_messages(
                 messages, tools, response_format or self.response_format, model,
-                cache_prefix_messages,
+                cache_prefix_messages, output_limit=output_limit,
             )
             return
         options = {
             "tools": tools or omit,
             "response_format": response_format or self.response_format or omit,
+            "_budgeted": budgeted,
+            "_reasoning": reasoning,
+            "_output_limit": output_limit or self.max_output_tokens,
         }
         if transport == "responses":
             events = (
@@ -255,6 +354,8 @@ class LLMClient(ILLMProvider):
         response_format: dict | None,
         model: str,
         cache_prefix_messages: int | None,
+        *,
+        output_limit: int = 0,
     ) -> Iterator[LLMEvent]:
         """Anthropic Messages API: prompt caching and thinking-block replay."""
         client = self._messages_client()
@@ -263,6 +364,8 @@ class LLMClient(ILLMProvider):
             response_format=response_format, cache_prefix_messages=cache_prefix_messages,
             stream=self.stream,
         )
+        if output_limit or self.max_output_tokens:
+            params["max_tokens"] = output_limit or self.max_output_tokens
         for event in client.call(self.messages_adapter, params, stream=self.stream):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
 
@@ -308,15 +411,16 @@ class LLMClient(ILLMProvider):
         打两遍且两遍内容不同；让本轮诚实失败，好过静默重复渲染。
         """
 
+        client, attempts, output = self._request_limits(options, "max_completion_tokens")
         resp = call_with_retry(
-            lambda: self.client.chat.completions.create(
+            lambda: client.chat.completions.create(
                 messages=messages,
                 model=model,
                 stream=True,
                 stream_options={"include_usage": True},
-                **options,
+                **output,
             ),
-            max_attempts=self.max_attempts,
+            max_attempts=attempts,
             base_wait=self.base_wait,
             max_wait=self.max_wait,
         )
@@ -366,14 +470,15 @@ class LLMClient(ILLMProvider):
         model: str,
     ) -> Iterator[LLMEvent]:
         """非流式路径：一次性拿到完整响应，直接产出一个 ContentDone。"""
+        client, attempts, output = self._request_limits(options, "max_completion_tokens")
         resp = call_with_retry(
-            lambda: self.client.chat.completions.create(
+            lambda: client.chat.completions.create(
                 messages=messages,
                 model=model,
                 stream=False,
-                **options,
+                **output,
             ),
-            max_attempts=self.max_attempts,
+            max_attempts=attempts,
             base_wait=self.base_wait,
             max_wait=self.max_wait,
         )
@@ -397,6 +502,21 @@ class LLMClient(ILLMProvider):
     def _responses_input(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return self.responses_adapter.encode_input(messages)
 
+    def _request_limits(self, options: dict, name: str):
+        payload = dict(options)
+        budgeted = payload.pop("_budgeted", False)
+        maximum = payload.pop("_output_limit", 0)
+        reasoning = payload.pop("_reasoning", None)
+        if reasoning:
+            if name == "max_output_tokens":
+                payload["reasoning"] = {"effort": reasoning}
+            else:
+                payload["reasoning_effort"] = reasoning
+        if maximum:
+            payload[name] = maximum
+        client = self.client.with_options(max_retries=0) if budgeted else self.client
+        return client, 1 if budgeted else self.max_attempts, payload
+
     def _responses_options(self, options: dict) -> dict[str, Any]:
         result: dict[str, Any] = {
             "tools": self._responses_tools(options["tools"]),
@@ -406,17 +526,21 @@ class LLMClient(ILLMProvider):
         response_format = options["response_format"]
         if response_format is not omit:
             result["text"] = {"format": response_format}
+        for name in ("max_output_tokens", "reasoning"):
+            if name in options:
+                result[name] = options[name]
         return result
 
     def _call_responses_once(
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
+        client, attempts, limited = self._request_limits(options, "max_output_tokens")
         response = call_with_retry(
-            lambda: self.client.responses.create(
+            lambda: client.responses.create(
                 model=model, input=self._responses_input(messages), stream=False,
-                **self._responses_options(options),
+                **self._responses_options(limited),
             ),
-            max_attempts=self.max_attempts, base_wait=self.base_wait, max_wait=self.max_wait,
+            max_attempts=attempts, base_wait=self.base_wait, max_wait=self.max_wait,
         )
         if getattr(response, "usage", None):
             yield UsageEvent(response.usage)
@@ -425,12 +549,13 @@ class LLMClient(ILLMProvider):
     def _call_responses_stream(
         self, messages: list[dict[str, Any]], options: dict, model: str
     ) -> Iterator[LLMEvent]:
+        client, attempts, limited = self._request_limits(options, "max_output_tokens")
         response = call_with_retry(
-            lambda: self.client.responses.create(
+            lambda: client.responses.create(
                 model=model, input=self._responses_input(messages), stream=True,
-                **self._responses_options(options),
+                **self._responses_options(limited),
             ),
-            max_attempts=self.max_attempts, base_wait=self.base_wait, max_wait=self.max_wait,
+            max_attempts=attempts, base_wait=self.base_wait, max_wait=self.max_wait,
         )
         try:
             yield from self._consume_responses_stream(response)

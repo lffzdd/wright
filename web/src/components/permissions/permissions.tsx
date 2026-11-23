@@ -1,49 +1,18 @@
-import { X } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
+import { Icon, type IconName } from "../ui/Icon";
+import { useEffect, useState, type ReactNode } from "react";
 import { ApiError, api } from "../../api";
 import { t, useT } from "../../i18n";
-import type { ExecutionMode, Grants, PermissionResource, SandboxStatus } from "../../types";
-import { InlineSelect } from "../ui/InlineSelect";
+import type { ExecutionMode, Grants, PermissionResource } from "../../types";
+import { Switch } from "../panels/capability";
+import { confirmDialog } from "../ui/dialogs";
+import { Select } from "../ui/Select";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { commandArguments, commandRuleDetails, commandRuleLabel, networkRuleLabel } from "./permission-resource";
+import { useGrantMutate } from "./useGrantMutate";
 import { PolicyAuditDetail } from "./policyAuditDetail";
+import { PermissionGrantManualAdd } from "./PermissionGrantManualAdd";
 
-export function useShellReadiness(sessionId: string, enabled: boolean) {
-  const [state, setState] = useState<{ sessionId: string; status?: SandboxStatus | null; error?: string; busy?: boolean; checked?: boolean }>({ sessionId });
-  const [attempt, setAttempt] = useState(0);
-  const initializing = useRef(false);
-  const active = useRef(sessionId);
-  active.current = sessionId;
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    let timer: number;
-    const refresh = async () => {
-      try {
-        const grants = await api.grants(sessionId);
-        if (!cancelled) setState((current) => ({ sessionId, status: grants.sandbox, checked: true, busy: initializing.current, error: grants.sandbox?.available ? "" : current.sessionId === sessionId ? current.error : "" }));
-      } catch (error) {
-        if (!cancelled) setState({ sessionId, checked: true, busy: initializing.current, error: error instanceof Error ? error.message : String(error) });
-      }
-      if (!cancelled) timer = window.setTimeout(refresh, 1500);
-    };
-    void refresh();
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [sessionId, enabled, attempt]);
-  const initialize = async () => {
-    if (initializing.current) return;
-    initializing.current = true;
-    setState((current) => ({ ...current, sessionId, busy: true, error: "" }));
-    try {
-      const status = await api.sandbox(sessionId, "setup");
-      if (active.current === sessionId) setState({ sessionId, status, checked: true });
-    } catch (error) {
-      if (active.current === sessionId) setState((current) => ({ ...current, busy: false, error: error instanceof Error ? error.message : String(error) }));
-    }
-    finally { initializing.current = false; }
-  };
-  return { ...(state.sessionId === sessionId ? state : {}), initialize, refresh: () => { setState({ sessionId }); setAttempt((value) => value + 1); } };
-}
+export { PermissionGrantManualAdd };
 
 export function ResourceOperations({ kind, operations, tool }: { kind: string; operations: string[]; tool?: string }) {
   const tr = useT();
@@ -104,98 +73,39 @@ function grantTitle(grant: Grant): string {
 
 const GRANT_LIFETIMES = ["session", "project", "user"] as const;
 
-function useGrantMutate(sessionId: string, update: (value: Grants) => void) {
-  const tr = useT();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const changing = useRef(false);
-  const revision = useRef(0);
-  const mutate = async (operation: () => Promise<Grants>, success: string) => {
-    if (changing.current) return;
-    changing.current = true; revision.current++;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      update(await operation());
-      setNotice(tr(success));
-      return true;
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        setError(tr("web.permission_conflict"));
-        if (caught.latest) update(caught.latest);
-        else await api.grants(sessionId).then(update).catch(() => undefined);
-      } else {
-        setError(caught instanceof Error ? caught.message : String(caught));
-        await api.grants(sessionId).then(update).catch(() => undefined);
-      }
-    } finally {
-      revision.current++; changing.current = false; setBusy(false);
-    }
-    return false;
-  };
-  return { mutate, busy, error, notice, revision, changing };
+type RuleAction = { label: string; busy: boolean; run: () => void };
+
+function ruleIcon(effect: RuleEffect): IconName {
+  if (effect === "allow") return "shieldCheck";
+  if (effect === "deny") return "x";
+  return "shield";
 }
 
-function RuleRow({ effect, pattern, mono, detail, title, revoke }: { effect: RuleEffect; pattern: string; mono: boolean; detail: string; title?: string; revoke?: { label: string; busy: boolean; run: () => void } }) {
+function modeIcon(mode: string): IconName {
+  if (mode === "bypass") return "shieldCheck";
+  if (mode === "acceptEdits") return "zap";
+  if (mode === "plan") return "compass";
+  return "shield";
+}
+
+function RuleRow({ effect, pattern, mono, detail, title, revoke, promote }: {
+  effect: RuleEffect; pattern: string; mono: boolean; detail: string; title?: string;
+  revoke?: RuleAction; promote?: RuleAction;
+}) {
   const tr = useT();
-  return <li className={`rule-row ${effect}`} title={title}>
-    <span className="status-dot" aria-hidden="true" />
+  return <li className={`rule-row rule ${effect}`} title={title}>
+    <Icon name={ruleIcon(effect)} size={13} />
     <span className="rule-row-body">
       <span className={`rule-row-pattern${mono ? " mono" : ""}`}>{pattern}</span>
       {detail ? <small>{detail}</small> : null}
     </span>
     <span className="rule-row-effect">{tr(`web.rule_effect.${effect}`)}</span>
-    {revoke ? <button type="button" className="icon-button icon-btn sm rule-row-revoke" disabled={revoke.busy} aria-label={revoke.label} title={tr("web.revoke")} onClick={revoke.run}><X size={12} weight="bold" aria-hidden="true" /></button> : <span className="rule-row-revoke-space" aria-hidden="true" />}
+    {promote && <button type="button" className="icon-button icon-btn sm rule-row-revoke"
+      disabled={promote.busy} aria-label={promote.label} title={promote.label} onClick={promote.run}>
+      <Icon name="up" size={12} />
+    </button>}
+    {revoke ? <button type="button" className="icon-button icon-btn sm rule-row-revoke" disabled={revoke.busy} aria-label={revoke.label} title={tr("web.revoke")} onClick={revoke.run}><Icon name="x" size={12} /></button> : <span className="rule-row-revoke-space" aria-hidden="true" />}
   </li>;
-}
-
-export function PermissionGrantManualAdd({ sessionId, grants, update }: { sessionId: string; grants: Grants; update: (value: Grants) => void }) {
-  const tr = useT();
-  const [path, setPath] = useState("");
-  const [kind, setKind] = useState("file");
-  const [write, setWrite] = useState(false);
-  const [lifetime, setLifetime] = useState("project");
-  const { mutate, busy, error, notice } = useGrantMutate(sessionId, update);
-  return <div className="grant-add-section" aria-label={tr("web.add_rule")}>
-    <details className="grant-add-card">
-      <summary className="grant-add-summary">
-        <span className="grant-add-summary-copy">
-          <span className="grant-add-title">{tr("web.add_rule")}</span>
-          <span className="grant-add-hint">{tr("web.add_rule_hint")}</span>
-        </span>
-      </summary>
-      <div className="grant-add-body">
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {notice && <p className="hint" role="status">{notice}</p>}
-        <form className="grant-form" onSubmit={(event) => {
-          event.preventDefault();
-          void mutate(() => api.addGrant(sessionId, { kind, path: path.trim(), operations: write ? ["file_read", "file_write"] : ["file_read"] }, lifetime, grants.version), "web.grant_added").then((ok) => { if (ok) setPath(""); });
-        }}>
-          <InlineSelect label={tr("web.scope_label")} value={kind} onChange={setKind} options={[
-            { value: "file", label: tr("web.grant_kind.file") },
-            { value: "directory", label: tr("web.grant_kind.directory") },
-          ]} />
-          <label>{tr("web.path")}<input className="grant-path-input" required value={path} onChange={(event) => setPath(event.target.value)} placeholder={tr("web.path")} aria-label={tr("web.path")} /></label>
-          <div className="grant-form-row">
-            <InlineSelect label={tr("web.operations")} value={write ? "write" : "read"} onChange={(next) => setWrite(next === "write")} options={[
-              { value: "read", label: tr("web.read_only") },
-              { value: "write", label: tr("web.read_write") },
-            ]} />
-            <InlineSelect label={tr("web.lifetime")} value={lifetime} onChange={setLifetime} options={[
-              { value: "project", label: tr("web.lifetime.project") },
-              { value: "session", label: tr("web.lifetime.session") },
-              { value: "user", label: tr("web.lifetime.user") },
-            ]} />
-          </div>
-          <div className="grant-form-foot">
-            <button className="button primary grant-form-submit" disabled={busy || !path.trim()}>{tr(busy ? "web.submitting" : "web.add_grant")}</button>
-          </div>
-          {lifetime === "user" && <p className="hint">{tr("web.cross_project")}</p>}
-          {path.trim() ? <p className="grant-summary" aria-live="polite">{path} · {tr(`web.grant_kind.${kind}`)} · {tr(write ? "web.read_write" : "web.read_only")} · {tr(`web.lifetime.${lifetime}`)}</p> : null}
-        </form>
-      </div>
-    </details>
-  </div>;
 }
 
 /** Which OS sandbox runs Shell, and whether it is ready; Windows can set it up from here. */
@@ -217,10 +127,38 @@ export function SandboxStatusCard({ sessionId, grants, update }: { sessionId: st
   </article>;
 }
 
-export function PermissionGrants({ sessionId, grants, update, includeManualAdd = false, showSandbox = true, policyRules = [] }: { sessionId: string; grants: Grants; update: (value: Grants) => void; includeManualAdd?: boolean; showSandbox?: boolean; policyRules?: PolicyRuleRow[] }) {
+export function PermissionGrants({
+  sessionId, grants, update, includeManualAdd = false, showSandbox = true, policyRules = [], onOpenGlobalRules,
+}: {
+  sessionId: string;
+  grants: Grants;
+  update: (value: Grants) => void;
+  includeManualAdd?: boolean;
+  showSandbox?: boolean;
+  policyRules?: PolicyRuleRow[];
+  onOpenGlobalRules?: () => void;
+}) {
   const tr = useT();
   const sandbox = grants.sandbox;
   const { mutate, busy, error, notice, revision, changing } = useGrantMutate(sessionId, update);
+  const [promotion, setPromotion] = useState("");
+  const promote = async (grant: Grant) => {
+    const confirmed = await confirmDialog({
+      title: tr("web.permissions.promote_confirm"), message: grantTitle(grant), danger: true,
+    });
+    if (!confirmed) return;
+    await mutate(async () => {
+      const result = await api.moveGrant(sessionId, grant.id, "promote", grants.version);
+      setPromotion(result.promotion ?? "");
+      return result;
+    }, "web.permissions.promoted");
+  };
+  const undoPromotion = async () => {
+    const result = await mutate(
+      () => api.moveGrant(sessionId, promotion, "undo-promotion", grants.version), "web.permissions.promotion_undone",
+    );
+    if (result) setPromotion("");
+  };
   useEffect(() => {
     let cancelled = false;
     const interval = window.setInterval(() => {
@@ -242,25 +180,38 @@ export function PermissionGrants({ sessionId, grants, update, includeManualAdd =
       detail={[rule.locked ? tr("web.policy_builtin") : tr(`web.grant_group.${rule.scope}`), rule.conditional && !rule.locked ? tr("web.policy_conditional") : ""].filter(Boolean).join(" · ")} title={rule.description || undefined}
       revoke={removable ? { label: tr("web.revoke_rule", { target: rule.target }), busy, run: () => void mutate(() => api.revokeGrant(sessionId, rule.id, rule.scope, grants.version), "web.grant_revoked") } : undefined} />;
   };
-  return <>
-  <section className="perm-section permission-manager">
+  return <section className="perm-section permission-manager">
     {error && <p className="form-error" role="alert">{error}</p>}
     {notice && <p className="hint" role="status">{notice}</p>}
+    {promotion && <button type="button" className="text-button" disabled={busy} onClick={() => void undoPromotion()}>
+      {tr("web.permissions.undo_promotion")}
+    </button>}
     {showSandbox && <SandboxStatusCard sessionId={sessionId} grants={grants} update={update} />}
-    <div className="section-label"><span>{tr("web.rules.title")}</span><span className="section-count">{total}</span></div>
+    <div className="section-label sec-title pm-sec">
+      <span>{tr("web.permissions.session_rules")}</span>
+      {onOpenGlobalRules ? (
+        <button type="button" className="lnk" onClick={onOpenGlobalRules}>
+          {tr("web.permissions.global_rules_link", {
+            count: (grants.grants ?? []).filter((g) => g.lifetime === "user").length,
+          })}
+          <Icon name="chevron" size={11} />
+        </button>
+      ) : <span className="section-count">{total}</span>}
+    </div>
     {!total && <p className="empty-small">{tr("web.no_saved_grants")}</p>}
-    {total > 0 && <ul className="rule-list">
+    {total > 0 && <ul className="rule-list rules">
       {ordered.map((grant) => {
         const pattern = grantPattern(grant);
         return <RuleRow key={`${grant.source}:${grant.id}`} effect="allow" pattern={pattern.text} mono={pattern.mono} detail={grantDetail(grant)} title={grantTitle(grant)}
+          promote={grant.lifetime === "session" && grant.resource_kind !== "shell"
+            ? { label: tr("web.permissions.promote"), busy, run: () => void promote(grant) } : undefined}
           revoke={{ label: tr("web.revoke_target", { target: grant.target }), busy, run: () => void mutate(() => api.revokeGrant(sessionId, grant.id, grant.source, grants.version), "web.grant_revoked") }} />;
       })}
       {asks.map(policyRow)}
       {denies.map(policyRow)}
     </ul>}
     {includeManualAdd ? <PermissionGrantManualAdd sessionId={sessionId} grants={grants} update={update} /> : null}
-  </section>
-  </>;
+  </section>;
 }
 
 const MODES = ["default", "acceptEdits", "bypass"] as const;
@@ -282,7 +233,7 @@ function sandboxNetworkGrants(grants: Grants | null) {
  * without asking, which rules I saved, and what is always blocked. The full
  * decision matrix stays available, folded, for auditing.
  */
-export function PermissionsPanel({ sessionId, grants, update, interactionMode, permissionMode, executionMode = "sandbox", executionBusy = false }: {
+export function PermissionsPanel({ sessionId, grants, update, interactionMode, permissionMode, executionMode = "sandbox", executionBusy = false, activity, onPermissionSettings }: {
   sessionId: string;
   grants: Grants | null;
   update: (value: Grants) => void;
@@ -290,6 +241,8 @@ export function PermissionsPanel({ sessionId, grants, update, interactionMode, p
   permissionMode: string;
   executionMode?: ExecutionMode;
   executionBusy?: boolean;
+  activity?: ReactNode;
+  onPermissionSettings?: () => void;
 }) {
   const tr = useT();
   const [saving, setSaving] = useState("");
@@ -325,8 +278,14 @@ export function PermissionsPanel({ sessionId, grants, update, interactionMode, p
   }));
   const networkGrants = sandboxNetworkGrants(grants);
   const sessionNetwork = networkGrants.find((grant) => grant.lifetime === "session");
-  const networkDecision: Decision | null = readOnly ? "deny" : execution === "host" || networkGrants.length ? "allow" : "ask";
-  const networkToggle = Boolean(grants) && !readOnly && execution === "sandbox" && (!networkGrants.length || Boolean(sessionNetwork));
+  const networkBlocked = execution === "sandbox" && grants?.sandbox_network_policy === "deny";
+  const networkAutomatic = execution === "host" || (grants?.sandbox_network_policy === "allow"
+    && grants.sandbox_egress_mode === "proxy");
+  let networkDecision: Decision = "ask";
+  if (readOnly || networkBlocked) networkDecision = "deny";
+  else if (networkAutomatic || networkGrants.length) networkDecision = "allow";
+  const networkToggle = Boolean(grants) && !readOnly && !networkBlocked && !networkAutomatic
+    && execution === "sandbox" && (!networkGrants.length || Boolean(sessionNetwork));
   const toggleNetwork = async () => {
     if (!grants || !networkToggle || saving) return;
     setSaving("network"); setError("");
@@ -346,63 +305,76 @@ export function PermissionsPanel({ sessionId, grants, update, interactionMode, p
       }
     } finally { setSaving(""); }
   };
-  const rows: Array<{ key: string; decision: Decision | null; note?: string; inlineNote?: string; toggle?: boolean }> = [
+  const shellBoundary = tr(execution === "host" ? "web.execution.host" : "web.glance.sandboxed");
+  const rows: Array<{ key: string; decision: Decision | null; note?: string }> = [
     { key: "read_inside", decision: decisionOf(grants, "file_read", "in_scope") },
     { key: "edit_inside", decision: readOnly ? "deny" : decisionOf(grants, "file_write", "in_scope") },
-    { key: "shell_inside", decision: readOnly ? "deny" : decisionOf(grants, "shell", "in_scope"), inlineNote: tr(execution === "host" ? "web.execution.host" : "web.glance.sandboxed") },
-    { key: "outside", decision: decisionOf(grants, "file_write", "outside_scope") ?? decisionOf(grants, "file_read", "outside_scope") },
-    { key: "network", decision: networkDecision, note: execution === "host" ? tr("web.execution.host_network") : networkGrants.length && !sessionNetwork ? tr("web.glance.network_saved") : networkToggle ? tr("web.glance.network_enable_hint") : undefined, toggle: networkToggle },
+    { key: "shell_inside", decision: readOnly ? "deny" : decisionOf(grants, "shell", "in_scope"), note: shellBoundary },
+    { key: "outside",
+      decision: decisionOf(grants, "file_write", "outside_scope") ?? decisionOf(grants, "file_read", "outside_scope") },
   ];
+  let networkNotice = "";
+  if (execution === "host") networkNotice = tr("web.execution.host_network");
+  else if (networkGrants.length && !sessionNetwork) networkNotice = tr("web.glance.network_saved");
+  else if (networkToggle) networkNotice = tr("web.glance.network_enable_hint");
   // One row per rule: the same pattern can be listed under several operations.
   const policyRules = [...new Map((grants?.effective_policy ?? []).flatMap((policy) => policy.rules)
     .filter((rule) => rule.effect === "ask" || rule.effect === "deny")
     .map((rule): [string, PolicyRuleRow] => [`${rule.effect}:${rule.scope}:${rule.target}`, { effect: rule.effect as RuleEffect, scope: rule.scope, target: rule.target, description: rule.description, conditional: rule.conditional, id: typeof rule.rule.id === "string" ? rule.rule.id : "", locked: Boolean(rule.locked || rule.rule.source === "builtin") }])).values()];
   const modeHelp = tr(mode === "bypass" && execution === "host" ? "web.execution.host_bypass" : `web.perm_help.${mode}`);
   return <div className="permissions-panel">
-    <section className="perm-section perm-execution">
-      <div className="section-label"><span>{tr("web.execution_mode")}</span></div>
-      <SegmentedControl className="perm-execution-segment" value={execution ?? "sandbox"} ariaLabel={tr("web.execution_mode")}
-        disabled={executionBusy || Boolean(saving)} options={executionChoices}
-        onChange={(next) => void setExecution(next)} />
+    <section className="perm-section perm-execution pm-card">
+      <div className="pm-row"><Icon name={modeIcon(mode)} size={14} />
+        <span className="pm-l">{tr("web.permission_mode")}</span>
+        <Select className="pm-v" value={mode} ariaLabel={tr("web.permission_mode")} disabled={readOnly || Boolean(saving)}
+          options={[...new Set([...MODES, mode])].map((item) => ({
+            value: item, label: tr(`web.perm_short.${item}`), hint: tr(`web.perm_help.${item}`),
+          }))} onChange={(item) => void setMode(item)} />
+      </div>
+      <div className="pm-row"><Icon name="terminal" size={14} />
+        <span className="pm-l">{tr("web.execution_mode")}</span>
+        <SegmentedControl className="perm-execution-segment pm-v" value={execution} ariaLabel={tr("web.execution_mode")}
+          disabled={executionBusy || Boolean(saving)} options={executionChoices}
+          onChange={(next) => void setExecution(next)} />
+      </div>
+      <div className="pm-row">
+        <Icon name="globe" size={14} />
+        <span className="pm-l">{tr("web.glance.network")}</span>
+        <span className="pm-v">{tr(`web.glance.decision.${networkDecision}`)}</span>
+        {networkToggle && <Switch compact checked={networkDecision === "allow"} disabled={Boolean(saving)}
+          label={tr("web.glance.network")} onChange={() => void toggleNetwork()}
+          title={tr(sessionNetwork ? "web.glance.network_toggle_off" : "web.glance.network_toggle_on")} />}
+      </div>
+    </section>
+    {activity}
+    <section className="perm-section perm-policy">
+      <div className="section-label"><span>{tr("web.glance.title")}</span></div>
       <details className="perm-fold perm-execution-help">
         <summary title={tr("web.execution.switch_help")}>{tr("web.execution.help_summary")}</summary>
         <p className="hint">{tr(execution === "host" ? "web.execution.host_help" : "web.execution.sandbox_help")}</p>
       </details>
-      {/* The sandbox's state belongs with the choice of where Shell runs. */}
       {grants && <SandboxStatusCard sessionId={sessionId} grants={grants} update={update} />}
-    </section>
-    <section className="perm-section perm-policy">
-      <div className="section-label"><span>{tr("web.glance.title")}</span></div>
-      <SegmentedControl value={mode} ariaLabel={tr("web.permission_mode")} disabled={readOnly || Boolean(saving)}
-        options={MODES.map((item) => ({ value: item, label: tr(`web.perm_short.${item}`), title: tr(`web.perm_help.${item}`), ariaLabel: tr(`web.perm.${item}`) }))}
-        onChange={(item) => void setMode(item)} />
       {/* The table below already says what is automatic; only the broadest mode needs its extra caveats spelled out. */}
-      {mode === "bypass" ? <p className="hint perm-mode-help">{modeHelp}</p> : <p className="sr-only">{modeHelp}</p>}
+      <p className={mode === "bypass" ? "hint perm-mode-help" : "sr-only"}>{modeHelp}</p>
+      {networkNotice && <p className="hint">{networkNotice}</p>}
       {readOnly && <p className="hint">{tr("web.perm_locked", { mode: tr(`web.mode.${interactionMode}`) })}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <ul className="glance">
         {rows.map((row) => {
           const decision = row.decision ? tr(`web.glance.decision.${row.decision}`) : tr("web.unknown");
-          return <li key={row.key} className={`glance-row ${row.decision ?? "unknown"}${row.toggle ? " has-toggle" : ""}`}>
-            <span className="glance-label">
-              {tr(`web.glance.${row.key}`)}
-            </span>
-            {/* The switch sits where the answer is, since it changes that answer. */}
-            <span className="glance-outcome">
-              <span className="glance-decision-line">
-                <span className="glance-decision">{decision}</span>
-                {row.toggle && <button type="button" role="switch" className="switch" aria-checked={row.decision === "allow"}
-                  aria-label={tr(`web.glance.${row.key}`)} disabled={Boolean(saving)} onClick={() => void toggleNetwork()}
-                  title={tr(sessionNetwork ? "web.glance.network_toggle_off" : "web.glance.network_toggle_on")}><span /></button>}
-              </span>
-            </span>
-            {/* Notes sit on their own line so the label and the decision never wrap into three columns. */}
-            {row.note || row.inlineNote ? <small className="glance-note">{[row.inlineNote, row.note].filter(Boolean).join(" · ")}</small> : null}
+          return <li key={row.key} className={`glance-row ${row.decision ?? "unknown"}`}>
+            <span className="glance-label">{tr(`web.glance.${row.key}`)}</span>
+            <span className="glance-outcome"><span className="glance-decision">{decision}</span></span>
+            {row.note && <small className="glance-note">{row.note}</small>}
           </li>;
         })}
       </ul>
     </section>
-    {grants && <PermissionGrants sessionId={sessionId} grants={grants} update={update} includeManualAdd showSandbox={false} policyRules={policyRules} />}
+    {onPermissionSettings && !grants && <button type="button" className="text-button lnk perm-settings-link"
+      onClick={onPermissionSettings}>{tr("web.permissions.open_settings")}</button>}
+    {grants && <PermissionGrants sessionId={sessionId} grants={grants} update={update}
+      includeManualAdd showSandbox={false} policyRules={policyRules}
+      onOpenGlobalRules={onPermissionSettings} />}
     {grants && grants.effective_policy.length > 0 && <div className="perm-advanced">
       {grants.effective_policy.length > 0 && <details className="perm-fold">
         <summary>{tr("web.glance.how_decided")}</summary>

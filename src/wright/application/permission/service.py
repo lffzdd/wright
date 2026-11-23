@@ -58,13 +58,22 @@ class PermissionService:
         self.execution_factory = execution_factory
         self.backend_factory = backend_factory
         self._cache = {}
+        self._last_promotions: dict[str, tuple[str, PermissionRule, PermissionRule]] = {}
         self._checkpoints: dict[str, CheckpointParticipant] = {}
         self.policy_updated = None
         self.network_factory = network_factory
+        self.sandbox_network_policy = lambda: "ask"
+        self.sandbox_egress_mode = lambda: "proxy"
 
     def for_background_execution(self):
         """A checkpoint-free lifecycle sharing the same authoritative repository."""
-        return PermissionService(self._repository, execution_factory=self.execution_factory, network_factory=self.network_factory, backend_factory=self.backend_factory)
+        service = PermissionService(
+            self._repository, execution_factory=self.execution_factory,
+            network_factory=self.network_factory, backend_factory=self.backend_factory,
+        )
+        service.sandbox_network_policy = self.sandbox_network_policy
+        service.sandbox_egress_mode = self.sandbox_egress_mode
+        return service
 
     def sessionless_scope(self, workspace: Path) -> AccessScope:
         return AccessScope(workspace, protected=tuple(Path(path) for path in self._repository.protected_paths()))
@@ -272,6 +281,52 @@ class PermissionService:
                 raise
         self._notify(session)
 
+    def move_session_rule(self, session, identity: str, version: str, *, undo: bool = False) -> str:
+        """Move one exact rule between its owning session and the user file."""
+        with self._repository.transaction(), session.authorization.locked_lineage() as nodes:
+            owner = nodes[-1]
+            self.validate(session, version)
+            snapshot = self.snapshot(session)
+            before = owner.rules
+            if undo:
+                previous = self._last_promotions.get(owner.session_id)
+                if previous is None or previous[0] != identity or previous[2] not in snapshot.settings.allow:
+                    raise ValueError("This promotion is no longer available to undo")
+                token, original, promoted = previous
+                if any(rule.id == original.id for rule in before):
+                    raise ValueError("The original session rule already exists")
+            else:
+                original = next((rule for rule in before if rule.id == identity), None)
+                if original is None or original.lifetime != "session" or original.kind == "shell":
+                    raise ValueError("Choose a rule owned by this session")
+                changes = {"root": str(Path(session.workspace_dir).resolve()), "root_kind": "absolute"} if (
+                    original.root_kind == "workspace"
+                ) else {}
+                promoted = replace(original, id=uuid4().hex, lifetime="user", project_id="", **changes)
+                promoted.validate_grant()
+                token = uuid4().hex
+
+            try:
+                with self._repository.unit_of_work():
+                    if undo:
+                        self._repository.remove(promoted.id, "user")
+                        owner.add_rule(original)
+                    else:
+                        self._repository.add(self._records((promoted,)), "user")
+                        owner.revoke(original.id)
+                    self._repository.write_session(owner.session_id, self._records(owner.rules))
+                    self._save_checkpoint(session)
+            except Exception:
+                owner.replace_rules(before)
+                self._cache.clear()
+                raise
+            if undo:
+                self._last_promotions.pop(owner.session_id, None)
+            else:
+                self._last_promotions[owner.session_id] = (token, original, promoted)
+        self._notify(session)
+        return token
+
     def execution_guard(self, session, baseline: PermissionSnapshot, grant=None):
         """Permit additions; removals and hard-policy changes invalidate live work."""
 
@@ -390,7 +445,10 @@ class PermissionService:
         approve = None
         if handler is not None and not background:
             approve = getattr(handler, "during_run", None) or handler
-        return ShellEgressPolicy(grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call)
+        return ShellEgressPolicy(
+            grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call,
+            network_policy=self.sandbox_network_policy,
+        )
 
     def grant_resource(self, session, backend, resource, lifetime, expected_version):
         with self._repository.transaction():

@@ -115,14 +115,14 @@
 .diff-more { padding: 6px 12px; font-size: var(--text-xs); }
 
 /* ── .timeline-toc-trigger ── */
-.timeline-toc-trigger { height: 28px; padding: 0 10px; border-color: var(--border-subtle); box-shadow: var(--shadow-popover); font-size: 12.5px; }
+.timeline-toc-trigger { height: 28px; padding: 0 10px; border-color: var(--border); box-shadow: var(--shadow); font-size: 12.5px; }
 .outline-dock-title { font-size: 11.5px; font-weight: 500; letter-spacing: 0; }
 .outline-dock-meta { font-size: 11px; }
 
 /* ── .outline-dock-item ── */
 .outline-dock-item { padding: 5px 6px 5px 0; border-radius: 7px; font-size: 12.5px; line-height: 1.45; }
 .outline-tick-preview {
-  padding: 8px 12px; border-radius: 10px; border-color: var(--border-subtle); box-shadow: var(--shadow-popover);
+  padding: 8px 12px; border-radius: 10px; border-color: var(--border); box-shadow: var(--shadow);
   font-size: 12.5px; font-weight: 450; line-height: 1.5; color: var(--text-primary);
 }
 

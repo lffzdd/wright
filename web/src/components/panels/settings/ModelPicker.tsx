@@ -1,39 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "../../../i18n";
-import type { CatalogModelInfo, ModelOverview } from "../../../types";
+import type { ModelOverview } from "../../../types";
 import { formatTokens, formatUsd } from "./fields";
-
-type Option = CatalogModelInfo & { reachable: boolean; providerName: string; providerState: string };
-
-/** Catalog models, reachable providers first, filtered by what was typed. */
-function useOptions(overview: ModelOverview | undefined, query: string, exclude: readonly string[]): Option[] {
-  return useMemo(() => {
-    if (!overview) return [];
-    const providers = new Map(overview.providers.map((item, index) => [item.id, { ...item, index }]));
-    const needle = query.trim().toLowerCase();
-    const skip = new Set(exclude.map((name) => name.toLowerCase()));
-    return overview.models
-      .filter((model) => !skip.has(model.ref.toLowerCase()))
-      .filter((model) => !needle || model.ref.toLowerCase().includes(needle)
-        || (providers.get(model.provider)?.name ?? "").toLowerCase().includes(needle))
-      .map((model) => {
-        const provider = providers.get(model.provider);
-        return {
-          ...model,
-          reachable: provider?.status === "ready",
-          providerName: provider?.name ?? model.provider,
-          providerState: provider?.status ?? "needs_key",
-        };
-      })
-      .sort((a, b) => {
-        if (a.reachable !== b.reachable) return a.reachable ? -1 : 1;
-        const order = (providers.get(a.provider)?.index ?? 99) - (providers.get(b.provider)?.index ?? 99);
-        if (order) return order;
-        // Within a provider: presets (current models) first, then table order.
-        return Number(b.preset) - Number(a.preset);
-      });
-  }, [overview, query, exclude]);
-}
+import { useCatalogOptions } from "./modelCatalog";
 
 /**
  * A text field that suggests known models. Any name can still be typed:
@@ -58,7 +27,7 @@ export function ModelPicker({ label, value, placeholder, overview, disabled = fa
   const [filter, setFilter] = useState("");
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => { setDraft(value); }, [value]);
-  const options = useOptions(overview, filter, exclude);
+  const options = useCatalogOptions(overview, filter, exclude);
   const shown = options.slice(0, 60);
 
   useEffect(() => {

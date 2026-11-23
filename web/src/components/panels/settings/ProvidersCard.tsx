@@ -1,5 +1,5 @@
-import { ArrowClockwise, ArrowSquareOut, DotsThree, Plus, WarningCircle } from "@phosphor-icons/react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { Icon } from "../../ui/Icon";
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import type { ChatGPTView, ProviderStatus } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
@@ -8,6 +8,7 @@ import { Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
 import type { SectionContext } from "./entries";
 import { ProviderAddForm } from "./ProviderAddForm";
+import { providerBrand } from "./providerBrand";
 import { useChatGPTSignIn, useProviderActions, type ProviderActions } from "./providers";
 import { SecretControl } from "./SecretField";
 
@@ -54,7 +55,7 @@ export function ProvidersCard({ ctx }: { ctx: SectionContext }) {
         }} />
       : <div className="settings-card-foot">
         <button type="button" className="text-button entry-add" onClick={() => setAdding(true)}>
-          <Plus size={12} weight="bold" />{tr("web.providers.add")}
+          <Icon name="plus" size={12} />{tr("web.providers.add")}
         </button>
         <span className="hint">{tr("web.providers.foot_hint")}</span>
       </div>}
@@ -68,13 +69,14 @@ function ProviderItem({ provider, ctx, actions }: {
   const [editingEndpoint, setEditingEndpoint] = useState(provider.needs_base_url && !provider.base_url);
   const refresh = () => { actions.refresh(provider.id).catch(() => undefined); };
   const head = <div className="provider-head">
+    <ProviderMark provider={provider} large />
     <span className="provider-name">{provider.name}</span>
     <Tag tone={STATE_TONE[provider.status]}>{tr(`web.providers.status.${provider.status}`)}</Tag>
     {!provider.builtin && <Tag>{tr(`web.providers.protocol.${provider.protocol}`)}</Tag>}
     <div className="provider-menu">
       <MenuButton label={tr("web.panel.actions_for", { name: provider.name })}
         items={menuItems(tr, provider, actions, () => setEditingEndpoint(true))}>
-        <DotsThree size={16} weight="bold" />
+        <Icon name="dots" size={16} />
       </MenuButton>
     </div>
   </div>;
@@ -113,15 +115,22 @@ function IdleProvider({ provider, ctx, actions }: {
     step = <SecretControl name={provider.key_env} secrets={ctx.secrets} onChanged={refresh} />;
   }
   return <li className={`provider-row${provider.enabled ? "" : " off"}`}>
+    <ProviderMark provider={provider} />
     <span className="provider-name">{provider.name}</span>
     {provider.status !== "needs_key" && <Tag tone={STATE_TONE[provider.status]}>{tr(`web.providers.status.${provider.status}`)}</Tag>}
     {provider.key_env && <code className="runtime-key">{provider.key_env}</code>}
     <span className="provider-row-step">{step}</span>
     <MenuButton label={tr("web.panel.actions_for", { name: provider.name })}
       items={menuItems(tr, provider, actions, () => setOpen(true))}>
-      <DotsThree size={16} weight="bold" />
+      <Icon name="dots" size={16} />
     </MenuButton>
   </li>;
+}
+
+function ProviderMark({ provider, large = false }: { provider: ProviderStatus; large?: boolean }) {
+  const { mark, color } = providerBrand(provider.id, provider.name);
+  return <span aria-hidden="true" className={`pmark${large ? " lg" : ""}`}
+    style={{ "--pc": color } as CSSProperties}>{mark}</span>;
 }
 
 /**
@@ -149,7 +158,7 @@ function RefusedNotice({ provider, ctx, onRetry }: {
   }
   else advice = signInWaits ? tr("web.providers.refused_use_sign_in") : tr("web.providers.refused_replace");
   return <div className="provider-notice" role="alert">
-    <WarningCircle size={16} weight="fill" aria-hidden="true" />
+    <Icon name="alert" size={16} />
     <div className="provider-notice-body">
       <p className="provider-notice-title">
         {byKey ? tr("web.providers.refused_key", { name: provider.name, key: provider.key_env }) : tr("web.providers.refused_sign_in", { name: provider.name })}
@@ -160,7 +169,7 @@ function RefusedNotice({ provider, ctx, onRetry }: {
           {tr("web.providers.use_sign_in")}
         </button>}
         <button type="button" className="button" onClick={onRetry}>
-          <ArrowClockwise size={12} weight="bold" />{tr("web.providers.check_again")}
+          <Icon name="retry" size={12} />{tr("web.providers.check_again")}
         </button>
       </div>
     </div>
@@ -224,7 +233,7 @@ function ModelsLine({ provider, onRefresh }: { provider: ProviderStatus; onRefre
     <span className="hint">{text}</span>
     {error && <span className="settings-problem">{error}</span>}
     {provider.status === "ready" && <button type="button" className="text-button" onClick={onRefresh}>
-      <ArrowClockwise size={12} weight="bold" />{tr("web.providers.refresh")}
+      <Icon name="retry" size={12} />{tr("web.providers.refresh")}
     </button>}
   </div>;
 }
@@ -244,7 +253,7 @@ function ChatGPTLine({ chatgpt, provider, ctx, onSignedIn }: {
       </span>
       <span className="secret-control">
         {chatgpt.usage_url && <a className="text-button" href={chatgpt.usage_url} target="_blank" rel="noreferrer">
-          {tr("web.models.chatgpt_manage")}<ArrowSquareOut size={11} weight="bold" aria-hidden="true" />
+          {tr("web.models.chatgpt_manage")}<Icon name="share" size={11} />
         </a>}
         <button type="button" className="text-button" onClick={() => {
           confirmDialog({ title: tr("web.models.chatgpt_sign_out_confirm"), danger: true })

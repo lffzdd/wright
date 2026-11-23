@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -359,7 +358,7 @@ class PermissionResolver:
         access_subject = access.subject or _subject_from_arguments(arguments)
         if effective_access.subject != access_subject:
             effective_access = replace(effective_access, subject=access_subject)
-        sandbox_key = hashlib.sha256(json.dumps([self.execution_mode, *[str(path) for path in (*scope.roots, "writable", *scope.writable_roots, *scope.protected)]]).encode()).hexdigest()
+        sandbox_key = scope.shell_fingerprint(self.execution_mode)
         argv = direct_command_argv(access_subject, dialect=command_dialect(fixed_cwd.value)) if "shell" in access.operations else None
         resolve_executable = getattr(backend, "resolve_executable", None)
         executable = resolve_executable(argv[0], cwd=fixed_cwd) if argv and callable(resolve_executable) else None

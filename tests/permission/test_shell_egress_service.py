@@ -57,3 +57,16 @@ def test_command_network_approval_covers_public_hosts_only(boundary):
     assert egress.decide("pypi.org", 443, private=False)
     egress.end_interaction()
     assert not egress.decide("10.0.0.2", 443, private=True)
+
+
+def test_egress_policy_preserves_protected_destinations_and_prior_denials(boundary):
+    _session, service, _backend = boundary
+    network = "allow"
+    service.sandbox_network_policy = lambda: network
+    egress, prompts = authorize(boundary, ["allow_once"])
+    assert egress.decide("example.org", 443, private=False)
+    egress.end_interaction()
+    assert not egress.decide("127.0.0.1", 8080, private=True)
+    assert len(prompts) == 1
+    network = "deny"
+    assert not egress.still_allowed("example.org", 443, private=False)

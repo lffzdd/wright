@@ -104,8 +104,6 @@
 /* ── .ctx-item ── */
 button.ctx-item:hover { background: var(--bg-card-hover); }
 
-/* ── .inspector-tabs ── */
-.inspector-tabs button[role="tab"] { height: 28px; padding: 0 8px; font-weight: 500; color: var(--text-muted); background: transparent; }
 
 /* ── .ctx-item ── */
 .ctx-item .ctx-legend-tokens { font-size: var(--text-2xs); }

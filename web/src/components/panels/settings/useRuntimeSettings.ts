@@ -36,12 +36,18 @@ export function useSaveStatus(): { notice: Notice; run: Run; report: (notice: No
   const tr = useT();
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
   const generation = useRef(0);
+  const timeout = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timeout.current), []);
   const run: Run = async (work) => {
     const request = ++generation.current;
+    window.clearTimeout(timeout.current);
     setNotice({ tone: "busy", text: tr("web.saving") });
     try {
       const result = await work();
-      if (request === generation.current) setNotice({ tone: "ok", text: tr("web.saved") });
+      if (request === generation.current) {
+        setNotice({ tone: "ok", text: tr("web.saved") });
+        timeout.current = window.setTimeout(() => setNotice({ tone: "idle", text: "" }), 1500);
+      }
       return result;
     } catch (error) {
       if (request === generation.current) setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
@@ -64,7 +70,9 @@ export type RuntimeSettingsState = {
  * .wright/settings.json. The server applies the layer rules; each row picks
  * the file it writes to.
  */
-export function useRuntimeSettings(projectId: string | null, run: Run): RuntimeSettingsState {
+export function useRuntimeSettings(
+  projectId: string | null, run: Run, onSaved?: (view: RuntimeSettingsView) => void,
+): RuntimeSettingsState {
   const [view, setView] = useState<RuntimeSettingsView | null>(null);
   const [error, setError] = useState("");
   const [nonce, setNonce] = useState(0);
@@ -84,7 +92,11 @@ export function useRuntimeSettings(projectId: string | null, run: Run): RuntimeS
   const save = async (key: string, value: unknown, scope: SettingScope) => {
     const request = ++generation.current;
     const next = await run(() => api.setRuntimeSetting(projectId, { scope, key, value }));
-    if (next && request === generation.current) setView(asView(next));
+    if (next && request === generation.current) {
+      const savedView = asView(next);
+      setView(savedView);
+      if (savedView) onSaved?.(savedView);
+    }
   };
 
   const item = (key: string) => view?.settings.find((entry) => entry.key === key);

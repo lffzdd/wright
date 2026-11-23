@@ -69,9 +69,9 @@ export function SecretRow({ name, title, hint, secrets, onChanged, status }: {
   /** Shown beside the title, such as whether the provider is ready. */
   status?: ReactNode;
 }) {
-  return <div className="settings-row secret-row" data-secret={name}>
-    <div className="runtime-meta">
-      <span className="settings-label">{title ?? name}{status}</span>
+  return <div className="settings-row srow secret-row" data-secret={name}>
+    <div className="runtime-meta row-txt">
+      <span className="settings-label row-t">{title ?? name}{status}</span>
       {title && <code className="runtime-key">{name}</code>}
       {hint && <p className="hint">{hint}</p>}
     </div>

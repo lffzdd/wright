@@ -272,6 +272,7 @@ class ModelTurnRunner:
                 cache_prefix_messages=getattr(view, "durable_prefix_count", None),
                 model=run_config.get("model") or None,
                 transport=run_config.get("transport") or None,
+                metadata={"interaction_mode": self.session_state.authorization.interaction_mode},
             )
             stream = self.llm(request, tools=self.tool_schemas)
             for event in stream:
