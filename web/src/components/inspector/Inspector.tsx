@@ -1,16 +1,17 @@
 import { CaretRight, Check } from "@phosphor-icons/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextDetailQuery, GitChange, Grants, MessageTarget, PlanStep, ViewState, WaitReason } from "../../types";
 import { InspectorPermissionActivity } from "../permissions/InspectorPermissionActivity";
 import { PermissionsPanel } from "../permissions/permissions";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
+import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
 
-export type InspectorTab = "task" | "files" | "changes" | "permissions" | "context";
+export type { InspectorTab };
 /** Files and Changes can share the panel: the selected one on top, the other below. */
 const SPLIT_PARTNER: Partial<Record<InspectorTab, InspectorTab>> = { files: "changes", changes: "files" };
 const SPLIT_MIN = 0.2;
@@ -18,13 +19,6 @@ const clampSplit = (value: number) => Math.min(1 - SPLIT_MIN, Math.max(SPLIT_MIN
 const ACTIVE_STEP = ["in_progress", "running", "active"];
 /** Notes longer than this clamp to two lines and expand on click. */
 const LONG_STEP_NOTE = 80;
-const TAB_ICONS: Record<InspectorTab, IconName> = {
-  task: "list",
-  changes: "diff",
-  files: "folder",
-  context: "book",
-  permissions: "shield",
-};
 
 /** A path relative to the project, or null when it lies outside it. */
 /** Time of day for today, otherwise a short date and time; the full stamp stays in the tooltip. */
@@ -74,9 +68,6 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
   const panesRef = useRef<HTMLDivElement>(null);
   const splitWith = SPLIT_PARTNER[tab];
   const splitTab = split ? splitWith ?? null : null;
-  const splitToggle = splitWith
-    ? tr(split ? "web.split_close" : "web.split_open", { name: tr(`web.tab.${splitWith}`) })
-    : "";
   const shows = (item: InspectorTab) => tab === item || splitTab === item;
   useEffect(() => { if (shows("files")) setFilesVisited(true); if (shows("changes")) setChangesVisited(true); }, [tab, splitTab]);
   const startSplitDrag = (event: ReactPointerEvent<HTMLElement>) => {
@@ -90,12 +81,6 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
   };
-  const tablistRef = useRef<HTMLDivElement>(null);
-  // Labels stay on every tab until they cannot all fit. The split control keeps a
-  // slot when hidden, so that width does not depend on which tab is selected.
-  const [compactTabs, setCompactTabs] = useState(false);
-  const fullTabsWidth = useRef(0);
-  useEffect(() => { setCompactTabs(false); }, [tr]);
   const [changes, setChanges] = useState<GitChange[] | null>(null);
   const [changeCount, setChangeCount] = useState(0);
   const [changesFocus, setChangesFocus] = useState<{ path: string; request: number } | null>(null);
@@ -227,7 +212,6 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
     setFilePath(projectRelative(focusPath, state.session.execution_root) ?? focusPath);
   }, [focusPath, sessionId, focusRequest]);
   const breakdown = state.context_breakdown;
-  const tabs: InspectorTab[] = ["task", "changes", "files", "context", "permissions"];
   const steps = state.plan.steps ?? [];
   // Shown relative to the project when they are inside it. An absolute and a relative
   // spelling of one file merge: the later access wins, but a write and tool counts carry over.
@@ -252,21 +236,6 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
   const completedSteps = steps.filter((step) => step.status === "completed").length;
   const currentStep = steps.findIndex((step) => ACTIVE_STEP.includes(step.status));
   const tabCount = (item: InspectorTab) => item === "files" ? accessedFiles.filter(isWorkUse).length : item === "changes" ? changeCount : 0;
-  const filesOnTab = tabCount("files");
-  useLayoutEffect(() => {
-    const list = tablistRef.current;
-    if (!list) return;
-    const measure = () => {
-      if (!compactTabs) {
-        if (list.scrollWidth > list.clientWidth + 1) { fullTabsWidth.current = list.scrollWidth; setCompactTabs(true); }
-      } else if (list.clientWidth >= fullTabsWidth.current) setCompactTabs(false);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [compactTabs, changeCount, filesOnTab]);
   const fileMeta = (path: string) => recentFileMeta[projectRelative(path, state.session.execution_root) ?? path] ?? {};
   // The icon already says done, doing or to do; only other states (blocked, skipped…) are spelled out.
   const stepMeta = (status: string, note?: string) => {
@@ -310,38 +279,8 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   }}>
     <div className="inspector-inner in-inner">
-    <div className="inspector-tabs in-tabs">
-      <div className="inspector-tablist" role="tablist" aria-label={tr("web.inspector")} ref={tablistRef}>
-      {/* Tabs switch on press, as editor tabs do; click still covers keyboard and assistive activation. */}
-      {tabs.map((item, index) => {
-        const pending = item === "permissions" && state.pending_interactions.length > 0;
-        const count = tabCount(item);
-        return <button key={item} id={`inspector-tab-${item}`} aria-controls={`inspector-panel-${item}`} tabIndex={tab === item ? 0 : -1} className={`in-tab${tab === item ? " on" : ""}${pending ? " pending-tab" : ""}`} role="tab" aria-selected={tab === item}
-          onMouseDown={(event) => { if (event.button === 0) setTab(item); }} onClick={() => setTab(item)} onKeyDown={(event) => {
-          const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
-          if (next === null) return;
-          event.preventDefault(); setTab(tabs[next]);
-          const button = panelRef.current?.querySelector<HTMLButtonElement>(`#inspector-tab-${tabs[next]}`);
-          button?.focus(); button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-        }} title={tr(`web.tab.${item}`)}>
-          <Icon name={TAB_ICONS[item]} size={16} className="tab-ico" />
-          <span className={`tab-label${compactTabs ? " sr-only" : ""}`}>{tr(`web.tab.${item}`)}</span>
-          {count > 0 && <small className="cnt">{count}</small>}
-          {pending && <span className="tab-alert" aria-hidden="true" />}
-        </button>;
-      })}
-      </div>
-      <div className="inspector-tab-actions">
-        {splitWith
-          ? <button type="button" className={`icon-button inspector-split-toggle${split ? " on" : ""}`} aria-pressed={split}
-            onClick={() => setSplit((value) => !value)}
-            aria-label={splitToggle} title={splitToggle}>
-            <Icon name="panelBottom" size={16} />
-          </button>
-          : <span className="inspector-split-slot" aria-hidden="true" />}
-        <button type="button" className="icon-button" onClick={close} aria-label={tr("web.close_inspector")} title={tr("web.close_inspector")}><Icon name="x" size={16} /></button>
-      </div>
-    </div>
+    <InspectorTabs tab={tab} onTab={setTab} counts={{ changes: changeCount, files: tabCount("files") }} onClose={close}
+      pending={state.pending_interactions.length} splitWith={splitWith} split={split} onSplit={() => setSplit(!split)} />
     {tab === "task" && <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task" aria-labelledby="inspector-tab-task">
       <section className="goal-card">
         <div className="card-kicker"><span>{tr("web.goal")}</span>{steps.length ? <span className="goal-progress-copy">{tr("web.steps_completed", { done: completedSteps, total: steps.length })}</span> : null}</div>

@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Tag } from "../capability";
@@ -8,14 +9,17 @@ import type { SecretsState } from "./resources";
  * Set, replace or remove one API key in ~/.wright/.env. The page never sees
  * a stored value: the field is write-only and clears after each save.
  */
-export function SecretControl({ name, secrets, onChanged }: {
+export function SecretControl({ name, secrets, onChanged, inline = false }: {
   name: string;
   secrets: SecretsState;
   onChanged?: () => void;
+  /** With no key yet, the field shows at once instead of behind a "Set" button. */
+  inline?: boolean;
 }) {
   const tr = useT();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
+  const [revealed, setRevealed] = useState(false);
   const source = secrets.data?.secrets.find((item) => item.name === name)?.source;
   if (!source) return null;
   if (source === "env") {
@@ -38,16 +42,26 @@ export function SecretControl({ name, secrets, onChanged }: {
     if (!await confirmDialog({ title: tr("web.secret.remove_confirm", { name }), danger: true })) return;
     await save(null);
   };
-  if (editing) {
+  const missing = source === "missing";
+  if (editing || (inline && missing)) {
+    const close = () => { setEditing(false); setValue(""); };
     return <form className="secret-control editing" onSubmit={submit}>
-      <input type="password" autoComplete="off" spellCheck={false} aria-label={tr("web.secret.value_for", { name })}
-        placeholder={tr("web.secret.paste")} value={value} autoFocus onChange={(event) => setValue(event.target.value)}
-        onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setEditing(false); setValue(""); } }} />
-      <button type="submit" className="button primary" disabled={!value.trim()}>{tr("web.secret.save")}</button>
-      <button type="button" className="text-button" onClick={() => { setEditing(false); setValue(""); }}>{tr("web.cancel")}</button>
+      <span className="secret-field">
+        <Icon name="key" size={14} />
+        <input type={revealed ? "text" : "password"} autoComplete="off" data-lpignore="true" spellCheck={false}
+          aria-label={tr("web.secret.value_for", { name })} placeholder={tr("web.secret.paste")} value={value}
+          autoFocus={editing} onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); close(); } }} />
+        <button type="button" className="secret-reveal" aria-label={tr(revealed ? "web.secret.hide" : "web.secret.show")}
+          onClick={() => setRevealed(!revealed)}>
+          <Icon name={revealed ? "eyeOff" : "eye"} size={14} />
+        </button>
+      </span>
+      <button type="submit" className="button primary">{tr("web.secret.save")}</button>
+      {!(inline && missing) && <button type="button" className="text-button" onClick={close}>{tr("web.cancel")}</button>}
     </form>;
   }
-  if (source === "missing") {
+  if (missing) {
     return <span className="secret-control">
       <button type="button" className="button" onClick={() => setEditing(true)}>{tr("web.secret.set")}</button>
     </span>;

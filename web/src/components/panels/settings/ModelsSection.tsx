@@ -1,6 +1,4 @@
 import { Icon } from "../../ui/Icon";
-import { useState } from "react";
-import { Switch } from "../capability";
 import { useT } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting } from "../../../types";
 import { RangeControl } from "./AppearanceControls";
@@ -38,10 +36,6 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
         "models");
     }),
     { id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} /> },
-    ctx.row("llm.disabled_models", {
-      stacked: true, control: ({ apply, disabled, stored }) =>
-        <ModelAvailability models={overview?.models ?? []} apply={apply} disabled={disabled} stored={stored} />,
-    }, "models"),
     ctx.row("llm.reasoning_effort", {}, "reasoning"),
     ctx.row("llm.output_limit", {}, "reasoning"),
     ctx.row("llm.auto_compact", {}, "compact"),
@@ -49,30 +43,6 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
       <RangeControl {...props} min={50} max={95} step={5} unit="%"
         fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
   ]);
-}
-
-function ModelAvailability({ models, apply, stored, disabled }: {
-  models: NonNullable<ModelOverview["models"]>; apply: ControlProps["apply"]; stored: unknown; disabled: boolean;
-}) {
-  const tr = useT();
-  const [query, search] = useState("");
-  const off = Array.isArray(stored) ? stored.map(String) : [];
-  const matching = models.filter((item) => `${item.provider}/${item.name}`.toLowerCase().includes(query.toLowerCase()));
-  return <div className="mlist">
-    <input type="search" aria-label={tr("web.settings.model_search")} placeholder={tr("web.settings.model_search")}
-      value={query} onChange={(event) => search(event.target.value)} />
-    <ul className="model-availability">
-      {matching.map((item) => {
-        const ref = `${item.provider}/${item.name}`;
-        const checked = item.enabled ?? !off.includes(ref);
-        return <li key={ref} className="mrow">
-          <Switch compact label={ref} checked={checked} disabled={disabled}
-            onChange={(enabled) => apply(enabled ? off.filter((name) => name !== ref) : [...off, ref])} />
-          <code>{ref}</code>
-        </li>;
-      })}
-    </ul>
-  </div>;
 }
 
 export function contextEntries(ctx: SectionContext): Entry[] {

@@ -230,7 +230,14 @@ describe("SettingsPage rows", () => {
 });
 
 describe("SettingsPage models", () => {
-  it("shows a refused key with where it comes from, and keeps unconnected providers to one line", async () => {
+  /** Opens a provider's summary row, as a person does, to reach its details. */
+  const openRow = (name: string) => {
+    const row = screen.getByText(name).closest("li") as HTMLElement;
+    fireEvent.click(row.querySelector(".prov-head") as HTMLElement);
+    return row;
+  };
+
+  it("shows a refused key with where it comes from, and lists every provider in one list", async () => {
     const refused = provider({
       id: "openai", name: "OpenAI", base_url: "https://api.openai.com/v1", sign_in: "chatgpt", status: "key_refused",
       credential: "api_key", key_set: true,
@@ -245,9 +252,8 @@ describe("SettingsPage models", () => {
     expect(within(notice).getByText(/unset OPENAI_API_KEY in your shell/)).toBeTruthy();
     expect(screen.getByText("Key refused")).toBeTruthy();
     expect(screen.getByText("From the environment")).toBeTruthy();
-    const idle = screen.getByRole("region", { name: "Not connected" });
-    expect(within(idle).getByText("Alibaba Qwen")).toBeTruthy();
-    expect(within(idle).queryByText("Anthropic")).toBeNull();
+    expect(screen.getByText("Anthropic")).toBeTruthy();
+    expect(screen.getByText("Alibaba Qwen")).toBeTruthy();
   });
 
   it("shows provider readiness and saves a key, then fetches that provider's models", async () => {
@@ -255,9 +261,8 @@ describe("SettingsPage models", () => {
     page();
     openSection("Models");
     expect(await screen.findByText("Ready")).toBeTruthy();
-    expect(screen.getByText(/12 models listed/)).toBeTruthy();
-    const openai = screen.getByText("OpenAI").closest("li") as HTMLElement;
-    fireEvent.click(within(openai).getByRole("button", { name: "Add key" }));
+    expect(within(openRow("Anthropic")).getByText(/12 models listed/)).toBeTruthy();
+    const openai = openRow("OpenAI");
     const field = within(openai).getByLabelText("Value for OPENAI_API_KEY") as HTMLInputElement;
     expect(field.type).toBe("password");
     fireEvent.change(field, { target: { value: "sk-test" } });
@@ -276,6 +281,8 @@ describe("SettingsPage models", () => {
     const calls = stubServer();
     page();
     openSection("Models");
+    await screen.findByText("OpenAI");
+    openRow("OpenAI");
     fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
     expect(await screen.findByText("Signed in as ada@example.com")).toBeTruthy();
     await vi.waitFor(() => expect(writes(calls).map((call) => call.url)).toContain("/api/v1/settings/providers/openai/models"));
@@ -299,18 +306,16 @@ describe("SettingsPage models", () => {
     const calls = stubServer();
     page();
     openSection("Models");
-    const idle = await screen.findByRole("region", { name: "Not connected" });
-    fireEvent.click(within(within(idle).getByText("Alibaba Qwen").closest("li") as HTMLElement)
-      .getByRole("button", { name: "Set up" }));
-    const qwen = screen.getByText("Alibaba Qwen").closest("li") as HTMLElement;
+    // Qwen has no endpoint yet, so its row opens on the endpoint field.
+    const qwen = (await screen.findByText("Alibaba Qwen")).closest("li") as HTMLElement;
     const endpoint = within(qwen).getByLabelText("Endpoint of Alibaba Qwen");
     fireEvent.change(endpoint, { target: { value: "https://ws.aliyuncs.com/compatible-mode/v1" } });
-    fireEvent.click(within(qwen).getByRole("button", { name: "Save" }));
+    fireEvent.blur(endpoint);
     fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
     fireEvent.click(screen.getByRole("button", { name: "Provider" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Custom endpoint/ }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Gateway" } });
-    fireEvent.change(screen.getByLabelText("Endpoint"), { target: { value: "https://gw.example/v1" } });
+    fireEvent.change(screen.getByLabelText("Base URL"), { target: { value: "https://gw.example/v1" } });
     fireEvent.click(screen.getByRole("radio", { name: "Anthropic Messages" }));
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await vi.waitFor(() => expect(writes(calls)).toEqual([
