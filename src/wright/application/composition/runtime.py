@@ -466,6 +466,7 @@ def _create_llm_clients(
     for client in {llm_client, selector_llm, fast_llm, plan_llm, fallback_llm} - {None}:
         client.price_book = llm_client.price_book
         client.usage_ledger = usage_ledger()
+        client.session_id = session_state.session_id
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
         client.reasoning_effort = llm.reasoning_effort

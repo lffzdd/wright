@@ -6,25 +6,32 @@ import { Tag } from "../capability";
 import type { SecretsState } from "./resources";
 
 /**
- * Set, replace or remove one API key in ~/.wright/.env. The page never sees
- * a stored value: the field is write-only and clears after each save.
+ * Set, replace or remove one API key in ~/.wright/.env. The field is
+ * write-only and clears after each save. Saved provider keys have a masked preview.
  */
-export function SecretControl({ name, secrets, onChanged, inline = false }: {
+export function SecretControl({ name, secrets, onChanged, inline = false, busy = false, onRecheck }: {
   name: string;
   secrets: SecretsState;
-  onChanged?: () => void;
+  onChanged?: (value: string | null) => void;
   /** With no key yet, the field shows at once instead of behind a "Set" button. */
   inline?: boolean;
+  busy?: boolean;
+  onRecheck?: () => void;
 }) {
   const tr = useT();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
   const [revealed, setRevealed] = useState(false);
-  const source = secrets.data?.secrets.find((item) => item.name === name)?.source;
-  if (!source) return null;
+  const secret = secrets.data?.secrets.find((item) => item.name === name);
+  if (!secret) return null;
+  const { source, preview } = secret;
+  const recheck = onRecheck && <button type="button" className="button sbtn" disabled={busy} onClick={onRecheck}>
+    <Icon name="retry" size={12} />{tr("web.providers.check_again")}
+  </button>;
   if (source === "env") {
     return <span className="secret-control">
       <Tag>{tr("web.secret.set_outside")}</Tag>
+      {recheck}
     </span>;
   }
   const save = async (next: string | null) => {
@@ -32,7 +39,8 @@ export function SecretControl({ name, secrets, onChanged, inline = false }: {
     if (!ok) return;
     setValue("");
     setEditing(false);
-    onChanged?.();
+    setRevealed(false);
+    onChanged?.(next);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -44,7 +52,7 @@ export function SecretControl({ name, secrets, onChanged, inline = false }: {
   };
   const missing = source === "missing";
   if (editing || (inline && missing)) {
-    const close = () => { setEditing(false); setValue(""); };
+    const close = () => { setEditing(false); setValue(""); setRevealed(false); };
     return <form className="secret-control editing" onSubmit={submit}>
       <span className="secret-field">
         <Icon name="key" size={14} />
@@ -57,7 +65,7 @@ export function SecretControl({ name, secrets, onChanged, inline = false }: {
           <Icon name={revealed ? "eyeOff" : "eye"} size={14} />
         </button>
       </span>
-      <button type="submit" className="button primary">{tr("web.secret.save")}</button>
+      <button type="submit" className="button primary" disabled={busy}>{tr(inline ? "web.secret.save_verify" : "web.secret.save")}</button>
       {!(inline && missing) && <button type="button" className="text-button" onClick={close}>{tr("web.cancel")}</button>}
     </form>;
   }
@@ -66,10 +74,13 @@ export function SecretControl({ name, secrets, onChanged, inline = false }: {
       <button type="button" className="button" onClick={() => setEditing(true)}>{tr("web.secret.set")}</button>
     </span>;
   }
-  return <span className="secret-control">
+  return <span className={`secret-control${inline ? " saved" : ""}`}>
+    {inline && <code className="prov-key-mask" aria-hidden="true">{preview ?? "••••••••"}</code>}
     <Tag tone="ok">{tr("web.secret.saved")}</Tag>
-    <button type="button" className="text-button" onClick={() => setEditing(true)}>{tr("web.secret.replace")}</button>
-    <button type="button" className="text-button" onClick={() => { remove().catch(() => undefined); }}>{tr("web.secret.remove")}</button>
+    {recheck}
+    <button type="button" className="text-button" disabled={busy} onClick={() => setEditing(true)}>{tr("web.secret.replace")}</button>
+    <button type="button" className={inline ? "text-button danger" : "text-button"}
+      onClick={() => { remove().catch(() => undefined); }}>{tr("web.secret.remove")}</button>
   </span>;
 }
 
@@ -79,7 +90,7 @@ export function SecretRow({ name, title, hint, secrets, onChanged, status }: {
   title?: string;
   hint?: string;
   secrets: SecretsState;
-  onChanged?: () => void;
+  onChanged?: (value: string | null) => void;
   /** Shown beside the title, such as whether the provider is ready. */
   status?: ReactNode;
 }) {

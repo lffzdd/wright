@@ -261,6 +261,8 @@ def test_describe_reports_layer_and_env_override(tmp_path, clean_env):
     assert items["llm.model"]["env_set"] is None
     assert items["llm.models"]["scopes"] == ["user"]
     assert {item["id"] for item in view["models"]["providers"]} >= {"openai", "anthropic"}
+    assert view["app"]["version"]
+    assert view["app"]["platform"]
     assert view["paths"]["project"] == str(project_settings_path(project))
     assert view["chatgpt"]["connected"] is False
     assert "access_token" not in json.dumps(view)

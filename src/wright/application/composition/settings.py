@@ -105,13 +105,21 @@ def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, au
     path = store.path(scope)
     if path is None:
         raise ValueError("No project is open")
-    config = next((value for value in load_mcp_config(path) if value.name == name), None)
+    config = next((value for value in load_mcp_config(path, include_disabled=True) if value.name == name), None)
     if config is None:
         raise ValueError("This MCP service is missing or invalid")
     manager = McpManager([config])
+    timeout = 125 if authenticate else 15
     try:
         return asyncio.run(asyncio.wait_for(manager.check_connection(config, authenticate=authenticate),
-                                           timeout=125 if authenticate else 15))
+                                           timeout=timeout))
+    except (asyncio.TimeoutError, TimeoutError):
+        return {
+            "status": "failed",
+            "tool_count": 0,
+            "log": ["failed"],
+            "error": f"Connection timed out ({timeout}s)",
+        }
     finally:
         manager.shutdown()
 

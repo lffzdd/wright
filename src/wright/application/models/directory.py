@@ -125,12 +125,9 @@ class ModelDirectory:
             router = self.router(llm)
         except ProviderConfigError:
             return available_models(current, llm.models, ())
-        offered: list[str] = list(router.presets())
-        with_presets = {model.provider for model in self.catalog.models() if model.preset}
-        for provider in router.ready():
-            if provider.id in with_presets:
-                continue
-            offered.extend(router.display_ref(provider.id, name) for name in router.listed(provider.id)[:_LISTED_CHOICES])
+        return self._choices(router, llm.models, current)
+
+    def _choices(self, router: ModelRouter, configured: tuple[str, ...], current: str = "") -> tuple[str, ...]:
         def enabled(ref: str) -> bool:
             try:
                 provider, name = router.resolve(ref)
@@ -138,7 +135,17 @@ class ModelDirectory:
                 return True
             return router.model_enabled(provider.id, name)
 
-        return available_models(current, tuple(filter(enabled, llm.models)), tuple(filter(enabled, offered)))
+        if configured:
+            return available_models(current, tuple(filter(enabled, configured)))
+
+        offered: list[str] = list(router.presets())
+        with_presets = {model.provider for model in self.catalog.models() if model.preset}
+        for provider in router.ready():
+            offered.extend(router.display_ref(provider.id, name) for name in provider.manual_models)
+            if provider.id in with_presets:
+                continue
+            offered.extend(router.display_ref(provider.id, name) for name in router.listed(provider.id)[:_LISTED_CHOICES])
+        return available_models(current, tuple(filter(enabled, offered)))
 
     def refresh(self, provider_id: str) -> ListedModels:
         """Fetch one provider's model list now and keep it; a failure keeps the old list."""
@@ -307,6 +314,7 @@ class ModelDirectory:
                 "context_window": item.context_window,
                 "preset": item.preset,
                 "price": _price(prices.price_for(item.name)),
+                "capabilities": list(item.capabilities),
                 "source": "catalog",
                 "enabled": router.model_enabled(item.provider, item.name),
             })
@@ -323,7 +331,8 @@ class ModelDirectory:
                     "context_window": known.context_window if known is not None else None,
                     "preset": False,
                     "price": _price(prices.price_for(name)),
-                    "source": "listed",
+                    "capabilities": list(known.capabilities) if known is not None else [],
+                    "source": "manual" if name in provider.manual_models else "listed",
                     "enabled": router.model_enabled(provider.id, name),
                 })
         problems: dict[str, str] = {}
@@ -335,21 +344,33 @@ class ModelDirectory:
             if not name:
                 continue
             try:
-                provider, _ = router.resolve(name)
-                # route() of a provider that is not ready raises its reason
-                # before any credential is fetched, so this stays offline.
-                if router.state(provider).status != "ready":
+                provider, model = router.resolve(name)
+                # route() rejects disabled models and unready providers before reading credentials.
+                if not router.model_enabled(provider.id, model) or router.state(provider).status != "ready":
                     router.route(name)
             except ModelRouteError as exc:
                 problems[key] = str(exc)
                 continue
             if provider.id in refused_ids:
                 problems[key] = f"{provider.name} refused its credential; fix it under Connection ({name})"
+        automatic_choices = self._choices(router, ()) if not config_error else ()
+        role_choices = []
+        if not config_error:
+            for ref in self._choices(router, llm.models) if llm.models else automatic_choices:
+                try:
+                    provider, model = router.resolve(ref)
+                except ModelRouteError:
+                    continue
+                if provider.id not in refused_ids and router.state(provider).status == "ready":
+                    if router.model_enabled(provider.id, model):
+                        role_choices.append(ref)
         return {
             "config": {"path": str(self.providers.store.path()), "error": config_error},
             "problems": problems,
             "providers": providers,
             "models": models,
+            "automatic_choices": list(automatic_choices),
+            "role_choices": role_choices,
             "templates": [item.as_dict() for item in PROVIDER_TEMPLATES if item.id not in ids],
         }
 
@@ -357,8 +378,12 @@ class ModelDirectory:
         listed = {}
         for provider in registry.providers:
             found = self.cache.load(provider.id)
-            if found is not None and found.models:
-                listed[provider.id] = found.models
+            names = (*provider.manual_models, *(found.models if found is not None else ()))
+            if names:
+                unique: dict[str, str] = {}
+                for name in names:
+                    unique.setdefault(name.lower(), name)
+                listed[provider.id] = tuple(unique.values())
         return listed
 
 

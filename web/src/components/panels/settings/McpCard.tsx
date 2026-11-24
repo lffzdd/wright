@@ -1,121 +1,231 @@
 import { Icon } from "../../ui/Icon";
 import { api } from "../../../api";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { McpServerForm, McpServerRow, McpServerView, McpTransport, SettingScope } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
-import { MenuButton } from "../../ui/Menu";
+import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { SegmentedControl } from "../../ui/SegmentedControl";
+import { Select } from "../../ui/Select";
 import { Switch, Tag } from "../capability";
 import { Field } from "../shared";
 import type { McpConfigState } from "./resources";
 
-/** MCP servers in the user and project files. Connection status lives in each session's inspector. */
-export function McpCard({ mcp, hasProject, live }: {
-  mcp: McpConfigState;
-  hasProject: boolean;
-  live?: { id: string; servers: McpServerView[] };
+type LiveMcp = { id: string; servers: McpServerView[] };
+type SavedServer = { scope: SettingScope; name: string };
+
+/** MCP servers from the user and project configuration files. */
+export function McpCard({ mcp, hasProject, live, onTrustProject }: {
+  mcp: McpConfigState; hasProject: boolean; live?: LiveMcp; onTrustProject?: () => Promise<void>;
 }) {
   const tr = useT();
   const [editing, setEditing] = useState<McpServerRow | "new" | null>(null);
+  const [autoCheck, setAutoCheck] = useState<(SavedServer & { nonce: number }) | null>(null);
+  const [copyNotice, setCopyNotice] = useState<"ok" | "error" | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
   const view = mcp.data;
   if (!view) return mcp.error ? <p className="settings-problem settings-gated" role="alert">{mcp.error}</p> : null;
   const remove = async (server: McpServerRow) => {
     if (!await confirmDialog({ title: tr("web.mcp.remove_confirm", { name: server.name }), danger: true })) return;
     await mcp.remove(server.scope, server.name);
   };
-  const fileErrors = Object.values(view.files).flatMap((file) => file?.error ? [file.error] : []);
+  const copyPath = async (path: string) => {
+    window.clearTimeout(noticeTimer.current);
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopyNotice("ok");
+    } catch {
+      setCopyNotice("error");
+    }
+    noticeTimer.current = window.setTimeout(() => setCopyNotice(null), 1800);
+  };
+  const doneEditing = (saved?: SavedServer) => {
+    setEditing(null);
+    if (saved) setAutoCheck((prev) => ({ ...saved, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
   return <div className="mcp-card">
-    {fileErrors.map((error) => <p key={error} className="settings-problem" role="alert">{error}</p>)}
-    {view.servers.length > 0 && <ul className="mcp-list">
-      {view.servers.map((server) => <li key={`${server.scope}-${server.name}`} className="mcp-server">
-        <div className="mcp-server-main">
-          <span className="mcp-server-name">{server.name}</span>
-          <Tag>{server.transport}</Tag>
-          <Tag tone={server.scope === "project" ? "accent" : "neutral"}>{tr(`web.permissions.scope.${server.scope}`)}</Tag>
-          {!server.active && <Tag tone="warning">{tr("web.mcp.untrusted")}</Tag>}
-          {server.shadowed && <Tag>{tr("web.mcp.shadowed")}</Tag>}
-        </div>
-        <code className="mcp-server-target">{server.url || [server.command, ...server.args].join(" ")}</code>
-        {[...server.env, ...server.headers].length > 0 && <span className="hint">{tr("web.mcp.stored_values", { names: [...server.env, ...server.headers].join(", ") })}</span>}
-        {server.problem && <p className="settings-problem">{server.problem}</p>}
-        {server.active && !server.shadowed && !server.problem && <McpConnection
-          key={`${server.scope}:${server.name}:${server.url || server.command}`} server={server} check={mcp.check} live={live} />}
-        <div className="mcp-server-menu">
-          <MenuButton label={tr("web.panel.actions_for", { name: server.name })} items={[
-            { label: tr("web.mcp.edit"), onSelect: () => setEditing(server) },
-            { label: tr("web.mcp.remove"), danger: true, onSelect: () => { remove(server).catch(() => undefined); } },
-          ]}><Icon name="dots" size={16} /></MenuButton>
-        </div>
-      </li>)}
-    </ul>}
-    {view.servers.length === 0 && !editing && <p className="hint settings-gated">{tr("web.mcp.none")}</p>}
-    {editing
-      ? <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`} server={editing === "new" ? null : editing}
-        hasProject={hasProject} mcp={mcp} onDone={() => setEditing(null)} />
-      : <div className="settings-card-foot">
-        <button type="button" className="text-button entry-add" onClick={() => setEditing("new")}><Icon name="plus" size={12} />{tr("web.mcp.add")}</button>
-        <span className="hint">{tr("web.mcp.status_hint")}</span>
-      </div>}
+    {Object.values(view.files).map((file) => file?.error && <div key={file.path} className="settings-problem" role="alert">
+      <code>{file.path}</code>
+      <div>{file.error}</div>
+    </div>)}
+    <div className="mcp-toolbar">
+      <div className="mcp-copy-status" role="status">
+        {copyNotice && tr(copyNotice === "ok" ? "web.copied" : "web.mcp.copy_failed")}
+      </div>
+      <button type="button" className="button sbtn" disabled={editing !== null} onClick={() => setEditing("new")}>
+        <Icon name="plus" size={14} />{tr("web.mcp.add")}
+      </button>
+    </div>
+    {editing && <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`}
+      server={editing === "new" ? null : editing} hasProject={hasProject} mcp={mcp} onDone={doneEditing} />}
+    {view.servers.length ? <ul className="mcp-settings-list">
+      {view.servers.map((server) => <McpServerCard
+        key={JSON.stringify([server.scope, server.name, server.transport, server.url, server.command, server.args])}
+        server={server} live={live} check={mcp.check} setEnabled={mcp.setEnabled}
+        autoCheckNonce={autoCheck?.scope === server.scope && autoCheck.name === server.name ? autoCheck.nonce : 0}
+        configPath={view.files[server.scope]?.path} onTrustProject={onTrustProject}
+        onEdit={() => setEditing(server)} onRemove={() => { remove(server).catch(() => undefined); }}
+        onCopyPath={(path) => { void copyPath(path); }} />)}
+    </ul> : !editing && <p className="rule-empty">{tr("web.mcp.none")}</p>}
   </div>;
 }
 
-function McpConnection({ server, check, live }: {
-  server: McpServerRow; check: McpConfigState["check"]; live?: { id: string; servers: McpServerView[] };
+const MCP_STATUS_TONE: Record<string, string> = {
+  connected: "ok",
+  auth_required: "warning",
+  failed: "danger",
+  checking: "busy",
+};
+
+/** Shorten standalone absolute paths for the card preview only. */
+function shortCommandPart(value: string, index: number): string {
+  if (!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value)) return value;
+  const parts = value.split(/[\\/]/).filter(Boolean);
+  if (index === 0) return parts.at(-1) ?? value;
+  if (parts.length <= 2) return value;
+  const separator = value.includes("\\") ? "\\" : "/";
+  return ["…", ...parts.slice(-2)].join(separator);
+}
+
+function McpServerCard({
+  server, live, check, setEnabled, autoCheckNonce, configPath, onTrustProject, onEdit, onRemove, onCopyPath,
+}: {
+  server: McpServerRow; live?: LiveMcp; check: McpConfigState["check"]; setEnabled: McpConfigState["setEnabled"];
+  autoCheckNonce: number; configPath?: string; onTrustProject?: () => Promise<void>;
+  onEdit: () => void; onRemove: () => void; onCopyPath: (path: string) => void;
 }) {
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Awaited<ReturnType<typeof check>> | null>(null);
   const [error, setError] = useState("");
-  const sessionServer = live?.servers.find((item) => item.name === server.name);
-  const toggle = async (enabled: boolean) => {
-    if (!live) return;
+  const eligible = server.active && !server.shadowed && !server.problem;
+  const configEnabled = server.enabled !== false;
+  const sessionServer = eligible ? live?.servers.find((item) => item.name === server.name) : undefined;
+  const remote = server.transport === "http" || server.transport === "sse";
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await api.setMcpServer(live.id, server.name, enabled);
+      await work();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);
     }
   };
-  const connect = async (authenticate: boolean) => {
-    setBusy(true);
-    setError("");
-    try {
+  const connect = (authenticate: boolean) => {
+    void run(async () => {
+      setResult(null);
       setResult(await check(server.scope, server.name, authenticate));
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
-  return <div className="mcp-connection">
-    {sessionServer && <span className="hint">
-      {tr(`web.mcp.connection.${sessionServer.status}`, { count: sessionServer.tool_count })}
-    </span>}
-    {sessionServer?.toggleable && <Switch compact label={tr("web.mcp.toggle_session", { name: server.name })}
-      checked={sessionServer.status !== "disabled"} disabled={busy} onChange={(value) => void toggle(value)} />}
+  const connectRef = useRef(connect);
+  connectRef.current = connect;
+  const lastAutoCheck = useRef(0);
+  useEffect(() => {
+    if (!autoCheckNonce || autoCheckNonce === lastAutoCheck.current) return;
+    lastAutoCheck.current = autoCheckNonce;
+    if (eligible && configEnabled) connectRef.current(false);
+  }, [autoCheckNonce, eligible, configEnabled]);
 
-    <button type="button" className="button sbtn" disabled={busy} onClick={() => void connect(false)}>
-      {tr("web.mcp.retry")}
-    </button>
-    {(server.transport === "http" || server.transport === "sse") &&
-      <button type="button" className="button sbtn" disabled={busy} onClick={() => void connect(true)}>
-        {tr("web.mcp.oauth")}
-      </button>}
-    {busy && <span role="status" className="hint">{tr("web.mcp.connecting")}</span>}
-    {error && <p className="settings-problem" role="alert">{error}</p>}
-    {result && <div role="status" className="hint">
-      {tr(`web.mcp.connection.${result.status}`, { count: result.tool_count })}
-      <details><summary>{tr("web.mcp.logs")}</summary>
-        <ul>{result.log.map((event) => <li key={event}>{tr(`web.mcp.connection.${event}`, {
-          count: result.tool_count,
-        })}</li>)}</ul>
-      </details>
+  const toggleEnabled = (enabled: boolean) => {
+    void run(async () => {
+      const ok = await setEnabled(server.scope, server.name, enabled);
+      if (!ok) return;
+      setResult(null);
+      if (sessionServer?.toggleable && live) {
+        await api.setMcpServer(live.id, server.name, enabled);
+      }
+    });
+  };
+
+  let state = result?.status ?? sessionServer?.status ?? "unchecked";
+  if (server.problem || (!result && !sessionServer && error)) state = "failed";
+  else if (server.shadowed) state = "shadowed";
+  else if (!server.active) state = "untrusted";
+  else if (!configEnabled) state = "disabled_config";
+  if (busy) state = "checking";
+  const off = state === "disabled" || state === "disabled_config";
+  const tone = MCP_STATUS_TONE[state] ?? "neutral";
+  const showAuth = eligible && configEnabled && state === "auth_required" && remote;
+  const showRetry = eligible && configEnabled && (state === "failed" || (state === "auth_required" && !remote));
+  const count = result?.tool_count ?? sessionServer?.tool_count ?? 0;
+  const rawError = server.problem || (configEnabled ? (result?.error || sessionServer?.error || error) : undefined);
+  let reason: string | undefined;
+  if (state === "failed") reason = rawError || undefined;
+  else if (state === "auth_required") reason = tr("web.mcp.connection.auth_hint");
+  const statusTitle = rawError || reason || undefined;
+  const command = [server.command, ...server.args];
+  const target = server.url || command.join(" ");
+  const targetLabel = server.url || command.map(shortCommandPart).join(" ");
+  const stored = [...server.env, ...server.headers];
+  const items: MenuEntry[] = [];
+  if (eligible && configEnabled) {
+    items.push({
+      label: tr(state === "connected" ? "web.mcp.reconnect" : "web.mcp.retry"),
+      icon: <Icon name="retry" size={14} />,
+      disabled: busy,
+      onSelect: () => connect(false),
+    });
+  }
+  if (eligible && configEnabled && remote) {
+    items.push({
+      label: tr("web.mcp.oauth"),
+      icon: <Icon name="key" size={14} />,
+      disabled: busy,
+      onSelect: () => connect(true),
+    });
+  }
+  items.push({ label: tr("web.mcp.edit"), icon: <Icon name="edit" size={14} />, onSelect: onEdit });
+  if (configPath) items.push({
+    label: tr("web.mcp.copy_config_path"), hint: configPath, icon: <Icon name="copy" size={14} />,
+    onSelect: () => onCopyPath(configPath),
+  });
+  items.push("separator", {
+    label: tr("web.mcp.remove"), icon: <Icon name="trash" size={14} />, danger: true, onSelect: onRemove,
+  });
+  const checked = configEnabled && sessionServer?.status !== "disabled";
+  const extraError = error && error !== reason ? error : "";
+  return <li className={`mcp-server${off ? " off" : ""}`}>
+    <div className="mcp-server-row">
+      <span className="mcp-server-icon" aria-hidden="true"><Icon name="plug" size={15} /></span>
+      <div className="mcp-server-main">
+        <div className="mcp-server-title">
+          <code className="mcp-server-name">{server.name}</code>
+          <Tag>{server.transport}</Tag>
+          {server.scope === "project" && <Tag tone="accent">{tr("web.permissions.scope.project")}</Tag>}
+        </div>
+        <div className={`mcp-server-status ${tone}`} role="status">
+          <span className={`prov-dot ${tone}`} aria-hidden="true" />
+          <span title={statusTitle}>
+            {tr(`web.mcp.connection.${state}`, { count })}{reason && ` · ${reason}`}
+          </span>
+        </div>
+        <code className="mcp-server-target" title={target}>{targetLabel}</code>
+      </div>
+      <div className="mcp-server-actions">
+        {state === "untrusted" && onTrustProject && <button type="button" className="button sbtn" disabled={busy}
+          onClick={() => { void run(onTrustProject); }}>{tr("web.mcp.trust_project")}</button>}
+        {showAuth && <button type="button" className="button sbtn" disabled={busy}
+          onClick={() => connect(true)}>{tr("web.mcp.authorize")}</button>}
+        {showRetry && <button type="button" className="button sbtn" disabled={busy} onClick={() => connect(false)}>
+          <Icon name="retry" size={12} />{tr("web.retry")}
+        </button>}
+        {eligible && <Switch label={tr("web.mcp.toggle", { name: server.name })}
+          checked={checked} disabled={busy} onChange={toggleEnabled} />}
+        <MenuButton className="icon-button icon-btn" header={server.name}
+          label={tr("web.panel.actions_for", { name: server.name })} items={items}>
+          <Icon name="dots" size={16} />
+        </MenuButton>
+      </div>
+    </div>
+    {(stored.length > 0 || extraError) && <div className="mcp-server-details">
+      {stored.length > 0 && <span className="hint">{tr("web.mcp.stored_values", { names: stored.join(", ") })}</span>}
+      {extraError && <p className="settings-problem" role="alert">{extraError}</p>}
     </div>}
-  </div>;
+  </li>;
 }
 
 type Pair = { key: string; value: string; stored: boolean };
@@ -144,7 +254,7 @@ function McpForm({ server, hasProject, mcp, onDone }: {
   server: McpServerRow | null;
   hasProject: boolean;
   mcp: McpConfigState;
-  onDone: () => void;
+  onDone: (saved?: SavedServer) => void;
 }) {
   const tr = useT();
   const [name, setName] = useState(server?.name ?? "");
@@ -155,25 +265,32 @@ function McpForm({ server, hasProject, mcp, onDone }: {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const lines = target.split("\n").map((line) => line.trim()).filter(Boolean);
+    const trimmed = name.trim();
     const form: McpServerForm = transport === "stdio"
       ? { scope, transport, command: lines[0] ?? "", args: lines.slice(1), env: recordOf(pairs) }
       : { scope, transport, url: lines[0] ?? "", headers: recordOf(pairs) };
-    if (server && server.name !== name.trim()) form.previous = server.name;
-    if (await mcp.save(name.trim(), form)) onDone();
+    if (server && server.name !== trimmed) form.previous = server.name;
+    if (await mcp.save(trimmed, form)) onDone({ scope, name: trimmed });
   };
   const setPair = (index: number, patch: Partial<Pair>) => setPairs((current) => current.map(
     (pair, at) => at === index ? { ...pair, ...patch } : pair,
   ));
-  return <form className="cap-form mcp-form" onSubmit={(event) => { submit(event).catch(() => undefined); }}>
-    <Field label={tr("web.mcp.name")}><input value={name} spellCheck={false} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
+  return <form className="mcp-form" onSubmit={(event) => { submit(event).catch(() => undefined); }}>
+    <div className="provider-form-grid">
+      <Field label={tr("web.mcp.name")}>
+        <input className="mono-input" value={name} spellCheck={false} placeholder="my-server"
+          onChange={(event) => setName(event.target.value)} autoFocus />
+      </Field>
+      <div className="dialog-field"><span>{tr("web.mcp.transport")}</span>
+        <Select className="field-select" ariaLabel={tr("web.mcp.transport")} value={transport}
+          align="end" matchWidth onChange={(value) => setTransport(value as McpTransport)}
+          options={[{ value: "stdio", label: "stdio" }, { value: "http", label: "HTTP" }, { value: "sse", label: "SSE" }]} />
+      </div>
+    </div>
     {hasProject && !server && <div className="dialog-field"><span>{tr("web.mcp.file")}</span>
       <SegmentedControl<SettingScope> ariaLabel={tr("web.mcp.file")} value={scope} onChange={setScope}
         options={[{ value: "user", label: tr("web.permissions.scope.user") }, { value: "project", label: tr("web.permissions.scope.project") }]} />
     </div>}
-    <div className="dialog-field"><span>{tr("web.mcp.transport")}</span>
-      <SegmentedControl<McpTransport> ariaLabel={tr("web.mcp.transport")} value={transport} onChange={setTransport}
-        options={[{ value: "stdio", label: "stdio" }, { value: "http", label: "HTTP" }, { value: "sse", label: "SSE" }]} />
-    </div>
     <Field label={tr(transport === "stdio" ? "web.mcp.command" : "web.mcp.url")}>
       {transport === "stdio"
         ? <textarea className="mono" rows={3} value={target} spellCheck={false} placeholder={tr("web.mcp.command_placeholder")}
@@ -196,9 +313,9 @@ function McpForm({ server, hasProject, mcp, onDone }: {
       </div>
     </div>
     {scope === "project" && <p className="hint">{tr("web.mcp.project_note")}</p>}
-    <div className="dialog-actions">
-      <button type="button" className="button" onClick={onDone}>{tr("web.cancel")}</button>
-      <button type="submit" className="button primary" disabled={!name.trim() || !target.trim()}>{tr("web.mcp.save")}</button>
+    <div className="provider-form-actions">
+      <button type="button" className="button sbtn" onClick={() => onDone()}>{tr("web.cancel")}</button>
+      <button type="submit" className="button sbtn primary" disabled={!name.trim() || !target.trim()}>{tr("web.mcp.save")}</button>
     </div>
   </form>;
 }

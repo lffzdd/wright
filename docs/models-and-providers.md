@@ -82,6 +82,11 @@ A caller that is not chat, such as the knowledge embedder, asks
 chat only. A key in the environment is not enough: the provider has to be in
 the registry, so the user decides where the key goes.
 
+Settings → Models lets you add a model ID under its provider when the provider
+does not list it. These IDs are stored in the provider's `manual_models` in
+`providers.json`, survive list refreshes, and appear in the default picker
+when the provider is ready. The `llm.models` override still takes precedence.
+
 ## Naming a model
 
 - Bare, `gpt-5`: the model table names its provider. A name the table does
@@ -120,7 +125,10 @@ directory:
 2. otherwise the table's presets of every ready provider;
 3. plus, for a ready provider without presets, up to 30 of its listed models.
 
-The current model is always first. Sessions ask on every look, so a key
+Role assignment in Settings further filters those choices to enabled models
+at available providers. A saved role stays assigned when its model leaves
+the switcher list. Session switchers keep the current model first. Sessions
+ask on every look, so a key
 added or a sign-in finished while a session is open shows up without
 restarting it.
 
@@ -140,7 +148,7 @@ Under `/api/v1`, user layer only:
 |---|---|
 | `GET /settings` (and the workspace variant) | `models`: providers with status, credential kind, whether the key is set and the last fetch; every known model with its `ref`, context window and price; templates; routing problems of `llm.model` and `llm.memory_model` |
 | `POST /settings/providers` | add one: `{"template": "openrouter"}` or `{"name", "base_url", "protocol", "needs_key"}`; one that is ready at once is listed |
-| `PUT /settings/providers/{id}` | change `name`, `base_url`, `protocol`, `model_protocols` or `enabled`; a new endpoint or switching it on lists its models again |
+| `PUT /settings/providers/{id}` | change `name`, `base_url`, `protocol`, `model_protocols`, `manual_models` or `enabled`; a new endpoint or switching it on lists its models again |
 | `DELETE /settings/providers/{id}` | remove a custom provider; a built-in one returns to its defaults |
 | `POST /settings/providers/{id}/models` | fetch its model list now |
 | `POST /settings/chatgpt/login`, `DELETE /settings/chatgpt` | sign in and out of ChatGPT |

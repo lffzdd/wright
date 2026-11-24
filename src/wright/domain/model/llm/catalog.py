@@ -41,6 +41,12 @@ CATALOG_CHECKED = "2026-11-18"
 DEFAULT_CONTEXT_LIMIT = 128_000
 
 
+ModelCapability = Literal["vision", "tools", "reasoning"]
+_VTR: tuple[ModelCapability, ...] = ("vision", "tools", "reasoning")
+_VT: tuple[ModelCapability, ...] = ("vision", "tools")
+_TR: tuple[ModelCapability, ...] = ("tools", "reasoning")
+
+
 @dataclass(frozen=True)
 class CatalogModel:
     name: str
@@ -48,18 +54,32 @@ class CatalogModel:
     context_window: int | None = None
     # Offered by the model picker when llm.models is empty.
     preset: bool = False
+    capabilities: tuple[ModelCapability, ...] = ()
 
 
 _M = 1_000_000
 
 
-def _models(provider: str, windows: Mapping[str, int | None], presets: Iterable[str] = ()) -> dict[str, CatalogModel]:
+def _models(
+    provider: str,
+    windows: Mapping[str, int | None],
+    presets: Iterable[str] = (),
+    *,
+    default_capabilities: tuple[ModelCapability, ...] = (),
+    capabilities: Mapping[str, tuple[ModelCapability, ...]] | None = None,
+) -> dict[str, CatalogModel]:
     chosen = set(presets)
     unknown = chosen - set(windows)
     if unknown:
         raise ValueError(f"presets not in the {provider} table: {sorted(unknown)}")
+    overrides = capabilities or {}
+    unknown_caps = set(overrides) - set(windows)
+    if unknown_caps:
+        raise ValueError(f"capabilities not in the {provider} table: {sorted(unknown_caps)}")
     return {
-        name: CatalogModel(name, provider, window, name in chosen)
+        name: CatalogModel(
+            name, provider, window, name in chosen, overrides.get(name, default_capabilities),
+        )
         for name, window in windows.items()
     }
 
@@ -72,7 +92,7 @@ _CATALOG: dict[str, CatalogModel] = {
         "claude-opus-5": _M, "claude-opus-4-8": _M, "claude-opus-4-7": _M, "claude-opus-4-6": _M,
         "claude-opus-4-5": 200_000, "claude-sonnet-5": _M, "claude-sonnet-4-6": _M,
         "claude-sonnet-4-5": 200_000, "claude-haiku-5-5": _M, "claude-haiku-4-5": 200_000,
-    }, presets=("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5")),
+    }, presets=("claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"), default_capabilities=_VTR),
     **_models("openai", {
         "gpt-6.2-astra": 1_050_000, "gpt-6.2-sol": 1_050_000, "gpt-6-luna": 1_050_000,
         "gpt-6-astra": None, "gpt-6.1-sol": None, "gpt-6.1-terra": 1_050_000, "gpt-6-sol": None,
@@ -84,31 +104,37 @@ _CATALOG: dict[str, CatalogModel] = {
         "gpt-5": 272_000, "gpt-5-mini": None, "gpt-5-nano": None, "gpt-5-pro": None,
         "gpt-4.1": 1_047_576, "gpt-4.1-mini": None, "gpt-4o": 128_000, "gpt-4o-mini": None,
         "o3": 200_000, "o3-pro": None,
-    }, presets=("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna")),
+    }, presets=("gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"), default_capabilities=_VTR, capabilities={
+        "gpt-4.1": _VT, "gpt-4.1-mini": _VT, "gpt-4o": _VT, "gpt-4o-mini": _VT,
+    }),
     **_models("google", {
         "gemini-4-carbon": _M, "gemini-4-argon": _M, "gemini-4-neon": _M,
         "gemini-4-hydrogen": 1_048_576, "gemini-3.8-flash": 1_048_576,
         "gemini-3.6-flash": None, "gemini-3.5-flash-lite": None, "gemini-3.1-flash-lite": None,
         "gemini-3.1-pro-preview": None, "gemini-3-flash-preview": None,
         "gemini-2.5-pro": 1_048_576, "gemini-2.5-flash": None, "gemini-2.5-flash-lite": None,
-    }, presets=("gemini-4-carbon", "gemini-3.8-flash", "gemini-4-hydrogen")),
+    }, presets=("gemini-4-carbon", "gemini-3.8-flash", "gemini-4-hydrogen"), default_capabilities=_VTR),
     **_models("deepseek", {
         "deepseek-v4-pro": _M, "deepseek-flash": _M,
         # Older names DeepSeek still serves as deepseek-flash.
         "deepseek-v4-flash": _M, "deepseek-v4-flash-vision-exp": _M,
-    }, presets=("deepseek-v4-pro", "deepseek-flash")),
+    }, presets=("deepseek-v4-pro", "deepseek-flash"), default_capabilities=_TR, capabilities={
+        "deepseek-v4-flash-vision-exp": _VTR,
+    }),
     **_models("zhipu", {
         "glm-5.3": _M, "glm-5.3-flash": _M, "glm-5.3-flashx": _M,
         "glm-5.2": _M, "glm-5.1": 200_000, "glm-5": 200_000,
         "glm-4.7": 200_000, "glm-4.6": 200_000, "glm-4.5": None, "glm-4.5-air": None,
         "glm-4.7-flash": None, "glm-4.5-flash": None,
-    }, presets=("glm-5.3", "glm-5.3-flash", "glm-5.3-flashx")),
+    }, presets=("glm-5.3", "glm-5.3-flash", "glm-5.3-flashx"), default_capabilities=_TR),
     **_models("qwen", {
         # 1M context, of which at most 991,808 is input.
         "qwen4-max": 991_808, "qwen3.7-plus": _M, "qwen3.8-flash": _M,
         "qwen3.8-max": _M, "qwen3.7-max": _M, "qwen-max": 128_000,
         "qwen3.6-plus": _M, "qwen3.5-plus": _M, "qwen3.6-flash": _M, "qwen3.5-flash": _M,
-    }, presets=("qwen4-max", "qwen3.7-plus", "qwen3.8-flash")),
+    }, presets=("qwen4-max", "qwen3.7-plus", "qwen3.8-flash"), default_capabilities=_TR, capabilities={
+        "qwen-max": ("tools",),
+    }),
 }
 
 
@@ -343,6 +369,7 @@ __all__ = [
     "CATALOG_CHECKED",
     "DEFAULT_CONTEXT_LIMIT",
     "CatalogModel",
+    "ModelCapability",
     "ModelCatalog",
     "ModelRoute",
     "ModelRouteError",

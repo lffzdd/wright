@@ -1,4 +1,4 @@
-"""Set and remove the API keys Wright knows, without ever reading one back.
+"""Set and remove the API keys Wright knows, without returning their full values.
 
 Only named keys may be written, and only into the user's ``~/.wright/.env``.
 A key set outside that file (the shell, or a project ``.env``) wins over it
@@ -19,6 +19,7 @@ SecretSource = Literal["file", "env", "missing"]
 SecretGroup = Literal["models", "search", "knowledge"]
 
 _MAX_LENGTH = 4096
+_PREVIEW_PREFIXES = ("sk-ant-", "sk-proj-", "sk-or-", "sk-", "AIza")
 
 
 @dataclass(frozen=True)
@@ -48,20 +49,21 @@ class SecretsService:
         self._model_keys = model_keys
 
     def source(self, name: str) -> SecretSource:
-        stored = self.store.stored().get(name)
-        live = (self.store.environment().get(name) or "").strip()
-        if stored and (not live or live == stored):
-            return "file"
-        return "env" if live else "missing"
+        return _source(self.store.stored().get(name), self.store.environment().get(name))
 
     def describe(self) -> dict[str, Any]:
-        return {
-            "path": str(self.store.path()),
-            "secrets": [
-                {"name": item.name, "group": item.group, "source": self.source(item.name)}
-                for item in self._managed()
-            ],
-        }
+        stored = self.store.stored()
+        environment = self.store.environment()
+        secrets: list[dict[str, str]] = []
+        for item in self._managed():
+            value = stored.get(item.name)
+            source = _source(value, environment.get(item.name))
+            row = {"name": item.name, "group": item.group, "source": source}
+            if item.group == "models" and source == "file" and value and len(value) >= 24:
+                prefix = next((part for part in _PREVIEW_PREFIXES if value.startswith(part)), "")
+                row["preview"] = f"{prefix}••••••••{value[-4:]}"
+            secrets.append(row)
+        return {"path": str(self.store.path()), "secrets": secrets}
 
     def set(self, name: str, value: str | None) -> dict[str, Any]:
         """Write one key; ``None`` or an empty value removes it."""
@@ -80,6 +82,13 @@ class SecretsService:
 
     def _managed(self) -> tuple[ManagedSecret, ...]:
         return managed_secrets(self._model_keys() if self._model_keys is not None else None)
+
+
+def _source(stored: str | None, environment: str | None) -> SecretSource:
+    live = (environment or "").strip()
+    if stored and (not live or live == stored):
+        return "file"
+    return "env" if live else "missing"
 
 
 __all__ = ["ManagedSecret", "SecretsService", "managed_secrets"]

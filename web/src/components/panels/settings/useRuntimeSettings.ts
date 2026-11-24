@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
 import type { RuntimeSetting, RuntimeSettingsView, SettingScope } from "../../../types";
@@ -14,7 +14,10 @@ export function asView(value: unknown): RuntimeSettingsView | null {
   const wellFormed = models && Array.isArray(models.providers) && Array.isArray(models.models) && models.config;
   const chatgpt = candidate.chatgpt;
   const chatgptOk = chatgpt && typeof chatgpt.connected === "boolean" && typeof chatgpt.sharing === "boolean";
+  const app = candidate.app;
+  const appOk = app && typeof app.version === "string" && typeof app.platform === "string";
   return {
+    app: appOk ? { version: app.version, platform: app.platform } : undefined,
     paths: candidate.paths,
     settings: candidate.settings,
     warnings: Array.isArray(candidate.warnings) ? candidate.warnings : [],
@@ -30,7 +33,7 @@ export function asView(value: unknown): RuntimeSettingsView | null {
 }
 
 /** Runs one save at a time and reports it in the page header. */
-export type Run = <T>(work: () => Promise<T>) => Promise<T | undefined>;
+export type Run = <T>(work: () => Promise<T>, options?: { success?: boolean }) => Promise<T | undefined>;
 
 export function useSaveStatus(): { notice: Notice; run: Run; report: (notice: Notice) => void } {
   const tr = useT();
@@ -38,19 +41,26 @@ export function useSaveStatus(): { notice: Notice; run: Run; report: (notice: No
   const generation = useRef(0);
   const timeout = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timeout.current), []);
-  const run: Run = async (work) => {
+  const run: Run = async (work, { success = true } = {}) => {
     const request = ++generation.current;
     window.clearTimeout(timeout.current);
-    setNotice({ tone: "busy", text: tr("web.saving") });
+    setNotice((current) => current.tone === "error" ? { tone: "idle", text: "" } : current);
+    timeout.current = window.setTimeout(() => {
+      if (request === generation.current) setNotice({ tone: "busy", text: tr("web.saving") });
+    }, 150);
     try {
       const result = await work();
       if (request === generation.current) {
-        setNotice({ tone: "ok", text: tr("web.saved") });
-        timeout.current = window.setTimeout(() => setNotice({ tone: "idle", text: "" }), 1500);
+        window.clearTimeout(timeout.current);
+        setNotice(success ? { tone: "ok", text: tr("web.saved") } : { tone: "idle", text: "" });
+        if (success) timeout.current = window.setTimeout(() => setNotice({ tone: "idle", text: "" }), 1500);
       }
       return result;
     } catch (error) {
-      if (request === generation.current) setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
+      if (request === generation.current) {
+        window.clearTimeout(timeout.current);
+        setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
+      }
       return undefined;
     }
   };
@@ -60,8 +70,8 @@ export function useSaveStatus(): { notice: Notice; run: Run; report: (notice: No
 export type RuntimeSettingsState = {
   view: RuntimeSettingsView | null;
   error: string;
-  save: (key: string, value: unknown, scope: SettingScope) => Promise<void>;
-  reload: () => void;
+  save: (key: string, value: unknown, scope: SettingScope) => Promise<boolean>;
+  reload: () => Promise<void>;
   item: (key: string) => RuntimeSetting | undefined;
 };
 
@@ -75,32 +85,38 @@ export function useRuntimeSettings(
 ): RuntimeSettingsState {
   const [view, setView] = useState<RuntimeSettingsView | null>(null);
   const [error, setError] = useState("");
-  const [nonce, setNonce] = useState(0);
   const generation = useRef(0);
+  const reload = useCallback(async () => {
+    const request = ++generation.current;
+    try {
+      const next = await api.runtimeSettings(projectId);
+      if (request === generation.current) { setView(asView(next)); setError(""); }
+    } catch (reason) {
+      if (request === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, [projectId]);
 
   useEffect(() => {
-    const request = ++generation.current;
-    api.runtimeSettings(projectId)
-      .then((next) => { if (request === generation.current) { setView(asView(next)); setError(""); } })
-      .catch((reason: unknown) => {
-        if (request === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
-      });
-  }, [projectId, nonce]);
+    void reload();
+    return () => { generation.current += 1; };
+  }, [reload]);
   // A different project starts from a blank page rather than the last one's values.
   useEffect(() => { setView(null); }, [projectId]);
 
   const save = async (key: string, value: unknown, scope: SettingScope) => {
     const request = ++generation.current;
     const next = await run(() => api.setRuntimeSetting(projectId, { scope, key, value }));
-    if (next && request === generation.current) {
-      const savedView = asView(next);
+    const savedView = asView(next);
+    if (!savedView) return false;
+    if (request === generation.current) {
       setView(savedView);
-      if (savedView) onSaved?.(savedView);
+      onSaved?.(savedView);
     }
+    return true;
   };
 
   const item = (key: string) => view?.settings.find((entry) => entry.key === key);
-  return { view, error, save, reload: () => setNonce((value) => value + 1), item };
+  return { view, error, save, reload, item };
 }
 
 /** Text shown for a value in an input or a hint. */

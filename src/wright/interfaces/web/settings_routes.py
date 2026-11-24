@@ -90,8 +90,13 @@ class McpServerRequest(BaseModel):
     # A null value keeps the stored one, so the page never needs to see it.
     env: dict[str, str | None] | None = None
     headers: dict[str, str | None] | None = None
+    enabled: bool | None = None
     # The server's name before a rename.
     previous: str | None = None
+
+
+class McpEnabledRequest(BaseModel):
+    enabled: bool
 
 
 def describe_settings(project_root: Path | None) -> dict[str, Any]:
@@ -127,6 +132,7 @@ class ProviderChange(BaseModel):
     enabled: bool | None = None
     # {"model": "chat" | "responses" | "messages"}; empty removes them.
     model_protocols: dict[str, str] | None = None
+    manual_models: list[str] | None = None
 
 
 def _refused(exc: Exception, status: int = 400) -> HTTPException:
@@ -243,6 +249,15 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
         form = body.model_dump(exclude={"scope", "previous"})
         try:
             return _mcp(root).save(body.scope, name, form, previous=body.previous)
+        except McpConfigError as exc:
+            raise _refused(exc) from exc
+
+    @router.put(f"{base}/mcp/{{scope}}/{{name}}/enabled")
+    def toggle_mcp(
+        scope: Scope, name: str, body: McpEnabledRequest, _: None = auth, root: Path | None = root_dependency,
+    ) -> dict[str, Any]:
+        try:
+            return _mcp(root).set_enabled(scope, name, body.enabled)
         except McpConfigError as exc:
             raise _refused(exc) from exc
 

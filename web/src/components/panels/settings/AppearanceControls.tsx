@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
-import type { ControlProps } from "./fields";
+import type { RuntimeSetting } from "../../../types";
+import { SettingRow, type ControlProps, type FieldContext } from "./fields";
 
 const ACCENTS = ["indigo", "blue", "teal", "orange", "rose", "graphite"] as const;
 
@@ -19,8 +20,10 @@ export function AccentSwatches({ label, stored, disabled, apply, effective = "in
   </div>;
 }
 
-export function RangeControl({ label, stored, disabled, apply, min, max, step, fallback, unit }: ControlProps & {
-  min: number; max: number; step: number; fallback: number; unit: "px" | "%";
+export function RangeControl({
+  label, stored, disabled, apply, min, max, step, fallback, unit, onPreview,
+}: ControlProps & {
+  min: number; max: number; step: number; fallback: number; unit: "px" | "%"; onPreview?: (value: number) => void;
 }) {
   const current = Number(stored ?? fallback);
   const [value, setValue] = useState(current);
@@ -29,10 +32,29 @@ export function RangeControl({ label, stored, disabled, apply, min, max, step, f
   return <>
     <input type="range" className="rng" aria-label={label} value={value} min={min} max={max} step={step}
       style={{ "--p": `${(value - min) / (max - min) * 100}%` } as CSSProperties}
-      disabled={disabled} onChange={(event) => setValue(Number(event.target.value))} onBlur={save}
+      disabled={disabled} onChange={(event) => {
+        const next = Number(event.target.value);
+        setValue(next);
+        onPreview?.(next);
+      }} onBlur={save}
       onPointerUp={save} onKeyUp={(event) => {
         if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) save();
       }} />
     <output className="rng-v">{value}{unit}</output>
   </>;
+}
+
+/** Message size slider with Loom's live `.fs-prev` sample below the row. */
+export function MessageSizeSetting({ item, ctx }: { item: RuntimeSetting; ctx: FieldContext }) {
+  const tr = useT();
+  const fallback = Number(item.value ?? 14);
+  const [preview, setPreview] = useState(fallback);
+  useEffect(() => { setPreview(fallback); }, [fallback]);
+  return <SettingRow item={item} ctx={ctx} control={(props) =>
+    <RangeControl {...props} min={12} max={18} step={1} unit="px" fallback={fallback} onPreview={setPreview} />}>
+    <div className="fs-prev" style={{ "--msg-fs": `${preview}px` } as CSSProperties}>
+      {tr("web.settings.message_size_preview_before")}<code>refreshToken()</code>
+      {tr("web.settings.message_size_preview_after")}
+    </div>
+  </SettingRow>;
 }

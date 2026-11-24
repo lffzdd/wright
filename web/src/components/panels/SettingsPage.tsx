@@ -69,6 +69,13 @@ export function SettingsPage({
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
   const hooks = useHooks(status.run);
+  const trustProject = runtime.item("mcp.trust_project")?.value;
+  const prevTrustProject = useRef<unknown>(undefined);
+  const reloadMcp = mcp.reload;
+  useEffect(() => {
+    if (prevTrustProject.current !== undefined && prevTrustProject.current !== trustProject) reloadMcp();
+    prevTrustProject.current = trustProject;
+  }, [trustProject, reloadMcp]);
   const [localSection, setSection] = useState<SectionId>("general");
   const section = requestedSection ?? localSection;
   const body = useRef<HTMLDivElement>(null);
@@ -187,10 +194,11 @@ function sectionItems(id: SectionId, ctx: SectionContext, needle: string): Entry
 function SettingsCard({ group, items }: { group: string; items: Entry[] }) {
   const tr = useT();
   const hintKey = `web.settings.group.${group}.hint`;
+  const hint = tr(hintKey);
   return <div className="settings-card-group set-sec">
     {group && <div className="settings-group-head">
       <h3 className="set-sec-h">{tr(`web.settings.group.${group}`)}</h3>
-      {tr(hintKey) !== hintKey && <p className="hint">{tr(hintKey)}</p>}
+      {hint && hint !== hintKey && <p className="hint">{hint}</p>}
     </div>}
     <div className="settings-panel">
       {items.map((entry) => <div key={entry.id} className="settings-entry">{entry.node}</div>)}

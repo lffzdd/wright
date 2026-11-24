@@ -89,7 +89,7 @@ def test_a_custom_provider_gets_its_own_key_name_and_can_be_removed(tmp_path):
         directory.providers.update("local", {"base_url": ""})
 
 
-def test_a_built_in_provider_takes_an_endpoint_and_a_switch_only(tmp_path):
+def test_a_built_in_provider_accepts_endpoint_and_enabled_changes(tmp_path):
     directory = _directory(tmp_path, {"DASHSCOPE_API_KEY": "k"})
     directory.providers.update("qwen", {"base_url": "https://ws.aliyuncs.com/compatible-mode/v1"})
     assert _by_id(directory.overview(LlmSettings(), {"DASHSCOPE_API_KEY": "k"}))["qwen"]["status"] == "ready"
@@ -120,6 +120,25 @@ def test_refresh_lists_models_and_a_failure_keeps_the_old_list(tmp_path):
     assert failed.models == ("gw-model-a", "gw-model-b")
     assert "401" in failed.error
     assert _by_id(directory.overview(llm, {}))["gw"]["listed"]["error"] == failed.error
+
+
+def test_manual_models_survive_refresh_without_overriding_picker_settings(tmp_path):
+    directory = _directory(tmp_path, {"ANTHROPIC_API_KEY": "test"}, _Lister(["claude-fetched"]))
+    ref = "anthropic/custom-claude"
+    directory.update_provider("anthropic", {"manual_models": ["custom-claude", "CUSTOM-CLAUDE"]})
+    directory.refresh("anthropic")
+    llm = LlmSettings()
+    assert directory.router(llm).route(ref).model == "custom-claude"
+    assert ref in directory.choices(llm)
+    assert ref not in directory.choices(LlmSettings(models=["claude-fetched"]))
+    models = directory.overview(llm, {})["models"]
+    assert next(model for model in models if model["ref"] == ref)["source"] == "manual"
+    disabled = LlmSettings(model=ref, disabled_models=[ref])
+    assert "disabled" in directory.overview(disabled, {})["problems"]["llm.model"]
+    with pytest.raises(ProviderConfigError, match="invalid manual model ID"):
+        directory.update_provider("anthropic", {"manual_models": ["has spaces"]})
+    directory.update_provider("anthropic", {"manual_models": []})
+    assert ref not in directory.choices(llm)
 
 
 class _Clock:
@@ -312,3 +331,15 @@ def test_a_failure_that_is_not_a_refusal_keeps_the_provider_ready(tmp_path):
     provider = _by_id(directory.overview(LlmSettings(), {"OPENAI_API_KEY": "k"}))["openai"]
     assert provider["status"] == "ready"
     assert provider["listed"]["error"] == "OpenAI is down"
+
+
+def test_overview_exposes_catalog_capabilities_without_guessing_unknown_models(tmp_path):
+    directory = _directory(tmp_path, {"GW_API_KEY": "k"}, _Lister(["mystery-model", "gpt-4o"]))
+    directory.providers.add({"id": "gw", "name": "GW", "base_url": "https://gw.example/v1"})
+    directory.refresh("gw")
+    models = {item["ref"]: item for item in directory.overview(LlmSettings(), {})["models"]}
+    assert models["claude-opus-5-5"]["capabilities"] == ["vision", "tools", "reasoning"]
+    assert models["gpt-4o"]["capabilities"] == ["vision", "tools"]
+    assert models["deepseek-v4-pro"]["capabilities"] == ["tools", "reasoning"]
+    assert models["gw/gpt-4o"]["capabilities"] == ["vision", "tools"]
+    assert models["gw/mystery-model"]["capabilities"] == []

@@ -22,7 +22,7 @@ from ...domain.model.llm.providers import (
     providers_from_config,
 )
 
-_EDITABLE = frozenset({"name", "base_url", "protocol", "enabled", "model_protocols"})
+_EDITABLE = frozenset({"name", "base_url", "protocol", "enabled", "model_protocols", "manual_models"})
 
 
 class ProviderConfigService:
@@ -71,16 +71,16 @@ class ProviderConfigService:
         if unknown:
             raise ProviderConfigError(f"cannot change {', '.join(sorted(unknown))} of a provider")
         if is_builtin(provider_id):
-            if set(changes) - {"base_url", "enabled"}:
-                raise ProviderConfigError("a built-in provider only takes an endpoint and on or off")
+            if set(changes) - {"base_url", "enabled", "manual_models"}:
+                raise ProviderConfigError("a built-in provider only takes an endpoint, an enabled flag and manual model IDs")
             entry = dict(entries.get(provider_id) or {})
         elif provider_id in entries:
             entry = dict(entries[provider_id])
         else:
             raise ProviderConfigError(f"no provider {provider_id}")
         for key, value in changes.items():
-            if value is None or value == "" or value == {}:
-                if is_builtin(provider_id) or key in {"enabled", "protocol", "name", "model_protocols"}:
+            if value is None or value == "" or value == {} or (key == "manual_models" and value == []):
+                if is_builtin(provider_id) or key in {"enabled", "protocol", "name", "model_protocols", "manual_models"}:
                     entry.pop(key, None)
                     continue
                 raise ProviderConfigError(f"provider {provider_id} needs a {key}")

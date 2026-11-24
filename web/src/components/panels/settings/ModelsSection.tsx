@@ -1,21 +1,25 @@
-import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
 import type { ModelOverview, RuntimeSetting } from "../../../types";
+import { promptDialog } from "../../ui/dialogs";
+import { SegmentedControl } from "../../ui/SegmentedControl";
+import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
-import { present, type Entry, type SectionContext } from "./entries";
-import type { ControlProps } from "./fields";
-import { ModelPicker } from "./ModelPicker";
+import { present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { choiceLabel, type ControlProps } from "./fields";
+import { ModelRolePicker } from "./ModelRolePicker";
+import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
+import { ModelChoices } from "./ModelChoices";
 import { ProvidersCard } from "./ProvidersCard";
 import { display } from "./useRuntimeSettings";
 
 export function modelsEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const overview = runtime.view?.models;
-  const problems = overview?.problems ?? {};
-  const modelItem = runtime.item("llm.model");
-  const memoryItem = runtime.item("llm.memory_model");
+  const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
   const modelsItem = runtime.item("llm.models");
+  const effort = runtime.item("llm.reasoning_effort");
+  const output = runtime.item("llm.output_limit");
   const providerTerms = [
     tr("web.settings.group.connection"), tr("web.providers.add"),
     ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
@@ -23,21 +27,18 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     tr("web.models.chatgpt"), tr("web.models.chatgpt_continue"), "providers.json",
   ].join(" ");
   return present([
-    modelItem && ctx.row("llm.model", {
-      control: modelControl(modelItem, overview, tr("web.runtime.empty")), problem: problems["llm.model"],
-    }, "models"),
-    memoryItem && ctx.row("llm.memory_model", {
-      control: modelControl(memoryItem, overview, tr("web.models.same_as_main")), problem: problems["llm.memory_model"],
-    }, "models"),
-    modelsItem && ctx.row("llm.models", { stacked: true, control: modelListControl(modelsItem, overview) }, "models"),
-    ...["llm.fast_model", "llm.plan_model", "llm.fallback_model"].map((key) => {
-      const item = runtime.item(key);
-      return item && ctx.row(key, { control: modelControl(item, overview, tr("web.runtime.empty")), problem: problems[key] },
-        "models");
-    }),
+    ...MODEL_ROLES.map((key) => roleEntry(ctx, key, overview, main)),
+    modelsItem && {
+      id: modelsItem.key, group: "models", terms: settingTerms(tr, modelsItem),
+      node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
+    },
     { id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} /> },
-    ctx.row("llm.reasoning_effort", {}, "reasoning"),
-    ctx.row("llm.output_limit", {}, "reasoning"),
+    effort && ctx.row(effort.key, {
+      showMenu: false, control: (props) => <ReasoningEffort item={effort} {...props} />,
+    }, "reasoning"),
+    output && ctx.row(output.key, {
+      showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
+    }, "reasoning"),
     ctx.row("llm.auto_compact", {}, "compact"),
     runtime.item("llm.auto_compact")?.value !== false && ctx.row("llm.compact_threshold", { control: (props) =>
       <RangeControl {...props} min={50} max={95} step={5} unit="%"
@@ -65,44 +66,67 @@ export function contextEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
-/** Model name fields: catalog suggestions plus any typed name. */
-export function modelControl(item: RuntimeSetting, overview: ModelOverview | undefined, emptyLabel: string) {
-  return ({ label, stored, disabled, apply }: ControlProps) => <ModelPicker label={label} overview={overview}
-    disabled={disabled} value={typeof stored === "string" ? stored : ""}
-    placeholder={display(item.value) || emptyLabel}
-    onCommit={apply} />;
+function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | undefined,
+  main: ReturnType<typeof resolveCatalogModel>): Entry | null {
+  const item = ctx.runtime.item(key);
+  if (!item) return null;
+  const { tr } = ctx;
+  const current = resolveCatalogModel(overview, display(item.value));
+  const followsMain = key !== "llm.model" && key !== "llm.fallback_model";
+  let advice: string | undefined;
+  if (key === "llm.fallback_model" && main && current?.provider === main.provider) {
+    advice = tr("web.models.same_provider", { provider: main.providerName });
+  }
+  if (key === "llm.fast_model" && main?.price && current?.price && current.price.input > main.price.input) {
+    advice = tr("web.models.fast_cost");
+  }
+  const fastDefault = key === "llm.fast_model" ? display(ctx.runtime.item("llm.memory_model")?.value) : "";
+  let empty = "";
+  if (followsMain) empty = tr(fastDefault ? "web.models.same_as_memory" : "web.models.same_as_main");
+  if (key === "llm.fallback_model") empty = tr("web.models.no_fallback");
+  return ctx.row(key, {
+    advice, problem: overview?.problems?.[key], showMenu: false, resetInControl: Boolean(empty),
+    control: ({ label, stored, disabled, apply, actions }: ControlProps) => <ModelRolePicker
+      label={label} value={display(stored ?? item.value)}
+      empty={empty} detail={followsMain ? fastDefault || main?.name : undefined}
+      overview={overview} disabled={disabled} apply={apply} actions={actions} />,
+  }, "models");
 }
 
-/** `llm.models`: chips, plus a picker that adds one. */
-export function modelListControl(item: RuntimeSetting, overview: ModelOverview | undefined) {
-  return (props: ControlProps) => <ModelListField item={item} overview={overview} {...props} />;
-}
-
-function ModelListField({ item, overview, label, stored, disabled, apply }: ControlProps & {
-  item: RuntimeSetting;
-  overview: ModelOverview | undefined;
-}) {
+function ReasoningEffort({ item, label, disabled, apply }: ControlProps & { item: RuntimeSetting }) {
   const tr = useT();
-  const own = Array.isArray(stored) ? stored.map(String) : [];
-  const effective = Array.isArray(item.value) ? item.value.map(String) : [];
-  const ready = new Set(overview?.providers.filter((provider) => provider.status === "ready").map((provider) => provider.id));
-  const presets = (overview?.models ?? [])
-    .filter((model) => model.preset && ready.has(model.provider))
-    .map((model) => model.ref);
-  const save = (next: string[]) => apply(next.length ? next : null);
-  const empty = presets.length ? tr("web.models.presets_used", { names: presets.join(", ") }) : tr("web.models.no_presets");
-  return <div className="model-list">
-    {own.length > 0
-      ? <ul className="chip-list" aria-label={label}>
-        {own.map((name) => <li key={name} className="chip">
-          <span>{name}</span>
-          {!disabled && <button type="button" aria-label={tr("web.models.remove", { name })}
-            onClick={() => save(own.filter((entry) => entry !== name))}><Icon name="x" size={10} /></button>}
-        </li>)}
-      </ul>
-      : <p className="hint model-list-empty">{effective.length ? tr("web.runtime.in_use", { value: effective.join(", ") }) : empty}</p>}
-    {!disabled && <ModelPicker label={tr("web.models.add")} overview={overview} value="" clearOnCommit exclude={own}
-      placeholder={tr("web.models.add_placeholder")}
-      onCommit={(name) => { if (name && !own.includes(name)) save([...own, name]); }} />}
-  </div>;
+  return <SegmentedControl className="reasoning-segments" ariaLabel={label} disabled={disabled}
+    value={display(item.value)}
+    options={item.choices.map((value) => {
+      const title = choiceLabel(tr, item.key, value);
+      return { value, title, ariaLabel: title, label: value === "default" ? tr("web.models.effort_default") : title };
+    })}
+    onChange={(value) => apply(value === item.default ? null : value)} />;
+}
+
+const OUTPUT_PRESETS = [8_000, 16_000, 32_000, 64_000];
+
+function OutputLimit({ item, label, disabled, apply }: ControlProps & { item: RuntimeSetting }) {
+  const tr = useT();
+  const limit = Number(item.value);
+  const options = [
+    { value: "0", label: tr("web.setting.choice.llm.reasoning_effort.default") },
+    ...OUTPUT_PRESETS.map((value) => ({
+      value: String(value), label: tr("web.models.output_tokens", { count: `${value / 1000}k` }),
+    })),
+  ];
+  const custom = async () => {
+    const value = await promptDialog({
+      title: tr("web.models.output_custom"),
+      message: tr("web.models.output_custom_hint"),
+      initial: limit ? String(limit) : "",
+    });
+    if (value !== null) apply(value.trim());
+  };
+  const valueLabel = options.find(({ value }) => value === String(limit))?.label
+    ?? tr("web.models.output_tokens", { count: String(limit) });
+  return <Select className="field-select" ariaLabel={label} disabled={disabled} value={String(limit)}
+    align="end" matchWidth
+    valueLabel={valueLabel} options={options} onChange={(value) => apply(value === "0" ? null : Number(value))}
+    actions={["separator", { label: tr("web.models.output_custom"), onSelect: () => { void custom(); } }]} />;
 }

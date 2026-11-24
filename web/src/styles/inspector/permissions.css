@@ -14,18 +14,17 @@
 /* Rows never shrink under their text. */
 .inspector-body .glance-row { flex-shrink: 0; }
 .inspector-body .glance-row + .glance-row { border-top-color: color-mix(in srgb, var(--border-subtle) 60%, transparent); }
-/* The switch row is a control, not a status line; it keeps a full-strength rule. */
 .inspector-body .glance-row + .glance-row.has-toggle { border-top-color: var(--border-subtle); }
 .inspector-body .glance-row.allow .glance-decision::before { background: var(--ok); opacity: 1; }
 .inspector-body .glance-row.ask .glance-decision::before { background: var(--warning); opacity: 1; }
 .inspector-body .glance-row.deny .glance-decision::before { background: var(--text-muted); opacity: 0.6; }
 .inspector-body .glance-row.has-toggle .glance-decision::before { display: none; }
+
+/* ── Manual file/folder rule form ── */
 .grant-form { display: grid; gap: 8px; }
 .grant-form label { display: grid; gap: 4px; min-width: 0; font-size: var(--text-xs); color: var(--text-muted); font-weight: 500; }
 .grant-form-select { position: relative; display: grid; gap: 4px; min-width: 0; }
 .grant-form-select-label { font-size: var(--text-xs); color: var(--text-muted); font-weight: 500; }
-
-/* ── .grant-form-select-trigger ── */
 .grant-form-select-trigger {
   position: relative;
   width: 100%; height: 28px; padding: 0 8px; box-sizing: border-box;
@@ -35,98 +34,86 @@
 .grant-form-select-trigger:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 30%, var(--border-subtle)); background: color-mix(in srgb, var(--bg-sidebar) 55%, var(--bg-card)); }
 .grant-form-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grant-form-select-trigger:disabled { opacity: 0.6; cursor: not-allowed; }
-
-/* ── .grant-add-body ── */
-.grant-add-body { position: relative; z-index: 0; background: color-mix(in srgb, var(--bg-card-secondary) 55%, transparent); }
-.inspector-body .grant-add-body .grant-form { padding-top: 0; }
 .grant-path-input {
   width: 100%; min-width: 0; height: 28px; padding: 0 8px; box-sizing: border-box;
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card);
-  color: var(--text-primary); font-size: var(--text-sm);
-  font: var(--text-sm) var(--font-mono);
+  color: var(--text-primary); font: var(--text-sm) var(--font-mono);
 }
 .grant-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.grant-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.grant-form-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 2px; }
 .grant-form-submit { flex: 0 0 auto; min-width: 7.5rem; }
+.grant-summary { margin: 0; font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 
-/* ── .permission-manager ── */
-.permission-manager .grant-add-section { border-top: 0; }
+.permission-manager .grant-add-section { margin-top: 2px; }
 .permission-manager .policy-card { min-width: 0; }
 .permission-manager .sandbox-card { margin-bottom: 4px; }
 
-/* ── .grant-add-card ── */
-.grant-add-card { border-radius: var(--radius-md); background: var(--bg-card); overflow: visible; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.grant-add-card:not([open]):has(.grant-add-summary:hover) { border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle)); }
-.grant-add-card[open] { box-shadow: var(--shadow-sm); }
-.grant-add-card[open] > .grant-add-summary:hover { background: color-mix(in srgb, var(--bg-sidebar) 45%, transparent); }
-.grant-add-card:not([open]):has(.grant-add-summary:focus-visible) { border-color: color-mix(in srgb, var(--accent) 35%, var(--border-subtle)); }
-.grant-add-card[open] > .grant-add-summary::after { transform: rotate(45deg); margin-top: -2px; }
-.inspector-body .grant-add-card[open] > .grant-add-summary::after { margin-top: -2px; }
-
-/* ── .grant-add-summary ── */
+.grant-add-card { background: transparent; overflow: visible; }
 .grant-add-summary {
-  display: flex; align-items: center; cursor: pointer; list-style: none;
-  border-radius: var(--radius-md); transition: background 0.15s ease;
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 2px;
+  cursor: pointer; list-style: none; color: var(--text-3);
+  font: 500 12px var(--font-sans); transition: color 0.15s ease;
 }
 .grant-add-summary::-webkit-details-marker { display: none; }
-.grant-add-summary::after {
-  content: ""; flex: 0 0 auto;
-  border-right: 1.5px solid var(--text-muted); border-bottom: 1.5px solid var(--text-muted);
-  transform: rotate(-45deg); transition: transform 0.15s ease;
+.grant-add-summary:hover, .grant-add-card[open] > .grant-add-summary { color: var(--text); }
+.grant-add-body {
+  margin-top: 6px; padding: 10px 12px; border: 1px solid var(--border);
+  border-radius: 9px; background: var(--bg-sub);
 }
-.inspector-body .grant-add-summary { flex-direction: row-reverse; justify-content: flex-end; gap: 8px; padding: 4px 0; border-radius: 0; }
-.inspector-body .grant-add-summary:hover, .inspector-body .grant-add-card[open] > .grant-add-summary:hover { background: transparent; }
-.inspector-body .grant-add-summary:hover .grant-add-title { color: var(--text-primary); }
-.grant-add-summary-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-align: left; }
-.grant-add-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
-.inspector-body .grant-add-title { font: 500 var(--text-sm) var(--font-sans); }
-.grant-add-hint { font-size: var(--text-xs); line-height: 1.35; color: var(--text-muted); font-weight: 450; }
-.grant-summary { margin: 0; font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
 
 /* ── .shell-readiness ── */
 .shell-readiness { padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font-size: var(--text-xs); }
 .shell-readiness p { margin: 6px 0; }
 .shell-readiness small { display: block; overflow-wrap: anywhere; }
 .sandbox-scope { color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-/* Permissions tab */
-.permissions-panel { display: flex; flex-direction: column; }
-/* Permissions */
-/* Sections stand on their uppercase labels and spacing; the boxed tables
-   already mark where content starts, so no rule runs between sections. */
-.inspector-body .permissions-panel { gap: 0; }
-.inspector-body .permissions-panel > * + * { margin-top: 14px; }
-/* "Always blocked" and "How it was decided" follow "Add a rule" as one group of folds. */
-.inspector-body .permissions-panel > .perm-advanced { margin-top: 10px; }
 
-/* ── .perm-section ── */
+/* ── Permissions tab layout ── */
+.permissions-panel { display: flex; flex-direction: column; }
+.inspector-body .permissions-panel { gap: 0; }
+.inspector-body .permissions-panel > * + * { margin-top: 16px; }
+.inspector-body .permissions-panel > .pm-notices { margin-top: 8px; }
 .perm-section { display: flex; flex-direction: column; }
-.inspector-body .perm-section:not(.pm-card) { gap: 10px; }
+.inspector-body .perm-section:not(.pm-card) { gap: 8px; }
 .inspector-body .perm-section + .perm-section,
 .inspector-body .permission-manager,
 .inspector-body .perm-advanced { padding-top: 0; border-top: 0; }
 .perm-mode-help { margin: 0; line-height: 1.4; }
 
+.pm-notices { display: flex; flex-direction: column; gap: 6px; }
+.pm-notice { margin: 0; }
+.inspector-body .pm-notices .sandbox-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-sub);
+}
+.inspector-body .pm-notices .sandbox-card strong { font-size: var(--text-xs); font-weight: 600; color: var(--text); }
+.inspector-body .pm-notices .sandbox-card p,
+.inspector-body .pm-notices .sandbox-card small { font-size: var(--text-xs); color: var(--text-2); margin: 0; }
+
+/* ── Effective policy drawer ── */
+.perm-effective-fold { padding-top: 10px; border-top: 1px solid var(--border); }
+.perm-effective-body { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.perm-scope-note { margin: 0; }
+.perm-effective-body .sandbox-card {
+  display: flex; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+}
+.perm-effective-body .sandbox-card strong { font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary); }
+.perm-effective-body .sandbox-card .interaction-actions { flex-basis: 100%; }
+
 /* ── .glance ── */
 .glance { list-style: none; margin: 0; }
 .glance-decision-line { display: inline-flex; align-items: center; }
-/* A dot carries the decision's color; the words stay neutral. */
 .inspector-body .glance-decision-line { gap: 10px; }
 .glance-label { display: inline-flex; align-items: center; gap: 8px; line-height: 1.35; min-width: 0; }
 .glance-outcome { justify-self: end; min-width: 0; text-align: right; }
-
-/* ── .glance-decision ── */
 .glance-decision { line-height: 1.35; overflow-wrap: anywhere; }
-/* Decisions stay neutral; only a hard "no" fades. */
 .inspector-body .glance-decision { font-weight: 500; font-size: var(--text-sm); display: inline-flex; align-items: center; gap: 6px; }
 .inspector-body .glance-decision::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
-
-/* ── .glance-note ── */
 .glance-note { grid-column: 1 / -1; color: var(--text-muted); line-height: 1.3; overflow-wrap: anywhere; }
 .inspector-body .glance-note { font-size: var(--text-xs); margin-top: -2px; }
 .grant-command { margin: 0; max-width: 100%; }
 .perm-advanced { display: flex; flex-direction: column; gap: 4px; }
 
-/* ── .grant-add ── */
+/* ── Policy audit detail ── */
 .grant-add > summary, .perm-fold > summary { cursor: pointer; font-size: var(--text-xs); color: var(--text-muted); padding: 2px 0; }
 .grant-add[open] > summary { color: var(--text-secondary); margin-bottom: 6px; }
 .policy-audit { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
@@ -173,18 +160,15 @@
 .audit-rule-meta { font-size: var(--text-xs); color: var(--text-muted); }
 .audit-rule-target { font-size: var(--text-xs); overflow-wrap: anywhere; }
 .audit-rule-desc { color: var(--text-muted); font-size: var(--text-xs); }
-
-/* ── .boundary-list ── */
 .boundary-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .boundary-list li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: 1.35; color: var(--text-secondary); }
 .audit-steps-list { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 5px; }
 .audit-steps-list li { font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); padding-left: 2px; }
 
-/* ── .sandbox-card ── */
+/* ── .sandbox-card & disclosures ── */
 .inspector-body .sandbox-card { display: flex; }
 .inspector-body .sandbox-card p { margin: 0; font-weight: 400; }
 .inspector-body .sandbox-card + .section-label { margin-top: 14px; }
-/* Disclosure: every fold uses the same chevron. */
 .inspector-body .perm-fold > summary {
   display: flex; align-items: center; gap: 6px; list-style: none; padding: 4px 0;
   font: 500 var(--text-xs)/1.4 var(--font-sans); color: var(--text-muted); cursor: pointer;
@@ -197,19 +181,11 @@
 }
 .inspector-body .perm-fold[open] > summary::before { transform: rotate(45deg); }
 .inspector-body .perm-fold > summary:hover { color: var(--text-primary); }
-
-/* ── .grant-add-summary ── */
-.inspector-body .grant-add-summary::after { width: 5px; height: 5px; margin: 0 2px 0 1px; border-color: currentColor; color: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .inspector-body .perm-fold > summary::before { transition: none; } }
-/* "Add a rule" is a fold like the others: chevron first, no card around it. */
-.inspector-body .grant-add-section { padding-top: 14px; margin-top: 4px; }
-/* Sandbox status reads as a line under the Shell choice. */
-.inspector-body .perm-policy .sandbox-card { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.inspector-body .perm-policy .sandbox-card strong { font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary); }
-.inspector-body .perm-policy .sandbox-card .interaction-actions { flex-basis: 100%; }
-/* A kept-mounted panel must stay hidden despite display: flex. */
-/* Switching tabs only cross-fades; a slide on every switch reads as the panel jumping. */
+  .inspector-body .perm-fold > summary::before { transition: none; }
+}
+
+/* Shared inspector keyframes. */
 @keyframes inspector-tab-in { from { opacity: 0; } }
 @keyframes files-filter-in { from { opacity: 0; transform: scaleX(0.6); } }
 @keyframes files-in { from { opacity: 0; transform: translateY(-3px); } }
@@ -219,9 +195,8 @@
   100% { background: transparent; box-shadow: inset 2px 0 0 transparent; }
 }
 
-
-
-.pm-card { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-elev); overflow: hidden; margin-bottom: 14px; }
+/* ── Top status card ── */
+.pm-card { border: 1px solid var(--border); border-radius: 11px; background: var(--bg-elev); overflow: hidden; margin-bottom: 0; }
 .pm-row { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; font-size: 12.5px; transition: background .12s; }
 .pm-row + .pm-row { border-top: 1px solid var(--border); }
 button.pm-row:hover { background: var(--bg-hover); }
@@ -230,12 +205,14 @@ button.pm-row:hover { background: var(--bg-hover); }
 .pm-v { margin-left: auto; font-weight: 500; }
 .pm-row > .ic:last-child { color: var(--text-3); }
 .pm-row .select-trigger.pm-v {
-  min-height: 26px; padding: 0 2px 0 8px; gap: 8px; border: 0;
+  min-height: 26px; padding: 0 6px 0 8px; margin-right: -6px; gap: 6px; border: 0; border-radius: 7px;
   background: transparent; color: var(--text); box-shadow: none; font-size: inherit;
+  transition: background 0.12s;
 }
 .pm-row .select-trigger.pm-v:not(:disabled):hover, .pm-row .select-trigger.pm-v[aria-expanded="true"] { background: var(--bg-hover); }
 .pm-row .select-trigger.pm-v .select-caret { color: var(--text-3); }
 
+/* ── Pending approval card ── */
 .pm-pend { border: 1px solid var(--amber-border); background: var(--amber-soft); border-radius: 11px; padding: 12px; margin-bottom: 14px; animation: rise .2s var(--ease); }
 .pm-pend-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--amber); margin-bottom: 8px; }
 .pm-pend-h .wdot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); animation: pulse 1.6s infinite; }
@@ -243,13 +220,54 @@ button.pm-row:hover { background: var(--bg-hover); }
 .pm-cmd { display: block; font-family: var(--font-mono); font-size: 12px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev); border: 1px solid var(--border); overflow-wrap: anywhere; }
 .pm-why { font-size: 12px; color: var(--text-2); margin: 8px 0 10px; line-height: 1.5; }
 .pm-acts { display: flex; gap: 6px; flex-wrap: wrap; }
-.pm-sec { margin-top: 18px; }
-.pm-sec .lnk { display: inline-flex; align-items: center; gap: 2px; }
-.pm-filter { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+
+/* ── Section headers & links ── */
+.permissions-panel .sec-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; font-weight: 500; color: var(--text-3); letter-spacing: 0.01em;
+  margin: 0 0 8px;
+}
+.permissions-panel .sec-title .sec-meta {
+  font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-3);
+}
+.permissions-panel .lnk {
+  display: inline-flex; align-items: center; gap: 2px;
+  border: 0; background: transparent; color: var(--text-2);
+  font: 500 11.5px var(--font-sans); padding: 2px 6px; margin: -2px -6px;
+  border-radius: 6px; cursor: pointer; transition: background 0.15s, color 0.15s;
+}
+.permissions-panel .lnk:hover { background: var(--bg-hover); color: var(--text); }
+.pm-sec { margin: 0 0 8px; }
+.pm-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
 .pm-filter .seg button { height: 24px; padding: 0 9px; font-size: 12px; }
 .pm-ro { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); cursor: pointer; white-space: nowrap; }
 
-.plog { display: flex; flex-direction: column; padding: 0; margin: 0; list-style: none; }
+/* ── Session rules list (single bordered .rule cards, scrollable) ── */
+.permission-manager .rule-list {
+  list-style: none; margin: 0; padding: 0;
+  max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px;
+}
+.permission-manager .rule-row { min-width: 0; transition: border-color 0.12s; }
+.permission-manager .rule-row:hover { border-color: var(--border-strong); }
+.rule-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rule-row-pattern { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-row-pattern.mono { font: var(--text-xs) var(--font-mono); }
+.rule-row-body small { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-row-effect { flex: none; font: 11px var(--font-mono); color: var(--text-3); }
+.rule-row-action, .rule-row-revoke {
+  flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.rule-row-action:hover { background: var(--bg-hover); color: var(--accent); }
+.rule-row-revoke:hover { background: var(--bg-hover); color: var(--text-primary); }
+.rule-row-action:disabled, .rule-row-revoke:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── Decision log (bounded scroll) ── */
+.plog {
+  display: flex; flex-direction: column; padding: 0 2px 0 0; margin: 0; list-style: none;
+  max-height: 260px; overflow-y: auto; overscroll-behavior: contain;
+}
 .pl { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--border); align-items: start; }
 .pl:last-child { border-bottom: 0; }
 .pl-ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px; }

@@ -493,6 +493,7 @@ export type ProviderStatus = {
   credential: "api_key" | "chatgpt" | "none" | null;
   key_set: boolean;
   protocol_in_use: string;
+  manual_models?: string[];
   /** The model list last fetched from the provider, if ever. */
   listed: { count: number; fetched_at: number; error: string | null } | null;
 };
@@ -509,6 +510,7 @@ export type ProviderForm = {
 };
 
 export type ModelPriceInfo = { input: number; output: number; cache_read: number | null };
+export type ModelCapability = "vision" | "tools" | "reasoning";
 
 export type CatalogModelInfo = {
   /** What to store in llm.model: the bare name, or provider/model. */
@@ -518,7 +520,8 @@ export type CatalogModelInfo = {
   context_window: number | null;
   preset: boolean;
   price: ModelPriceInfo | null;
-  source: "catalog" | "listed";
+  capabilities?: ModelCapability[];
+  source: "catalog" | "listed" | "manual";
   enabled?: boolean;
 };
 
@@ -528,6 +531,8 @@ export type ModelOverview = {
   problems?: Record<string, string>;
   providers: ProviderStatus[];
   models: CatalogModelInfo[];
+  automatic_choices?: string[];
+  role_choices?: string[];
   /** Providers the add form can prefill. */
   templates: ProviderTemplate[];
 };
@@ -540,6 +545,8 @@ export type ChatGPTView = {
 };
 
 export type RuntimeSettingsView = {
+  /** Installed version and host platform metadata. */
+  app?: { version: string; platform: string };
   paths: { user: string; project: string | null };
   settings: RuntimeSetting[];
   warnings: string[];
@@ -551,11 +558,11 @@ export type RuntimeSettingsView = {
   environment?: Array<{ name: string; value: string | null; description: string }>;
 };
 
-/** Where an API key comes from; its value is never sent to the page. */
+/** The source and optional masked preview of a locally saved provider key. */
 export type SecretSource = "file" | "env" | "missing";
 export type SecretsView = {
   path: string;
-  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource }>;
+  secrets: Array<{ name: string; group: "models" | "search" | "knowledge"; source: SecretSource; preview?: string }>;
 };
 
 export type PermissionRuleRow = {
@@ -592,6 +599,7 @@ export type McpServerRow = {
   /** Names only; values stay on disk. */
   env: string[];
   headers: string[];
+  enabled?: boolean;
   problem: string | null;
   shadowed: boolean;
   active: boolean;
@@ -617,6 +625,47 @@ export type HooksView = {
   path: string;
   error: string | null;
   hooks: Array<{ event: string; name: string; matcher: string; command: string[]; timeout: number }>;
+};
+
+export type ModelUsageDay = {
+  day: string;
+  cost_usd: number;
+  tokens: number;
+  input_tokens?: number;
+  output_tokens?: number;
+  requests: number;
+  unknown?: number;
+  reserved_usd?: number;
+  pending?: number;
+};
+
+export type ModelUsageView = {
+  month: string;
+  days: ModelUsageDay[];
+  recent_days?: Array<{ day: string; cost_usd: number; tokens: number; requests: number }>;
+  totals?: {
+    cost_usd: number;
+    tokens: number;
+    input_tokens: number;
+    output_tokens: number;
+    requests: number;
+    sessions: number;
+    avg_session_minutes: number | null;
+    unknown: number;
+    reserved_usd: number;
+    pending: number;
+  };
+  comparison?: {
+    previous_month: string;
+    previous_cost_usd: number;
+    has_previous_data: boolean;
+    delta_pct: number | null;
+  };
+  forecast?: {
+    elapsed_days: number;
+    total_days: number;
+    projected_cost_usd: number;
+  };
 };
 
 /** Where the conversation should scroll: an exact row, else the turn's prompt. */

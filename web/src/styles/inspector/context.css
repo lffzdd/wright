@@ -158,32 +158,19 @@ button.ctx-item { cursor: pointer; }
 .ctx-stats > div + div::before { content: "·"; margin: 0 8px; color: var(--text-muted); }
 .ctx-stats dt { color: var(--text-muted); }
 .ctx-stats dd { margin: 0; font: 500 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-primary); }
-/* MCP servers and permission rules as compact lists with status dots. */
-.mcp-list, .rule-list { list-style: none; margin: 0; padding: 12px 14px; display: flex; flex-direction: column; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
+/* MCP servers as compact lists with status dots. */
+.mcp-list { list-style: none; margin: 0; padding: 12px 14px; display: flex; flex-direction: column; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
 
 /* ── .mcp-row ── */
-.mcp-row, .rule-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--border-subtle); }
-.mcp-row { font-size: var(--text-sm); }
-.rule-row { font-size: 12.5px; }
-.mcp-row:first-child, .rule-row:first-child { padding-top: 0; border-top: 0; }
-.mcp-row:last-child, .rule-row:last-child { padding-bottom: 0; }
-.mcp-row.connected .status-dot, .rule-row.allow .status-dot { background: var(--ok); }
-.mcp-row.auth_required .status-dot, .rule-row.ask .status-dot { background: var(--warning); }
-.mcp-row.failed .status-dot, .rule-row.deny .status-dot { background: var(--danger); }
+.mcp-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.mcp-row:first-child { padding-top: 0; border-top: 0; }
+.mcp-row:last-child { padding-bottom: 0; }
+.mcp-row.connected .status-dot { background: var(--ok); }
+.mcp-row.auth_required .status-dot { background: var(--warning); }
+.mcp-row.failed .status-dot { background: var(--danger); }
 .mcp-row .switch[aria-checked="true"] { background: var(--ok); }
-.mcp-row .mono, .rule-row-pattern.mono { font: var(--text-xs) var(--font-mono); }
+.mcp-row .mono { font: var(--text-xs) var(--font-mono); }
 .mcp-row-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
-.rule-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.rule-row-pattern { color: var(--text-primary); }
-.rule-row-effect { flex: none; }
-
-/* ── .rule-row-revoke ── */
-.rule-row-revoke, .rule-row-revoke-space { flex: none; width: 22px; height: 22px; }
-.rule-row-revoke { display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
-.rule-row-revoke:disabled { cursor: not-allowed; }
-@media (hover: none) {
-  .rule-row-revoke { opacity: 1; } }
-.rule-row:hover .rule-row-revoke, .rule-row-revoke:focus-visible { opacity: 1; }
 
 
 /* ── Overview groups: a collapsible head with a thin stacked bar ── */

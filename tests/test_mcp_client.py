@@ -113,3 +113,20 @@ def test_servers_connect_in_parallel():
         "mcp__c__three",
     ]
     assert elapsed < 1.0
+
+
+def test_check_connection_returns_error_detail_on_failure():
+    manager = McpManager([_config("bad")])
+
+    async def fail_connect(stack, cfg, auth=None):
+        raise ConnectionError("connection refused")
+
+    manager._connect_one = fail_connect
+    try:
+        result = asyncio.run(manager.check_connection(_config("bad")))
+    finally:
+        manager.shutdown()
+
+    assert result["status"] == "failed"
+    assert result["tool_count"] == 0
+    assert "connection refused" in result["error"]

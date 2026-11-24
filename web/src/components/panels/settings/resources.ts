@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
   HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, SettingScope, SkillSwitchesView,
@@ -38,7 +38,8 @@ function useResource<T>(load: () => Promise<T>, key: string, run: Run): Resource
     if (request === generation.current) setData(next);
     return true;
   };
-  return { data, error, apply, reload: () => setNonce((value) => value + 1) };
+  const reload = useCallback(() => setNonce((value) => value + 1), []);
+  return { data, error, apply, reload };
 }
 
 export function useSecrets(run: Run) {
@@ -84,6 +85,8 @@ export function useMcpConfig(projectId: string | null, run: Run) {
   return {
     ...resource,
     save: (name: string, form: McpServerForm) => resource.apply(() => api.saveMcpServer(projectId, name, form)),
+    setEnabled: (scope: SettingScope, name: string, enabled: boolean) =>
+      resource.apply(() => api.setMcpServerEnabled(projectId, scope, name, enabled)),
     check: (scope: SettingScope, name: string, authenticate: boolean) =>
       api.checkMcp(projectId, scope, name, authenticate),
     remove: (scope: SettingScope, name: string) => resource.apply(() => api.removeMcpServer(projectId, scope, name)),

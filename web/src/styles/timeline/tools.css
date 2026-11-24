@@ -252,7 +252,7 @@ a.web-hit-title:hover { color: var(--accent); }
 /* ── .tool-toolbar ── */
 .tool-toolbar { display: flex; justify-content: flex-end; background: var(--bg-card); }
 .tool-toolbar .text-button { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-2xs); }
-.tool-toolbar .text-button:hover { color: var(--accent); }
+.tool-toolbar .text-button:hover { color: var(--text-primary); background: var(--bg-hover); }
 .plan-rejection { overflow-wrap: anywhere; }
 .timeline .plan-rejection { color: var(--warning); }
 

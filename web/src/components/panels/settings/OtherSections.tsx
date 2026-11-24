@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { getLocale } from "../../../i18n";
+import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
-import { note, present, type Entry, type SectionContext } from "./entries";
-import { AccentSwatches, RangeControl } from "./AppearanceControls";
+import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
+import { choiceLabel } from "./fields";
 import { SecretRow } from "./SecretField";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
@@ -42,7 +44,8 @@ export function generalEntries(ctx: SectionContext): Entry[] {
     {
       id: "language", group: "language", terms: `${tr("web.language_label")} English 中文`,
       node: plainRow(tr("web.language_label"), <Select className="field-select" ariaLabel={tr("web.language_label")}
-        value={getLocale()} onChange={(value) => { if (value === "en" || value === "zh-CN") appearance.apply({ interface_language: value }); }}
+        value={getLocale()} align="end" matchWidth
+        onChange={(value) => { if (value === "en" || value === "zh-CN") appearance.apply({ interface_language: value }); }}
         options={[{ value: "en", label: "English" }, { value: "zh-CN", label: tr("web.settings.language.zh") }]} />),
     },
     ctx.row("session.reply_language", {}, "language"),
@@ -51,6 +54,7 @@ export function generalEntries(ctx: SectionContext): Entry[] {
 
 export function appearanceEntries(ctx: SectionContext): Entry[] {
   const { tr, appearance } = ctx;
+  const messageSize = ctx.runtime.item("ui.message_size");
   return present([
     {
       id: "theme", group: "theme", terms: `${tr("web.theme")} ${tr("web.theme.light")} ${tr("web.theme.dark")}`,
@@ -77,12 +81,22 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
     },
     ctx.row("ui.accent", { control: (props) =>
       <AccentSwatches {...props} effective={String(ctx.runtime.item("ui.accent")?.value ?? "indigo")} /> }, "theme"),
-    ctx.row("ui.message_size", { control: (props) =>
-      <RangeControl {...props} min={12} max={18} step={1} unit="px"
-        fallback={Number(ctx.runtime.item("ui.message_size")?.value ?? 14)} /> }, "text"),
+    messageSize && {
+      id: messageSize.key, group: "text", terms: settingTerms(tr, messageSize),
+      node: <MessageSizeSetting key={ctx.projectId ?? ""} item={messageSize} ctx={ctx.field} />,
+    },
     ctx.row("ui.mono_font", {}, "text"),
     ctx.row("ui.code_wrap", {}, "text"),
-    ctx.row("ui.terminal_dock", {}, "terminal"),
+    ctx.row("ui.terminal_dock", {
+      control: ({ label, stored, disabled, apply }) => {
+        const current = stored ?? ctx.runtime.item("ui.terminal_dock")?.value;
+        const value = current === "bottom" ? "bottom" : "right";
+        return <SegmentedControl ariaLabel={label} disabled={disabled} value={value} onChange={apply}
+          options={["right", "bottom"].map((option) => ({
+            value: option, label: choiceLabel(tr, "ui.terminal_dock", option),
+          }))} />;
+      },
+    }, "terminal"),
     ctx.row("ui.reduce_motion", {}, "motion"),
     {
       id: "thought_style", group: "appearance",
@@ -138,7 +152,30 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
     [tr("web.settings.file.mcp_user"), ctx.mcp.data?.files.user?.path],
     [tr("web.settings.file.mcp_project"), ctx.mcp.data?.files.project?.path],
   ];
+  const inHost = runtime.item("sandbox.default_execution")?.value === "host";
+  const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
+  const confirmTrust = async (value: unknown) => {
+    if (String(value) !== "true") return true;
+    return confirmDialog({
+      title: tr("web.permissions.confirm.mcp.trust_project"),
+      message: tr("web.permissions.confirm.mcp.trust_project.hint"),
+      danger: true,
+    });
+  };
   return present([
+    ctx.row("sandbox.egress", {
+      dim: inHost,
+      control: ({ label, stored, disabled, apply }) => {
+        const current = legacyEgress ? "legacy" : "proxy";
+        const value = stored === "legacy" || stored === "proxy" ? stored : current;
+        return <SegmentedControl value={value} ariaLabel={label} disabled={disabled}
+          options={["proxy", "legacy"].map((option) => ({
+            value: option, label: tr(`web.setting.choice.sandbox.egress.${option}`),
+          }))}
+          onChange={apply} />;
+      },
+    }),
+    ctx.row("mcp.trust_project", { confirm: confirmTrust }),
     ctx.row("logging.level"),
     {
       id: "show-keys", terms: `${tr("web.settings.show_keys")} ${tr("web.settings.show_keys_hint")}`,

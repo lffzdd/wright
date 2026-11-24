@@ -73,6 +73,20 @@ class McpConfigService:
             self.store.write_server(scope, previous, None)
         return self.describe()
 
+    def set_enabled(self, scope: McpScope, name: str, enabled: bool) -> dict[str, Any]:
+        self._check_scope(scope)
+        stored = self._servers(scope)
+        current = stored.get(name)
+        if not isinstance(current, Mapping):
+            raise McpConfigError(f"No {scope} server named {name}")
+        entry = dict(current)
+        if enabled:
+            entry.pop("enabled", None)
+        else:
+            entry["enabled"] = False
+        self.store.write_server(scope, name, entry)
+        return self.describe()
+
     def remove(self, scope: McpScope, name: str) -> dict[str, Any]:
         self._check_scope(scope)
         if name not in self._servers(scope):
@@ -104,7 +118,7 @@ def _transport(entry: Mapping[str, Any]) -> str:
 
 def _public(entry: object) -> dict[str, Any]:
     if not isinstance(entry, Mapping):
-        return {"transport": "unknown", "problem": "The entry is not an object"}
+        return {"transport": "unknown", "enabled": True, "problem": "The entry is not an object"}
     transport = _transport(entry)
     env = entry.get("env") if isinstance(entry.get("env"), Mapping) else {}
     headers = entry.get("headers") if isinstance(entry.get("headers"), Mapping) else {}
@@ -122,6 +136,7 @@ def _public(entry: object) -> dict[str, Any]:
         "url": str(entry.get("url") or ""),
         "env": sorted(str(key) for key in env),
         "headers": sorted(str(key) for key in headers),
+        "enabled": entry.get("enabled") is not False,
         "problem": problem,
     }
 
@@ -152,6 +167,13 @@ def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
         values = _merge(form.get("headers"), old.get("headers"), "headers")
         if values:
             entry["headers"] = values
+    enabled = form.get("enabled")
+    if enabled is None:
+        enabled = old.get("enabled") is not False
+    elif not isinstance(enabled, bool):
+        raise McpConfigError("enabled must be true or false")
+    if enabled is False:
+        entry["enabled"] = False
     return entry
 
 

@@ -35,8 +35,11 @@ export function recordable(value: string): boolean {
   return isShortcut(value) && !["Mod+Period", "Alt+Enter"].includes(value);
 }
 
-export function shortcutLabel(binding: string): string {
-  const mod = /Mac/i.test(navigator.platform) ? "⌘" : "Ctrl";
-  return binding.replace("Mod", mod).replace("Key", "").replace("Digit", "")
-    .replace("Comma", ",").replace("Period", ".").replace("Backquote", "`");
+export function shortcutKeycaps(binding: string): string[] {
+  const mac = /Mac/i.test(navigator.platform);
+  const labels: Record<string, string> = {
+    Mod: mac ? "⌘" : "Ctrl", Alt: mac ? "⌥" : "Alt", Control: mac ? "⌃" : "Ctrl",
+    Shift: mac ? "⇧" : "Shift", Comma: ",", Period: ".", Backquote: "`",
+  };
+  return binding.split("+").map((key) => labels[key] ?? key.replace(/^(Key|Digit)/, ""));
 }

@@ -378,10 +378,12 @@ it("toggles session sandbox network from the permission status card", async () =
   await waitFor(() => expect(api.addGrant).toHaveBeenCalledWith("s", { kind: "sandbox_network" }, "session", empty.version));
 });
 
-it("explains the network switch below the status card", () => {
+it("explains the network switch on the status row tooltip instead of cluttering the panel", () => {
   const empty = { ...readyGrants, grants: [] };
   render(<PermissionsPanel sessionId="s" grants={empty} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
-  expect(screen.getByText(/Needed for installing packages/)).toBeTruthy();
+  const row = screen.getByText("Network access").closest(".pm-row");
+  expect(row?.getAttribute("title")).toMatch(/Needed for installing packages/);
+  expect(screen.queryByText(/Needed for installing packages/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Also allow sandbox network for this session" })).toBeNull();
 });
 
@@ -492,4 +494,48 @@ it("labels saved host rules as covering every network tool", () => {
     resource: { kind: "network", tool_name: "*", host: "pypi.org", port: 443, methods: [], host_match: "exact", allow_private: false } };
   expect(describeGrant(row)).toContain("Network host pypi.org:443");
   expect(describeGrant(row)).not.toContain("GET");
+});
+
+it("scopes Session rules to session and project while counting global and built-in rules on the Settings link", () => {
+  const policy = (rules: EffectivePolicy["rules"]): EffectivePolicy => ({
+    operation: "shell",
+    defaults: { in_scope: { decision: "ask", source: "", reason_code: "", reason_params: {} }, outside_scope: { decision: "ask", source: "", reason_code: "", reason_params: {} } },
+    directories: [], read_only: [], rules, constraints: [], precedence: [],
+  });
+  const onOpen = vi.fn();
+  const scoped: Grants = {
+    ...readyGrants,
+    grants: [
+      { id: "g-session", source: "session", lifetime: "session", resource_kind: "file", target: "/project/s.ts", operations: ["file_read"], recursive: false },
+      { id: "g-project", source: "project", lifetime: "project", resource_kind: "file", target: "/project/p.ts", operations: ["file_read"], recursive: false },
+      { id: "g-user", source: "user", lifetime: "user", resource_kind: "tool", target: "web_search", tool: "web_search", operations: ["network_read"], recursive: false },
+    ],
+    effective_policy: [policy([
+      { effect: "ask", scope: "project", rule: { id: "ask-p" }, target: "npm publish*", resource_kind: "command", operations: ["shell"], tool: "shell", description: "", conditional: false },
+      { effect: "ask", scope: "user", rule: { id: "ask-u" }, target: "sudo *", resource_kind: "command", operations: ["shell"], tool: "shell", description: "", conditional: true },
+      { effect: "deny", scope: "user", rule: { id: "b1", source: "builtin" }, target: "rm -* /", resource_kind: "command", operations: ["shell"], tool: "shell", description: "", conditional: true, locked: true },
+      { effect: "deny", scope: "user", rule: { id: "b2", source: "builtin" }, target: "rm -* ~", resource_kind: "command", operations: ["shell"], tool: "shell", description: "", conditional: true, locked: true },
+    ])],
+  };
+  render(<PermissionsPanel sessionId="s" grants={scoped} update={vi.fn()} interactionMode="agent" permissionMode="default" onPermissionSettings={onOpen} />);
+  const patterns = [...document.querySelectorAll(".rule-row-pattern")].map((el) => el.textContent);
+  expect(patterns).toEqual(["/project/s.ts", "/project/p.ts", "npm publish*"]);
+  const link = screen.getByRole("button", { name: "Global rules (4)" });
+  fireEvent.click(link);
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+it("hides ready macOS sandbox cards, shows unready sandbox cards, and collapses effective policy by default", () => {
+  const macReady: Grants = { ...readyGrants, grants: [], sandbox: { available: true, state: "ready", provider: "Seatbelt", platform: "darwin" } };
+  const { rerender } = render(<PermissionsPanel sessionId="s" grants={macReady} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
+  expect(document.querySelector(".sandbox-card")).toBeNull();
+  expect(screen.getByRole("radio", { name: "Sandbox (default)" }).getAttribute("title")).toContain("Seatbelt");
+  const fold = document.querySelector("details.perm-effective-fold") as HTMLDetailsElement | null;
+  expect(fold).toBeTruthy();
+  expect(fold?.open).toBe(false);
+
+  const winFailed: Grants = { ...readyGrants, grants: [], sandbox: { available: false, state: "failed", provider: "Windows", platform: "win32" } };
+  rerender(<PermissionsPanel sessionId="s" grants={winFailed} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
+  expect(document.querySelector(".pm-notices .sandbox-card")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Initialize / retry (administrator)" })).toBeTruthy();
 });

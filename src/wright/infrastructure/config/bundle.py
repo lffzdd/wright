@@ -29,7 +29,7 @@ CATEGORIES = ("preferences", "settings", "permissions", "providers", "mcp", "hoo
 _PREFS = {
     "interface_language", "theme", "inspector_open", "inspector_width", "sidebar_open", "sidebar_width", "thought_style",
 }
-_MCP_FIELDS = {"type", "command", "args", "url"}
+_MCP_FIELDS = {"type", "command", "args", "url", "enabled"}
 _MISSING = object()
 
 
@@ -82,6 +82,8 @@ def _mcp_servers(raw: dict, old: dict, *, exporting: bool) -> dict:
                 raise ValueError("Unsupported MCP transport")
             if not isinstance(clean.get("args", []), list) or any(not isinstance(arg, str) for arg in clean.get("args", [])):
                 raise ValueError("MCP arguments must be strings")
+            if "enabled" in clean and not isinstance(clean["enabled"], bool):
+                raise ValueError("MCP enabled must be true or false")
             previous = _object(old.get("mcpServers", {})).get(name, {})
             address = ("type", "url", "command", "args")
             if all(previous.get(key) == clean.get(key) for key in address):

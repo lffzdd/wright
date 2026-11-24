@@ -17,7 +17,11 @@ import type { MenuPlacement } from "./menuPosition";
 export type SelectOption = { value: string; label: string; hint?: string; icon?: ReactNode; disabled?: boolean };
 
 /** Styled replacement for a native `<select>`: a trigger button plus the shared floating menu. */
-export function Select({ value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false, className = "", wide = false, placeholder, actions = [], menuHeader, placement = "auto", matchWidth = false, menuItems, valueLabel, leading }: {
+export function Select({
+  value, options = [], onChange, ariaLabel, labelledBy, title, disabled = false,
+  className = "", wide = false, placeholder, actions = [], menuHeader,
+  align = "start", placement = "auto", matchWidth = false, menuItems, valueLabel, leading,
+}: {
   value: string;
   options?: SelectOption[];
   onChange: (value: string) => void;
@@ -30,8 +34,9 @@ export function Select({ value, options = [], onChange, ariaLabel, labelledBy, t
   placeholder?: string;
   actions?: MenuEntry[];
   menuHeader?: string;
+  align?: "start" | "end";
   placement?: MenuPlacement;
-  matchWidth?: boolean;
+  matchWidth?: boolean | "exact";
   /** Full menu rows (e.g. grouped models). When set, `options` is only used for the trigger fallback. */
   menuItems?: MenuEntry[];
   valueLabel?: string;
@@ -73,7 +78,8 @@ export function Select({ value, options = [], onChange, ariaLabel, labelledBy, t
     </button>
     {anchor && <MenuPopover
       anchor={anchor}
-      align="start"
+      anchorRef={trigger}
+      align={align}
       header={menuHeader}
       placement={placement}
       matchWidth={matchWidth}

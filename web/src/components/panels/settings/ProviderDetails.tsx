@@ -10,32 +10,48 @@ import { SecretControl } from "./SecretField";
 
 /**
  * An open provider row, laid out like Loom: a notice, then labelled rows for the
- * API key and base URL, the ChatGPT sign-in, the models, and a footer with the
- * switch and removal. A switched-off provider shows only the footer.
+ * API key and base URL, the ChatGPT sign-in and the models.
  */
-export function ProviderDetails({ provider, models, ctx, actions, availability, onRefresh }: {
+export function ProviderDetails({ provider, models, ctx, actions, availability, checking, onRefresh }: {
   provider: ProviderStatus; models: CatalogModelInfo[]; ctx: SectionContext; actions: ProviderActions;
-  availability: Availability; onRefresh: () => void;
+  availability: Availability; checking: boolean; onRefresh: () => void;
 }) {
   const tr = useT();
-  if (!provider.enabled) {
-    return <div className="prov-body"><ProviderFoot provider={provider} actions={actions} /></div>;
-  }
+  if (!provider.enabled) return <div className="prov-body">
+    <p className="prov-empty">{tr("web.providers.disabled_hint")}</p>
+    {!provider.builtin && <RemoveProvider provider={provider} actions={actions} />}
+  </div>;
+  const ready = provider.status === "ready";
+  const local = provider.id === "ollama";
   return <div className="prov-body">
-    {provider.status === "key_refused" && <RefusedNotice provider={provider} ctx={ctx} onRetry={onRefresh} />}
-    <KvRow label={tr("web.providers.api_key")} hint={provider.key_set ? undefined : tr("web.providers.foot_hint")}>
-      {provider.key_env
-        ? <SecretControl name={provider.key_env} secrets={ctx.secrets} onChanged={onRefresh} inline />
-        : <span className="hint">{tr("web.providers.no_key_needed")}</span>}
-    </KvRow>
-    <KvRow label={tr("web.providers.base_url")} hint={tr("web.providers.endpoint_hint")}>
+    {provider.status === "key_refused" && <RefusedNotice provider={provider} ctx={ctx} checking={checking} onRetry={onRefresh} />}
+    {provider.key_env && <KvRow label={tr("web.providers.api_key")}
+      hint={provider.key_set ? undefined : tr("web.providers.foot_hint")}>
+      <SecretControl name={provider.key_env} secrets={ctx.secrets} inline busy={checking}
+        onRecheck={provider.key_set && ready && !local ? onRefresh : undefined} onChanged={(next) => {
+          if (next || (provider.sign_in === "chatgpt" && ctx.runtime.view?.chatgpt?.connected)) onRefresh();
+          else void ctx.runtime.reload();
+        }} />
+    </KvRow>}
+    <KvRow label={tr("web.providers.base_url")} hint={tr(local
+      ? "web.providers.ollama_endpoint_hint" : "web.providers.endpoint_hint")}>
       <EndpointField key={provider.base_url ?? ""} provider={provider} actions={actions} />
+      {(local || (ready && !provider.key_env)) && <button type="button" className="button sbtn"
+        disabled={checking || !provider.base_url} onClick={onRefresh}>
+        <Icon name="retry" size={13} />{tr(local ? "web.providers.detect" : "web.providers.refresh")}
+      </button>}
     </KvRow>
     {provider.sign_in === "chatgpt" && <KvRow label={tr("web.models.chatgpt")}>
       <ChatGPTLine chatgpt={ctx.runtime.view?.chatgpt} provider={provider} ctx={ctx} onSignedIn={onRefresh} />
+      {ready && !provider.key_set && provider.key_env && <button type="button" className="button sbtn"
+        disabled={checking} onClick={onRefresh}>
+        <Icon name="retry" size={12} />{tr("web.providers.check_again")}
+      </button>}
     </KvRow>}
-    <ProviderModels provider={provider} models={models} availability={availability} onRefresh={onRefresh} />
-    <ProviderFoot provider={provider} actions={actions} />
+    <ProviderModels provider={provider} models={models} availability={availability} checking={checking}
+      overview={ctx.runtime.view?.models} roles={ctx.runtime.view?.settings ?? []}
+      onManualModels={(manual_models) => actions.update(provider.id, { manual_models })} />
+    {!provider.builtin && <RemoveProvider provider={provider} actions={actions} />}
   </div>;
 }
 
@@ -67,8 +83,8 @@ function EndpointField({ provider, actions }: { provider: ProviderStatus; action
     onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />;
 }
 
-/** Turn the provider off or on, and remove a provider the person added. */
-function ProviderFoot({ provider, actions }: { provider: ProviderStatus; actions: ProviderActions }) {
+/** Remove a provider the person added. */
+function RemoveProvider({ provider, actions }: { provider: ProviderStatus; actions: ProviderActions }) {
   const tr = useT();
   const remove = () => {
     confirmDialog({
@@ -77,12 +93,9 @@ function ProviderFoot({ provider, actions }: { provider: ProviderStatus; actions
     }).then((ok) => ok ? actions.remove(provider.id) : undefined).catch(() => undefined);
   };
   return <div className="prov-foot">
-    <button type="button" className="text-button" onClick={() => {
-      actions.update(provider.id, { enabled: !provider.enabled }).catch(() => undefined);
-    }}>{tr(provider.enabled ? "web.providers.turn_off" : "web.providers.turn_on")}</button>
-    {!provider.builtin && <button type="button" className="text-button danger" onClick={remove}>
+    <button type="button" className="button sbtn danger" onClick={remove}>
       {tr("web.providers.remove")}
-    </button>}
+    </button>
   </div>;
 }
 
@@ -91,8 +104,8 @@ function ProviderFoot({ provider, actions }: { provider: ProviderStatus; actions
  * the credential comes from and the shortest way out: remove a bad key when a
  * sign-in can take over, or replace it.
  */
-function RefusedNotice({ provider, ctx, onRetry }: {
-  provider: ProviderStatus; ctx: SectionContext; onRetry: () => void;
+function RefusedNotice({ provider, ctx, checking, onRetry }: {
+  provider: ProviderStatus; ctx: SectionContext; checking: boolean; onRetry: () => void;
 }) {
   const tr = useT();
   const chatgpt = ctx.runtime.view?.chatgpt;
@@ -121,7 +134,7 @@ function RefusedNotice({ provider, ctx, onRetry }: {
         {signInWaits && source === "file" && <button type="button" className="button primary" onClick={() => { switchToSignIn().catch(() => undefined); }}>
           {tr("web.providers.use_sign_in")}
         </button>}
-        <button type="button" className="button" onClick={onRetry}>
+        <button type="button" className="button" disabled={checking} onClick={onRetry}>
           <Icon name="retry" size={12} />{tr("web.providers.check_again")}
         </button>
       </div>

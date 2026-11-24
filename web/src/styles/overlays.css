@@ -39,7 +39,9 @@
 }
 .menu[data-placement="above"] { transform: translateY(-4px); }
 .menu.show { opacity: 1; transform: none; }
+.menu[data-match-width="exact"] { min-width: 0; }
 .menu.wide { max-width: min(340px, calc(100vw - 16px)); }
+.menu.select-popover:not(.wide) { min-width: 0; padding: 4px; border-radius: 10px; }
 .menu-h { padding: 5px 9px 3px; font-size: 11px; color: var(--text-3); }
 
 /* ── .menu-item ── */
@@ -48,22 +50,39 @@
   border: 0; background: transparent; border-radius: 7px; color: inherit;
   font-size: 13px; text-align: left; cursor: pointer;
 }
+.menu.select-popover:not(.wide) .menu-item { padding: 6px 7px; gap: 8px; border-radius: 6px; }
+.menu.select-popover:not(.wide) .menu-item.has-hint { padding: 7px; }
 .menu-item.has-hint .menu-label, .mi-main > span:first-child { color: var(--text); }
-.menu-item:not(:disabled):hover, .menu-item:not(:disabled):focus, .menu-item:focus-visible { background: var(--bg-hover); outline: none; }
-.menu-item[aria-checked="true"] { color: var(--text); }
+.menu-item:not(:disabled):focus { outline: none; }
+.menu-item:where(:not(.menu-item-static)):not(:disabled):hover { background: var(--bg-hover); outline: none; }
+.menu-item:not(:disabled):focus-visible { background: var(--bg-active); outline: none; }
+.menu-item-static { cursor: default; }
+.menu-item[aria-checked="true"] { color: var(--text); font-weight: 500; }
+.menu.select-popover:not(.wide) .menu-item[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.menu.select-popover:not(.wide) .menu-item[aria-checked="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.menu.select-popover:not(.wide) .menu-item[aria-checked="true"]:focus-visible {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
-.menu-item.danger, .menu-item.danger .ic, .menu-item.danger .menu-icon { color: var(--danger); }
-.menu-item.danger:not(:disabled):hover, .menu-item.danger:not(:disabled):focus, .menu-item.danger:focus-visible {
+.menu-icon, .menu-item > .ic { flex: 0 0 15px; width: 15px; display: grid; place-items: center; color: var(--text-3); }
+.menu-item.danger, .menu-item.danger .menu-label, .menu-item.danger > .ic, .menu-item.danger .menu-icon {
+  color: var(--danger);
+}
+.menu-item.danger:not(:disabled):hover, .menu-item.danger:not(:disabled):focus-visible {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
-.menu-icon, .menu-item .ic { flex: 0 0 15px; width: 15px; display: grid; place-items: center; color: var(--text-3); }
 .menu-copy, .mi-main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.4; }
 .menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu[data-match-width="exact"] .menu-label { white-space: normal; overflow-wrap: anywhere; }
 .menu-hint, .menu-item small { color: var(--text-3); font-size: 11.5px; line-height: 1.4; white-space: normal; }
 .menu-check, .mi-check { flex: none; margin-left: auto; color: var(--accent); display: grid; place-items: center; }
 .menu-sep, .menu-separator { height: 1px; margin: 4px 2px; background: var(--border); }
 /* Select trigger (replaces native <select>; the list is a .menu). */
-.select-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; text-align: left; cursor: pointer; }
+.select-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; border-radius: 7px; text-align: left; cursor: pointer; }
 .select-trigger .select-icon { flex: none; display: grid; place-items: center; color: inherit; }
 .select-trigger .select-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-pill.select-trigger[aria-expanded="true"] .select-caret { transform: none; }
@@ -84,13 +103,16 @@
 }
 .small-dialog h2 { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--text-primary); line-height: 1.4; overflow-wrap: anywhere; }
 .small-dialog p { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
-.small-dialog input, .small-dialog textarea {
+.small-dialog input, .small-dialog textarea, .menu-search input {
   width: 100%; padding: 7px 9px; font: inherit; font-size: var(--text-sm); color: var(--text-primary);
   background: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); outline: none;
 }
 .small-dialog textarea { resize: vertical; font-family: var(--font-mono); font-size: var(--text-xs); }
-.small-dialog input:focus, .small-dialog textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.small-dialog input:focus, .small-dialog textarea:focus, .menu-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 .small-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.menu-search { position: relative; display: block; }
+.menu-search > svg { position: absolute; inset-inline-start: 9px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.menu-search input { padding-inline-start: 30px; }
 /* Folder picker. */
 .folder-dialog { width: min(520px, 100%); }
 .folder-list {

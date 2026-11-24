@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { Grants } from "../../types";
+import { Icon } from "../ui/Icon";
 import { InlineSelect } from "../ui/InlineSelect";
 import { useGrantMutate } from "./useGrantMutate";
 
@@ -19,10 +20,8 @@ export function PermissionGrantManualAdd({ sessionId, grants, update }: {
   return <div className="grant-add-section" aria-label={tr("web.add_rule")}>
     <details className="grant-add-card">
       <summary className="grant-add-summary">
-        <span className="grant-add-summary-copy">
-          <span className="grant-add-title">{tr("web.add_rule")}</span>
-          <span className="grant-add-hint">{tr("web.add_rule_hint")}</span>
-        </span>
+        <Icon name="plus" size={12} />
+        <span className="grant-add-title">{tr("web.add_rule")}</span>
       </summary>
       <div className="grant-add-body">
         {error && <p className="form-error" role="alert">{error}</p>}

@@ -56,7 +56,7 @@ export function SettingsFrame({
   </button>;
   return <div className={`overlay set-ov${shown && entered ? " show" : ""}`} inert={!shown}
     onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.(); }}>
-    <div ref={frame} className={`settings-layout settings cap-page${searching ? " searching" : ""}`}
+    <div ref={frame} className={`settings-layout settings${searching ? " searching" : ""}`}
       role="dialog" aria-modal="true" aria-labelledby="settings-title" onKeyDown={keys}>
       <nav className="settings-nav set-nav" aria-label={tr("web.settings.sections")}>
         <div className="set-nav-top"><h1 id="settings-title">{tr("web.settings")}</h1><Saved notice={notice} />{dismiss(true)}</div>
@@ -68,7 +68,7 @@ export function SettingsFrame({
       </nav>
       <div className="set-main">
         <header className="set-head"><h2>{title}</h2><Saved notice={notice} /><span className="spacer" />{dismiss(false)}</header>
-        {notice.tone !== "ok" && <PanelNotice notice={notice} />}
+        {notice.tone === "error" && <div className="runtime-notice"><PanelNotice notice={notice} /></div>}
         {children}
       </div>
     </div>
@@ -76,7 +76,9 @@ export function SettingsFrame({
 }
 
 function Saved({ notice }: { notice: Notice }) {
-  return <span className={`set-saved${notice.tone === "ok" ? " show" : ""}`} role="status">
-    {notice.tone === "ok" && <><Icon name="check" strokeWidth={2.2} size={13} />{notice.text}</>}
+  const visible = notice.tone === "ok" || notice.tone === "busy";
+  return <span className={`set-saved${visible ? " show" : ""}`} role="status">
+    {notice.tone === "ok" && <Icon name="check" strokeWidth={2.2} size={13} />}
+    {visible && notice.text}
   </span>;
 }

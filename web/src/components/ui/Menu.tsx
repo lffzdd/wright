@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect, useLayoutEffect, useRef, useState,
+  type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { placeMenu, type MenuPlacement } from "./menuPosition";
 
-export type MenuEntry = {
+type MenuAction = {
   label: string;
   onSelect: () => void;
   icon?: ReactNode;
@@ -12,13 +15,20 @@ export type MenuEntry = {
   disabled?: boolean;
   /** Set for single-choice menus; renders a radio item. */
   checked?: boolean;
-} | "separator" | { section: string };
+};
+
+export type MenuEntry = MenuAction | "separator" | { section: string };
 
 export type Anchor = { left: number; right: number; top: number; bottom: number };
 
 /** A small floating menu positioned next to an anchor rect or a pointer position. */
-export function MenuPopover({ anchor, items, onClose, label, header, align = "end", placement = "auto", wide = false, className = "", matchWidth = false }: {
+export function MenuPopover({
+  anchor, anchorRef, items, onClose, label, header,
+  align = "end", placement = "auto", wide = false, className = "", matchWidth = false,
+}: {
   anchor: Anchor;
+  /** Trigger element to exclude from outside-click dismissal so clicking it toggles cleanly. */
+  anchorRef?: RefObject<HTMLElement | null>;
   items: MenuEntry[];
   onClose: (restoreFocus: boolean) => void;
   label?: string;
@@ -28,8 +38,8 @@ export function MenuPopover({ anchor, items, onClose, label, header, align = "en
   placement?: MenuPlacement;
   wide?: boolean;
   className?: string;
-  /** Make the menu at least as wide as the anchor (form fields); composer menus leave this off. */
-  matchWidth?: boolean;
+  /** Use the anchor as a minimum width, or match its width exactly. */
+  matchWidth?: boolean | "exact";
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
@@ -39,7 +49,7 @@ export function MenuPopover({ anchor, items, onClose, label, header, align = "en
     if (!node) return;
     const rect = node.getBoundingClientRect();
     setPosition(placeMenu(anchor, rect, align, placement));
-  }, [anchor, align, placement]);
+  }, [anchor, align, placement, matchWidth]);
   useEffect(() => {
     if (!position) { setShown(false); return; }
     const frame = window.requestAnimationFrame(() => setShown(true));
@@ -51,16 +61,22 @@ export function MenuPopover({ anchor, items, onClose, label, header, align = "en
     first?.focus({ preventScroll: true });
     first?.scrollIntoView?.({ block: "nearest" });
     const closeOutside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) onClose(false);
+      const target = event.target as Node;
+      if (!ref.current?.contains(target) && !anchorRef?.current?.contains(target)) onClose(false);
     };
     const closeOnResize = () => onClose(false);
+    const closeOnScroll = (event: Event) => {
+      if (!ref.current?.contains(event.target as Node)) onClose(false);
+    };
     window.addEventListener("pointerdown", closeOutside, true);
     window.addEventListener("resize", closeOnResize);
+    window.addEventListener("scroll", closeOnScroll, true);
     return () => {
       window.removeEventListener("pointerdown", closeOutside, true);
       window.removeEventListener("resize", closeOnResize);
+      window.removeEventListener("scroll", closeOnScroll, true);
     };
-  }, [onClose]);
+  }, [anchorRef, onClose]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -76,11 +92,13 @@ export function MenuPopover({ anchor, items, onClose, label, header, align = "en
     ref={ref}
     className={`menu-popover menu${wide ? " wide" : ""}${shown ? " show" : ""}${className ? ` ${className}` : ""}`}
     data-placement={placement}
+    data-match-width={matchWidth === "exact" ? "exact" : undefined}
     role="menu"
     aria-label={label}
     style={{
       ...(position ? { left: position.left, top: position.top } : { left: anchor.left, top: anchor.bottom + 6, visibility: "hidden" as const }),
-      ...(matchWidth ? { minWidth: Math.round(anchor.right - anchor.left) } : {}),
+      ...(matchWidth === true ? { minWidth: anchor.right - anchor.left } : {}),
+      ...(matchWidth === "exact" ? { width: anchor.right - anchor.left } : {}),
     }}
     onKeyDown={onKeyDown}
     onClick={(event) => event.stopPropagation()}
@@ -92,22 +110,31 @@ export function MenuPopover({ anchor, items, onClose, label, header, align = "en
         return <div className="menu-separator menu-sep" role="separator" key={`separator-${index}`} />;
       }
       if ("section" in item) return <div className="menu-h" key={`section-${index}-${item.section}`}>{item.section}</div>;
-      return <button
-        type="button"
-        key={`${index}-${item.label}`}
+      return <MenuItem key={`${index}-${item.label}`} item={item}
         role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-        aria-checked={item.checked === undefined ? undefined : item.checked}
-        className={`menu-item${item.danger ? " danger" : ""}${item.hint ? " has-hint" : ""}`}
-        disabled={item.disabled}
-        onClick={() => { onClose(true); item.onSelect(); }}
-      >
-        {item.icon ? <span className="menu-icon ic">{item.icon}</span> : null}
-        <span className="menu-copy mi-main"><span className="menu-label">{item.label}</span>
-          {item.hint && <small className="menu-hint">{item.hint}</small>}</span>
-        {item.checked && <span className="menu-check mi-check"><Icon name="check" size={14} strokeWidth={2.2} /></span>}
-      </button>;
+        onClick={() => { onClose(true); item.onSelect(); }} />;
     })}
   </div>, document.body);
+}
+
+/** Shared option appearance for menus and selection panels. */
+export function MenuItem({ item, role, onClick, end }: {
+  item: Omit<MenuAction, "onSelect">;
+  role?: "menuitem" | "menuitemradio";
+  onClick?: () => void;
+  end?: ReactNode;
+}) {
+  const className = `menu-item${item.danger ? " danger" : ""}${item.hint ? " has-hint" : ""}`;
+  const contents = <>
+    {item.icon ? <span className="menu-icon ic">{item.icon}</span> : null}
+    <span className="menu-copy mi-main"><span className="menu-label">{item.label}</span>
+      {item.hint && <small className="menu-hint">{item.hint}</small>}</span>
+    {item.checked && <span className="menu-check mi-check"><Icon name="check" size={14} strokeWidth={2.2} /></span>}
+    {end}
+  </>;
+  if (!onClick) return <div className={`${className} menu-item-static`}>{contents}</div>;
+  return <button type="button" role={role} aria-checked={item.checked} className={className}
+    disabled={item.disabled} onClick={onClick}>{contents}</button>;
 }
 
 export function rectOf(element: Element): Anchor {
@@ -116,14 +143,18 @@ export function rectOf(element: Element): Anchor {
 }
 
 /** A trigger button that opens a {@link MenuPopover}. */
-export function MenuButton({ label, items, children, className = "icon-button", align = "end", wide = false, title }: {
+export function MenuButton({
+  label, items, children, className = "icon-button", align = "end", wide = false, matchWidth = false, title, header,
+}: {
   label: string;
   items: MenuEntry[] | (() => MenuEntry[]);
   children: ReactNode;
   className?: string;
   align?: "start" | "end";
   wide?: boolean;
+  matchWidth?: boolean | "exact";
   title?: string;
+  header?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -146,7 +177,8 @@ export function MenuButton({ label, items, children, className = "icon-button", 
         setAnchor((current) => current ? null : rect);
       }}
     >{children}</button>
-    {anchor && <MenuPopover anchor={anchor} items={typeof items === "function" ? items() : items} onClose={close} label={label} align={align} wide={wide} />}
+    {anchor && <MenuPopover anchor={anchor} anchorRef={trigger} items={typeof items === "function" ? items() : items}
+      onClose={close} label={label} align={align} wide={wide} matchWidth={matchWidth} header={header} />}
   </>;
 }
 

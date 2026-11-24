@@ -97,6 +97,7 @@ class LLMClient(ILLMProvider):
         # Set by composition from the built-in list and llm.prices.
         self.price_book: PriceBook | None = None
         self.usage_ledger: UsageLedger | None = None
+        self.session_id: str | None = None
         self.monthly_budget: Callable[[], int] = lambda: 0
         self.max_output_tokens = 0
         self.reasoning_effort = "default"
@@ -243,9 +244,11 @@ class LLMClient(ILLMProvider):
         # The Messages adapter has separate cache-write prices and cannot yet
         # prove a request's upper bound.
         bound = self._cost_bound(model, output_limit) if transport != "messages" else None
-        identity = ledger.begin(budget, bound if budget else None)
+        identity = ledger.begin(budget, bound if budget else None, session_id=self.session_id)
         cost = None
         tokens = 0
+        input_tokens = 0
+        output_tokens = 0
         try:
             for event in self._request(
                 request, tools=tools, response_format=response_format, budgeted=bool(budget), output_limit=output_limit,
@@ -253,10 +256,12 @@ class LLMClient(ILLMProvider):
                 if isinstance(event, UsageEvent):
                     cost = event.cost_usd
                     usage = usage_from_provider(event.usage)
-                    tokens = usage.prompt_tokens + usage.completion_tokens
+                    input_tokens = usage.prompt_tokens
+                    output_tokens = usage.completion_tokens
+                    tokens = input_tokens + output_tokens
                 yield event
         finally:
-            ledger.settle(identity, cost, tokens)
+            ledger.settle(identity, cost, tokens, input_tokens=input_tokens, output_tokens=output_tokens)
 
     def _cost_bound(self, model: str, output_limit: int) -> float | None:
         price = self.price_book.price_for(model) if self.price_book else None

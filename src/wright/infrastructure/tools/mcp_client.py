@@ -78,16 +78,18 @@ class McpServerConfig:
     url: str | None = None
     headers: dict[str, str] | None = None
     config_file: Path | None = None
+    enabled: bool = True
 
 
-def load_mcp_config(path: Path) -> list[McpServerConfig]:
+def load_mcp_config(path: Path, *, include_disabled: bool = False) -> list[McpServerConfig]:
     """读一份 mcp.json,解析出所有 server 配置(stdio / sse / http 三种 transport)。
 
     格式:{"mcpServers": {"<name>": {...}}},条目里:
-      - stdio:{"command", "args"?, "env"?}(或显式 "type": "stdio")。
-      - sse  :{"type": "sse",  "url", "headers"?}。
-      - http :{"type": "http", "url", "headers"?}("streamable-http" 同义)。
+      - stdio:{"command", "args"?, "env"?, "enabled"?}(或显式 "type": "stdio")。
+      - sse  :{"type": "sse",  "url", "headers"?, "enabled"?}。
+      - http :{"type": "http", "url", "headers"?, "enabled"?}("streamable-http" 同义)。
     transport 优先看 type;缺省时由字段推断(有 command → stdio,有 url → http)。
+    ``enabled: false`` 的条目默认跳过(不随会话启动);传入 ``include_disabled=True`` 时保留。
     缺关键字段(stdio 无 command / 远端无 url)→ 跳过并 warn。
     文件不存在 → 返回空列表(没配 MCP 是正常情况,不报错)。
     """
@@ -110,6 +112,10 @@ def load_mcp_config(path: Path) -> list[McpServerConfig]:
             logger.warning("skipping MCP server %r: config is not an object", name)
             continue
 
+        enabled = entry.get("enabled") is not False
+        if not enabled and not include_disabled:
+            continue
+
         # transport:显式 type 优先(streamable-http 归一为 http),否则按字段推断。
         transport = entry.get("type")
         if transport == "streamable-http":
@@ -129,6 +135,7 @@ def load_mcp_config(path: Path) -> list[McpServerConfig]:
                     command=command,
                     args=list(entry.get("args") or []),
                     env=entry.get("env"),
+                    enabled=enabled,
                 )
             )
         elif transport in ("sse", "http"):
@@ -143,6 +150,7 @@ def load_mcp_config(path: Path) -> list[McpServerConfig]:
                     url=url,
                     headers=entry.get("headers"),
                     config_file=path,
+                    enabled=enabled,
                 )
             )
         else:
@@ -154,13 +162,13 @@ def load_mcp_config(path: Path) -> list[McpServerConfig]:
     return configs
 
 
-def load_mcp_configs(paths: Sequence[Path]) -> list[McpServerConfig]:
-    """按顺序加载多份 mcp.json,后出现的同名 server 覆盖前面的。"""
+def load_mcp_configs(paths: Sequence[Path], *, include_disabled: bool = False) -> list[McpServerConfig]:
+    """按顺序加载多份 mcp.json,后出现的同名 server 覆盖前面的(含停用状态)。"""
     by_name: dict[str, McpServerConfig] = {}
     for path in paths:
-        for config in load_mcp_config(path):
+        for config in load_mcp_config(path, include_disabled=True):
             by_name[config.name] = config
-    return list(by_name.values())
+    return [config for config in by_name.values() if include_disabled or config.enabled]
 
 
 class McpManager:
@@ -361,7 +369,12 @@ class McpManager:
             return {"status": "connected", "tool_count": len(tools.tools), "log": ["connected", "tools_listed"]}
         except Exception as exc:
             status = _failed_status(exc)
-            return {"status": status["status"], "tool_count": 0, "log": [status["status"]]}
+            return {
+                "status": status["status"],
+                "tool_count": 0,
+                "log": [status["status"]],
+                "error": status["error"],
+            }
         finally:
             if browser is not None:
                 browser.close()

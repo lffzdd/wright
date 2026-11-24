@@ -1,11 +1,24 @@
 import { useT } from "../../../i18n";
+import { toolLabel } from "../../cards/toolKinds";
+import { confirmDialog } from "../../ui/dialogs";
+import { Icon, type IconName } from "../../ui/Icon";
 import { Switch, Tag } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
+import { TextSetting } from "./fields";
 import { McpCard } from "./McpCard";
 import type { HooksState, SkillSwitchesState } from "./resources";
 import { SecretRow } from "./SecretField";
 
-const TOOL_NAMES = ["read", "grep", "glob", "edit", "write", "shell", "web_fetch", "spawn_agent"];
+const TOOL_ICONS = {
+  read: "eye",
+  grep: "search",
+  glob: "folder",
+  edit: "edit",
+  write: "filePlus",
+  shell: "terminal",
+  web_fetch: "globe",
+  spawn_agent: "sparkle",
+} as const satisfies Record<string, IconName>;
 
 export function toolsEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
@@ -13,18 +26,31 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
   const skillTerms = [tr("web.skills.title"), "skills.disabled", ...(ctx.skills.data?.skills ?? []).map((skill) => `${skill.id} ${skill.name}`)].join(" ");
   const disabled = ctx.runtime.item("tools.disabled");
   const off = Array.isArray(disabled?.value) ? disabled.value.map(String) : [];
-  const tools = disabled ? TOOL_NAMES.map((name): Entry => ({
-    id: name, group: "builtins", terms: name,
-    node: <div className="settings-row srow">
-      <code className="row-t">{name}</code>
-      <Switch label={tr("web.tools.toggle", { name })} checked={!off.includes(name)} disabled={disabled.env_override}
-        onChange={(enabled) => void ctx.runtime.save("tools.disabled",
-          enabled ? off.filter((item) => item !== name) : [...off, name], "user")} />
-    </div>,
-  })) : [];
+  const tools = disabled ? Object.entries(TOOL_ICONS).map(([name, icon]): Entry => {
+    const label = toolLabel(name);
+    const hint = tr(`web.tools.builtin.${name}`);
+    return {
+      id: name, group: "builtins", terms: [name, label, hint].join(" "),
+      node: <div className="settings-row srow">
+        <div className="runtime-meta row-txt">
+          <div className="row-t settings-tool-title">
+            <span className="settings-tool-icon" aria-hidden="true"><Icon name={icon} size={13} /></span>
+            <code>{label}</code>
+          </div>
+          <p className="hint">{hint}</p>
+        </div>
+        <Switch label={tr("web.tools.toggle", { name: label })} checked={!off.includes(name)}
+          disabled={disabled.env_override} onChange={(enabled) => void ctx.runtime.save("tools.disabled",
+            enabled ? off.filter((item) => item !== name) : [...off, name], "user")} />
+      </div>,
+    };
+  }) : [];
+  const timeoutItem = ctx.runtime.item("tools.shell_timeout");
   return present([
     ...tools,
-    ctx.row("tools.shell_timeout", {}, "shell"),
+    timeoutItem && ctx.row("tools.shell_timeout", {
+      control: (props) => <TextSetting item={timeoutItem} {...props} suffix={tr("web.settings.unit_seconds")} />,
+    }, "shell"),
     ctx.row("tools.shell_output", {}, "shell"),
     ctx.row("tools.web_search", {}, "search"),
     ...searchKeys.map((name): Entry => ({
@@ -38,10 +64,21 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
 }
 
 export function mcpEntries(ctx: SectionContext): Entry[] {
-  const terms = [ctx.tr("web.mcp.title"), "MCP mcp.json", ...(ctx.mcp.data?.servers ?? []).map((server) => server.name)];
+  const { tr } = ctx;
+  const terms = [tr("web.mcp.title"), "MCP mcp.json", ...(ctx.mcp.data?.servers ?? []).map((server) => server.name)];
+  const trustItem = ctx.runtime.item("mcp.trust_project");
+  const onTrustProject = trustItem && !trustItem.env_override ? async () => {
+    const ok = await confirmDialog({
+      title: tr("web.permissions.confirm.mcp.trust_project"),
+      message: tr("web.permissions.confirm.mcp.trust_project.hint"),
+      danger: true,
+    });
+    if (ok) await ctx.runtime.save("mcp.trust_project", true, "user");
+  } : undefined;
   return [{
-    id: "mcp", group: "mcp", terms: terms.join(" "),
-    node: <McpCard key={ctx.projectId ?? ""} mcp={ctx.mcp} hasProject={Boolean(ctx.projectId)} live={ctx.liveMcp} />,
+    id: "mcp", terms: terms.join(" "),
+    node: <McpCard key={ctx.projectId ?? ""} mcp={ctx.mcp} hasProject={Boolean(ctx.projectId)}
+      live={ctx.liveMcp} onTrustProject={onTrustProject} />,
   }];
 }
 

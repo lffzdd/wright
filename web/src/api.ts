@@ -1,9 +1,8 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, SkillView, ChangeActionResult, ChangePatch,
   ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, McpConfigView, McpServerForm,
-  PermissionDefaultsView, ProviderForm, ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView,
-  SessionSummary, SettingScope,
-  SkillSwitchesView, Snapshot,
+  ModelUsageView, PermissionDefaultsView, ProviderForm, ProviderStatus, ReviewSummary, RuntimeSettingsView,
+  SandboxStatus, SecretsView, SessionSummary, SettingScope, SkillSwitchesView, Snapshot,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
 
@@ -47,13 +46,7 @@ export const api = {
   }) => json<{ revision: string; files: string[]; changes: Array<{ path: string; keys: string[] }>; applied: boolean }>(`${settingsPath(projectId)}/configuration`, {
     method: "POST", body: JSON.stringify(body),
   }),
-  modelUsage: () => json<{
-    month: string;
-    days: Array<{
-      day: string; cost_usd: number; tokens: number; requests: number;
-      unknown: number; reserved_usd: number; pending: number;
-    }>;
-  }>("/api/v1/settings/usage"),
+  modelUsage: () => json<ModelUsageView>("/api/v1/settings/usage"),
   release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),
   preferences: () => json<{
@@ -115,8 +108,13 @@ export const api = {
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   mcpConfig: (projectId: string | null) => json<McpConfigView>(`${settingsPath(projectId)}/mcp`),
   saveMcpServer: (projectId: string | null, name: string, body: McpServerForm) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
+  setMcpServerEnabled: (projectId: string | null, scope: SettingScope, name: string, enabled: boolean) =>
+    json<McpConfigView>(
+      `${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/enabled`,
+      { method: "PUT", body: JSON.stringify({ enabled }) },
+    ),
   checkMcp: (projectId: string | null, scope: SettingScope, name: string, authenticate: boolean) =>
-    json<{ status: string; tool_count: number; log: string[] }>(
+    json<{ status: string; tool_count: number; log: string[]; error?: string | null }>(
       `${settingsPath(projectId)}/mcp/${scope}/${encodeURIComponent(name)}/check?authenticate=${authenticate}`,
       { method: "POST" },
     ),

@@ -262,7 +262,8 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/permissions/rules` | `{"effect": "deny" \| "ask", "scope", "text"}` adds a rule |
 | `DELETE /settings/permissions/rules/{scope}/{id}` | removes a rule; built-in rules are refused |
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
-| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, and a `null` value keeps the stored one |
+| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
+| `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
 /api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET

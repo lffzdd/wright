@@ -54,6 +54,7 @@ class ProviderSpec:
 
     # Models whose protocol differs from the provider's, as (model, protocol).
     model_protocols: tuple[tuple[str, str], ...] = ()
+    manual_models: tuple[str, ...] = ()
 
     def protocol_for(self, model: str | None = None) -> str:
         """The API ``model`` speaks: its own, the provider's, or derived from the endpoint's host."""
@@ -87,6 +88,7 @@ class ProviderSpec:
             "sign_in": self.sign_in,
             "needs_base_url": self.needs_base_url,
             "model_protocols": dict(self.model_protocols),
+            "manual_models": list(self.manual_models),
         }
 
 
@@ -129,8 +131,8 @@ PROVIDER_TEMPLATES: tuple[ProviderSpec, ...] = (
 
 _BUILTIN_IDS = frozenset(item.id for item in BUILTIN_PROVIDERS)
 # What a user entry may change on a built-in provider.
-_BUILTIN_FIELDS = frozenset({"base_url", "enabled"})
-_CUSTOM_FIELDS = frozenset({"name", "base_url", "key_env", "protocol", "enabled", "model_protocols"})
+_BUILTIN_FIELDS = frozenset({"base_url", "enabled", "manual_models"})
+_CUSTOM_FIELDS = _BUILTIN_FIELDS | {"name", "key_env", "protocol", "model_protocols"}
 
 
 def default_key_env(provider_id: str) -> str:
@@ -166,7 +168,7 @@ def check_key_env(value: object, label: str) -> str:
 def _builtin_entry(base: ProviderSpec, entry: Mapping[str, Any]) -> ProviderSpec:
     unknown = set(entry) - _BUILTIN_FIELDS
     if unknown:
-        raise ProviderConfigError(f"{base.name} only takes base_url and enabled, not {', '.join(sorted(unknown))}")
+        raise ProviderConfigError(f"{base.name} only takes base_url, enabled and manual_models, not {', '.join(sorted(unknown))}")
     result = base
     if "base_url" in entry:
         raw = entry["base_url"]
@@ -175,6 +177,8 @@ def _builtin_entry(base: ProviderSpec, entry: Mapping[str, Any]) -> ProviderSpec
         if not isinstance(entry["enabled"], bool):
             raise ProviderConfigError(f"{base.name} enabled must be true or false")
         result = replace(result, enabled=entry["enabled"])
+    if "manual_models" in entry:
+        result = replace(result, manual_models=_manual_models(base.id, entry["manual_models"]))
     return result
 
 
@@ -195,7 +199,21 @@ def _custom_entry(provider_id: str, entry: Mapping[str, Any]) -> ProviderSpec:
     return ProviderSpec(
         provider_id, name, base_url, key_env, protocol=protocol, enabled=enabled, hosts=(host,),
         model_protocols=_model_protocols(provider_id, entry.get("model_protocols")),
+        manual_models=_manual_models(provider_id, entry.get("manual_models")),
     )
+
+
+def _manual_models(provider_id: str, value: object) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or len(value) > 200:
+        raise ProviderConfigError(f"provider {provider_id} manual_models must be a list of up to 200 model IDs")
+    models: dict[str, str] = {}
+    for model in value:
+        if not isinstance(model, str) or not model or len(model) > 256 or any(char.isspace() for char in model):
+            raise ProviderConfigError(f"provider {provider_id} has an invalid manual model ID")
+        models.setdefault(model.lower(), model)
+    return tuple(models.values())
 
 
 def _model_protocols(provider_id: str, value: object) -> tuple[tuple[str, str], ...]:

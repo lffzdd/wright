@@ -112,6 +112,41 @@ describe("Select", () => {
     fireEvent.click(screen.getByRole("button", { name: "Letter" }));
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("closes when the open trigger is clicked again or an ancestor scrolls", () => {
+    render(<div className="scroller">
+      <Select ariaLabel="Letter" value="a" options={options} onChange={() => undefined} />
+    </div>);
+    const trigger = screen.getByRole("button", { name: "Letter" });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("menu")).toBeTruthy();
+
+    fireEvent.pointerDown(trigger);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.click(trigger);
+    const menu = screen.getByRole("menu");
+    fireEvent.scroll(menu);
+    expect(screen.getByRole("menu")).toBeTruthy();
+
+    fireEvent.scroll(trigger.parentElement as HTMLElement);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("aligns to the trigger end and matches trigger width when requested", () => {
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, right: left + width, top, bottom: top + height, width, height, x: left, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute("role") === "menu" ? rect(0, 0, 240, 120) : rect(400, 100, 200, 32);
+    });
+    render(<Select ariaLabel="Letter" value="a" options={options} align="end" matchWidth onChange={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Letter" }));
+    const menu = screen.getByRole("menu");
+    expect(menu.style.minWidth).toBe("200px");
+    expect(menu.style.left).toBe("360px");
+  });
 });
 
 describe("SessionRail rows", () => {

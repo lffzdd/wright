@@ -87,13 +87,12 @@ export function InspectorPermissionActivity({ state, sessionId, respond }: {
     <section className="permission-log">
       <div className="sec-title pm-sec">
         <span>{tr("web.permissions.log")}</span>
-        <span>{tr("web.permissions.log_summary", {
+        {totalCalls > 0 && <span className="sec-meta">{tr("web.permissions.log_summary", {
           total: totalCalls,
           asked: askedCount,
           denied: deniedCount,
-        })}</span>
+        })}</span>}
       </div>
-      <p className="hint audit-note">{tr("web.permissions.log.coverage")}</p>
       <div className="pm-filter">
         <SegmentedControl ariaLabel={tr("web.permissions.log")} value={filter} onChange={setFilter}
           options={FILTERS.map((value) => ({ value, label: tr(`web.permissions.log.${value}`) }))} />
@@ -102,8 +101,7 @@ export function InspectorPermissionActivity({ state, sessionId, respond }: {
           {tr("web.permissions.log.show_reads")} {readOnlyCount}
         </label>
       </div>
-      {rows.length === 0 && <p className="hint ft-none">{tr("web.permissions.log.empty")}</p>}
-      <ul className="plog">
+      {rows.length === 0 ? <p className="rule-empty">{tr("web.permissions.log.empty")}</p> : <ul className="plog">
         {rows.map((row) => {
           return <li key={row.id} className={`pl ${row.decision} ${TONES[row.decision]}`}>
             <span className="pl-ic"><Icon name={ICONS[row.decision]} size={12} strokeWidth={2.2} /></span>
@@ -111,14 +109,17 @@ export function InspectorPermissionActivity({ state, sessionId, respond }: {
               <div className="pl-top"><span className="pl-tool">{row.tool}</span>
                 {row.target && <code className="pl-target" title={row.target}>{row.target}</code>}
               </div>
-              <div className="pl-why">{tr(`web.permissions.log.${row.decision}`)}{row.rule && <> · <code>{row.rule}</code></>}</div>
+              <div className="pl-why">
+                {tr(`web.permissions.log.${row.decision}`)}
+                {row.rule && <> · <code>{row.rule}</code></>}
+              </div>
             </div>
             {row.timestamp && <span className="pl-time">
               {new Date(row.timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
             </span>}
           </li>;
         })}
-      </ul>
+      </ul>}
     </section>
   </div>;
 }

@@ -9,13 +9,19 @@ import { display, fileValue } from "./useRuntimeSettings";
 
 /** What every row needs from the page. */
 export type FieldContext = {
-  save: (key: string, value: unknown, scope: SettingScope) => Promise<void>;
+  save: (key: string, value: unknown, scope: SettingScope) => Promise<boolean>;
   showKeys: boolean;
   /** A project is open, so project-safe keys can be set for it alone. */
   hasProject: boolean;
 };
 
-export type ControlProps = { label: string; stored: unknown; disabled: boolean; apply: (value: unknown) => void };
+export type ControlProps = {
+  label: string;
+  stored: unknown;
+  disabled: boolean;
+  apply: (value: unknown) => void;
+  actions: MenuEntry[];
+};
 
 /** The label of a key, falling back to the server's description for the hint. */
 export function useSettingText(item: RuntimeSetting): { label: string; hint: string } {
@@ -38,23 +44,33 @@ function initialScope(item: RuntimeSetting, hasProject: boolean): SettingScope {
  * (set it for this project only, go back to the user value, reset). A value
  * from the environment locks the row; the page header lists every such key.
  */
-export function SettingRow({ item, ctx, control, stacked = false, problem, confirm, children }: {
+export function SettingRow({
+  item, ctx, control, stacked = false, dim = false, problem, advice, confirm,
+  showMenu = true, showHeading = true, resetInControl = false, children,
+}: {
   item: RuntimeSetting;
   ctx: FieldContext;
   /** Replaces the default control for this kind. */
   control?: (props: ControlProps) => ReactNode;
   /** Full-width control below the text instead of beside it. */
   stacked?: boolean;
+  /** Inactive because another setting makes this one have no effect. */
+  dim?: boolean;
   /** A blocking problem with the effective value, such as a model no session can reach. */
   problem?: string;
+  advice?: string;
   /** Asked before a value is written; false keeps the old one. */
   confirm?: (value: unknown) => Promise<boolean>;
+  showMenu?: boolean;
+  showHeading?: boolean;
+  resetInControl?: boolean;
   children?: ReactNode;
 }) {
   const tr = useT();
   const { label, hint } = useSettingText(item);
   const [scope, setScope] = useState<SettingScope>(() => initialScope(item, ctx.hasProject));
-  const projectSafe = ctx.hasProject && item.scopes.includes("project");
+  const canScopeProject = item.scopes.includes("project");
+  const projectSafe = ctx.hasProject && canScopeProject;
   const locked = item.env_override;
   const editable = item.scopes.includes(scope) && !locked;
   const stored = fileValue(item, scope);
@@ -63,41 +79,49 @@ export function SettingRow({ item, ctx, control, stacked = false, problem, confi
     ctx.save(item.key, value, target).catch(() => undefined);
   };
   const apply = (value: unknown) => {
-    if (!confirm || value === null) { write(value); return; }
-    confirm(value).then((ok) => { if (ok) write(value); }).catch(() => undefined);
+    const next = scope === "user" && value === item.default ? null : value;
+    if (!confirm || next === null) { write(next); return; }
+    confirm(next).then((ok) => { if (ok) write(next); }).catch(() => undefined);
   };
-  const body = control
-    ? control({ label, stored, disabled: !editable, apply })
-    : <SettingControl item={item} label={label} stored={stored} disabled={!editable} apply={apply} />;
   const projectSet = item.project_value !== null && item.project_value !== undefined;
-  const menu = rowMenu({ tr, projectSafe, scope, isSet: isSet && editable, projectSet, locked, setScope, write });
+  const actions = canScopeProject ? rowMenu({
+    tr, projectSafe, scope, isSet: isSet && editable && !resetInControl, projectSet, locked, setScope, write,
+  }) : [];
+  const body = control
+    ? control({ label, stored, disabled: !editable || dim, apply, actions })
+    : <SettingControl item={item} label={label} stored={stored} disabled={!editable || dim} apply={apply} />;
+  const menu = showMenu && actions.length > 0 ? <div className="settings-row-tools">
+    <MenuButton label={tr("web.settings.row.more", { name: label })} items={actions}>
+      <Icon name="dots" size={16} />
+    </MenuButton>
+  </div> : null;
   // Editing one file while the other decides: say what is in effect.
   const elsewhere = !locked && item.source !== scope && item.source !== "default";
-  return <div className={`settings-row srow runtime-row${stacked ? " stacked" : ""}`} data-setting={item.key}>
-    <div className="runtime-meta row-txt">
-      <span className="settings-label row-t">
-        {label}
-        {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
-      </span>
-      {hint && <p className="hint">{hint}</p>}
-      {(ctx.showKeys || elsewhere) && <div className="settings-status">
-        {ctx.showKeys && <code className="runtime-key">{item.key}</code>}
-        {elsewhere && <span className="hint">{tr(`web.settings.row.in_use_${item.source}`, { value: display(item.value) || tr("web.runtime.empty") })}</span>}
-      </div>}
-      {locked && <p className="settings-locked-note">
-        <Icon name="key" size={12} />
-        <span>{tr("web.settings.locked_note", { name: item.env_set ?? item.env.join(" / ") })}</span>
-      </p>}
-      {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
-    </div>
-    <div className="runtime-control row-ctl">
-      {body}
-      <div className="settings-row-tools">
-        {menu.length > 0 && <MenuButton label={tr("web.settings.row.more", { name: label })} items={menu}>
-          <Icon name="dots" size={16} />
-        </MenuButton>}
-      </div>
-    </div>
+  const meta = <div className="runtime-meta row-txt">
+    {showHeading && <span className="settings-label row-t">
+      {label}
+      {scope === "project" && <Tag tone="accent">{tr("web.settings.row.this_project")}</Tag>}
+    </span>}
+    {showHeading && hint && <p className="hint">{hint}</p>}
+    {advice && <p className="role-warn"><Icon name="alert" size={12} />{advice}</p>}
+    {(ctx.showKeys || elsewhere) && <div className="settings-status">
+      {ctx.showKeys && <code className="runtime-key">{item.key}</code>}
+      {elsewhere && <span className="hint">{tr(`web.settings.row.in_use_${item.source}`, { value: display(item.value) || tr("web.runtime.empty") })}</span>}
+    </div>}
+    {locked && <p className="settings-locked-note">
+      <Icon name="key" size={12} />
+      <span>{tr("web.settings.locked_note", { name: item.env_set ?? item.env.join(" / ") })}</span>
+    </p>}
+    {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
+  </div>;
+  const ctl = <div className="runtime-control row-ctl">
+    {!stacked && menu}
+    {body}
+    {stacked && menu}
+  </div>;
+  const rowClass = `settings-row srow runtime-row${stacked ? " stacked" : ""}${children ? " stack" : ""}${dim ? " dim" : ""}`;
+  return <div className={rowClass} data-setting={item.key}>
+    {children ? <div className="row-top">{meta}{ctl}</div> : <>{meta}{ctl}</>}
     {children}
   </div>;
 }
@@ -140,12 +164,10 @@ function SettingControl({ item, label, stored, disabled, apply }: {
     return <Switch label={label} checked={checked} disabled={disabled} onChange={apply} />;
   }
   if (item.kind === "choice") {
-    return <Select className="field-select" ariaLabel={label} disabled={disabled} value={typeof stored === "string" ? stored : ""}
-      onChange={(next) => apply(next || null)}
-      options={[
-        { value: "", label: tr("web.runtime.default_option", { value: choiceLabel(tr, item.key, display(item.default)) }) },
-        ...item.choices.map((choice) => ({ value: choice, label: choiceLabel(tr, item.key, choice) })),
-      ]} />;
+    const current = typeof stored === "string" ? stored : display(item.value);
+    return <Select className="field-select" ariaLabel={label} disabled={disabled}
+      value={current} align="end" matchWidth onChange={apply}
+      options={item.choices.map((choice) => ({ value: choice, label: choiceLabel(tr, item.key, choice) }))} />;
   }
   return <TextSetting item={item} label={label} stored={stored} disabled={disabled} apply={apply} />;
 }
@@ -155,12 +177,14 @@ export function choiceLabel(tr: ReturnType<typeof useT>, key: string, choice: st
   return tr(name) === name ? choice : tr(name);
 }
 
-export function TextSetting({ item, label, stored, disabled, apply }: {
+export function TextSetting({ item, label, stored, disabled, apply, prefix, suffix }: {
   item: RuntimeSetting;
   label: string;
   stored: unknown;
   disabled: boolean;
   apply: (value: unknown) => void;
+  prefix?: string;
+  suffix?: string;
 }) {
   const tr = useT();
   const saved = display(stored);
@@ -173,7 +197,7 @@ export function TextSetting({ item, label, stored, disabled, apply }: {
     apply(item.kind === "int" && /^-?\d+$/.test(text) ? Number(text) : text);
   };
   const placeholder = display(item.value) || display(item.default) || tr("web.runtime.empty");
-  return <input aria-label={label}
+  const field = <input aria-label={label}
     inputMode={item.kind === "int" ? "numeric" : undefined}
     value={draft} placeholder={placeholder} disabled={disabled} spellCheck={false}
     className={item.kind === "path" ? "mono-input" : undefined}
@@ -183,6 +207,12 @@ export function TextSetting({ item, label, stored, disabled, apply }: {
       if (event.key === "Enter") { event.preventDefault(); commit(); }
       if (event.key === "Escape") { event.preventDefault(); setDraft(saved); }
     }} />;
+  if (!prefix && !suffix) return field;
+  return <span className="inp-g">
+    {prefix && <span className="pfx">{prefix}</span>}
+    {field}
+    {suffix && <span className="sfx">{suffix}</span>}
+  </span>;
 }
 
 /** Format a token count: 1M, 1.05M, 200K. */

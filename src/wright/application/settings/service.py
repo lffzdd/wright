@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import platform
 from typing import Any
 
+from ... import __version__
 from ...core.logger import get_logger
 from ...domain.gateway.settings import SettingsStore
 from ...domain.model.chatgpt import disconnected
@@ -115,6 +117,7 @@ class SettingsService:
             # Lists that are missing or old show up on the next look.
             self.models.refresh_stale_in_background(settings.llm)
         return {
+            "app": {"version": __version__, "platform": _platform_label()},
             "paths": {
                 "user": str(self.store.path("user")),
                 "project": str(project_path) if project_path is not None else None,
@@ -137,6 +140,13 @@ class SettingsService:
         if scope == "project" and self.store.path("project") is None:
             raise SettingsError("No project is open, so there is no project settings file")
         self.store.write(scope, key, validate_write(scope, key, value))
+
+
+def _platform_label() -> str:
+    names = {"Darwin": "macOS", "Windows": "Windows", "Linux": "Linux"}
+    system = names.get(platform.system(), platform.system() or "Unknown")
+    machine = platform.machine().strip()
+    return f"{system} ({machine})" if machine else system
 
 
 __all__ = ["SettingsService"]

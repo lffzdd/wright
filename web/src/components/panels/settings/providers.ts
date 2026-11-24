@@ -3,21 +3,30 @@ import { api } from "../../../api";
 import type { ProviderForm, ProviderStatus } from "../../../types";
 import type { SectionContext } from "./entries";
 
-type Changes = Partial<Pick<ProviderStatus, "name" | "base_url" | "protocol" | "enabled">>;
+type Changes = Partial<Pick<ProviderStatus, "name" | "base_url" | "protocol" | "enabled" | "manual_models">>;
 
 /** Provider edits. Each one reloads the settings view and the key list, which follows the providers. */
 export function useProviderActions(ctx: Pick<SectionContext, "run" | "runtime" | "secrets">) {
-  const after = () => { ctx.runtime.reload(); ctx.secrets.reload(); };
   const act = async <T,>(work: () => Promise<T>): Promise<T | undefined> => {
     const result = await ctx.run(work);
-    if (result !== undefined) after();
+    if (result !== undefined) {
+      ctx.secrets.reload();
+      await ctx.runtime.reload();
+    }
     return result;
   };
   return {
-    add: (form: ProviderForm) => act(() => api.addProvider(form)),
+    add: (form: ProviderForm) => ctx.run(() => api.addProvider(form)),
     update: (id: string, changes: Changes) => act(() => api.updateProvider(id, changes)),
     remove: (id: string) => act(() => api.removeProvider(id)),
-    refresh: (id: string) => act(() => api.refreshProviderModels(id)),
+    refresh: (id: string) => ctx.run(async () => {
+      try {
+        const result = await api.refreshProviderModels(id);
+        if (result?.error) throw new Error(result.error);
+      } finally {
+        await ctx.runtime.reload();
+      }
+    }, { success: false }),
   };
 }
 export type ProviderActions = ReturnType<typeof useProviderActions>;

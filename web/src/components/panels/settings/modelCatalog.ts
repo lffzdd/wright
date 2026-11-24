@@ -1,5 +1,7 @@
-import { useMemo } from "react";
 import type { CatalogModelInfo, ModelOverview } from "../../../types";
+import { formatTokens, formatUsd } from "./fields";
+
+export const MODEL_ROLES = ["llm.model", "llm.fast_model", "llm.plan_model", "llm.fallback_model", "llm.memory_model"];
 
 export type CatalogOption = CatalogModelInfo & {
   reachable: boolean;
@@ -37,38 +39,13 @@ export function catalogForRefs(overview: ModelOverview | undefined, refs: readon
   return options;
 }
 
-export function useCatalogOptions(
-  overview: ModelOverview | undefined, query: string, exclude: readonly string[],
-): CatalogOption[] {
-  return useMemo(() => {
-    if (!overview) return [];
-    const needle = query.trim().toLowerCase();
-    const skip = new Set(exclude.map((name) => name.toLowerCase()));
-    const providers = new Map(overview.providers.map((item, index) => [item.id, { ...item, index }]));
-    const options = overview.models
-      .filter((model) => !skip.has(model.ref.toLowerCase()))
-      .filter((model) => !needle || model.ref.toLowerCase().includes(needle)
-        || (providers.get(model.provider)?.name ?? "").toLowerCase().includes(needle))
-      .map((model) => {
-        const provider = providers.get(model.provider);
-        return {
-          ...model,
-          reachable: provider?.status === "ready",
-          providerName: provider?.name ?? model.provider,
-          providerState: provider?.status ?? "needs_key",
-        };
-      });
-    sortCatalog(options, overview.providers);
-    return options;
-  }, [overview, query, exclude]);
-}
-
 export function resolveCatalogModel(overview: ModelOverview | undefined, value: string): CatalogOption | undefined {
   if (!overview || !value) return undefined;
   const needle = value.toLowerCase();
-  const hit = overview.models.find(
-    (model) => model.ref.toLowerCase() === needle || model.name.toLowerCase() === needle,
-  );
+  const named = overview.models.filter((model) => model.name.toLowerCase() === needle);
+  const hit = overview.models.find((model) => model.ref.toLowerCase() === needle
+    || `${model.provider}/${model.name}`.toLowerCase() === needle)
+    ?? (named.length === 1 ? named[0] : undefined);
   if (!hit) return undefined;
   const provider = overview.providers.find((item) => item.id === hit.provider);
   return {
@@ -77,4 +54,13 @@ export function resolveCatalogModel(overview: ModelOverview | undefined, value: 
     providerName: provider?.name ?? hit.provider,
     providerState: provider?.status ?? "needs_key",
   };
+}
+
+export function modelMeta({ context_window, price }: {
+  context_window: number | null; price: { input: number; output: number } | null;
+}): string {
+  return [
+    context_window ? formatTokens(context_window) : "",
+    price ? `${formatUsd(price.input)} / ${formatUsd(price.output)}` : "",
+  ].filter(Boolean).join(" · ");
 }

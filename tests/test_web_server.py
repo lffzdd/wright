@@ -669,6 +669,19 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     )
     stored = _json.loads((wright_home() / "mcp.json").read_text(encoding="utf-8"))
     assert stored["mcpServers"]["docs"] == {"type": "stdio", "command": "uvx", "env": {"TOKEN": "t0ken"}}
+    disabled_mcp = client.put(
+        "/api/v1/workspaces/ws/settings/mcp/user/docs/enabled", json={"enabled": False},
+    )
+    assert disabled_mcp.status_code == 200, disabled_mcp.text
+    assert disabled_mcp.json()["servers"][0]["enabled"] is False
+    stored = _json.loads((wright_home() / "mcp.json").read_text(encoding="utf-8"))
+    assert stored["mcpServers"]["docs"]["enabled"] is False
+    reenabled_mcp = client.put(
+        "/api/v1/workspaces/ws/settings/mcp/user/docs/enabled", json={"enabled": True},
+    )
+    assert reenabled_mcp.status_code == 200 and reenabled_mcp.json()["servers"][0]["enabled"] is True
+    stored = _json.loads((wright_home() / "mcp.json").read_text(encoding="utf-8"))
+    assert "enabled" not in stored["mcpServers"]["docs"]
     project_server = client.put(
         "/api/v1/workspaces/ws/settings/mcp/repo", json={"scope": "project", "transport": "http", "url": "https://mcp.test/"},
     ).json()
