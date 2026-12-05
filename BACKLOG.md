@@ -197,6 +197,11 @@
 - 为什么没做：合并会改变级联先后，需要逐条对照渲染结果核对；这次的目标是去掉 overrides 文件并保证渲染不变
 - 什么时候做：改到对应区域时顺手合并，合并后用计算样式比对（旧/新样式表切换、逐元素比较 `getComputedStyle`）确认没有变化
 
+### 打开用户 shell 时控制台有 CSP 报错
+- 现状：xterm.js 在打开终端时插入两个 `<style>` 标签（DOM 渲染器的尺寸/主题样式和滚动条样式），被 `style-src 'self'` 拒绝，控制台每开一个 shell 报十几条。显示不受影响：用 WebGL 渲染器画颜色和字格，视口底色在 `styles/terminal.css` 里补上了
+- 为什么没做：要么给 CSP 加 `'unsafe-inline'`（放宽全站样式限制），要么等 xterm 支持 nonce 或可构造样式表；两者都不值得为控制台噪音去做
+- 什么时候做：xterm 提供不插 `<style>` 的方式时，或者 WebGL 不可用导致终端没有颜色时
+
 ## Web 端到端测试
 
 ### `tests/reasoning.spec.ts` 在主干上就失败
