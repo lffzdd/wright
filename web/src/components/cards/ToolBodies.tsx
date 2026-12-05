@@ -1,5 +1,5 @@
 import { ArrowSquareOut, CaretDown, File, FolderSimple } from "@phosphor-icons/react";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../../api";
 import { parseDiff } from "../code/diff";
 import { t, useT } from "../../i18n";
@@ -144,7 +144,12 @@ export function SearchResults({ matches, pattern, literal }: { matches: SearchMa
       const path = String(hit.path ?? "");
       const line = typeof hit.line === "number" ? hit.line : undefined;
       const open = openFile ? () => openFile(path, line) : undefined;
-      return <div className={`grep-row search-hit${open ? " clickable" : ""}`} key={index} onClick={open} title={open ? tr("web.open_in_files") : undefined}>
+      // A hit opens its file at its line; it is a button for keyboards and screen readers too.
+      const activate = open ? {
+        role: "button", tabIndex: 0, onClick: open, title: tr("web.open_in_files"),
+        onKeyDown: (event: KeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } },
+      } : {};
+      return <div className={`grep-row search-hit${open ? " clickable" : ""}`} key={index} {...activate}>
         <span className="search-hit-path mono">{path}</span>
         <span className="search-hit-line mono">{line ?? ""}</span>
         <span className="search-hit-text mono"><Highlighted text={textOf(hit.text).trim()} pattern={regex} /></span>

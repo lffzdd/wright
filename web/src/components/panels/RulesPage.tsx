@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Plus, Scroll } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { CapabilityPage, EmptyState, Row, Segmented, Tag } from "./capability";
@@ -24,7 +24,8 @@ export function RulesPage({ projectId }: { projectId: string | null }) {
       setNotice({ tone: "idle", text: "" });
     } catch (error) { setNotice(noteOf(error)); }
   };
-  useEffect(() => { setRules([]); setCreating(false); load().catch(() => undefined); }, [projectId]);
+  const loadProject = useEffectEvent(() => load());
+  useEffect(() => { setRules([]); setCreating(false); loadProject().catch(() => undefined); }, [projectId]);
   const save = async () => {
     if (!projectId || !skillId.trim() || !body.trim()) { setNotice({ tone: "error", text: tr("web.panel.rule_required") }); return; }
     if (!await confirmDialog({ title: tr("web.panel.save_rule_confirm", { name: skillId, scope }) })) return;

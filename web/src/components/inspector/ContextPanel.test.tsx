@@ -32,21 +32,26 @@ describe("context panel", () => {
     rerender(<ContextPanel breakdown={breakdown} usage={usage({ prompt_tokens: 400000, cache_read_tokens: 308000, cost_usd: 0.2849 })} historyOnly={false} />);
     expect(cards().slice(2)).toEqual([["Cache hits", "308K77%"], ["Cost", "$0.28"]]);
     // Totals come from the provider, so they are not called an estimate.
-    expect(document.querySelector(".ctx-usage .section-count")?.textContent).toBe("provider count");
+    expect(document.querySelector(".ctx-usage .ctx-stats")?.getAttribute("title")).toBe("provider count");
   });
 
   it("anchors the total on the provider's count and shows how far the estimate was off", () => {
     render(<ContextPanel breakdown={{ ...breakdown, used: 18200, calibrated_used: 20000, anchor: { actual: 19000, estimated: 17100 } }} usage={usage()} historyOnly={false} />);
     expect(document.querySelector(".ctx-num")?.textContent).toBe("20K / 200K");
-    expect(document.querySelector(".ctx-anchor")?.textContent).toBe("Last request 19K by provider count · local estimate −10%");
-    expect(document.querySelector(".ctx-section .section-count")?.textContent).toBe("calibrated");
+    // The provider's count and the estimate's drift sit in the total's tooltip;
+    // an anchored total carries no estimate label.
+    const tip = document.querySelector(".ctx-num")?.getAttribute("title")?.split("\n");
+    expect(tip?.[1]).toBe("Last request 19K by provider count · local estimate −10%");
+    expect(document.querySelector(".ctx-section .section-count")).toBeNull();
   });
 
   it("marks where folding starts and draws the request trend", () => {
     render(<ContextPanel breakdown={{ ...breakdown, fold_at: 150000, history: [{ estimated: 9000, actual: 9500 }, { estimated: 18200 }] }} usage={usage()} historyOnly={false} />);
     expect((document.querySelector(".ctx-fold-mark") as HTMLElement).style.left).toBe("75%");
-    expect(screen.getByText("Older tool results fold past 150K")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Last 2 requests" })).toBeTruthy();
+    expect(document.querySelector(".ctx-fold-mark")?.getAttribute("title")).toBe("Older tool results fold past 150K");
+    // The trend is one line until opened.
+    fireEvent.click(document.querySelector(".ctx-trend-head")!);
+    expect(screen.getByRole("img", { name: "Request size (last 2)" })).toBeTruthy();
     expect(document.querySelector(".ctx-trend-head .ctx-legend-tokens")?.textContent).toBe("9.5K → 18.2K");
   });
 
@@ -87,7 +92,7 @@ describe("context categories", () => {
   it("groups categories and keeps the reply reserve out of the used total", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     expect([...document.querySelectorAll(".ctx-group-head > span:first-of-type")].map((item) => item.textContent))
-      .toEqual(["Sent every request", "Conversation", "Kept free"]);
+      .toEqual(["Sent every request", "Conversation", "Reserved for reply"]);
     expect(document.querySelector(".ctx-num")?.textContent).toBe("44K / 128K");
     expect(screen.getByText("4 older tool results are folded for this request, saving 90K.")).toBeTruthy();
     expect(document.querySelector(".ctx-bar i.reserve")).toBeTruthy();
@@ -97,7 +102,7 @@ describe("context categories", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
     expect([...document.querySelectorAll(".ctx-group.fixed .ctx-legend-label")].map((item) => item.textContent))
-      .toEqual(["System prompt", "Tool definitions", "MCP tool definitions"]);
+      .toEqual(["System prompt", "Tools", "MCP tools"]);
   });
 
   it("remembers the order picked for a category", async () => {
@@ -124,15 +129,16 @@ describe("context categories", () => {
       { id: "m1", label: "fix the bug", tokens: 8, seq: 1, turn: 0, category: "user", content: "fix the bug" },
       { id: "m2:call:c1", label: "shell", detail: "pytest -q", tokens: 30000, seq: 2, turn: 0, category: "tool_output", call_id: "c1", content: "3 passed" },
     ];
-    const loadRequest = vi.fn().mockImplementation(async (source: string, raw?: boolean) => ({
-      source, has_last: false, items, tokens: 30023, limit: 128000, turns: [{ index: 0, label: "fix the bug", tokens: 30008, parts: { text: 8, reasoning: 0, tool_calls: 0, tool_results: 30000 } }],
+    const loadRequest = vi.fn().mockImplementation(async (raw?: boolean) => ({
+      source: "next", has_last: false, items, tokens: 30023, limit: 128000, turns: [{ index: 0, label: "fix the bug", tokens: 30008, parts: { text: 8, reasoning: 0, tool_calls: 0, tool_results: 30000 } }],
       ...(raw ? { request: { messages: [{ role: "system" }], tools: [] } } : {}),
     }));
     const loadDetail = vi.fn().mockResolvedValue({ tokens: 30000, items: [items[2]] });
     render(<ContextPanel breakdown={{ ...grouped, preview: true }} usage={usage()} historyOnly={false} loadDetail={loadDetail} loadRequest={loadRequest} />);
     fireEvent.click(screen.getByRole("button", { name: /View full request/ }));
-    const dialog = await screen.findByRole("dialog", { name: "Full request" });
-    expect(loadRequest).toHaveBeenCalledWith("next");
+    // The dialog shows what the next request will carry.
+    const dialog = await screen.findByRole("dialog", { name: "Current context" });
+    expect(loadRequest).toHaveBeenCalledWith();
     await screen.findAllByText("Turn 1 · fix the bug");
     expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent)).toEqual(["System prompt", "Turn 1 · fix the bug"]);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search the request" }), { target: { value: "passed" } });
@@ -140,7 +146,7 @@ describe("context categories", () => {
     expect(dialog.querySelectorAll(".ctx-request-main .ctx-item")).toHaveLength(1);
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    fireEvent.click(screen.getByRole("button", { name: /Copy JSON/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Copy request as JSON/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({ messages: [{ role: "system" }], tools: [] });
     fireEvent.keyDown(dialog, { key: "Escape" });
@@ -156,10 +162,10 @@ describe("context categories", () => {
 
   it("keeps what every request carries folded until asked", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
-    expect(screen.queryByRole("button", { name: /^Tool definitions/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Tools/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Tool results/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Sent every request/ }));
-    expect(screen.getByRole("button", { name: /MCP tool definitions/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /MCP tools/ })).toBeTruthy();
   });
 
   it("opens a category in the detail pane with every item, its content, and a jump to the call", async () => {
@@ -179,7 +185,8 @@ describe("context categories", () => {
     fireEvent.click(screen.getByRole("radio", { name: "In order" }));
     expect(rows()[0]).toContain("read_file");
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter items" }), { target: { value: "passed" } });
-    expect(rows()).toEqual(["shellpytest -q30K"]);
+    // A filter match shows the matching text under the item.
+    expect(rows()).toEqual(["shellpytest -q3 passed30K"]);
     fireEvent.click(screen.getByRole("button", { name: /shellpytest/ }));
     expect(document.querySelector(".ctx-content pre")?.textContent).toBe("3 passed");
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
@@ -205,7 +212,10 @@ describe("context categories", () => {
     expect(document.querySelector(".ctx-turn-list")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "By turn" }));
     expect([...document.querySelectorAll(".ctx-turn-label")].map((item) => item.textContent)).toEqual(["task 1", "task 2", "task 3", "task 4", "task 5"]);
-    expect([...document.querySelectorAll(".ctx-turn-list li.heavy .ctx-turn-label")].map((item) => item.textContent)).toEqual(["task 2", "task 3", "task 4"]);
+    // Each turn is shaded by its share of the heaviest one.
+    const shade = (label: string) => screen.getByRole("button", { name: new RegExp(label) })
+      .querySelector<HTMLElement>(".ctx-turn-shade")?.style.width;
+    expect([shade("task 2"), shade("task 4"), shade("task 3")]).toEqual(["100%", "75%", "15%"]);
     fireEvent.click(screen.getByRole("button", { name: /task 2/ }));
     expect(loadDetail).toHaveBeenCalledWith({ turn: 1 });
     expect(screen.getByRole("heading", { name: "Turn 2" })).toBeTruthy();
@@ -221,9 +231,11 @@ describe("context categories", () => {
     const turns = Array.from({ length: 20 }, (_, index) => ({ index, label: `t${index}`, tokens: 100, parts: { text: 100, reasoning: 0, tool_calls: 0, tool_results: 0 } }));
     render(<ContextPanel breakdown={{ ...grouped, turns }} usage={usage()} historyOnly={false} />);
     fireEvent.click(screen.getByRole("radio", { name: "By turn" }));
-    expect(document.querySelectorAll(".ctx-turn-list li")).toHaveLength(12);
-    fireEvent.click(screen.getByRole("button", { name: "Show all 20 turns" }));
+    // Every turn is in the list; until asked, it is capped to a few rows and scrolls.
     expect(document.querySelectorAll(".ctx-turn-list li")).toHaveLength(20);
+    expect(document.querySelector(".ctx-turn-list")?.classList.contains("capped")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 20" }));
+    expect(document.querySelector(".ctx-turn-list")?.classList.contains("capped")).toBe(false);
   });
 
   it("hides empty categories instead of listing them", () => {

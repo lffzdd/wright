@@ -631,7 +631,13 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
 
     from wright.core.paths import wright_home
 
-    for name in ("TAVILY_API_KEY", "WRIGHT_TRUST_PROJECT_MCP", "WRIGHT_HOOKS_CONFIG"):
+    for name in (
+        "TAVILY_API_KEY",
+        "SILICONFLOW_API_KEY",
+        "WRIGHT_TRUST_PROJECT_MCP",
+        "WRIGHT_HOOKS_CONFIG",
+        "WRIGHT_PERMISSION_INTERACTIVE",
+    ):
         monkeypatch.delenv(name, raising=False)
     client = _workspace_client(tmp_path)
 
@@ -705,8 +711,37 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     payload = client.get("/api/v1/settings").json()
     environment = {row["name"] for row in payload["environment"]}
     assert "WRIGHT_HOME" in environment
+    assert "WRIGHT_PERMISSION_INTERACTIVE" not in environment
     assert payload["chatgpt"]["connected"] is False
     assert "access_token" not in _json.dumps(payload)
+
+    perms = client.get("/api/v1/workspaces/ws/settings/permissions").json()
+    assert perms["project_path"] and perms["project_path"].endswith("permissions.json")
+
+    knowledge = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
+    assert knowledge["ready"] is False and knowledge["api_key"]["env"] == "SILICONFLOW_API_KEY"
+    rag_dir = tmp_path / "rag"
+    rag_dir.mkdir()
+    (rag_dir / "rag_chain.py").write_text("# stub\n", encoding="utf-8")
+    (rag_dir / "simple_index.json").write_text("{}", encoding="utf-8")
+    client.put("/api/v1/settings", json={"scope": "user", "key": "knowledge.rag_dir", "value": str(rag_dir)})
+    client.put("/api/v1/settings/secrets/SILICONFLOW_API_KEY", json={"value": "sf-test-key"})
+    missing_provider = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
+    assert missing_provider["ready"] is False
+    assert missing_provider["api_key"]["status"] == "provider_missing"
+    client.post("/api/v1/settings/providers", json={"template": "siliconflow"})
+    ready_knowledge = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
+    assert ready_knowledge["ready"] is True and ready_knowledge["api_key"]["status"] == "ok"
+
+    empty_mem = client.get("/api/v1/workspaces/ws/settings/memory/summary").json()
+    assert empty_mem["facts"] == 0 and empty_mem["episodes"] == 0 and empty_mem["commitments"] == 0
+    assert not (Path(empty_mem["storage_dir"]) / "memory.db").exists()
+    client.post(
+        "/api/v1/workspaces/ws/memory/facts",
+        json={"content": "Use ruff before committing", "kind": "preference"},
+    )
+    populated_mem = client.get("/api/v1/workspaces/ws/settings/memory/summary").json()
+    assert populated_mem["facts"] == 1 and populated_mem["scope"] == "project"
 
 
 def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path, monkeypatch):

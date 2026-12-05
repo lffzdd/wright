@@ -41,29 +41,30 @@ describe("workspace panels", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => pending })));
     const close = vi.fn();
     const escaped = vi.fn();
-    window.addEventListener("keydown", escaped);
+    const onWindowKey = (event: KeyboardEvent) => { if (event.key === "Escape") escaped(); };
+    window.addEventListener("keydown", onWindowKey);
     const props = { sessionId: null, close, openFile: () => undefined };
     const { rerender } = render(<SearchDialog {...props} projectId="a" />);
-    fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "readme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Search files/ }), { target: { value: "readme" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /Search files/ }), { key: "Enter" });
     rerender(<SearchDialog {...props} projectId="b" />);
     release({ results: [{ kind: "file", path: "old-workspace.md" }] });
     await Promise.resolve(); await Promise.resolve();
     expect(screen.queryByText("file old-workspace.md")).toBeNull();
-    fireEvent.keyDown(screen.getByLabelText("Search query"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /Search files/ }), { key: "Escape" });
     expect(close).toHaveBeenCalledOnce();
     expect(escaped).not.toHaveBeenCalled();
-    window.removeEventListener("keydown", escaped);
+    window.removeEventListener("keydown", onWindowKey);
   });
 
   it("opens a matching task from search results", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ results: [{ kind: "task", session_id: "saved", title: "Fix inspector" }] }) })));
     const openSession = vi.fn();
     render(<SearchDialog sessionId={null} projectId="p" close={() => undefined} openFile={() => undefined} openSession={openSession} />);
-    fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "inspector" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Search files/ }), { target: { value: "inspector" } });
     fireEvent.click(screen.getByRole("button", { name: "Search kind" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Tasks" }));
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /Search files/ }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "task Fix inspector" }));
     expect(openSession).toHaveBeenCalledWith("saved");
   });
@@ -72,8 +73,8 @@ describe("workspace panels", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => ({ ok: true, json: async () => String(input).includes("/file?") ? { path: "README.md", content: "Workspace file content", binary: false } : { results: [{ kind: "file", path: "README.md" }] } })));
     const openFile = vi.fn();
     render(<SearchDialog sessionId={null} projectId="p" close={() => undefined} openFile={openFile} previewFiles />);
-    fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "readme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /Search files/ }), { target: { value: "readme" } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /Search files/ }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "file README.md" }));
     expect(await screen.findByText("Workspace file content")).toBeTruthy();
     expect(openFile).not.toHaveBeenCalled();
@@ -83,7 +84,7 @@ describe("workspace panels", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     render(<SearchDialog sessionId="s" projectId="p" close={() => undefined} openFile={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: /Search files/ }), { key: "Enter" });
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "Enter a search query.");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -94,7 +95,7 @@ describe("workspace panels", () => {
     render(<SearchDialog sessionId={null} projectId="p" close={() => undefined} openFile={() => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Search kind" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Content" }));
-    fireEvent.change(screen.getByLabelText("Search query"), { target: { value: "return" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Search files/ }), { target: { value: "return" } });
     expect(await screen.findByText("1 result")).toBeTruthy();
     expect(screen.getByText("return a")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledOnce();

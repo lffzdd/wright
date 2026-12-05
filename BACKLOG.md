@@ -189,3 +189,10 @@
 - 为什么没做：服务端没有保存最近一次登录的失败原因
 - 什么时候做：用户反馈登录失败不好排查时，在 ChatGPT 状态里加上最近一次错误
 - 相关：`interfaces/web/server.py`（`chatgpt_callback`）、`web/src/components/panels/settings/providers.ts`
+
+## Web 前端样式
+
+### 同一个选择器分写在两个样式文件里
+- 现状：合并 `overrides.css` 时，与已有规则同选择器的覆盖值并进了原规则，但跨文件的同选择器没有合并，例如 `.inspector-body .glance-row`（task.css 和 permissions.css）、`.inspector-body .glance-row + .glance-row`（files.css 和 permissions.css）、`.files-panel`（changes.css 和 files.css）、`.subagent-row`、`.system-notice`、`.timeline .tool-group`、`.edit-add`/`.edit-del`、`.timeline-toc-trigger.open`；`base.css` 里还有十几条更早就存在的同类重复（`.chip`、`.select`、`.nav-row` 等）
+- 为什么没做：合并会改变级联先后，需要逐条对照渲染结果核对；这次的目标是去掉 overrides 文件并保证渲染不变
+- 什么时候做：改到对应区域时顺手合并，合并后用计算样式比对（旧/新样式表切换、逐元素比较 `getComputedStyle`）确认没有变化

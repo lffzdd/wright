@@ -1,5 +1,5 @@
 import { ArrowSquareOut, CaretLeft, CaretRight, ListMagnifyingGlass, MagnifyingGlass } from "@phosphor-icons/react";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ContextCategory, ContextDetail, ContextDetailQuery, ContextItem, ContextTurn } from "../../types";
 import { useHighlight } from "../code/highlight";
@@ -75,13 +75,16 @@ export function ContextDetailView({ query, category, turn, label, load, onBack, 
     root.current?.focus();
   }, []);
 
+  // The query object is rebuilt by the parent on every render; its content is the key.
+  const fetchDetail = useEffectEvent((source: NonNullable<typeof load>) => source(query));
   useEffect(() => {
     if (!load) return;
     let current = true;
     setDetail(null); setFailed(false);
-    load(query).then((result) => { if (current) setDetail(result); }).catch(() => { if (current) setFailed(true); });
+    fetchDetail(load)
+      .then((result) => { if (current) setDetail(result); })
+      .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-    // The query object is rebuilt by the parent on every render; its content is the key.
   }, [queryKey, load]);
 
   const head = detail?.category ?? category;

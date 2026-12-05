@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { setLocale } from "../../i18n";
@@ -80,9 +80,10 @@ describe("Files used in this session", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
     await screen.findByRole("treeitem", { name: /README.md/ });
     sessionView();
-    const jump = screen.getByRole("button", { name: "Jump to this call: src/a.ts" });
-    expect(jump.textContent).toBe("read_file · edit_file");
-    fireEvent.click(jump);
+    // Each tool that used the file jumps to its own latest call.
+    const jumps = screen.getByRole("group", { name: "Jump to this call: src/a.ts" });
+    expect(jumps.textContent).toBe("read_file·edit_file");
+    fireEvent.click(within(jumps).getByRole("button", { name: "edit_file" }));
     expect(showCall).toHaveBeenCalledWith("call-edit");
   });
 

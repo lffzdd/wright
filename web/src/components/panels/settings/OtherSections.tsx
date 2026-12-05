@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
+import { api } from "../../../api";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
-import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { SettingsEnvFold, SettingsFileList } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
-import { choiceLabel } from "./fields";
+import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
+import { choiceLabel, TextSetting } from "./fields";
+import { KnowledgeStatusCard, MemorySummaryCard } from "./KnowledgeAndMemoryCards";
 import { SecretRow } from "./SecretField";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
@@ -120,6 +123,11 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
   // A server without the memory switches has memory on.
   const memoryOn = ctx.runtime.item("memory.enabled")?.value !== false;
   return present([
+    !ctx.searching && {
+      id: "memory-summary",
+      terms: ctx.tr("web.memory"),
+      node: <MemorySummaryCard projectId={ctx.projectId} onOpenMemory={ctx.onOpenMemory} />,
+    },
     ctx.row("memory.enabled"),
     ...(memoryOn || ctx.searching
       ? [ctx.row("memory.recall"), ctx.row("memory.auto_extract")]
@@ -129,13 +137,36 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
 
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   const knowledgeOn = Boolean(ctx.runtime.item("knowledge.enabled")?.value);
-  const detail = ["knowledge.retriever", "knowledge.reranker", "knowledge.rag_dir", "knowledge.index"].map((key) => ctx.row(key));
+  const detail = ["knowledge.retriever", "knowledge.reranker", "knowledge.rag_dir", "knowledge.index"]
+    .map((key) => ctx.row(key));
+  const sfSecret = ctx.secrets.data?.secrets.find((item) => item.name === "SILICONFLOW_API_KEY")?.source ?? "";
+  const sfProvider = ctx.runtime.view?.models?.providers.find((item) => item.id === "siliconflow")?.status ?? "";
+  const refreshKey = [
+    String(ctx.runtime.item("knowledge.rag_dir")?.value ?? ""),
+    String(ctx.runtime.item("knowledge.index")?.value ?? ""),
+    sfSecret,
+    sfProvider,
+  ].join("|");
+  const enableSiliconFlow = async (mode: "add" | "enable") => {
+    if (mode === "add") await api.addProvider({ template: "siliconflow" });
+    else await api.updateProvider("siliconflow", { enabled: true });
+    ctx.runtime.reload();
+  };
+  const statusCard: Entry | false = knowledgeOn && !ctx.searching && {
+    id: "knowledge-status",
+    terms: "",
+    node: <KnowledgeStatusCard projectId={ctx.projectId} refreshKey={refreshKey}
+      onEnableProvider={enableSiliconFlow} />,
+  };
   const key: Entry = {
-    id: "SILICONFLOW_API_KEY", terms: `SILICONFLOW_API_KEY ${ctx.tr("web.knowledge.key")}`,
-    node: <SecretRow name="SILICONFLOW_API_KEY" hint={ctx.tr("web.knowledge.key_hint")} secrets={ctx.secrets} />,
+    id: "SILICONFLOW_API_KEY",
+    terms: `SILICONFLOW_API_KEY ${ctx.tr("web.knowledge.key_title")} ${ctx.tr("web.knowledge.key")}`,
+    node: <SecretRow name="SILICONFLOW_API_KEY" title={ctx.tr("web.knowledge.key_title")}
+      hint={ctx.tr("web.knowledge.key_hint")} secrets={ctx.secrets} />,
   };
   return present([
     ctx.row("knowledge.enabled"),
+    statusCard,
     ...(knowledgeOn || ctx.searching ? [...detail, key] : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
   ]);
 }
@@ -144,16 +175,19 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const view = runtime.view;
   const environment = view?.environment ?? [];
-  const files: Array<[string, string | null | undefined]> = [
+  const rawFiles: Array<[string, string | null | undefined]> = [
     [tr("web.settings.file.user"), view?.paths.user],
     [tr("web.settings.file.project"), view?.paths.project],
     [tr("web.settings.file.permissions"), ctx.permissions.data?.path],
+    [tr("web.settings.file.permissions_project"), ctx.permissions.data?.project_path],
     [tr("web.settings.file.keys"), ctx.secrets.data?.path],
     [tr("web.settings.file.mcp_user"), ctx.mcp.data?.files.user?.path],
     [tr("web.settings.file.mcp_project"), ctx.mcp.data?.files.project?.path],
   ];
+  const files = rawFiles.filter((entry): entry is [string, string] => Boolean(entry[1]));
   const inHost = runtime.item("sandbox.default_execution")?.value === "host";
   const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
+  const refreshItem = runtime.item("llm.model_list_refresh_hours");
   const confirmTrust = async (value: unknown) => {
     if (String(value) !== "true") return true;
     return confirmDialog({
@@ -176,34 +210,24 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       },
     }),
     ctx.row("mcp.trust_project", { confirm: confirmTrust }),
+    refreshItem && ctx.row("llm.model_list_refresh_hours", {
+      control: (props) => <TextSetting item={refreshItem} {...props} suffix={tr("web.unit.hours")} />,
+    }),
     ctx.row("logging.level"),
     {
       id: "show-keys", terms: `${tr("web.settings.show_keys")} ${tr("web.settings.show_keys_hint")}`,
       node: plainRow(tr("web.settings.show_keys"), <Switch label={tr("web.settings.show_keys")} checked={ctx.showKeys}
         onChange={ctx.setShowKeys} />, tr("web.settings.show_keys_hint")),
     },
-    view && {
-      id: "files", group: "files", terms: `${tr("web.settings.files")} settings.json .env mcp.json permission_settings.json`,
-      node: <dl className="settings-files settings-gated">
-        {files.filter(([, path]) => path).map(([label, path]) => <div key={label} className="settings-file">
-          <dt>{label}</dt><dd><code>{path}</code></dd>
-        </div>)}
-      </dl>,
+    view && files.length > 0 && {
+      id: "files", group: "files",
+      terms: `${tr("web.settings.files")} settings.json .env mcp.json permission_settings.json permissions.json`,
+      node: <SettingsFileList files={files} />,
     },
     environment.length > 0 && {
-      id: "environment", group: "environment", terms: environment.map((item) => item.name).join(" "),
-      node: <dl className="settings-files settings-gated">
-        {environment.map((item) => <div key={item.name} className="settings-file">
-          <dt><code>{item.name}</code></dt>
-          <dd>{item.value ? <code>{item.value}</code> : <span className="hint">{tr("web.runtime.empty")}</span>}
-            <p className="hint">{envText(tr, item.name, item.description)}</p></dd>
-        </div>)}
-      </dl>,
+      id: "environment",
+      terms: `${tr("web.settings.group.environment")} ${environment.map((item) => item.name).join(" ")}`,
+      node: <SettingsEnvFold items={environment} searching={ctx.searching} />,
     },
   ]);
-}
-
-function envText(tr: SectionContext["tr"], name: string, fallback: string): string {
-  const key = `web.settings.env.${name}`;
-  return tr(key) === key ? fallback : tr(key);
 }

@@ -212,20 +212,29 @@ function ReleaseCheck({ app }: { app?: { version: string; platform: string } }) 
       <span className="logo" aria-hidden="true"><LogoMark size={20} /></span>
       <div className="row-txt">
         <strong className="ab-name">Wright</strong>
-        {meta && <div className="ab-ver mono">{meta}</div>}
+        <div className="ab-ver mono">
+          {meta && <span>{meta}</span>}
+          {meta && <span aria-hidden="true">·</span>}
+          <a className="ab-repo" href="https://github.com/lffzdd/wright" target="_blank" rel="noreferrer">
+            GitHub
+          </a>
+        </div>
       </div>
       <button type="button" className="button sbtn" onClick={() => void check()} disabled={notice.tone === "busy"}>
         <Icon name="retry" size={14} />{tr("web.settings.check_release")}
       </button>
     </div>
     <PanelNotice notice={notice} />
-    {state && <>
-      <p role="status">{!state.latest ? tr("web.settings.no_release") : tr(
-        state.available ? "web.settings.release_available" : "web.settings.release_current_latest", { version: state.latest },
-      )}</p>
+    {state && <div className="about-release" role="status">
+      <span className={state.available ? "ab-update" : "hint"}>
+        {!state.latest ? tr("web.settings.no_release") : tr(
+          state.available ? "web.settings.release_available" : "web.settings.release_current_latest",
+          { version: state.latest },
+        )}
+      </span>
       {state.url && <a className="text-button" href={state.url} target="_blank" rel="noreferrer">
-        {tr("web.settings.release_notes")} <Icon name="share" size={13} />
+        {tr("web.settings.release_notes")} <Icon name="share" size={12} />
       </a>}
-    </>}
+    </div>}
   </>;
 }

@@ -264,6 +264,8 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
+| `GET /settings/knowledge/status` | read-only readiness check for `knowledge.rag_dir`, `knowledge.index` and `SILICONFLOW_API_KEY` |
+| `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
 /api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET

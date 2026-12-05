@@ -1,0 +1,234 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale } from "../../../i18n";
+import type {
+  KnowledgeStatusView,
+  McpConfigView,
+  MemorySummaryView,
+  PermissionDefaultsView,
+  RuntimeSetting,
+  RuntimeSettingsView,
+  SecretsView,
+} from "../../../types";
+import { SettingsPage } from "../SettingsPage";
+
+const setting = (key: string, patch: Partial<RuntimeSetting> = {}): RuntimeSetting => ({
+  key, kind: "str", choices: [], minimum: null, description: `${key} description`,
+  default: "", value: "", source: "default", user_value: null, project_value: null,
+  env: [], env_override: false, env_set: null, scopes: ["user"], ...patch,
+});
+
+function baseView(overrides: Record<string, Partial<RuntimeSetting>> = {}, envActive = false): RuntimeSettingsView {
+  const items = [
+    setting("llm.model", { scopes: ["user", "project"] }),
+    setting("llm.auto_compact", { kind: "bool", default: true, value: true }),
+    setting("llm.compact_threshold", {
+      kind: "choice", default: "75", value: "75", choices: ["50", "75", "95"],
+    }),
+    setting("llm.context_limit", { kind: "int", default: 0, value: 0, scopes: ["user", "project"] }),
+    setting("llm.context_limits", { kind: "list", default: [], value: [], scopes: ["user", "project"] }),
+    setting("llm.prices", { kind: "list", default: [], value: [] }),
+    setting("llm.model_list_refresh_hours", { kind: "int", default: 24, value: 24 }),
+    setting("memory.enabled", { kind: "bool", default: true, value: true }),
+    setting("memory.recall", { kind: "bool", default: true, value: true }),
+    setting("memory.auto_extract", { kind: "bool", default: true, value: true }),
+    setting("knowledge.enabled", { kind: "bool", default: false, value: false }),
+    setting("knowledge.retriever", { kind: "choice", default: "dense", value: "dense", choices: ["dense", "hybrid"] }),
+    setting("knowledge.reranker", { kind: "bool", default: false, value: false }),
+    setting("knowledge.rag_dir", { kind: "path" }),
+    setting("knowledge.index", { kind: "path" }),
+    setting("sandbox.default_execution", { kind: "choice", default: "sandbox", value: "sandbox", choices: ["sandbox", "host"] }),
+    setting("sandbox.egress", { kind: "choice", default: "proxy", value: "proxy", choices: ["proxy", "legacy"] }),
+    setting("mcp.trust_project", { kind: "bool", default: false, value: false }),
+    setting("logging.level", { kind: "choice", default: "WARNING", value: "WARNING", choices: ["DEBUG", "INFO", "WARNING"] }),
+  ].map((item) => ({ ...item, ...overrides[item.key] }));
+  return {
+    app: { version: "0.1.0", platform: "macOS (arm64)" },
+    paths: { user: "/home/.wright/settings.json", project: "/project/.wright/settings.json" },
+    settings: items,
+    warnings: [],
+    environment: [
+      { name: "WRIGHT_HOME", value: envActive ? "/custom/.wright" : null, description: "State dir" },
+      { name: "WRIGHT_MEMORY_DIR", value: null, description: "Memory dir" },
+    ],
+  };
+}
+
+type Call = { url: string; method: string; body?: unknown };
+
+function stubApi({
+  settings = baseView(),
+  knowledgeStatuses = [{
+    enabled: true,
+    ready: false,
+    rag_dir: { configured: true, ok: true, path: "/rag" },
+    index: { configured: false, ok: true, path: "/rag/simple_index.json" },
+    api_key: { ok: false, status: "provider_missing", reason: "add the siliconflow provider", env: "SILICONFLOW_API_KEY" },
+  }],
+  memorySummary = {
+    facts: 4, episodes: 2, commitments: 1, storage_dir: "/home/.wright/memory", scope: "project",
+  },
+}: {
+  settings?: RuntimeSettingsView;
+  knowledgeStatuses?: KnowledgeStatusView[];
+  memorySummary?: MemorySummaryView;
+} = {}) {
+  const calls: Call[] = [];
+  let knowledgeIdx = 0;
+  const secretsPayload: SecretsView = {
+    path: "/home/.wright/.env",
+    secrets: [{ name: "SILICONFLOW_API_KEY", group: "knowledge", source: "file" }],
+  };
+  const permsPayload: PermissionDefaultsView = {
+    mode: "default", modes: ["default"], path: "/home/.wright/permission_settings.json",
+    project_path: "/home/.wright/projects/p1/permissions.json", project: true, rules: [],
+  };
+  const mcpPayload: McpConfigView = {
+    project_trusted: false,
+    files: { user: { path: "/home/.wright/mcp.json", error: null } },
+    servers: [],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method, body });
+    let response: unknown = settings;
+    if (url.includes("/settings/secrets")) response = secretsPayload;
+    else if (url.includes("/settings/permissions")) response = permsPayload;
+    else if (url.includes("/settings/skills")) response = { skills: [], errors: [], locked: false };
+    else if (url.includes("/settings/mcp")) response = mcpPayload;
+    else if (url.includes("/settings/hooks")) response = { path: "", error: null, hooks: [] };
+    else if (url.includes("/settings/knowledge/status")) {
+      response = knowledgeStatuses[Math.min(knowledgeIdx, knowledgeStatuses.length - 1)];
+      knowledgeIdx += 1;
+    } else if (url.includes("/settings/memory/summary")) response = memorySummary;
+    else if (url.includes("/settings/providers")) response = { id: "siliconflow", name: "SiliconFlow", status: "ready" };
+    else if (url.includes("/settings/configuration")) {
+      const op = (body as { operation?: string } | undefined)?.operation;
+      response = op === "export"
+        ? { version: 1, categories: { settings: {} } }
+        : { revision: "rev-1", files: [], changes: [], applied: false };
+    }
+    return new Response(JSON.stringify(response), { status: 200, headers: { "Content-Type": "application/json" } });
+  }));
+  return calls;
+}
+
+const openSection = (name: string) =>
+  fireEvent.click(within(screen.getByRole("navigation")).getByRole("tab", { name }));
+
+beforeEach(() => setLocale("en"));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
+
+it("shows knowledge readiness, enables SiliconFlow in one click, and drops the false OPENAI_API_KEY claim", async () => {
+  const ready: KnowledgeStatusView = {
+    enabled: true,
+    ready: true,
+    rag_dir: { configured: true, ok: true, path: "/rag" },
+    index: { configured: false, ok: true, path: "/rag/simple_index.json" },
+    api_key: { ok: true, status: "ok", reason: "", env: "SILICONFLOW_API_KEY" },
+  };
+  const calls = stubApi({
+    settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }),
+    knowledgeStatuses: [
+      { ...ready, ready: false, api_key: { ok: false, status: "provider_missing", reason: "add siliconflow", env: "SILICONFLOW_API_KEY" } },
+      ready,
+    ],
+  });
+  const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Knowledge search");
+
+  expect(await screen.findByText(/Setup incomplete/)).toBeTruthy();
+  expect(container.querySelector('[data-secret="SILICONFLOW_API_KEY"] .row-t')?.textContent).toBe("SiliconFlow API key");
+  expect(screen.queryByText(/OPENAI_API_KEY/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Retriever" }).textContent).toContain("Dense (vector)");
+
+  fireEvent.click(screen.getByRole("button", { name: "Add SiliconFlow" }));
+  await waitFor(() => expect(screen.getByText("Ready for knowledge_search")).toBeTruthy());
+  expect(calls.some((call) => call.url.includes("/settings/providers") && call.method === "POST")).toBe(true);
+});
+
+it("shows memory counts, storage directory, and jumps to MemoryPage", async () => {
+  stubApi();
+  const openMemory = vi.fn();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenMemory={openMemory} />);
+  openSection("Memory");
+
+  expect(await screen.findByText("4 facts · 2 episodes · 1 open commitments")).toBeTruthy();
+  expect(screen.getByText("/home/.wright/memory")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Manage memories" }));
+  expect(openMemory).toHaveBeenCalledTimes(1);
+});
+
+it("groups compaction into Context & cost, aligns stacked row menus in row-top, and moves refresh to Advanced", async () => {
+  stubApi();
+  const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+
+  openSection("Context & cost");
+  expect(await screen.findByRole("switch", { name: "Automatically fold older context" })).toBeTruthy();
+  const limit = screen.getByLabelText("Context limit") as HTMLInputElement;
+  expect(limit.placeholder).toBe("Model default");
+  expect(limit.closest(".inp-g")?.textContent).toContain("tokens");
+  expect(screen.queryByLabelText("Model list refresh")).toBeNull();
+
+  const stacked = container.querySelector('[data-setting="llm.context_limits"]');
+  expect(stacked?.querySelector('.row-top button[aria-label="More for Per-model context limits"]')).toBeTruthy();
+
+  openSection("Advanced");
+  const refresh = await screen.findByLabelText("Model list refresh");
+  expect(refresh.closest(".inp-g")?.textContent).toContain("hours");
+  expect(screen.getByText("Permissions (this project)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copy path for API keys" })).toBeTruthy();
+
+  const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;
+  expect(envFold).toBeTruthy();
+  expect(envFold?.open).toBe(false);
+});
+
+it("auto-expands Environment only in Advanced when a process override is active", async () => {
+  stubApi({ settings: baseView({}, true) });
+  const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Advanced");
+  await screen.findByText("1 active");
+  const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;
+  expect(envFold?.open).toBe(true);
+});
+
+it("scopes Export, Import (auto-detecting file categories), and Reset independently on About", async () => {
+  const calls = stubApi();
+  const createUrl = vi.fn(() => "blob:test");
+  const revokeUrl = vi.fn();
+  vi.stubGlobal("URL", { ...URL, createObjectURL: createUrl, revokeObjectURL: revokeUrl });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("About");
+
+  expect(screen.getByRole("link", { name: "GitHub" })).toBeTruthy();
+  expect(container.querySelectorAll('.configuration-bundle input[type="checkbox"]')).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+  const exportBoxes = container.querySelectorAll<HTMLInputElement>('.bundle-drawer input[type="checkbox"]');
+  expect(exportBoxes).toHaveLength(6);
+  expect([...exportBoxes].every((box) => box.checked)).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+  await waitFor(() => expect(calls.some((call) => call.url.includes("/settings/configuration"))).toBe(true));
+
+  const fileInput = container.querySelector<HTMLInputElement>('.configuration-bundle input[type="file"]')!;
+  const backup = new File(
+    [JSON.stringify({ version: 1, categories: { settings: {}, mcp: {} } })],
+    "my-backup.json",
+    { type: "application/json" },
+  );
+  Object.defineProperty(backup, "text", { value: async () => JSON.stringify({ version: 1, categories: { settings: {}, mcp: {} } }) });
+  fireEvent.change(fileInput, { target: { files: [backup] } });
+  expect(await screen.findByText("my-backup.json")).toBeTruthy();
+  const importBoxes = container.querySelectorAll<HTMLInputElement>('.bundle-drawer input[type="checkbox"]');
+  expect(importBoxes).toHaveLength(2);
+  expect([...importBoxes].every((box) => box.checked)).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "Restore defaults…" }));
+  const resetBoxes = container.querySelectorAll<HTMLInputElement>('.bundle-drawer.danger input[type="checkbox"]');
+  expect(resetBoxes).toHaveLength(6);
+  expect([...resetBoxes].every((box) => !box.checked)).toBe(true);
+  expect((screen.getByRole("button", { name: "Preview & reset" }) as HTMLButtonElement).disabled).toBe(true);
+});

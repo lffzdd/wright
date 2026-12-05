@@ -32,9 +32,18 @@ class PermissionDefaultsError(ValueError):
 
 
 class PermissionDefaults:
-    def __init__(self, repository: PermissionRepository, *, settings_path: str, project_root: Path | None = None, backend=None) -> None:
+    def __init__(
+        self,
+        repository: PermissionRepository,
+        *,
+        settings_path: str,
+        project_settings_path: str | None = None,
+        project_root: Path | None = None,
+        backend=None,
+    ) -> None:
         self.repository = repository
         self.settings_path = settings_path
+        self.project_settings_path = project_settings_path
         self.project_root = project_root
         self.backend = backend
 
@@ -56,6 +65,7 @@ class PermissionDefaults:
             "mode": settings.mode,
             "modes": list(PERMISSION_MODES),
             "path": self.settings_path,
+            "project_path": self.project_settings_path,
             "project": self.has_project,
             "rules": rules,
         }

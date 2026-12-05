@@ -35,6 +35,7 @@ ENVIRONMENT_ONLY: tuple[tuple[str, str], ...] = (
     ("WRIGHT_PERMISSION_CONFIG", "Permission file used instead of ~/.wright/permission_settings.json."),
     ("WRIGHT_PERMISSION_INTERACTIVE", "1 forces approval prompts; any other value turns them off."),
 )
+_INTERNAL_ENV_ONLY = frozenset({"WRIGHT_PERMISSION_INTERACTIVE"})
 
 
 class SettingsService:
@@ -130,8 +131,9 @@ class SettingsService:
             ),
             "chatgpt": self.chatgpt.status() if self.chatgpt is not None else disconnected().as_dict(),
             "environment": [
-                {"name": name, "value": self.store.environment().get(name) or None, "description": text}
+                {"name": name, "value": environ.get(name) or None, "description": text}
                 for name, text in ENVIRONMENT_ONLY
+                if name not in _INTERNAL_ENV_ONLY or bool((environ.get(name) or "").strip())
             ],
         }
 

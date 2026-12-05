@@ -1,8 +1,9 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, SkillView, ChangeActionResult, ChangePatch,
-  ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, McpConfigView, McpServerForm,
-  ModelUsageView, PermissionDefaultsView, ProviderForm, ProviderStatus, ReviewSummary, RuntimeSettingsView,
-  SandboxStatus, SecretsView, SessionSummary, SettingScope, SkillSwitchesView, Snapshot,
+  ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
+  McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
+  ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
+  SettingScope, SkillSwitchesView, Snapshot,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
 
@@ -47,6 +48,8 @@ export const api = {
     method: "POST", body: JSON.stringify(body),
   }),
   modelUsage: () => json<ModelUsageView>("/api/v1/settings/usage"),
+  knowledgeStatus: (projectId: string | null) => json<KnowledgeStatusView>(`${settingsPath(projectId)}/knowledge/status`),
+  memorySummary: (projectId: string | null) => json<MemorySummaryView>(`${settingsPath(projectId)}/memory/summary`),
   release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),
   preferences: () => json<{

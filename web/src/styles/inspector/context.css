@@ -125,7 +125,6 @@ button.ctx-cat-head:hover { background: var(--bg-card-hover); }
 .ctx-caret { flex: none; color: var(--text-muted); transition: transform 150ms var(--ease-out); }
 .ctx-cat.open .ctx-caret { transform: rotate(90deg); }
 .ctx-count { flex: none; padding: 0 5px; border-radius: 8px; background: var(--bg-card-hover); font: var(--text-2xs)/16px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.ctx-items { list-style: none; margin: 4px 0 6px 21px; padding: 0 0 0 10px; display: grid; gap: 1px; border-left: 1px solid var(--border-subtle); }
 
 /* ── .ctx-item ── */
 .ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: var(--text-sm); text-align: left; }
@@ -325,3 +324,17 @@ button.mcp-row-show:hover .mcp-row-show-icon, button.mcp-row-show:focus-visible 
   .ctx-request-body { grid-template-columns: minmax(0, 1fr); }
   .ctx-request-toc { display: none; }
 }
+
+.ctx-num small { font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
+
+.ctx-group-head .ctx-legend-tokens { font-weight: 400; letter-spacing: 0; color: var(--text-muted); }
+
+button.ctx-item:hover { background: var(--bg-card-hover); }
+
+.ctx-item .ctx-legend-tokens { font-size: var(--text-2xs); }
+
+.ctx-action.ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
+
+.ctx-note p { margin: 6px 0 0; }
+
+.mcp-row .muted { font: var(--text-2xs) var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-muted); }

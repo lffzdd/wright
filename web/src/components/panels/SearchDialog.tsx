@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { Select } from "../ui/Select";
 import { api } from "../../api";
@@ -49,11 +49,12 @@ export function SearchDialog({
       setNotice({ tone: "ok", text: found.results.length ? tr(found.results.length === 1 ? "web.panel.results_one" : "web.panel.results_many", { count: found.results.length }) : tr("web.panel.no_matches") });
     } catch (error) { if (request === generation.current) setNotice(noteOf(error)); }
   };
+  const searchAfterTyping = useEffectEvent(() => run());
   useEffect(() => {
     ++generation.current;
     setResults([]); setPreview(null); setNotice({ tone: "idle", text: "" });
     if (!query.trim()) return;
-    typing.current = window.setTimeout(() => { run().catch(() => undefined); }, 250);
+    typing.current = window.setTimeout(() => { searchAfterTyping().catch(() => undefined); }, 250);
     return () => window.clearTimeout(typing.current);
   }, [sessionId, projectId, query, kind]);
   const activate = async (item: Record<string, unknown>) => {
@@ -84,7 +85,7 @@ export function SearchDialog({
     <div className="palette" role="dialog" aria-modal="true" aria-labelledby="search-title">
       <div className="pal-in">
         <Icon name="search" />
-        <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); close(); } if (event.key === "Enter" && !event.nativeEvent.isComposing) run(); }} placeholder={tr("web.search")} />
+        <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } if (event.key === "Enter" && !event.nativeEvent.isComposing) run(); }} placeholder={tr("web.search")} />
         <Select className="field-select" ariaLabel="Search kind" value={kind} onChange={setKind}
           options={["file", "content", "task", "symbol"].map((value) => ({ value, label: tr(`web.panel.kind_${value}`) }))} />
       </div>

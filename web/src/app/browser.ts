@@ -11,6 +11,12 @@ export function tabTitle(sessions: Array<{ session_id: string; pending_interacti
   return waiting.size ? `(${waiting.size}) Wright` : "Wright";
 }
 
+/** Copies plain text to the clipboard when the browser exposes the API. */
+export async function copyText(text: string): Promise<void> {
+  if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+  await navigator.clipboard.writeText(text);
+}
+
 /** Saves text as a Markdown file through the browser's download. */
 export function downloadText(fileName: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));

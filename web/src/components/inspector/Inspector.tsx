@@ -1,5 +1,5 @@
 import { CaretRight, Check } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { ContextDetailQuery, GitChange, Grants, MessageTarget, PlanStep, ViewState, WaitReason } from "../../types";
@@ -59,7 +59,9 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
   const [tab, setTab] = useState<InspectorTab>("task");
   // Files and Changes stay mounted once opened, so their trees, previews and scroll survive tab switches.
   // Other parts of the window (the header's context meter) can ask for a tab.
-  useEffect(() => { if (tabRequest) setTab(tabRequest.tab); }, [tabRequest?.request]);
+  const requestedTab = tabRequest?.tab;
+  const tabRequestId = tabRequest?.request;
+  useEffect(() => { if (requestedTab) setTab(requestedTab); }, [requestedTab, tabRequestId]);
   const [filesVisited, setFilesVisited] = useState(false);
   const [changesVisited, setChangesVisited] = useState(false);
   // The split is opt-in and only pairs Files with Changes; the lower pane has its own header and close button.
@@ -69,7 +71,12 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
   const splitWith = SPLIT_PARTNER[tab];
   const splitTab = split ? splitWith ?? null : null;
   const shows = (item: InspectorTab) => tab === item || splitTab === item;
-  useEffect(() => { if (shows("files")) setFilesVisited(true); if (shows("changes")) setChangesVisited(true); }, [tab, splitTab]);
+  const showsFiles = shows("files");
+  const showsChanges = shows("changes");
+  useEffect(() => {
+    if (showsFiles) setFilesVisited(true);
+    if (showsChanges) setChangesVisited(true);
+  }, [showsFiles, showsChanges]);
   const startSplitDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const panes = panesRef.current;
     if (!panes || event.button !== 0) return;
@@ -97,11 +104,13 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
   const [resumeError, setResumeError] = useState("");
   const [resumeAttempt, setResumeAttempt] = useState(0);
   const needsRuntime = historyOnly && (tab === "changes" || tab === "permissions") && state.session.recoverable !== false;
-  useEffect(() => {
-    if (!needsRuntime || !onResume) return;
+  // The parent rebuilds `onResume` on every render; only a new need or a retry resumes again.
+  const resumeRuntime = useEffectEvent(() => {
+    if (!onResume) return;
     setResumeError("");
     onResume().catch((error) => setResumeError(error instanceof Error ? error.message : String(error)));
-  }, [needsRuntime, resumeAttempt]);
+  });
+  useEffect(() => { if (needsRuntime) resumeRuntime(); }, [needsRuntime, resumeAttempt]);
   const resumeStatus = onResume && state.session.recoverable !== false ? <>
     {resumeError ? <><p className="form-error" role="alert">{resumeError}</p><button type="button" className="text-button" onClick={() => setResumeAttempt((value) => value + 1)}>{tr("web.retry")}</button></>
       : <p className="hint" role="status">{tr("web.resuming_session")}</p>}
@@ -148,7 +157,6 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
     setChanges(null); setChangeCount(0); setPermissionsError("");
     setRecentFileMeta({}); setFilePath(""); setChangesFocus(null);
     setGrants(null);
-    return () => { ++changesGeneration.current; };
   }, [sessionId, historyOnly]);
   const refresh = useCallback(() => {
     // A history session has no runtime; its project's git status still marks the tree.
@@ -180,14 +188,19 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
     }
     return () => { current = false; };
   }, [tab, sessionId, historyOnly, state.session.permission_mode, state.session.interaction_mode, state.permissions_revision, state.connection, state.pending_interactions]);
+  // Only files inside the project can be listed or diffed; asking about
+  // /etc or another checkout just produces failed requests.
+  const recentlyAccessed = useEffectEvent(() => (state.accessed_files ?? [])
+    .filter((item) => item.access !== "list").slice(-8)
+    .map((item) => ({ ...item, path: projectRelative(item.path, state.session.execution_root) }))
+    .filter((item): item is typeof item & { path: string } => item.path !== null));
+  // The snapshot rebuilds the list on every update; only a change in its content refetches sizes.
+  const accessedKey = JSON.stringify(state.accessed_files ?? []);
+  const executionRoot = state.session.execution_root;
   useEffect(() => {
     let current = true;
     if (historyOnly) return;
-    // Only files inside the project can be listed or diffed; asking about
-    // /etc or another checkout just produces failed requests.
-    const accessed = (state.accessed_files ?? []).filter((item) => item.access !== "list").slice(-8)
-      .map((item) => ({ ...item, path: projectRelative(item.path, state.session.execution_root) }))
-      .filter((item): item is typeof item & { path: string } => item.path !== null);
+    const accessed = recentlyAccessed();
     const folders = [...new Set(accessed.map((item) => {
       const path = item.path;
       return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -205,12 +218,13 @@ export function Inspector({ onPermissionSettings, respondToApproval, state, sess
       setRecentFileMeta(metadata);
     });
     return () => { current = false; };
-  }, [sessionId, historyOnly, state.session.execution_root, JSON.stringify(state.accessed_files ?? []), changes]);
-  useEffect(() => {
-    if (!focusPath) return;
+  }, [sessionId, historyOnly, executionRoot, accessedKey, changes]);
+  // Opens a file asked for elsewhere; a later change of root alone does not switch tabs.
+  const openFocusedFile = useEffectEvent((path: string) => {
     setTab("files");
-    setFilePath(projectRelative(focusPath, state.session.execution_root) ?? focusPath);
-  }, [focusPath, sessionId, focusRequest]);
+    setFilePath(projectRelative(path, state.session.execution_root) ?? path);
+  });
+  useEffect(() => { if (focusPath) openFocusedFile(focusPath); }, [focusPath, sessionId, focusRequest]);
   const breakdown = state.context_breakdown;
   const steps = state.plan.steps ?? [];
   // Shown relative to the project when they are inside it. An absolute and a relative

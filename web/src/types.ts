@@ -577,8 +577,26 @@ export type PermissionDefaultsView = {
   mode: string;
   modes: string[];
   path: string;
+  project_path?: string | null;
   project: boolean;
   rules: PermissionRuleRow[];
+};
+
+export type KnowledgeApiKeyStatus = "ok" | "key_missing" | "provider_missing" | "provider_disabled" | "error";
+export type KnowledgeStatusView = {
+  enabled: boolean;
+  ready: boolean;
+  rag_dir: { configured: boolean; ok: boolean; path: string };
+  index: { configured: boolean; ok: boolean; path: string };
+  api_key: { ok: boolean; status: KnowledgeApiKeyStatus; reason: string; env: string };
+};
+
+export type MemorySummaryView = {
+  facts: number;
+  episodes: number;
+  commitments: number;
+  storage_dir: string;
+  scope: "project" | "global";
 };
 
 export type SkillSwitchesView = {

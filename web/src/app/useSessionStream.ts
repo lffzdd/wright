@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { parseEvent } from "../protocol";
 import { applyEvent } from "../reducer";
@@ -53,8 +53,11 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
 
   // The event stream carries text and tool progress; derived inspector data
   // (context categories, accessed files, subagents) lives in the snapshot.
+  const hasState = state !== null;
+  const lastSeq = state?.last_seq;
+  const resync = state?.resync;
   useEffect(() => {
-    if (!selected || browsing !== "live" || !state || state.resync) return;
+    if (!selected || browsing !== "live" || !hasState || resync) return;
     const sessionId = selected;
     const generation = epoch.current;
     const timer = window.setTimeout(() => {
@@ -70,7 +73,7 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
       }).catch(() => undefined);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [selected, browsing, state?.last_seq, state?.resync]);
+  }, [selected, browsing, hasState, lastSeq, resync]);
 
   useEffect(() => {
     if (!selected || browsing !== "live") {
@@ -183,15 +186,17 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
       setFatal(String(error));
     });
     return () => { epoch.current += 1; if (retryTimer !== undefined) window.clearTimeout(retryTimer); socket.current?.close(); };
-  }, [selected, browsing, refreshSessions, updateDraft]);
+  }, [selected, browsing, refreshSessions, updateDraft, draftsRef, setBrowsing, setFatal]);
 
+  // Read at load time only: the list refreshes every few seconds and must not reload the preview.
+  const previewOwner = useEffectEvent((sessionId: string) =>
+    sessions.find((item) => item.session_id === sessionId)?.project_id || workspaceId.current || undefined);
   useEffect(() => {
     if (browsing !== "preview" || !selected) return;
     const generation = ++epoch.current;
     const sessionId = selected;
     socket.current?.close();
-    const owner = sessions.find((item) => item.session_id === sessionId)?.project_id || workspaceId.current || undefined;
-    api.preview(sessionId, owner).then((preview) => {
+    api.preview(sessionId, previewOwner(sessionId)).then((preview) => {
       if (epoch.current !== generation) return;
       const body = preview as unknown as { session: Snapshot["session"]; history?: Snapshot["history"]; timeline?: Snapshot["timeline"]; plan?: Snapshot["plan"]; subagents?: Snapshot["subagents"]; accessed_files?: Snapshot["accessed_files"]; context_breakdown?: Snapshot["context_breakdown"] };
       setState({
@@ -220,10 +225,10 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
       });
     }).catch((error) => { if (epoch.current === generation) setFatal(String(error)); });
     return () => { epoch.current += 1; };
-  }, [browsing, selected]);
+  }, [browsing, selected, setFatal]);
 
   useEffect(() => {
-    if (!state?.resync || !selected) return;
+    if (!resync || !selected) return;
     const generation = epoch.current;
     const sessionId = selected;
     api.snapshot(sessionId).then((snapshot) => {
@@ -235,7 +240,7 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
       if (sessionGone(error)) { setBrowsing("preview"); return; }
       setFatal(String(error));
     });
-  }, [state?.resync, selected]);
+  }, [resync, selected, setBrowsing, setFatal]);
 
   const sendCommand = useCallback((payload: Record<string, unknown>) => {
     const id = String(payload.command_id ?? "");

@@ -283,4 +283,3 @@ body.sidebar-resizing * { cursor: col-resize; }
 }
 .sidebar .sidebar-foot .icon-button { width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--text-2); display: grid; place-items: center; }
 .sidebar .sidebar-foot .icon-button:hover { background: var(--bg-hover); color: var(--text); }
-

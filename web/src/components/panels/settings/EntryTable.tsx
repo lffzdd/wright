@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/Icon";
-import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type FocusEvent } from "react";
 import { useT } from "../../../i18n";
 
 export type EntryColumn = { label: string; placeholder?: string; numeric?: boolean };
@@ -37,7 +37,9 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
   const [rows, setRows] = useState<Row[]>(() => rowsOf(stored, format));
   const focusNew = useRef<number | null>(null);
   const table = useRef<HTMLDivElement>(null);
-  useEffect(() => { setRows(rowsOf(stored, format)); }, [savedKey]);
+  // Reset to what is saved only when the saved list itself changes, not when the parent re-renders.
+  const resetRows = useEffectEvent(() => setRows(rowsOf(stored, format)));
+  useEffect(() => { resetRows(); }, [savedKey]);
 
   useEffect(() => {
     if (focusNew.current === null) return;

@@ -10,7 +10,7 @@ import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 export const SECTION_ICONS = {
   general: "sliders", appearance: "brush", models: "cpu", permissions: "shield", tools: "terminal",
   mcp: "plug", shortcuts: "keyboard", usage: "card",
-  context: "gauge", memory: "sparkle", knowledge: "search", advanced: "sliders", about: "info",
+  context: "gauge", memory: "sparkle", knowledge: "search", advanced: "wrench", about: "info",
 } as const satisfies Record<string, IconName>;
 export type SectionId = keyof typeof SECTION_ICONS;
 export const SECTIONS = Object.keys(SECTION_ICONS) as SectionId[];
@@ -29,6 +29,7 @@ export type SectionContext = {
   tr: ReturnType<typeof useT>;
   projectId: string | null;
   configurationApplied: () => void;
+  onOpenMemory?: () => void;
   searching: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */

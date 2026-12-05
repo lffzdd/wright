@@ -4,7 +4,7 @@ import { useT } from "../../i18n";
 import type { TimelineItem, ToolState } from "../../types";
 import { RevealCallContext } from "../timeline/revealCall";
 import { PermissionAutoLine, PermissionDoneLine } from "./PermissionRecord";
-import { PlanMark, PlanTimelineCard, planCardPayload, planOf, planRejection } from "./PlanCard";
+import { PlanTimelineCard, planCardPayload, planRejection } from "./PlanCard";
 import { QuestionRecord } from "./QuestionRecord";
 import {
   DIFF_PREVIEW_ROWS, DiffBody, DirectoryTree, NumberedContent, PlainOutput, ReadToolbar, SandboxDenialHint, SearchResults, TestFailureOutput, WebResults,
@@ -33,13 +33,16 @@ function exitCode(result: Record<string, unknown> | null | undefined, data: unkn
   return typeof value === "number" ? value : null;
 }
 
-/** Expand only while the call is in flight; fold once it finishes. */
-function defaultToolExpanded(phase: string | undefined): boolean {
-  return phase === "running";
+/**
+ * Expand while the call is in flight and fold once it finishes, except that edits stay open
+ * for the rest of their live turn and a failed command stays open so its output is in view.
+ */
+function defaultToolExpanded(phase: string | undefined, family: string, live: boolean, failedCommand: boolean) {
+  return phase === "running" || (live && family === "edit") || failedCommand;
 }
 
 export function ToolCard({
-  name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId,
+  name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false,
 }: {
   enter?: boolean;
   /** Anchors the card so other views can scroll to this call. */
@@ -67,9 +70,12 @@ export function ToolCard({
     if (phaseRef.current === "running" && phase !== "running") setToggled(null);
     phaseRef.current = phase;
   }, [phase]);
+  // `request` changes on every ask, so asking again re-opens a card the person folded.
+  const revealId = reveal?.callId;
+  const revealRequest = reveal?.request;
   useEffect(() => {
-    if (reveal && callId && reveal.callId === callId) setToggled(true);
-  }, [reveal?.callId, reveal?.request, callId]);
+    if (revealId && callId && revealId === callId) setToggled(true);
+  }, [revealId, revealRequest, callId]);
   const command = arg(args, ["command", "cmd"]);
   const path = arg(args, ["path", "file", "file_path", "target", "directory"]);
   const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex"]);
@@ -84,6 +90,8 @@ export function ToolCard({
   if (denied) {
     return <PermissionDoneLine callId={callId} command={command || path || name} decision="deny" enter={enter} />;
   }
+  const planPayload = planCardPayload({ name, phase, display, data: metricSource, args, err: textOf(result?.err) });
+  if (planPayload) return <PlanTimelineCard {...planPayload} enter={enter} callId={callId} />;
   const diffSource = editDiffSource(family, metricSource, display);
   const hasDiff = family === "edit" && typeof diffSource?.diff === "string";
   const body = hasDiff ? diffSource.diff as string : compactToolBody(name, raw, result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null));
@@ -98,7 +106,8 @@ export function ToolCard({
   const rejection = phase === "failed" && category === "plans" ? planRejection(display) : null;
   const failed = !rejection && (phase === "failed" || (code !== null && code !== 0));
   const refKind = referenceToolKind(name, kind);
-  const open = toggled ?? (!denied && !rejection && defaultToolExpanded(phase));
+  const failedCommand = family === "shell" && phase !== "running" && failed;
+  const open = toggled ?? (!rejection && defaultToolExpanded(phase, family, live, failedCommand));
   const Icon = toolIcon(name, category, refKind);
   const bodyLines = body.split("\n").filter(Boolean);
   const added = family === "edit" && typeof diffSource?.additions === "number" ? diffSource.additions : family === "edit" ? bodyLines.filter((line) => line.startsWith("+")).length : 0;
@@ -111,11 +120,6 @@ export function ToolCard({
   const readRange = category === "reads" && phase !== "failed" && metricSource?.unchanged !== true
     && typeof metricSource?.start_line === "number" && typeof metricSource?.end_line === "number" && metricSource.end_line >= metricSource.start_line
     ? { start: metricSource.start_line, end: metricSource.end_line } : null;
-  const planSource = display && typeof display === "object" ? display as Record<string, unknown> : metricSource;
-  const plan = category === "plans" && (phase !== "failed" || rejection) ? planOf(planSource) : null;
-  const focusId = rejection ? rejection.params.step_id : typeof args?.step_id === "string" ? args.step_id : undefined;
-  const planFocus = plan && focusId ? plan.steps.find((step) => step.id === focusId) : undefined;
-  const planHeadline = plan ? (planFocus?.title ?? plan.objective) : "";
   const compact = referenceToolCompact(refKind) || (refKind === "tool" && (category === "web" || category === "directories"));
   const status = phase === "running" ? "running" : failed && !denied ? "error" : phase === "succeeded" ? "done" : phase || "";
   const metaParts: ReactNode[] = [];
@@ -124,12 +128,8 @@ export function ToolCard({
   if (matches && phase === "succeeded") metaParts.push(tr("web.steps.match_count", { count: matches.length, files: new Set(matches.map((match) => String(match.path ?? ""))).size }));
   if (hits && phase === "succeeded") metaParts.push(tr("web.steps.result_count", { count: hits.length }));
   if (readRange) metaParts.push(tr("web.n_lines", { count: readRange.end - readRange.start + 1 }));
-  if (plan && plan.steps.length > 0) metaParts.push(tr("web.plan.progress", { done: plan.steps.filter((step) => step.status === "completed").length, total: plan.steps.length }));
   if (code !== null && code !== 0) metaParts.push(<span className="edit-del">exit {code}{testFailed ? ` (${tr("web.bug_confirmed")})` : ""}</span>);
   if (durationLabel) metaParts.push(durationLabel);
-  if (plan && plan.steps.length > 0) {
-    return <PlanTimelineCard plan={plan} rejection={rejection} body={rejection ? body : ""} enter={enter} callId={callId} />;
-  }
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId || undefined}>
     <section className={`tool tool-card${compact ? " compact" : ""}${open ? " open" : ""}`} data-status={status} data-kind={refKind}>
       <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setToggled(!(toggled ?? open))}>
@@ -140,7 +140,6 @@ export function ToolCard({
           : (pattern || path) && <span className="tool-arg mono" title={[pattern, path].filter(Boolean).join(" ")}>
             {pattern}{pattern && path ? <span className="tool-arg-dim"> {path}</span> : path}
           </span>}
-        {planHeadline && <span className="plan-headline">{planFocus && <PlanMark status={planFocus.status} />}<span>{planHeadline}</span></span>}
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           {phase === "failed" && code === null && !rejection && <span className={denied ? "denied-pill" : "fail-pill"}>{tr(denied ? "web.tool_denied" : "web.status.failed")}</span>}
@@ -163,7 +162,7 @@ export function ToolCard({
         </div> : <>
           {readRange && path && <ReadToolbar path={path} line={readRange.start} />}
           {rejection && body && <p className="plan-rejection">{body}</p>}
-          {directory ? <DirectoryTree source={directory} globStyle={refKind === "glob"} />
+          {directory ? <DirectoryTree source={directory} globStyle={refKind === "glob" && !isDirectoryTool(name)} />
             : matches && phase === "succeeded" ? <SearchResults matches={matches} pattern={pattern} literal={metricSource?.fixed_string === true || args?.fixed_string === true} />
             : hits && phase === "succeeded" ? <WebResults hits={hits} />
             : content !== null && isNumbered(content) ? <NumberedContent text={content} path={path} />
@@ -199,15 +198,18 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   };
   if (tool.name === "ask_user") return <QuestionRecord key={item.id} args={tool.arguments} data={tool.data} phase={item.phase} enter={enter} />;
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
-  const planPayload = planCardPayload(tool.name, item.phase, tool.display, tool.data, data);
-  if (planPayload) return <PlanTimelineCard key={item.id} callId={tool.call_id} plan={planPayload.plan} rejection={planPayload.rejection} body={planPayload.body} enter={enter} />;
+  const planPayload = planCardPayload({
+    name: tool.name, phase: item.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,
+  });
+  if (planPayload) return <PlanTimelineCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={item.id} callId={tool.call_id} name={tool.name} phase={item.phase} args={tool.arguments} result={data} display={tool.display} duration={item.duration_ms} output={toolOutput(tool)} kind={item.kind} sessionId={sessionId} enter={enter} live={live} />;
 }
 
 export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: boolean, live?: boolean) {
   if (tool.name === "ask_user") return <QuestionRecord key={tool.call_id} args={tool.arguments} data={tool.data} phase={tool.phase} enter={enter} />;
-  const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
-  const planPayload = planCardPayload(tool.name, tool.phase, tool.display, tool.data, data);
-  if (planPayload) return <PlanTimelineCard key={tool.call_id} callId={tool.call_id} plan={planPayload.plan} rejection={planPayload.rejection} body={planPayload.body} enter={enter} />;
+  const planPayload = planCardPayload({
+    name: tool.name, phase: tool.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,
+  });
+  if (planPayload) return <PlanTimelineCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={tool.call_id} callId={tool.call_id} name={tool.name} phase={tool.phase} args={tool.arguments} data={tool.data} display={tool.display} output={toolOutput(tool)} sessionId={sessionId} enter={enter} live={live} />;
 }

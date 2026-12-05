@@ -6,7 +6,7 @@ import { Select } from "../../ui/Select";
 import { RangeControl } from "./AppearanceControls";
 import { contextFormat, EntryTable, priceFormat } from "./EntryTable";
 import { present, settingTerms, type Entry, type SectionContext } from "./entries";
-import { choiceLabel, type ControlProps } from "./fields";
+import { choiceLabel, TextSetting, type ControlProps } from "./fields";
 import { ModelRolePicker } from "./ModelRolePicker";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { ModelChoices } from "./ModelChoices";
@@ -39,30 +39,34 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     output && ctx.row(output.key, {
       showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
     }, "reasoning"),
-    ctx.row("llm.auto_compact", {}, "compact"),
-    runtime.item("llm.auto_compact")?.value !== false && ctx.row("llm.compact_threshold", { control: (props) =>
-      <RangeControl {...props} min={50} max={95} step={5} unit="%"
-        fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
   ]);
 }
 
 export function contextEntries(ctx: SectionContext): Entry[] {
-  const { tr } = ctx;
-  const suggestions = ctx.runtime.view?.models?.models.map((model) => model.ref) ?? [];
+  const { tr, runtime } = ctx;
+  const suggestions = runtime.view?.models?.models.map((model) => model.ref) ?? [];
   const listOf = (stored: unknown) => Array.isArray(stored) ? stored.map(String) : [];
+  const contextLimit = runtime.item("llm.context_limit");
   return present([
-    ctx.row("llm.context_limit"),
+    ctx.row("llm.auto_compact", {}, "compact"),
+    runtime.item("llm.auto_compact")?.value !== false && ctx.row("llm.compact_threshold", { control: (props) =>
+      <RangeControl {...props} min={50} max={95} step={5} unit="%"
+        fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
+    contextLimit && ctx.row("llm.context_limit", {
+      control: (props) => <TextSetting item={contextLimit} {...props}
+        suffix={tr("web.unit.tokens")}
+        placeholder={Number(contextLimit.value ?? 0) === 0 ? tr("web.settings.model_default") : undefined} />,
+    }, "overrides"),
     ctx.row("llm.context_limits", {
       stacked: true,
       control: ({ label, stored, disabled, apply }) => <EntryTable label={label} format={contextFormat(tr)}
         stored={listOf(stored)} disabled={disabled} suggestions={suggestions} addLabel={tr("web.entries.add_limit")} apply={apply} />,
-    }),
+    }, "overrides"),
     ctx.row("llm.prices", {
       stacked: true,
       control: ({ label, stored, disabled, apply }) => <EntryTable label={label} format={priceFormat(tr)}
         stored={listOf(stored)} disabled={disabled} suggestions={suggestions} addLabel={tr("web.entries.add_price")} apply={apply} />,
-    }),
-    ctx.row("llm.model_list_refresh_hours"),
+    }, "overrides"),
   ]);
 }
 

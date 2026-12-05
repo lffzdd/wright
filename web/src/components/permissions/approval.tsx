@@ -198,7 +198,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const shell = useShellReadiness(sessionId, action === "shell" && !host);
   const shellBlocked = action === "shell" && !host && shell.status?.available !== true;
 
-  const choices = interaction.choices ?? [];
+  const choices = useMemo(() => interaction.choices ?? [], [interaction.choices]);
   const deny = choices.find((choice) => choice.id === "deny");
   const once = choices.find((choice) => choice.id === "allow_once");
   const onceNetwork = host ? undefined : choices.find((choice) => choice.id === "allow_once_network");

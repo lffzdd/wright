@@ -1,0 +1,287 @@
+import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { api, ApiError } from "../api";
+import { useT } from "../i18n";
+import type { FileReference, SessionSummary, ViewState } from "../types";
+import type { Draft } from "../components/composer/draft";
+import { rewindImpact, sessionTitle } from "../components/session/session";
+import type { MessageActions } from "../components/timeline/Timeline";
+import { confirmDialog, promptDialog } from "../components/ui/dialogs";
+import type { DraftPolicy, UpdateDraft } from "./useDrafts";
+import type { useSessionList } from "./useSessionList";
+import type { useWorkspaces } from "./useWorkspaces";
+
+type Outcome = "accepted" | "rejected" | "unknown";
+
+/**
+ * Everything the console does to sessions on the server: starting and
+ * resuming them, renaming, archiving, closing, switching model and policy,
+ * and rewinding or forking a conversation. Async work checks `epoch` so a
+ * reply for a view that was replaced meanwhile changes nothing.
+ */
+export function useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal }: {
+  list: ReturnType<typeof useSessionList>;
+  workspaces: ReturnType<typeof useWorkspaces>;
+  state: ViewState | null;
+  setState: Dispatch<SetStateAction<ViewState | null>>;
+  epoch: MutableRefObject<number>;
+  drafts: {
+    currentDraft: (owner: string) => Draft;
+    updateDraft: UpdateDraft;
+    resetDraft: (owner: string) => void;
+    draftPolicy: DraftPolicy;
+  };
+  setFatal: (message: string) => void;
+}) {
+  const tr = useT();
+  const { sessions, selected, browsing, refreshSessions } = list;
+  const { workspaceId, launchId, projectKey } = workspaces;
+  const { updateDraft } = drafts;
+  const listed = (sessionId: string | null) => sessions.find((item) => item.session_id === sessionId);
+  const refreshLater = () => { refreshSessions().catch(() => undefined); };
+
+  /** Opens a saved session's runtime again; it keeps its id. */
+  const resume = async (sessionId: string, owner: string) => {
+    const body = { resume: sessionId, client_request_id: crypto.randomUUID() };
+    const created = owner ? await api.createInWorkspace(owner, body) : await api.create(body);
+    return created.session.session_id;
+  };
+
+  const beginTurn = async (
+    owner: string, commandId: string, prompt: string, attachmentIds: string[],
+    documentIds: string[] = [], references: FileReference[] = [],
+  ): Promise<Outcome> => {
+    const surface = projectKey();
+    const resumeOwner = selected && browsing === "preview"
+      ? listed(selected)?.project_id || state?.session.project_id || surface
+      : surface;
+    const generation = epoch.current;
+    const current = drafts.currentDraft(owner);
+    const clientRequestId = current.clientRequestId || crypto.randomUUID();
+    const reason = browsing === "preview" ? tr("web.resuming_session") : tr("web.awaiting_accept");
+    updateDraft(owner, (item) => ({ ...item, clientRequestId, commandId, phase: "awaiting", reason }));
+    const bind = (sessionId: string) => updateDraft(owner, (item) =>
+      item.clientRequestId === clientRequestId ? { ...item, boundSessionId: sessionId } : item);
+    try {
+      let sessionId = current.boundSessionId;
+      const foreign = Boolean(resumeOwner && launchId.current && resumeOwner !== launchId.current);
+      const open = (body: Record<string, unknown>) => resumeOwner && (foreign || browsing === "preview")
+        ? api.createInWorkspace(resumeOwner, body)
+        : api.create(body);
+      if (browsing === "preview" && selected) {
+        const created = await open({ resume: selected, client_request_id: clientRequestId });
+        sessionId = created.session.session_id;
+        bind(sessionId);
+      } else if (!sessionId) {
+        const created = await open({
+          environment: current.environment ?? "local",
+          execution_mode: current.execution_mode ?? "sandbox",
+          client_request_id: clientRequestId,
+          interaction_mode: drafts.draftPolicy.interaction_mode,
+          permission_mode: drafts.draftPolicy.permission_mode,
+        });
+        sessionId = created.session.session_id;
+        bind(sessionId);
+      }
+      if (!sessionId) return "rejected";
+      updateDraft(owner, (item) => ({ ...item, reason: tr("web.sending_message") }));
+      const imageIds = [...attachmentIds];
+      const docIds = [...documentIds];
+      for (const file of current.localFiles ?? []) {
+        if (file.image) {
+          const record = await api.uploadAttachment(sessionId, file.file) as { id: string };
+          imageIds.push(record.id);
+        } else {
+          const record = await api.uploadDocument(sessionId, file.file);
+          docIds.push(record.id);
+        }
+      }
+      const accepted = await api.submitTurn(sessionId, {
+        prompt, command_id: commandId, attachment_ids: imageIds, document_ids: docIds, references,
+      });
+      if (projectKey() === surface && epoch.current === generation) list.showSession(sessionId, true);
+      refreshLater();
+      if (accepted && (accepted as { duplicate?: boolean }).duplicate !== true) drafts.resetDraft(owner);
+      return "accepted";
+    } catch (error) {
+      // A 4xx answer is a definite "no" with a reason the person can act on
+      // (for example: every session slot is busy). Only network failures and
+      // 5xx answers leave the outcome unknown.
+      const definite = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const message = error instanceof Error ? error.message : String(error);
+      const phase = definite ? "rejected" : "unknown";
+      updateDraft(owner, (item) =>
+        item.clientRequestId === clientRequestId ? { ...item, phase, reason: message } : item);
+      return phase;
+    }
+  };
+
+  // Viewing a saved session only reads it. Settings and the working tree need its
+  // runtime, so asking for them resumes it without sending anything.
+  const resumeSelected = async (): Promise<string> => {
+    if (!selected) throw new Error("No session is selected");
+    if (browsing === "live") return selected;
+    const owner = listed(selected)?.project_id || state?.session.project_id || projectKey();
+    const sessionId = await resume(selected, String(owner || ""));
+    list.showSession(sessionId, true);
+    refreshLater();
+    return sessionId;
+  };
+
+  const changeModel = async (model: string) => {
+    const sessionId = await resumeSelected().catch((error) => { setFatal(String(error)); return null; });
+    const generation = epoch.current;
+    if (!sessionId) return;
+    try {
+      await api.setModel(sessionId, model);
+      if (epoch.current !== generation) return;
+      setState((current) => current && current.session.session_id === sessionId
+        ? { ...current, session: { ...current.session, model } }
+        : current);
+      refreshLater();
+    } catch (error) {
+      if (epoch.current === generation) setFatal(String(error));
+    }
+  };
+
+  const updatePolicy = async (body: { interaction_mode?: string; permission_mode?: string }) => {
+    const sessionId = await resumeSelected();
+    await api.policy(sessionId, body);
+    const interaction = body.interaction_mode;
+    const permission = body.permission_mode;
+    setState((current) => {
+      if (!current || current.session.session_id !== sessionId) return current;
+      const session: ViewState["session"] = {
+        ...current.session,
+        ...(interaction === "agent" || interaction === "plan" || interaction === "ask" ? { interaction_mode: interaction } : {}),
+        ...(permission ? { permission_mode: permission } : {}),
+      };
+      return { ...current, session };
+    });
+  };
+
+  const summaryOf = (session: { session_id: string }) => listed(session.session_id)
+    ?? (state?.session.session_id === session.session_id ? state.session : session);
+
+  const archiveSession = async (sessionId: string) => {
+    const label = sessionTitle(summaryOf({ session_id: sessionId }), tr);
+    const ok = await confirmDialog({
+      title: tr("web.archive_title", { label }), message: tr("web.archive_help"), confirmLabel: tr("web.archive"),
+    });
+    if (!ok) return;
+    const owner = listed(sessionId)?.project_id || state?.session.project_id || workspaceId.current || undefined;
+    await api.archive(sessionId, owner);
+    if (selected === sessionId) {
+      list.remember(null);
+      list.showDraft();
+      setState(null);
+    }
+    await refreshSessions();
+  };
+
+  const closeSession = async (session: { session_id: string }) => {
+    const sessionId = session.session_id;
+    const label = sessionTitle(summaryOf(session), tr);
+    const ok = await confirmDialog({
+      title: tr("web.close_title", { label }), message: tr("web.close_help"), confirmLabel: tr("web.close_session"), danger: true,
+    });
+    if (!ok) return;
+    await api.close(sessionId);
+    if (selected === sessionId) {
+      list.setSelected(null);
+      setState(null);
+    }
+    await refreshSessions();
+  };
+
+  const renameSession = async (session: { session_id: string; user_goal?: string }, title: string) => {
+    const next = title.trim();
+    if (!next || next === sessionTitle(session, tr)) return;
+    const owner = listed(session.session_id)?.project_id || workspaceId.current || undefined;
+    await api.relabel(session.session_id, next, owner);
+    list.relabelListed(session.session_id, next);
+    setState((current) => current && current.session.session_id === session.session_id
+      ? { ...current, session: { ...current.session, user_goal: next } }
+      : current);
+  };
+
+  const selectSession = (session: SessionSummary) => {
+    const owner = session.project_id
+      || workspaces.workspaces.find((item) => item.root === session.project_root)?.project_id;
+    if (owner && owner !== workspaceId.current) workspaces.selectWorkspace(owner);
+    if (session.session_id !== selected) setState(null);
+    list.showSession(session.session_id, Boolean(session.active));
+    if (session.recoverable === false) {
+      setFatal("This checkpoint can be read as history. Its execution directory is gone, so it cannot run again.");
+    }
+  };
+
+  /** Finds a session that may not be listed yet, refreshing the list once. */
+  const findSession = async (sessionId: string) => listed(sessionId)
+    ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
+
+  /** Explains what a rewind drops and keeps; files on disk are never restored. */
+  const rewindNotes = (messageId: string) => {
+    const impact = rewindImpact(state?.timeline ?? [], messageId);
+    return [
+      tr("web.rewind_help"),
+      impact.files.length ? tr("web.rewind_files", { files: impact.files.join(", ") }) : "",
+      impact.shell ? tr("web.rewind_shell") : "",
+    ].filter(Boolean).join("\n\n");
+  };
+
+  /** A history preview runs nothing; rewinding one resumes the session first, keeping its id. */
+  const ensureLive = async (sessionId: string) => {
+    if (browsing !== "preview") return sessionId;
+    const owner = listed(sessionId)?.project_id || state?.session.project_id || projectKey();
+    const liveId = await resume(sessionId, String(owner || ""));
+    list.showSession(liveId, true);
+    return liveId;
+  };
+
+  const rewind = async (sessionId: string, messageId: string, prompt?: string) => {
+    const liveId = await ensureLive(sessionId);
+    const edited = prompt === undefined ? {} : { prompt };
+    await api.rewind(liveId, { message_id: messageId, command_id: crypto.randomUUID(), ...edited });
+    refreshLater();
+  };
+
+  const fail = (error: unknown) => setFatal(String(error));
+  // A preview can rewind and fork too, unless its execution directory is gone.
+  const recoverable = listed(selected)?.recoverable !== false;
+  const canRewrite = browsing === "live" || (browsing === "preview" && recoverable);
+  const messageActions: MessageActions | undefined = state && canRewrite ? {
+    regenerate: (messageId) => {
+      const sessionId = state.session.session_id;
+      confirmDialog({ title: tr("web.regenerate_title"), message: rewindNotes(messageId), confirmLabel: tr("web.regenerate") })
+        .then((ok) => ok ? rewind(sessionId, messageId) : undefined)
+        .catch(fail);
+    },
+    edit: (messageId, text) => {
+      const sessionId = state.session.session_id;
+      promptDialog({
+        title: tr("web.edit_title"), message: rewindNotes(messageId), initial: text, multiline: true, confirmLabel: tr("web.resend"),
+      })
+        .then((edited) => {
+          if (edited !== null && edited.trim() && edited !== text) return rewind(sessionId, messageId, edited);
+        })
+        .catch(fail);
+    },
+    fork: (replyId) => {
+      const sessionId = state.session.session_id;
+      confirmDialog({ title: tr("web.fork_title"), message: tr("web.fork_help"), confirmLabel: tr("web.fork") })
+        .then((ok) => {
+          if (!ok) return;
+          return api.fork(sessionId, replyId).then((snapshot) => {
+            list.showSession(snapshot.session.session_id, true);
+            refreshLater();
+          });
+        })
+        .catch(fail);
+    },
+  } : undefined;
+
+  return {
+    beginTurn, resumeSelected, changeModel, updatePolicy, archiveSession, closeSession, renameSession,
+    selectSession, findSession, messageActions,
+  };
+}

@@ -373,3 +373,52 @@ def test_trust_and_sandbox_keys_stay_user_only_and_fall_back_to_the_strict_defau
 def test_a_broken_hooks_path_is_an_error_not_a_silent_loss_of_hooks():
     with pytest.raises(SettingsError):
         resolve_settings(user={"hooks": {"config": "   "}})
+
+
+def test_knowledge_status_inspects_paths_and_key(tmp_path):
+    from wright.application.settings.knowledge_status import inspect_knowledge_status
+    from wright.domain.model.settings import KnowledgeSettings
+
+    empty = inspect_knowledge_status(KnowledgeSettings(enabled=True), has_api_key=False)
+    assert empty["ready"] is False
+    assert empty["rag_dir"]["ok"] is False
+    assert empty["index"]["ok"] is False
+    assert empty["api_key"]["ok"] is False
+
+    rag_dir = tmp_path / "rag"
+    rag_dir.mkdir()
+    (rag_dir / "rag_chain.py").write_text("# stub\n", encoding="utf-8")
+    (rag_dir / "simple_index.json").write_text("{}", encoding="utf-8")
+    ready = inspect_knowledge_status(
+        KnowledgeSettings(enabled=True, rag_dir=str(rag_dir)),
+        has_api_key=True,
+    )
+    assert ready["ready"] is True
+    assert ready["rag_dir"]["ok"] is True
+    assert ready["index"]["ok"] is True
+    assert ready["index"]["configured"] is False
+    assert ready["api_key"]["ok"] is True
+
+    custom_missing = inspect_knowledge_status(
+        KnowledgeSettings(enabled=True, rag_dir=str(rag_dir), index=str(tmp_path / "missing.json")),
+        has_api_key=True,
+    )
+    assert custom_missing["ready"] is False
+    assert custom_missing["index"]["configured"] is True
+    assert custom_missing["index"]["ok"] is False
+
+
+def test_describe_hides_unset_internal_test_env_hook(tmp_path):
+    from wright.application.settings.service import SettingsService
+    from wright.infrastructure.config.settings_store import JsonSettingsStore
+
+    unset = SettingsService(JsonSettingsStore(tmp_path, environ={"WRIGHT_HOME": str(tmp_path)})).describe()
+    names = {row["name"] for row in unset["environment"]}
+    assert "WRIGHT_HOME" in names
+    assert "WRIGHT_PERMISSION_INTERACTIVE" not in names
+
+    active = SettingsService(
+        JsonSettingsStore(tmp_path, environ={"WRIGHT_PERMISSION_INTERACTIVE": "0"}),
+    ).describe()
+    active_names = {row["name"] for row in active["environment"]}
+    assert "WRIGHT_PERMISSION_INTERACTIVE" in active_names

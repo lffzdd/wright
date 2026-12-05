@@ -125,7 +125,7 @@ class RagKnowledgeProvider:
         if not api_key:
             raise KnowledgeUnavailable(
                 "knowledge_search needs the SiliconFlow embedding API: "
-                "set SILICONFLOW_API_KEY in Settings > Models"
+                "set SILICONFLOW_API_KEY in Settings > Knowledge search"
             )
         if not self.index_path.is_file():
             raise KnowledgeUnavailable(

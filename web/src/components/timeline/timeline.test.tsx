@@ -53,12 +53,12 @@ describe("real timeline projection", () => {
     metrics.top = 600;
     metrics.height = 1050;
     fireEvent.scroll(scroller);
-    expect(screen.queryByText("Jump to latest")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 
     // A real upward scroll still releases the pin.
     metrics.top = 300;
     fireEvent.scroll(scroller);
-    expect(screen.getByText("Jump to latest")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
   });
 
   it("mounts the jump control inside composer-inner when given the composer slot", () => {
@@ -84,9 +84,9 @@ describe("real timeline projection", () => {
     state = emit(state, "tool.output", { call_id: "c", output: "Collecting tests\n" });
     state = emit(state, "tool.output", { call_id: "c", output: "Running tests" });
     expect(state.active_turn?.tools[0].phase).toBe("running");
-    render(transcript(state));
+    const { container } = render(transcript(state));
     expect(screen.getByText("Run the tests")).toBeTruthy();
-    expect(screen.getByText("$ pytest -q")).toBeTruthy();
+    expect(container.querySelector(".term-cmd")?.textContent).toBe("$ pytest -q");
     expect(screen.getByText(/Collecting tests/).textContent).toContain("Running tests");
   });
 
@@ -158,7 +158,7 @@ describe("real timeline projection", () => {
     state = emit(state, "turn.started", { prompt: "Second" }, "turn-2");
     state = emit(state, "tool.planned", { call_id: "c2", name: "ls", arguments: { path: "src" } }, "turn-2");
     rerender(transcript(state));
-    const live = screen.getByText("ls").closest(".tl-indent")!;
+    const live = screen.getByText("List").closest(".tl-indent")!;
     expect(live.classList.contains("enter")).toBe(true);
     expect(screen.getByText("Loaded answer").closest(".enter")).toBeNull();
 
@@ -167,7 +167,7 @@ describe("real timeline projection", () => {
     state = emit(state, "tool.completed", { call_id: "c2", name: "ls", result: { ok: true, data: { entries: [] } } }, "turn-2");
     state = emit(state, "turn.completed", {}, "turn-2");
     rerender(transcript(state));
-    expect(screen.getByText("ls").closest(".tl-indent")!.classList.contains("enter")).toBe(false);
+    expect(screen.getByText("List").closest(".tl-indent")!.classList.contains("enter")).toBe(false);
   });
 
   it("rises the result row when a turn finishes after the session has loaded", () => {
@@ -225,10 +225,12 @@ describe("real timeline projection", () => {
     fireEvent.click(first.querySelector("summary")!);
     state = emit(state, outcome, {});
     rerender(transcript(state));
-    // Tools stay visible after the turn; only the reasoning the person opened stays expanded.
+    // Tools stay visible after the turn; settled reasoning folds, and only the one the person opened stays expanded.
     expect(container.querySelectorAll(".tl-indent")).toBeTruthy();
-    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(1);
+    const cards = [...container.querySelectorAll(".reasoning-card")];
+    expect(cards).toHaveLength(2);
     expect(first.classList.contains("open")).toBe(true);
+    expect(cards.filter((card) => card.classList.contains("open"))).toEqual([first]);
     expect(container.querySelectorAll(".tool-card").length).toBeGreaterThan(0);
     expect(order()?.slice(0, expected.length)).toEqual(expected);
     expect(screen.getAllByText("Final answer")).toHaveLength(1);
@@ -254,7 +256,8 @@ describe("real timeline projection", () => {
     const { container } = render(transcript(state));
     expect(container.querySelectorAll(".reasoning-card")).toHaveLength(2);
     expect(screen.getAllByText("Partial continued")).toHaveLength(1);
-    expect(screen.getAllByText("Done")).toHaveLength(1);
+    // The turn footer also says "Done"; the reply itself appears once.
+    expect(screen.getAllByText("Done", { selector: ".msg-body p" })).toHaveLength(1);
   });
 
   it("separates model retries even without tools", () => {
@@ -269,7 +272,7 @@ describe("real timeline projection", () => {
     const result = { ok: false, err: "Process failed", data: { stdout: "failure details", stderr: "problem on stderr", returncode: 2 } };
     const { container, rerender } = render(toolCardFromTimeline({ id: "c", kind: "shell", name: "shell", phase: "failed", arguments: { command: "false" }, result }));
     const snapshotText = container.textContent;
-    expect(screen.getByText("Exit 2")).toBeTruthy();
+    expect(screen.getByText("exit 2")).toBeTruthy();
     expect(screen.getByText(/Process failed/).textContent).toContain("problem on stderr");
     expect(screen.queryByText(/Bug Confirmed/)).toBeNull();
     let state = emit(fresh(), "turn.started", { prompt: "Check failure" });
@@ -328,8 +331,10 @@ describe("real timeline projection", () => {
   it("keeps an edit without a diff and a denied edit folded", () => {
     const { container, rerender } = render(toolCardFromState({ call_id: "e", name: "edit", phase: "succeeded", arguments: { file: "a.py" } }));
     expect(container.querySelector(".tool-card")!.classList.contains("open")).toBe(false);
+    // A denied edit becomes a one-line record with nothing to expand.
     rerender(toolCardFromState({ call_id: "d", name: "edit", phase: "failed", arguments: { file: "a.py" }, data: { diff: "-a\n+b", permission: { decision: "deny" } } }));
-    expect(container.querySelector(".tool-card")!.classList.contains("open")).toBe(false);
+    expect(container.querySelector(".tool-card.open")).toBeNull();
+    expect(screen.queryByText("+b")).toBeNull();
   });
 
   it("caps a long diff and shows the rest on request", () => {
@@ -355,7 +360,8 @@ describe("real timeline projection", () => {
       arguments: { path: "src/middleware/" }, duration_ms: 24,
       result: { output: "auth.ts\nrate-limiter.ts\nsession.ts\ntelemetry.ts\nconfig.ts" },
     }));
-    expect(screen.getByText("5 entries (24ms)")).toBeTruthy();
+    expect(screen.getByText("5 entries")).toBeTruthy();
+    expect(screen.getByText("24ms")).toBeTruthy();
     rerender(toolCardFromState({ call_id: "read", name: "read", phase: "succeeded", data: "line one\nline two" }));
     expect(screen.queryByText("2 entries")).toBeNull();
     // The real tool returns structured entries; count those, not JSON lines.
@@ -420,9 +426,9 @@ describe("real timeline projection", () => {
     state = emit(state, "turn.completed", {});
     const { container } = render(transcript(state));
     expect(container.querySelector(".step-group-head")).toBeNull();
-    // The row shows the tool's own name; its icon is coloured by kind.
+    // The row shows the tool's own name; the card carries its kind for the icon colour.
     expect(screen.getByText("Read")).toBeTruthy();
-    expect(container.querySelector(".step-icon")?.classList.contains("reads")).toBe(true);
+    expect(container.querySelector(".tool-card")?.getAttribute("data-kind")).toBe("read");
   });
 
   it("lists each user prompt in the outline and ignores headings inside replies", async () => {

@@ -20,8 +20,10 @@ from ...application.composition.settings import (
     chatgpt_service,
     check_mcp_connection,
     configuration_bundle,
+    knowledge_status,
     load_settings,
     mcp_config_service,
+    memory_summary,
     model_directory,
     permission_defaults,
     provider_config_service,
@@ -190,6 +192,17 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     @router.get(f"{base}/usage")
     def model_usage(_: None = auth) -> dict[str, Any]:
         return usage_ledger().month()
+
+    @router.get(f"{base}/knowledge/status")
+    def read_knowledge_status(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return knowledge_status(root)
+        except SettingsError as exc:
+            raise _refused(exc, 409) from exc
+
+    @router.get(f"{base}/memory/summary")
+    def read_memory_summary(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        return memory_summary(root)
 
     @router.get(f"{base}/permissions")
     def read_permissions(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:

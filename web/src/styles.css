@@ -6,7 +6,6 @@
 @import "./styles/timeline/messages.css";
 @import "./styles/timeline/tools.css";
 @import "./styles/timeline/outline.css";
-@import "./styles/timeline/overrides.css";
 @import "./styles/interactions.css";
 @import "./styles/composer.css";
 @import "./styles/inspector/frame.css";
@@ -15,7 +14,6 @@
 @import "./styles/inspector/files.css";
 @import "./styles/inspector/changes.css";
 @import "./styles/inspector/permissions.css";
-@import "./styles/inspector/overrides.css";
 @import "./styles/pages.css";
 @import "./styles/memory.css";
 @import "./styles/settings.css";

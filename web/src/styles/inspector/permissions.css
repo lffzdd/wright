@@ -12,13 +12,11 @@
 .inspector-body .glance-row.ask .glance-decision { color: var(--text-secondary); }
 .inspector-body .glance-row.deny .glance-decision { color: var(--text-muted); }
 /* Rows never shrink under their text. */
-.inspector-body .glance-row { flex-shrink: 0; }
+.inspector-body .glance-row { flex-shrink: 0; min-height: 36px; padding: 8px 0; }
 .inspector-body .glance-row + .glance-row { border-top-color: color-mix(in srgb, var(--border-subtle) 60%, transparent); }
-.inspector-body .glance-row + .glance-row.has-toggle { border-top-color: var(--border-subtle); }
 .inspector-body .glance-row.allow .glance-decision::before { background: var(--ok); opacity: 1; }
 .inspector-body .glance-row.ask .glance-decision::before { background: var(--warning); opacity: 1; }
 .inspector-body .glance-row.deny .glance-decision::before { background: var(--text-muted); opacity: 0.6; }
-.inspector-body .glance-row.has-toggle .glance-decision::before { display: none; }
 
 /* ── Manual file/folder rule form ── */
 .grant-form { display: grid; gap: 8px; }
@@ -101,8 +99,6 @@
 
 /* ── .glance ── */
 .glance { list-style: none; margin: 0; }
-.glance-decision-line { display: inline-flex; align-items: center; }
-.inspector-body .glance-decision-line { gap: 10px; }
 .glance-label { display: inline-flex; align-items: center; gap: 8px; line-height: 1.35; min-width: 0; }
 .glance-outcome { justify-self: end; min-width: 0; text-align: right; }
 .glance-decision { line-height: 1.35; overflow-wrap: anywhere; }
@@ -153,7 +149,6 @@
 }
 .audit-operation > summary { font-weight: 600; color: var(--text-secondary); }
 .glance-compact { margin-top: 0; }
-.glance-compact .glance-row { font-size: var(--text-xs); }
 .audit-rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-sidebar); }
 .audit-rule-list .audit-rule:first-child { border-top: 0; }
 .audit-rule { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--border-subtle); }
@@ -217,9 +212,6 @@ button.pm-row:hover { background: var(--bg-hover); }
 .pm-pend-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--amber); margin-bottom: 8px; }
 .pm-pend-h .wdot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); animation: pulse 1.6s infinite; }
 .pm-pend-h .tool-tag { margin-left: auto; }
-.pm-cmd { display: block; font-family: var(--font-mono); font-size: 12px; padding: 7px 9px; border-radius: 7px; background: var(--bg-elev); border: 1px solid var(--border); overflow-wrap: anywhere; }
-.pm-why { font-size: 12px; color: var(--text-2); margin: 8px 0 10px; line-height: 1.5; }
-.pm-acts { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* ── Section headers & links ── */
 .permissions-panel .sec-title {
@@ -291,3 +283,9 @@ button.pm-row:hover { background: var(--bg-hover); }
 .pl.wait .pl-why, .pl.pending .pl-why { color: var(--amber); }
 .pl-time { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); margin-top: 2px; white-space: nowrap; }
 .perm-settings-link { align-self: flex-end; }
+
+.boundary-list .policy-check { flex: 0 0 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); margin-top: 1px; }
+
+.inspector-body .perm-mode-help { padding: 8px 10px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--warning) 7%, transparent); color: var(--text-secondary); }
+
+.inspector-body .perm-execution .sandbox-card p, .inspector-body .perm-execution .sandbox-card small { font-size: var(--text-xs); color: var(--text-muted); }

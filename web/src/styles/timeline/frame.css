@@ -39,7 +39,7 @@
   grid-auto-rows: min-content;
   align-content: start;
   column-gap: 0; /* columns come from the parent grid; a gap here would narrow the content column */
-  position: relative;
+  position: relative; row-gap: 0; padding: 28px 0 36px; font-size: 14px; line-height: 1.6;
 }
 .conversation-stream[data-outline="ticks"] .conversation-main {
   padding-right: var(--conversation-rail-inset, 28px);
@@ -81,7 +81,7 @@
 }
 .edit-add, .edit-del { font: var(--text-xs) var(--font-mono); }
 .diff-add, .diff-del, .diff-ctx { gap: 0; min-width: 0; color: var(--text-primary); }
-.diff-line { flex: 0 0 24px; user-select: none; }
+.diff-line { flex: 0 0 24px; user-select: none; font-variant-numeric: tabular-nums; }
 .diff-meta { white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff-meta + .diff-meta { margin-top: -4px; }
 .diff-mark { flex: 0 0 12px; flex-basis: 18px; opacity: 1; }
@@ -96,6 +96,8 @@
   justify-self: center;
   width: auto;
   max-width: none;
+  height: 30px; padding: 0 12px 0 10px; border-radius: var(--radius-full); background: var(--bg-card);
+  border: 1px solid var(--border-subtle); box-shadow: var(--shadow-lg); font-size: var(--text-sm); color: var(--text-secondary);
 }
 @container conversation (min-width: 588px) {
   .conversation-stream[data-outline="ticks"] .conversation-outline-host .outline-ticks { display: flex; }
@@ -120,3 +122,89 @@
 .diff-line-old, .diff-line-new { flex-basis: 40px; }
 .timeline .followups { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }
 
+.timeline .msg-body > :last-child { margin-bottom: 0; }
+
+.timeline .msg-body > :first-child { margin-top: 0; }
+
+/* Reasoning rendered as a tool card carries no card chrome. */
+.timeline .tool-card.reasoning-card { margin: 0; border: 0; background: transparent; }
+
+.timeline .turn > .enter,
+.timeline > .msg-row.enter { animation: rise .25s var(--ease); }
+
+.timeline .turn {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  width: auto;
+  max-width: none;
+  box-shadow: none;
+}
+
+/* Reasoning: a quiet summary row; the body is italic with a left rule. */
+
+/* Space above, little below: a thought opens the step it leads into, so it sits with the tools after it. */
+.timeline .think {
+  margin: 10px 0 2px; color: var(--text-muted); font-size: 13px; border: 0; background: transparent; overflow: visible;
+}
+
+.timeline .think-body {
+  border-left: 2px solid var(--border-subtle); padding: 2px 0 2px 19px; margin: 2px 0 6px 21px;
+  line-height: 1.7; color: var(--text-secondary); font-style: italic;
+}
+
+.timeline .question-record { margin: 6px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); overflow: hidden; }
+
+.timeline .plan-card { margin: 10px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); padding: 10px 14px 10px; }
+
+.timeline .tag-new { font-family: var(--font-sans); font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: var(--green-soft); color: var(--ok); line-height: 17px; }
+
+.timeline .fu { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 12px 5px 10px; border-radius: 99px; border: 1px solid var(--border-subtle); color: var(--text-secondary); background: var(--bg-card); transition: .15s; }
+
+.timeline .fu svg { color: var(--accent); }
+
+.timeline .perm-done svg, .timeline .auto-ok svg { color: var(--ok); flex: none; }
+
+.timeline .perm.approval-card { margin: 12px 0; border: 1px solid var(--warning-border); background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--bg-card); border-radius: 12px; padding: 12px 14px 14px; box-shadow: none; max-height: none; }
+
+.timeline .perm .hint-k { margin-left: auto; font-weight: 400; font-size: 11.5px; color: var(--text-muted); }
+
+.timeline .perm .perm-cmd { margin: 10px 0 8px; font-family: var(--font-mono); font-size: 12.5px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; overflow-x: auto; }
+
+.timeline .perm .perm-why { font-size: 13px; color: var(--text-secondary); margin: 0 0 12px; }
+
+.timeline .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-card); font-weight: 500; }
+
+.timeline .queue {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.timeline .turn > * { grid-column: 2; animation: rise .25s var(--ease); }
+
+/* Restored .item rise: only when the result row first appears. */
+.timeline .turn > .turn-footer-block { animation: none; }
+
+.timeline .turn > .turn-footer-block.enter { animation: rise .28s var(--ease) both; }
+
+.timeline .perm { animation: pop .25s var(--ease); }
+
+.timeline .streaming .msg-body > :last-child:not(ul):not(ol):not(.code-block)::after,
+.timeline .streaming .msg-body > ul:last-child > li:last-child::after,
+.timeline .streaming .msg-body > ol:last-child > li:last-child::after,
+.timeline .streaming .msg-body:empty::after {
+  content: ""; display: inline-block; width: 7px; height: 15px;
+  background: var(--accent); margin-left: 3px; vertical-align: -2px;
+  border-radius: 1px; animation: blink 1s steps(1) infinite;
+}

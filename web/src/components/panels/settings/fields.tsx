@@ -114,12 +114,18 @@ export function SettingRow({
     </p>}
     {problem && <p className="settings-problem" role="note">{tr("web.runtime.problem", { message: problem })}</p>}
   </div>;
-  const ctl = <div className="runtime-control row-ctl">
-    {!stacked && menu}
-    {body}
-    {stacked && menu}
-  </div>;
   const rowClass = `settings-row srow runtime-row${stacked ? " stacked" : ""}${children ? " stack" : ""}${dim ? " dim" : ""}`;
+  if (stacked) {
+    return <div className={rowClass} data-setting={item.key}>
+      <div className="row-top">{meta}{menu}</div>
+      <div className="runtime-control row-ctl">{body}</div>
+      {children}
+    </div>;
+  }
+  const ctl = <div className="runtime-control row-ctl">
+    {menu}
+    {body}
+  </div>;
   return <div className={rowClass} data-setting={item.key}>
     {children ? <div className="row-top">{meta}{ctl}</div> : <>{meta}{ctl}</>}
     {children}
@@ -177,7 +183,7 @@ export function choiceLabel(tr: ReturnType<typeof useT>, key: string, choice: st
   return tr(name) === name ? choice : tr(name);
 }
 
-export function TextSetting({ item, label, stored, disabled, apply, prefix, suffix }: {
+export function TextSetting({ item, label, stored, disabled, apply, prefix, suffix, placeholder: customPlaceholder }: {
   item: RuntimeSetting;
   label: string;
   stored: unknown;
@@ -185,6 +191,7 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
   apply: (value: unknown) => void;
   prefix?: string;
   suffix?: string;
+  placeholder?: string;
 }) {
   const tr = useT();
   const saved = display(stored);
@@ -196,7 +203,7 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
     if (!text) { apply(null); return; }
     apply(item.kind === "int" && /^-?\d+$/.test(text) ? Number(text) : text);
   };
-  const placeholder = display(item.value) || display(item.default) || tr("web.runtime.empty");
+  const placeholder = customPlaceholder ?? (display(item.value) || display(item.default) || tr("web.runtime.empty"));
   const field = <input aria-label={label}
     inputMode={item.kind === "int" ? "numeric" : undefined}
     value={draft} placeholder={placeholder} disabled={disabled} spellCheck={false}

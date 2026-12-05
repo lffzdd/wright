@@ -16,9 +16,9 @@ export function PanelIcon({ size = 16 }: { size?: number }) {
   </svg>;
 }
 
-export function LogoMark({ size = 14, strokeWidth = 2.4 }: { size?: number; strokeWidth?: number }) {
+export function LogoMark({ size = 14, strokeWidth = 2.2 }: { size?: number; strokeWidth?: number }) {
   return <svg className="ic" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M6 18V6l6 6 6-6v12" />
+    <path d="M4.5 6.5 8 17.5l4-7.5 4 7.5 3.5-11" />
   </svg>;
 }
 

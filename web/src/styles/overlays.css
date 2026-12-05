@@ -1,6 +1,5 @@
 /* Menus, select popovers, dialogs and toasts. */
 .select:hover:not(:disabled), .select[aria-expanded="true"] { border-color: var(--border-strong); color: var(--text-primary); }
-.dialog-backdrop { position: fixed; inset: 0; background: var(--backdrop); display: grid; place-items: center; z-index: 40; padding: 24px; animation: fade-in var(--dur-fast) var(--ease-out); }
 
 /* ── .dialog ── */
 
@@ -17,7 +16,6 @@
 .dialog-field { display: flex; flex-direction: column; gap: 4px; }
 .dialog-field > span { color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; }
 .dialog-actions { justify-content: flex-end; }
-.dialog-foot { padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 
 /* ── .toast ── */
 .toast {
@@ -139,4 +137,3 @@
 .folder-empty { padding: 8px; color: var(--text-muted); font-size: var(--text-sm); }
 .folder-target { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font: var(--text-xs) var(--font-mono); }
 .overlay.show .palette { transform: none; }
-

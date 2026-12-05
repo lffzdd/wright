@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
 import { Select } from "../ui/Select";
@@ -33,7 +33,11 @@ export function SchedulesPage({ sessionId, projectId }: { sessionId: string | nu
     try { setRows(await api.projectSchedules(projectId)); setNotice({ tone: "idle", text: "" }); }
     catch (error) { setNotice(noteOf(error)); }
   };
-  useEffect(() => { setRows([]); setHistory(null); setFormOpen(false); load().catch(() => undefined); }, [projectId]);
+  const loadProject = useEffectEvent(() => load());
+  useEffect(() => {
+    setRows([]); setHistory(null); setFormOpen(false);
+    loadProject().catch(() => undefined);
+  }, [projectId]);
   const act = async (id: string, action: string) => {
     if (!projectId) return;
     if (action === "delete" && !await confirmDialog({ title: tr("web.panel.delete_schedule_confirm", { name: id }), danger: true })) return;

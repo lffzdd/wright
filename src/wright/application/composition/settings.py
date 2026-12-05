@@ -9,8 +9,17 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ...core.logger import set_configured_terminal_level
-from ...core.paths import skill_directories, user_skills_dir, wright_home
+from ...core.paths import (
+    memory_dir,
+    project_id,
+    project_permission_settings_path,
+    skill_directories,
+    user_skills_dir,
+    wright_home,
+)
+from ...domain.gateway.credentials import CredentialError
 from ...domain.model.llm.providers import ProviderRegistry
+from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
 from ...domain.model.settings import SettingsError, WrightSettings
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
@@ -24,10 +33,12 @@ from ...infrastructure.config.secret_store import DotenvSecretStore
 from ...infrastructure.config.settings_store import JsonSettingsStore
 from ...infrastructure.llm.model_listing import HttpModelLister
 from ...infrastructure.llm.usage_ledger import UsageLedger
+from ...infrastructure.persistence.memory import DATABASE_NAME, SqliteMemoryStore
 from ...infrastructure.persistence.model_list_cache import JsonModelListCache
 from ...infrastructure.runtime import LocalExecutionBackend
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools.mcp_client import McpManager, load_mcp_config
+from ..memory.service import MemoryService
 from ..models import (
     ChatGPTService,
     ChatGPTSignIn,
@@ -37,6 +48,7 @@ from ..models import (
 )
 from ..permission.defaults import PermissionDefaults
 from ..settings import SettingsService
+from ..settings.knowledge_status import inspect_knowledge_status
 from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
@@ -86,8 +98,12 @@ def _model_keys() -> tuple[str, ...]:
 
 def permission_defaults(project_root: Path | None) -> PermissionDefaults:
     root = project_root or Path.home()
+    project_path = str(project_permission_settings_path(project_root)) if project_root is not None else None
     return PermissionDefaults(
-        FilePermissionRepository(project_root), settings_path=str(default_settings_path()), project_root=project_root,
+        FilePermissionRepository(project_root),
+        settings_path=str(default_settings_path()),
+        project_settings_path=project_path,
+        project_root=project_root,
         backend=LocalExecutionBackend(root, lambda: root),
     )
 
@@ -159,6 +175,68 @@ def usage_ledger() -> UsageLedger:
     return UsageLedger(wright_home() / "model-usage.sqlite3")
 
 
+def knowledge_status(project_root: Path | None) -> dict:
+    """Read-only readiness check for knowledge_search paths and API key."""
+    knowledge = settings_service(project_root).load().knowledge
+    directory = model_directory()
+    api_key_status = "ok"
+    api_key_reason = ""
+    try:
+        has_api_key = bool(directory.api_key("siliconflow").strip())
+        if not has_api_key:
+            api_key_status = "key_missing"
+    except CredentialError as exc:
+        has_api_key = False
+        api_key_reason = str(exc)
+        try:
+            provider = directory.registry().get("siliconflow")
+        except ValueError:
+            provider = None
+        if provider is None:
+            api_key_status = "provider_missing"
+        elif not provider.enabled:
+            api_key_status = "provider_disabled"
+        else:
+            api_key_status = "key_missing"
+    return inspect_knowledge_status(
+        knowledge,
+        has_api_key=has_api_key,
+        api_key_status=api_key_status,  # type: ignore[arg-type]
+        api_key_reason=api_key_reason,
+    )
+
+
+def memory_summary(project_root: Path | None) -> dict:
+    """Read-only counts of stored memories without creating an empty database."""
+    root = memory_dir().expanduser().resolve()
+    bound = project_id(project_root) if project_root is not None else ""
+    scope = "project" if bound else "global"
+    if not (root / DATABASE_NAME).is_file():
+        return {"facts": 0, "episodes": 0, "commitments": 0, "storage_dir": str(root), "scope": scope}
+    store = SqliteMemoryStore(root)
+    try:
+        service = MemoryService(store)
+        all_spaces = service.list_spaces()
+        known_ids = {space.id for space in all_spaces}
+        space_ids = [GLOBAL_SPACE_ID, *(space.id for space in all_spaces if space.type == "personal")]
+        if bound:
+            repo_id = repo_space_id(bound)
+            if repo_id in known_ids:
+                space_ids.append(repo_id)
+        facts = service.list_facts(space_ids=space_ids, statuses=("active", "quarantined"))
+        episodes = service.list_episodes(project_ids=[bound] if bound else None)
+        commitments = service.list_commitments(space_ids=space_ids, statuses=("open",))
+        return {
+            "facts": len(facts),
+            "episodes": len(episodes),
+            "commitments": len(commitments),
+            "storage_dir": str(root),
+            "scope": scope,
+        }
+    finally:
+        store.close()
+
+
 def monthly_model_budget() -> int:
     return settings_service(None).load().llm.monthly_budget
 
@@ -203,8 +281,10 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 __all__ = [
     "chatgpt_service",
     "disabled_skills",
+    "knowledge_status",
     "load_settings",
     "mcp_config_service",
+    "memory_summary",
     "model_directory",
     "permission_defaults",
     "provider_config_service",

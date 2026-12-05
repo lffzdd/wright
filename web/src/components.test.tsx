@@ -192,7 +192,7 @@ describe("ToolCard", () => {
 
   it("does not add a failed label beside a shell exit code", () => {
     render(<ToolCard name="shell" phase="failed" args={{ command: "false" }} data={{ exit_code: 1 }} />);
-    expect(screen.getByText("Exit 1")).toBeTruthy();
+    expect(screen.getByText("exit 1")).toBeTruthy();
     expect(screen.queryByText("failed")).toBeNull();
   });
 });
@@ -228,7 +228,7 @@ describe("ToolCard states", () => {
     expect(document.querySelector(".term-body")).toBeNull();
   });
 
-    it("groups search hits by file and marks the pattern", () => {
+    it("lists search hits with their file and marks the pattern", () => {
     const data = { matches: [
       { path: "a.py", line: 3, column: 1, text: "raise HostBusy()" },
       { path: "a.py", line: 9, column: 5, text: "except HostBusy:" },
@@ -237,7 +237,7 @@ describe("ToolCard states", () => {
     render(<ToolCard name="grep" phase="succeeded" args={{ pattern: "Host[A-Z]\\w+" }} data={data} />);
     expect(screen.getByText("3 matches in 2 files")).toBeTruthy();
     fireEvent.click(screen.getByRole("button"));
-    expect([...document.querySelectorAll(".search-path > :first-child")].map((node) => node.textContent)).toEqual(["a.py", "b.py"]);
+    expect([...document.querySelectorAll(".search-hit-path")].map((node) => node.textContent)).toEqual(["a.py", "a.py", "b.py"]);
     expect([...document.querySelectorAll(".search-results mark")].map((node) => node.textContent)).toEqual(["HostBusy", "HostBusy", "HostBusy"]);
   });
 

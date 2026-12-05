@@ -1,6 +1,6 @@
 import { ArrowClockwise, ArrowCounterClockwise, ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Eye, Info, Minus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api";
 import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
@@ -77,7 +77,6 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     setListing(null); setExpanded([]); setPatches({}); setNote("");
     setActionPending(false); setFeedback(null); setFeedbackText("");
     countRef.current(0);
-    return () => { ++generation.current; };
   }, [sessionId, view]);
 
   useEffect(() => {
@@ -85,9 +84,13 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     wasBusy.current = sessionBusy;
   }, [sessionBusy]);
 
+  // Show the spinner only when nothing for this session and view is on screen yet; a refresh keeps the old rows.
+  const startLoading = useEffectEvent(() => {
+    if (!listing || listing.view !== view || listing.owner !== sessionId) setLoading(true);
+  });
   useEffect(() => {
     let current = true;
-    if (!listing || listing.view !== view || listing.owner !== sessionId) setLoading(true);
+    startLoading();
     setError("");
     const read = async (): Promise<Listing> => {
       if (view === "session") {
@@ -127,7 +130,8 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
 
   // Fetch each open file's diff once per listing refresh; an old diff stays on screen while it reloads.
   const expandedKey = expanded.map(keyOf).join("\u0001");
-  useEffect(() => {
+  // `patches` is read, not watched: a fetch result must not start another fetch.
+  const fetchPatches = useEffectEvent(() => {
     const owner = generation.current;
     for (const selection of expanded) {
       const key = keyOf(selection);
@@ -141,8 +145,8 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
         if (generation.current === owner) setPatches((current) => current[key]?.refresh === refresh ? { ...current, [key]: { refresh, loading: false, error: message(reason) } } : current);
       });
     }
-    // `patches` is read, not watched: a fetch result must not start another fetch.
-  }, [expandedKey, sessionId, refresh]);
+  });
+  useEffect(() => fetchPatches(), [expandedKey, sessionId, refresh]);
 
   const isOpen = (selection: Selection) => expanded.some((item) => item.group === selection.group && item.path === selection.path);
   const toggleOpen = (selection: Selection) => {
@@ -167,7 +171,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     if (!focusTarget) return;
     const row = [...(panelRef.current?.querySelectorAll<HTMLElement>("[data-change-key]") ?? [])].find((item) => item.dataset.changeKey === focusTarget);
     if (row) { row.scrollIntoView?.({ block: "start" }); setFocusTarget(null); }
-  });
+  }, [focusTarget, listing]);
   // File heads stick under the panel header, whatever height it wraps to.
   const topRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

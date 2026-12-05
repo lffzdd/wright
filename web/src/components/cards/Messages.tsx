@@ -97,9 +97,12 @@ export function ReasoningRow({ text, durationMs, enter, live, contextId }: { tex
   const [toggled, setToggled] = useState<boolean | null>(null);
   const reveal = useContext(RevealCallContext);
   // Shown from the context panel: open it, so the flash lands on the text.
+  // `request` changes on every ask, so asking again re-opens a block the person folded.
+  const revealId = reveal?.contextId;
+  const revealRequest = reveal?.request;
   useEffect(() => {
-    if (reveal && contextId && reveal.contextId === contextId) setToggled(true);
-  }, [reveal?.contextId, reveal?.request, contextId]);
+    if (revealId && contextId && revealId === contextId) setToggled(true);
+  }, [revealId, revealRequest, contextId]);
   const open = toggled ?? defaultOpen;
   const durationLabel = typeof durationMs === "number" ? formatDuration(durationMs) : "";
   const preview = text.replace(/\s+/g, " ").trim();

@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { clampInspectorWidth, defaultInspectorWidth } from "../components/inspector/inspectorWidth";
-import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
+import { clampInspectorWidth, defaultInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
+import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
 const COMPACT_QUERY = "(max-width: 1024px)";
+
+export type LayoutPreferences = {
+  inspector_open: boolean;
+  inspector_width: number | null;
+  sidebar_open?: boolean;
+  sidebar_width?: number | null;
+};
 
 /**
  * Which side panels are shown and how wide. On wide screens the session list
@@ -71,12 +78,19 @@ export function useWorkspaceLayout() {
     setInspectorWidth(next);
     api.setPreference({ inspector_width: next }).catch(() => undefined);
   }, []);
+  /** Restores open panels and widths from saved preferences. */
+  const applyPreferences = useCallback((prefs: LayoutPreferences) => {
+    setInspectorOpen(prefs.inspector_open);
+    setInspectorWidth(parseInspectorWidth(prefs.inspector_width) ?? defaultInspectorWidth());
+    setSidebarOpen(prefs.sidebar_open ?? true);
+    setSidebarWidth(parseSidebarWidth(prefs.sidebar_width) ?? SIDEBAR_WIDTH_DEFAULT);
+  }, []);
 
   return {
     railOpen, setRailOpen,
     sidebarOpen, setSidebarOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, toggleRail,
     inspectorOpen, setInspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth,
     narrowInspector, setNarrowInspector, compactViewport, visibility,
-    openInspector, closeInspector, toggleInspector,
+    openInspector, closeInspector, toggleInspector, applyPreferences,
   };
 }

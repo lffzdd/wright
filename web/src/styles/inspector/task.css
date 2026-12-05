@@ -34,8 +34,6 @@
 .inspector-body .subagent-row .status-dot { flex: 0 0 6px; }
 
 /* ── .plan-headline ── */
-.plan-headline { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-secondary); font-size: var(--text-sm); }
-.plan-headline .plan-mark { margin-top: 0; }
 
 /* ── .plan-checklist ── */
 .plan-checklist { display: flex; flex-direction: column; gap: 8px; background: var(--bg-card); font-size: var(--text-sm); line-height: 20px; }
@@ -51,7 +49,6 @@
 .plan-checklist li.focus > div > span { text-decoration: none; color: var(--text-primary); font-weight: 550; }
 .plan-checklist li.blocker { background: color-mix(in srgb, var(--warning) 9%, transparent); }
 .plan-checklist li small.plan-attempt { color: var(--warning); }
-.plan-objective { margin: 0; color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
 
 /* ── .step-card ── */
 .inspector-body .step-card:last-child { padding-bottom: 0; }
@@ -86,3 +83,57 @@
 .inspector-body .step-note-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-sm); }
 .inspector-body .step-note-toggle.expanded .step-note { display: block; -webkit-line-clamp: unset; }
 
+/* Rows */
+.inspector-body .subagent-row,
+.inspector-body .glance-row {
+  min-height: 30px; padding: 5px 0; border: 0; border-radius: 0; background: transparent;
+  font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
+}
+
+/* No boxes inside the panel: sections stand on spacing and hairlines. */
+.inspector-body .goal-card, .inspector-body .policy-card {
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+
+.inspector-body .progress { height: 3px; background: color-mix(in srgb, var(--text-muted) 16%, transparent); }
+
+.inspector-body .current-step { flex: 0 0 auto; padding: 0; background: transparent; color: var(--accent); font: 600 var(--text-2xs) var(--font-sans); letter-spacing: 0.05em; text-transform: uppercase; }
+
+/* Permissions: tables get a soft grouped container; prose stays flat.
+   Rule of thumb for the inspector: data you scan as a table is boxed, text is not. */
+.inspector-body .glance { overflow: visible;
+  padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  background: var(--bg-card); }
+
+.inspector-body .glance-label { color: var(--text-primary); }
+
+.inspector-body .step-card {
+  position: relative; gap: 12px; padding: 0 0 16px; border: 0; border-radius: 0; background: transparent; opacity: 1;
+}
+
+.inspector-body .step-card small.plan-wait, .inspector-body .plan-wait { color: var(--warning); }
+
+.step-node {
+  flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px; display: inline-grid; place-items: center; box-sizing: border-box;
+  border: 1.5px solid var(--border-strong); border-radius: 50%;
+  font: 600 10px/1 var(--font-sans); font-variant-numeric: tabular-nums;
+}
+
+.inspector-body .step-time { flex: 0 0 auto; color: var(--text-muted); font: 500 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; cursor: default; }
+
+.inspector-body .step-note-toggle { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; cursor: pointer; }
+
+/* Overview: one row per detail tab, each opening it. */
+.inspector-body .overview-glance { display: flex; flex-direction: column; }
+
+.overview-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; border: 0; border-radius: 0;
+  background: transparent; color: var(--text-primary); font: var(--text-sm)/1.4 var(--font-sans); text-align: left; cursor: pointer;
+}
+
+/* A light, see-through box: it groups the rows without the weight of a white card. */
+.overview-rows { display: flex; flex-direction: column; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--bg-card) 50%, transparent); }
+
+.overview-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.overview-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-variant-numeric: tabular-nums; }

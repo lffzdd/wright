@@ -14,7 +14,7 @@ html.light .tool-card .term-body.test-failure-output { color: var(--text-primary
 html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 
 /* ── .tool-card-head ── */
-.tool-card-head:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.tool-card-head:hover { color: var(--text-primary); background: var(--hover); }
 .tool-card-head { border-radius: var(--radius-md); }
 .tool-card-head .tool-meta { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .tool-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -27,9 +27,9 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .step-icon.edits { --step-color: var(--step-edit); }
 .step-icon.web { --step-color: var(--step-web); }
 .step-icon.tools, .step-icon.memory, .step-icon.plans { --step-color: var(--step-tool); }
-.step-icon.failed { --step-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--bg-card)); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.step-icon.failed { --step-color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 13%, var(--bg-card)); border: 0; }
 /* Reasoning sits between actions as a quiet aside. */
-.step-icon.reasoning { --step-color: var(--text-muted); }
+.step-icon.reasoning { --step-color: var(--text-muted); background: var(--bg-card-secondary); }
 .step-icon.question { color: var(--accent); }
 
 /* ── Step groups and tool cards ───────────────────────────────────────────── */
@@ -46,9 +46,9 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body.failed { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 
 /* ── .reasoning-card ── */
-.reasoning-card .tool-card-body { border: 0; border-left: 2px solid var(--border-strong); border-radius: 0; background: transparent; }
+.reasoning-card .tool-card-body { background: transparent; border: 0; border-left: 2px solid var(--border-subtle); border-radius: 0; }
 /* Expanded output sits on the card itself; only headers get a faint neutral band. */
-.tool-card-body .term-body, .tool-card-body .diff-body { border-top: 0 !important; }
+.tool-card-body .term-body, .tool-card-body .diff-body { border-top: 0 !important; background: var(--bg-card) !important; }
 .tool-card-body .term-body { line-height: 1.55; }
 .tool-card-body > .sandbox-denial, .tool-card-body > .hint, .tool-card-body > .empty-small { margin: 0; padding: 8px 10px; }
 .tool-card-body { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); }
@@ -170,7 +170,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .reasoning-body.fade-end { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
 /* Terminal output and diffs share one quiet code surface. */
 .term-cmd { overflow-wrap: anywhere; background: var(--term-bg); }
-.dir-tree { padding: 6px 0; max-height: 260px; overflow: auto; font: var(--text-xs)/1.7 var(--font-mono); }
+.dir-tree { padding: 6px 0; max-height: 260px; overflow: auto; font: var(--text-xs)/1.7 var(--font-mono); font-size: 12px; }
 .dir-entry { display: flex; align-items: center; gap: 6px; padding: 2px 10px; color: var(--text-secondary); }
 .dir-entry svg { flex-shrink: 0; color: var(--text-muted); }
 .dir-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
@@ -223,7 +223,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .step-card.blocked .step-node { border-color: var(--warning); color: var(--warning); }
 .step-card.skipped .step-node { border-style: dashed; }
 /* Turn outcome, shown inline where the turn ended. */
-.turn-outcome { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; padding: 8px 12px; border-radius: var(--radius-lg); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.turn-outcome { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); border-radius: 10px; font-size: var(--text-sm); }
 .turn-outcome strong { color: var(--danger); font-weight: 600; }
 .turn-outcome.cancelled { border-color: var(--line-strong); background: transparent; }
 .turn-outcome.cancelled strong { color: var(--muted); }
@@ -257,17 +257,11 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .plan-rejection { color: var(--warning); }
 
 /* ── .plan-mark ── */
-.plan-mark { flex: 0 0 auto; margin-top: 4px; }
-.plan-mark.completed { color: var(--ok); }
-.plan-mark.pending { color: var(--text-muted); }
-.plan-mark.blocked { color: var(--warning); }
-.plan-mark.skipped { color: var(--text-muted); }
 
 /* ── .tool-card ── */
 .tool-card .path { color: var(--text-secondary); }
 
 /* ── .plan-mark ── */
-.plan-mark.in_progress { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); }
 /* Reasoning rows: say what the line is, so the model's notes don't read as system text. */
 /* Tall tool output: a few lines with a fade, then "Show all". */
 .expandable { position: relative; }
@@ -368,6 +362,16 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .plan-card .todo li.active .cb { border-color: var(--accent); }
 .timeline .plan-card .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
 .timeline .plan-card .todo li.active .tx { font-weight: 500; }
+/* What an update changed: its step stands out, the rest step back; a step blocking a rejected update is flagged. */
+.timeline .plan-card .pc-objective { margin: -2px 0 6px; color: var(--text-secondary); font-size: var(--text-sm); }
+.timeline .plan-card .pc-step { display: flex; flex-direction: column; min-width: 0; }
+.timeline .plan-card .pc-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.timeline .plan-card .pc-note.plan-attempt { color: var(--warning); }
+.timeline .plan-card .todo li.focus .tx { font-weight: 500; color: var(--text-primary); text-decoration: none; }
+.timeline .plan-card .todo li.dim { opacity: .55; }
+.timeline .plan-card .todo li.blocker .cb { border-color: var(--warning); }
+.timeline .plan-card .todo li.blocker .cb::after { background: var(--warning); }
+.timeline .plan-card .plan-rejection { margin: 8px 0 0; font-size: var(--text-xs); }
 .timeline .turn-footer-block { margin: 0; display: grid; gap: 0; }
 
 /* ── .sum ── original Loom file card (agent-harness-ui). */
@@ -564,3 +568,72 @@ a.web-hit-title:hover { color: var(--accent); }
   background: transparent;
 }
 
+.command, .path { font-size: var(--text-xs); }
+
+.test-count-failed { color: var(--danger); font-weight: 650; }
+
+.test-count-passed { color: var(--ok); font-weight: 650; }
+
+.diff-more { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; border-top: 1px solid var(--border-subtle); background: transparent; color: var(--text-muted); font: var(--text-xs)/1.4 var(--font-sans); text-align: left; cursor: pointer; padding: 6px 12px; font-size: var(--text-xs); }
+
+.chip-marker { font-weight: 650; }
+
+.web-hit-title { display: flex; align-items: flex-start; gap: 5px; min-width: 0; color: var(--text-primary); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+
+.web-hit-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-2xs); }
+
+.web-hit-snippet { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+
+/* A tool card the Files panel jumped to. */
+.tl-indent.reveal-flash { border-radius: var(--radius-md); animation: reveal-flash-slot 2s var(--ease-out); }
+
+/* Tool bodies: code, diff, search hits, file lists and terminal output. */
+.tool-card-body .cv { --cv-bg: transparent; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; max-height: none; }
+
+.tool-card-body .cv-num { width: 46px; padding: 0 10px 0 0; background: transparent; opacity: .75; }
+
+.tool-card-body > .tool-toolbar { position: absolute; top: 6px; right: 8px; z-index: 1; padding: 0; border: 0; background: transparent; min-height: 0; opacity: 0; transition: opacity .12s; }
+
+.tool-card-body .diff-body { background: transparent !important; padding: 6px 0; font: 12px/1.7 var(--font-mono); width: max-content; min-width: 100%; }
+
+.tool-card-body .diff-add { background: var(--add-bg); }
+
+.tool-card-body .diff-del { background: var(--del-bg); }
+
+/* Shell padding lives on `.term` inside the body. */
+.tool-card-body .term-cmd { background: transparent !important; color: var(--text-primary); font: inherit; }
+
+.timeline-toc-trigger.open { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-subtle)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-indent.reveal-flash { animation: none; }
+}
+
+/* JSON tool results laid out as a record. */
+.structured-output { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 6px; font-size: var(--text-sm); }
+
+.so-title { color: var(--text-primary); font-weight: 600; }
+
+.so-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); }
+
+.so-field { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; padding: 1px 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); font-size: var(--text-xs); }
+
+.so-label { margin-bottom: 2px; color: var(--text-muted); font: var(--text-2xs) var(--font-mono); text-transform: lowercase; }
+
+.so-text { margin: 0; font: var(--text-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.tool-card .path, .command { font-size: 12.5px; }
+
+.system-notice { border-radius: 10px; font-size: var(--text-sm); }
+
+.add-n, .edit-add { color: var(--ok); font-weight: 400; font-size: inherit; }
+
+.del-n, .edit-del { color: var(--danger); font-weight: 400; font-size: inherit; }
+
+.term-prompt { margin-right: 0; font-weight: 400; }
+
+.spin, .runbar .spin, .tool-st .spin {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 1.6px solid currentColor; border-right-color: transparent;
+  animation: rot .7s linear infinite; flex: none;
+}
