@@ -511,17 +511,17 @@ def test_workspace_memory_is_editable_without_a_running_session(tmp_path):
     assert TestClient(client.app).get("/api/v1/workspaces/ws/memory").status_code == 401
 
 
-def test_workspace_rules_are_managed_without_a_running_session(tmp_path):
+def test_workspace_skills_are_managed_without_a_running_session(tmp_path):
     client = _workspace_client(tmp_path)
 
-    saved = client.put("/api/v1/workspaces/ws/rules/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv.", "confirm": True})
+    saved = client.put("/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv.", "confirm": True})
     assert saved.status_code == 200, saved.text
-    rules = client.get("/api/v1/workspaces/ws/rules").json()["rules"]
-    assert [(rule["id"], rule["scope"]) for rule in rules] == [("use-uv", "project")]
+    skills = client.get("/api/v1/workspaces/ws/skills").json()["skills"]
+    assert [(rule["id"], rule["scope"]) for rule in skills] == [("use-uv", "project")]
 
-    removed = client.request("DELETE", "/api/v1/workspaces/ws/rules/use-uv", json={"scope": "project", "confirm": True})
+    removed = client.request("DELETE", "/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "confirm": True})
     assert removed.status_code == 200, removed.text
-    assert client.get("/api/v1/workspaces/ws/rules").json()["rules"] == []
+    assert client.get("/api/v1/workspaces/ws/skills").json()["skills"] == []
 
 
 
