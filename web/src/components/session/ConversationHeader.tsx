@@ -59,7 +59,7 @@ function StatusPill({ state }: { state: ViewState }) {
 
 export function ConversationHeader({
   state, title, projectName, railToggle, branchChip, onBeginRename, onRename,
-  terminalOpen, toggleTerminal, inspector,
+  terminalOpen, toggleTerminal, shellBusy = false, inspector,
 }: {
   state: ViewState;
   title: string;
@@ -70,6 +70,8 @@ export function ConversationHeader({
   onRename: (title: string) => void;
   terminalOpen: boolean;
   toggleTerminal: () => void;
+  /** A command is running in one of the person's own shells. */
+  shellBusy?: boolean;
   /** Absent while no session is selected. */
   inspector?: { shown: boolean; toggle: () => void };
 }) {
@@ -82,8 +84,9 @@ export function ConversationHeader({
     if (!timeline.some((item) => item.kind === "text" && item.text?.trim())) return;
     downloadText(markdownFileName(title), conversationMarkdown(title, timeline, tr));
   };
-  // While the terminal is hidden, a dot says a command the agent started is still running.
-  const busy = !terminalOpen && timeline.some((item) => isShellItem(item) && item.phase === "running");
+  // While the terminal is hidden, a dot says a command (the agent's or the person's) is still running.
+  const agentBusy = timeline.some((item) => isShellItem(item) && item.phase === "running");
+  const busy = !terminalOpen && (agentBusy || shellBusy);
   const inspectorLabel = tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
   return <header className="conversation-head topbar">
     {railToggle}

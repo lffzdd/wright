@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 import time
@@ -79,3 +80,31 @@ def test_wright_secrets_stay_out_of_the_shell_environment(monkeypatch):
     assert "OPENAI_API_KEY" not in env
     assert env["HOME"] == "/home/person"
     assert env["SHELL"] == "/bin/zsh" and env["TERM"] == "xterm-256color"
+
+
+@pytest.mark.parametrize("shell", ["/bin/zsh", "/bin/bash"])
+def test_shell_integration_marks_commands_and_keeps_the_users_startup_files(tmp_path, monkeypatch, shell):
+    if not os.access(shell, os.X_OK):
+        pytest.skip(f"{shell} is not installed")
+    home = tmp_path / "home"
+    home.mkdir()
+    # The person's own files still run: each sets a variable the shell can print.
+    (home / ".zshrc").write_text("export FROM_RC=zshrc\n")
+    (home / ".bash_profile").write_text("export FROM_RC=bash_profile\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SHELL", shell)
+    monkeypatch.delenv("ZDOTDIR", raising=False)
+    terminal = PtyTerminalLauncher().spawn(tmp_path, 80, 24)
+    try:
+        terminal.write(b"echo rc-$FROM_RC; echo zd-${ZDOTDIR:-unset}-end; echo done-$((40+2))\r")
+        output = _read_until(terminal, b"done-42")
+        text = _ESCAPES.sub(b"", output)
+        assert b"rc-zshrc" in text or b"rc-bash_profile" in text
+        if shell.endswith("zsh"):
+            # zsh is handed back the person's own startup directory.
+            assert f"zd-{home}-end".encode() in text
+            assert b"\x1b]133;C\x07" in output
+        # Every shell marks the prompt; bash before 4.4 cannot mark the command start.
+        assert b"\x1b]133;D\x07" in output
+    finally:
+        terminal.close()

@@ -722,6 +722,8 @@ export type UserTerminal = {
   cwd: string;
   created_at: number;
   running: boolean;
+  /** A command is running; only shells with integration (zsh, bash) report it. */
+  busy: boolean;
   exit_code: number | null;
 };
 

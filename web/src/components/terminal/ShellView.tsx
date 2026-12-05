@@ -4,7 +4,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { UserTerminal } from "../../types";
 
-type Frame = { type: "output"; data: string } | { type: "exit"; code: number | null };
+type Frame = { type: "output"; data: string } | { type: "busy"; busy: boolean } | { type: "exit"; code: number | null };
 /** Text to type into the shell; a new `request` sends it again. */
 export type ShellInput = { text: string; request: number };
 
@@ -21,11 +21,13 @@ function shellTheme() {
 }
 
 /** One interactive shell: xterm.js on the terminal's WebSocket. Output from before the page opened is replayed. */
-export function ShellView({ shell, active, input, onEnded }: {
+export function ShellView({ shell, active, input, onEnded, onBusy }: {
   shell: UserTerminal;
   active: boolean;
   input?: ShellInput | null;
   onEnded: (code: number | null) => void;
+  /** A command started (true) or finished (false). */
+  onBusy?: (busy: boolean) => void;
 }) {
   const tr = useT();
   const host = useRef<HTMLDivElement>(null);
@@ -34,6 +36,7 @@ export function ShellView({ shell, active, input, onEnded }: {
   const focusNow = useRef<() => void>(() => undefined);
   const [problem, setProblem] = useState("");
   const ended = useEffectEvent((code: number | null) => onEnded(code));
+  const busyChanged = useEffectEvent((busy: boolean) => onBusy?.(busy));
   const exitNote = useEffectEvent((code: number | null) => tr("web.terminal.exited", { code: code ?? "?" }));
   const lostNote = useEffectEvent(() => setProblem(tr("web.terminal.disconnected")));
   // Typed text waits here until the socket is open.
@@ -84,6 +87,7 @@ export function ShellView({ shell, active, input, onEnded }: {
       ws.onmessage = (event) => {
         const frame = JSON.parse(String(event.data)) as Frame;
         if (frame.type === "output") term.write(frame.data);
+        else if (frame.type === "busy") busyChanged(frame.busy);
         else {
           term.write(`\r\n\x1b[2m${exitNote(frame.code)}\x1b[0m\r\n`);
           ended(frame.code);

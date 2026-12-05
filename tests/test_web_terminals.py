@@ -76,12 +76,15 @@ def test_stream_carries_input_output_resize_and_exit(client):
         socket.send_json({"type": "input", "data": "ls\r"})
         assert socket.receive_json() == {"type": "output", "data": "ls\r"}
         assert process.sizes[-1] == (120, 40)
+        process.output.put(b"\x1b]133;C\x07")
+        assert socket.receive_json() == {"type": "output", "data": "\x1b]133;C\x07"}
+        assert socket.receive_json() == {"type": "busy", "busy": True}
         process.finish(0)
         assert socket.receive_json() == {"type": "exit", "code": 0}
 
     # Reattaching replays what was printed.
     with client.websocket_connect(f"/api/v1/terminals/{terminal_id}/stream", headers=ORIGIN) as socket:
-        assert socket.receive_json() == {"type": "output", "data": "ls\r"}
+        assert socket.receive_json() == {"type": "output", "data": "ls\r\x1b]133;C\x07"}
         assert socket.receive_json() == {"type": "exit", "code": 0}
 
 

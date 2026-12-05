@@ -98,6 +98,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 - 环境变量不继承 Wright 进程：只保留 `HOME`、`USER`、`PATH`、语言和时区等少数几项，其余由用户自己的 shell 启动文件重建，所以 Wright 从 `.env` 读入的 API Key 不会进入终端。
 - 接口和会话流一样只接受本机、同源、已登录的请求（`/api/v1/workspaces/{id}/terminals`、`/api/v1/terminals/{id}/stream`）。
 - 终端属于项目，页面刷新后重新连接并回放最近的输出；最多同时开 8 个，Web 服务退出时全部结束（先 SIGHUP 整个进程组，1 秒后 SIGKILL）。
+- zsh 和 bash 带 shell integration（`infrastructure/runtime/shell_integration.py`）：Wright 在私有临时目录写一组启动文件，原样加载用户自己的启动文件，再加两个钩子，在命令开始和结束时输出 OSC 133 标记，用来显示“有命令在运行”。zsh 通过临时改 `ZDOTDIR` 实现，启动完成后还原；bash 用 `--init-file` 按登录 shell 的顺序读取 profile 文件。bash 4.4 以下（如 macOS 自带的 3.2）没有 `PS0`，只能标记提示符，不会显示运行状态；其他 shell 不注入。标记只用于显示状态，不影响权限。
 
 ## Shell 网络出口
 

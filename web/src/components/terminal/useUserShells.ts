@@ -13,6 +13,8 @@ export type UserShells = {
   rename: (terminalId: string, title: string) => Promise<void>;
   /** Marks a shell as ended once its stream reports the exit. */
   ended: (terminalId: string, code: number | null) => void;
+  /** Records that a command started or finished in a shell. */
+  setBusy: (terminalId: string, busy: boolean) => void;
 };
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -65,8 +67,11 @@ export function useUserShells(projectId: string | null): UserShells {
   }, []);
   const ended = useCallback((terminalId: string, code: number | null) => {
     setShells((list) => list.map((item) => item.terminal_id === terminalId
-      ? { ...item, running: false, exit_code: code }
+      ? { ...item, running: false, busy: false, exit_code: code }
       : item));
   }, []);
-  return { available, reason, shells, error, open, close, rename, ended };
+  const setBusy = useCallback((terminalId: string, busy: boolean) => {
+    setShells((list) => list.map((item) => item.terminal_id === terminalId ? { ...item, busy } : item));
+  }, []);
+  return { available, reason, shells, error, open, close, rename, ended, setBusy };
 }

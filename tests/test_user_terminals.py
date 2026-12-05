@@ -160,3 +160,34 @@ def test_an_unavailable_launcher_is_reported_and_refuses_to_open(tmp_path):
     assert terminals.unavailable_reason() == "no pty here"
     with pytest.raises(TerminalError, match="no pty here"):
         terminals.open(tmp_path)
+
+
+def test_command_marks_report_when_a_command_is_running(tmp_path):
+    launcher = FakeLauncher()
+    terminals = UserTerminals(launcher)
+    terminal_id = terminals.open(tmp_path)["terminal_id"]
+    process = launcher.spawned[0][3]
+    _backlog, inbox = terminals.attach(terminal_id)
+    assert terminals.list(tmp_path)[0]["busy"] is False
+
+    # A mark split across two reads still counts.
+    process.output.put(b"$ sleep 5\r\n\x1b]13")
+    process.output.put(b"3;C\x07")
+    events = [_next(inbox), _next(inbox), _next(inbox)]
+    assert events[-1] == ("busy", True)
+    assert terminals.list(tmp_path)[0]["busy"] is True
+
+    process.output.put(b"\x1b]133;D\x07$ ")
+    assert _next(inbox) == ("output", "\x1b]133;D\x07$ ")
+    assert _next(inbox) == ("busy", False)
+
+    # Only changes are sent; a repeated mark is quiet.
+    process.output.put(b"\x1b]133;A\x07")
+    assert _next(inbox) == ("output", "\x1b]133;A\x07")
+    process.output.put(b"\x1b]133;C\x07")
+    assert _next(inbox) == ("output", "\x1b]133;C\x07")
+    assert _next(inbox) == ("busy", True)
+    process.finish(0)
+    assert _next(inbox) == ("exit", 0)
+    assert terminals.list(tmp_path)[0]["busy"] is False
+    terminals.shutdown()

@@ -3,6 +3,10 @@
 Each terminal belongs to a project and outlives the page that opened it, so a
 reload reattaches and replays recent output. These shells are the person's
 own: the agent has no tool that reaches them.
+
+Shells with integration mark where each command starts and ends (OSC 133, see
+``infrastructure/runtime/shell_integration``); those marks say whether a
+command is running. A shell without them never reports one.
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ import codecs
 import itertools
 import os
 import queue
+import re
 import threading
 import time
 from collections import deque
@@ -30,6 +35,10 @@ _READ_TIMEOUT = 0.25
 _COLS = (2, 500)
 _ROWS = (1, 300)
 _TITLE_LIMIT = 40
+# OSC 133: C before a command runs; A (prompt start) or D (command done) once it has finished.
+_MARK = re.compile("\x1b]133;([ACD])")
+# A mark split across two reads is found by scanning the end of the previous one too.
+_MARK_OVERLAP = len("\x1b]133;C")
 
 TerminalEvent = tuple[str, Any]
 
@@ -54,6 +63,7 @@ class _Terminal:
     subscribers: set[queue.Queue[TerminalEvent]] = field(default_factory=set)
     exit_code: int | None = None
     ended: bool = False
+    busy: bool = False
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def view(self) -> dict[str, Any]:
@@ -64,6 +74,7 @@ class _Terminal:
             "cwd": str(self.project_root),
             "created_at": self.created_at,
             "running": not self.ended,
+            "busy": self.busy and not self.ended,
             "exit_code": self.exit_code,
         }
 
@@ -125,7 +136,9 @@ class UserTerminals:
             terminal.process.resize(_clamp(cols, _COLS), _clamp(rows, _ROWS))
 
     def attach(self, terminal_id: str) -> tuple[str, queue.Queue[TerminalEvent]]:
-        """Recent output, and a queue of what follows; the exit arrives as an event."""
+        """Recent output, and a queue of what follows; ``busy`` changes and the exit arrive as events.
+
+        The state at attach time is in ``list``."""
         terminal = self._get(terminal_id)
         inbox: queue.Queue[TerminalEvent] = queue.Queue()
         with terminal.lock:
@@ -170,12 +183,16 @@ class UserTerminals:
 
     def _pump(self, terminal: _Terminal) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        previous = ""
         while True:
             data = terminal.process.read(_READ_TIMEOUT)
             if data is None:
                 break
             if data:
-                self._publish(terminal, decoder.decode(data))
+                text = decoder.decode(data)
+                self._publish(terminal, text)
+                self._track_busy(terminal, previous[-_MARK_OVERLAP:] + text)
+                previous = text
         tail = decoder.decode(b"", final=True)
         if tail:
             self._publish(terminal, tail)
@@ -186,11 +203,26 @@ class UserTerminals:
             code = terminal.process.exit_code()
         with terminal.lock:
             terminal.ended = True
+            terminal.busy = False
             terminal.exit_code = code
             subscribers = list(terminal.subscribers)
             terminal.subscribers.clear()
         for inbox in subscribers:
             inbox.put(("exit", code))
+
+    @staticmethod
+    def _track_busy(terminal: _Terminal, text: str) -> None:
+        marks = _MARK.findall(text)
+        if not marks:
+            return
+        busy = marks[-1] == "C"
+        with terminal.lock:
+            if busy == terminal.busy:
+                return
+            terminal.busy = busy
+            subscribers = list(terminal.subscribers)
+        for inbox in subscribers:
+            inbox.put(("busy", busy))
 
     @staticmethod
     def _publish(terminal: _Terminal, text: str) -> None:

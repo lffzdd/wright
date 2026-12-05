@@ -36,9 +36,10 @@ function useResizeDrag(panel: TerminalPanelState) {
   };
 }
 
-function ShellTab({ title, running, active, onSelect, onClose, onRename }: {
+function ShellTab({ title, running, busy, active, onSelect, onClose, onRename }: {
   title: string;
   running: boolean;
+  busy: boolean;
   active: boolean;
   onSelect: () => void;
   onClose: () => void;
@@ -52,8 +53,10 @@ function ShellTab({ title, running, active, onSelect, onClose, onRename }: {
         onSubmit={(next) => { setRenaming(false); onRename(next); }} onCancel={() => setRenaming(false)} />
       : <button type="button" role="tab" aria-selected={active} className="terminal-tab-name" onClick={onSelect}
         onDoubleClick={() => setRenaming(true)} title={tr("web.terminal.rename_hint")}>
-        {running ? <span className="terminal-live" aria-hidden="true" /> : <Icon name="terminal" size={12} />}
+        {running ? <span className={`terminal-live${busy ? " busy" : ""}`} aria-hidden="true" />
+          : <Icon name="terminal" size={12} />}
         <span>{title}</span>
+        {busy && <span className="sr-only">{tr("web.terminal.shell_busy")}</span>}
       </button>}
     <button type="button" className="terminal-tab-close" aria-label={tr("web.terminal.close_shell", { name: title })}
       onClick={onClose}><Icon name="x" size={11} /></button>
@@ -104,7 +107,7 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
           <span>{tr("web.terminal.agent")}</span>{calls.length > 0 && <small>{calls.length}</small>}
         </button>
         {shells.shells.map((item) => <ShellTab key={item.terminal_id} title={item.title} running={item.running}
-          active={tab === item.terminal_id} onSelect={() => setActive(item.terminal_id)}
+          busy={item.busy} active={tab === item.terminal_id} onSelect={() => setActive(item.terminal_id)}
           onRename={(title) => { shells.rename(item.terminal_id, title).catch(() => undefined); }}
           onClose={() => {
             if (tab === item.terminal_id) setActive(AGENT);
@@ -139,7 +142,8 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
           onRun={shells.available ? (command) => { runInShell(command).catch(() => undefined); } : undefined} />
       </div>}
       {shells.shells.map((item) => <ShellView key={item.terminal_id} shell={item} active={tab === item.terminal_id}
-        input={inputs[item.terminal_id] ?? null} onEnded={(code) => shells.ended(item.terminal_id, code)} />)}
+        input={inputs[item.terminal_id] ?? null} onEnded={(code) => shells.ended(item.terminal_id, code)}
+        onBusy={(busy) => shells.setBusy(item.terminal_id, busy)} />)}
     </div>
   </section>;
 }

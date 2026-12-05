@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from ...domain.gateway.terminal import TerminalUnavailable
+from .shell_integration import ShellIntegration
 
 try:  # POSIX only; Windows has no termios.
     import fcntl
@@ -34,7 +35,7 @@ _CLOSE_GRACE_SECONDS = 1.0
 _ENTER_SHELL = (
     "import fcntl, os, sys, termios\n"
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
-    "os.execv(sys.argv[1], [sys.argv[1], '-l'])\n"
+    "os.execv(sys.argv[1], sys.argv[1:])\n"
 )
 
 
@@ -129,6 +130,9 @@ class PtyTerminal:
 
 
 class PtyTerminalLauncher:
+    def __init__(self, integration: ShellIntegration | None = None) -> None:
+        self._integration = integration or ShellIntegration()
+
     def unavailable_reason(self) -> str | None:
         if termios is None or sys.platform == "win32":
             return "Interactive terminals need macOS or Linux."
@@ -142,10 +146,12 @@ class PtyTerminalLauncher:
             raise TerminalUnavailable(f"{cwd} is not a directory")
         shell = _login_shell()
         env = terminal_environment(shell)
+        launch = self._integration.launch(shell, dict(os.environ))
+        env.update(launch.env)
         fd, follower = os.openpty()
         try:
             process = subprocess.Popen(
-                [sys.executable, "-I", "-c", _ENTER_SHELL, shell],
+                [sys.executable, "-I", "-c", _ENTER_SHELL, *launch.argv],
                 cwd=cwd, env=env, stdin=follower, stdout=follower, stderr=follower,
                 start_new_session=True, close_fds=True,
             )

@@ -34,6 +34,7 @@ import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WI
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
+import { useShellsBusy } from "./components/terminal/useShellsBusy";
 import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { SessionRail } from "./components/session/SessionRail";
@@ -106,6 +107,7 @@ export default function App() {
     selected, browsing, setBrowsing: list.setBrowsing, sessions, workspaceId, refreshSessions,
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
+  const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
@@ -293,7 +295,7 @@ export default function App() {
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
             onRename={(title) => renameSession(state.session, title)}
-            terminalOpen={terminal.open} toggleTerminal={toggleTerminal}
+            terminalOpen={terminal.open} toggleTerminal={toggleTerminal} shellBusy={shellsBusy}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}>
           <Timeline

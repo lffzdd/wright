@@ -62,6 +62,9 @@ body.terminal-resizing * { transition: none !important; }
   width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 25%, transparent);
 }
+/* A command is running in this shell. */
+.terminal-live.busy { animation: pulse 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .terminal-live.busy { animation: none; } }
 .terminal-tab-close {
   width: 18px; height: 18px; margin-right: 4px; display: grid; place-items: center; border: 0; border-radius: 5px;
   background: transparent; color: var(--text-3); opacity: 0; cursor: pointer; transition: opacity .12s, background .12s;

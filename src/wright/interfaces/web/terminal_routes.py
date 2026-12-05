@@ -3,7 +3,8 @@
 Socket frames are JSON. The browser sends ``{"type": "input", "data"}`` and
 ``{"type": "resize", "cols", "rows"}``; the server sends one
 ``{"type": "output", "data"}`` with recent output on connect, more ``output``
-as it arrives, and ``{"type": "exit", "code"}`` when the shell ends.
+as it arrives, ``{"type": "busy", "busy"}`` whenever a command starts or
+finishes (the terminal list has the current state), and ``{"type": "exit", "code"}`` when the shell ends.
 """
 
 from __future__ import annotations
@@ -102,6 +103,9 @@ async def handle_terminal_stream(
                 if kind == "exit":
                     await websocket.send_json({"type": "exit", "code": value})
                     return
+                if kind == "busy":
+                    await websocket.send_json({"type": "busy", "busy": value})
+                    continue
                 await websocket.send_json({"type": "output", "data": value})
 
         async def receive_input() -> None:

@@ -1,9 +1,11 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api";
 import { useTerminalPanel } from "../../app/useTerminalPanel";
 import type { ShellCall } from "../cards/ToolCard";
 import { AgentCommands } from "./AgentCommands";
 import { TerminalPanel } from "./TerminalPanel";
+import { useShellsBusy } from "./useShellsBusy";
 import type { UserShells } from "./useUserShells";
 
 // xterm.js needs a real canvas; the panel's own behaviour is what these tests cover.
@@ -21,7 +23,7 @@ function shellsStub(overrides: Partial<UserShells> = {}): UserShells {
   return {
     available: true, reason: "", shells: [], error: "",
     open: vi.fn(async () => null), close: vi.fn(async () => undefined), rename: vi.fn(async () => undefined),
-    ended: vi.fn(), ...overrides,
+    ended: vi.fn(), setBusy: vi.fn(), ...overrides,
   };
 }
 
@@ -30,7 +32,7 @@ function panelState(overrides: Partial<ReturnType<typeof useTerminalPanel>> = {}
   return { ...result.current, ...overrides };
 }
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); });
 
 describe("AgentCommands", () => {
   it("filters failed commands, expands output and offers the fix", () => {
@@ -60,7 +62,7 @@ describe("AgentCommands", () => {
 
 describe("TerminalPanel", () => {
   it("opens a shell in a new tab and types a command into it", async () => {
-    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, exit_code: null };
+    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, busy: false, exit_code: null };
     const shells = shellsStub();
     shells.open = vi.fn(async () => { shells.shells = [shell]; return shell; });
     const { rerender } = render(<TerminalPanel panel={panelState()} shells={shells} calls={[call({})]} />);
@@ -75,7 +77,7 @@ describe("TerminalPanel", () => {
   });
 
   it("renames on double-click and closes a shell from its tab", async () => {
-    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, exit_code: null };
+    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, busy: false, exit_code: null };
     const shells = shellsStub({ shells: [shell] });
     render(<TerminalPanel panel={panelState()} shells={shells} calls={[]} />);
 
@@ -87,6 +89,16 @@ describe("TerminalPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close zsh 1" }));
     expect(shells.close).toHaveBeenCalledWith("term-1");
+  });
+
+  it("pulses a shell's dot while a command runs in it", () => {
+    const shell = {
+      terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, busy: true, exit_code: null,
+    };
+    const shells = shellsStub({ shells: [shell] });
+    const { container } = render(<TerminalPanel panel={panelState()} shells={shells} calls={[]} />);
+    expect(screen.getByRole("tab", { name: /zsh 1.*a command is running/ })).toBeTruthy();
+    expect(container.querySelector(".terminal-live.busy")).toBeTruthy();
   });
 
   it("explains why shells are missing and hides the new-shell button", () => {
@@ -139,5 +151,37 @@ describe("useTerminalPanel", () => {
     act(() => result.current.setRatio(0.6));
     const again = renderHook(() => useTerminalPanel("right", false));
     expect(again.result.current.ratio).toBe(0.6);
+  });
+});
+
+describe("useShellsBusy", () => {
+  const view = (busy: boolean[]) => ({
+    available: true, reason: null,
+    terminals: busy.map((value, index) => ({
+      terminal_id: `term-${index}`, title: "zsh", shell: "zsh", cwd: "/p", created_at: 1, running: true,
+      busy: value, exit_code: null,
+    })),
+  });
+
+  it("polls while the project has shells and reports a running command", async () => {
+    vi.useFakeTimers();
+    const terminals = vi.spyOn(api, "terminals")
+      .mockResolvedValueOnce(view([false, false])).mockResolvedValueOnce(view([false, true]));
+    const { result } = renderHook(() => useShellsBusy("p", true));
+    await act(async () => { await Promise.resolve(); });
+    expect(result.current).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current).toBe(true);
+    expect(terminals).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when there are no shells and does not ask while the panel is open", async () => {
+    vi.useFakeTimers();
+    const terminals = vi.spyOn(api, "terminals").mockResolvedValue(view([]));
+    renderHook(() => useShellsBusy("p", true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    expect(terminals).toHaveBeenCalledTimes(1);
+    renderHook(() => useShellsBusy("p", false));
+    expect(terminals).toHaveBeenCalledTimes(1);
   });
 });

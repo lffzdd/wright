@@ -9,10 +9,10 @@ const view = (phase: string) => ({
   timeline: [{ id: "t1", kind: "shell", name: "shell", phase, arguments: { command: "sleep 5" } }],
 } as unknown as ViewState);
 
-function header(state: ViewState, terminalOpen: boolean) {
+function header(state: ViewState, terminalOpen: boolean, shellBusy = false) {
   render(<ConversationHeader state={state} title="t" projectName="p" railToggle={null} branchChip={null}
     onBeginRename={() => undefined} onRename={() => undefined}
-    terminalOpen={terminalOpen} toggleTerminal={() => undefined} />);
+    terminalOpen={terminalOpen} toggleTerminal={() => undefined} shellBusy={shellBusy} />);
   return screen.getByRole("button", { name: /^Terminal/ });
 }
 
@@ -23,6 +23,10 @@ describe("ConversationHeader terminal button", () => {
     const button = header(view("running"), false);
     expect(button.classList.contains("busy")).toBe(true);
     expect(button.getAttribute("aria-label")).toBe("Terminal (a command is running)");
+  });
+
+  it("shows the dot for a command running in one of the person's own shells", () => {
+    expect(header(view("succeeded"), false, true).classList.contains("busy")).toBe(true);
   });
 
   it("drops the dot when the terminal is open or nothing is running", () => {
