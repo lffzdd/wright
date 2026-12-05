@@ -112,8 +112,8 @@ body.sidebar-resizing * { cursor: col-resize; }
 .primary-action-label > svg { flex: 0 0 14px; color: var(--text-primary); }
 /* Global pages: quieter than the session list, pinned so they never move. */
 .sidebar-nav .nav-row:hover svg { color: var(--text-secondary); }
-/* Capability links: two per row, so the foot stays short. */
-.sidebar .sidebar-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 6px 8px; border-top: 1px solid var(--border); }
+/* Capability links: one per row, above the foot. */
+.sidebar .sidebar-nav { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 6px 8px; border-top: 1px solid var(--border); }
 .sidebar .sidebar-nav .nav-row {
   height: 30px; min-width: 0; padding: 0 8px; gap: 8px; border-radius: 7px;
   font-size: 12.5px; color: var(--text-2); line-height: 1;
@@ -281,5 +281,6 @@ body.sidebar-resizing * { cursor: col-resize; }
   height: auto; padding: 2px 8px 8px 16px;
   display: flex; align-items: center; gap: 4px;
 }
+.sidebar .sidebar-foot-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
 .sidebar .sidebar-foot .icon-button { flex: none; width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent; color: var(--text-2); display: grid; place-items: center; }
 .sidebar .sidebar-foot .icon-button:hover { background: var(--bg-hover); color: var(--text); }
