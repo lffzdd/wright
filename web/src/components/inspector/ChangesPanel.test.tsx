@@ -14,15 +14,18 @@ const view = (sessionId = "a"): ViewState => ({
 });
 const summary = (revision = "r1"): ChangesSummary => ({ git: true, revision, baseline: "HEAD", local_warning: false, changes: [{ path: "src/a.txt", status: "M", unstaged: true, additions: 2, deletions: 2, capabilities: { stage: true, unstage: false, discard: true, hunk: true } }] });
 // The panel reads the staged and unstaged scopes separately; unstaged is "r1", staged is "s1".
-const git = (unstaged: GitChange[], staged: GitChange[] = []) => vi.mocked(api.changes).mockImplementation(async (_id, scope) =>
-  scope === "staged" ? { ...summary("s1"), scope, changes: staged } : { ...summary(), scope, changes: unstaged });
+const git = (unstaged: GitChange[], staged: GitChange[] = []) => vi.mocked(api.changes).mockImplementation(
+  async (_id, scope) => scope === "staged"
+    ? { ...summary("s1"), scope, changes: staged }
+    : { ...summary(), scope, changes: unstaged });
 const patch = (revision = "r1"): ChangePatch => ({ path: "src/a.txt", revision, binary: false, truncated: false, patch: "--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-old\n+new\n@@ -20 +20 @@\n-later old\n+later new\n" });
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 };
-const panel = (state = view(), feedback?: (text: string) => void) => <ChangesPanel sessionId={state.session.session_id} state={state} onCount={() => undefined} onFeedback={feedback} />;
+const panel = (state = view(), feedback?: (text: string) => void) => <ChangesPanel
+  sessionId={state.session.session_id} state={state} onCount={() => undefined} onFeedback={feedback} />;
 const scopeLabels: Record<string, string> = { git: "Uncommitted changes", session: "This session" };
 const scope = (value: string) => fireEvent.click(screen.getByRole("radio", { name: scopeLabels[value] }));
 const openFile = async () => fireEvent.click(await screen.findByRole("button", { name: /M\s*src\/a.txt/ }));

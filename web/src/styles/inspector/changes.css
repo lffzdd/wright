@@ -26,21 +26,20 @@ html.light .diff-header {
 .changes-panel .diff-code pre { margin: 0; }
 /* Changes */
 .inspector-body .changes-panel { display: block; gap: 0; }
-.changes-panel, .files-panel { display: block; gap: 0; }
+.changes-panel { display: block; gap: 0; }
 .changes-panel .changes-top, .files-panel .pane-head.files-project-head, .files-preview .pane-head { position: sticky; top: 0; z-index: 2; }
 .changes-panel .pane-head .grow, .changes-panel .changes-group-head .grow,
 .files-panel .pane-head .grow, .files-preview .pane-head .grow { flex: 1; min-width: 0; }
 .changes-panel .pane-empty > svg { width: 28px; height: 28px; opacity: .6; }
 .changes-panel .pane-empty .empty-small { padding: 0; margin: 0; font-size: 13px; color: var(--text-3); }
 .changes-panel .changes-group-title small { color: var(--text-3); font: 11.5px var(--font-mono); }
-.changes-panel .btn:active:not(:disabled), .files-panel .btn:active:not(:disabled), .files-preview .btn:active:not(:disabled) { transform: translateY(1px); }
-.changes-panel .btn-ghost:hover:not(:disabled), .files-panel .btn-ghost:hover:not(:disabled), .files-preview .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.changes-panel .btn-outline:hover:not(:disabled) { background: var(--bg-elev-2); }
-.changes-panel .btn:disabled { opacity: .45; cursor: default; }
-.changes-panel .changes-danger.btn-ghost { color: var(--text-2); }
-.changes-panel .icon-btn:hover:not(:disabled), .files-panel .icon-btn:hover:not(:disabled), .files-preview .icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
-.changes-panel .icon-btn.sm, .files-panel .icon-btn.sm, .files-preview .icon-btn.sm { width: 26px; height: 26px; }
-.changes-panel .icon-btn:disabled, .files-panel .icon-btn:disabled { opacity: .45; cursor: default; }
+.changes-panel .button.sm:active:not(:disabled), .files-panel .button.sm:active:not(:disabled), .files-preview .button.sm:active:not(:disabled) { transform: translateY(1px); }
+.changes-panel .button.sm.ghost:hover:not(:disabled), .files-panel .button.sm.ghost:hover:not(:disabled), .files-preview .button.sm.ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.changes-panel .button.sm.outline:hover:not(:disabled) { background: var(--bg-elev-2); }
+.changes-panel .button.sm:disabled { opacity: .45; cursor: default; }
+.changes-panel .changes-danger.button.sm.ghost { color: var(--text-2); }
+.changes-panel .icon-button.sm:hover:not(:disabled), .files-panel .icon-button.sm:hover:not(:disabled), .files-preview .icon-button.sm:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+.changes-panel .icon-button.sm:disabled, .files-panel .icon-button.sm:disabled { opacity: .45; cursor: default; }
 /* Diff */
 .changes-panel .diff-file.is-collapsed .diff-file-head { border-bottom: 0; }
 .changes-panel .diff-file-head .chev { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform var(--dur); transform: rotate(90deg); }
@@ -225,24 +224,24 @@ html.light .diff-header {
 
 .changes-panel .changes-top { background: var(--bg-sunken); }
 
-.changes-panel .pane-head b, .files-panel .pane-head b, .files-panel .files-project-name { color: var(--text); font-weight: 600; }
+.changes-panel .pane-head b, .files-panel .pane-head b { color: var(--text); font-weight: 600; }
 
 .changes-panel .changes-toolbar { justify-content: space-between; }
 
 .changes-panel .changes-scope-info { display: inline-grid; place-items: center; color: var(--text-3); }
 
-.changes-panel .btn, .files-panel .btn, .files-preview .btn {
+.changes-panel .button.sm, .files-panel .button.sm, .files-preview .button.sm {
   display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px;
   border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; cursor: pointer;
   font-weight: 500; font-size: var(--text-sm); white-space: nowrap;
   transition: background var(--dur) var(--ease), color var(--dur), border-color var(--dur), transform 80ms;
 }
 
-.changes-panel .btn-ghost, .files-panel .btn-ghost, .files-preview .btn-ghost { color: var(--text-2); }
+.changes-panel .button.sm.ghost, .files-panel .button.sm.ghost, .files-preview .button.sm.ghost { color: var(--text-2); }
 
-.changes-panel .btn-outline { border: 1px solid var(--border-strong); color: var(--text); background: var(--bg-elev); }
+.changes-panel .button.sm.outline { border: 1px solid var(--border-strong); color: var(--text); background: var(--bg-elev); }
 
-.changes-panel .btn-sm, .files-panel .btn-sm, .files-preview .btn-sm { height: 26px; padding: 0 9px; font-size: var(--text-xs); gap: 6px; }
+.changes-panel .button.sm, .files-panel .button.sm, .files-preview .button.sm { height: 26px; padding: 0 9px; font-size: var(--text-xs); gap: 6px; }
 
 .changes-panel .diff-file-head,
 .changes-panel .diff-file-head.changes-file,
@@ -284,15 +283,15 @@ html.light .diff-header {
   background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger);
 }
 
-.changes-panel .icon-btn, .files-panel .icon-btn, .files-preview .icon-btn {
-  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none;
+.changes-panel .icon-button.sm, .files-panel .icon-button.sm, .files-preview .icon-button.sm {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; flex: none;
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer;
   transition: background var(--dur), color var(--dur);
 }
 
-.changes-panel .changes-group-title { color: var(--text); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
-
-.inspector-body .changes-group-title { padding: 0; }
+.changes-panel .changes-group-title {
+  color: var(--text); font-weight: 600; display: inline-flex; gap: 6px; align-items: center; padding: 0;
+}
 
 .changes-panel .diff-file-head .changes-file-meta small { padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-3); font: 11.5px var(--font-mono); }
 

@@ -5,6 +5,8 @@
 .policy-card.warn { background: color-mix(in srgb, var(--warning) 10%, transparent); border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
 .policy-card small { color: var(--text-muted); font-size: var(--text-2xs); }
 
+.policy-card > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
 /* ── .glance-row ── */
 .glance-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 12px; font-size: var(--text-sm); align-items: center; }
 .glance-row.deny .glance-decision { color: var(--text-muted); }
@@ -12,8 +14,13 @@
 .inspector-body .glance-row.ask .glance-decision { color: var(--text-secondary); }
 .inspector-body .glance-row.deny .glance-decision { color: var(--text-muted); }
 /* Rows never shrink under their text. */
-.inspector-body .glance-row { flex-shrink: 0; min-height: 36px; padding: 8px 0; }
-.inspector-body .glance-row + .glance-row { border-top-color: color-mix(in srgb, var(--border-subtle) 60%, transparent); }
+.inspector-body .glance-row {
+  flex-shrink: 0; min-height: 36px; padding: 8px 0; border: 0; border-radius: 0; background: transparent;
+  font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
+}
+.inspector-body .glance-row + .glance-row {
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 60%, transparent);
+}
 .inspector-body .glance-row.allow .glance-decision::before { background: var(--ok); opacity: 1; }
 .inspector-body .glance-row.ask .glance-decision::before { background: var(--warning); opacity: 1; }
 .inspector-body .glance-row.deny .glance-decision::before { background: var(--text-muted); opacity: 0.6; }
@@ -231,7 +238,6 @@ button.pm-row:hover { background: var(--bg-hover); }
 .permissions-panel .lnk:hover { background: var(--bg-hover); color: var(--text); }
 .pm-sec { margin: 0 0 8px; }
 .pm-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; flex-wrap: wrap; }
-.pm-filter .seg button { height: 24px; padding: 0 9px; font-size: 12px; }
 .pm-ro { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); cursor: pointer; white-space: nowrap; }
 
 /* ── Session rules list (single bordered .rule cards, scrollable) ── */

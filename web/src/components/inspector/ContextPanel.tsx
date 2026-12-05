@@ -6,6 +6,7 @@ import type { ContextBreakdown, ContextCategory, ContextDetail, ContextDetailQue
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { compact, ContextDetailView, exact, Shade, TURN_PARTS, TurnLegend } from "./ContextDetail";
 import { ContextRequestDialog } from "./ContextRequest";
+import { McpSection, SkillsSection } from "./ContextSources";
 
 type Usage = ViewState["usage"];
 type ConversationView = "type" | "turn";
@@ -17,7 +18,17 @@ const MIN_TURN_ROWS = 4;
 // A turn shade at or below this share is a sliver, so it is not drawn.
 const TURN_SHADE_MIN = 0.04;
 const percent = (value: number) => `${value < 0.01 && value > 0 ? "<1" : Math.round(value * 100)}%`;
-const signed = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${Math.abs(Math.round(value * 100))}%`;
+/** How full the window is, for the meter's color. */
+const levelOf = (used: number | null) => {
+  if (used === null) return "";
+  if (used >= DANGER_AT) return "danger";
+  return used >= WARN_AT ? "warn" : "ok";
+};
+const signOf = (value: number) => {
+  if (value > 0) return "+";
+  return value < 0 ? "−" : "±";
+};
+const signed = (value: number) => `${signOf(value)}${Math.abs(Math.round(value * 100))}%`;
 const dollars = (value: number) => `$${value < 0.01 && value > 0 ? value.toFixed(4) : value.toFixed(2)}`;
 
 /** Share of the limit at which the gauge turns amber, then red. */
@@ -37,7 +48,8 @@ function usePanelCommands(enabled: boolean) {
     if (!enabled) return;
     let current = true;
     api.commands().then((commands) => {
-      if (current) setAvailable(commands.map((command) => command.name).filter((name) => (PANEL_COMMANDS as readonly string[]).includes(name)));
+      const names = commands.map((command) => command.name);
+      if (current) setAvailable(names.filter((name) => (PANEL_COMMANDS as readonly string[]).includes(name)));
     }).catch(() => undefined);
     return () => { current = false; };
   }, [enabled]);
@@ -52,7 +64,10 @@ const LEGACY_GROUPS: Record<string, ContextGroup> = {
 };
 const groupOf = (category: ContextCategory): ContextGroup => category.group ?? LEGACY_GROUPS[category.id] ?? "conversation";
 
-export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers, onCommand, onToggleMcp, onShowCall, onShowMessage, loadDetail, loadRequest, sessionId, loadSkills, onToggleSkill }: {
+export function ContextPanel({
+  breakdown, usage, historyOnly, model, mcpServers, onCommand, onToggleMcp, onShowCall, onShowMessage, loadDetail,
+  loadRequest, sessionId, loadSkills, onToggleSkill,
+}: {
   breakdown?: ContextBreakdown | null;
   usage: Usage;
   historyOnly: boolean;
@@ -77,7 +92,9 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
   const tr = useT();
   const commands = usePanelCommands(Boolean(onCommand) && !historyOnly);
   const [selected, setSelected] = useState<ContextDetailQuery | null>(null);
-  const [openGroups, setOpenGroups] = useState<Record<ContextGroup, boolean>>({ fixed: false, conversation: true, reserve: false });
+  const [openGroups, setOpenGroups] = useState<Record<ContextGroup, boolean>>({
+    fixed: false, conversation: true, reserve: false,
+  });
   const [view, setView] = useState<ConversationView>("type");
   const [allTurns, setAllTurns] = useState(false);
   /** The full-request dialog, optionally scrolled to one item. */
@@ -104,7 +121,8 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
     return record && onShowMessage ? () => onShowMessage({ contextId: item.id, tocId: record }) : undefined;
   };
   const dialog = request && loadRequest ? <ContextRequestDialog load={loadRequest} memoryKey={sessionId}
-    focus={request.focus} section={request.section} label={label} onClose={() => setRequest(null)} conversation={conversation} /> : null;
+    focus={request.focus} section={request.section} label={label} onClose={() => setRequest(null)}
+    conversation={conversation} /> : null;
   const openRequest = loadRequest ? () => setRequest({}) : undefined;
   // What every request carries is one section; conversation categories spread over turns.
   const openSection = (query: ContextDetailQuery) => {
@@ -114,7 +132,8 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
   };
   if (selected) {
     return <>
-      <ContextDetailView query={selected} label={label} load={loadDetail} onBack={() => setSelected(null)} conversation={conversation}
+      <ContextDetailView query={selected} label={label} load={loadDetail} onBack={() => setSelected(null)}
+        conversation={conversation}
         onLocate={loadRequest ? (focus) => setRequest({ focus }) : undefined}
         onOpenRequest={loadRequest ? openSection(selected) : undefined}
         category={"category" in selected ? categories.find((item) => item.id === selected.category) : undefined}
@@ -130,7 +149,7 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
   const anchor = breakdown?.anchor;
   const limit = breakdown?.limit ?? null;
   const used = limit ? Math.min(1, usedTokens / limit) : null;
-  const level = used === null ? "" : used >= DANGER_AT ? "danger" : used >= WARN_AT ? "warn" : "ok";
+  const level = levelOf(used);
   const grouped = GROUPS.map((group) => ({
     group,
     // Kept in the order the server lists them, which is the order of the request.
@@ -172,7 +191,9 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
         {filled.map((item) => <i key={item.id} className={`ctx-c-${item.id}${groupOf(item) === "reserve" ? " reserve" : ""}`} style={{ width: `${(item.tokens / scale) * 100}%` }} title={`${label(item.id)} · ${exact.format(item.tokens)} tok`} />)}
         {foldAt != null && foldAt > 0 && foldAt < scale ? <span className="ctx-fold-mark" style={{ left: `${(foldAt / scale) * 100}%` }} title={tr("web.context.fold_at", { tokens: compact.format(foldAt) })} /> : null}
       </div>
-      {history.length >= 2 ? <Trend points={history} foldAt={foldAt} initiallyOpen={used !== null && used >= TREND_OPEN_AT} /> : null}
+      {history.length >= 2
+        ? <Trend points={history} foldAt={foldAt} initiallyOpen={used !== null && used >= TREND_OPEN_AT} />
+        : null}
       {folded && folded.count > 0 ? <p className="hint ctx-folded">{tr("web.context.folded", { count: folded.count, tokens: compact.format(folded.tokens) })}</p> : null}
       {grouped.filter((entry) => entry.items.length > 0).map(({ group, items }) => {
         const sum = items.reduce((acc, item) => acc + item.tokens, 0);
@@ -193,9 +214,12 @@ export function ContextPanel({ breakdown, usage, historyOnly, model, mcpServers,
             </button> : null}
           </div>}
           {open && (group === "conversation" && view === "turn" && breakdown?.turns
-            ? <TurnList turns={turns} omitted={breakdown?.turns_omitted ?? 0} all={allTurns} rows={Math.max(items.length, MIN_TURN_ROWS)} onOpen={(turn) => setSelected({ turn })} />
+            ? <TurnList turns={turns} omitted={breakdown?.turns_omitted ?? 0} all={allTurns}
+              rows={Math.max(items.length, MIN_TURN_ROWS)} onOpen={(turn) => setSelected({ turn })} />
             : <ul className="ctx-legend">
-              {items.map((item) => <CategoryRow key={item.id} category={item} label={label(item.id)} total={total} max={Math.max(...items.map((entry) => entry.tokens))} onOpen={() => setSelected({ category: item.id })} />)}
+              {items.map((item) => <CategoryRow key={item.id} category={item} label={label(item.id)} total={total}
+                max={Math.max(...items.map((entry) => entry.tokens))}
+                onOpen={() => setSelected({ category: item.id })} />)}
             </ul>)}
         </div>;
       })}
@@ -254,7 +278,9 @@ function GroupBar({ items, sum }: { items: ContextCategory[]; sum: number }) {
 }
 
 /** The conversation one turn per row, newest last, on the same grid as the category rows. */
-function TurnList({ turns, omitted, all, rows, onOpen }: { turns: ContextTurn[]; omitted: number; all: boolean; rows: number; onOpen: (turn: number) => void }) {
+function TurnList({ turns, omitted, all, rows, onOpen }: {
+  turns: ContextTurn[]; omitted: number; all: boolean; rows: number; onOpen: (turn: number) => void;
+}) {
   const tr = useT();
   const list = useRef<HTMLOListElement>(null);
   const [height, setHeight] = useState<number | undefined>(undefined);
@@ -317,7 +343,9 @@ function Trend({ points, foldAt, initiallyOpen }: { points: ContextPoint[]; fold
   const step = width / (values.length - 1);
   const x = (index: number) => index * step;
   // Scaled to the requests themselves, so growth and the drop after folding show.
-  const y = (value: number) => high === low ? height / 2 : height - pad - ((value - low) / (high - low)) * (height - 2 * pad);
+  const y = (value: number) => high === low
+    ? height / 2
+    : height - pad - ((value - low) / (high - low)) * (height - 2 * pad);
   const line = values.map((value, index) => `${x(index).toFixed(2)},${y(value).toFixed(2)}`).join(" ");
   const area = `0,${height} ${line} ${width},${height}`;
   const title = tr("web.context.trend", { count: values.length });
@@ -349,84 +377,4 @@ function Trend({ points, foldAt, initiallyOpen }: { points: ContextPoint[]; fold
       <i className="ctx-trend-dot" style={{ left: `${(x(marked) / width) * 100}%`, top: `${(y(values[marked]) / height) * 100}%` }} aria-hidden="true" />
     </div> : null}
   </div>;
-}
-
-/** Configured MCP servers and what each one's tool definitions cost in context. */
-function McpSection({ servers, onToggle, onShow }: {
-  servers: McpServerView[];
-  onToggle?: (name: string, enabled: boolean) => Promise<unknown>;
-  /** Opens the full request at the server's tool definitions; read-only. */
-  onShow?: (name: string) => void;
-}) {
-  const tr = useT();
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  // Servers in use: connected and not turned off for this conversation.
-  const active = servers.filter((server) => server.status === "connected").length;
-  const toggle = async (server: McpServerView) => {
-    if (!onToggle || busy) return;
-    setBusy(server.name); setError("");
-    try { await onToggle(server.name, server.status === "disabled"); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
-    finally { setBusy(""); }
-  };
-  return <section className="ctx-section ctx-mcp">
-    <div className="section-label"><span>{tr("web.mcp.title")}</span><span className="section-count">{active}/{servers.length}</span></div>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    <ul className="mcp-list">
-      {servers.map((server) => {
-        const meta = [tr(server.tool_count === 1 ? "web.mcp.tools_one" : "web.mcp.tools", { count: server.tool_count }), server.tokens ? `~${compact.format(server.tokens)}` : "", server.status === "auth_required" ? tr("web.mcp.auth_required") : server.status === "failed" ? tr("web.mcp.failed") : ""].filter(Boolean).join(" · ");
-        return <li key={server.name} className={`mcp-row ${server.status}`} title={server.error ?? undefined}>
-          <span className="status-dot" aria-hidden="true" />
-          {onShow && server.status === "connected" && server.tokens
-            ? <button type="button" className="mcp-row-body mcp-row-show" title={tr("web.mcp.show_tools", { name: server.name })} onClick={() => onShow(server.name)}>
-              <span className="mono">{server.name}</span> <span className="muted">{meta}</span><ListMagnifyingGlass size={12} className="mcp-row-show-icon" aria-hidden="true" />
-            </button>
-            : <span className="mcp-row-body"><span className="mono">{server.name}</span> <span className="muted">{meta}</span></span>}
-          {server.toggleable && onToggle ? <button type="button" role="switch" className="switch" aria-checked={server.status !== "disabled"}
-            aria-label={tr("web.mcp.toggle", { name: server.name })} disabled={Boolean(busy)} title={tr("web.mcp.toggle_hint")}
-            onClick={() => void toggle(server)}><span /></button> : null}
-        </li>;
-      })}
-    </ul>
-  </section>;
-}
-
-/** Skills on disk with a switch each; off ones leave the catalog from the next request. */
-function SkillsSection({ load, onToggle, loaded }: {
-  load: () => Promise<SkillView[]>;
-  onToggle?: (id: string, enabled: boolean) => Promise<SkillView[]>;
-  /** Skills whose body a load_skill call already put in the conversation. */
-  loaded: Set<string>;
-}) {
-  const tr = useT();
-  const [skills, setSkills] = useState<SkillView[]>([]);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let current = true;
-    load().then((rows) => { if (current) setSkills(rows); }).catch(() => undefined);
-    return () => { current = false; };
-  }, [load]);
-  if (!skills.length) return null;
-  const toggle = async (skill: SkillView) => {
-    if (!onToggle || busy) return;
-    setBusy(skill.id); setError("");
-    try { setSkills(await onToggle(skill.id, !skill.enabled)); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
-    finally { setBusy(""); }
-  };
-  return <section className="ctx-section ctx-mcp ctx-skills">
-    <div className="section-label"><span>{tr("web.skills.title")}</span><span className="section-count">{skills.filter((skill) => skill.enabled).length}/{skills.length}</span></div>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    <ul className="mcp-list">
-      {skills.map((skill) => <li key={skill.id} className={`mcp-row ${skill.enabled ? "connected" : "disabled"}`} title={skill.description}>
-        <span className="status-dot" aria-hidden="true" />
-        <span className="mcp-row-body"><span className="mono">{skill.id}</span>{!skill.enabled && loaded.has(skill.id) ? <> <span className="muted">{tr("web.skills.off_loaded")}</span></> : null}</span>
-        {onToggle ? <button type="button" role="switch" className="switch" aria-checked={skill.enabled}
-          aria-label={tr("web.skills.toggle", { name: skill.id })} disabled={Boolean(busy)} title={tr("web.skills.toggle_hint")}
-          onClick={() => void toggle(skill)}><span /></button> : null}
-      </li>)}
-    </ul>
-  </section>;
 }

@@ -8,7 +8,20 @@ import { compact, type ConversationJump, exact, ItemRow, Shade } from "./Context
 type Section = { key: string; title: string; category?: string; turn?: number; items: ContextItem[]; tokens: number };
 
 /** Consecutive items of one category, or of one turn, form a section, in request order. */
-function sectionsOf(items: ContextItem[], label: (id: string) => string, turnTitle: (index: number) => string, turnLabels: Map<number, string>): Section[] {
+type CopyState = "" | "ok" | "failed";
+const COPY_LABELS: Record<CopyState, string> = {
+  "": "web.context.copy_json", ok: "web.context.copied", failed: "web.context.copy_failed",
+};
+function CopyGlyph({ state }: { state: CopyState }) {
+  if (state === "ok") return <Check size={14} aria-hidden="true" />;
+  if (state === "failed") return <Warning size={14} aria-hidden="true" />;
+  return <Copy size={14} aria-hidden="true" />;
+}
+
+function sectionsOf(
+  items: ContextItem[], label: (id: string) => string, turnTitle: (index: number) => string,
+  turnLabels: Map<number, string>,
+): Section[] {
   const sections: Section[] = [];
   for (const item of items) {
     const key = item.turn != null ? `turn:${item.turn}` : `cat:${item.category ?? ""}`;
@@ -17,7 +30,8 @@ function sectionsOf(items: ContextItem[], label: (id: string) => string, turnTit
       const title = item.turn != null
         ? [turnTitle(item.turn), turnLabels.get(item.turn)].filter(Boolean).join(" · ")
         : label(item.category ?? "");
-      last = { key, title, category: item.turn != null ? undefined : item.category, turn: item.turn, items: [], tokens: 0 };
+      const category = item.turn != null ? undefined : item.category;
+      last = { key, title, category, turn: item.turn, items: [], tokens: 0 };
       sections.push(last);
     }
     last.items.push(item);
@@ -75,7 +89,7 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
   });
   const latest = useRef({ expanded, open });
   latest.current = { expanded, open };
-  const [copied, setCopied] = useState<"" | "ok" | "failed">("");
+  const [copied, setCopied] = useState<CopyState>("");
   const dialog = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
@@ -109,7 +123,9 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
   const sections = useMemo(() => sectionsOf(data?.items ?? [], label, (index) => tr("web.context.turn", { n: index + 1 }), turnLabels), [data, label, tr, turnLabels]);
   const needle = filter.trim().toLowerCase();
   const shown = useMemo(() => needle
-    ? sections.map((section) => ({ ...section, items: section.items.filter((item) => matches(item, needle)) })).filter((section) => section.items.length > 0)
+    ? sections
+      .map((section) => ({ ...section, items: section.items.filter((item) => matches(item, needle)) }))
+      .filter((section) => section.items.length > 0)
     : sections, [sections, needle]);
   const matchCount = shown.reduce((sum, section) => sum + section.items.length, 0);
   const heaviest = Math.max(...sections.map((section) => section.tokens), 1);
@@ -190,10 +206,10 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
           onClick={() => setExpanded(allOpen ? new Set() : new Set(sections.map((section) => section.key)))}>
           {allOpen ? <ArrowsInLineVertical size={14} aria-hidden="true" /> : <ArrowsOutLineVertical size={14} aria-hidden="true" />}
         </button>
-        <button type="button" className={`icon-button ctx-request-tool${copied ? ` ${copied}` : ""}`} disabled={!data} onClick={() => void copy()}
-          title={tr(copied === "ok" ? "web.context.copied" : copied === "failed" ? "web.context.copy_failed" : "web.context.copy_json")}
-          aria-label={tr(copied === "ok" ? "web.context.copied" : copied === "failed" ? "web.context.copy_failed" : "web.context.copy_json")}>
-          {copied === "ok" ? <Check size={14} aria-hidden="true" /> : copied === "failed" ? <Warning size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+        <button type="button" className={`icon-button ctx-request-tool${copied ? ` ${copied}` : ""}`} disabled={!data}
+          onClick={() => void copy()}
+          title={tr(COPY_LABELS[copied])} aria-label={tr(COPY_LABELS[copied])}>
+          <CopyGlyph state={copied} />
         </button>
         <button type="button" className="icon-button" aria-label={tr("web.context.close")} title={tr("web.context.close")} onClick={onClose}><X size={14} aria-hidden="true" /></button>
       </header>
@@ -228,7 +244,8 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
               {isOpen ? <ul className="ctx-detail-list">
                 {section.items.map((item, index) => {
                   const id = itemId(item, index);
-                  return <ItemRow key={id} item={item} anchor={id} open={open.has(id)} onToggle={() => toggleItem(id)} onConversation={jumpOf(item)} highlight={needle || undefined}
+                  return <ItemRow key={id} item={item} anchor={id} open={open.has(id)} onToggle={() => toggleItem(id)}
+                    onConversation={jumpOf(item)} highlight={needle || undefined}
                     categoryLabel={section.turn != null && item.category ? label(item.category) : undefined} />;
                 })}
               </ul> : null}

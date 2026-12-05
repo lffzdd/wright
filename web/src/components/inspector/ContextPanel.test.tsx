@@ -29,14 +29,17 @@ describe("context panel", () => {
     const { rerender } = render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} />);
     const cards = () => [...document.querySelectorAll(".ctx-stats > div")].map((card) => [card.querySelector("dt")?.textContent, card.querySelector("dd")?.textContent]);
     expect(cards()).toEqual([["Input", "20.4K"], ["Output", "815"], ["Cache hits", "—"], ["Cost", "—"]]);
-    rerender(<ContextPanel breakdown={breakdown} usage={usage({ prompt_tokens: 400000, cache_read_tokens: 308000, cost_usd: 0.2849 })} historyOnly={false} />);
+    rerender(<ContextPanel breakdown={breakdown}
+      usage={usage({ prompt_tokens: 400000, cache_read_tokens: 308000, cost_usd: 0.2849 })} historyOnly={false} />);
     expect(cards().slice(2)).toEqual([["Cache hits", "308K77%"], ["Cost", "$0.28"]]);
     // Totals come from the provider, so they are not called an estimate.
     expect(document.querySelector(".ctx-usage .ctx-stats")?.getAttribute("title")).toBe("provider count");
   });
 
   it("anchors the total on the provider's count and shows how far the estimate was off", () => {
-    render(<ContextPanel breakdown={{ ...breakdown, used: 18200, calibrated_used: 20000, anchor: { actual: 19000, estimated: 17100 } }} usage={usage()} historyOnly={false} />);
+    render(<ContextPanel
+      breakdown={{ ...breakdown, used: 18200, calibrated_used: 20000, anchor: { actual: 19000, estimated: 17100 } }}
+      usage={usage()} historyOnly={false} />);
     expect(document.querySelector(".ctx-num")?.textContent).toBe("20K / 200K");
     // The provider's count and the estimate's drift sit in the total's tooltip;
     // an anchored total carries no estimate label.
@@ -46,7 +49,9 @@ describe("context panel", () => {
   });
 
   it("marks where folding starts and draws the request trend", () => {
-    render(<ContextPanel breakdown={{ ...breakdown, fold_at: 150000, history: [{ estimated: 9000, actual: 9500 }, { estimated: 18200 }] }} usage={usage()} historyOnly={false} />);
+    render(<ContextPanel
+      breakdown={{ ...breakdown, fold_at: 150000, history: [{ estimated: 9000, actual: 9500 }, { estimated: 18200 }] }}
+      usage={usage()} historyOnly={false} />);
     expect((document.querySelector(".ctx-fold-mark") as HTMLElement).style.left).toBe("75%");
     expect(document.querySelector(".ctx-fold-mark")?.getAttribute("title")).toBe("Older tool results fold past 150K");
     // The trend is one line until opened.
@@ -134,7 +139,8 @@ describe("context categories", () => {
       ...(raw ? { request: { messages: [{ role: "system" }], tools: [] } } : {}),
     }));
     const loadDetail = vi.fn().mockResolvedValue({ tokens: 30000, items: [items[2]] });
-    render(<ContextPanel breakdown={{ ...grouped, preview: true }} usage={usage()} historyOnly={false} loadDetail={loadDetail} loadRequest={loadRequest} />);
+    render(<ContextPanel breakdown={{ ...grouped, preview: true }} usage={usage()} historyOnly={false}
+      loadDetail={loadDetail} loadRequest={loadRequest} />);
     fireEvent.click(screen.getByRole("button", { name: /View full request/ }));
     // The dialog shows what the next request will carry.
     const dialog = await screen.findByRole("dialog", { name: "Current context" });
@@ -174,7 +180,8 @@ describe("context categories", () => {
       { id: "t1", label: "shell", detail: "pytest -q", tokens: 30000, call_id: "call-1", seq: 2, content: "3 passed" },
       { id: "t2", label: "read_file", detail: "src/app.py", tokens: 20, folded: true, call_id: "call-2", seq: 1, content: "[folded]" },
     ] });
-    render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} onShowCall={onShowCall} loadDetail={loadDetail} />);
+    render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} onShowCall={onShowCall}
+      loadDetail={loadDetail} />);
     fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
     expect(loadDetail).toHaveBeenCalledWith({ category: "tool_output" });
     expect(screen.getByRole("heading", { name: "Tool results" })).toBeTruthy();
@@ -207,7 +214,8 @@ describe("context categories", () => {
     const turn = (index: number, tokens: number) => ({ index, label: `task ${index + 1}`, tokens, parts: { text: tokens / 2, reasoning: 0, tool_calls: tokens / 4, tool_results: tokens / 4 } });
     const turns = [turn(0, 400), turn(1, 8000), turn(2, 1200), turn(3, 6000), turn(4, 200)];
     const loadDetail = vi.fn().mockResolvedValue({ tokens: 8000, turn: turns[1], items: [{ id: "u", label: "task 2", tokens: 4000, category: "user", seq: 1, content: "task 2" }] });
-    render(<ContextPanel breakdown={{ ...grouped, turns }} usage={usage()} historyOnly={false} loadDetail={loadDetail} />);
+    render(<ContextPanel breakdown={{ ...grouped, turns }} usage={usage()} historyOnly={false}
+      loadDetail={loadDetail} />);
     // By type is the default view.
     expect(document.querySelector(".ctx-turn-list")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "By turn" }));
@@ -262,7 +270,8 @@ describe("skills", () => {
       { id: "triage", name: "triage", description: "", enabled: false },
     ]);
     const loaded: ContextBreakdown = { ...breakdown, categories: [...breakdown.categories!, { id: "loaded_skills", group: "conversation", tokens: 500, share: 0.01, items: [{ label: "triage", tokens: 500, loaded: true }] }] };
-    render(<ContextPanel breakdown={loaded} usage={usage()} historyOnly={false} loadSkills={loadSkills} onToggleSkill={onToggleSkill} />);
+    render(<ContextPanel breakdown={loaded} usage={usage()} historyOnly={false} loadSkills={loadSkills}
+      onToggleSkill={onToggleSkill} />);
     const toggle = await screen.findByRole("switch", { name: "Turn release-check on or off" });
     expect(document.querySelector(".ctx-skills .section-count")?.textContent).toBe("1/2");
     // A skill turned off after it was loaded still has its body in the conversation.
@@ -292,7 +301,8 @@ describe("MCP servers", () => {
   });
 
   it("lists each server with its tools, context cost and state", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers} onToggleMcp={vi.fn()} />);
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers}
+      onToggleMcp={vi.fn()} />);
     const rows = [...document.querySelectorAll(".mcp-row")];
     expect(rows.map((row) => row.textContent)).toEqual(["github 14 tools · ~3.2K", "postgres 6 tools", "browser 9 tools · needs sign-in again"]);
     expect(rows[2].classList.contains("auth_required")).toBe(true);
@@ -303,7 +313,8 @@ describe("MCP servers", () => {
 
   it("offers a switch only for servers that accept one, and reports a failed change", async () => {
     const onToggle = vi.fn().mockRejectedValue(new Error("not supported"));
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers} onToggleMcp={onToggle} />);
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} mcpServers={servers}
+      onToggleMcp={onToggle} />);
     expect(screen.getAllByRole("switch")).toHaveLength(1);
     fireEvent.click(screen.getByRole("switch", { name: "Enable github" }));
     expect(onToggle).toHaveBeenCalledWith("github", false);
@@ -311,7 +322,8 @@ describe("MCP servers", () => {
   });
 
   it("has no switches for a session that is only being browsed", () => {
-    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly mcpServers={servers} onToggleMcp={vi.fn()} />);
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly mcpServers={servers}
+      onToggleMcp={vi.fn()} />);
     expect(screen.queryByRole("switch")).toBeNull();
   });
 });

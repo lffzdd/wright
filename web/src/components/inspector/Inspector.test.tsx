@@ -12,7 +12,8 @@ const view = (sessionId = "a", active = true): ViewState => ({
   usage: { prompt_tokens: null, completion_tokens: null, total_tokens: null, request_prompt_tokens: null,
     request_completion_tokens: null, request_total_tokens: null, context_tokens: null, context_limit: null },
 });
-const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open close={() => undefined} />;
+const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open
+  close={() => undefined} />;
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
@@ -286,7 +287,7 @@ describe("Inspector historical sessions", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
     expect(screen.getByText("Permissions are available after this session is resumed.")).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
-    expect(api.changes).not.toHaveBeenCalled(); expect(api.review).not.toHaveBeenCalled(); expect(api.tree).not.toHaveBeenCalled(); expect(grants).not.toHaveBeenCalled();
+    for (const call of [api.changes, api.review, api.tree, grants]) expect(call).not.toHaveBeenCalled();
   });
 
   it("marks changed files from the project's git status without resuming the session", async () => {

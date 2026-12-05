@@ -1,15 +1,5 @@
 /* Files tab: project tree, session files, preview. */
 
-/* ── .file-stat ── */
-.inspector-body .subagent-row > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
-.subagent-row, .policy-card > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.subagent-row { font: var(--text-xs) var(--font-mono); }
-.inspector-body .subagent-row + .subagent-row,
-.inspector-body .glance-row + .glance-row { border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); }
-.inspector-body .subagent-row > span:last-child {
-  flex: 0 0 auto; color: var(--text-muted); font: 500 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
-}
-
 /* ── .folder-bar ── */
 .folder-bar { display: flex; align-items: center; gap: 4px; }
 .folder-bar input { flex: 1; font-family: var(--font-mono); font-size: var(--text-xs); }
@@ -18,10 +8,13 @@
 /* The global hover token is nearly the panel colour in light mode; tint with the text colour so hover reads in both themes. */
 .files-panel {
   --files-hover: color-mix(in srgb, var(--text-primary) 6%, var(--bg-panel));
-  --files-press: color-mix(in srgb, var(--text-primary) 10%, var(--bg-panel)); flex-direction: column; min-width: 0;
+  --files-press: color-mix(in srgb, var(--text-primary) 10%, var(--bg-panel));
+  display: block; flex-direction: column; gap: 0; min-width: 0;
 }
 .inspector-body > .files-panel:has(> .files-preview) { flex: 1 1 auto; min-height: 0; }
-.files-panel .files-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-panel .files-project-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600;
+}
 .files-panel .pane-head.files-project-head > span { overflow: visible; text-overflow: unset; }
 /* 文件树 */
 .files-panel .tree, .files-panel .files-tree { padding: 6px 4px 20px; font-size: var(--text-sm); }
@@ -135,7 +128,7 @@
 .files-preview:has(.cv-panel) { flex: 1 1 auto; min-height: 0; }
 #inspector-panel-files.inspector-body:has(.files-preview),
 .inspector .inspector-body.in-body:has(.files-preview) { display: flex; flex-direction: column; overflow: hidden; }
-.files-preview .icon-btn .chev-back { transform: rotate(180deg); }
+.files-preview .icon-button .chev-back { transform: rotate(180deg); }
 .files-preview .file-view-code { flex: 1; min-height: 0; overflow: auto; }
 .files-preview .cv-body { padding: 10px 0 20px; }
 .files-preview .cv-src { padding: 0 14px; }

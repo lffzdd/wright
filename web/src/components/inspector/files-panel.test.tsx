@@ -14,7 +14,8 @@ const view = (): ViewState => ({
   usage: { prompt_tokens: null, completion_tokens: null, total_tokens: null, request_prompt_tokens: null,
     request_completion_tokens: null, request_total_tokens: null, context_tokens: null, context_limit: null },
 });
-const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open close={() => undefined} />;
+const inspector = (state: ViewState) => <Inspector state={state} sessionId={state.session.session_id} open
+  close={() => undefined} />;
 const entry = (name: string, kind = "file", path = name) => ({ name, path, kind, size: kind === "file" ? 3 : null });
 
 beforeEach(() => {

@@ -1,0 +1,82 @@
+import { ArrowUUpLeft, At, CaretRight, GitDiff } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
+import { CodeView } from "../code/CodeView";
+import { languageForPath } from "../code/highlight";
+import { toolSummary, treeLetter, usageCallId, type AccessedFile } from "./filesModel";
+
+/** Lines past this are cut from the preview to keep the panel responsive. */
+const PREVIEW_LINES = 4000;
+
+type Preview = { text?: string; binary?: boolean; error?: string };
+
+function PreviewBody({ path, preview, focusLine }: { path: string; preview: Preview; focusLine?: number }) {
+  const tr = useT();
+  if (preview.error) return <p className="form-error" role="alert">{preview.error}</p>;
+  if (preview.text === undefined) return <p className="hint" role="status">{tr("web.inspector_loading")}</p>;
+  if (preview.binary) return <p className="hint">{tr("web.binary_file")}</p>;
+  if (!preview.text) return <p className="empty-small">{tr("web.empty_file")}</p>;
+  const lines = preview.text.replace(/\n$/, "").split("\n");
+  const shown = lines.slice(0, PREVIEW_LINES);
+  return <>
+    <div className="file-view-code"><CodeView variant="panel" wrap={false} lang={languageForPath(path)} label={path}
+      focusLine={focusLine} lines={shown.map((text, index) => ({ num: index + 1, text }))} /></div>
+    {lines.length > PREVIEW_LINES
+      && <p className="hint">{tr("web.files.truncated", { shown: PREVIEW_LINES, total: lines.length })}</p>}
+  </>;
+}
+
+/** One file's content, with its git status and links to its diff and the call that used it. */
+export function FilePreview({
+  path, canRead, readFile, focusLine, status, usage, showCall, onBack, openChanges, onReference,
+}: {
+  path: string;
+  canRead: boolean;
+  readFile: (path: string) => Promise<{ content: string; binary?: boolean }>;
+  focusLine?: number;
+  /** Its working-tree git status, if it changed. */
+  status?: string;
+  /** How this session used it, if it did. */
+  usage?: AccessedFile;
+  showCall?: (callId: string) => void;
+  onBack: () => void;
+  openChanges: (path: string) => void;
+  onReference?: (path: string) => void;
+}) {
+  const tr = useT();
+  const [preview, setPreview] = useState<Preview & { path: string }>({ path });
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    let current = true;
+    setPreview({ path });
+    if (canRead) {
+      readFile(path)
+        .then((file) => { if (current) setPreview({ path, text: file.binary ? "" : file.content, binary: !!file.binary }); })
+        .catch((error) => {
+          if (current) setPreview({ path, error: error instanceof Error ? error.message : String(error) });
+        });
+    }
+    return () => { current = false; };
+  }, [path, canRead, readFile]);
+  useEffect(() => { ref.current?.focus(); }, [path]);
+
+  const letter = status ? treeLetter(status) : "";
+  const usageCall = usage && showCall ? usageCallId(usage) : undefined;
+  return <section ref={ref} tabIndex={-1} className="inspector-file-preview files-preview file-view"
+    aria-label={tr("web.content_preview")}>
+    <div className="pane-head files-preview-head">
+      <button type="button" className="icon-button sm" onClick={onBack} aria-label={tr("web.back_to_files")}
+        title={tr("web.back_to_files")}><CaretRight className="chev-back" size={14} aria-hidden="true" /></button>
+      <span className="crumb-path grow" title={path}>{path}</span>
+      {letter && <span className={`badge ${letter}`} title={status}>{letter}</span>}
+      {usage && usageCall && <button type="button" className="icon-button sm" onClick={() => showCall?.(usageCall)}
+        aria-label={tr("web.files.show_call")} title={`${tr("web.files.show_call")} · ${toolSummary(usage)}`}>
+        <ArrowUUpLeft size={14} /></button>}
+      {status && <button type="button" className="icon-button sm" onClick={() => openChanges(path)}
+        aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
+      {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
+        aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
+    </div>
+    <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} />
+  </section>;
+}

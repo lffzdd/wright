@@ -43,11 +43,15 @@ function initialSort(query: ContextDetailQuery): Sort {
 }
 
 function rememberSort(query: ContextDetailQuery, sort: Sort) {
-  try { localStorage.setItem(SORT_STORE, JSON.stringify({ ...readSorts(), [sortKey(query)]: sort })); } catch { /* per-viewer convenience only */ }
+  try {
+    localStorage.setItem(SORT_STORE, JSON.stringify({ ...readSorts(), [sortKey(query)]: sort }));
+  } catch { /* per-viewer convenience only */ }
 }
 
 /** One category or turn in full: every item, searchable, each opening to its content. */
-export function ContextDetailView({ query, category, turn, label, load, onBack, conversation, onLocate, onOpenRequest }: {
+export function ContextDetailView({
+  query, category, turn, label, load, onBack, conversation, onLocate, onOpenRequest,
+}: {
   query: ContextDetailQuery;
   /** What the snapshot already knows, shown until the full list arrives or when it cannot. */
   category?: ContextCategory;
@@ -93,7 +97,8 @@ export function ContextDetailView({ query, category, turn, label, load, onBack, 
     const source = detail?.items ?? category?.items ?? [];
     const needle = filter.trim().toLowerCase();
     const matched = needle
-      ? source.filter((item) => [item.label, item.detail, item.content].some((value) => value?.toLowerCase().includes(needle)))
+      ? source.filter((item) =>
+        [item.label, item.detail, item.content].some((value) => value?.toLowerCase().includes(needle)))
       : source;
     return [...matched].sort(sort === "size" ? (a, b) => b.tokens - a.tokens : (a, b) => (a.seq ?? 0) - (b.seq ?? 0));
   }, [detail, category, filter, sort]);
@@ -131,7 +136,8 @@ export function ContextDetailView({ query, category, turn, label, load, onBack, 
     <ul className="ctx-detail-list">
       {items.slice(0, shown).map((item, index) => {
         const key = itemKey(item, index);
-        return <ItemRow key={key} item={item} open={open === key} onToggle={detail ? () => setOpen(open === key ? null : key) : undefined}
+        const toggle = detail ? () => setOpen(open === key ? null : key) : undefined;
+        return <ItemRow key={key} item={item} open={open === key} onToggle={toggle}
           categoryLabel={headTurn && item.category ? label(item.category) : undefined}
           onConversation={conversation?.(item)} onLocate={item.id && onLocate ? () => onLocate(item.id!) : undefined}
           highlight={filter.trim().toLowerCase() || undefined} />;
@@ -166,6 +172,18 @@ function snippetOf(content: string, needle: string): string | null {
   return `${start > 0 ? "…" : ""}${text}`;
 }
 
+/** The row's second line: a count for groups, otherwise the item's own detail. */
+function itemDetail(item: ContextItem, count: number, tr: ReturnType<typeof useT>) {
+  const counted = (one: string, many: string) => tr(count === 1 ? one : many, { count });
+  if (item.mcp) return counted("web.mcp.tools_one", "web.mcp.tools");
+  if (item.key === "skill_catalog") return counted("web.context.skill_count_one", "web.context.skill_count");
+  if (item.key === "image") {
+    return [counted("web.context.image_count_one", "web.context.image_count"), item.detail].filter(Boolean).join(" · ");
+  }
+  if (item.loaded) return tr("web.context.loaded");
+  return item.detail ?? "";
+}
+
 export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, onLocate, anchor, highlight }: {
   item: ContextItem;
   open: boolean;
@@ -185,11 +203,7 @@ export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, o
   const keyed = item.key ? tr(`web.context_item.${item.key}`) : "";
   const name = keyed && keyed !== `web.context_item.${item.key}` ? keyed : item.label;
   const count = item.count ?? 0;
-  const detail = item.mcp ? tr(count === 1 ? "web.mcp.tools_one" : "web.mcp.tools", { count })
-    : item.key === "skill_catalog" ? tr(count === 1 ? "web.context.skill_count_one" : "web.context.skill_count", { count })
-    : item.key === "image" ? [tr(count === 1 ? "web.context.image_count_one" : "web.context.image_count", { count }), item.detail].filter(Boolean).join(" · ")
-    : item.loaded ? tr("web.context.loaded")
-    : item.detail ?? "";
+  const detail = itemDetail(item, count, tr);
   const inRow = highlight ? [name, detail].some((value) => value.toLowerCase().includes(highlight)) : true;
   const snippet = highlight && !inRow && item.content ? snippetOf(item.content, highlight) : null;
   const body = <>
@@ -245,9 +259,9 @@ function ContentBody({ text, prose, highlight }: { text: string; prose?: boolean
       const fence = /^\s*```/.test(line);
       const inside = fenced || fence;
       if (fence) fenced = !fenced;
-      content = inside ? <span className="ctx-md-code">{marked(line, highlight)}</span>
-        : /^#{1,6}\s/.test(line) ? <span className="ctx-md-head">{marked(line, highlight)}</span>
-        : tagged(line, highlight);
+      if (inside) content = <span className="ctx-md-code">{marked(line, highlight)}</span>;
+      else if (/^#{1,6}\s/.test(line)) content = <span className="ctx-md-head">{marked(line, highlight)}</span>;
+      else content = tagged(line, highlight);
     }
     return <Fragment key={index}>{content}{index < lines.length - 1 ? "\n" : null}</Fragment>;
   });

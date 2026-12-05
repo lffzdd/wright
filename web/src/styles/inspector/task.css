@@ -29,8 +29,6 @@
 .inspector-body .goal-card.inspector-plan .step-list { list-style: none; gap: 0; margin: 4px 0 0; padding: 0; }
 
 /* ── .subagent-row ── */
-.subagent-row { min-height: 32px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg-sidebar); border: 1px solid var(--border-subtle); }
-.subagent-row > span:last-child { color: var(--text-muted); font: var(--text-2xs) var(--font-mono); }
 .inspector-body .subagent-row .status-dot { flex: 0 0 6px; }
 
 /* ── .plan-headline ── */
@@ -83,11 +81,17 @@
 .inspector-body .step-note-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-sm); }
 .inspector-body .step-note-toggle.expanded .step-note { display: block; -webkit-line-clamp: unset; }
 
-/* Rows */
-.inspector-body .subagent-row,
-.inspector-body .glance-row {
-  min-height: 30px; padding: 5px 0; border: 0; border-radius: 0; background: transparent;
-  font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
+/* Subagent rows: name on the left, status on the right, hairlines between. */
+.inspector-body .subagent-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 30px; padding: 5px 0; font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
+}
+.inspector-body .subagent-row + .subagent-row {
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+}
+.inspector-body .subagent-row > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.inspector-body .subagent-row > span:last-child {
+  flex: 0 0 auto; color: var(--text-muted); font: 500 var(--text-xs) var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
 }
 
 /* No boxes inside the panel: sections stand on spacing and hairlines. */

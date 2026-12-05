@@ -5,13 +5,13 @@ import { api } from "../../api";
 import { DiffViewer, type DiffFeedbackLine } from "../code/DiffViewer";
 import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
-import type { ChangeAction, ChangePatch, ChangesSummary, GitChange, GitChangeScope, ReviewChange, ViewState } from "../../types";
+import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewState } from "../../types";
 import { ChangeFold } from "./ChangeFold";
+import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { CommitBar } from "./CommitBar";
 import { layoutRows } from "./changeTree";
+import { kindLetter, sessionRows, splitPath, sumStats, type Group, type Row } from "./changeRows";
 
-type Row = GitChange & { review?: ReviewChange };
-type Group = GitChangeScope | "session";
 type GroupListing = { revision?: string; rows: Row[] };
 type Listing = { owner: string; view: ChangeView; git?: boolean; groups: Partial<Record<Group, GroupListing>> };
 type ChangeView = "git" | "session";
@@ -26,16 +26,12 @@ const keyOf = (selection: Selection) => `${selection.group}\u0000${selection.pat
 type PatchState = { refresh: number; loading: boolean; value?: ChangePatch; error?: string };
 /** Past this many files, "expand all" would fire too many diff requests at once. */
 const EXPAND_ALL_LIMIT = 30;
-const splitPath = (path: string) => { const index = path.lastIndexOf("/"); return index < 0 ? ["", path] : [path.slice(0, index + 1), path.slice(index + 1)]; };
-/** Git reports untracked files as "??"; they read as additions. */
-const kindLetter = (status: string) => status[0] === "?" ? "A" : (status[0] || "M");
-const sumStats = (rows: Array<{ additions?: number | null; deletions?: number | null }>) => rows.reduce((sum, row) => ({ add: sum.add + (row.additions ?? 0), del: sum.del + (row.deletions ?? 0) }), { add: 0, del: 0 });
-/** Five-block additions/deletions bar, as code hosts show it. */
-export function DiffBar({ add, del }: { add: number; del: number }) {
-  const total = add + del;
-  const green = total ? Math.round((add / total) * 5) : 0;
-  const red = total ? Math.min(5 - green, Math.max(del ? 1 : 0, Math.round((del / total) * 5))) : 0;
-  return <span className="diff-bar" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <i key={index} className={index < green ? "add" : index < green + red ? "del" : ""} />)}</span>;
+function RowStats({ row }: { row: Row }) {
+  if (row.binary) return "BIN";
+  if (row.truncated) return "…";
+  return <>
+    <span className="add stat-add">+{row.additions ?? 0}</span><span className="del stat-del">−{row.deletions ?? 0}</span>
+  </>;
 }
 
 export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFeedback, focus, onOpenFile }: {
@@ -61,7 +57,6 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   const [note, setNote] = useState("");
   const [commitMessage, setCommitMessage] = useState("");
   const [feedback, setFeedback] = useState<{ group: Group; path: string; line?: DiffFeedbackLine } | null>(null);
-  const [feedbackText, setFeedbackText] = useState("");
   const generation = useRef(0);
   const countRef = useRef(onCount);
   const workingRef = useRef(onWorkingChanges);
@@ -75,7 +70,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   useEffect(() => {
     ++generation.current;
     setListing(null); setExpanded([]); setPatches({}); setNote("");
-    setActionPending(false); setFeedback(null); setFeedbackText("");
+    setActionPending(false); setFeedback(null);
     countRef.current(0);
   }, [sessionId, view]);
 
@@ -95,20 +90,14 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     const read = async (): Promise<Listing> => {
       if (view === "session") {
         const result = await api.review(sessionId);
-        // A session diff is about recorded Agent writes, not every old dirty
-        // file saved in the journal baseline.
-        const rows = result.changes.filter((item) => item.origin === "task" || ["task", "accepted", "conflict", "unsafe"].includes(item.state)).filter((item) => !(item.display_kind === "rename" && item.kind === "delete" && result.changes.some((other) => other.path === item.rename_with && other.rename_with === item.path))).map((item) => ({
-          path: item.path,
-          old_path: item.display_kind === "rename" && item.kind !== "delete" ? item.rename_with : undefined,
-          status: item.display_kind === "rename" ? "R" : item.kind === "add" ? "A" : item.kind === "delete" ? "D" : "M",
-          additions: item.additions, deletions: item.deletions, binary: item.binary, truncated: item.truncated, reason: item.reason, review: item,
-        }));
+        const rows = sessionRows(result.changes);
         return { owner: sessionId, view, groups: { session: { revision: result.revision, rows } } };
       }
       // Each group keeps its own revision: an action is checked against the
       // exact scope it changes.
       const [staged, unstaged] = await Promise.all(gitGroups.map((group) => api.changes(sessionId, group)));
-      if (current) workingRef.current?.([...new Map([...staged.changes, ...unstaged.changes].map((row) => [row.path, row])).values()]);
+      const byPath = new Map([...staged.changes, ...unstaged.changes].map((row) => [row.path, row]));
+      if (current) workingRef.current?.([...byPath.values()]);
       return { owner: sessionId, view, git: staged.git !== false && unstaged.git !== false, groups: {
         staged: { revision: staged.revision, rows: staged.changes },
         unstaged: { revision: unstaged.revision, rows: unstaged.changes },
@@ -116,9 +105,14 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     };
     void read().then((result) => {
       if (!current) return;
-      setListing(result); countRef.current(new Set(Object.values(result.groups).flatMap((group) => group?.rows.map((row) => row.path) ?? [])).size); setLoading(false);
+      const paths = Object.values(result.groups).flatMap((group) => group?.rows.map((row) => row.path) ?? []);
+      setListing(result);
+      countRef.current(new Set(paths).size);
+      setLoading(false);
       setExpanded((open) => {
-        const kept = open.filter((selection) => result.groups[selection.group]?.rows.some((row) => row.path === selection.path));
+        const listed = (selection: Selection) =>
+          result.groups[selection.group]?.rows.some((row) => row.path === selection.path);
+        const kept = open.filter(listed);
         return kept.length === open.length ? open : kept;
       });
     }).catch((reason) => {
@@ -138,20 +132,28 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       const entry = patches[key];
       if (entry && entry.refresh === refresh) continue;
       setPatches((current) => ({ ...current, [key]: { refresh, loading: true, value: current[key]?.value } }));
-      const request = selection.group === "session" ? api.reviewPatch(sessionId, selection.path) : api.patch(sessionId, selection.path, selection.group);
-      void request.then((value) => {
-        if (generation.current === owner) setPatches((current) => current[key]?.refresh === refresh ? { ...current, [key]: { refresh, loading: false, value } } : current);
-      }).catch((reason) => {
-        if (generation.current === owner) setPatches((current) => current[key]?.refresh === refresh ? { ...current, [key]: { refresh, loading: false, error: message(reason) } } : current);
-      });
+      const request = selection.group === "session"
+        ? api.reviewPatch(sessionId, selection.path)
+        : api.patch(sessionId, selection.path, selection.group);
+      // A reply for an older refresh, or another session, changes nothing.
+      const settle = (done: { value?: ChangePatch; error?: string }) => {
+        if (generation.current !== owner) return;
+        setPatches((current) => current[key]?.refresh === refresh
+          ? { ...current, [key]: { refresh, loading: false, ...done } }
+          : current);
+      };
+      void request.then((value) => settle({ value })).catch((reason) => settle({ error: message(reason) }));
     }
   });
   useEffect(() => fetchPatches(), [expandedKey, sessionId, refresh]);
 
-  const isOpen = (selection: Selection) => expanded.some((item) => item.group === selection.group && item.path === selection.path);
+  const same = (a: Selection) => (b: Selection) => a.group === b.group && a.path === b.path;
+  const isOpen = (selection: Selection) => expanded.some(same(selection));
   const toggleOpen = (selection: Selection) => {
-    setExpanded((open) => isOpen(selection) ? open.filter((item) => !(item.group === selection.group && item.path === selection.path)) : [...open, selection]);
-    if (feedback && feedback.group === selection.group && feedback.path === selection.path) { setFeedback(null); setFeedbackText(""); }
+    setExpanded((open) => isOpen(selection)
+      ? open.filter((item) => !same(selection)(item))
+      : [...open, selection]);
+    if (feedback && feedback.group === selection.group && feedback.path === selection.path) setFeedback(null);
   };
 
   const handledFocus = useRef(0);
@@ -161,7 +163,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     if (!group) return;
     handledFocus.current = focus.request;
     const selection = { group, path: focus.path };
-    setExpanded((open) => open.some((item) => item.group === group && item.path === focus.path) ? open : [...open, selection]);
+    setExpanded((open) => open.some(same(selection)) ? open : [...open, selection]);
     setFocusTarget(keyOf(selection));
   }, [focus, listing, sessionId]);
   // Bring a file opened from elsewhere into view once its row is rendered.
@@ -203,7 +205,10 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   const canStage = (row: Row) => row.capabilities?.stage ?? true;
   const canUnstage = (row: Row) => row.capabilities?.unstage ?? true;
   const canDiscard = (row: Row) => row.capabilities?.discard ?? true;
-  const allowed = (action: ChangeAction | "undo") => action === "undo" ? canUndo : action === "stage" ? canStage : action === "unstage" ? canUnstage : canDiscard;
+  const checks: Partial<Record<ChangeAction | "undo", (row: Row) => boolean>> = {
+    undo: canUndo, stage: canStage, unstage: canUnstage,
+  };
+  const allowed = (action: ChangeAction | "undo") => checks[action] ?? canDiscard;
   const pathsFor = (group: Group, targets: Row[]) => [...new Set(targets.flatMap((row) => group === "session" && row.review?.rename_with ? [row.path, row.review.rename_with] : [row.path]))];
   const targetsFor = (group: Group, action: ChangeAction | "undo") => rowsOf(group).filter(allowed(action));
   const bulkBlocked = (group: Group, action: ChangeAction) => rowsOf(group).some((row) => !allowed(action)(row));
@@ -215,13 +220,18 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
 
   const act = async (action: ChangeAction | "undo", group: Group, targets: Row[], hunk?: number) => {
     const revision = revisionOf(group);
-    if (blocked(group) || (hunk !== undefined && (!targets[0] || staleOf({ group, path: targets[0].path }) || !patchOf({ group, path: targets[0].path })?.value)) || !revision) return;
+    // A hunk action needs the diff it was picked from, still current.
+    const first = targets[0] && { group, path: targets[0].path };
+    const hunkReady = hunk === undefined || (!!first && !staleOf(first) && !!patchOf(first)?.value);
+    if (blocked(group) || !hunkReady || !revision) return;
     const paths = pathsFor(group, targets);
     if (action !== "commit" && !paths.length) return;
     // Taken before any confirmation: the user may switch sessions while a dialog is open.
     const owner = generation.current;
     if (action === "discard" || action === "undo") {
-      const key = action === "undo" ? "web.changes.undo_confirm" : hunk !== undefined ? "web.changes.discard_hunk_confirm" : "web.changes.discard_confirm.unstaged";
+      let key = "web.changes.discard_confirm.unstaged";
+      if (action === "undo") key = "web.changes.undo_confirm";
+      else if (hunk !== undefined) key = "web.changes.discard_hunk_confirm";
       if (!await confirmDialog({ title: tr(key, { paths: paths.join(", ") }), danger: true })) return;
     }
     if (action === "commit" && (!commitMessage.trim() || !await confirmDialog({ title: tr("web.changes.commit_confirm", { message: commitMessage.trim() }) }))) return;
@@ -254,22 +264,27 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   };
 
   const groupLabel = (group: Group) => tr(`web.changes.scope.${group}`);
-  const addFeedback = () => {
-    if (!feedback || !feedbackText.trim() || !onFeedback) return;
+  const feedbackForm = (group: Group, path: string) => {
+    if (!feedback || feedback.group !== group || feedback.path !== path || !onFeedback) return null;
     const line = feedback.line;
-    const lineNumber = line?.side === "old" ? line.oldLine : line?.newLine;
-    const location = `${feedback.path}${lineNumber != null ? `:${lineNumber} (${tr(`web.changes.${line?.side}`)})` : ""}`;
-    const context = line ? `\n> ${line.content.replace(/\n/g, "\n> ")}\n` : "\n";
-    onFeedback(`${tr("web.changes.feedback_context", { scope: groupLabel(feedback.group) })}\n${location}${context}\n${feedbackText.trim()}`);
-    setFeedback(null); setFeedbackText(""); setNote(tr("web.changes.feedback_added"));
+    const submit = (text: string) => { onFeedback(text); setFeedback(null); setNote(tr("web.changes.feedback_added")); };
+    return <ChangeFeedbackForm key={`${line?.side}:${line?.oldLine}:${line?.newLine}`} path={path} line={line}
+      scope={groupLabel(group)} onSubmit={submit} onCancel={() => setFeedback(null)} />;
   };
-  const feedbackForm = (group: Group, path: string) => feedback && feedback.group === group && feedback.path === path && <form className="changes-feedback" onSubmit={(event) => { event.preventDefault(); addFeedback(); }}>
-    <strong>{tr("web.changes.feedback_title", { path: feedback.path })}</strong>
-    {feedback.line && <small>{tr("web.changes.feedback_line", { side: tr(`web.changes.${feedback.line.side}`), line: (feedback.line.side === "old" ? feedback.line.oldLine : feedback.line.newLine) ?? "" })}</small>}
-    {feedback.line && <pre>{feedback.line.content}</pre>}
-    <textarea autoFocus aria-label={tr("web.changes.feedback")} placeholder={tr("web.changes.feedback_placeholder")} value={feedbackText} onChange={(event) => setFeedbackText(event.target.value)} rows={3} />
-    <div className="changes-actions"><button type="submit" className="button" disabled={!feedbackText.trim()}>{tr("web.changes.add_feedback")}</button><button type="button" className="text-button" onClick={() => setFeedback(null)}>{tr("web.changes.feedback_cancel")}</button></div>
-  </form>;
+
+  const diffContent = (group: Group, row: Row, entry: PatchState | undefined, stale: boolean) => {
+    if (entry?.error) return <p className="form-error" role="alert">{entry.error}</p>;
+    const patch = entry?.value;
+    if (!patch) return <p className="hint" role="status">{tr("web.inspector_loading")}</p>;
+    if (patch.binary) return <p className="hint">{tr("web.changes.binary")}</p>;
+    if (patch.truncated) return <p className="hint">{tr("web.changes.large")}</p>;
+    if (patch.unavailable) return <p className="hint">{tr("web.changes.unavailable")}</p>;
+    const onLineFeedback = onFeedback
+      ? (line: DiffFeedbackLine) => setFeedback({ group, path: row.path, line })
+      : undefined;
+    return <DiffViewer embedded patch={patch.patch} filename={row.path}
+      renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onLineFeedback} />;
+  };
 
   const diffBody = (group: Group, row: Row) => {
     const selection = { group, path: row.path };
@@ -278,23 +293,26 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     const stale = staleOf(selection);
     return <>
       {row.reason && <p className="hint">{row.reason}</p>}
-      {entry?.error ? <p className="form-error" role="alert">{entry.error}</p>
-        : !patch ? <p className="hint" role="status">{tr("web.inspector_loading")}</p>
-        : patch.binary ? <p className="hint">{tr("web.changes.binary")}</p>
-        : patch.truncated ? <p className="hint">{tr("web.changes.large")}</p>
-        : patch.unavailable ? <p className="hint">{tr("web.changes.unavailable")}</p>
-        : <DiffViewer embedded patch={patch.patch} filename={row.path} renderHunkActions={hunkActionsFor(group, row, patch, stale)} onLineFeedback={onFeedback ? (line) => { setFeedback({ group, path: row.path, line }); setFeedbackText(""); } : undefined} />}
+      {diffContent(group, row, entry, stale)}
       {patch?.reason && <p className="hint">{patch.reason}</p>}
       {stale && <p className="form-error" role="alert">{tr("web.changes.diff_changed")}</p>}
       {feedbackForm(group, row.path)}
     </>;
   };
 
-  const bulkButton = (group: Group, action: ChangeAction, label: string, danger = false) => <button type="button" className={`btn btn-sm${danger ? " btn-ghost changes-danger changes-bulk-danger" : " btn-outline"}`} disabled={blocked(group) || bulkBlocked(group, action) || !targetsFor(group, action).length} title={bulkBlocked(group, action) ? tr("web.changes.bulk_unavailable") : undefined} onClick={() => void act(action, group, targetsFor(group, action))}>{label}</button>;
-  const groupActions = (group: Group) => group === "session"
-    ? <button type="button" className="btn btn-sm btn-ghost" disabled={blocked(group) || !targetsFor(group, "undo").length} onClick={() => void act("undo", group, targetsFor(group, "undo"))}>{tr("web.changes.undo_count", { count: targetsFor(group, "undo").length })}</button>
-    : group === "staged" ? bulkButton(group, "unstage", tr("web.changes.unstage_all"))
-    : <>{bulkButton(group, "discard", tr("web.changes.discard_all"), true)}{bulkButton(group, "stage", tr("web.changes.stage_all"))}</>;
+  const bulkButton = (group: Group, action: ChangeAction, label: string, danger = false) => <button type="button" className={`button sm${danger ? " ghost changes-danger changes-bulk-danger" : " outline"}`} disabled={blocked(group) || bulkBlocked(group, action) || !targetsFor(group, action).length} title={bulkBlocked(group, action) ? tr("web.changes.bulk_unavailable") : undefined} onClick={() => void act(action, group, targetsFor(group, action))}>{label}</button>;
+  const groupActions = (group: Group) => {
+    if (group === "staged") return bulkButton(group, "unstage", tr("web.changes.unstage_all"));
+    if (group === "unstaged") {
+      return <>
+        {bulkButton(group, "discard", tr("web.changes.discard_all"), true)}
+        {bulkButton(group, "stage", tr("web.changes.stage_all"))}
+      </>;
+    }
+    const undoable = targetsFor(group, "undo");
+    return <button type="button" className="button sm ghost" disabled={blocked(group) || !undoable.length}
+      onClick={() => void act("undo", group, undoable)}>{tr("web.changes.undo_count", { count: undoable.length })}</button>;
+  };
   const groupBlockedHint = (group: Group) => group === "staged" ? bulkBlocked(group, "unstage") : group === "unstaged" && (bulkBlocked(group, "stage") || bulkBlocked(group, "discard"));
 
   // Under a directory header the row shows the file name only.
@@ -307,17 +325,18 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     const active = isOpen(selection);
     const rowBusy = blocked(group);
     const iconAction = (label: string, enabled: boolean, run: () => void, glyph: ReactNode) =>
-      <button type="button" className="icon-btn sm" aria-label={`${label} ${row.path}`} title={row.reason || label} disabled={rowBusy || !enabled} onClick={() => void run()}>{glyph}</button>;
+      <button type="button" className="icon-button sm" aria-label={`${label} ${row.path}`} title={row.reason || label} disabled={rowBusy || !enabled} onClick={() => void run()}>{glyph}</button>;
     const rowActions = <>
-      {onOpenFile && <button type="button" className="icon-btn sm" aria-label={tr("web.changes.view_file")} title={tr("web.changes.view_file")} onClick={() => onOpenFile(row.path)}><Eye size={14} /></button>}
+      {onOpenFile && <button type="button" className="icon-button sm" aria-label={tr("web.changes.view_file")} title={tr("web.changes.view_file")} onClick={() => onOpenFile(row.path)}><Eye size={14} /></button>}
       {group === "session"
-        ? iconAction(tr("web.changes.undo"), canUndo(row), () => act("undo", group, [row]), <ArrowCounterClockwise size={14} />)
-        : group === "staged"
-          ? iconAction(tr("web.changes.unstage"), canUnstage(row), () => act("unstage", group, [row]), <Minus size={14} />)
-          : <>
-            {iconAction(tr("web.changes.discard"), canDiscard(row), () => act("discard", group, [row]), <ArrowCounterClockwise size={14} />)}
-            {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Check size={14} />)}
-          </>}
+        && iconAction(tr("web.changes.undo"), canUndo(row), () => act("undo", group, [row]), <ArrowCounterClockwise size={14} />)}
+      {group === "staged"
+        && iconAction(tr("web.changes.unstage"), canUnstage(row), () => act("unstage", group, [row]), <Minus size={14} />)}
+      {group === "unstaged" && <>
+        {iconAction(tr("web.changes.discard"), canDiscard(row), () => act("discard", group, [row]),
+          <ArrowCounterClockwise size={14} />)}
+        {iconAction(tr("web.changes.stage"), canStage(row), () => act("stage", group, [row]), <Check size={14} />)}
+      </>}
     </>;
     const fileLabel = [`${letter} ${row.old_path ? `${row.old_path} → ` : ""}${row.path}`, badge, row.binary ? "BIN" : `+${row.additions ?? 0} −${row.deletions ?? 0}`].filter(Boolean).join(", ");
     const toggle = () => toggleOpen(selection);
@@ -331,7 +350,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
           <bdi><span className="changes-file-dir">{dir}</span><b>{name}</b></bdi>
         </span>
         {(badge || row.old_path) && <span className="changes-file-meta">{row.old_path && <small>{row.old_path} →</small>}{badge && <small className="changes-file-state">{badge}</small>}</span>}
-        <span className="diff-stat changes-file-stats">{row.binary ? "BIN" : row.truncated ? "…" : <><span className="add stat-add">+{row.additions ?? 0}</span><span className="del stat-del">−{row.deletions ?? 0}</span></>}</span>
+        <span className="diff-stat changes-file-stats"><RowStats row={row} /></span>
         <span className="diff-actions">{rowActions}</span>
       </div>
       {/* The diff opens under its row, so a long list never pushes it out of view. */}
@@ -366,7 +385,8 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
         {entry.rows.map((row) => fileRow(group, row, false))}</ChangeFold>)}</div>;
   };
 
-  const allOpen = allRows.length > 0 && allRows.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
+  const allOpen = allRows.length > 0
+    && allRows.every((row) => groupsShown.some((group) => isOpen({ group, path: row.path })));
   const toggleAll = () => {
     if (allOpen) { setExpanded([]); return; }
     setExpanded(groupsShown.flatMap((group) => rowsOf(group).map((row) => ({ group, path: row.path }))));
@@ -382,10 +402,10 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
           onChange={setView} />
         <div className="changes-toolbar-actions">
           <span className="changes-scope-info" title={tr(`web.changes.help.${view}`)} aria-hidden="true"><Info size={14} /></span>
-          {allRows.length > 0 && allRows.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-btn sm" onClick={toggleAll}
+          {allRows.length > 0 && allRows.length <= EXPAND_ALL_LIMIT && <button type="button" className="icon-button sm" onClick={toggleAll}
             aria-label={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")} title={tr(allOpen ? "web.changes.collapse_all" : "web.changes.expand_all")}>
             {allOpen ? <ArrowsInLineVertical size={14} /> : <ArrowsOutLineVertical size={14} />}</button>}
-          <button type="button" className="icon-btn sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "spin" : undefined} /></button>
+          <button type="button" className="icon-button sm" aria-label={tr("web.changes.refresh")} title={tr("web.changes.refresh")} disabled={loading || actionPending} aria-busy={loading} onClick={() => setRefresh((value) => value + 1)}><ArrowClockwise size={14} className={loading ? "spin" : undefined} /></button>
         </div>
       </div>
       {showSummary && <div className="changes-summary pane-head">
