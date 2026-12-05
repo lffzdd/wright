@@ -113,11 +113,11 @@ function RuleRow({ effect, pattern, mono, detail, title, locked, revoke, promote
       {detail ? <small>{detail}</small> : null}
     </span>
     <span className="rule-row-effect">{tr(`web.rule_effect.${effect}`)}</span>
-    {promote && <button type="button" className="icon-button icon-btn sm rule-row-action"
+    {promote && <button type="button" className="icon-button sm rule-row-action"
       disabled={promote.busy} aria-label={promote.label} title={promote.label} onClick={promote.run}>
       <Icon name="up" size={12} />
     </button>}
-    {revoke && <button type="button" className="icon-button icon-btn sm rule-row-revoke"
+    {revoke && <button type="button" className="icon-button sm rule-row-revoke"
       disabled={revoke.busy} aria-label={revoke.label} title={tr("web.revoke")} onClick={revoke.run}>
       <Icon name="x" size={12} />
     </button>}

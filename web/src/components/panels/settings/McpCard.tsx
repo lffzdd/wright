@@ -215,7 +215,7 @@ function McpServerCard({
         </button>}
         {eligible && <Switch label={tr("web.mcp.toggle", { name: server.name })}
           checked={checked} disabled={busy} onChange={toggleEnabled} />}
-        <MenuButton className="icon-button icon-btn" header={server.name}
+        <MenuButton className="icon-button mcp-actions" header={server.name}
           label={tr("web.panel.actions_for", { name: server.name })} items={items}>
           <Icon name="dots" size={16} />
         </MenuButton>

@@ -49,7 +49,7 @@ export function SettingsFrame({
     if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
   const dismiss = (mobile: boolean) => onClose && <button type="button"
-    className={`icon-button icon-btn${mobile ? " set-x-m" : ""}`}
+    className={`icon-button settings-close${mobile ? " set-x-m" : ""}`}
     aria-label={tr("web.settings.close")} title={tr(mobile ? "web.settings.close" : "web.settings.close_esc")}
     onClick={onClose}>
     <Icon name="x" size={16} />

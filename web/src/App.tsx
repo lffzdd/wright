@@ -178,7 +178,7 @@ export default function App() {
   const listed = state ? sessions.find((item) => item.session_id === state.session.session_id) : undefined;
   const headerTitle = state ? sessionTitle(listed?.user_goal ? { ...state.session, user_goal: listed.user_goal } : state.session, tr) : "";
   const railExpanded = compactViewport ? railOpen : sidebarOpen;
-  const railToggle = <button type="button" className={`icon-button icon-btn rail-toggle${railExpanded && !compactViewport ? " on" : ""}`} onClick={toggleRail} aria-label={tr(railExpanded ? "web.close_sessions" : "web.open_sessions")} aria-expanded={railExpanded} title={tr("web.toggle_sessions_title")}><SidebarIcon /></button>;
+  const railToggle = <button type="button" className={`icon-button rail-toggle${railExpanded && !compactViewport ? " on" : ""}`} onClick={toggleRail} aria-label={tr(railExpanded ? "web.close_sessions" : "web.open_sessions")} aria-expanded={railExpanded} title={tr("web.toggle_sessions_title")}><SidebarIcon /></button>;
   const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
@@ -220,7 +220,7 @@ export default function App() {
         projectRoot={String(selectedWorkspace?.root ?? project?.project_root ?? "")}
         search={<button type="button" className="search-trigger sb-search" onClick={() => setPanel("search")}><MagnifyingGlass size={14} className="ic" /><span>{tr("web.search_bar")}</span><kbd className="kbd">{tr("web.shortcut_key", { key: "K" })}</kbd></button>}
         footer={<><button type="button" className="icon-button" title={tr("web.theme")} aria-label={tr("web.theme")} onClick={() => savePreference({ theme: appearance.theme === "dark" ? "light" : "dark" }).catch(fail)}>{appearance.theme === "dark" ? <Icon name="sun" /> : <Icon name="moon" />}</button>
-          <button type="button" className="icon-button icon-btn settings-trigger" aria-haspopup="dialog"
+          <button type="button" className="icon-button settings-trigger" aria-haspopup="dialog"
             aria-expanded={settings.shown} aria-label={tr("web.settings")} title={tr("web.settings")}
             onClick={(event) => openSettings(undefined, event.currentTarget)}><Icon name="sliders" /></button>
         </>}

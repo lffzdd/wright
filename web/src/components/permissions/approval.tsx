@@ -120,7 +120,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const longRule = Boolean(quick) && describeChoice(quick as Choice, root).length > 56;
   const quickShown = Boolean(quick) && (!network || quick?.resource_kind === "sandbox_network");
   const sessionButton = quick && quickShown && <button type="button"
-    className={`perm-choice session btn ${longRule ? "long" : ""}`} disabled={busy || shellBlocked}
+    className={`perm-choice session${longRule ? " long" : ""}`} disabled={busy || shellBlocked}
     onClick={() => choose(quick.id)} title={describeChoice(quick, root)}>
     {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
   </button>;
@@ -210,12 +210,12 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       </div>
 
       <footer className="approval-actions perm-actions">
-        {once && <button type="button" className="perm-choice primary btn primary" disabled={busy || shellBlocked} onClick={() => onceId && choose(onceId)}>
+        {once && <button type="button" className="perm-choice primary" disabled={busy || shellBlocked} onClick={() => onceId && choose(onceId)}>
           <Icon name="check" size={13} strokeWidth={2.2} />{label(onceId, tr(onceText))}
           <kbd title={isMac() ? "⌥↵" : "Alt+Enter"}>1</kbd>
         </button>}
         {!longRule && sessionButton}
-        {deny && <button type="button" className="perm-choice deny btn ghost danger" disabled={busy} onClick={() => choose(deny.id)}>
+        {deny && <button type="button" className="perm-choice deny" disabled={busy} onClick={() => choose(deny.id)}>
           <Icon name="x" size={12} />{label(deny.id, tr("permission.choice.deny"))}<kbd title="Esc">3</kbd>
         </button>}
         {remembered.length > 0 && <button type="button" className="text-button perm-more" aria-expanded={more} onClick={() => setMore((value) => !value)}>

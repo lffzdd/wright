@@ -21,6 +21,7 @@
 .set-nav-top h1, .set-head h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 .set-nav-top h1 { flex: 1; }
 .set-nav-top .set-x-m, .set-nav-top .set-saved { display: none; }
+.settings-close, .mcp-actions { flex: none; width: 30px; height: 30px; }
 .settings :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), textarea) {
   height: 32px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--bg-elev); font-size: 13px; color: var(--text); outline: none;
@@ -273,7 +274,7 @@
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 11.5px var(--font-mono); color: var(--text-3);
 }
-.mem-summary-path .icon-btn { width: 22px; height: 22px; flex: none; color: var(--text-3); }
+.mem-summary-path .icon-button { width: 22px; height: 22px; flex: none; color: var(--text-3); }
 
 /* ── Model providers: Loom's provider list. A summary row opens to labelled rows and a model list ── */
 .prov-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px 0; font-size: 12.5px; color: var(--text-3); }
@@ -415,9 +416,8 @@
   border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev);
 }
 .rule code { font-family: var(--font-mono); flex: 1; }
-.rule .icon-btn { width: 22px; height: 22px; }
+.rule .icon-button { width: 22px; height: 22px; }
 .rule .settings-lock { display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--text-3); flex: none; }
-.rule .icon-btn[data-promote]:hover { color: var(--accent); }
 .rule.deny > .ic:first-child { color: var(--red); }
 .rule.ask > .ic:first-child { color: var(--amber); }
 .rule.allow > .ic:first-child { color: var(--green); }

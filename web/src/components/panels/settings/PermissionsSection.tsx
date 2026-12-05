@@ -162,7 +162,7 @@ function RuleItem({ rule, onRemove }: { rule: PermissionRuleRow; onRemove: () =>
     {rule.locked
       ? <span className="settings-lock" role="img" aria-label={tr("web.permissions.locked")}
         title={tr("web.permissions.locked")}><Icon name="lock" size={13} /></span>
-      : <button type="button" className="icon-button icon-btn"
+      : <button type="button" className="icon-button"
         aria-label={tr("web.permissions.remove", { rule: rule.text })} onClick={onRemove}>
         <Icon name="x" size={12} />
       </button>}

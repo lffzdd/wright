@@ -20,7 +20,7 @@ export function SettingsFileList({ files }: { files: Array<[string, string]> }) 
         <dt>{label}</dt>
         <dd className="settings-file-val">
           <code title={path}>{path}</code>
-          <button type="button" className="icon-button icon-btn sm settings-file-copy"
+          <button type="button" className="icon-button sm settings-file-copy"
             aria-label={tr("web.settings.copy_file_path", { name: label })}
             title={tr(copied ? "web.copied" : "web.settings.copy_path")}
             onClick={() => copy(path)}>

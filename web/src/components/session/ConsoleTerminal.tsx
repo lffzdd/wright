@@ -11,7 +11,8 @@ export function ConsoleTerminal({ state, placement, close }: {
   const entries = (state.timeline ?? []).filter((item) => item.kind === "shell" || item.name === "shell");
   return <section className={`console-terminal term ${placement}`} aria-label={tr("web.terminal.title")}>
     <header className="console-terminal-head"><Icon name="terminal" size={14} />{tr("web.terminal.title")}
-      <button type="button" className="icon-button icon-btn" aria-label={tr("web.close")} onClick={close}>
+      <button type="button" className="icon-button console-terminal-close" aria-label={tr("web.close")}
+        onClick={close}>
         <Icon name="x" size={14} />
       </button>
     </header>

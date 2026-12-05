@@ -94,14 +94,14 @@ export function ConversationHeader({
     <span className="spacer" />
     <div className="task-status">
       <StatusPill state={state} />
-      <button type="button" className="icon-button icon-btn" aria-label={tr("web.copy_conversation")}
+      <button type="button" className="icon-button" aria-label={tr("web.copy_conversation")}
         title={tr("web.copy_conversation")} onClick={copy}><CopyIcon /></button>
-      <button type="button" className="icon-button icon-btn" aria-label={tr("web.export_conversation")}
+      <button type="button" className="icon-button" aria-label={tr("web.export_conversation")}
         title={tr("web.export_conversation")} onClick={exportFile}><ShareIcon /></button>
-      <button type="button" className={`icon-button icon-btn${terminalOpen ? " on" : ""}`}
+      <button type="button" className={`icon-button${terminalOpen ? " on" : ""}`}
         aria-label={tr("web.terminal.title")} aria-expanded={terminalOpen}
         onClick={toggleTerminal}><Icon name="terminal" /></button>
-      {inspector && <button type="button" className={`icon-button icon-btn${inspector.shown ? " on" : ""}`}
+      {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
         title={inspectorLabel} onClick={inspector.toggle}><PanelIcon /></button>}
     </div>

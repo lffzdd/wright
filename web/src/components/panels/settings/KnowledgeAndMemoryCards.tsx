@@ -177,7 +177,7 @@ export function MemorySummaryCard({
       </div>
       {summary?.storage_dir && <div className="mem-summary-path">
         <code title={summary.storage_dir}>{summary.storage_dir}</code>
-        <button type="button" className="icon-button icon-btn sm"
+        <button type="button" className="icon-button sm"
           aria-label={tr("web.settings.copy_path")} title={tr(copied ? "web.copied" : "web.settings.copy_path")}
           onClick={copyDir}>
           <Icon name={copied ? "check" : "copy"} size={12} />

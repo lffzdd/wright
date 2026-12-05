@@ -391,8 +391,6 @@ kbd, .kbd {
 /* ── .chip ── */
 .chip.command-chip > button { width: 0; flex-basis: 0; margin-left: -4px; overflow: hidden; opacity: 0; }
 .chip.command-chip:hover > button, .chip.command-chip:focus-within > button { width: 12px; flex-basis: 12px; margin-left: 0; opacity: 1; }
-.icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--text-2); transition: background .15s, color .15s; flex: none; }
-.icon-btn:hover { background: var(--hover); color: var(--text); }
 
 /* Loom: provider mark on composer model pill (set --pc inline for brand color). */
 .pmark {
