@@ -101,6 +101,6 @@ function attemptedStatus(args: Record<string, unknown> | undefined, stepId: stri
   if (!args || !stepId) return undefined;
   const steps = Array.isArray(args.steps) ? args.steps as Array<Record<string, unknown>> : [];
   const listed = steps.find((step) => step && textOf(step.id) === stepId);
-  const status = listed ? textOf(listed.status) : textOf(args.step_id) === stepId ? textOf(args.status) : "";
-  return status || undefined;
+  if (listed) return textOf(listed.status) || undefined;
+  return textOf(args.step_id) === stepId ? textOf(args.status) || undefined : undefined;
 }

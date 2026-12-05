@@ -24,47 +24,6 @@
       "count": 2
     }
   },
-  "src/components/cards/InteractionCard.tsx": {
-    "@stylistic/max-len": {
-      "count": 1
-    }
-  },
-  "src/components/cards/Messages.tsx": {
-    "@stylistic/max-len": {
-      "count": 3
-    }
-  },
-  "src/components/cards/PlanCard.tsx": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
-  "src/components/cards/StructuredOutput.tsx": {
-    "@stylistic/max-len": {
-      "count": 1
-    }
-  },
-  "src/components/cards/ToolBodies.tsx": {
-    "@stylistic/max-len": {
-      "count": 4
-    },
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "src/components/cards/ToolCard.tsx": {
-    "@stylistic/max-len": {
-      "count": 5
-    },
-    "no-nested-ternary": {
-      "count": 13
-    }
-  },
-  "src/components/cards/toolKinds.ts": {
-    "no-nested-ternary": {
-      "count": 1
-    }
-  },
   "src/components/code/DiffViewer.tsx": {
     "no-nested-ternary": {
       "count": 2
@@ -173,29 +132,6 @@
       "count": 1
     },
     "no-control-regex": {
-      "count": 1
-    }
-  },
-  "src/components/timeline/StepGroup.tsx": {
-    "@stylistic/max-len": {
-      "count": 1
-    }
-  },
-  "src/components/timeline/Timeline.tsx": {
-    "@stylistic/max-len": {
-      "count": 7
-    },
-    "no-nested-ternary": {
-      "count": 3
-    }
-  },
-  "src/components/timeline/steps.ts": {
-    "@stylistic/max-len": {
-      "count": 1
-    }
-  },
-  "src/components/timeline/toc.tsx": {
-    "max-lines": {
       "count": 1
     }
   },

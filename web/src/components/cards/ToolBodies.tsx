@@ -13,6 +13,24 @@ import { formatSize, textOf } from "./values";
 /** Diff rows an edit card shows before "Show all"; the rest stays one click away. */
 export const DIFF_PREVIEW_ROWS = 16;
 
+type DiffLine = ReturnType<typeof parseDiff>["lines"][number];
+type Token = NonNullable<ReturnType<typeof useHighlight>>[number];
+
+const ROW_CLASS: Record<string, string> = { add: "diff-add", del: "diff-del" };
+const ROW_MARK: Record<string, string> = { add: "+", del: "-" };
+const isFileHeader = (line: DiffLine) => line.type === "meta" && /^(---|\+\+\+) /.test(line.content);
+
+function DiffRow({ line, tokens }: { line: DiffLine; tokens?: Token }) {
+  return <div className={ROW_CLASS[line.type] ?? "diff-ctx"}>
+    <span className="diff-line diff-line-old">{line.oldNum ?? ""}</span>
+    <span className="diff-line diff-line-new">{line.newNum ?? ""}</span>
+    <span className="diff-mark">{ROW_MARK[line.type] ?? " "}</span>
+    <span className="diff-text">{tokens?.length
+      ? tokens.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)
+      : line.content || " "}</span>
+  </div>;
+}
+
 export function DiffBody({ text, limit, path }: { text: string; limit?: number; path?: string }) {
   const tr = useT();
   const [all, setAll] = useState(false);
@@ -22,22 +40,17 @@ export function DiffBody({ text, limit, path }: { text: string; limit?: number; 
   const tokens = useHighlight(codeRows.map((line) => line.content).join("\n"), languageForPath(path));
   const tokenAt = new Map(codeRows.map((line, index) => [line, tokens?.[index]]));
   const lines = text.split(/\r?\n/).filter((line) => line.length > 0);
-  const structured = /^@@ /m.test(text) || (lines.length > 0 && lines.every((line) => line.startsWith("+") || line.startsWith("-") || line.startsWith(" ")));
+  const allMarked = lines.length > 0 && lines.every((line) => /^[+\- ]/.test(line));
+  const structured = /^@@ /m.test(text) || allMarked;
   if (!structured) return <pre className="term-body">{text}</pre>;
   const rows = parsed;
   // Only cap when it hides a meaningful amount; a couple of extra rows just show.
   const capped = !all && typeof limit === "number" && rows.length > limit + 4;
   return <div className="diff-body">
-    {(capped ? rows.slice(0, limit) : rows).filter((line) => !(line.type === "meta" && /^(---|\+\+\+) /.test(line.content))).map((line, index) => line.type === "hunk" || line.type === "meta"
-      ? <div className="diff-meta" key={index}>{line.content}</div>
-      : <div className={line.type === "add" ? "diff-add" : line.type === "del" ? "diff-del" : "diff-ctx"} key={index}>
-        <span className="diff-line diff-line-old">{line.oldNum ?? ""}</span>
-        <span className="diff-line diff-line-new">{line.newNum ?? ""}</span>
-        <span className="diff-mark">{line.type === "add" ? "+" : line.type === "del" ? "-" : " "}</span>
-        <span className="diff-text">{tokenAt.get(line)?.length
-          ? tokenAt.get(line)!.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)
-          : line.content || " "}</span>
-      </div>)}
+    {(capped ? rows.slice(0, limit) : rows).filter((line) => !isFileHeader(line)).map((line, index) => {
+      if (line.type === "hunk" || line.type === "meta") return <div className="diff-meta" key={index}>{line.content}</div>;
+      return <DiffRow key={index} line={line} tokens={tokenAt.get(line)} />;
+    })}
     {capped && <button type="button" className="diff-more" onClick={() => setAll(true)}>
       <CaretDown size={11} aria-hidden="true" />{tr("web.diff_show_all", { count: rows.length - limit! })}
     </button>}
@@ -134,7 +147,9 @@ function Highlighted({ text, pattern }: { text: string; pattern: RegExp | null }
 }
 
 /** Search hits, one line each: file, line number, the line with the pattern marked. A hit opens its file there. */
-export function SearchResults({ matches, pattern, literal }: { matches: SearchMatch[]; pattern: string; literal: boolean }) {
+export function SearchResults({ matches, pattern, literal }: {
+  matches: SearchMatch[]; pattern: string; literal: boolean;
+}) {
   const tr = useT();
   const openFile = useOpenFile();
   if (!matches.length) return <p className="empty-small">{tr("web.steps.no_matches")}</p>;
@@ -215,7 +230,8 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
   if (Array.isArray(source.tasks)) return source.tasks.length ? `${source.tasks.length} tasks` : "No tasks";
   if (Array.isArray(source.schedules)) return source.schedules.length ? `${source.schedules.length} schedules` : "No schedules";
   if (Array.isArray(source.memories) || (toolCategory(name) === "memory" && Array.isArray(source.results))) {
-    const count = (source.memories as unknown[] | undefined)?.length ?? (source.results as unknown[] | undefined)?.length ?? 0;
+    const memories = source.memories as unknown[] | undefined;
+    const count = memories?.length ?? (source.results as unknown[] | undefined)?.length ?? 0;
     return count ? `${count} memories` : "No memories";
   }
   if (typeof source.count === "number") return `${source.count} results`;
@@ -267,14 +283,18 @@ export function WebResults({ hits }: { hits: WebHit[] }) {
  * is shown as is, both capped to a few lines until expanded. Running output is
  * left uncapped so the newest lines stay in view.
  */
-export function PlainOutput({ body, failed, structured, live }: { body: string; failed: boolean; structured: boolean; live: boolean }) {
+export function PlainOutput({ body, failed, structured, live }: {
+  body: string; failed: boolean; structured: boolean; live: boolean;
+}) {
   const json = structured && !failed ? parseJsonOutput(body) : undefined;
   if (json !== undefined) return <StructuredOutput value={json} />;
   const text = <pre className={`term-body ${failed ? "failed" : ""}`}>{body}</pre>;
   return live ? text : <Expandable>{text}</Expandable>;
 }
 
-export type SandboxDenial = { path: string; grant_directory: string; grant_write_directory?: string; readable: string[]; writable: string[] };
+export type SandboxDenial = {
+  path: string; grant_directory: string; grant_write_directory?: string; readable: string[]; writable: string[];
+};
 
 export function SandboxDenialHint({ denial, sessionId }: { denial: SandboxDenial; sessionId?: string }) {
   const tr = useT();

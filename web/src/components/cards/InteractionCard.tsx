@@ -38,7 +38,10 @@ function QuestionCard({ interaction, respond }: {
       if (event.target instanceof HTMLElement && event.target.closest("input,select,textarea")) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const index = Number(event.key) - 1;
-      if (Number.isInteger(index) && index >= 0 && index < Math.min(options.length, 9)) { event.preventDefault(); send(options[index]); }
+      if (Number.isInteger(index) && index >= 0 && index < Math.min(options.length, 9)) {
+        event.preventDefault();
+        send(options[index]);
+      }
     }}>
       <header className="ask-head">
         <ChatCircleDots size={16} weight="fill" className="ask-icon" aria-hidden="true" />

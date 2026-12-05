@@ -3,7 +3,6 @@
 /* Each new request opens a visibly separate exchange. */
 .timeline > .msg-row.user-msg ~ .msg-row.user-msg { margin-top: 28px; }
 .timeline > .msg-row.user-msg + .tl-indent,
-.timeline > .msg-row.user-msg + .tool-group,
 .timeline > .msg-row.user-msg + .msg-row.assistant-msg > * { margin-top: 6px; }
 .msg-row.user-msg {
   grid-column: 2 / 4;

@@ -193,6 +193,6 @@
 ## Web 前端样式
 
 ### 同一个选择器分写在两个样式文件里
-- 现状：合并 `overrides.css` 时，与已有规则同选择器的覆盖值并进了原规则，但跨文件的同选择器没有合并，检查器区域已经合并完，剩下时间线区域的 `.system-notice`、`.timeline .tool-group`、`.edit-add`/`.edit-del`、`.timeline-toc-trigger.open`；`base.css` 里还有十几条更早就存在的同类重复（`.chip`、`.select`、`.nav-row` 等）
+- 现状：检查器和时间线区域已经合并完；`base.css` 里还有十几条更早就存在的跨文件同选择器（`.chip`、`.select`、`.nav-row` 等）
 - 为什么没做：合并会改变级联先后，需要逐条对照渲染结果核对；这次的目标是去掉 overrides 文件并保证渲染不变
 - 什么时候做：改到对应区域时顺手合并，合并后用计算样式比对（旧/新样式表切换、逐元素比较 `getComputedStyle`）确认没有变化

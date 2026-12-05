@@ -1,17 +1,19 @@
 import { ArrowDown, X } from "@phosphor-icons/react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { present, useT } from "../../i18n";
 import type { ViewState } from "../../types";
-import { AssistantMessage, ReasoningRow, UserMessage } from "../cards/Messages";
+import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
-import { toolCardFromState } from "../cards/ToolCard";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
 import { appendStep, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
+import { HistoryTurns } from "./HistoryTurns";
+import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
 import { TurnFooter } from "./TurnFooter";
 import { summarizeTurns, turnKeys } from "./turnSummary";
-import { ConversationOutline, OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
+import { ConversationOutline } from "./ConversationOutline";
+import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
 
 export function InteractionDock({ sessionId, pending, respond, root }: {
   sessionId: string;
@@ -21,46 +23,22 @@ export function InteractionDock({ sessionId, pending, respond, root }: {
 }) {
   if (!pending.length) return null;
   return <div className="interaction-dock" aria-live="polite">
-    {pending.map((item) => <InteractionCard key={item.request_id} sessionId={sessionId} interaction={item} respond={respond} root={root} />)}
+    {pending.map((item) => <InteractionCard key={item.request_id} sessionId={sessionId} interaction={item}
+      respond={respond} root={root} />)}
   </div>;
 }
 
-const ENTER_MS = 400;
-
-/**
- * Says whether an item should play its entrance. Items are keyed by what they
- * are (a tool call, a turn's reply), not by where they render, so a live item
- * moving into the record keeps its first-seen time and does not replay.
- * Everything present when a session first renders counts as already seen.
- */
-function useEntrance(sessionId: string) {
-  const ref = useRef({ session: sessionId, ready: false, born: new Map<string, number>() });
-  if (ref.current.session !== sessionId) ref.current = { session: sessionId, ready: false, born: new Map() };
-  const tracker = ref.current;
-  useEffect(() => { tracker.ready = true; });
-  const now = Date.now();
-  return (key: string) => {
-    let born = tracker.born.get(key);
-    if (born === undefined) {
-      born = tracker.ready ? now : 0;
-      tracker.born.set(key, born);
-    }
-    return born > 0 && now - born < ENTER_MS;
-  };
-}
+const OUTCOME_LABELS: Record<string, string> = { cancelled: "web.turn_cancelled", interrupted: "web.turn_interrupted" };
 
 function TurnOutcome({ status, detail, enter }: { status?: string; detail?: string; enter?: boolean }) {
   const tr = useT();
-  const label = status === "cancelled" ? tr("web.turn_cancelled") : status === "interrupted" ? tr("web.turn_interrupted") : tr("web.turn_failed");
-  return <div className={`turn-outcome ${status === "cancelled" ? "cancelled" : "failed"}${enter ? " enter" : ""}`} role="status">
+  const label = tr(OUTCOME_LABELS[status ?? ""] ?? "web.turn_failed");
+  const tone = status === "cancelled" ? "cancelled" : "failed";
+  return <div className={`turn-outcome ${tone}${enter ? " enter" : ""}`} role="status">
     <strong>{label}</strong>
     {detail && <span className="turn-outcome-detail">{detail}</span>}
   </div>;
 }
-
-/** How long a revealed tool card stays highlighted, and how long a miss notice stays up. */
-const REVEAL_FLASH_MS = 2000;
-const REVEAL_MISS_MS = 3000;
 
 /** Per-message actions; each takes the id of a persisted message. */
 export type MessageActions = {
@@ -71,19 +49,32 @@ export type MessageActions = {
 
 const persisted = (id: string) => /^msg_\d+$/.test(id);
 
-export function QueuedCommands({ items, onCancel }: { items: ViewState["queued_commands"]; onCancel: (commandId: string) => void }) {
+export function QueuedCommands({ items, onCancel }: {
+  items: ViewState["queued_commands"]; onCancel: (commandId: string) => void;
+}) {
   const tr = useT();
   if (!items.length) return null;
   return <div className="queue">
     {items.map((item, index) => <div className="queue-item q-item" key={item.command_id}>
       <span className="q-tag">{tr("web.queue_n", { n: index + 1 })}</span>
       <span className="q-text">{item.prompt}</span>
-      <button type="button" className="icon-button" onClick={() => onCancel(item.command_id)} aria-label={tr("web.remove_queued")}><X size={13} /></button>
+      <button type="button" className="icon-button" onClick={() => onCancel(item.command_id)}
+        aria-label={tr("web.remove_queued")}><X size={13} /></button>
     </div>)}
   </div>;
 }
 
-export function Timeline({ state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false }: {
+/** Keeps a compaction notice only if no later one replaced it, and the last five notices. */
+const visibleNotices = (notices: ViewState["notices"]) => notices
+  .filter((notice, index, all) => notice.code !== "notice.context_compact"
+    || !all.slice(index + 1).some((item) => item.code === notice.code))
+  .slice(-5);
+
+const isUserText = (item: { kind: string; role?: string }) => item.kind === "text" && item.role === "user";
+
+export function Timeline({
+  state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false,
+}: {
   state: ViewState;
   restoreScroll?: boolean;
   /** Opens the Changes view from a turn's summary line. */
@@ -104,107 +95,19 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   const stageRef = useRef<HTMLDivElement>(null);
   // The outline list floats over the conversation; pinned keeps it open after the pointer leaves.
   const [outlinePinned, setOutlinePinned] = useState(false);
-  const stick = useRef(true);
-  const [stuck, setStuck] = useState(true);
-  const lastTop = useRef(0);
-  const scrollKey = `wright.scroll.${state.session.session_id}`;
-  useLayoutEffect(() => {
-    if (!restoreScroll || !scroller.current) return;
-    try {
-      const saved = sessionStorage.getItem(scrollKey);
-      if (saved && saved !== "bottom") {
-        stick.current = false;
-        lastTop.current = Number(saved);
-        scroller.current.scrollTop = lastTop.current;
-        setStuck(false);
-      }
-    } catch { /* Private browsing can disable storage. */ }
-  }, [restoreScroll, scrollKey]);
-  const onScroll = () => {
-    const node = scroller.current;
-    if (!node) return;
-    const near = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-    // Content can grow between a programmatic scroll and its event; only an
-    // upward move means the reader left the bottom.
-    const movedUp = node.scrollTop < lastTop.current - 1;
-    lastTop.current = node.scrollTop;
-    if (near) stick.current = true;
-    else if (movedUp) stick.current = false;
-    setStuck(stick.current);
-    if (restoreScroll) {
-      try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
-    }
-  };
-  useEffect(() => {
-    const node = scroller.current;
-    if (!node) return;
-    const release = () => {
-      stick.current = false;
-      setStuck(false);
-    };
-    node.addEventListener("tocjump", release);
-    return () => node.removeEventListener("tocjump", release);
-  }, []);
-  useEffect(() => {
-    // Markdown, code blocks and images can grow after the commit that scrolled
-    // to the bottom; keep a stuck view pinned while the content settles.
-    const node = scroller.current;
-    const content = node?.firstElementChild;
-    if (!node || !content || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) node.scrollTo?.({ top: node.scrollHeight });
-    });
-    observer.observe(content);
-    // The approval dock takes height from the scroller, not from its content.
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    if (stick.current) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
-  }, [
-    state.history.length,
-    state.active_turn?.content,
-    state.active_turn?.reasoning,
-    state.active_turn?.tools.length,
-    state.timeline?.length,
-  ]);
+  const { stuck, onScroll, toBottom } = useStickyScroll(scroller, {
+    restore: restoreScroll,
+    scrollKey: `wright.scroll.${state.session.session_id}`,
+    growth: {
+      history: state.history.length,
+      content: state.active_turn?.content,
+      reasoning: state.active_turn?.reasoning,
+      tools: state.active_turn?.tools.length,
+      timeline: state.timeline?.length,
+    },
+  });
   const reveal = revealCall ?? null;
-  const [revealMissed, setRevealMissed] = useState(false);
-  useEffect(() => {
-    if (!reveal) return;
-    let flashTimer: number | undefined;
-    let missTimer: number | undefined;
-    let frame = 0;
-    // A step group opened for this reveal renders its cards a frame or two later.
-    const attempt = (tries: number) => {
-      const node = scroller.current;
-      const escape = (value: string) => value.replace(/["\\]/g, "\\$&");
-      const exact = reveal.callId ? `[data-call-id="${escape(reveal.callId)}"]`
-        : reveal.contextId ? `[data-context-id="${escape(reveal.contextId)}"]` : "";
-      const fallback = reveal.tocId ? `[data-toc-id="${escape(reveal.tocId)}"]` : "";
-      // The exact element first; once the retries run out, the turn's prompt.
-      const find = (selector: string) => selector ? node?.querySelector<HTMLElement>(selector) ?? null : null;
-      const target = find(exact) ?? (tries === 0 || !exact ? find(fallback) : null);
-      if (!target && tries > 0) { frame = window.requestAnimationFrame(() => attempt(tries - 1)); return; }
-      if (!node || !target) {
-        setRevealMissed(true);
-        missTimer = window.setTimeout(() => setRevealMissed(false), REVEAL_MISS_MS);
-        return;
-      }
-      setRevealMissed(false);
-      // Same as an outline jump: leave the bottom so new output does not pull the view away.
-      node.dispatchEvent(new Event("tocjump"));
-      const top = target.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop - node.clientHeight / 3;
-      if (typeof node.scrollTo === "function") node.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-      else node.scrollTop = Math.max(0, top);
-      target.classList.remove("reveal-flash");
-      void target.offsetWidth;
-      target.classList.add("reveal-flash");
-      flashTimer = window.setTimeout(() => target.classList.remove("reveal-flash"), REVEAL_FLASH_MS);
-    };
-    frame = window.requestAnimationFrame(() => attempt(3));
-    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(flashTimer); window.clearTimeout(missTimer); };
-  }, [reveal]);
+  const revealMissed = useRevealCall(scroller, reveal);
   const timeline = state.timeline ?? [];
   const toc = useTimelineTOC(scroller, {
     sessionId: state.session.session_id,
@@ -219,11 +122,16 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   const liveTools = (state.active_turn?.tools ?? []).filter((tool) => !known.has(tool.call_id));
   // The snapshot can be taken after the turn started but before the server
   // recorded the user message; show the prompt until the record arrives.
-  const lastUser = [...timeline].reverse().find((item) => item.kind === "text" && item.role === "user" && !item.interjection);
-  const pendingPrompt = state.active_turn?.prompt && lastUser?.text !== state.active_turn.prompt
-    && !timeline.some((item) => item.role === "user" && item.turn_id !== undefined && item.turn_id === state.active_turn?.turn_id)
-    ? state.active_turn.prompt : "";
-  const liveText = state.active_turn?.content && !timeline.some((item) => item.kind === "text" && item.role === "assistant" && item.turn_id === state.active_turn?.turn_id && item.turn_id !== undefined) ? state.active_turn.content : "";
+  const lastUser = [...timeline].reverse().find((item) => isUserText(item) && !item.interjection);
+  const inActiveTurn = (item: { turn_id?: string }) => item.turn_id !== undefined && item.turn_id === activeTurn;
+  const promptRecorded = timeline.some((item) => item.role === "user" && inActiveTurn(item));
+  const activePrompt = state.active_turn?.prompt;
+  const pendingPrompt = activePrompt && lastUser?.text !== activePrompt && !promptRecorded ? activePrompt : "";
+  const replyRecorded = timeline.some((item) => item.role === "assistant" && inActiveTurn(item));
+  const replyTextRecorded = timeline.some((item) => item.kind === "text" && item.role === "assistant" && inActiveTurn(item));
+  const liveText = state.active_turn?.content && !replyTextRecorded ? state.active_turn.content : "";
+  // Nothing to show for the running turn yet: say it is working.
+  const awaitingReply = Boolean(state.active_turn) && !liveText && !liveTools.length && !replyRecorded;
   // Consecutive reasoning and tool calls fold into one group; live tools join
   // the run they continue.
   const segments = segmentTimeline(timeline);
@@ -234,14 +142,18 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   // Groups after the latest prompt belong to the running turn.
   let lastPrompt = -1;
   // A message sent mid-turn does not start a turn: steps after it stay live.
-  segments.forEach((segment, index) => { if (segment.type === "item" && segment.item.kind === "text" && segment.item.role === "user" && !segment.item.interjection) lastPrompt = index; });
+  segments.forEach((segment, index) => {
+    if (segment.type === "item" && isUserText(segment.item) && !segment.item.interjection) lastPrompt = index;
+  });
   const turnRunning = Boolean(state.active_turn);
   // History can only be rewritten when nothing is running, queued or waiting.
-  const actions = messageActions && !turnRunning && !state.queued_commands?.length && !state.pending_interactions.length ? messageActions : undefined;
+  const settled = !turnRunning && !state.queued_commands?.length && !state.pending_interactions.length;
+  const actions = settled ? messageActions : undefined;
   const lastUserIndex = lastUser ? timeline.indexOf(lastUser) : -1;
   const editableId = actions && lastUser && persisted(lastUser.id) ? lastUser.id : undefined;
   const lastReply = [...timeline].reverse().find((item) => item.kind === "text" && item.role === "assistant");
-  const regenerateReplyId = editableId && lastReply && timeline.indexOf(lastReply) > lastUserIndex ? lastReply.id : undefined;
+  const replyAfterPrompt = lastReply && timeline.indexOf(lastReply) > lastUserIndex;
+  const regenerateReplyId = editableId && replyAfterPrompt ? lastReply.id : undefined;
   const outlineCompact = toc.items.length < OUTLINE_DOCK_MIN_ITEMS;
   // Each finished turn closes with a summary under its last reply.
   const keys = turnKeys(timeline);
@@ -287,27 +199,47 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
       onFork={reply && actions && persisted(reply.id) ? () => actions.fork(reply.id) : undefined}
     />;
   };
+  const thinkingId = streamingReasoningId(state.active_turn);
+  const sessionId = state.session?.session_id;
+  const renderUser = (item: Extract<Segment, { type: "item" }>["item"]) => {
+    const enterKey = item.turn_id !== undefined && !item.interjection ? `user:${item.turn_id}` : item.id;
+    const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, item.text || "") : undefined;
+    return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id}
+      interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit} />;
+  };
+  const renderReply = (item: Extract<Segment, { type: "item" }>["item"]) => {
+    // A settled turn's last reply hands its actions to the footer row.
+    const footerKey = keyOf.get(item.id);
+    const hasFooter = Boolean(footerKey && closingSegment.has(footerKey) && turnSummaries.has(footerKey));
+    const inFooter = hasFooter && lastAssistantOf(footerKey!)?.id === item.id;
+    const canRegenerate = actions && editableId && item.id === regenerateReplyId && !hasFooter;
+    return <AssistantMessage key={item.id} contextId={`${item.id}:text`} text={item.text || ""}
+      enter={entering(item.turn_id !== undefined ? `reply:${item.turn_id}` : item.id)} actionsInFooter={inFooter}
+      onRegenerate={canRegenerate ? () => actions.regenerate(editableId) : undefined}
+      onFork={actions && persisted(item.id) ? () => actions.fork(item.id) : undefined} />;
+  };
   const renderSegment = (segment: Segment, index: number) => {
-        if (segment.type === "steps") return <StepGroup key={segment.key} steps={segment.steps} live={turnRunning && (pendingPrompt ? false : index > lastPrompt)} thinkingId={streamingReasoningId(state.active_turn)} sessionId={state.session?.session_id} entering={entering} />;
-        const item = segment.item;
-        if (item.kind === "text" && item.role === "user") return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id} interjection={item.interjection} enter={entering(item.turn_id !== undefined && !item.interjection ? `user:${item.turn_id}` : item.id)} onEdit={actions && item.id === editableId ? () => actions.edit(item.id, item.text || "") : undefined} />;
-        if (item.kind === "text") {
-          // A settled turn's last reply hands its actions to the footer row.
-          const footerKey = keyOf.get(item.id);
-          const hasFooter = Boolean(footerKey && closingSegment.has(footerKey) && turnSummaries.has(footerKey));
-          const inFooter = hasFooter && lastAssistantOf(footerKey!)?.id === item.id;
-          const reply = <AssistantMessage key={item.id} contextId={`${item.id}:text`} text={item.text || ""} enter={entering(item.turn_id !== undefined ? `reply:${item.turn_id}` : item.id)} actionsInFooter={inFooter} onRegenerate={actions && editableId && item.id === regenerateReplyId && !hasFooter ? () => actions.regenerate(editableId) : undefined} onFork={actions && persisted(item.id) ? () => actions.fork(item.id) : undefined} />;
-          return reply;
-        }
-        if (item.kind === "status") return <TurnOutcome key={item.id} status={item.status} detail={item.text} enter={entering(item.id)} />;
-        if (item.kind === "approval" && item.interaction && item.decision) {
-          return <PermissionDoneLine key={item.id} command={permissionTarget(item.interaction)} decision={item.decision} enter={entering(item.id)} />;
-        }
-        return null;
+    if (segment.type === "steps") {
+      const live = turnRunning && !pendingPrompt && index > lastPrompt;
+      return <StepGroup key={segment.key} steps={segment.steps} live={live}
+        thinkingId={thinkingId} sessionId={sessionId} entering={entering} />;
+    }
+    const item = segment.item;
+    if (isUserText(item)) return renderUser(item);
+    if (item.kind === "text") return renderReply(item);
+    if (item.kind === "status") {
+      return <TurnOutcome key={item.id} status={item.status} detail={item.text} enter={entering(item.id)} />;
+    }
+    if (item.kind === "approval" && item.interaction && item.decision) {
+      return <PermissionDoneLine key={item.id} command={permissionTarget(item.interaction)} decision={item.decision}
+        enter={entering(item.id)} />;
+    }
+    return null;
   };
   const isUserSegment = (segment: Segment): segment is Extract<Segment, { type: "item" }> => (
-    segment.type === "item" && segment.item.kind === "text" && segment.item.role === "user"
+    segment.type === "item" && isUserText(segment.item)
   );
+  const segmentId = (segment: Segment) => segment.type === "steps" ? segment.key : segment.item.id;
   const renderTurnGroups = () => {
     const nodes: ReactNode[] = [];
     let index = 0;
@@ -329,7 +261,9 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
       }
       const last = group[group.length - 1];
       nodes.push(<div className="turn" key={key}>
-        {group.map((entry) => <Fragment key={entry.segment.type === "steps" ? entry.segment.key : entry.segment.item.id}>{renderSegment(entry.segment, entry.index)}</Fragment>)}
+        {group.map((entry) => <Fragment key={segmentId(entry.segment)}>
+          {renderSegment(entry.segment, entry.index)}
+        </Fragment>)}
         {last ? footerAt(last.segment, last.index) : null}
       </div>);
     }
@@ -344,9 +278,13 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
   useEffect(() => {
     if (outlineCompact) setOutlinePinned(false);
   }, [outlineCompact]);
-  const jump = <button type="button" className={`jump${stuck ? "" : " show"}`} aria-hidden={stuck || undefined} tabIndex={stuck ? -1 : undefined} onClick={() => { stick.current = true; setStuck(true); scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight }); }}><ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}</button>;
+  const jump = <button type="button" className={`jump${stuck ? "" : " show"}`} aria-hidden={stuck || undefined}
+    tabIndex={stuck ? -1 : undefined} onClick={toBottom}>
+    <ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}
+  </button>;
   const foot = typeof children === "function" ? children(jump) : <>{jump}{children}</>;
-  return <RevealCallContext.Provider value={reveal}><div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
+  return <RevealCallContext.Provider value={reveal}>
+  <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
       className="conversation-stream"
       data-outline="ticks"
@@ -357,37 +295,31 @@ export function Timeline({ state, userLabel, timestamp, children, revealCall, me
     <div className="conversation-main">
     <div className="timeline">
     <TimelineTOC {...toc} />
-    {!timeline.length && !state.history.length && !state.active_turn && <p className="empty-small">{tr("web.empty_timeline")}</p>}
+    {!timeline.length && !state.history.length && !state.active_turn
+      && <p className="empty-small">{tr("web.empty_timeline")}</p>}
     {timeline.length > 0 ? <>
       {renderTurnGroups()}
-      {pendingPrompt && <UserMessage text={pendingPrompt} userLabel={userLabel} timestamp={timestamp} tocId={activeTurn ? `${activeTurn}:user` : "pending-user"} enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
-      {(liveSegments.length > 0 || liveText || (state.active_turn && !liveText && !liveTools.length && !timeline.some((item) => item.turn_id !== undefined && item.turn_id === state.active_turn?.turn_id && item.role === "assistant"))) && <div className="turn">
-        {liveSegments.map((segment) => segment.type === "steps" && <StepGroup key={segment.key} steps={segment.steps} live={turnRunning} thinkingId={streamingReasoningId(state.active_turn)} sessionId={state.session?.session_id} entering={entering} />)}
-        {liveText && <AssistantMessage text={liveText} streaming enter={entering(activeTurn ? `reply:${activeTurn}` : "live-reply")} />}
-        {state.active_turn && !liveText && !liveTools.length && !timeline.some((item) => item.turn_id !== undefined && item.turn_id === state.active_turn?.turn_id && item.role === "assistant") && <p className="empty-small working-indicator">{tr("web.working")}</p>}
+      {pendingPrompt && <UserMessage text={pendingPrompt} userLabel={userLabel} timestamp={timestamp}
+        tocId={activeTurn ? `${activeTurn}:user` : "pending-user"}
+        enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
+      {(liveSegments.length > 0 || liveText || awaitingReply) && <div className="turn">
+        {liveSegments.map((segment) => segment.type === "steps" && <StepGroup key={segment.key} steps={segment.steps}
+          live={turnRunning} thinkingId={thinkingId} sessionId={sessionId} entering={entering} />)}
+        {liveText && <AssistantMessage text={liveText} streaming
+          enter={entering(activeTurn ? `reply:${activeTurn}` : "live-reply")} />}
+        {awaitingReply && <p className="empty-small working-indicator">{tr("web.working")}</p>}
       </div>}
-    </> : <>
-      {state.history.map((turn, index) => <Fragment key={turn.turn_id || index}>
-        {turn.user && <UserMessage text={turn.user} tocId={turn.turn_id || `history-${index}`} />}
-        <div className="turn">
-          {turn.tools?.map((tool) => toolCardFromState(tool, state.session?.session_id))}
-          {turn.status === "failed" && <p className="form-error">{tr("web.turn_failed")}</p>}
-          {turn.status === "cancelled" && <p className="form-error">{tr("web.turn_cancelled")}</p>}
-          {turn.assistant ? <AssistantMessage text={turn.assistant} /> : turn.status === "failed" || turn.status === "cancelled" ? null : <p className="empty-small">{tr("web.no_answer")}</p>}
-        </div>
-      </Fragment>)}
-      {state.active_turn && <>
-        {state.active_turn.prompt && <UserMessage text={state.active_turn.prompt} tocId={state.active_turn.turn_id ? `${state.active_turn.turn_id}:user` : "active-user"} />}
-        <div className="turn">
-          {state.active_turn.tools.map((tool) => toolCardFromState(tool, state.session?.session_id, undefined, true))}
-          {state.active_turn.reasoning && <ReasoningRow text={state.active_turn.reasoning} live />}
-          {state.active_turn.content ? <AssistantMessage text={state.active_turn.content} /> : <p className="empty-small">{tr("web.working")}</p>}
-        </div>
-      </>}
-    </>}
-    {state.session.execution === "queued" && <p className="hint queue-reason" role="status">{tr("web.queued_reason", { reason: state.session.queue_reason || tr("web.queued_default") })}</p>}
-    {(state.agents ?? []).map((agent) => <section className="agent-progress" key={agent.task_id}><strong>Subagent {agent.task_id} · {agent.status}</strong>{agent.content && <MarkdownContent content={agent.content} />}</section>)}
-    {state.notices.filter((notice, index, all) => notice.code !== "notice.context_compact" || !all.slice(index + 1).some((item) => item.code === notice.code)).slice(-5).map((notice) => <div className="system-notice" role="status" key={notice.id}>{present(notice.code, notice.params, notice.text)}</div>)}
+    </> : <HistoryTurns state={state} />}
+    {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
+      {tr("web.queued_reason", { reason: state.session.queue_reason || tr("web.queued_default") })}
+    </p>}
+    {(state.agents ?? []).map((agent) => <section className="agent-progress" key={agent.task_id}>
+      <strong>Subagent {agent.task_id} · {agent.status}</strong>
+      {agent.content && <MarkdownContent content={agent.content} />}
+    </section>)}
+    {visibleNotices(state.notices).map((notice) => <div className="system-notice" role="status" key={notice.id}>
+      {present(notice.code, notice.params, notice.text)}
+    </div>)}
     {revealMissed && <p className="hint reveal-missed" role="status">{tr("web.reveal_call_missing")}</p>}
     </div>
     </div>

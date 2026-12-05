@@ -304,8 +304,6 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── Tool rows: a check or spinner says how each call ended ───────────────── */
 
-/* Wrapper only: children must still participate in timeline subgrid. */
-.timeline .tool-group { display: contents; }
 /* Tool rows: icon, arguments, meta and status. */
 .tool-ic { background: var(--bg-card-secondary); }
 .tool-arg-dim { color: var(--text-muted); }
@@ -428,15 +426,6 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .perm .tool-tag { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; color: var(--text-secondary); background: var(--hover); padding: 0 6px; border-radius: 5px; }
 .timeline .perm .perm-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; border: 0; }
 .timeline .perm .pr { color: var(--accent); user-select: none; }
-
-/* ── .btn ── */
-.timeline .btn.primary { background: var(--text-primary); color: var(--bg-main); border-color: transparent; }
-.timeline .btn.ghost { background: transparent; border-color: transparent; }
-.timeline .btn.sm { height: 28px; font-size: 12.5px; padding: 0 10px; }
-.timeline .btn.danger:hover { color: var(--danger); }
-.timeline .btn:hover { border-color: var(--border-strong); background: var(--bg-sub); }
-.timeline .btn.primary:hover { opacity: .88; background: var(--text); }
-.timeline .btn.ghost:hover { background: var(--hover); }
 
 /* ── Tool cards in the timeline ───────────────────────────────────────────── */
 .conversation-stage .timeline .tool.tool-card {
@@ -603,8 +592,6 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Shell padding lives on `.term` inside the body. */
 .tool-card-body .term-cmd { background: transparent !important; color: var(--text-primary); font: inherit; }
 
-.timeline-toc-trigger.open { border-color: color-mix(in srgb, var(--accent) 55%, var(--border-subtle)); }
-
 @media (prefers-reduced-motion: reduce) {
   .tl-indent.reveal-flash { animation: none; }
 }
@@ -624,7 +611,7 @@ a.web-hit-title:hover { color: var(--accent); }
 
 .tool-card .path, .command { font-size: 12.5px; }
 
-.system-notice { border-radius: 10px; font-size: var(--text-sm); }
+.edit-add, .edit-del { font: var(--text-xs) var(--font-mono); }
 
 .add-n, .edit-add { color: var(--ok); font-weight: 400; font-size: inherit; }
 

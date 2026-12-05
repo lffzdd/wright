@@ -89,7 +89,8 @@ export function StructuredOutput({ value }: { value: unknown }) {
   const title = firstText(record, TITLE_KEYS);
   const summary = firstText(record, SUMMARY_KEYS.filter((key) => key !== title?.[0]));
   const used = new Set([title?.[0], summary?.[0]].filter(Boolean) as string[]);
-  const prose = Object.entries(record).filter(([key, item]) => !used.has(key) && isProse(item)) as Array<[string, string]>;
+  const prose = Object.entries(record)
+    .filter(([key, item]) => !used.has(key) && isProse(item)) as Array<[string, string]>;
   if (!title && !prose.length) return <Expandable><JsonView value={record} /></Expandable>;
   prose.forEach(([key]) => used.add(key));
   const fields = Object.entries(record).filter(([key, item]) => !used.has(key) && !HIDDEN_KEYS.has(key) && item !== null && item !== "" && !(Array.isArray(item) && !item.length));

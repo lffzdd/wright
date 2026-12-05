@@ -6,7 +6,10 @@ import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon } from "../ui/c
 import { RevealCallContext } from "../timeline/revealCall";
 import { formatDuration } from "./values";
 
-export function UserMessage({ text, userLabel, timestamp, tocId, enter, interjection, onEdit }: { text: string; userLabel?: string; timestamp?: string; tocId?: string; enter?: boolean; interjection?: boolean; onEdit?: () => void }) {
+export function UserMessage({ text, userLabel, timestamp, tocId, enter, interjection, onEdit }: {
+  text: string; userLabel?: string; timestamp?: string; tocId?: string; enter?: boolean; interjection?: boolean;
+  onEdit?: () => void;
+}) {
   const tr = useT();
   const parts = text.split(/(@(?:[\w.-]+\/)*[\w.-]+)/g);
   return <div className={`msg-row user-msg${enter ? " enter" : ""}`} data-toc-id={tocId}>
@@ -56,7 +59,9 @@ export function ReplyActions({ text, onRegenerate, onFork }: {
   </>;
 }
 
-function MessageActionButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+function MessageActionButton({ label, onClick, children }: {
+  label: string; onClick: () => void; children: ReactNode;
+}) {
   return <button type="button" className="icon-button msg-action" onClick={onClick} data-tip={label} aria-label={label}>{children}</button>;
 }
 
@@ -90,7 +95,9 @@ const PREVIEW_CHARS = 240;
  * opening words, folded once done. While it streams, the last few lines
  * scroll by under the label. How loud it reads is the `thought_style` preference.
  */
-export function ReasoningRow({ text, durationMs, enter, live, contextId }: { text: string; durationMs?: number | null; enter?: boolean; live?: boolean; contextId?: string }) {
+export function ReasoningRow({ text, durationMs, enter, live, contextId }: {
+  text: string; durationMs?: number | null; enter?: boolean; live?: boolean; contextId?: string;
+}) {
   const tr = useT();
   const running = Boolean(live) && typeof durationMs !== "number";
   const defaultOpen = running;

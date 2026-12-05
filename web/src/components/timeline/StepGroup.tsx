@@ -5,7 +5,9 @@ import type { Step } from "./steps";
 export type { RevealCall } from "./revealCall";
 export { RevealCallContext } from "./revealCall";
 
-function StepRow({ step, sessionId, enter, live, thinking }: { step: Step; sessionId?: string; enter?: boolean; live?: boolean; thinking?: boolean }) {
+function StepRow({ step, sessionId, enter, live, thinking }: {
+  step: Step; sessionId?: string; enter?: boolean; live?: boolean; thinking?: boolean;
+}) {
   // Settled reasoning is `<record>:reason` in the timeline and `<record>:reasoning` in the context.
   const reasoningId = step.item?.id.endsWith(":reason") ? `${step.item.id}ing` : undefined;
   if (step.kind === "reasoning") {
@@ -17,7 +19,7 @@ function StepRow({ step, sessionId, enter, live, thinking }: { step: Step; sessi
 
 /**
  * Consecutive tools and reasoning in a turn, shown flat like the reference
- * transcript (`.tool-group` spacing only — no summary fold).
+ * transcript, with no summary fold.
  */
 export function StepGroup({ steps, live, thinkingId, sessionId, entering }: {
   steps: Step[];

@@ -115,5 +115,7 @@ export function summarizeSteps(steps: Step[]): StepSummary {
 }
 
 export function summaryCategories(summary: StepSummary): Array<[StepCategory, number]> {
-  return CATEGORY_ORDER.filter((category) => summary.counts[category]).map((category) => [category, summary.counts[category]!]);
+  return CATEGORY_ORDER
+    .filter((category) => summary.counts[category])
+    .map((category) => [category, summary.counts[category]!]);
 }

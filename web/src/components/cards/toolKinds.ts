@@ -51,7 +51,7 @@ export function toolFamily(name: string, kind?: string): "shell" | "edit" | "rea
   if (kind === "edit" || ["write", "edit", "write_file", "edit_file", "search_replace", "apply_patch", "strreplace"].includes(normalized)) return "edit";
   if (kind === "tool" && (normalized.startsWith("read") || isDirectoryTool(normalized) || normalized === "grep")) return "read";
   if (normalized.startsWith("read") || isDirectoryTool(normalized)) return "read";
-  return kind === "edit" ? "edit" : kind === "shell" ? "shell" : "tool";
+  return "tool";
 }
 
 export type StepCategory = "directories" | "reads" | "searches" | "web" | "commands" | "edits" | "memory" | "plans" | "tools";

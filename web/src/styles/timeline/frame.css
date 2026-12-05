@@ -50,11 +50,11 @@
 .turn, .system-notice, .agent-progress {
   border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: var(--radius-md); padding: 8px 10px;
 }
+.system-notice { border-radius: 10px; font-size: var(--text-sm); }
 
 /* ── .tl-indent ── */
 .tl-indent { min-width: 0; }
 .timeline .tl-indent,
-.timeline .tool-group,
 .timeline .turn-outcome,
 .timeline .working-indicator,
 .timeline .turn,
@@ -79,7 +79,6 @@
   margin: 0;
   padding: 6px 0 4px;
 }
-.edit-add, .edit-del { font: var(--text-xs) var(--font-mono); }
 .diff-add, .diff-del, .diff-ctx { gap: 0; min-width: 0; color: var(--text-primary); }
 .diff-line { flex: 0 0 24px; user-select: none; font-variant-numeric: tabular-nums; }
 .diff-meta { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -177,8 +176,6 @@
 .timeline .perm .perm-cmd { margin: 10px 0 8px; font-family: var(--font-mono); font-size: 12.5px; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; overflow-x: auto; }
 
 .timeline .perm .perm-why { font-size: 13px; color: var(--text-secondary); margin: 0 0 12px; }
-
-.timeline .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-card); font-weight: 500; }
 
 .timeline .queue {
   grid-column: 2;
