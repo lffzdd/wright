@@ -63,3 +63,36 @@ def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
         if scope in _LOCAL_SCOPES and not _SAFE_LOCAL_KEY.fullmatch(key)
     )
     return tuple(keys)
+
+
+def head_branch(root: Path | str) -> str | None:
+    """The branch checked out at ``root``, read from ``HEAD`` without running Git.
+
+    ``None`` outside a checkout and on a detached ``HEAD``. Cheap enough for
+    session lists, and runs nothing from the repository's config.
+    """
+    try:
+        current = Path(root).expanduser().resolve()
+    except OSError:
+        return None
+    for folder in (current, *current.parents):
+        marker = folder / ".git"
+        try:
+            if marker.is_dir():
+                git_dir = marker
+            elif marker.is_file():
+                # A linked worktree or submodule: ".git" names the real directory.
+                text = marker.read_text(encoding="utf-8").strip()
+                if not text.startswith("gitdir:"):
+                    return None
+                git_dir = (folder / text[len("gitdir:"):].strip()).resolve()
+            else:
+                continue
+            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+        prefix = "ref: refs/heads/"
+        if not head.startswith(prefix):
+            return None
+        return head[len(prefix):] or None
+    return None

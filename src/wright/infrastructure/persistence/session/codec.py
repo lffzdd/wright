@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
+from ....core.git import head_branch
 from ....domain.model.agent.control import AgentControlError, AgentControlPlane
 from ....domain.model.llm import UsageRecord
 from ....domain.model.planning import PlanManager
@@ -65,6 +66,8 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "execution_mode": session.execution_mode,
             "base_commit": session.base_commit,
             "branch_name": session.branch_name,
+            # Display only: the branch checked out when the session was saved.
+            "git_branch": head_branch(session.workspace_dir),
             "message_records": [
                 {
                     "id": record.id,

@@ -195,6 +195,8 @@ class FileSessionRepository(ISessionRepository):
                     "status": _checkpoint_run_status(session_info),
                     "user_goal": _checkpoint_title(session_info),
                     "environment": session_info.get("environment", "local"),
+                    "branch_name": session_info.get("branch_name"),
+                    "git_branch": session_info.get("git_branch"),
                     "execution_root": session_info.get("workspace_dir", ""),
                     "recoverable": bool(
                         data.get("version") == CHECKPOINT_VERSION

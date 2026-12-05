@@ -344,6 +344,16 @@ describe("SessionRail", () => {
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
+  it("shows the session's branch before its time; a worktree branch wins over the checkout's", () => {
+    render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
+      { session_id: "l", user_goal: "Local task", status: "closed", active: false, saved_at: ago(5), git_branch: "fix/token" },
+      { session_id: "w", user_goal: "Worktree task", status: "closed", active: false, saved_at: ago(6),
+        branch_name: "wright/w", git_branch: "main" },
+    ]} />);
+    expect(screen.getByRole("button", { name: /Local task/ }).textContent).toContain("fix/token · 5 min ago");
+    expect(screen.getByRole("button", { name: /Worktree task/ }).textContent).toContain("wright/w · ");
+  });
+
   it("lists only the current project and switches projects from the menu at the top", () => {
     const onSelectWorkspace = vi.fn();
     const onRegisterWorkspace = vi.fn();

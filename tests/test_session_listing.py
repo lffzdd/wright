@@ -1,6 +1,7 @@
 """The recent-session list shows real checkpoints with recognizable titles."""
 
 import json
+import subprocess
 
 from wright.domain.model.session import Session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
@@ -43,3 +44,20 @@ def test_label_overrides_first_request(tmp_path):
     session.begin_user_turn("list web/src")
     session.session_label = "Web audit"
     assert session.display_title() == "Web audit"
+
+
+def test_listing_keeps_the_branch_the_session_was_saved_on(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "-C", str(project), "init", "-q", "-b", "fix/token-refresh"], check=True)
+    store = FileSessionRepository(tmp_path / "sessions")
+    session = Session.create("(interactive session)", project)
+    session.begin_user_turn("fix the race")
+    session.append_user_message("fix the race")
+    store.save(session)
+
+    # Switching branches later does not rewrite what the list shows.
+    subprocess.run(["git", "-C", str(project), "checkout", "-q", "-b", "main"], check=True)
+    row = store.list_recent_sessions(limit=10)[0]
+    assert row["git_branch"] == "fix/token-refresh"
+    assert row["branch_name"] is None

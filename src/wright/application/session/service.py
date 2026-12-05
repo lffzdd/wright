@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from ...core.git import head_branch
 from ...core.logger import get_logger
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
@@ -956,6 +957,7 @@ class SessionService:
             "project_root": str(state.project_root or state.workspace_dir),
             "base_commit": state.base_commit,
             "branch_name": state.branch_name,
+            "git_branch": head_branch(state.workspace_dir),
             "request_context_tokens": getattr(state, "request_context_tokens", 0),
             "history_context_tokens": getattr(state, "context_tokens", 0),
             "pending_interactions": len(self._interaction_snapshot()),

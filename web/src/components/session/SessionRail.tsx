@@ -82,7 +82,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
   const pending = Boolean(session.pending_interactions);
   const status = sessStatus(state, pending);
   const statusLabel = status === "idle" ? "" : tr(`web.sess.${status}`);
-  const branch = session.branch_name?.trim() || "";
+  const branch = session.branch_name?.trim() || session.git_branch?.trim() || "";
   const time = rowTime(session.saved_at);
   return <div className={`session-entry${selected ? " selected" : ""}`} onContextMenu={renaming ? undefined : context.onContextMenu}>
     {renaming

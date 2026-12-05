@@ -28,6 +28,8 @@ export type SessionSummary = {
   execution_mode?: ExecutionMode;
   execution_root?: string;
   branch_name?: string;
+  /** The branch checked out when the session was last saved (live sessions: now); display only. */
+  git_branch?: string | null;
   pending_interactions?: number;
   active: boolean;
   recoverable?: boolean;
