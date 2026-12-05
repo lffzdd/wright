@@ -33,7 +33,8 @@ import type { SectionId } from "./components/panels/settings/entries";
 import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
-import { ConsoleTerminal } from "./components/session/ConsoleTerminal";
+import { SessionTerminal } from "./components/terminal/SessionTerminal";
+import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { SessionRail } from "./components/session/SessionRail";
 import { sessionTitle } from "./components/session/session";
@@ -64,7 +65,6 @@ export default function App() {
     inspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth,
     narrowInspector, setNarrowInspector, compactViewport, openInspector, closeInspector, toggleInspector,
   } = layout;
-  const [terminalOpen, setTerminalOpen] = useState(false);
   const appearance = useAppearance();
   const [panel, setPanel] = useState<Panel>(null);
   const [page, setPage] = useState<Page>(null);
@@ -89,6 +89,8 @@ export default function App() {
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
   const ui = consoleSettings(settingsView);
+  const terminal = useTerminalPanel(ui.terminalDock, compactViewport);
+  const toggleTerminal = () => { if (!terminal.open && terminal.placement === "inspector") openInspector(); terminal.toggle(); };
   useEffect(() => {
     document.documentElement.dataset.accent = ui.accent;
     document.documentElement.dataset.mono = ui.monoFont;
@@ -127,7 +129,7 @@ export default function App() {
     cancelTurn: () => { cancelTurn().catch(() => undefined); },
     toggleSidebar: toggleRail,
     toggleInspector,
-    toggleTerminal: () => setTerminalOpen((open) => !open),
+    toggleTerminal,
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
@@ -194,6 +196,17 @@ export default function App() {
     if (compactViewport) closeInspector();
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
   };
+  const appendPrompt = (text: string) => toComposer((current) => ({
+    ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
+  }));
+  const showMessage = (target: Parameters<typeof focus.revealCall>[1]) => {
+    if (!selected) return;
+    focus.revealCall(selected, target);
+    // On narrow screens the inspector covers the conversation.
+    if (compactViewport) closeInspector();
+  };
+  const terminalNode = state && selected && terminal.open ? <SessionTerminal panel={terminal} state={state}
+    projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt} /> : null;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
@@ -280,7 +293,7 @@ export default function App() {
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
             onRename={(title) => renameSession(state.session, title)}
-            terminalOpen={terminalOpen} toggleTerminal={() => setTerminalOpen((open) => !open)}
+            terminalOpen={terminal.open} toggleTerminal={toggleTerminal}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}>
           <Timeline
@@ -343,8 +356,7 @@ export default function App() {
           </>}
           </Timeline>
           </OpenFileContext.Provider>
-          {terminalOpen && <ConsoleTerminal state={state} placement={compactViewport ? "right" : ui.terminalDock}
-            close={() => setTerminalOpen(false)} />}
+          {terminal.placement === "bottom" && terminalNode}
         </> : emptyPane}
       </main>}
       {!page && state && selected && inspectorOpen && !compactViewport ? (
@@ -352,16 +364,9 @@ export default function App() {
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
       {!page && state && selected ? <Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
-        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} close={closeInspector} showCall={(callId) => {
-        focus.revealCall(selected, { callId });
-        // On narrow screens the inspector covers the conversation.
-        if (compactViewport) closeInspector();
-      }} showMessage={(target) => {
-        focus.revealCall(selected, target);
-        if (compactViewport) closeInspector();
-      }} onResume={actions.resumeSelected} onFeedback={(feedback) => toComposer((current) => ({
-        ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${feedback}`,
-      }))} onReference={(path) => toComposer((current) => {
+        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} close={closeInspector} showCall={(callId) => showMessage({ callId })}
+        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null}
+        onResume={actions.resumeSelected} onFeedback={appendPrompt} onReference={(path) => toComposer((current) => {
         const references = current.references ?? [];
         if (references.some((item) => item.path === path)) return current;
         const name = path.split("/").pop() || path;

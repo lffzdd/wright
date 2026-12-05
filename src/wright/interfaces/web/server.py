@@ -8,17 +8,21 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, Response, WebSocket
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ...application.command.user_terminals import UserTerminals
 from ...application.composition.settings import chatgpt_service, model_directory
+from ...application.composition.terminals import user_terminals
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
-from .auth import BootstrapAuth
+from .auth import COOKIE_NAME, BootstrapAuth
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager
+from .terminal_routes import create_terminal_router, handle_terminal_stream
 from .websocket import handle_session_stream
+from .workspace_routes import resolve_project_root
 
 
 def _origin_for(request: Request) -> str:
@@ -36,10 +40,14 @@ def create_app(
     auth: BootstrapAuth,
     *,
     static_dir: Path | None = None,
+    terminals: UserTerminals | None = None,
 ) -> FastAPI:
+    terminals = terminals or user_terminals()
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         yield
+        terminals.shutdown()
         manager.shutdown()
 
     app = FastAPI(title="Wright Local Web", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -65,6 +73,13 @@ def create_app(
         return response
 
     app.include_router(create_api_router(manager, auth))
+
+    def require(request: Request) -> None:
+        if not auth.valid(request.cookies.get(COOKIE_NAME)):
+            raise HTTPException(status_code=401, detail="authentication required")
+
+    app.include_router(create_terminal_router(
+        terminals, require, lambda registered_id: resolve_project_root(manager, registered_id)))
 
     @app.get(CALLBACK_PATH)
     def chatgpt_callback(request: Request) -> HTMLResponse:
@@ -92,6 +107,10 @@ def create_app(
     @app.websocket("/api/v1/sessions/{session_id}/stream")
     async def stream(websocket: WebSocket, session_id: str) -> None:
         await handle_session_stream(websocket, session_id, manager, auth)
+
+    @app.websocket("/api/v1/terminals/{terminal_id}/stream")
+    async def terminal_stream(websocket: WebSocket, terminal_id: str) -> None:
+        await handle_terminal_stream(websocket, terminal_id, terminals, auth)
 
     if assets.is_dir():
         asset_dir = assets / "assets"

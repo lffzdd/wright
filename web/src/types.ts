@@ -713,3 +713,16 @@ export type ModelUsageView = {
 
 /** Where the conversation should scroll: an exact row, else the turn's prompt. */
 export type MessageTarget = { contextId?: string; tocId?: string };
+
+/** An interactive shell the person opened; it belongs to the project, not to a session. */
+export type UserTerminal = {
+  terminal_id: string;
+  title: string;
+  shell: string;
+  cwd: string;
+  created_at: number;
+  running: boolean;
+  exit_code: number | null;
+};
+
+export type UserTerminalsView = { available: boolean; reason: string | null; terminals: UserTerminal[] };

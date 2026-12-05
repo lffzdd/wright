@@ -3,7 +3,7 @@ import type {
   ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
-  SettingScope, SkillSwitchesView, Snapshot,
+  SettingScope, SkillSwitchesView, Snapshot, UserTerminal, UserTerminalsView,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
 
@@ -199,6 +199,11 @@ export const api = {
   skillFiles: (projectId: string) => json<{ skills: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/skills`),
   saveSkillFile: (projectId: string, skillId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteSkillFile: (projectId: string, skillId: string, scope: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true, scope }) }),
+  terminals: (projectId: string) => json<UserTerminalsView>(`/api/v1/workspaces/${projectId}/terminals`),
+  openTerminal: (projectId: string, size: { cols: number; rows: number }) => json<UserTerminal>(`/api/v1/workspaces/${projectId}/terminals`, { method: "POST", body: JSON.stringify(size) }),
+  renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
+  closeTerminal: (terminalId: string) => json<{ closed: boolean }>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "DELETE" }),
+  terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
   schedules: (sessionId: string) => json<Array<Record<string, unknown>>>(`/api/v1/sessions/${sessionId}/schedules`),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
   createSchedule: (sessionId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/schedules`, { method: "POST", body: JSON.stringify(body) }),

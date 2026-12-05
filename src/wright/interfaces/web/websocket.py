@@ -13,6 +13,19 @@ from .auth import COOKIE_NAME, BootstrapAuth
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 
 
+def websocket_allowed(websocket: WebSocket, auth: BootstrapAuth) -> bool:
+    """Same-origin, localhost-only and signed in, like every other request."""
+    host = websocket.url.hostname
+    host_header = websocket.headers.get("host", "")
+    origin = websocket.headers.get("origin", "")
+    expected_origins = {f"http://{host_header}", f"https://{host_header}"}
+    return (
+        host in {"127.0.0.1", "localhost", "testserver"}
+        and origin in expected_origins
+        and auth.valid(websocket.cookies.get(COOKIE_NAME))
+    )
+
+
 def opening_frames(
     handle: Any,
     stream_id: str | None,
@@ -46,15 +59,7 @@ async def handle_session_stream(
     auth: BootstrapAuth,
 ) -> None:
     """Handle real-time bidirectional WebSocket event stream for a session."""
-    host = websocket.url.hostname
-    host_header = websocket.headers.get("host", "")
-    origin = websocket.headers.get("origin", "")
-    expected_origins = {f"http://{host_header}", f"https://{host_header}"}
-    if (
-        host not in {"127.0.0.1", "localhost", "testserver"}
-        or origin not in expected_origins
-        or not auth.valid(websocket.cookies.get(COOKIE_NAME))
-    ):
+    if not websocket_allowed(websocket, auth):
         await websocket.close(code=1008)
         return
     try:

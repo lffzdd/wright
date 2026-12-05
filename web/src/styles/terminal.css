@@ -1,0 +1,143 @@
+/* ── Terminal panel: in the inspector's lower part or under the conversation ── */
+.terminal-panel {
+  position: relative; display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg-panel); border-top: 1px solid var(--border);
+}
+.inspector-inner > .terminal-panel { flex: 0 0 calc(var(--terminal-share, .42) * 100%); }
+.inspector-inner > .terminal-panel.collapsed { flex: 0 0 auto; }
+.inspector-inner > .terminal-panel.max { flex: 1 1 auto; border-top: 0; }
+.inspector-inner:has(> .terminal-panel.max) > :not(.terminal-panel) { display: none; }
+.conversation > .terminal-panel {
+  flex: none; height: var(--terminal-height, 260px); max-height: 85%;
+  box-shadow: 0 -8px 24px -20px rgba(0, 0, 0, .35);
+}
+.conversation > .terminal-panel.collapsed { height: auto; }
+.conversation > .terminal-panel.max { height: 70%; }
+
+/* The top edge: a thin line that thickens under the pointer. */
+.terminal-grip {
+  position: absolute; z-index: 3; left: 0; right: 0; top: -5px; height: 9px;
+  cursor: row-resize; touch-action: none;
+}
+.terminal-grip::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 1px;
+  background: transparent; transition: background .15s, height .15s, top .15s;
+}
+.terminal-grip:hover::after, body.terminal-resizing .terminal-grip::after { top: 3px; height: 3px; background: var(--accent); }
+body.terminal-resizing { cursor: row-resize; user-select: none; }
+body.terminal-resizing * { transition: none !important; }
+
+.terminal-head {
+  flex: none; height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px;
+  background: var(--surface-2); border-bottom: 1px solid var(--border);
+}
+.terminal-panel.collapsed .terminal-head { border-bottom: 0; }
+.terminal-tabs {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.terminal-tabs::-webkit-scrollbar { display: none; }
+.terminal-tab {
+  position: relative; flex: none; display: inline-flex; align-items: center; height: 28px;
+  border-radius: 7px; color: var(--text-2); font-size: 12px; white-space: nowrap;
+  transition: background .12s, color .12s;
+}
+.terminal-tab:hover { background: var(--hover); color: var(--text); }
+.terminal-tab.on {
+  background: var(--bg-panel); color: var(--text); font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 0 0 1px var(--border);
+}
+.terminal-tab-name {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 9px;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.terminal-tab-name > span { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.inspector-inner .terminal-tab-name > span { max-width: 84px; }
+.terminal-tab.agent { padding-right: 9px; }
+.terminal-tab .ic { color: var(--text-3); }
+.terminal-tab.on .ic { color: var(--accent); }
+.terminal-tab small { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.terminal-live {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 25%, transparent);
+}
+.terminal-tab-close {
+  width: 18px; height: 18px; margin-right: 4px; display: grid; place-items: center; border: 0; border-radius: 5px;
+  background: transparent; color: var(--text-3); opacity: 0; cursor: pointer; transition: opacity .12s, background .12s;
+}
+.terminal-tab:hover .terminal-tab-close, .terminal-tab.on .terminal-tab-close, .terminal-tab:focus-within .terminal-tab-close { opacity: 1; }
+@media (hover: none) { .terminal-tab-close { opacity: 1; } }
+.terminal-tab-close:hover { background: var(--bg-active); color: var(--text); }
+.terminal-tab-rename { width: 110px; height: 22px; margin: 0 4px 0 6px; font-size: 12px; }
+.terminal-add { flex: none; width: 26px; height: 26px; }
+.terminal-controls {
+  flex: none; display: flex; align-items: center; margin-left: 2px; padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
+.terminal-controls .icon-button { width: 24px; height: 26px; }
+.terminal-chev-up { transform: rotate(180deg); }
+
+.terminal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.terminal-body[hidden] { display: none; }
+.terminal-agent { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }
+.terminal-unavailable { margin: 0 0 10px; }
+
+/* ── Agent tab: the session's shell calls ── */
+.agent-commands-empty { padding: 24px 8px; text-align: center; }
+.agent-commands-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.agent-commands-filter .seg button { height: 24px; padding: 0 9px; font-size: 12px; }
+.agent-command-list { margin: 0; padding: 0; list-style: none; }
+.agent-command {
+  margin-bottom: 8px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-panel); transition: border-color .15s;
+}
+.agent-command:hover { border-color: var(--border-strong); }
+.agent-command.err { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
+.agent-command.run { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.agent-command-title {
+  width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px 2px;
+  border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer;
+}
+.agent-command-status { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.agent-command.ok .agent-command-status { color: var(--ok); }
+.agent-command.err .agent-command-status { color: var(--danger); }
+.agent-command.run .agent-command-status { color: var(--accent); }
+.agent-command-spin {
+  width: 10px; height: 10px; border-radius: 50%;
+  border: 1.6px solid var(--accent); border-right-color: transparent; animation: spin .7s linear infinite;
+}
+.agent-command-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 12px var(--font-mono); background: none; padding: 0;
+}
+.agent-command-chevron { flex: none; color: var(--text-3); transition: transform .15s; }
+.agent-command.open .agent-command-chevron { transform: rotate(90deg); }
+.agent-command-meta {
+  min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 6px 34px;
+  font: 11px var(--font-mono); color: var(--text-3);
+}
+.agent-command-code.ok { color: var(--ok); }
+.agent-command-code.err { color: var(--danger); }
+.agent-command-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .12s; }
+.agent-command:hover .agent-command-actions, .agent-command:focus-within .agent-command-actions,
+.agent-command.err .agent-command-actions { opacity: 1; }
+@media (hover: none) { .agent-command-actions { opacity: 1; } }
+.agent-command-actions .icon-button { width: 24px; height: 24px; }
+.agent-command-fix {
+  height: 24px; margin-left: 2px; padding: 0 8px; border-radius: 6px;
+  font: 500 11.5px var(--font-sans); color: var(--accent); background: var(--accent-subtle);
+}
+.agent-command-output {
+  max-height: 280px; margin: 0; overflow: auto; padding: 10px 14px;
+  border-top: 1px solid var(--border); background: var(--term-bg); color: var(--term-fg);
+  font: 12px/1.6 var(--font-mono); white-space: pre-wrap; word-break: break-all;
+}
+
+/* ── A user shell ── */
+.shell-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--term-bg); }
+.shell-view[hidden] { display: none; }
+.shell-view .form-error { margin: 8px 12px 0; }
+.shell-host { flex: 1; min-height: 0; padding: 6px 4px 4px 12px; }
+.shell-host .xterm { height: 100%; }
+/* xterm.css paints the viewport black; the theme colour would come from a <style> tag the CSP refuses. */
+.shell-host .xterm .xterm-viewport { background-color: var(--term-bg); }

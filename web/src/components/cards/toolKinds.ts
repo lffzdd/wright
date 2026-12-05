@@ -97,3 +97,11 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
       return Wrench;
   }
 }
+
+/** A shell call's exit status, from its result or, before the result, its live data. */
+export function exitCode(result: Record<string, unknown> | null | undefined, data: unknown): number | null {
+  const source = result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null);
+  if (!source) return null;
+  const value = source.returncode ?? source.exit_code ?? source.exitCode;
+  return typeof value === "number" ? value : null;
+}

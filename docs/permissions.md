@@ -89,6 +89,16 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 
 管理员初始化和网络规则属于一次设置。日常执行不更改系统目录 ACL，不请求管理员权限。无法取得资源能力 ACL 时执行失败，不扩大到整个用户目录。
 
+## Web 控制台的用户终端
+
+检查器下半部的 shell 标签是用户自己的终端，不是 Agent 的工具：
+
+- 以当前账户运行登录 shell（`$SHELL -l`），不进沙箱，不走审批，也不写授权记录。Agent 没有能调用它的工具，模型看不到它的输入输出。
+- 只在 macOS 和 Linux 上可用，用伪终端实现（`infrastructure/runtime/pty_terminal.py`）；Windows 上接口返回不可用，页面显示原因。
+- 环境变量不继承 Wright 进程：只保留 `HOME`、`USER`、`PATH`、语言和时区等少数几项，其余由用户自己的 shell 启动文件重建，所以 Wright 从 `.env` 读入的 API Key 不会进入终端。
+- 接口和会话流一样只接受本机、同源、已登录的请求（`/api/v1/workspaces/{id}/terminals`、`/api/v1/terminals/{id}/stream`）。
+- 终端属于项目，页面刷新后重新连接并回放最近的输出；最多同时开 8 个，Web 服务退出时全部结束（先 SIGHUP 整个进程组，1 秒后 SIGKILL）。
+
 ## Shell 网络出口
 
 用户配置 `sandbox.network_policy` 默认 `ask`，使用原有规则和审批。`deny` 强制断开沙箱网络。`allow` 允许代理访问普通公网目的地，ask／deny 主机规则和非公网保护继续有效。无按主机代理的平台或模式仍需整命令联网审批。Host 和 HTTP 工具各自维持原有策略。

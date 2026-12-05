@@ -1,0 +1,143 @@
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useTerminalPanel } from "../../app/useTerminalPanel";
+import type { ShellCall } from "../cards/ToolCard";
+import { AgentCommands } from "./AgentCommands";
+import { TerminalPanel } from "./TerminalPanel";
+import type { UserShells } from "./useUserShells";
+
+// xterm.js needs a real canvas; the panel's own behaviour is what these tests cover.
+vi.mock("./ShellView", () => ({
+  ShellView: ({ shell, active, input }: {
+    shell: { title: string }; active: boolean; input?: { text: string } | null;
+  }) => <div data-testid="shell-view" hidden={!active}>{shell.title}:{input?.text ?? ""}</div>,
+}));
+
+const call = (overrides: Partial<ShellCall>): ShellCall => ({
+  callId: "c1", command: "npm test", phase: "succeeded", code: 0, output: "ok", durationMs: 1200, ...overrides,
+});
+
+function shellsStub(overrides: Partial<UserShells> = {}): UserShells {
+  return {
+    available: true, reason: "", shells: [], error: "",
+    open: vi.fn(async () => null), close: vi.fn(async () => undefined), rename: vi.fn(async () => undefined),
+    ended: vi.fn(), ...overrides,
+  };
+}
+
+function panelState(overrides: Partial<ReturnType<typeof useTerminalPanel>> = {}) {
+  const { result } = renderHook(() => useTerminalPanel("right", false));
+  return { ...result.current, ...overrides };
+}
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+describe("AgentCommands", () => {
+  it("filters failed commands, expands output and offers the fix", () => {
+    const onFix = vi.fn();
+    const onRun = vi.fn();
+    render(<AgentCommands onFix={onFix} onRun={onRun} calls={[
+      call({}), call({ callId: "c2", command: "pytest", phase: "failed", code: 1, output: "1 failed" }),
+    ]} />);
+
+    expect(screen.getByRole("radio", { name: "All 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Failed 1" }));
+    expect(screen.queryByText("npm test")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /pytest/ }));
+    expect(screen.getByText("1 failed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ask agent to fix" }));
+    expect(onFix).toHaveBeenCalledWith(expect.objectContaining({ command: "pytest", code: 1 }));
+    fireEvent.click(screen.getByRole("button", { name: "Run in a shell" }));
+    expect(onRun).toHaveBeenCalledWith("pytest");
+  });
+
+  it("says when the agent has not run anything", () => {
+    render(<AgentCommands calls={[]} />);
+    expect(screen.getByText("Commands the agent runs appear here.")).toBeTruthy();
+  });
+});
+
+describe("TerminalPanel", () => {
+  it("opens a shell in a new tab and types a command into it", async () => {
+    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, exit_code: null };
+    const shells = shellsStub();
+    shells.open = vi.fn(async () => { shells.shells = [shell]; return shell; });
+    const { rerender } = render(<TerminalPanel panel={panelState()} shells={shells} calls={[call({})]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run in a shell" }));
+    await waitFor(() => expect(shells.open).toHaveBeenCalled());
+    rerender(<TerminalPanel panel={panelState()} shells={{ ...shells }} calls={[call({})]} />);
+
+    const tab = await screen.findByRole("tab", { name: /zsh 1/ });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("shell-view").textContent).toBe("zsh 1:npm test\r");
+  });
+
+  it("renames on double-click and closes a shell from its tab", async () => {
+    const shell = { terminal_id: "term-1", title: "zsh 1", shell: "zsh", cwd: "/p", created_at: 1, running: true, exit_code: null };
+    const shells = shellsStub({ shells: [shell] });
+    render(<TerminalPanel panel={panelState()} shells={shells} calls={[]} />);
+
+    fireEvent.doubleClick(screen.getByRole("tab", { name: /zsh 1/ }));
+    const field = screen.getByLabelText("Shell name");
+    fireEvent.change(field, { target: { value: "server" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(shells.rename).toHaveBeenCalledWith("term-1", "server");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close zsh 1" }));
+    expect(shells.close).toHaveBeenCalledWith("term-1");
+  });
+
+  it("explains why shells are missing and hides the new-shell button", () => {
+    render(<TerminalPanel panel={panelState()} calls={[]}
+      shells={shellsStub({ available: false, reason: "Interactive terminals need macOS or Linux." })} />);
+
+    expect(screen.getByText(/Interactive terminals need macOS or Linux/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New shell" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run in a shell" })).toBeNull();
+  });
+
+  it("wires the dock, maximize, collapse and close controls", () => {
+    const panel = panelState({
+      switchDock: vi.fn(), toggleMaximized: vi.fn(), toggleCollapsed: vi.fn(), close: vi.fn(),
+    });
+    render(<TerminalPanel panel={panel} shells={shellsStub()} calls={[]} />);
+    const controls = within(screen.getByTestId("terminal"));
+
+    fireEvent.click(controls.getByRole("button", { name: "Move under the conversation" }));
+    fireEvent.click(controls.getByRole("button", { name: "Maximize terminal" }));
+    fireEvent.click(controls.getByRole("button", { name: "Collapse terminal" }));
+    fireEvent.click(controls.getByRole("button", { name: "Close" }));
+    expect(panel.switchDock).toHaveBeenCalled();
+    expect(panel.toggleMaximized).toHaveBeenCalled();
+    expect(panel.toggleCollapsed).toHaveBeenCalled();
+    expect(panel.close).toHaveBeenCalled();
+  });
+});
+
+describe("useTerminalPanel", () => {
+  it("follows the saved dock until the panel's button overrides it, and uses the bottom on narrow screens", () => {
+    const { result, rerender } = renderHook(({ dock, compact }) => useTerminalPanel(dock, compact), {
+      initialProps: { dock: "right" as "right" | "bottom", compact: false },
+    });
+    expect(result.current.placement).toBe("inspector");
+
+    act(() => result.current.switchDock());
+    expect(result.current.placement).toBe("bottom");
+
+    rerender({ dock: "bottom", compact: false });
+    expect(result.current.placement).toBe("bottom");
+    rerender({ dock: "right", compact: false });
+    expect(result.current.placement).toBe("inspector");
+    rerender({ dock: "right", compact: true });
+    expect(result.current.placement).toBe("bottom");
+  });
+
+  it("remembers the size between visits", () => {
+    const { result } = renderHook(() => useTerminalPanel("right", false));
+    act(() => result.current.setRatio(0.6));
+    const again = renderHook(() => useTerminalPanel("right", false));
+    expect(again.result.current.ratio).toBe(0.6);
+  });
+});

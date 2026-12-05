@@ -9,7 +9,7 @@ import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, searchMatches, webHits } from "./ToolBodies";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
-  isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
+  exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
 } from "./toolKinds";
 import { arg, asRecord, formatDuration, textOf } from "./values";
 
@@ -24,13 +24,6 @@ function editDiffSource(
   if (typeof shown?.diff === "string") return shown;
   if (typeof data?.diff === "string") return data;
   return shown ?? data;
-}
-
-function exitCode(result: Record<string, unknown> | null | undefined, data: unknown): number | null {
-  const source = result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null);
-  if (!source) return null;
-  const value = source.returncode ?? source.exit_code ?? source.exitCode;
-  return typeof value === "number" ? value : null;
 }
 
 /**
@@ -236,16 +229,32 @@ function toolOutput(tool: ToolState): string {
   return [tool.err, body].filter(Boolean).join("\n");
 }
 
-export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, enter?: boolean, live?: boolean) {
+function timelineTool(item: TimelineItem): ToolState {
   const result = item.result;
   const envelope = result && ("ok" in result || "data" in result || "err" in result);
-  const tool: ToolState = {
+  return {
     call_id: item.call_id || item.id, name: item.name || item.kind,
     arguments: item.arguments, output: item.output,
     data: envelope ? result.data : result,
     display: envelope ? result.display : undefined,
     err: envelope ? textOf(result.err) : undefined,
   };
+}
+
+/** What the terminal's Agent tab shows for one shell call in the transcript. */
+export function shellCallFromTimeline(item: TimelineItem) {
+  const tool = timelineTool(item);
+  const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
+  const command = item.arguments?.command ?? item.arguments?.cmd;
+  return {
+    callId: tool.call_id, command: typeof command === "string" ? command : "", phase: item.phase ?? "",
+    code: exitCode(data, null), output: toolOutput(tool), durationMs: item.duration_ms ?? null,
+  };
+}
+export type ShellCall = ReturnType<typeof shellCallFromTimeline>;
+
+export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, enter?: boolean, live?: boolean) {
+  const tool = timelineTool(item);
   if (tool.name === "ask_user") {
     return <QuestionRecord key={item.id} args={tool.arguments} data={tool.data} phase={item.phase} enter={enter} />;
   }

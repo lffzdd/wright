@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useEffectEvent, useRef, useState,
-  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent,
+  type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
@@ -62,7 +62,7 @@ function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
-  focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
+  focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage, terminal,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -80,6 +80,8 @@ export function Inspector({
   onReference?: (path: string) => void;
   showCall?: (callId: string) => void;
   showMessage?: (target: MessageTarget) => void;
+  /** The terminal, when it is docked in the inspector's lower part. */
+  terminal?: ReactNode;
 }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
@@ -356,6 +358,7 @@ export function Inspector({
         loadRequest={historyOnly ? undefined : loadContextRequest}
         loadSkills={historyOnly ? undefined : loadSkills} onToggleSkill={toggleSkill} />
     </div>}
+    {terminal}
     </div>
   </aside>;
 }
