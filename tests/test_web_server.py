@@ -554,7 +554,9 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
         "/api/v1/settings", json={"scope": "user", "key": "llm.models", "value": ["a"]},
     ).status_code == 200
     user_view = client.get("/api/v1/settings").json()
-    assert user_view["paths"] == {"user": str(user_settings_path()), "project": None}
+    assert user_view["paths"] == {
+        "user": str(user_settings_path()), "project": None, "home": str(Path.home()), "project_root": None,
+    }
     assert client.put(
         "/api/v1/settings", json={"scope": "project", "key": "llm.model", "value": "x"},
     ).status_code == 400

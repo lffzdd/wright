@@ -11,6 +11,7 @@ import type {
   SecretsView,
 } from "../../../types";
 import { SettingsPage } from "../SettingsPage";
+import { shortPath } from "./AdvancedDetails";
 
 const setting = (key: string, patch: Partial<RuntimeSetting> = {}): RuntimeSetting => ({
   key, kind: "str", choices: [], minimum: null, description: `${key} description`,
@@ -187,8 +188,8 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
   openSection("Advanced");
   const refresh = await screen.findByLabelText("Model list refresh");
   expect(refresh.closest(".inp-g")?.textContent).toContain("hours");
-  expect(screen.getByText("Permissions (this project)")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Copy path for API keys" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "This project" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Copy path for API keys/ })).toBeTruthy();
 
   const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;
   expect(envFold).toBeTruthy();
@@ -241,4 +242,10 @@ it("scopes Export, Import (auto-detecting file categories), and Reset independen
   expect(resetBoxes).toHaveLength(6);
   expect([...resetBoxes].every((box) => !box.checked)).toBe(true);
   expect((screen.getByRole("button", { name: "Preview & reset" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("shortens file paths to ~ for the home folder and ./ inside the project", () => {
+  expect(shortPath("/Users/a/.wright/settings.json", "/Users/a", "/Users/a/p")).toBe("~/.wright/settings.json");
+  expect(shortPath("/Users/a/p/.wright/mcp.json", "/Users/a", "/Users/a/p")).toBe("./.wright/mcp.json");
+  expect(shortPath("/Users/ab/x.json", "/Users/a", null)).toBe("/Users/ab/x.json");
 });

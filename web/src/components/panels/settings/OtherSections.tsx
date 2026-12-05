@@ -3,7 +3,7 @@ import { api } from "../../../api";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
-import { SettingsEnvFold, SettingsFileList } from "./AdvancedDetails";
+import { SettingsEnvFold, SettingsFileList, type SettingsFile } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting } from "./fields";
@@ -175,16 +175,15 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
   const view = runtime.view;
   const environment = view?.environment ?? [];
-  const rawFiles: Array<[string, string | null | undefined]> = [
-    [tr("web.settings.file.user"), view?.paths.user],
-    [tr("web.settings.file.project"), view?.paths.project],
-    [tr("web.settings.file.permissions"), ctx.permissions.data?.path],
-    [tr("web.settings.file.permissions_project"), ctx.permissions.data?.project_path],
-    [tr("web.settings.file.keys"), ctx.secrets.data?.path],
-    [tr("web.settings.file.mcp_user"), ctx.mcp.data?.files.user?.path],
-    [tr("web.settings.file.mcp_project"), ctx.mcp.data?.files.project?.path],
-  ];
-  const files = rawFiles.filter((entry): entry is [string, string] => Boolean(entry[1]));
+  const files: SettingsFile[] = [
+    { scope: "user", label: tr("web.settings.file.settings"), path: view?.paths.user },
+    { scope: "user", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.path },
+    { scope: "user", label: tr("web.settings.file.keys"), path: ctx.secrets.data?.path },
+    { scope: "user", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.user?.path },
+    { scope: "project", label: tr("web.settings.file.settings"), path: view?.paths.project },
+    { scope: "project", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.project_path },
+    { scope: "project", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.project?.path },
+  ].filter((file): file is SettingsFile => Boolean(file.path));
   const inHost = runtime.item("sandbox.default_execution")?.value === "host";
   const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
   const refreshItem = runtime.item("llm.model_list_refresh_hours");
@@ -222,7 +221,7 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
     view && files.length > 0 && {
       id: "files", group: "files",
       terms: `${tr("web.settings.files")} settings.json .env mcp.json permission_settings.json permissions.json`,
-      node: <SettingsFileList files={files} />,
+      node: <SettingsFileList files={files} home={view.paths.home} projectRoot={view.paths.project_root} />,
     },
     environment.length > 0 && {
       id: "environment",

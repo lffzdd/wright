@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import platform
+from pathlib import Path
 from typing import Any
 
 from ... import __version__
@@ -122,6 +123,9 @@ class SettingsService:
             "paths": {
                 "user": str(self.store.path("user")),
                 "project": str(project_path) if project_path is not None else None,
+                # For showing paths shortly: ~ for the home folder, ./ inside the project.
+                "home": str(Path.home()),
+                "project_root": str(project_path.parent.parent) if project_path is not None else None,
             },
             "settings": items,
             "warnings": list(resolved.warnings),
