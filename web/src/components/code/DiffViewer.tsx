@@ -6,6 +6,8 @@ import { parseDiff } from "./diff";
 
 export type DiffFeedbackLine = { oldLine: number | null; newLine: number | null; content: string; side: "old" | "new" };
 
+const MARKERS: Record<string, string> = { add: "+", del: "-" };
+
 export const DiffViewer = memo(function DiffViewer({
   patch,
   filename,
@@ -95,8 +97,9 @@ export const DiffViewer = memo(function DiffViewer({
                   </tr>
                 );
               }
-              const marker = line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
-              const kind = line.type === "add" ? "add" : line.type === "del" ? "del" : "";
+              const changed = line.type === "add" || line.type === "del";
+              const marker = MARKERS[line.type] ?? " ";
+              const kind = changed ? line.type : "";
               return (
                 <tr key={idx} className={`diff-row diff-row-${line.type}${kind ? ` ${kind}` : ""}`}>
                   <td className="diff-gutter diff-gutter-old ln">{line.oldNum ?? ""}</td>

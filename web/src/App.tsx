@@ -1,7 +1,7 @@
 import { Brain, Clock, MagnifyingGlass, Scroll, Warning, X } from "@phosphor-icons/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
-import { tabTitle } from "./app/browser";
+import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings } from "./app/consoleSettings";
 import { useAppearance } from "./app/useAppearance";
@@ -194,6 +194,18 @@ export default function App() {
     if (compactViewport) closeInspector();
     requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
   };
+  const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
+    draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
+    railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
+    workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
+    composer={{
+      sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
+      currentModel: String(project?.default_model ?? ""),
+      interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
+      onPolicy: async (body) => drafts.chooseDraftPolicy(body),
+      submit: (commandId, prompt, attachmentIds, documentIds, references) =>
+        actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? []),
+    }} />;
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
     style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}>
     <div
@@ -304,7 +316,7 @@ export default function App() {
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
               projectId={projectKey() || null}
               deferUploads={browsing === "preview"}
-              connection={browsing === "preview" ? "connected" : (state.session.lifecycle === "closing" || state.session.lifecycle === "closed" || state.session.status === "closing" || state.session.status === "closed" ? "closed" : state.connection)}
+              connection={composerConnection(state, browsing === "preview")}
               draft={draft}
               updateDraft={updateDraft}
               running={Boolean(running || directoryQueued)}
@@ -333,18 +345,7 @@ export default function App() {
           </OpenFileContext.Provider>
           {terminalOpen && <ConsoleTerminal state={state} placement={compactViewport ? "right" : ui.terminalDock}
             close={() => setTerminalOpen(false)} />}
-        </> : selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
-          draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
-          railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
-          workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
-          composer={{
-            sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-            currentModel: String(project?.default_model ?? ""),
-            interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
-            onPolicy: async (body) => drafts.chooseDraftPolicy(body),
-            submit: (commandId, prompt, attachmentIds, documentIds, references) =>
-              actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? []),
-          }} />}
+        </> : emptyPane}
       </main>}
       {!page && state && selected && inspectorOpen && !compactViewport ? (
         <InspectorResizeHandle width={inspectorWidth}

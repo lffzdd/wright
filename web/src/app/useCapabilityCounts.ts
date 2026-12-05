@@ -26,7 +26,9 @@ export function useCapabilityCounts(projectId: string, pageOpen: boolean): Capab
       if (!current) return;
       const memory = memoryResult.status === "fulfilled" ? memoryResult.value : null;
       const facts = Array.isArray(memory?.facts) ? memory.facts as Array<Record<string, unknown>> : [];
-      const commitments = Array.isArray(memory?.commitments) ? memory.commitments as Array<Record<string, unknown>> : [];
+      const commitments = Array.isArray(memory?.commitments)
+        ? memory.commitments as Array<Record<string, unknown>>
+        : [];
       setCounts({
         memory: memoryResult.status === "fulfilled"
           ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length + commitments.filter((item) => item.status === "open").length

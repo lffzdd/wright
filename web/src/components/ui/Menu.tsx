@@ -80,7 +80,10 @@ export function MenuPopover({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const move = (next: number) => { event.preventDefault(); buttons[(next + buttons.length) % buttons.length]?.focus(); };
+    const move = (next: number) => {
+      event.preventDefault();
+      buttons[(next + buttons.length) % buttons.length]?.focus();
+    };
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
     else if (event.key === "ArrowDown") move(index + 1);
     else if (event.key === "ArrowUp") move(index - 1);

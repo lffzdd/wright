@@ -9,6 +9,8 @@ import { Field, PageNotice, noteOf, preview, stamp, statusLabel, type Notice } f
 import { api } from "../../api";
 import { useT } from "../../i18n";
 
+const STATUS_TONES: Record<string, "ok" | "warning"> = { active: "ok", paused: "warning" };
+
 function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
   if (status === "completed") return "ok";
   if (status === "failed") return "danger";
@@ -106,8 +108,10 @@ export function SchedulesPage({ sessionId, projectId }: { sessionId: string | nu
         const toggleable = status === "active" || status === "paused";
         return <Row key={id} title={title} preview={preview(row.prompt)}
           meta={<>
-            <Tag>{trigger?.every_seconds ? describeInterval(trigger.every_seconds, tr) : tr("web.panel.trigger_other", { type: String(trigger?.type ?? "?") })}</Tag>
-            {status && <Tag tone={status === "active" ? "ok" : status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
+            <Tag>{trigger?.every_seconds
+              ? describeInterval(trigger.every_seconds, tr)
+              : tr("web.panel.trigger_other", { type: String(trigger?.type ?? "?") })}</Tag>
+            {status && <Tag tone={STATUS_TONES[status] ?? "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
             {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}

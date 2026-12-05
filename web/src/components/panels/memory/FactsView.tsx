@@ -32,7 +32,9 @@ export function FactsView({ projectId, facts, spaces, query, composing, onCloseC
   const active = visible.filter((fact) => fact.status === "active");
   const quarantined = visible.filter((fact) => fact.status === "quarantined");
   const history = visible.filter((fact) => fact.status === "superseded");
-  const counts = Object.fromEntries(TIERS.map((value) => [value, active.filter((fact) => fact.tier === value).length])) as Record<Tier, number>;
+  const counts = Object.fromEntries(
+    TIERS.map((value) => [value, active.filter((fact) => fact.tier === value).length]),
+  ) as Record<Tier, number>;
   const shown = tier === "all" ? TIERS : [tier];
   const usedSpaces = spaces.filter((item) => facts.some((fact) => fact.space_id === item.id));
   const filtered = Boolean(query.trim()) || space !== "all";
@@ -115,13 +117,22 @@ async function forgetFact(tr: ReturnType<typeof useT>, projectId: string, fact: 
   await run(() => api.forgetMemory(projectId, fact.id));
 }
 
-function FactItem({ projectId, fact, spaces, run }: { projectId: string; fact: Fact; spaces: Space[]; run: RunAction }) {
+function FactItem({ projectId, fact, spaces, run }: {
+  projectId: string; fact: Fact; spaces: Space[]; run: RunAction;
+}) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(fact.content);
   const [why, setWhy] = useState(fact.why);
   const [kind, setKind] = useState<FactKind>(fact.kind);
+  const startEdit = () => {
+    setDraft(fact.content);
+    setWhy(fact.why);
+    setKind(fact.kind);
+    setEditing(true);
+    setOpen(true);
+  };
   const fromUser = fact.origin === "user_stated" || fact.origin === "user_confirmed";
   const guarded = fact.sensitivity !== "none" || fact.space_id.startsWith("repo:");
   const pinned = fact.tier === "pinned";
@@ -138,7 +149,7 @@ function FactItem({ projectId, fact, spaces, run }: { projectId: string; fact: F
   const setTier = (tier: Tier) => { run(() => api.updateFact(projectId, fact.id, { tier })).catch(() => undefined); };
 
   const menu: MenuEntry[] = [
-    { label: tr("web.panel.edit"), onSelect: () => { setDraft(fact.content); setWhy(fact.why); setKind(fact.kind); setEditing(true); setOpen(true); } },
+    { label: tr("web.panel.edit"), onSelect: startEdit },
   ];
   if (fromUser) menu.push({ label: pinned ? tr("web.memory.fact.unpin") : tr("web.memory.fact.pin"), onSelect: () => setTier(pinned ? "indexed" : "pinned") });
   if (fact.tier === "archived") menu.push({ label: tr("web.memory.fact.index"), onSelect: () => setTier("indexed") });
@@ -174,7 +185,7 @@ function FactItem({ projectId, fact, spaces, run }: { projectId: string; fact: F
             aria-label={pinned ? tr("web.memory.fact.unpin") : tr("web.memory.fact.pin")} title={pinned ? tr("web.memory.fact.unpin") : tr("web.memory.fact.pin")}
             onClick={() => setTier(pinned ? "indexed" : "pinned")}><PushPin size={14} weight={pinned ? "fill" : "regular"} /></button>}
           <button type="button" className="icon-button" aria-label={tr("web.panel.edit")} title={tr("web.panel.edit")}
-            onClick={() => { setDraft(fact.content); setWhy(fact.why); setKind(fact.kind); setEditing(true); setOpen(true); }}><PencilSimple size={14} /></button>
+            onClick={startEdit}><PencilSimple size={14} /></button>
           <MenuButton label={tr("web.panel.actions_for", { name: fact.content.slice(0, 40) })} items={menu}><DotsThree size={16} weight="bold" /></MenuButton>
         </div>
       </div>
@@ -202,7 +213,12 @@ function KindPicker({ value, onChange }: { value: FactKind; onChange: (kind: Fac
   </div>;
 }
 
-function FactComposer({ projectId, spaces, run, onClose }: { projectId: string; spaces: Space[]; run: RunAction; onClose: () => void }) {
+/** Who a new fact is about, from the space it goes into. */
+const SUBJECTS: Record<string, "user" | "project"> = { global: "user", current: "project" };
+
+function FactComposer({ projectId, spaces, run, onClose }: {
+  projectId: string; spaces: Space[]; run: RunAction; onClose: () => void;
+}) {
   const tr = useT();
   const [content, setContent] = useState("");
   const [kind, setKind] = useState<FactKind>("fact");
@@ -215,7 +231,7 @@ function FactComposer({ projectId, spaces, run, onClose }: { projectId: string; 
 
   const submit = async () => {
     if (!ready) return;
-    const subject = target === "global" ? "user" : target === "current" ? "project" : "other";
+    const subject = SUBJECTS[target] ?? "other";
     if (await run(() => api.createFact(projectId, { content, kind, space: target, subject, pin }))) onClose();
   };
 

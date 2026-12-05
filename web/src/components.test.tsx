@@ -322,14 +322,20 @@ describe("SessionRail", () => {
   });
 
   it("groups sessions under date headings without cutting the list short", () => {
-    const days = (count: number) => { const date = new Date(); date.setDate(date.getDate() - count); return date.toISOString(); };
+    const days = (count: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() - count);
+      return date.toISOString();
+    };
     const sessions = [
       { session_id: "t", user_goal: "Today task", status: "closed", active: false, saved_at: ago(1) },
       { session_id: "y", user_goal: "Yesterday task", status: "closed", active: false, saved_at: days(1) },
       { session_id: "o", user_goal: "Old task", status: "closed", active: false, saved_at: days(90) },
       ...Array.from({ length: 8 }, (_, index) => ({ session_id: `s${index}`, user_goal: `Task ${index}`, status: "closed", active: false, saved_at: ago(index + 2) })),
     ];
-    const { container } = render(<SessionRail sessions={sessions} selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open />);
+    const { container } = render(
+      <SessionRail sessions={sessions} selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open />,
+    );
     expect([...container.querySelectorAll(".sb-group")].map((node) => node.textContent)).toEqual(["Today", "Yesterday", "Earlier"]);
     expect(within(screen.getByRole("region", { name: "Today" })).getAllByRole("button", { name: /task|Task/ })).toHaveLength(9);
     expect(screen.getByRole("button", { name: /Yesterday task/ }).textContent).toMatch(/Yesterday \d\d:\d\d/);

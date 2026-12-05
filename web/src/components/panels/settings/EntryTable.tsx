@@ -69,7 +69,9 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
   };
 
   const edit = (id: number, index: number, value: string) =>
-    setRows((current) => current.map((row) => row.id === id ? { ...row, cells: row.cells.map((cell, at) => at === index ? value : cell) } : row));
+    setRows((current) => current.map((row) => (
+      row.id === id ? { ...row, cells: row.cells.map((cell, at) => at === index ? value : cell) } : row
+    )));
 
   const columns = `minmax(0, 2fr) ${format.columns.slice(1).map(() => "minmax(0, 1fr)").join(" ")} 28px`;
   return <div className="entry-table" ref={table} role="group" aria-label={label}>
@@ -105,7 +107,9 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
       focusNew.current = id;
       setRows((current) => [...current, { id, cells: format.columns.map(() => "") }]);
     }}><Icon name="plus" size={12} /> {addLabel}</button>}
-    {suggestions.length > 0 && <datalist id={listId}>{suggestions.map((name) => <option key={name} value={name} />)}</datalist>}
+    {suggestions.length > 0 && <datalist id={listId}>
+      {suggestions.map((name) => <option key={name} value={name} />)}
+    </datalist>}
   </div>;
 }
 

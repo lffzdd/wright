@@ -3806,8 +3806,13 @@ export function setLocale(value: string): Locale {
   return locale;
 }
 
+function navigatorLanguages(): readonly string[] {
+  if (typeof navigator === "undefined") return [];
+  return navigator.languages?.length ? navigator.languages : [navigator.language];
+}
+
 /** The browser's preferred interface language, for people who never chose one. */
-export function browserLocale(languages: readonly string[] = typeof navigator === "undefined" ? [] : (navigator.languages?.length ? navigator.languages : [navigator.language])): Locale {
+export function browserLocale(languages: readonly string[] = navigatorLanguages()): Locale {
   for (const language of languages) {
     const tag = (language || "").toLowerCase();
     if (tag.startsWith("zh")) return "zh-CN";
@@ -3831,7 +3836,9 @@ export function t(key: string, params: Record<string, string | number> = {}): st
   return /Mac/i.test(navigator.platform) ? translated : translated.replace(/⌘(?=[A-Z.])/g, "Ctrl+").replace(/⌥(?=[A-Z.])/g, "Alt+");
 }
 
-export function present(code: string | undefined, params: Record<string, string> | undefined, fallback: string): string {
+export function present(
+  code: string | undefined, params: Record<string, string> | undefined, fallback: string,
+): string {
   if (!code || (EN[code] === undefined && ZH[code] === undefined)) return fallback;
   return t(code, params ?? {});
 }

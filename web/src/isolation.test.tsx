@@ -104,7 +104,9 @@ describe("session isolation", () => {
         connection="connected"
         draft={draft}
         running={false}
-        updateDraft={(owner, patch) => setDrafts((current) => ({ ...current, [owner]: patch(current[owner] ?? draft) }))}
+        updateDraft={(owner, patch) => setDrafts((current) => (
+          { ...current, [owner]: patch(current[owner] ?? draft) }
+        ))}
         submit={async () => "unknown"}
         cancel={async () => undefined}
       />;
@@ -139,7 +141,9 @@ describe("session isolation", () => {
         connection="connected"
         draft={draft}
         running={false}
-        updateDraft={(owner, patch) => setDrafts((current) => ({ ...current, [owner]: patch(current[owner] ?? draft) }))}
+        updateDraft={(owner, patch) => setDrafts((current) => (
+          { ...current, [owner]: patch(current[owner] ?? draft) }
+        ))}
         submit={async () => "unknown"}
         cancel={async () => undefined}
       />;

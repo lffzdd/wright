@@ -1,55 +1,6 @@
 import type { AgentView, Attachment, Interaction, TimelineItem, ToolState, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
-
-// Locked against Python notice_display/notice_text by notice-contract.json.
-function noticeMeta(event: UiEvent): { code?: string; params?: Record<string, string> } {
-  if (event.type === "turn.failed") {
-    return { code: "notice.turn_failed", params: { detail: String(event.payload.error || event.payload.status || "unknown error") } };
-  }
-  if (event.type === "turn.cancelled") return { code: "notice.turn_cancelled" };
-  if (event.type === "system.checkpoint_error") {
-    return { code: "notice.checkpoint_failed", params: { detail: String(event.payload.error || "unknown error") } };
-  }
-  if (event.payload.kind === "completion_rejected") return { code: "notice.completion_another" };
-  if (event.payload.kind === "context_compact") {
-    return { code: "notice.context_compact", params: { count: String(Math.trunc(Number(event.payload.folded_count || 0))) } };
-  }
-  if (typeof event.payload.code === "string" && event.payload.code) {
-    const raw = event.payload.params;
-    const params = raw && typeof raw === "object" && !Array.isArray(raw)
-      ? Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([key, value]) => [key, String(value)]))
-      : undefined;
-    return { code: event.payload.code, params };
-  }
-  return {};
-}
-
-function noticeText(event: UiEvent): string {
-  if (event.type === "turn.failed") return `Turn failed: ${String(event.payload.error || event.payload.status || "unknown error")}`;
-  if (event.type === "turn.cancelled") return "Turn cancelled.";
-  if (event.type === "system.checkpoint_error") return `Checkpoint failed: ${String(event.payload.error || "unknown error")}`;
-  if (event.type === "command.rejected") return String(event.payload.reason || "Command rejected");
-  if (event.type === "task.updated") {
-    const task = event.payload.task as Record<string, unknown> | undefined;
-    return String(task?.description || event.payload.description || "Background task updated");
-  }
-  if (event.payload.kind === "completion_rejected") return "Completion check requested another attempt.";
-  if (event.payload.kind === "context_compact") return "Older tool results were folded to save context.";
-  return String(event.payload.text || "System notice");
-}
-
-function addNotice(state: ViewState, event: UiEvent): ViewState {
-  return {
-    ...state,
-    notices: [...state.notices, {
-      id: event.event_id,
-      type: event.type,
-      kind: typeof event.payload.kind === "string" ? event.payload.kind : undefined,
-      text: noticeText(event),
-      ...noticeMeta(event),
-    }].slice(-50),
-  };
-}
+import { addNotice } from "./reducerNotices";
 
 function knownNumber(value: unknown, current: number | null): number | null {
   if (value === undefined) return current;
@@ -102,19 +53,22 @@ function applyAgent(state: ViewState, event: UiEvent, identity: { taskId: string
     ? agents[index]
     : { task_id: identity.taskId, depth: identity.depth, content: "", tools: [], status: "running" };
   let next = current;
-  if (event.type === "content.delta") next = { ...current, content: current.content + String(event.payload.piece ?? "") };
-  else if (event.type === "content.final") next = { ...current, content: String(event.payload.content ?? ""), status: "finished" };
+  if (event.type === "content.delta") {
+    next = { ...current, content: current.content + String(event.payload.piece ?? "") };
+  } else if (event.type === "content.final") {
+    next = { ...current, content: String(event.payload.content ?? ""), status: "finished" };
+  }
   else if (event.type.startsWith("tool.")) {
-    const phase = event.type === "tool.output" ? undefined : event.type === "tool.finished"
-      ? (event.payload.ok ? "succeeded" : "failed")
-      : event.type.slice("tool.".length);
+    const phase = toolPhase(event);
     next = { ...current, tools: upsertTool(current.tools, { ...event.payload, ...(phase ? { phase } : {}) }) };
   } else if (event.type === "usage.request") {
     next = {
       ...current,
       request_usage: {
         prompt_tokens: knownNumber(event.payload.prompt_tokens, current.request_usage?.prompt_tokens ?? null),
-        completion_tokens: knownNumber(event.payload.completion_tokens, current.request_usage?.completion_tokens ?? null),
+        completion_tokens: knownNumber(
+          event.payload.completion_tokens, current.request_usage?.completion_tokens ?? null,
+        ),
         total_tokens: knownNumber(event.payload.total_tokens, current.request_usage?.total_tokens ?? null),
       },
     };
@@ -146,16 +100,27 @@ function upsertSegment(state: ViewState, event: UiEvent, text: (previous: string
   };
 }
 
+/** What a resolved permission prompt amounted to, or null while it says nothing yet. */
+function permissionDecision(status: string, choice: string) {
+  if (status === "cancelled") return "abort";
+  if (status === "denied" || choice === "deny") return "deny";
+  if (status !== "approved" && !choice.startsWith("allow")) return null;
+  return choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow";
+}
+
+/** The phase a tool event moves its call to; output keeps the phase it had. */
+function toolPhase(event: UiEvent): string | undefined {
+  if (event.type === "tool.output") return undefined;
+  if (event.type === "tool.finished") return event.payload.ok ? "succeeded" : "failed";
+  return event.type.slice("tool.".length);
+}
+
 /** Keep allow/always/cancel in the transcript; deny is already the failed tool card. */
 function permissionRecord(pending: Interaction | undefined, event: UiEvent): TimelineItem | null {
   if (!pending || pending.kind !== "permission") return null;
   const status = String(event.payload.status ?? "");
   const choice = String(event.payload.choice ?? "");
-  const decision = status === "cancelled" ? "abort"
-    : status === "denied" || choice === "deny" ? "deny"
-    : status === "approved" || choice.startsWith("allow")
-      ? (choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow")
-      : null;
+  const decision = permissionDecision(status, choice);
   if (!decision || decision === "deny") return null;
   return {
     id: pending.request_id,
@@ -257,10 +222,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next.active_turn = { ...next.active_turn, content };
     next = upsertSegment(next, event, () => content);
   } else if (event.type.startsWith("tool.") && next.active_turn) {
-    if (event.type === "tool.planned" || event.type === "tool.awaiting_approval" || event.type === "tool.running") next = closeSegment(next, event);
-    const phase = event.type === "tool.output" ? undefined : event.type === "tool.finished"
-      ? (event.payload.ok ? "succeeded" : "failed")
-      : event.type.slice("tool.".length);
+    if (["tool.planned", "tool.awaiting_approval", "tool.running"].includes(event.type)) next = closeSegment(next, event);
+    const phase = toolPhase(event);
     const active = next.active_turn as NonNullable<ViewState["active_turn"]>;
     next.active_turn = {
       ...active,
@@ -268,10 +231,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     };
   } else if (["turn.completed", "turn.failed", "turn.cancelled"].includes(event.type)) {
     if (next.active_turn) {
-      const status = event.type === "turn.completed" ? "completed" : event.type === "turn.cancelled" ? "cancelled" : "failed";
-      const fallback = event.type === "turn.failed"
-        ? `Turn failed: ${String(event.payload.error ?? event.payload.status ?? "unknown error")}`
-        : event.type === "turn.cancelled" ? "Turn cancelled." : "";
+      const status = event.type.slice("turn.".length);
+      let fallback = "";
+      if (event.type === "turn.failed") {
+        fallback = `Turn failed: ${String(event.payload.error ?? event.payload.status ?? "unknown error")}`;
+      } else if (event.type === "turn.cancelled") fallback = "Turn cancelled.";
       next.history = [...next.history, {
         turn_id: event.turn_id,
         run_id: String(event.payload.run_id ?? next.active_turn.run_id ?? ""),
@@ -399,8 +363,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     if (callId) {
       const index = next.timeline.findIndex((item) => item.id === callId);
       const previous = index >= 0 ? next.timeline[index] : { id: callId, kind: "tool" as const };
-      const phase = event.type === "tool.output" ? previous.phase : event.type === "tool.finished"
-        ? (event.payload.ok ? "succeeded" : "failed") : event.type.slice("tool.".length);
+      const phase = toolPhase(event) ?? previous.phase;
       const item = {
         ...previous, phase,
         call_id: callId,

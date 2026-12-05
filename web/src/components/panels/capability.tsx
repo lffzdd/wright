@@ -36,7 +36,9 @@ export function CapabilityPage({ id, title, subtitle, actions, notice, wide = fa
   </section>;
 }
 
-export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ icon, title, children, action }: {
+  icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode;
+}) {
   return <div className="cap-empty">
     {icon && <span className="cap-empty-icon" aria-hidden="true">{icon}</span>}
     <p className="cap-empty-title">{title}</p>
@@ -84,7 +86,10 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   return <SegmentedControl ariaLabel={label} value={value} options={options} onChange={onChange} />;
 }
 
-export function Switch({ label, checked, disabled, compact, title, onChange }: { label: string; checked: boolean; disabled?: boolean; compact?: boolean; title?: string; onChange: (next: boolean) => void }) {
+export function Switch({ label, checked, disabled, compact, title, onChange }: {
+  label: string; checked: boolean; disabled?: boolean; compact?: boolean; title?: string;
+  onChange: (next: boolean) => void;
+}) {
   return <button type="button" className={`switch tgl${compact ? " sm" : ""}`} role="switch" aria-label={label} title={title ?? label} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}><span /></button>;
 }
 

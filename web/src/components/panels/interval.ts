@@ -16,7 +16,9 @@ export function toSeconds(count: number, unit: IntervalUnit): number {
   return count * SECONDS[unit];
 }
 
-export function describeInterval(seconds: number, tr: (key: string, params?: Record<string, string | number>) => string): string {
+export function describeInterval(
+  seconds: number, tr: (key: string, params?: Record<string, string | number>) => string,
+): string {
   const { count, unit } = splitInterval(seconds);
   return count === 1 ? tr(`web.panel.every_one.${unit}`) : tr(`web.panel.every_many.${unit}`, { count });
 }

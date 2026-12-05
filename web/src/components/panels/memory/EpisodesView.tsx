@@ -8,7 +8,11 @@ import { statusLabel } from "../shared";
 import { dayHeading, linkLabel, matches, relativeTime } from "./labels";
 import type { Episode, RunAction } from "./types";
 
-export function EpisodesView({ projectId, episodes, query, run }: { projectId: string; episodes: Episode[]; query: string; run: RunAction }) {
+const EPISODE_TONES: Record<string, string> = { completed: "ok", failed: "danger" };
+
+export function EpisodesView({ projectId, episodes, query, run }: {
+  projectId: string; episodes: Episode[]; query: string; run: RunAction;
+}) {
   const tr = useT();
   const visible = episodes.filter((item) => matches(query, item.goal, item.outcome));
   if (!visible.length) {
@@ -39,7 +43,7 @@ function EpisodeItem({ projectId, episode, run }: { projectId: string; episode: 
   const tr = useT();
   const [open, setOpen] = useState(false);
   const title = episode.goal || episode.id;
-  const tone = episode.status === "completed" ? "ok" : episode.status === "failed" ? "danger" : "neutral";
+  const tone = EPISODE_TONES[episode.status] ?? "neutral";
   const commits = episode.links?.commits ?? [];
   const prs = episode.links?.prs ?? [];
   const forget = async () => {

@@ -38,11 +38,9 @@ export function SearchDialog({
     const request = ++generation.current;
     setPreview(null);
     try {
-      const found = sessionId
-        ? await api.search(sessionId, query.trim(), kind)
-        : projectId
-          ? await api.workspaceSearch(projectId, query.trim(), kind)
-          : null;
+      let found: Awaited<ReturnType<typeof api.search>> | null = null;
+      if (sessionId) found = await api.search(sessionId, query.trim(), kind);
+      else if (projectId) found = await api.workspaceSearch(projectId, query.trim(), kind);
       if (request !== generation.current) return;
       if (!found) { setNotice({ tone: "error", text: tr("web.panel.search_no_workspace") }); return; }
       setResults(found.results);

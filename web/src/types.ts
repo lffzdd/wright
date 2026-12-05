@@ -178,7 +178,10 @@ export type TimelineItem = {
    * Totals for the user run's result row, stamped on the last item of that turn.
    */
   turn_elapsed_ms?: number | null;
-  turn_usage?: { input_tokens?: number | null; output_tokens?: number | null; cache_read_tokens?: number | null; cost_usd?: number | null } | null;
+  turn_usage?: {
+    input_tokens?: number | null; output_tokens?: number | null; cache_read_tokens?: number | null;
+    cost_usd?: number | null;
+  } | null;
   model_turns?: number | null;
   /** Follow-up prompts the agent suggests after a turn; not sent by the server yet. */
   suggestions?: string[];
@@ -341,22 +344,36 @@ export type ChangeAction = "stage" | "unstage" | "discard" | "commit";
 export type ChangeActionResult = { applied: boolean; results?: Array<Record<string, string>>; error?: string };
 export type ReviewSummary = { changes: ReviewChange[]; revision?: string; semantics?: Record<string, string> };
 
-export type WaitReason = { kind: "permission" | "ask_user" | "user_input" | "blocked"; request_ids: string[]; detail?: string };
+export type WaitReason = {
+  kind: "permission" | "ask_user" | "user_input" | "blocked"; request_ids: string[]; detail?: string;
+};
 export type PlanStep = {
   id: string; title: string; status: string; note?: string;
   started_at: number | null; ended_at: number | null; elapsed_ms?: number; wait_reason?: WaitReason;
 };
-export type PlanView = { objective?: string; status?: string; revision?: number; observed_at?: number; steps?: PlanStep[]; wait_reason?: WaitReason };
-export type PolicyDefault = { decision: "allow" | "ask" | "deny"; source: string; reason_code: string; reason_params: Record<string, string> };
+export type PlanView = {
+  objective?: string; status?: string; revision?: number; observed_at?: number; steps?: PlanStep[];
+  wait_reason?: WaitReason;
+};
+export type PolicyDefault = {
+  decision: "allow" | "ask" | "deny"; source: string; reason_code: string; reason_params: Record<string, string>;
+};
 export type EffectivePolicy = {
   operation: "file_read" | "file_write" | "shell";
   defaults: { in_scope: PolicyDefault; outside_scope: PolicyDefault };
   directories: string[];
   read_only: string[];
-  rules: Array<{ effect: "allow" | "ask" | "deny"; scope: "session" | "project" | "user"; rule: Record<string, unknown>; target: string; resource_kind: string; operations: string[]; tool: string; description: string; conditional: boolean; locked?: boolean }>;
+  rules: Array<{
+    effect: "allow" | "ask" | "deny"; scope: "session" | "project" | "user"; rule: Record<string, unknown>;
+    target: string; resource_kind: string; operations: string[]; tool: string; description: string;
+    conditional: boolean; locked?: boolean;
+  }>;
   constraints: string[]; precedence: string[];
 };
-export type SandboxStatus = { platform: string; provider: string; available: boolean; state: "ready" | "setup_required" | "initializing" | "failed"; detail?: string };
+export type SandboxStatus = {
+  platform: string; provider: string; available: boolean; state: "ready" | "setup_required" | "initializing" | "failed";
+  detail?: string;
+};
 /** Server-supplied rule facts, displayed without deriving new authority. */
 export type PermissionResource = Record<string, unknown> & {
   kind?: string; command_match?: string; argv?: string[]; programs?: string[]; cwd?: string; sandbox_key?: string;
@@ -367,7 +384,12 @@ export type PermissionResource = Record<string, unknown> & {
 };
 export type Grants = {
   version: string;
-  grants: Array<{ id: string; source: string; lifetime: string; resource_kind: string; target: string; http_methods?: string[]; operations: string[]; recursive: boolean; cwd?: string; tool?: string; version?: string; project_id?: string; resource?: PermissionResource; command_match?: string; argv?: string[]; sandbox_key?: string; dialect?: string; path?: string; path_match?: string }>;
+  grants: Array<{
+    id: string; source: string; lifetime: string; resource_kind: string; target: string; http_methods?: string[];
+    operations: string[]; recursive: boolean; cwd?: string; tool?: string; version?: string; project_id?: string;
+    resource?: PermissionResource; command_match?: string; argv?: string[]; sandbox_key?: string; dialect?: string;
+    path?: string; path_match?: string;
+  }>;
   sandbox?: SandboxStatus | null;
   sandbox_network_policy?: "deny" | "ask" | "allow";
   sandbox_egress_mode?: "proxy" | "legacy";
@@ -391,7 +413,10 @@ export type Snapshot = {
   queue_depth: number;
   timeline?: TimelineItem[];
   subagents?: Array<{ task_id?: string; parent_id?: string; status?: string; task?: string; ended_at?: string | null }>;
-  accessed_files?: Array<{ path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>; last_calls?: Record<string, string> }>;
+  accessed_files?: Array<{
+    path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
+    last_calls?: Record<string, string>;
+  }>;
   context_breakdown?: ContextBreakdown;
   usage: {
     prompt_tokens: number | null;

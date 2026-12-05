@@ -12,7 +12,9 @@ const ACTOR_ICONS: Record<Change["actor"], ReactNode> = {
   consolidation: <Broom size={13} weight="bold" />,
 };
 
-export function ChangesView({ projectId, changes, query, run }: { projectId: string; changes: Change[]; query: string; run: RunAction }) {
+export function ChangesView({ projectId, changes, query, run }: {
+  projectId: string; changes: Change[]; query: string; run: RunAction;
+}) {
   const tr = useT();
   const visible = changes.filter((item) => matches(query, item.summary, item.note, item.target_id));
   if (!visible.length) {

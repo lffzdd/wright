@@ -24,7 +24,9 @@ function isWorking(session: SessionSummary): boolean {
 
 /** Newest first; a session that has never been saved is newer than any saved one. */
 function byRecency(sessions: SessionSummary[]): SessionSummary[] {
-  const time = (session: SessionSummary) => session.saved_at ? Date.parse(session.saved_at) || 0 : Number.POSITIVE_INFINITY;
+  const time = (session: SessionSummary) => (
+    session.saved_at ? Date.parse(session.saved_at) || 0 : Number.POSITIVE_INFINITY
+  );
   return [...sessions].sort((a, b) => time(b) - time(a));
 }
 
@@ -37,9 +39,11 @@ function sessStatus(state: string, pending?: boolean): "running" | "waiting" | "
 }
 
 // Finished sessions carry no mark: only states that need a second look get one.
+const STATUS_EXTRAS: Record<string, string> = { running: " status-dot running", error: " fail" };
+
 function StateMark({ state, pending }: { state: string; pending?: boolean }) {
   const status = sessStatus(state, pending);
-  const extras = status === "running" ? " status-dot running" : status === "error" ? " fail" : "";
+  const extras = STATUS_EXTRAS[status] ?? "";
   return <span className={`recent-mark sdot st-${status}${extras}`} aria-hidden="true" />;
 }
 
@@ -115,7 +119,9 @@ function projectInitial(name: string): string {
  * The project this sidebar is scoped to, pinned at the top like the reference
  * `.workspace` button. Opens a menu to switch, add or remove projects.
  */
-function ProjectSwitcher({ workspaces, current, fallbackName, fallbackRoot, working, onSwitch, onRegister, onUnregister }: {
+function ProjectSwitcher({
+  workspaces, current, fallbackName, fallbackRoot, working, onSwitch, onRegister, onUnregister,
+}: {
   workspaces: WorkspaceRow[];
   current?: WorkspaceRow;
   fallbackName: string;
@@ -183,7 +189,11 @@ function ProjectSwitcher({ workspaces, current, fallbackName, fallbackRoot, work
   </>;
 }
 
-export function SessionRail({ sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search, footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace, renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onArchive, onClose }: {
+export function SessionRail({
+  sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
+  footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
+  renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onArchive, onClose,
+}: {
   sessions: SessionSummary[];
   selected: string | null;
   onSelect: (session: SessionSummary) => void;

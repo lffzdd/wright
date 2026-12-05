@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
-  McpConfigView, ModelOverview, PermissionDefaultsView, ProviderStatus, RuntimeSetting, RuntimeSettingsView, SecretsView,
-  SkillSwitchesView,
+  McpConfigView, ModelOverview, PermissionDefaultsView, ProviderStatus, RuntimeSetting, RuntimeSettingsView,
+  SecretsView, SkillSwitchesView,
 } from "../../../types";
 import { SettingsPage } from "../SettingsPage";
 
@@ -54,7 +54,9 @@ const overview: ModelOverview = {
   ],
 };
 
-function view(patch: Record<string, Partial<RuntimeSetting>> = {}, models: ModelOverview | null = overview): RuntimeSettingsView {
+function view(
+  patch: Record<string, Partial<RuntimeSetting>> = {}, models: ModelOverview | null = overview,
+): RuntimeSettingsView {
   const base = [
     setting("llm.model", { scopes: ["user", "project"], env: ["OPENAI_MODEL"] }),
     setting("llm.memory_model", { scopes: ["user", "project"] }),

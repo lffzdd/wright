@@ -1,8 +1,9 @@
 import { useT } from "../../i18n";
 
-export const compactTokens = (value: number | null | undefined) => typeof value === "number"
-  ? value >= 1_000 ? `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}k` : String(value)
-  : "unknown";
+export const compactTokens = (value: number | null | undefined) => {
+  if (typeof value !== "number") return "unknown";
+  return value >= 1_000 ? `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}k` : String(value);
+};
 
 /** Circumference of restored's r=15 ring (2π·15). */
 const RING = 94.25;
@@ -19,7 +20,9 @@ export function ContextRing({ total, limit, onClick }: {
 }) {
   const tr = useT();
   const percent = limit ? Math.min(100, Math.round((total / limit) * 100)) : 0;
-  const tone = percent >= 90 ? "full" : percent >= 70 ? "warn" : "";
+  let tone = "";
+  if (percent >= 90) tone = "full";
+  else if (percent >= 70) tone = "warn";
   const label = tr("web.context_usage", { used: compactTokens(total), limit: compactTokens(limit), percent });
   const title = tr("web.context_ring_title", { used: compactTokens(total), limit: compactTokens(limit) });
   const offset = RING * (1 - percent / 100);

@@ -9,25 +9,41 @@ function boot(compact: boolean, permission = false, changedFile = false) {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   const session = { session_id: "history", user_goal: "Review task", active: permission, status: permission ? "waiting_for_input" : "closed", execution_root: "/tmp/demo" };
   const calls: Array<{ path: string; init?: RequestInit }> = [];
+  const diff = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-before\n+after\n";
+  const snapshot = {
+    stream_id: "s", last_seq: 0, session, history: [], timeline: [], active_turn: null, plan: {}, usage: {},
+    pending_interactions: [{ request_id: "approval", kind: "permission", choices: [{ id: "deny", label: "Deny" }] }],
+  };
+  const responseFor = (path: string, init?: RequestInit): unknown => {
+    if (path.includes("/preferences")) {
+      const patch = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+      return {
+        interface_language: "en",
+        theme: "dark",
+        inspector_open: typeof patch.inspector_open === "boolean" ? patch.inspector_open : true,
+        inspector_width: typeof patch.inspector_width === "number" ? patch.inspector_width : null,
+      };
+    }
+    if (path.includes("/workspaces")) {
+      return { selected_project_id: "p", projects: [{ project_id: "p", root: "/tmp/demo", name: "demo" }] };
+    }
+    if (path === "/api/v1/project") return { project_id: "p", name: "demo" };
+    if (changedFile && path.split("?")[0].endsWith("/changes/a.txt")) {
+      return { path: "a.txt", binary: false, truncated: false, revision: "r1", patch: diff };
+    }
+    if (changedFile && /\/changes(\?scope=unstaged)?$/.test(path)) {
+      return {
+        changes: [{ path: "a.txt", status: "M", additions: 1, deletions: 1 }], revision: "r1", baseline: "HEAD", git: true,
+      };
+    }
+    if (path.includes("/preview")) return { session, history: [], timeline: [], usage: {} };
+    if (path.endsWith("/snapshot")) return snapshot;
+    if (path.startsWith("/api/v1/sessions?")) return [session];
+    return { changes: [], rules: [], entries: [] };
+  };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input); calls.push({ path, init });
-    const body = path.includes("/preferences")
-      ? (() => {
-        const patch = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
-        return {
-          interface_language: "en",
-          theme: "dark",
-          inspector_open: typeof patch.inspector_open === "boolean" ? patch.inspector_open : true,
-          inspector_width: typeof patch.inspector_width === "number" ? patch.inspector_width : null,
-        };
-      })()
-      : path.includes("/workspaces") ? { selected_project_id: "p", projects: [{ project_id: "p", root: "/tmp/demo", name: "demo" }] }
-        : path === "/api/v1/project" ? { project_id: "p", name: "demo" }
-          : changedFile && path.split("?")[0].endsWith("/changes/a.txt") ? { path: "a.txt", binary: false, truncated: false, revision: "r1", patch: "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-before\n+after\n" }
-          : changedFile && /\/changes(\?scope=unstaged)?$/.test(path) ? { changes: [{ path: "a.txt", status: "M", additions: 1, deletions: 1 }], revision: "r1", baseline: "HEAD", git: true }
-          : path.includes("/preview") ? { session, history: [], timeline: [], usage: {} }
-            : path.endsWith("/snapshot") ? { stream_id: "s", last_seq: 0, session, history: [], timeline: [], active_turn: null, plan: {}, usage: {}, pending_interactions: [{ request_id: "approval", kind: "permission", choices: [{ id: "deny", label: "Deny" }] }] }
-            : path.startsWith("/api/v1/sessions?") ? [session] : { changes: [], rules: [], entries: [] };
+    const body = responseFor(path, init);
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   }));
   render(<App />);

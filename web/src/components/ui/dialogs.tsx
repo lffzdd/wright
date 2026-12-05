@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { useT } from "../../i18n";
 
 type ConfirmOptions = { title: string; message?: string; confirmLabel?: string; danger?: boolean };
-type PromptOptions = { title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string; multiline?: boolean };
+type PromptOptions = {
+  title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string; multiline?: boolean;
+};
 
 type Request =
   | { id: number; kind: "confirm"; options: ConfirmOptions; resolve: (value: boolean) => void }
@@ -104,8 +106,10 @@ function SmallDialog({ request }: { request: Request }) {
       <h2 id="small-dialog-title">{options.title}</h2>
       {options.message && <p id="small-dialog-message">{options.message}</p>}
       {prompt && (prompt.multiline
-        ? <textarea ref={field} aria-label={options.title} rows={8} value={value} placeholder={prompt.placeholder} onChange={(event) => setValue(event.target.value)} />
-        : <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder} onChange={(event) => setValue(event.target.value)} />)}
+        ? <textarea ref={field} aria-label={options.title} rows={8} value={value} placeholder={prompt.placeholder}
+          onChange={(event) => setValue(event.target.value)} />
+        : <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder}
+          onChange={(event) => setValue(event.target.value)} />)}
       <div className="small-dialog-actions">
         <button type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
         <button ref={confirm} type="submit" className={`button ${danger ? "danger-solid" : "primary"}`} disabled={Boolean(prompt) && !value.trim()}>{options.confirmLabel ?? tr("web.confirm")}</button>

@@ -29,7 +29,9 @@ const initialView = (snapshot: Snapshot): ViewState => ({
  * read-only preview for saved ones. `epoch` changes whenever the view is
  * replaced, so async work started for an older view can tell it is stale.
  */
-export function useSessionStream({ selected, browsing, setBrowsing, sessions, workspaceId, refreshSessions, draftsRef, updateDraft, setFatal }: {
+export function useSessionStream({
+  selected, browsing, setBrowsing, sessions, workspaceId, refreshSessions, draftsRef, updateDraft, setFatal,
+}: {
   selected: string | null;
   browsing: Browsing;
   setBrowsing: Dispatch<SetStateAction<Browsing>>;
@@ -152,7 +154,9 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
         const parsed = parseEvent(body, { sessionId, streamId: streamId.current });
         if (!parsed.ok) {
           if (parsed.reason === "malformed" || parsed.reason === "session") return;
-          setState((current) => current && current.session.session_id === sessionId ? { ...current, resync: true } : current);
+          setState((current) => (
+            current && current.session.session_id === sessionId ? { ...current, resync: true } : current
+          ));
           return;
         }
         const event = parsed.event;
@@ -185,7 +189,11 @@ export function useSessionStream({ selected, browsing, setBrowsing, sessions, wo
       if (sessionGone(error)) { setBrowsing("preview"); refreshSessions().catch(() => undefined); return; }
       setFatal(String(error));
     });
-    return () => { epoch.current += 1; if (retryTimer !== undefined) window.clearTimeout(retryTimer); socket.current?.close(); };
+    return () => {
+      epoch.current += 1;
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      socket.current?.close();
+    };
   }, [selected, browsing, refreshSessions, updateDraft, draftsRef, setBrowsing, setFatal]);
 
   // Read at load time only: the list refreshes every few seconds and must not reload the preview.

@@ -174,7 +174,8 @@ export function Composer({
         commandId, prompt, current.attachments.map((item) => item.id),
         (current.documents ?? []).map((item) => item.id), current.references ?? [],
       );
-      const next = commandAfter(outcome === "accepted" ? "accepted" : outcome === "rejected" ? "rejected" : "disconnected");
+      const settled = outcome === "accepted" || outcome === "rejected";
+      const next = commandAfter(settled ? outcome : "disconnected");
       if (next.phase === "accepted") updateDraft(sessionId, (item) => item.commandId === commandId ? emptyDraft() : item);
       else updateDraft(sessionId, (item) => ({
         ...item,
@@ -230,7 +231,8 @@ export function Composer({
       onPick={applyMenu}
     />}
     {chooseEnvironment && (
-      <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git} workLabel={workLabel} />
+      <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git}
+        workLabel={workLabel} />
     )}
     {(draft.attachments.length > 0 || (draft.documents ?? []).length > 0 || (draft.references ?? []).length > 0 || (draft.localFiles ?? []).length > 0 || draft.command) && <div className="attachments chips">
       {draft.attachments.map((attachment) => <span className="att chip" key={attachment.id}><span>{attachment.filename}</span><button type="button" aria-label={tr("web.remove", { name: attachment.filename })} onClick={() => {

@@ -118,7 +118,7 @@ describe("web startup", () => {
 
   it("restores the latest session instead of a blank draft", async () => {
     window.location.hash = "#bootstrap=secret";
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path.includes("/auth/exchange")) return jsonResponse({ ok: true });
       if (path.includes("/preferences")) {

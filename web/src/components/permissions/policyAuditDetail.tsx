@@ -10,8 +10,10 @@ function ruleFingerprint(rule: { effect: string; scope: string; target: string }
   return `${rule.effect}:${rule.scope}:${rule.target}`;
 }
 
+const DECISIONS = new Set(["allow", "ask", "deny"]);
+
 function decisionClass(decision: string) {
-  return decision === "allow" ? "allow" : decision === "ask" ? "ask" : decision === "deny" ? "deny" : "unknown";
+  return DECISIONS.has(decision) ? decision : "unknown";
 }
 
 function mergeSessionScope(policies: EffectivePolicy[]) {

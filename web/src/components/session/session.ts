@@ -64,7 +64,7 @@ export function isToday(iso?: string): boolean {
   if (!Number.isFinite(timestamp)) return false;
   const date = new Date(timestamp);
   const now = new Date();
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  return date.toDateString() === now.toDateString();
 }
 
 export function sessionTitle(session: { session_id: string; user_goal?: string }, tr: typeof t): string {
@@ -94,7 +94,9 @@ export function conversationMarkdown(title: string, timeline: TimelineItem[], tr
 
 /** Turns a title into a file name that every desktop OS accepts. */
 export function markdownFileName(title: string): string {
-  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  // Control characters become spaces too; runs of spaces collapse below.
+  const printable = Array.from(title, (char) => char.charCodeAt(0) < 0x20 ? " " : char).join("");
+  const base = printable.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   return `${base || "conversation"}.md`;
 }
 

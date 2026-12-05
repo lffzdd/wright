@@ -97,7 +97,9 @@ async function tokenize(code: string, lang: string): Promise<Token[][] | null> {
   if (!grammars.has(lang)) grammars.set(lang, grammar().then((module) => hl.loadLanguage((module as { default: Parameters<HighlighterCore["loadLanguage"]>[0] }).default)));
   await grammars.get(lang);
   const { tokens } = hl.codeToTokens(code, { lang, themes: { light: "github-light", dark: "github-dark" }, defaultColor: false });
-  return tokens.map((line) => line.map((token) => ({ content: token.content, style: token.htmlStyle as Record<string, string> | undefined })));
+  return tokens.map((line) => line.map((token) => ({
+    content: token.content, style: token.htmlStyle as Record<string, string> | undefined,
+  })));
 }
 
 /**
@@ -109,7 +111,9 @@ export function useHighlight(code: string, lang: string | undefined): Token[][] 
   useEffect(() => {
     if (!lang || !GRAMMARS[lang] || !code || code.length > MAX_CHARS || IN_TESTS) return;
     let live = true;
-    tokenize(code, lang).then((lines) => { if (live && lines) setState({ code, lang, lines }); }).catch(() => undefined);
+    tokenize(code, lang).then((lines) => {
+      if (live && lines) setState({ code, lang, lines });
+    }).catch(() => undefined);
     return () => { live = false; };
   }, [code, lang]);
   return state && state.code === code && state.lang === lang ? state.lines : null;

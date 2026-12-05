@@ -5,12 +5,14 @@ test("reasoning stays ordered and expanded after completion", async ({ page }) =
   const snapshot = { stream_id: "stream", last_seq: 0, session, history: [], timeline: [], active_turn: null, plan: {}, pending_interactions: [], usage: {} };
   await page.route("**/api/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    const json = path.endsWith("/project") ? { project_id: "p", name: "Test", project_root: "/tmp/test" }
-      : path.endsWith("/sessions") ? [session]
-      : path.endsWith("/snapshot") ? snapshot
-      : path.endsWith("/preferences") ? { interface_language: "en" }
-      : path.endsWith("/workspaces") ? { projects: [] }
-      : {};
+    const responses: Array<[string, unknown]> = [
+      ["/project", { project_id: "p", name: "Test", project_root: "/tmp/test" }],
+      ["/sessions", [session]],
+      ["/snapshot", snapshot],
+      ["/preferences", { interface_language: "en" }],
+      ["/workspaces", { projects: [] }],
+    ];
+    const json = responses.find(([suffix]) => path.endsWith(suffix))?.[1] ?? {};
     await route.fulfill({ json });
   });
   let socket: WebSocketRoute | undefined;
