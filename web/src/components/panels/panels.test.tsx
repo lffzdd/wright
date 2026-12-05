@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Inspector } from "../inspector/Inspector";
 import type { ViewState } from "../../types";
 import { MemoryPage } from "./memory/MemoryPage";
-import { RulesPage } from "./RulesPage";
+import { SkillsPage } from "./SkillsPage";
 import { SchedulesPage } from "./SchedulesPage";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsPage } from "./SettingsPage";
@@ -183,20 +183,20 @@ describe("workspace panels", () => {
     await vi.waitFor(() => expect(posts).toEqual([{ content: "Rotate staging keys", due: "2026-12-01" }]));
   });
 
-  it("requires a rule id and body before saving", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => ({ rules: [] }) })));
-    render(<RulesPage projectId="ws" />);
-    expect(await screen.findByText("No rules.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "New rule" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Rule id and body are required.");
+  it("requires a skill id and instructions before saving", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, statusText: "OK", json: async () => ({ skills: [] }) })));
+    render(<SkillsPage projectId="ws" />);
+    expect(await screen.findByText("No skills.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New skill" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Skill id and instructions are required.");
   });
 
-  it("hides the rule form until a workspace is selected", () => {
-    render(<RulesPage projectId={null} />);
+  it("hides the skill form until a workspace is selected", () => {
+    render(<SkillsPage projectId={null} />);
     expect(screen.getByText("No project is selected.")).toBeTruthy();
-    expect(screen.queryByLabelText("Rule id")).toBeNull();
-    expect(screen.queryByRole("button", { name: "New rule" })).toBeNull();
+    expect(screen.queryByLabelText("Skill id")).toBeNull();
+    expect(screen.queryByRole("button", { name: "New skill" })).toBeNull();
   });
 
   it("describes schedule intervals in words and pauses with the switch", async () => {

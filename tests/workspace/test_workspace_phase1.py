@@ -54,7 +54,6 @@ from wright.application.workspace.modes import (
     PLAN_OPERATIONS,
     tool_visible,
 )
-from wright.application.workspace.rules import delete_rule, list_rules, save_rule
 from wright.application.workspace.schedule_api import (
     create_schedule,
     delete_schedule,
@@ -67,6 +66,11 @@ from wright.application.workspace.search import (
     search_content,
     search_symbols,
     search_tasks,
+)
+from wright.application.workspace.skill_files import (
+    delete_skill,
+    list_skills,
+    save_skill,
 )
 from wright.application.workspace.timeline import (
     project_accessed_files,
@@ -546,13 +550,13 @@ def test_memory_and_rules_are_project_scoped(tmp_path: Path, monkeypatch):
         forget(service, created["id"], bound_project_id=project_id(one), confirm=False)
     assert forget(service, created["id"], bound_project_id=project_id(one), confirm=True)["deleted"]
 
-    saved = save_rule(one, skill_store(), "review-notes", scope="project", description="Review notes", body="Be precise.")
+    saved = save_skill(one, skill_store(), "review-notes", scope="project", description="Review notes", body="Be precise.")
     assert saved["id"] == "review-notes"
-    assert any(item.get("id") == "review-notes" for item in list_rules(one, skill_store())["rules"])
-    assert all(item.get("id") != "review-notes" for item in list_rules(two, skill_store())["rules"])
+    assert any(item.get("id") == "review-notes" for item in list_skills(one, skill_store())["skills"])
+    assert all(item.get("id") != "review-notes" for item in list_skills(two, skill_store())["skills"])
     with pytest.raises(Exception, match="confirmation"):
-        delete_rule(one, skill_store(), "review-notes", scope="project", confirm=False)
-    assert delete_rule(one, skill_store(), "review-notes", scope="project", confirm=True)["deleted"] is True
+        delete_skill(one, skill_store(), "review-notes", scope="project", confirm=False)
+    assert delete_skill(one, skill_store(), "review-notes", scope="project", confirm=True)["deleted"] is True
 
 
 def test_schedule_survives_reopen_and_delete_keeps_history(tmp_path: Path, monkeypatch):

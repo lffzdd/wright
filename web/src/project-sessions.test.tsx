@@ -41,7 +41,7 @@ function setup(options: { resumeGate?: Promise<void>; failFirstSubmit?: boolean 
       if (options.failFirstSubmit && submissions === 1) return json({ detail: "Temporary transport failure" }, 503);
       return json({ accepted: true });
     }
-    return json({ changes: [], rules: [], entries: [], ok: true });
+    return json({ changes: [], skills: [], rules: [], entries: [], ok: true });
   }));
   render(<App />);
   return { calls, sessions };

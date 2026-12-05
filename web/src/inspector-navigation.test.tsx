@@ -39,7 +39,7 @@ function boot(compact: boolean, permission = false, changedFile = false) {
     if (path.includes("/preview")) return { session, history: [], timeline: [], usage: {} };
     if (path.endsWith("/snapshot")) return snapshot;
     if (path.startsWith("/api/v1/sessions?")) return [session];
-    return { changes: [], rules: [], entries: [] };
+    return { changes: [], skills: [], rules: [], entries: [] };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input); calls.push({ path, init });

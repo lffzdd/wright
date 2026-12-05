@@ -35,13 +35,6 @@ from ...application.workspace.memory_view import (
     update_commitment,
     update_fact,
 )
-from ...application.workspace.rules import (
-    RuleError,
-    delete_rule,
-    get_rule,
-    list_rules,
-    save_rule,
-)
 from ...application.workspace.schedule_api import (
     ScheduleApiError,
     create_schedule,
@@ -68,6 +61,13 @@ from ...application.workspace.session_commands import (
 )
 from ...application.workspace.session_commands import (
     revoke_grant as revoke_session_grant,
+)
+from ...application.workspace.skill_files import (
+    SkillFileError,
+    delete_skill,
+    get_skill,
+    list_skills,
+    save_skill,
 )
 from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
@@ -565,26 +565,26 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except MemoryViewError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @router.get("/workspaces/{registered_id}/rules")
-    def rules(registered_id: str, request: Request) -> dict[str, Any]:
+    @router.get("/workspaces/{registered_id}/skills")
+    def skills(registered_id: str, request: Request) -> dict[str, Any]:
         require(request)
-        return list_rules(resolve_project_root(manager, registered_id), skill_store())
+        return list_skills(resolve_project_root(manager, registered_id), skill_store())
 
-    @router.get("/workspaces/{registered_id}/rules/{skill_id}")
-    def rule(registered_id: str, skill_id: str, request: Request) -> dict[str, Any]:
+    @router.get("/workspaces/{registered_id}/skills/{skill_id}")
+    def skill(registered_id: str, skill_id: str, request: Request) -> dict[str, Any]:
         require(request)
         try:
-            return get_rule(resolve_project_root(manager, registered_id), skill_store(), skill_id)
-        except RuleError as exc:
+            return get_skill(resolve_project_root(manager, registered_id), skill_store(), skill_id)
+        except SkillFileError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @router.put("/workspaces/{registered_id}/rules/{skill_id}")
-    def put_rule(registered_id: str, skill_id: str, body: SkillBody, request: Request) -> dict[str, Any]:
+    @router.put("/workspaces/{registered_id}/skills/{skill_id}")
+    def put_skill(registered_id: str, skill_id: str, body: SkillBody, request: Request) -> dict[str, Any]:
         require(request)
         if body.scope not in {"project", "user"}:
             raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
-            return save_rule(
+            return save_skill(
                 resolve_project_root(manager, registered_id),
                 skill_store(),
                 skill_id,
@@ -594,25 +594,25 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 allowed_tools=body.allowed_tools,
                 confirm=body.confirm,
             )
-        except RuleError as exc:
+        except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @router.delete("/workspaces/{registered_id}/rules/{skill_id}")
-    def remove_rule(
+    @router.delete("/workspaces/{registered_id}/skills/{skill_id}")
+    def remove_skill(
         registered_id: str, skill_id: str, body: SkillBody, request: Request,
     ) -> dict[str, Any]:
         require(request)
         if body.scope not in {"project", "user"}:
             raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
-            return delete_rule(
+            return delete_skill(
                 resolve_project_root(manager, registered_id),
                 skill_store(),
                 skill_id,
                 scope=body.scope,  # type: ignore[arg-type]
                 confirm=body.confirm,
             )
-        except RuleError as exc:
+        except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.get("/sessions/{session_id}/schedules")

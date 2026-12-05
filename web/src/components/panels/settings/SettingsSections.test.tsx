@@ -160,6 +160,16 @@ it("shows memory counts, storage directory, and jumps to MemoryPage", async () =
   expect(openMemory).toHaveBeenCalledTimes(1);
 });
 
+it("jumps from the Skills switches to the skill files page", async () => {
+  stubApi();
+  const openSkills = vi.fn();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenSkills={openSkills} />);
+  openSection("Tools");
+
+  fireEvent.click(await screen.findByRole("button", { name: "Edit skill files" }));
+  expect(openSkills).toHaveBeenCalledTimes(1);
+});
+
 it("groups compaction into Context & cost, aligns stacked row menus in row-top, and moves refresh to Advanced", async () => {
   stubApi();
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);

@@ -44,7 +44,7 @@ function writeShowKeys(value: boolean) {
 
 export function SettingsPage({
   theme, thoughtStyle = "quiet", inspectorOpen, save, projectId = null,
-  section: requestedSection, onSection, onClose, onOpenMemory, onRuntimeSaved, onPermissionDefault,
+  section: requestedSection, onSection, onClose, onOpenMemory, onOpenSkills, onRuntimeSaved, onPermissionDefault,
   onConfigurationApplied, liveMcp, shown = true,
 }: {
   theme: "dark" | "light" | "system";
@@ -56,6 +56,7 @@ export function SettingsPage({
   onSection?: (section: SectionId) => void;
   onClose?: () => void;
   onOpenMemory?: () => void;
+  onOpenSkills?: () => void;
   liveMcp?: SectionContext["liveMcp"];
   shown?: boolean;
   onPermissionDefault?: (mode: string) => void;
@@ -91,7 +92,7 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, hooks, showKeys, liveMcp, onOpenMemory,
+    secrets, permissions, skills, mcp, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();

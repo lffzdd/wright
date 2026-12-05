@@ -1,4 +1,4 @@
-import { Brain, Clock, MagnifyingGlass, Scroll, Warning, X } from "@phosphor-icons/react";
+import { Brain, Clock, MagnifyingGlass, PuzzlePiece, Warning, X } from "@phosphor-icons/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
@@ -25,7 +25,7 @@ import { Inspector } from "./components/inspector/Inspector";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
 import { MemoryPage } from "./components/panels/memory/MemoryPage";
-import { RulesPage } from "./components/panels/RulesPage";
+import { SkillsPage } from "./components/panels/SkillsPage";
 import { SchedulesPage } from "./components/panels/SchedulesPage";
 import { SearchDialog } from "./components/panels/SearchDialog";
 import { SettingsPage } from "./components/panels/SettingsPage";
@@ -46,7 +46,7 @@ import { OpenFileContext } from "./components/code/openFile";
 
 type Panel = null | "search";
 /** A capability screen that replaces the conversation in the main area. */
-type Page = null | "memory" | "rules" | "schedules";
+type Page = null | "memory" | "skills" | "schedules";
 /** Runs `close` when `open`; says whether it did, for the Escape chain. */
 const closeIf = (open: boolean, close: () => void) => {
   if (open) close();
@@ -252,7 +252,7 @@ export default function App() {
         onRenameSubmit={renameSession}
         onArchive={(session) => actions.archiveSession(session.session_id).catch(fail)}
         onClose={(session) => actions.closeSession(session).catch(fail)}
-        nav={<>{navRow("memory", Brain)}{navRow("rules", Scroll)}{navRow("schedules", Clock)}</>}
+        nav={<>{navRow("memory", Brain)}{navRow("skills", PuzzlePiece)}{navRow("schedules", Clock)}</>}
       >
         {!workspaces.workspaces.length && <p className="empty-small">{tr("web.launch_project")}</p>}
       </SessionRail>
@@ -273,7 +273,7 @@ export default function App() {
       {page ? <main className="conversation capability-main">
         <div className="capability-rail">{railToggle}</div>
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
-        {page === "rules" && <RulesPage projectId={selectedProjectId || null} />}
+        {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
         {page === "schedules" && <SchedulesPage sessionId={selected} projectId={selectedProjectId || null} />}
       </main> : <main className="conversation">
         {state ? <>
@@ -387,7 +387,8 @@ export default function App() {
       thoughtStyle={appearance.thoughtStyle} inspectorOpen={inspectorOpen} liveMcp={liveMcp}
       save={savePreference} projectId={selectedProjectId || null} section={settings.section}
       shown={settings.shown} onSection={settings.setSection} onClose={settings.close}
-      onOpenMemory={() => { settings.close(); setPage("memory"); setRailOpen(false); }} />}
+      onOpenMemory={() => { settings.close(); setPage("memory"); setRailOpen(false); }}
+      onOpenSkills={() => { settings.close(); setPage("skills"); setRailOpen(false); }} />}
     {addingWorkspace && <AddWorkspaceDialog close={() => setAddingWorkspace(false)} register={async (path) => {
       await workspaces.registerWorkspace(path);
       await refreshSessions();

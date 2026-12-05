@@ -19,7 +19,7 @@ Changes 当前行为和验收标准见 [Changes 功能约定](changes-contract.m
 | 全局搜索 | C | `search_files`、`search_content`（`kind=content`）、`search_symbols`（`kind=symbol`）、`search_tasks`。符号来自 Python `ast` 或 js/ts/go/rs 的定义正则，不是正文检索。 |
 | 执行时间线 | B | `timeline.project_timeline` 读 `message_records` 和 `tool_executions`。文本、工具、`shell`、`edit`/`write`、待处理交互分别投影。身份是消息 id、call id、request id。快照带 `timeline`，并保留原有 `stream_id` / `last_seq`。 |
 | 计划、已访问文件、子 Agent | A + B | 计划仍是 `plan_manager.snapshot()`。`accessed_files` 来自工具参数里的路径。`subagents` 来自 `AgentControlPlane.tree()`，不用正文推断完成。 |
-| Memory & Rules | A + B | 记忆走 `MemoryService`，项目 id 取会话自己的 `project_root`，只能改全局、个人空间和本项目的记录。删除要 `confirm`，见 [memory.md](memory.md)。规则是 skill 文件，走 `write_skill` / `scan_skills`。`allowed-tools` 只是建议，不授予权限。覆盖和删除都要确认。 |
+| Memory & Skills | A + B | 记忆走 `MemoryService`，项目 id 取会话自己的 `project_root`，只能改全局、个人空间和本项目的记录。删除要 `confirm`，见 [memory.md](memory.md)。Skills 页面管理 skill 文件，走 `write_skill` / `scan_skills`。`allowed-tools` 只是建议，不授予权限。覆盖和删除都要确认。 |
 | 定时任务 | A + C | 创建、修改、暂停、恢复、删除走 `SchedulingService` 和会话上的共享 `AutonomyStore`。项目级 `GET /workspaces/{id}/schedules` 以及 `POST .../schedules/{id}/{pause\|resume\|update\|delete}` 直接读写项目任务库，会话关闭后状态仍在。有执行记录的删除保留 `cancelled` 行。 |
 | 模型、Agent/Plan/Ask、权限策略 | A + C | 模型仍是 `POST /sessions/{id}/model`。`POST /sessions/{id}/policy` 在会话空闲且没有待回答交互时写入 `interaction_mode` 和 `permission_mode`，下一次权限决议生效，不改已经发出的调用授权。Ask 的操作集是读、内部读、网络读、用户交互；Plan 再加 `plan_update`。两者同时收紧工具名单。`bypass` 不能放宽这两层，拒绝规则和受保护路径仍然优先。 |
 | 输入、图片、文件、@、/ | A + C | 图片仍走附件接口。非图片走 `POST /sessions/{id}/documents`，文件存在会话状态目录，提交时把文本内联进已接受的命令载荷。`GET /commands` 只列出 `dispatch_slash` 真正执行的命令。`@` 选择使用文件搜索和文件读取接口，组合输入框留给下一阶段。 |
@@ -116,7 +116,7 @@ Changes 当前行为和验收标准见 [Changes 功能约定](changes-contract.m
 - 权限、拒绝、不同范围、撤销 → websocket `interaction.respond`，`GET/POST /sessions/{id}/grants` → 浏览器上的四个选项文案和范围来自后端；点击 Allow once 后服务端快照 `pending_interactions` 为 0；pytest 覆盖撤销和目录授权 → 按钮纵向排开，不再互相遮挡 → 没有在这次浏览器里点 Deny 或撤销一条已保存规则。
 - Agent / Plan / Ask → `POST /sessions/{id}/policy`，`PermissionPolicy` → 下拉受会话字段控制；pytest 断言 Ask 在 bypass 下仍受操作上限；浏览器把模式显示为 Agent / 默认 → 忙碌或有待回答交互时策略接口返回 409，输入框显示失败原因 → 没有在浏览器里把这条正在等待的任务改成 Ask 再执行工具。
 - @、/、搜索和跳转 → `GET /commands`、`search`、`GET /file` → 浏览器搜索 README，返回 1 条，点击后检查器切到文件并显示 `# Wright preview` → 符号搜索的浏览器点击没有单独再做一次；pytest 已区分符号和正文。
-- Memory & Rules → `memory_view.py`、`rules.py` → pytest 覆盖项目隔离、确认删除 → 浏览器打开了入口，没有在预览项目里改用户的真实记忆 → 对话框标签仍是英文。
+- Memory & Skills → `memory_view.py`、`skill_files.py` → pytest 覆盖项目隔离、确认删除 → 浏览器打开了入口，没有在预览项目里改用户的真实记忆 → 对话框标签仍是英文。
 - 定时任务 → `schedule_api.py`，面板的 Edit 调用 `update` → pytest 覆盖暂停、恢复、有历史时的保留删除 → 创建和编辑不再要求把“没有会话就不能改”套到已有任务上 → 浏览器没有提交一条新的定时任务。
 - Task / Files / Changes / Permissions / Context → 检查器五个页签 → 变更页列出 `README.md` 为 preexisting，以及任务写出的 `preview-note.txt`；上下文显示 `32292 / 200000`，分类相加等于估计值，并分开写 Billing 0 → 非 git 目录的 changes 仍是错误提示，不会写成工作区干净。
 - 接受审阅与回退 → `SessionChangeJournal`，`POST /review/accept|revert` → 新增测试 `test_rename_of_a_clean_file_reverts_without_touching_other_work`：已提交文件被重命名后可以成对回退；把任务前就改过的 `kept.txt` 放进同一批时整批拒绝，该文件内容不变 → 回退基于 before 字节和当前哈希。冲突或 preexisting 不会覆盖 → 没有在用户仓库或预览仓库里点击回退。

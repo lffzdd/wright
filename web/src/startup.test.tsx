@@ -44,7 +44,7 @@ describe("web startup", () => {
         });
       }
       if (path.startsWith("/api/v1/sessions?")) return jsonResponse([session]);
-      return jsonResponse({ changes: [], rules: [] });
+      return jsonResponse({ changes: [], skills: [], rules: [] });
     }));
     render(<App />);
     await screen.findByRole("button", { name: /Files accessed\s*1 files/ });

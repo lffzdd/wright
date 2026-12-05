@@ -30,6 +30,7 @@ export type SectionContext = {
   projectId: string | null;
   configurationApplied: () => void;
   onOpenMemory?: () => void;
+  onOpenSkills?: () => void;
   searching: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */

@@ -1,26 +1,26 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
-export type CapabilityCounts = { memory: number | null; rules: number | null; schedules: number | null };
+export type CapabilityCounts = { memory: number | null; skills: number | null; schedules: number | null };
 
 /**
- * Counts shown next to Memory, Rules and Schedules in the sidebar. They belong
+ * Counts shown next to Memory, Skills and Schedules in the sidebar. They belong
  * to the workspace, so they show even with no task open; they reload when a
  * capability page closes, since it may have changed them.
  */
 export function useCapabilityCounts(projectId: string, pageOpen: boolean): CapabilityCounts {
-  const [counts, setCounts] = useState<CapabilityCounts>({ memory: null, rules: null, schedules: null });
+  const [counts, setCounts] = useState<CapabilityCounts>({ memory: null, skills: null, schedules: null });
   useEffect(() => {
     if (pageOpen) return;
     if (!projectId) {
-      setCounts({ memory: null, rules: null, schedules: null });
+      setCounts({ memory: null, skills: null, schedules: null });
       return;
     }
     let current = true;
     const loadCounts = async () => {
-      const [memoryResult, rulesResult, schedulesResult] = await Promise.allSettled([
+      const [memoryResult, skillsResult, schedulesResult] = await Promise.allSettled([
         api.memory(projectId),
-        api.rules(projectId),
+        api.skillFiles(projectId),
         api.projectSchedules(projectId),
       ]);
       if (!current) return;
@@ -33,8 +33,8 @@ export function useCapabilityCounts(projectId: string, pageOpen: boolean): Capab
         memory: memoryResult.status === "fulfilled"
           ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length + commitments.filter((item) => item.status === "open").length
           : null,
-        rules: rulesResult.status === "fulfilled"
-          ? (rulesResult.value.rules ?? []).filter((rule) => typeof rule.id === "string" && rule.id.length > 0).length
+        skills: skillsResult.status === "fulfilled"
+          ? (skillsResult.value.skills ?? []).filter((skill) => typeof skill.id === "string" && skill.id.length > 0).length
           : null,
         schedules: schedulesResult.status === "fulfilled" ? schedulesResult.value.length : null,
       });

@@ -57,7 +57,7 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
       id: name, group: "search", terms: `${name} ${tr("web.tools.search_key")}`,
       node: <SecretRow name={name} hint={tr(`web.tools.key.${name}`)} secrets={ctx.secrets} />,
     })),
-    { id: "skills", group: "skills", terms: skillTerms, node: <SkillsCard skills={ctx.skills} /> },
+    { id: "skills", group: "skills", terms: skillTerms, node: <SkillsCard skills={ctx.skills} onOpenSkills={ctx.onOpenSkills} /> },
     ctx.row("hooks.config", {}, "hooks"),
     { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksList hooks={ctx.hooks} /> },
   ]);
@@ -82,7 +82,7 @@ export function mcpEntries(ctx: SectionContext): Entry[] {
   }];
 }
 
-function SkillsCard({ skills }: { skills: SkillSwitchesState }) {
+function SkillsCard({ skills, onOpenSkills }: { skills: SkillSwitchesState; onOpenSkills?: () => void }) {
   const tr = useT();
   const view = skills.data;
   if (!view) return skills.error ? <p className="settings-problem settings-gated" role="alert">{skills.error}</p> : null;
@@ -98,6 +98,9 @@ function SkillsCard({ skills }: { skills: SkillSwitchesState }) {
         onChange={(next) => { skills.toggle(skill.id, next).catch(() => undefined); }} />
     </div>)}
     {view.errors.map((error) => <p key={error} className="settings-problem settings-gated">{error}</p>)}
+    {onOpenSkills && <button type="button" className="button sbtn skill-files-open" onClick={onOpenSkills}>
+      {tr("web.skills.manage_open")}<Icon name="chevron" size={12} />
+    </button>}
   </div>;
 }
 

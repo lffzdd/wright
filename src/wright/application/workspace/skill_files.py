@@ -1,6 +1,6 @@
-"""Project and user skill rules.
+"""Project and user skill files.
 
-Skills are the stored rules the agent catalog can load. Writes go through
+Skills are the stored instructions the agent catalog can load. Writes go through
 the skill store, which checks the id and refuses paths outside the directory.
 A model tool is not given this writer.
 """
@@ -22,11 +22,11 @@ from ...domain.model.skills import SkillNotFoundError, SkillStoreError
 Scope = Literal["project", "user"]
 
 
-class RuleError(ValueError):
+class SkillFileError(ValueError):
     pass
 
 
-def list_rules(project_root: Path, store: ISkillStore) -> dict[str, Any]:
+def list_skills(project_root: Path, store: ISkillStore) -> dict[str, Any]:
     directories = skill_directories(project_root)
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -44,17 +44,17 @@ def list_rules(project_root: Path, store: ISkillStore) -> dict[str, Any]:
             rows.append({"scope": scope, "error": error})
     return {
         "project_id": project_id(project_root),
-        "rules": rows,
+        "skills": rows,
         "note": "allowed-tools is a suggestion. It does not grant permission.",
     }
 
 
-def get_rule(project_root: Path, store: ISkillStore, skill_id: str) -> dict[str, Any]:
+def get_skill(project_root: Path, store: ISkillStore, skill_id: str) -> dict[str, Any]:
     definition, scope = _load(project_root, store, skill_id)
     return {**_public(definition), "scope": scope, "body": definition.body}
 
 
-def save_rule(
+def save_skill(
     project_root: Path,
     store: ISkillStore,
     skill_id: str,
@@ -70,9 +70,9 @@ def save_rule(
         normalized = store.normalize_id(skill_id)
         path = store.file_path(directory, normalized)
     except SkillStoreError as exc:
-        raise RuleError(str(exc)) from exc
+        raise SkillFileError(str(exc)) from exc
     if path.is_file() and not confirm:
-        raise RuleError("confirmation is required to replace an existing rule")
+        raise SkillFileError("confirmation is required to replace an existing skill")
     try:
         written = store.write(
             directory,
@@ -84,23 +84,23 @@ def save_rule(
         )
         definition = store.load(written, normalized)
     except SkillStoreError as exc:
-        raise RuleError(str(exc)) from exc
+        raise SkillFileError(str(exc)) from exc
     return {**_public(definition), "scope": scope, "body": definition.body}
 
 
-def delete_rule(project_root: Path, store: ISkillStore, skill_id: str, *, scope: Scope, confirm: bool) -> dict[str, Any]:
+def delete_skill(project_root: Path, store: ISkillStore, skill_id: str, *, scope: Scope, confirm: bool) -> dict[str, Any]:
     if not confirm:
-        raise RuleError("confirmation is required")
+        raise SkillFileError("confirmation is required")
     directory = _directory(project_root, scope)
     try:
         normalized = store.normalize_id(skill_id)
         path = store.file_path(directory, normalized)
     except SkillStoreError as exc:
-        raise RuleError(str(exc)) from exc
+        raise SkillFileError(str(exc)) from exc
     if path.is_symlink() or path.parent.is_symlink():
-        raise RuleError("refusing to delete a symlinked rule")
+        raise SkillFileError("refusing to delete a symlinked skill")
     if not path.is_file():
-        raise RuleError("rule was not found")
+        raise SkillFileError("skill was not found")
     path.unlink()
     parent = path.parent
     if parent.is_dir() and not any(parent.iterdir()):
@@ -113,7 +113,7 @@ def _directory(project_root: Path, scope: str) -> Path:
         return project_skills_dir(project_root)
     if scope == "user":
         return user_skills_dir()
-    raise RuleError("scope must be project or user")
+    raise SkillFileError("scope must be project or user")
 
 
 def _load(project_root: Path, store: ISkillStore, skill_id: str):
@@ -125,7 +125,7 @@ def _load(project_root: Path, store: ISkillStore, skill_id: str):
         try:
             path = store.file_path(directory, skill_id)
         except SkillStoreError as exc:
-            raise RuleError(str(exc)) from exc
+            raise SkillFileError(str(exc)) from exc
         if not path.is_file():
             continue
         try:
@@ -133,8 +133,8 @@ def _load(project_root: Path, store: ISkillStore, skill_id: str):
         except (SkillStoreError, SkillNotFoundError) as exc:
             last = exc
     if last is not None:
-        raise RuleError(str(last)) from last
-    raise RuleError("rule was not found")
+        raise SkillFileError(str(last)) from last
+    raise SkillFileError("skill was not found")
 
 
 def _public(definition: Any) -> dict[str, Any]:
@@ -144,4 +144,4 @@ def _public(definition: Any) -> dict[str, Any]:
     return meta
 
 
-__all__ = ["RuleError", "delete_rule", "get_rule", "list_rules", "save_rule"]
+__all__ = ["SkillFileError", "delete_skill", "get_skill", "list_skills", "save_skill"]
