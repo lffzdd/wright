@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useT } from "../../i18n";
 import type { TerminalPanelState } from "../../app/useTerminalPanel";
 import type { ViewState } from "../../types";
-import { shellCallFromTimeline, type ShellCall } from "../cards/ToolCard";
+import { isShellItem, shellCallFromTimeline, type ShellCall } from "../cards/ToolCard";
 import { TerminalPanel } from "./TerminalPanel";
 import { useUserShells } from "./useUserShells";
 
@@ -19,7 +19,7 @@ export function SessionTerminal({ panel, projectId, state, onShow, onAsk }: {
   const shells = useUserShells(projectId);
   const timeline = state.timeline;
   const calls = useMemo(() => (timeline ?? [])
-    .filter((item) => item.kind === "shell" || item.name === "shell")
+    .filter(isShellItem)
     .map(shellCallFromTimeline), [timeline]);
   const onFix = onAsk ? (call: ShellCall) => onAsk(tr("web.terminal.fix_prompt", {
     command: call.command, code: call.code ?? "?",

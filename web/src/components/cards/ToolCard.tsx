@@ -242,6 +242,8 @@ function timelineTool(item: TimelineItem): ToolState {
 }
 
 /** What the terminal's Agent tab shows for one shell call in the transcript. */
+export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item.name === "shell";
+
 export function shellCallFromTimeline(item: TimelineItem) {
   const tool = timelineTool(item);
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;

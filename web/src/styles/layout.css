@@ -164,6 +164,11 @@
 .conversation-head.topbar .icon-button .ic { display: block; }
 .conversation-head.topbar .icon-button:hover { background: var(--hover); color: var(--text); }
 .conversation-head.topbar .icon-button.on { color: var(--accent); }
+.conversation-head .terminal-toggle { position: relative; }
+.conversation-head .terminal-toggle.busy::before {
+  content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
+}
 .conversation-head .title:hover { background: var(--hover); }
 
 

@@ -2,6 +2,7 @@ import { GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { downloadText } from "../../app/browser";
 import { useT } from "../../i18n";
+import { isShellItem } from "../cards/ToolCard";
 import type { ViewState } from "../../types";
 import { CopyIcon, PanelIcon, ShareIcon } from "../ui/chromeIcons";
 import { Icon } from "../ui/Icon";
@@ -81,6 +82,8 @@ export function ConversationHeader({
     if (!timeline.some((item) => item.kind === "text" && item.text?.trim())) return;
     downloadText(markdownFileName(title), conversationMarkdown(title, timeline, tr));
   };
+  // While the terminal is hidden, a dot says a command the agent started is still running.
+  const busy = !terminalOpen && timeline.some((item) => isShellItem(item) && item.phase === "running");
   const inspectorLabel = tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
   return <header className="conversation-head topbar">
     {railToggle}
@@ -98,8 +101,8 @@ export function ConversationHeader({
         title={tr("web.copy_conversation")} onClick={copy}><CopyIcon /></button>
       <button type="button" className="icon-button" aria-label={tr("web.export_conversation")}
         title={tr("web.export_conversation")} onClick={exportFile}><ShareIcon /></button>
-      <button type="button" className={`icon-button${terminalOpen ? " on" : ""}`}
-        aria-label={tr("web.terminal.title")} aria-expanded={terminalOpen}
+      <button type="button" className={`icon-button terminal-toggle${terminalOpen ? " on" : ""}${busy ? " busy" : ""}`}
+        aria-label={tr(busy ? "web.terminal.title_busy" : "web.terminal.title")} aria-expanded={terminalOpen}
         onClick={toggleTerminal}><Icon name="terminal" /></button>
       {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
