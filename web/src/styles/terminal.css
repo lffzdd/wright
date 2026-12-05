@@ -32,8 +32,9 @@ body.terminal-resizing * { transition: none !important; }
   background: var(--surface-2); border-bottom: 1px solid var(--border);
 }
 .terminal-panel.collapsed .terminal-head { border-bottom: 0; }
+/* The scroll box clips anything outside it; the padding keeps the selected tab's ring and shadow inside. */
 .terminal-tabs {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; padding: 3px 2px;
   overflow-x: auto; scrollbar-width: none;
 }
 .terminal-tabs::-webkit-scrollbar { display: none; }
