@@ -117,6 +117,15 @@ describe("workspace panels", () => {
     expect(await screen.findByText("Answer in Chinese.")).toBeTruthy();
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/v1/workspaces/ws/memory");
     expect(within(screen.getByRole("region", { name: "Always on" })).getByText("Answer in Chinese.")).toBeTruthy();
+    // One way to sort facts: headings with counts, no second tier switch.
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.getByRole("heading", { name: /^Always on\s*1$/ })).toBeTruthy();
+    // The card keeps type, scope and use; source and sensitivity wait in the details.
+    const card = screen.getByText("Answer in Chinese.").closest("button") as HTMLButtonElement;
+    expect(card.textContent).not.toContain("Personal");
+    fireEvent.click(card);
+    expect(screen.getByText("Source")).toBeTruthy();
+    expect(screen.getByText("Personal")).toBeTruthy();
     const review = screen.getByRole("region", { name: "1 facts came from tool output" });
     expect(within(review).getByText("Deploy host is db.corp.internal.")).toBeTruthy();
     fireEvent.click(within(review).getByRole("button", { name: "Keep" }));

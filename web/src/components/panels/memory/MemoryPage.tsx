@@ -4,10 +4,12 @@ import { CapabilityPage, EmptyState, Tabs } from "../capability";
 import { PageNotice, noteOf, type Notice } from "../shared";
 import { api } from "../../../api";
 import { useT } from "../../../i18n";
+import { Select } from "../../ui/Select";
 import { ChangesView } from "./ChangesView";
 import { CommitmentsView } from "./CommitmentsView";
 import { EpisodesView } from "./EpisodesView";
 import { FactsView } from "./FactsView";
+import { spaceName } from "./labels";
 import type { Change, Commitment, Episode, Fact, MemorySnapshot, RunAction } from "./types";
 
 type Raw = Record<string, unknown>;
@@ -78,6 +80,7 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
   const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
   const [tab, setTab] = useState<MemoryTab>("facts");
   const [query, setQuery] = useState("");
+  const [space, setSpace] = useState("all");
   const [composing, setComposing] = useState(false);
 
   const load = useCallback(async (quiet = false) => {
@@ -88,7 +91,7 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
       setNotice({ tone: "idle", text: "" });
     } catch (error) { setNotice(noteOf(error)); }
   }, [projectId, tr]);
-  useEffect(() => { setData(null); setComposing(false); setQuery(""); load().catch(() => undefined); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setData(null); setComposing(false); setQuery(""); setSpace("all"); load().catch(() => undefined); }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run: RunAction = async (action) => {
     setNotice({ tone: "busy", text: tr("web.saving") });
@@ -107,17 +110,27 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
   const pending = facts.filter((item) => item.status === "quarantined").length;
   const canCompose = tab === "facts" || tab === "commitments";
 
-  const actions = projectId && <>
+  const actions = projectId && canCompose && <button type="button" className="button primary" disabled={composing}
+    onClick={() => setComposing(true)}>
+    <Plus size={12} weight="bold" />{tab === "facts" ? tr("web.memory.new_fact") : tr("web.memory.new_commitment")}
+  </button>;
+  const spaces = data?.spaces ?? [];
+  const usedSpaces = spaces.filter((item) => facts.some((fact) => fact.space_id === item.id));
+  // Search applies to every tab; the space filter only to facts.
+  const toolbar = <div className="mem-toolbar">
     <label className="mem-search">
       <MagnifyingGlass size={14} aria-hidden="true" />
-      <input type="search" aria-label={tr("web.memory.search")} placeholder={tr("web.memory.search")} value={query} onChange={(event) => setQuery(event.target.value)}
+      <input type="search" aria-label={tr("web.memory.search")} placeholder={tr("web.memory.search")} value={query}
+        onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Escape") setQuery(""); }} />
-      {query && <button type="button" className="mem-search-clear" aria-label={tr("web.memory.search_clear")} onClick={() => setQuery("")}><X size={12} /></button>}
+      {query && <button type="button" className="mem-search-clear" aria-label={tr("web.memory.search_clear")}
+        onClick={() => setQuery("")}><X size={12} /></button>}
     </label>
-    {canCompose && <button type="button" className="button primary" disabled={composing} onClick={() => setComposing(true)}>
-      <Plus size={12} weight="bold" />{tab === "facts" ? tr("web.memory.new_fact") : tr("web.memory.new_commitment")}
-    </button>}
-  </>;
+    {tab === "facts" && usedSpaces.length > 1 && <Select className="field-select mem-space-filter"
+      ariaLabel={tr("web.memory.filter.space")} value={space} onChange={setSpace}
+      options={[{ value: "all", label: tr("web.memory.filter.all_spaces") },
+        ...usedSpaces.map((item) => ({ value: item.id, label: spaceName(tr, item.id, spaces) }))]} />}
+  </div>;
 
   return <CapabilityPage id="memory-title" title={tr("web.panel.memory")} subtitle={tr("web.memory.subtitle")} actions={actions || undefined}
     notice={<PageNotice notice={notice} />}>
@@ -128,7 +141,8 @@ export function MemoryPage({ projectId }: { projectId: string | null }) {
         { value: "commitments", label: tr("web.memory.tab.commitments"), count: data ? data.commitments.filter((item) => item.status === "open").length : undefined },
         { value: "changes", label: tr("web.memory.tab.changes") },
       ]} />
-      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} spaces={data.spaces} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
+      {toolbar}
+      {data && tab === "facts" && <FactsView projectId={projectId} facts={facts} spaces={data.spaces} space={space} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "episodes" && <EpisodesView projectId={projectId} episodes={data.episodes} query={query} run={run} />}
       {data && tab === "commitments" && <CommitmentsView projectId={projectId} commitments={data.commitments} query={query} composing={composing} onCloseComposer={() => setComposing(false)} run={run} />}
       {data && tab === "changes" && <ChangesView projectId={projectId} changes={data.changes} query={query} run={run} />}

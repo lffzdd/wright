@@ -12,31 +12,24 @@ const KINDS: FactKind[] = ["preference", "constraint", "fact", "feedback", "refe
 const TIERS: Tier[] = ["pinned", "indexed", "archived"];
 const NEW_SPACE = "__new__";
 
-type TierFilter = "all" | Tier;
-
-export function FactsView({ projectId, facts, spaces, query, composing, onCloseComposer, run }: {
+export function FactsView({ projectId, facts, spaces, space, query, composing, onCloseComposer, run }: {
   projectId: string;
   facts: Fact[];
   spaces: Space[];
+  /** A space id, or "all". */
+  space: string;
   query: string;
   composing: boolean;
   onCloseComposer: () => void;
   run: RunAction;
 }) {
   const tr = useT();
-  const [tier, setTier] = useState<TierFilter>("all");
-  const [space, setSpace] = useState("all");
   const [showHistory, setShowHistory] = useState(false);
   const visible = useMemo(() => facts.filter((fact) => (space === "all" || fact.space_id === space)
     && matches(query, fact.content, fact.why, ...fact.markers)), [facts, space, query]);
   const active = visible.filter((fact) => fact.status === "active");
   const quarantined = visible.filter((fact) => fact.status === "quarantined");
   const history = visible.filter((fact) => fact.status === "superseded");
-  const counts = Object.fromEntries(
-    TIERS.map((value) => [value, active.filter((fact) => fact.tier === value).length]),
-  ) as Record<Tier, number>;
-  const shown = tier === "all" ? TIERS : [tier];
-  const usedSpaces = spaces.filter((item) => facts.some((fact) => fact.space_id === item.id));
   const filtered = Boolean(query.trim()) || space !== "all";
 
   return <div className="mem-view" role="tabpanel">
@@ -62,27 +55,15 @@ export function FactsView({ projectId, facts, spaces, query, composing, onCloseC
       </ul>
     </section>}
 
-    <div className="mem-filters">
-      <div className="mem-tiers" role="radiogroup" aria-label={tr("web.memory.filter.tier")}>
-        {(["all", ...TIERS] as TierFilter[]).map((value) => <button key={value} type="button" role="radio" aria-checked={tier === value}
-          onClick={() => setTier(value)}>
-          {tr(`web.memory.tier.${value}`)}
-          <span className="mem-count">{value === "all" ? active.length : counts[value]}</span>
-        </button>)}
-      </div>
-      {usedSpaces.length > 1 && <Select className="field-select mem-space-filter" ariaLabel={tr("web.memory.filter.space")} value={space} onChange={setSpace}
-        options={[{ value: "all", label: tr("web.memory.filter.all_spaces") }, ...usedSpaces.map((item) => ({ value: item.id, label: spaceName(tr, item.id, spaces) }))]} />}
-    </div>
-
     {active.length === 0 && !composing ? <div className="mem-empty">
       <p className="mem-empty-title">{filtered ? tr("web.memory.empty.no_match") : tr("web.memory.empty.facts")}</p>
       {!filtered && <p className="hint">{tr("web.memory.empty.facts_hint")}</p>}
-    </div> : shown.map((value) => {
+    </div> : TIERS.map((value) => {
       const items = active.filter((fact) => fact.tier === value);
-      if (!items.length) return tier === "all" ? null : <div key={value} className="mem-empty"><p className="hint">{tr("web.memory.empty.tier")}</p></div>;
+      if (!items.length) return null;
       return <section key={value} className="mem-group" aria-label={tr(`web.memory.tier.${value}`)}>
         <header className="mem-group-head">
-          <h2>{tr(`web.memory.tier.${value}`)}</h2>
+          <h2>{tr(`web.memory.tier.${value}`)}<span className="mem-count">{items.length}</span></h2>
           <span>{tr(`web.memory.tier.${value}_hint`)}</span>
         </header>
         <ul className="mem-list">
@@ -174,9 +155,6 @@ function FactItem({ projectId, fact, spaces, run }: {
           <div className="mem-item-meta">
             <span className="mem-kind" data-kind={fact.kind}>{label(tr, "web.memory.kind", fact.kind)}</span>
             <span>{spaceName(tr, fact.space_id, spaces)}</span>
-            <span>{label(tr, "web.memory.origin", fact.origin)}</span>
-            {fact.sensitivity !== "none" && <span className={`mem-flag ${fact.sensitivity}`}>{label(tr, "web.memory.sensitivity", fact.sensitivity)}</span>}
-            {fact.shareable && <span className="mem-flag shareable">{tr("web.memory.fact.shareable")}</span>}
             <span className="mem-dim">{fact.use_count ? tr("web.memory.fact.used", { count: fact.use_count }) : tr("web.memory.fact.unused")}</span>
           </div>
         </button>
@@ -191,6 +169,10 @@ function FactItem({ projectId, fact, spaces, run }: {
       </div>
       {open && <dl className="mem-detail">
         {fact.why && <><dt>{tr("web.memory.fact.why")}</dt><dd>{fact.why}</dd></>}
+        <dt>{tr("web.memory.fact.origin")}</dt><dd>{label(tr, "web.memory.origin", fact.origin)}</dd>
+        {fact.sensitivity !== "none" && <><dt>{tr("web.memory.fact.sensitivity")}</dt>
+          <dd><span className={`mem-flag ${fact.sensitivity}`}>{label(tr, "web.memory.sensitivity", fact.sensitivity)}</span>
+            {fact.shareable && <span className="mem-flag shareable">{tr("web.memory.fact.shareable")}</span>}</dd></>}
         <dt>{tr("web.memory.fact.reaches")}</dt><dd>{tr(`web.memory.tier.${fact.tier}_hint`)}</dd>
         {fact.sensitivity !== "none" && <><dt>{tr("web.memory.fact.egress")}</dt><dd>{fact.shareable ? tr("web.memory.fact.egress_open") : tr("web.memory.fact.egress_guarded")}</dd></>}
         {fact.markers.length > 0 && <><dt>{tr("web.memory.fact.markers")}</dt><dd className="mem-markers">{fact.markers.map((marker) => <code key={marker}>{marker}</code>)}</dd></>}
