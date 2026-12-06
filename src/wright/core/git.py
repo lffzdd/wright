@@ -65,12 +65,9 @@ def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
     return tuple(keys)
 
 
-def head_branch(root: Path | str) -> str | None:
-    """The branch checked out at ``root``, read from ``HEAD`` without running Git.
 
-    ``None`` outside a checkout and on a detached ``HEAD``. Cheap enough for
-    session lists, and runs nothing from the repository's config.
-    """
+def _git_dir(root: Path | str) -> Path | None:
+    """The ``.git`` directory for ``root`` (a linked worktree's own one), or ``None``."""
     try:
         current = Path(root).expanduser().resolve()
     except OSError:
@@ -79,20 +76,86 @@ def head_branch(root: Path | str) -> str | None:
         marker = folder / ".git"
         try:
             if marker.is_dir():
-                git_dir = marker
-            elif marker.is_file():
+                return marker
+            if marker.is_file():
                 # A linked worktree or submodule: ".git" names the real directory.
                 text = marker.read_text(encoding="utf-8").strip()
                 if not text.startswith("gitdir:"):
                     return None
-                git_dir = (folder / text[len("gitdir:"):].strip()).resolve()
-            else:
-                continue
-            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+                return (folder / text[len("gitdir:"):].strip()).resolve()
         except (OSError, UnicodeDecodeError):
             return None
-        prefix = "ref: refs/heads/"
-        if not head.startswith(prefix):
-            return None
-        return head[len(prefix):] or None
     return None
+
+
+def head_branch(root: Path | str) -> str | None:
+    """The branch checked out at ``root``, read from ``HEAD`` without running Git.
+
+    ``None`` outside a checkout and on a detached ``HEAD``. Cheap enough for
+    session lists, and runs nothing from the repository's config.
+    """
+    git_dir = _git_dir(root)
+    if git_dir is None:
+        return None
+    try:
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    prefix = "ref: refs/heads/"
+    if not head.startswith(prefix):
+        return None
+    return head[len(prefix):] or None
+
+
+_SWITCH = re.compile(r"^checkout: moving from (\S+) to (\S+)$")
+_SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+# Parsed HEAD logs, keyed by path and checked against size and mtime.
+_SWITCHES: dict[Path, tuple[tuple[int, int], list[tuple[float, str, str]]]] = {}
+
+
+def _branch_switches(log: Path) -> list[tuple[float, str, str]]:
+    """``(time, from, to)`` for every branch switch in a HEAD reflog, oldest first."""
+    try:
+        stat = log.stat()
+    except OSError:
+        return []
+    key = (stat.st_size, stat.st_mtime_ns)
+    cached = _SWITCHES.get(log)
+    if cached and cached[0] == key:
+        return cached[1]
+    switches: list[tuple[float, str, str]] = []
+    try:
+        with log.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                head, _, message = line.rstrip("\n").partition("\t")
+                found = _SWITCH.match(message)
+                if not found:
+                    continue
+                # "<old> <new> <name> <email> <seconds> <zone>": the time follows the email.
+                fields = head.rsplit(" ", 2)
+                try:
+                    switches.append((float(fields[1]), found.group(1), found.group(2)))
+                except (IndexError, ValueError):
+                    continue
+    except OSError:
+        return []
+    _SWITCHES[log] = (key, switches)
+    return switches
+
+
+def branch_at(root: Path | str, when: float) -> str | None:
+    """The branch that was checked out at ``root`` at ``when`` (a Unix time).
+
+    Read from Git's own record of branch switches (``logs/HEAD``), without
+    running Git. ``None`` when that branch was a detached commit or cannot be
+    known; the current branch when the record shows no switches at all.
+    """
+    git_dir = _git_dir(root)
+    if git_dir is None:
+        return None
+    switches = _branch_switches(git_dir / "logs" / "HEAD")
+    if not switches:
+        return head_branch(root)
+    before = [to for at, _, to in switches if at <= when]
+    name = before[-1] if before else switches[0][1]
+    return None if _SHA.match(name) else name

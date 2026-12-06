@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ....core.git import branch_at
 from ....core.logger import get_logger
 from ....domain.gateway.session_repository import ISessionRepository
 from ....domain.model.session import INTERACTIVE_SESSION_LABEL, Session
@@ -179,10 +180,12 @@ class FileSessionRepository(ISessionRepository):
                     continue  # not a session checkpoint
                 saved_at = data.get("saved_at", "")
                 saved_at_str = saved_at
+                saved_time: float | None = None
                 if saved_at:
                     try:
                         dt = datetime.fromisoformat(saved_at).astimezone()
                         saved_at_str = dt.strftime("%Y-%m-%d %H:%M:%S")
+                        saved_time = dt.timestamp()
                     except Exception:
                         logger.debug(
                             "checkpoint timestamp parse failed: %s",
@@ -196,7 +199,7 @@ class FileSessionRepository(ISessionRepository):
                     "user_goal": _checkpoint_title(session_info),
                     "environment": session_info.get("environment", "local"),
                     "branch_name": session_info.get("branch_name"),
-                    "git_branch": session_info.get("git_branch"),
+                    "git_branch": _saved_branch(session_info, saved_time),
                     "execution_root": session_info.get("workspace_dir", ""),
                     "recoverable": bool(
                         data.get("version") == CHECKPOINT_VERSION
@@ -208,3 +211,14 @@ class FileSessionRepository(ISessionRepository):
                 logger.debug("skip unreadable checkpoint %s", path, exc_info=True)
                 continue
         return results
+
+
+def _saved_branch(session_info: dict[str, Any], saved_time: float | None) -> str | None:
+    """The branch a session was saved on. Older checkpoints did not record it,
+    so Git's record of branch switches answers for them."""
+    if "git_branch" in session_info:
+        return session_info["git_branch"]
+    root = session_info.get("workspace_dir")
+    if session_info.get("branch_name") or not root or saved_time is None:
+        return None
+    return branch_at(root, saved_time)

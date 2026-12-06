@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import datetime
 
 from wright.domain.model.session import Session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
@@ -61,3 +62,26 @@ def test_listing_keeps_the_branch_the_session_was_saved_on(tmp_path):
     row = store.list_recent_sessions(limit=10)[0]
     assert row["git_branch"] == "fix/token-refresh"
     assert row["branch_name"] is None
+
+
+def test_older_checkpoints_get_their_branch_from_git_history(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "-C", str(project), "init", "-q", "-b", "main"], check=True)
+    store = FileSessionRepository(tmp_path / "sessions")
+    session = Session.create("(interactive session)", project)
+    session.begin_user_turn("old work")
+    session.append_user_message("old work")
+    path = store.save(session)
+    # A checkpoint from before branches were recorded, saved while on feat/old.
+    data = json.loads(path.read_text())
+    del data["session"]["git_branch"]
+    path.write_text(json.dumps(data))
+    saved = datetime.fromisoformat(data["saved_at"]).timestamp()
+    zero = "0" * 40
+    (project / ".git" / "logs").mkdir(exist_ok=True)
+    (project / ".git" / "logs" / "HEAD").write_text(
+        f"{zero} {zero} T <t@t> {int(saved) - 60} +0000\tcheckout: moving from main to feat/old\n"
+        f"{zero} {zero} T <t@t> {int(saved) + 60} +0000\tcheckout: moving from feat/old to main\n"
+    )
+    assert store.list_recent_sessions(limit=10)[0]["git_branch"] == "feat/old"
