@@ -225,15 +225,18 @@ describe("real timeline projection", () => {
     fireEvent.click(first.querySelector("summary")!);
     state = emit(state, outcome, {});
     rerender(transcript(state));
-    // Tools stay visible after the turn; settled reasoning folds, and only the one the person opened stays expanded.
-    expect(container.querySelectorAll(".tl-indent")).toBeTruthy();
-    const cards = [...container.querySelectorAll(".reasoning-card")];
-    expect(cards).toHaveLength(2);
-    expect(first.classList.contains("open")).toBe(true);
-    expect(cards.filter((card) => card.classList.contains("open"))).toEqual([first]);
-    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThan(0);
-    expect(order()?.slice(0, expected.length)).toEqual(expected);
+    // Once settled, the work before the answer folds into one line and the answer stays in view.
+    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(0);
+    expect(screen.queryByText("I will inspect")).toBeNull();
     expect(screen.getAllByText("Final answer")).toHaveLength(1);
+    const fold = screen.getByRole("button", { name: "Expand steps" });
+    expect(fold.textContent).toContain("Read 2 files");
+    fireEvent.click(fold);
+    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(2);
+    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThan(0);
+    expect(screen.getByText("I will inspect")).toBeTruthy();
+    expect(order()?.slice(0, expected.length)).toEqual(expected);
+    // The fold the person opened stays open when the next turn starts.
     state = emit(state, "turn.started", { prompt: "Next" }, "turn-2");
     rerender(transcript(state));
     expect(container.querySelectorAll(".reasoning-card")).toHaveLength(2);
@@ -372,7 +375,7 @@ describe("real timeline projection", () => {
     expect(screen.getByText("2 entries")).toBeTruthy();
   });
 
-  it("keeps a run of steps visible while live and after the turn ends", () => {
+  it("keeps a run of steps visible while live and folds it once the turn ends", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Look around" });
     state = emit(state, "reasoning.delta", { piece: "Check the tree" });
     state = emit(state, "tool.planned", { call_id: "d", name: "ls", arguments: { path: "." } });
@@ -388,9 +391,34 @@ describe("real timeline projection", () => {
     state = emit(state, "content.final", { content: "Done looking" });
     state = emit(state, "turn.completed", {});
     rerender(transcript(state));
-    expect(container.querySelector(".step-group-head")).toBeNull();
-    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThanOrEqual(3);
+    // Settled, the run folds to one line that still says a call failed; opening it shows every step.
     expect(screen.getByText("Done looking")).toBeTruthy();
+    expect(container.querySelectorAll(".tool-card")).toHaveLength(0);
+    const fold = screen.getByRole("button", { name: "Expand steps" });
+    expect(fold.textContent).toContain("1 failed");
+    fireEvent.click(fold);
+    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("leaves a short finished turn flat and keeps edits out of a folded one", () => {
+    const run = (calls: Array<[string, string]>) => {
+      let state = emit(fresh(), "turn.started", { prompt: "Go" });
+      for (const [call_id, name] of calls) {
+        state = emit(state, "tool.planned", { call_id, name, arguments: { file: "a.py" } });
+        state = emit(state, "tool.finished", { call_id, ok: true, data: name === "edit" ? { diff: "-a\n+b" } : "x" });
+      }
+      state = emit(state, "content.final", { content: "All set" });
+      return emit(state, "turn.completed", {});
+    };
+    const short = render(transcript(run([["r1", "read"], ["r2", "read"]])));
+    expect(short.container.querySelector(".process-fold")).toBeNull();
+    expect(short.container.querySelectorAll(".tool-card")).toHaveLength(2);
+    short.unmount();
+
+    const { container } = render(transcript(run([["r1", "read"], ["r2", "read"], ["e", "edit"], ["r3", "read"], ["r4", "read"]])));
+    expect(container.querySelector(".process-fold")).toBeTruthy();
+    expect([...container.querySelectorAll(".tool-card")].map((card) => card.getAttribute("data-kind"))).toEqual(["edit"]);
+    expect(screen.getByText("All set")).toBeTruthy();
   });
 
   it("folds settled reasoning to a bulb and its opening words, and shows the full text when opened", () => {

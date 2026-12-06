@@ -8,6 +8,7 @@ import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
 import { LatestPlanContext } from "./latestPlan";
+import { PROCESS_FOLD_MIN_STEPS, TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
 import { HistoryTurns } from "./HistoryTurns";
 import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
@@ -246,6 +247,28 @@ export function Timeline({
     segment.type === "item" && isUserText(segment.item)
   );
   const segmentId = (segment: Segment) => segment.type === "steps" ? segment.key : segment.item.id;
+  type TurnEntry = { segment: Segment; index: number };
+  const entryNode = (entry: TurnEntry) => <Fragment key={segmentId(entry.segment)}>
+    {renderSegment(entry.segment, entry.index)}
+  </Fragment>;
+  // A finished turn folds its work before the answer into one line, so the answer stays in view.
+  const renderTurnBody = (key: string, group: TurnEntry[]) => {
+    const settled = key !== openKey && key !== activeTurn && closingSegment.has(key);
+    const reply = settled ? lastAssistantOf(key) : undefined;
+    const replyAt = reply && !narration.has(reply.id)
+      ? group.findIndex(({ segment }) => segment.type === "item" && segment.item.id === reply.id) : -1;
+    const process = group.slice(0, replyAt >= 0 ? replyAt : group.length);
+    const folded = ({ segment }: TurnEntry) => segment.type === "steps"
+      ? !segment.standalone : narration.has(segment.item.id);
+    const steps = process.flatMap(({ segment }) => segment.type === "steps" && !segment.standalone ? segment.steps : []);
+    if (!settled || steps.length < PROCESS_FOLD_MIN_STEPS) return group.map(entryNode);
+    return <>
+      <TurnProcess key={`${key}:process`} steps={steps} entries={process.map((entry) => ({
+        key: segmentId(entry.segment), node: renderSegment(entry.segment, entry.index), folds: folded(entry),
+      }))} />
+      {group.slice(process.length).map(entryNode)}
+    </>;
+  };
   const renderTurnGroups = () => {
     const nodes: ReactNode[] = [];
     let index = 0;
@@ -267,9 +290,7 @@ export function Timeline({
       }
       const last = group[group.length - 1];
       nodes.push(<div className="turn" key={key}>
-        {group.map((entry) => <Fragment key={segmentId(entry.segment)}>
-          {renderSegment(entry.segment, entry.index)}
-        </Fragment>)}
+        {renderTurnBody(key, group)}
         {last ? footerAt(last.segment, last.index) : null}
       </div>);
     }

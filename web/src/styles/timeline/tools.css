@@ -330,6 +330,21 @@ a.web-hit-title:hover { color: var(--accent); }
   font: 11.5px/1.55 var(--font-mono); color: var(--text-secondary);
 }
 
+/* ── .process-fold ── */
+/* A finished turn's work in one line; like the thinking row, its glyph lines up with the reply text. */
+.timeline .process-fold { margin: 4px 0 8px; }
+.timeline .process-fold-head {
+  display: flex; align-items: center; gap: 8px; width: calc(100% + 15px); min-width: 0; margin-left: -15px;
+  padding: 6px 10px 6px 15px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+  color: var(--text-muted); font: inherit; font-size: 13px; text-align: left; transition: color .12s, background .12s;
+}
+.timeline .process-fold-head:hover { color: var(--text-secondary); background: var(--hover); }
+.timeline .process-fold-chev { flex: none; transition: transform .14s var(--ease-out); }
+.timeline .process-fold-head.open .process-fold-chev { transform: rotate(90deg); }
+.timeline .process-fold-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline .process-fold-failed { flex: none; color: var(--danger); }
+.timeline .process-fold-failed::before { content: "·"; margin-right: 8px; color: var(--text-muted); }
+
 /* ── .think ── */
 /*
  * Reasoning is the same level as the reply, so the bulb's glyph lines up with the reply text's left edge:

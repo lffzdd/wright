@@ -117,6 +117,12 @@
 
 ## Web UI
 
+### 工作过程折叠没有开关
+- 现状：一轮结束后，回答前的思考、工具调用和过渡话（4 步及以上）折成一行汇总，点开才看到；编辑和提问不折。没有"始终展开"的选项
+- 为什么没做：加开关要改偏好接口、配置包导入导出和设置页，现在还没人需要
+- 什么时候做：有人希望默认看到完整过程时，照 `thought_style` 加一个偏好，默认仍是结束后折叠
+- 相关：`web/src/components/timeline/TurnProcess.tsx`、`web/src/components/timeline/Timeline.tsx`（`renderTurnBody`）、`src/wright/interfaces/web/routes.py`（偏好）
+
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」
 - 为什么没做：截图要对齐的是完成勾、耗时和 tokens；建议芯片是另一档产品，模型或规则从哪来还没定
