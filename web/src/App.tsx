@@ -90,7 +90,7 @@ export default function App() {
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
   const ui = consoleSettings(settingsView);
-  const terminal = useTerminalPanel(ui.terminalDock, compactViewport);
+  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, openInspector);
   const toggleTerminal = () => { if (!terminal.open && terminal.placement === "inspector") openInspector(); terminal.toggle(); };
   useEffect(() => {
     document.documentElement.dataset.accent = ui.accent;

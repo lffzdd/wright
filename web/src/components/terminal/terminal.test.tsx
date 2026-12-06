@@ -144,6 +144,22 @@ describe("useTerminalPanel", () => {
     expect(result.current.placement).toBe("inspector");
     rerender({ dock: "right", compact: true });
     expect(result.current.placement).toBe("bottom");
+    expect(result.current.canDock).toBe(false);
+  });
+
+  it("opens the inspector when the terminal moves into it", () => {
+    const openInspector = vi.fn();
+    const { result } = renderHook(() => useTerminalPanel("bottom", false, openInspector));
+    act(() => result.current.switchDock());
+    expect(result.current.placement).toBe("inspector");
+    expect(openInspector).toHaveBeenCalledTimes(1);
+    act(() => result.current.switchDock());
+    expect(openInspector).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no dock button where the terminal can only sit at the bottom", () => {
+    render(<TerminalPanel panel={panelState({ canDock: false, placement: "bottom" })} shells={shellsStub()} calls={[]} />);
+    expect(within(screen.getByTestId("terminal")).queryByRole("button", { name: /Move into the inspector/ })).toBeNull();
   });
 
   it("remembers the size between visits", () => {

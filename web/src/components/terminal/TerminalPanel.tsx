@@ -117,10 +117,10 @@ export function TerminalPanel({ panel, shells, calls, onShow, onFix }: {
           title={tr("web.terminal.new_shell")} onClick={() => { newShell().catch(() => undefined); }}><Icon name="plus" size={13} /></button>}
       </div>
       <div className="terminal-controls">
-        <button type="button" className="icon-button" onClick={panel.switchDock}
+        {panel.canDock && <button type="button" className="icon-button" onClick={panel.switchDock}
           aria-label={tr(docked ? "web.terminal.dock_bottom" : "web.terminal.dock_inspector")}
           title={tr(docked ? "web.terminal.dock_bottom" : "web.terminal.dock_inspector")}>
-          <Icon name={docked ? "panelBottom" : "panel"} size={13} /></button>
+          <Icon name={docked ? "panelBottom" : "panel"} size={13} /></button>}
         <button type="button" className="icon-button" onClick={panel.toggleMaximized} aria-pressed={panel.maximized}
           aria-label={tr(panel.maximized ? "web.terminal.restore" : "web.terminal.maximize")}
           title={tr(panel.maximized ? "web.terminal.restore" : "web.terminal.maximize")}>

@@ -23,9 +23,10 @@ function remember(key: string, value: number) {
 /**
  * Whether the terminal is open and how it sits: in the inspector's lower part or under the
  * conversation. `settingDock` is the saved choice; the panel's dock button overrides it until the
- * setting changes. Narrow screens always use the bottom.
+ * setting changes. Narrow screens always use the bottom, so there the dock button is not offered.
+ * Moving into the inspector opens it (`openInspector`), or the terminal would vanish with it.
  */
-export function useTerminalPanel(settingDock: "right" | "bottom", compact: boolean) {
+export function useTerminalPanel(settingDock: "right" | "bottom", compact: boolean, openInspector?: () => void) {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -42,13 +43,17 @@ export function useTerminalPanel(settingDock: "right" | "bottom", compact: boole
   const chosen = override ?? saved;
   const placement: TerminalPlacement = compact ? "bottom" : chosen;
   return {
-    open, collapsed, maximized, placement, ratio, height,
+    open, collapsed, maximized, placement, ratio, height, canDock: !compact,
     toggle: () => setOpen((value) => !value),
     show: () => { setOpen(true); setCollapsed(false); },
     close: () => { setOpen(false); setMaximized(false); },
     toggleCollapsed: () => { setCollapsed((value) => !value); setMaximized(false); },
     toggleMaximized: () => { setMaximized((value) => !value); setCollapsed(false); },
-    switchDock: () => setOverride(chosen === "inspector" ? "bottom" : "inspector"),
+    switchDock: () => {
+      const next = chosen === "inspector" ? "bottom" : "inspector";
+      if (next === "inspector") openInspector?.();
+      setOverride(next);
+    },
     setRatio: (value: number) => { setRatioState(value); remember(RATIO_KEY, value); },
     setHeight: (value: number) => { setHeightState(value); remember(HEIGHT_KEY, value); },
   };
