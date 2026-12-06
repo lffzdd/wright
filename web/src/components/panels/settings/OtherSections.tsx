@@ -176,13 +176,16 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const view = runtime.view;
   const environment = view?.environment ?? [];
   const files: SettingsFile[] = [
-    { scope: "user", label: tr("web.settings.file.settings"), path: view?.paths.user },
-    { scope: "user", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.path },
-    { scope: "user", label: tr("web.settings.file.keys"), path: ctx.secrets.data?.path },
-    { scope: "user", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.user?.path },
-    { scope: "project", label: tr("web.settings.file.settings"), path: view?.paths.project },
-    { scope: "project", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.project_path },
-    { scope: "project", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.project?.path },
+    { key: "settings", scope: "user", label: tr("web.settings.file.settings"), path: view?.paths.user },
+    { key: "permissions", scope: "user", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.path },
+    { key: "keys", scope: "user", label: tr("web.settings.file.keys"), path: ctx.secrets.data?.path },
+    { key: "mcp", scope: "user", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.user?.path },
+    { key: "project_settings", scope: "project", label: tr("web.settings.file.settings"), path: view?.paths.project },
+    {
+      key: "project_permissions", scope: "project", label: tr("web.settings.file.permissions_kind"),
+      path: ctx.permissions.data?.project_path,
+    },
+    { key: "project_mcp", scope: "project", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.project?.path },
   ].filter((file): file is SettingsFile => Boolean(file.path));
   const inHost = runtime.item("sandbox.default_execution")?.value === "host";
   const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
@@ -222,7 +225,8 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       id: `file-${file.scope}-${file.path}`,
       group: file.scope === "user" ? "files" : "project_files",
       terms: `${tr("web.settings.files")} ${file.label} ${file.path}`,
-      node: <SettingsFileRow file={file} home={view?.paths.home} projectRoot={view?.paths.project_root} />,
+      node: <SettingsFileRow file={file} projectId={ctx.projectId} home={view?.paths.home}
+        projectRoot={view?.paths.project_root} />,
     })),
     environment.length > 0 && {
       id: "environment",

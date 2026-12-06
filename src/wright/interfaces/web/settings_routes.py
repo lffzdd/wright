@@ -19,6 +19,7 @@ from ...application.composition.lifecycle_loader import describe_hooks
 from ...application.composition.settings import (
     chatgpt_service,
     check_mcp_connection,
+    config_files,
     configuration_bundle,
     knowledge_status,
     load_settings,
@@ -33,6 +34,7 @@ from ...application.composition.settings import (
     usage_ledger,
 )
 from ...application.permission.defaults import PermissionDefaultsError
+from ...application.settings.config_files import ConfigFileError, UnknownConfigFile
 from ...application.settings.releases import ReleaseCheckError, check_release
 from ...application.workspace.mcp_config import McpConfigError
 from ...domain.gateway.chatgpt import ChatGPTAuthError
@@ -167,6 +169,21 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     @router.put(base)
     def write_setting(body: SettingUpdateRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         return update_setting(root, body)
+
+    # Wright's configuration files, named by key: read-only contents, or open in the desktop editor.
+    @router.get(f"{base}/files/{{key}}")
+    def read_config_file(key: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return config_files(root).read(key)
+        except ConfigFileError as exc:
+            raise _refused(exc, 404 if isinstance(exc, UnknownConfigFile) else 400) from exc
+
+    @router.post(f"{base}/files/{{key}}/open")
+    def open_config_file(key: str, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return config_files(root).open(key)
+        except ConfigFileError as exc:
+            raise _refused(exc, 404 if isinstance(exc, UnknownConfigFile) else 400) from exc
 
     @router.post(f"{base}/configuration")
     def configuration(

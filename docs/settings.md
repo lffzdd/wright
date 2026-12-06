@@ -227,6 +227,9 @@ all of them.
   switches (`skills.disabled`) and the hooks file, whose hooks are listed
   read-only.
 - API key fields are write-only: set, replace or remove.
+- Advanced lists the configuration files with a read-only view (API key
+  values masked), a button that opens the file in the desktop's editor, and
+  copy path. The page does not save these files; the rows above do.
 
 **CLI and TUI:**
 
@@ -266,6 +269,8 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
 | `GET /settings/knowledge/status` | read-only readiness check for `knowledge.rag_dir`, `knowledge.index` and `SILICONFLOW_API_KEY` |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
+| `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
+| `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
 /api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET

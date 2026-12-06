@@ -34,6 +34,7 @@ const ICONS = {
   dots: <><circle cx="5" cy="12" r="1.3" fill="currentColor" />
     <circle cx="12" cy="12" r="1.3" fill="currentColor" />
     <circle cx="19" cy="12" r="1.3" fill="currentColor" /></>,
+  external: <><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></>,
   share: <><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M12 3v12M7 8l5-5 5 5" /></>,
   cpu: <><rect x="6" y="6" width="12" height="12" rx="2" />
     <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></>,

@@ -99,6 +99,11 @@ function stubApi({
     else if (url.includes("/settings/skills")) response = { skills: [], errors: [], locked: false };
     else if (url.includes("/settings/mcp")) response = mcpPayload;
     else if (url.includes("/settings/hooks")) response = { path: "", error: null, hooks: [] };
+    else if (url.includes("/settings/files/") && url.endsWith("/open")) response = { key: "keys", opened: "file" };
+    else if (url.includes("/settings/files/")) {
+      response = { key: "keys", path: "/home/.wright/.env", exists: true, masked: true,
+        text: "OPENAI_API_KEY=••••••••1234\n", truncated: false };
+    }
     else if (url.includes("/settings/knowledge/status")) {
       response = knowledgeStatuses[Math.min(knowledgeIdx, knowledgeStatuses.length - 1)];
       knowledgeIdx += 1;
@@ -248,4 +253,18 @@ it("shortens file paths to ~ for the home folder and ./ inside the project", () 
   expect(shortPath("/Users/a/.wright/settings.json", "/Users/a", "/Users/a/p")).toBe("~/.wright/settings.json");
   expect(shortPath("/Users/a/p/.wright/mcp.json", "/Users/a", "/Users/a/p")).toBe("./.wright/mcp.json");
   expect(shortPath("/Users/ab/x.json", "/Users/a", null)).toBe("/Users/ab/x.json");
+});
+
+it("views a settings file read-only, opens it in the editor, and copies its path from icons", async () => {
+  const calls = stubApi();
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Advanced");
+
+  fireEvent.click(await screen.findByRole("button", { name: "View API keys" }));
+  expect(await screen.findByText("OPENAI_API_KEY=••••••••1234")).toBeTruthy();
+  expect(screen.getByText(/API key values are hidden/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open API keys in your editor" }));
+  await waitFor(() => expect(calls.some((call) => call.method === "POST"
+    && call.url === "/api/v1/workspaces/ws/settings/files/keys/open")).toBe(true));
+  expect(screen.getByRole("button", { name: "Copy path for API keys" })).toBeTruthy();
 });

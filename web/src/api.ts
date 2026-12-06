@@ -1,6 +1,6 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, SkillView, ChangeActionResult, ChangePatch,
-  ChangesSummary, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
+  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, UserTerminal, UserTerminalsView,
@@ -38,6 +38,11 @@ function settingsPath(projectId: string | null): string {
 }
 
 export const api = {
+  configFile: (projectId: string | null, key: string) =>
+    json<ConfigFileView>(`${settingsPath(projectId)}/files/${encodeURIComponent(key)}`),
+  openConfigFile: (projectId: string | null, key: string) =>
+    json<{ key: string; opened: "file" | "folder"; folder?: string }>(
+      `${settingsPath(projectId)}/files/${encodeURIComponent(key)}/open`, { method: "POST" }),
   exportConfiguration: (projectId: string | null, categories: string[]) =>
     json<Record<string, unknown>>(`${settingsPath(projectId)}/configuration`, {
       method: "POST", body: JSON.stringify({ operation: "export", categories }),

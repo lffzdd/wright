@@ -730,3 +730,8 @@ export type UserTerminal = {
 };
 
 export type UserTerminalsView = { available: boolean; reason: string | null; terminals: UserTerminal[] };
+
+/** A configuration file as GET /settings/files/{key} shows it: read-only, API key values masked. */
+export type ConfigFileView = {
+  key: string; path: string; exists: boolean; masked: boolean; text: string; truncated: boolean;
+};

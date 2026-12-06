@@ -215,7 +215,17 @@
 .settings-files dd { margin: 0; overflow-wrap: anywhere; }
 .settings-files code { font-family: var(--font-mono); color: var(--text-primary); }
 .settings-files dd .hint { margin: 2px 0 0; }
-/* A configuration file: its path as a chip under the name, copy on the right. */
+/* A configuration file: its path as a chip under the name; view, open and copy on the right. */
+.settings-file-actions { gap: 2px; }
+.settings-file-actions .icon-button { width: 30px; height: 30px; border-radius: 7px; color: var(--text-3); }
+.settings-file-actions .icon-button:hover, .settings-file-actions .icon-button.on { background: var(--hover); color: var(--text); }
+.settings-file-preview, .settings-file-preview-note { margin: 0 0 12px; animation: pop .18s var(--ease); }
+.settings-file-preview { display: flex; flex-direction: column; gap: 6px; }
+.settings-file-preview pre {
+  max-height: 320px; margin: 0; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-sub); color: var(--text-2); font: 12px/1.6 var(--font-mono); white-space: pre; tab-size: 2;
+}
+.settings-file-preview .hint { margin: 0; }
 .srow .row-txt .hint .path-chip {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   vertical-align: bottom; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;

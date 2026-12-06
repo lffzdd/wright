@@ -36,6 +36,7 @@ from ...infrastructure.llm.usage_ledger import UsageLedger
 from ...infrastructure.persistence.memory import DATABASE_NAME, SqliteMemoryStore
 from ...infrastructure.persistence.model_list_cache import JsonModelListCache
 from ...infrastructure.runtime import LocalExecutionBackend
+from ...infrastructure.runtime.file_opener import SystemFileOpener
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools.mcp_client import McpManager, load_mcp_config
 from ..memory.service import MemoryService
@@ -48,6 +49,7 @@ from ..models import (
 )
 from ..permission.defaults import PermissionDefaults
 from ..settings import SettingsService
+from ..settings.config_files import ConfigFiles
 from ..settings.knowledge_status import inspect_knowledge_status
 from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
@@ -106,6 +108,21 @@ def permission_defaults(project_root: Path | None) -> PermissionDefaults:
         project_root=project_root,
         backend=LocalExecutionBackend(root, lambda: root),
     )
+
+
+def config_files(project_root: Path | None) -> ConfigFiles:
+    """The files the Settings page lists, from the same stores that read them."""
+    settings = settings_service(project_root).store
+    mcp = JsonMcpConfigStore(project_root)
+    return ConfigFiles({
+        "settings": settings.path("user"),
+        "project_settings": settings.path("project"),
+        "permissions": default_settings_path(),
+        "project_permissions": project_permission_settings_path(project_root) if project_root is not None else None,
+        "keys": DotenvSecretStore().path(),
+        "mcp": mcp.path("user"),
+        "project_mcp": mcp.path("project"),
+    }, SystemFileOpener())
 
 
 def mcp_config_service(project_root: Path | None) -> McpConfigService:

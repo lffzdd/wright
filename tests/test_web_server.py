@@ -525,6 +525,38 @@ def test_workspace_skills_are_managed_without_a_running_session(tmp_path):
 
 
 
+def test_settings_files_are_read_masked_and_opened_by_name(tmp_path, monkeypatch):
+    from wright.application.composition import settings as composition
+    from wright.core.paths import wright_home
+
+    opened = []
+
+    class FakeOpener:
+        def open_text(self, path):
+            opened.append(("text", path))
+
+        def show_folder(self, path):
+            opened.append(("folder", path))
+
+    monkeypatch.setattr(composition, "SystemFileOpener", FakeOpener)
+    client = _workspace_client(tmp_path)
+    wright_home().mkdir(parents=True, exist_ok=True)
+    (wright_home() / ".env").write_text("OPENAI_API_KEY=sk-secret-value-9876\n")
+
+    keys = client.get("/api/v1/workspaces/ws/settings/files/keys")
+    assert keys.status_code == 200, keys.text
+    assert keys.json()["masked"] is True
+    assert "secret-value" not in keys.text and "9876" in keys.text
+    assert client.get("/api/v1/workspaces/ws/settings/files/nope").status_code == 404
+
+    response = client.post("/api/v1/workspaces/ws/settings/files/keys/open")
+    assert response.status_code == 200, response.text
+    assert opened == [("text", wright_home() / ".env")]
+    # A project file not created yet opens its nearest folder instead.
+    response = client.post("/api/v1/workspaces/ws/settings/files/project_mcp/open")
+    assert response.json()["opened"] == "folder"
+
+
 def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
     from wright.core.paths import project_settings_path, user_settings_path
 
