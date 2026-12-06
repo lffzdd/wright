@@ -231,7 +231,11 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .cv-body { width: max-content; min-width: 100%; }
 .cv-row { display: flex; min-width: 100%; }
 .cv-row:hover, .cv-row:hover .cv-num { background: color-mix(in srgb, var(--text-primary) 4%, var(--cv-bg)); }
-.cv-num { position: sticky; left: 0; z-index: 1; flex: 0 0 auto; text-align: right; color: var(--text-muted); background: var(--cv-bg); user-select: none; }
+/* Every row's number takes the width of the longest one, so the gutter's edge is straight. */
+.cv-num {
+  position: sticky; left: 0; z-index: 1; flex: 0 0 auto; box-sizing: content-box; width: calc(var(--cv-digits, 2) * 1ch);
+  text-align: right; font-variant-numeric: tabular-nums; color: var(--text-muted); background: var(--cv-bg); user-select: none;
+}
 .cv-src { flex: 1 0 auto; padding: 0 14px 0 4px; white-space: pre; }
 .cv-wrap .cv-body { width: auto; }
 .cv-wrap .cv-src { flex: 1 1 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -654,7 +658,7 @@ a.web-hit-title:hover { color: var(--accent); }
 /* Tool bodies: code, diff, search hits, file lists and terminal output. */
 .tool-card-body .cv { --cv-bg: transparent; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; max-height: none; }
 
-.tool-card-body .cv-num { width: 46px; padding: 0 10px 0 0; background: transparent; opacity: .75; }
+.tool-card-body .cv-num { box-sizing: border-box; width: 46px; padding: 0 10px 0 0; background: transparent; opacity: .75; }
 
 .tool-card-body > .tool-toolbar { position: absolute; top: 6px; right: 8px; z-index: 1; padding: 0; border: 0; background: transparent; min-height: 0; opacity: 0; transition: opacity .12s; }
 
