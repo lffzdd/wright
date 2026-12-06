@@ -391,7 +391,8 @@ export default function App() {
       onRuntimeSaved={runtimeSaved}
       onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}
       onPermissionDefault={drafts.setDefaultPermission}
-      thoughtStyle={appearance.thoughtStyle} inspectorOpen={inspectorOpen} liveMcp={liveMcp}
+      thoughtStyle={appearance.thoughtStyle} turnSteps={appearance.turnSteps} inspectorOpen={inspectorOpen}
+      liveMcp={liveMcp}
       save={savePreference} projectId={selectedProjectId || null} section={settings.section}
       shown={settings.shown} onSection={settings.setSection} onClose={settings.close}
       onOpenMemory={() => { settings.close(); setPage("memory"); setRailOpen(false); }}

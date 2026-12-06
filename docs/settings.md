@@ -175,7 +175,7 @@ These stay environment-only:
   locate state, including the settings file itself, and
   `WRIGHT_PERMISSION_INTERACTIVE`, a process switch for tests and scripts. The
   web console shows their values under Advanced.
-- Interface preferences (language, theme, how thinking is shown) in `~/.wright/preferences.json`.
+- Interface preferences (language, theme, how thinking is shown, whether finished turns fold their work) in `~/.wright/preferences.json`.
 
 API keys are not settings either. They live in `~/.wright/.env` or the
 environment and are never written to a settings file. The web console can

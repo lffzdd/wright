@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { RuntimeSetting, RuntimeSettingsView } from "../../types";
 import type { ThoughtStyle } from "../../thoughtStyle";
+import type { TurnSteps } from "../../turnSteps";
 import { grouped, SECTIONS, SECTION_ICONS, settingTerms, type Entry, type PreferencePatch, type SectionContext, type SectionId } from "./settings/entries";
 import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
@@ -43,12 +44,13 @@ function writeShowKeys(value: boolean) {
 }
 
 export function SettingsPage({
-  theme, thoughtStyle = "quiet", inspectorOpen, save, projectId = null,
+  theme, thoughtStyle = "quiet", turnSteps = "fold", inspectorOpen, save, projectId = null,
   section: requestedSection, onSection, onClose, onOpenMemory, onOpenSkills, onRuntimeSaved, onPermissionDefault,
   onConfigurationApplied, liveMcp, shown = true,
 }: {
   theme: "dark" | "light" | "system";
   thoughtStyle?: ThoughtStyle;
+  turnSteps?: TurnSteps;
   inspectorOpen: boolean;
   projectId?: string | null;
   save: (patch: PreferencePatch) => Promise<void>;
@@ -102,7 +104,7 @@ export function SettingsPage({
     },
     setShowKeys: (value) => { setShowKeysState(value); writeShowKeys(value); },
     appearance: {
-      theme, thoughtStyle, inspectorOpen,
+      theme, thoughtStyle, turnSteps, inspectorOpen,
       apply: (patch) => { status.run(() => save(patch)).catch(() => undefined); },
     },
     row: (key, extra = {}, group) => {

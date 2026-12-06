@@ -47,6 +47,7 @@ export function useConsolePreferences({ appearance, layout, onDefaultExecution, 
   const savePreference = async (patch: PreferencePatch & { inspector_width?: number }) => {
     const saved = await api.setPreference(patch);
     if (patch.thought_style) appearance.applyThoughtStyle(saved.thought_style ?? patch.thought_style);
+    if (patch.turn_steps) appearance.applyTurnSteps(saved.turn_steps ?? patch.turn_steps);
     if (patch.theme) appearance.chooseTheme(patch.theme, saved.theme);
     if (patch.inspector_open !== undefined) layout.setInspectorOpen(saved.inspector_open);
     if (patch.interface_language) setLocale(saved.interface_language);

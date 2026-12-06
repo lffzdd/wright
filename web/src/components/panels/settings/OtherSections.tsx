@@ -112,6 +112,16 @@ export function appearanceEntries(ctx: SectionContext): Entry[] {
         ]} />, tr("web.thought_style_note")),
     },
     {
+      id: "turn_steps", group: "appearance",
+      terms: `${tr("web.turn_steps")} ${tr("web.turn_steps.fold")} ${tr("web.turn_steps.expand")}`,
+      node: plainRow(tr("web.turn_steps"), <Segmented label={tr("web.turn_steps")} value={appearance.turnSteps}
+        onChange={(turn_steps) => appearance.apply({ turn_steps })}
+        options={[
+          { value: "fold", label: tr("web.turn_steps.fold") },
+          { value: "expand", label: tr("web.turn_steps.expand") },
+        ]} />, tr("web.turn_steps_note")),
+    },
+    {
       id: "inspector", group: "appearance", terms: `${tr("web.inspector_open")} ${tr("web.panel.layout")}`,
       node: plainRow(tr("web.inspector_open"), <Switch label={tr("web.inspector_open")} checked={appearance.inspectorOpen}
         onChange={(next) => appearance.apply({ inspector_open: next })} />),

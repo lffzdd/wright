@@ -58,3 +58,16 @@ def test_permission_reset_restores_packaged_rules():
     assert restored.mode == packaged.mode
     assert restored.ask == packaged.ask
     assert restored.deny == packaged.deny
+
+
+def test_preferences_import_the_turn_steps_view_and_refuse_unknown_ones():
+    bundle = ConfigBundle(None)
+    document = bundle.export(["preferences"])
+    document["categories"]["preferences"]["user"] = {"turn_steps": "expand"}
+    preview = bundle.apply(["preferences"], document)
+    bundle.apply(["preferences"], document, preview["revision"])
+    assert bundle.export(["preferences"])["categories"]["preferences"]["user"]["turn_steps"] == "expand"
+
+    document["categories"]["preferences"]["user"] = {"turn_steps": "hide"}
+    with pytest.raises(ValueError, match="turn steps"):
+        bundle.apply(["preferences"], document)

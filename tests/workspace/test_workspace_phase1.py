@@ -849,6 +849,19 @@ def test_workspace_http_isolates_projects_and_preferences(tmp_path: Path, monkey
             headers={"origin": "http://testserver"},
         )
         assert unknown.status_code == 422
+        assert client.get("/api/v1/preferences").json()["turn_steps"] == "fold"
+        expand = client.put(
+            "/api/v1/preferences",
+            json={"turn_steps": "expand"},
+            headers={"origin": "http://testserver"},
+        )
+        assert expand.status_code == 200
+        assert client.get("/api/v1/preferences").json()["turn_steps"] == "expand"
+        assert client.put(
+            "/api/v1/preferences",
+            json={"turn_steps": "hide"},
+            headers={"origin": "http://testserver"},
+        ).status_code == 422
         commands = client.get("/api/v1/commands")
         assert commands.status_code == 200
         assert any(item["name"] == "/help" for item in commands.json())

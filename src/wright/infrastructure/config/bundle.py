@@ -28,6 +28,7 @@ from .provider_store import JsonProviderConfigStore
 CATEGORIES = ("preferences", "settings", "permissions", "providers", "mcp", "hooks")
 _PREFS = {
     "interface_language", "theme", "inspector_open", "inspector_width", "sidebar_open", "sidebar_width", "thought_style",
+    "turn_steps",
 }
 _MCP_FIELDS = {"type", "command", "args", "url", "enabled"}
 _MISSING = object()
@@ -228,6 +229,8 @@ class ConfigBundle:
                 raise ValueError("Unknown theme")
             if "thought_style" in value and value["thought_style"] not in {"quiet", "lead"}:
                 raise ValueError("Unknown thought style")
+            if "turn_steps" in value and value["turn_steps"] not in {"fold", "expand"}:
+                raise ValueError("Unknown turn steps view")
             return value
         if category == "settings":
             result = {}

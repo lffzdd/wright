@@ -6,6 +6,7 @@ import type {
   SettingScope, SkillSwitchesView, Snapshot, UserTerminal, UserTerminalsView,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
+import type { TurnSteps } from "./turnSteps";
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public latest?: Grants) { super(message); }
@@ -69,10 +70,11 @@ export const api = {
     sidebar_open?: boolean;
     sidebar_width?: number | null;
     thought_style?: ThoughtStyle;
+    turn_steps?: TurnSteps;
   }>("/api/v1/preferences"),
   setPreference: (body: {
     interface_language?: string; theme?: "dark" | "light" | "system"; inspector_open?: boolean; inspector_width?: number;
-    sidebar_open?: boolean; sidebar_width?: number; thought_style?: ThoughtStyle;
+    sidebar_open?: boolean; sidebar_width?: number; thought_style?: ThoughtStyle; turn_steps?: TurnSteps;
   }) => json<{
     interface_language: string;
     theme: "dark" | "light";
@@ -81,6 +83,7 @@ export const api = {
     sidebar_open?: boolean;
     sidebar_width?: number | null;
     thought_style?: ThoughtStyle;
+    turn_steps?: TurnSteps;
   }>("/api/v1/preferences", { method: "PUT", body: JSON.stringify(body) }),
   project: () => json<Record<string, unknown>>("/api/v1/project"),
   // Without a project only the user settings file is in play.

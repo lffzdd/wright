@@ -92,6 +92,8 @@ class PreferenceRequest(BaseModel):
     sidebar_width: int | None = None
     # How folded reasoning sits among tool calls: a quiet aside, or the lead line.
     thought_style: Literal["quiet", "lead"] | None = None
+    # A finished turn's work before its answer: folded into one line, or left expanded.
+    turn_steps: Literal["fold", "expand"] | None = None
 
 
 # Kept in step with web/src/components/inspector/inspectorWidth.ts.
@@ -153,6 +155,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             and body.sidebar_open is None
             and body.sidebar_width is None
             and body.thought_style is None
+            and body.turn_steps is None
         ):
             raise HTTPException(status_code=400, detail="at least one preference is required")
         if body.interface_language is not None:
@@ -173,6 +176,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             save_preference("sidebar_width", body.sidebar_width)
         if body.thought_style is not None:
             save_preference("thought_style", body.thought_style)
+        if body.turn_steps is not None:
+            save_preference("turn_steps", body.turn_steps)
         return _preference_view()
 
     @router.get("/project")
@@ -508,6 +513,9 @@ def _preference_view() -> dict[str, Any]:
     thought_style = stored.get("thought_style")
     if thought_style not in {"quiet", "lead"}:
         thought_style = "quiet"
+    turn_steps = stored.get("turn_steps")
+    if turn_steps not in {"fold", "expand"}:
+        turn_steps = "fold"
     return {
         "interface_language": get_locale(),
         # Unsaved choices let the browser pick (language, color scheme).
@@ -523,4 +531,5 @@ def _preference_view() -> dict[str, Any]:
         "sidebar_open": sidebar,
         "sidebar_width": _width_or_none(stored.get("sidebar_width"), SIDEBAR_WIDTH_RANGE),
         "thought_style": thought_style,
+        "turn_steps": turn_steps,
     }

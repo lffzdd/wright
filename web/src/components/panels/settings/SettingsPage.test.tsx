@@ -214,6 +214,16 @@ describe("SettingsPage rows", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ thought_style: "lead" }));
   });
 
+  it("saves whether finished turns fold their work from the appearance card", async () => {
+    stubServer();
+    const save = vi.fn(async () => undefined);
+    render(<SettingsPage theme="light" turnSteps="fold" inspectorOpen save={save} projectId={null} />);
+    openSection("Appearance");
+    expect((await screen.findByRole("radio", { name: "Fold when done" })).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Always show" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ turn_steps: "expand" }));
+  });
+
   it("locks keys the environment sets and lists them once at the top", async () => {
     const locked = { value: "env-model", source: "env" as const, env_override: true, env_set: "OPENAI_MODEL" };
     stubServer({ settings: [view({ "llm.model": locked })] });

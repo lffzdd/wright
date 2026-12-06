@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { useT } from "../../../i18n";
 import type { McpServerView, RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
+import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
 import type { HooksState, McpConfigState, PermissionDefaultsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
@@ -23,6 +24,7 @@ export type Entry = { id: string; terms: string; node: ReactNode; group?: string
 
 export type PreferencePatch = {
   theme?: "dark" | "light" | "system"; inspector_open?: boolean; interface_language?: string; thought_style?: ThoughtStyle;
+  turn_steps?: TurnSteps;
 };
 
 export type SectionContext = {
@@ -44,7 +46,8 @@ export type SectionContext = {
   hooks: HooksState;
   /** Appearance preferences live in preferences.json, not in settings. */
   appearance: {
-    theme: "dark" | "light" | "system"; thoughtStyle: ThoughtStyle; inspectorOpen: boolean; apply: (patch: PreferencePatch) => void;
+    theme: "dark" | "light" | "system"; thoughtStyle: ThoughtStyle; turnSteps: TurnSteps; inspectorOpen: boolean;
+    apply: (patch: PreferencePatch) => void;
   };
   showKeys: boolean;
   setShowKeys: (value: boolean) => void;

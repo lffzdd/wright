@@ -348,6 +348,9 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .process-fold-item { display: contents; }
 .timeline .process-fold-item[hidden] { display: none; }
 .timeline .process-fold-item > * { grid-column: 2; }
+/* "Always show": no fold line, and folded rows stay in view. */
+:root[data-turn-steps="expand"] .timeline .process-fold { display: none; }
+:root[data-turn-steps="expand"] .timeline .process-fold-item[hidden] { display: contents; }
 
 /* ── .think ── */
 /*
