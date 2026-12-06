@@ -108,3 +108,29 @@ it("shows a rejected plan update as the unchanged plan, not a red failure", () =
     .toEqual(["completed dim", "in_progress blocker", "pending focus"]);
   expect(items[2].textContent).toContain("Tried: In progress");
 });
+
+it("titles the plan card with the tool's name, as when the update fails", () => {
+  render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "succeeded", arguments: {}, result: { ok: true, data: planAck, display: planDisplay } }));
+  expect(document.querySelector(".pc-head")?.textContent).toContain("UpdatePlan");
+});
+
+it("shows a turned-down plan update with no plan yet as one warning, not the error twice", () => {
+  const err = "Unknown step id: step_1";
+  const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
+    arguments: {}, result: { ok: false, err, data: {}, display: { rejected: { code: "plan.unknown_step", params: { step_id: "step_1" } } } } }));
+  expect(screen.getByText("UpdatePlan")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /UpdatePlan/ }));
+  expect(screen.getAllByText(err)).toHaveLength(1);
+  expect(container.querySelector(".tool-error.warning")?.textContent).toContain(err);
+});
+
+it("shows a call that failed before running as its error type and message", () => {
+  const err = "InputValidationError: update_plan argument $/steps[0] 'title' is a required property";
+  const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
+    arguments: {}, result: { ok: false, err, data: {} } }));
+  if (!container.querySelector(".tool-card.open")) fireEvent.click(screen.getByRole("button", { name: /UpdatePlan/ }));
+  const block = container.querySelector(".tool-error.danger");
+  expect(block?.querySelector(".tool-error-type")?.textContent).toBe("InputValidationError");
+  expect(block?.querySelector("p")?.textContent).toBe("update_plan argument $/steps[0] 'title' is a required property");
+  expect(container.querySelector(".term-body")).toBeNull();
+});

@@ -1,6 +1,6 @@
 import { Check, ListChecks } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
-import { toolCategory } from "./toolKinds";
+import { toolCategory, toolLabel } from "./toolKinds";
 import { textOf } from "./values";
 
 type PlanStep = { id: string; title: string; status: string; note?: string };
@@ -40,7 +40,9 @@ function stepEmphasis(step: PlanStep, focusId: string | undefined, rejection?: P
 }
 
 /** Standalone plan card (reference `.plan-card`), distinct from expandable tool rows. */
-export function PlanTimelineCard({ plan, rejection, body, focusId, attempted, enter, callId }: {
+export function PlanTimelineCard({ name, plan, rejection, body, focusId, attempted, enter, callId }: {
+  /** The tool's name, shown as the card title like any other tool card. */
+  name: string;
   plan: PlanView;
   rejection?: PlanRejection | null;
   body?: string;
@@ -55,7 +57,7 @@ export function PlanTimelineCard({ plan, rejection, body, focusId, attempted, en
   const done = plan.steps.filter((step) => step.status === "completed").length;
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
     <section className={`plan-card${rejection ? " rejected" : ""}`}>
-      <div className="pc-head"><ListChecks size={14} aria-hidden="true" />{tr("web.plan.title")}
+      <div className="pc-head"><ListChecks size={14} aria-hidden="true" />{toolLabel(name)}
         {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
         <span className="count">{tr("web.plan.count", { done, total: plan.steps.length })}</span>
       </div>
@@ -93,7 +95,7 @@ export function planCardPayload({ name, phase, display, data, args, err }: {
   if (!plan || !plan.steps.length) return null;
   const focusId = rejection ? rejection.params.step_id : textOf(args?.step_id) || undefined;
   const body = err || textOf(metricSource?.err);
-  return { plan, rejection, focusId, attempted: rejection ? attemptedStatus(args, focusId) : undefined, body: rejection ? body : "" };
+  return { name, plan, rejection, focusId, attempted: rejection ? attemptedStatus(args, focusId) : undefined, body: rejection ? body : "" };
 }
 
 /** The status a plan update asked for on one step, from either the single-step or the list form of its arguments. */

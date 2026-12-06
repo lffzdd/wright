@@ -153,7 +153,7 @@
 }
 
 .timeline .think-body {
-  border-left: 2px solid var(--border-subtle); padding: 2px 0 2px 19px; margin: 2px 0 6px 21px;
+  border-left: 2px solid var(--border-subtle); padding: 2px 0 2px 19px; margin: 2px 0 6px 6px;
   line-height: 1.7; color: var(--text-secondary); font-style: italic;
 }
 

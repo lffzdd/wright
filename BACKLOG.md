@@ -41,6 +41,14 @@
 - 什么时候做：重新梳理无人值守运行的权限边界时
 - 相关：`src/wright/infrastructure/tools/mcp_client.py`、`docs/permissions.md`
 
+## 计划工具
+
+### 模型第一次调用 update_plan 常猜错参数
+- 现状：实测里模型新建计划时自己带了 `step_1` 这样的 id，被 `plan.unknown_step` 拒绝；改用不带 id 的写法后又漏了 `title`，被参数校验拒绝。两次之后才建成计划
+- 为什么没做：这次只改了失败卡片的样式；要改的是工具说明和参数 schema（新建和更新怎么写、id 由谁给），属于后端工具协议
+- 什么时候做：再看到模型在 update_plan 上反复试错时。先在说明里各给一个新建和更新的例子，或者让新建时带的未知 id 直接当成新步骤
+- 相关：`src/wright/infrastructure/tools/plan_tools.py`、`src/wright/domain/model/planning/plan.py`
+
 ## 验证
 
 ### 用其他模型跑一遍延迟工具和模式的真实测试

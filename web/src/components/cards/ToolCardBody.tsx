@@ -1,3 +1,4 @@
+import { WarningCircle } from "@phosphor-icons/react";
 import { useT } from "../../i18n";
 import {
   DIFF_PREVIEW_ROWS, DiffBody, DirectoryTree, NumberedContent, PlainOutput, ReadToolbar, SandboxDenialHint,
@@ -36,6 +37,30 @@ function DenialHint({ view }: { view: ToolView }) {
   const denial = view.metricSource?.sandbox_denial;
   if (!denial) return null;
   return <SandboxDenialHint denial={denial as SandboxDenial} sessionId={view.sessionId} />;
+}
+
+/** `InputValidationError: …` → its type and the message; anything else is all message. */
+function splitError(line: string): { type: string; message: string } {
+  const named = /^([A-Z][A-Za-z]*(?:Error|Exception)):\s*(.*)$/.exec(line);
+  return named ? { type: named[1], message: named[2] } : { type: "", message: line };
+}
+
+/**
+ * Why a tool call failed or was turned down: the first line as a sentence, with its error type
+ * on its own when it has one, and any further lines underneath as they came.
+ */
+function ToolError({ text, tone }: { text: string; tone: "danger" | "warning" }) {
+  const [first, ...rest] = text.trim().split("\n");
+  const { type, message } = splitError(first);
+  const detail = rest.join("\n").trim();
+  return <div className={`tool-error ${tone}`} role="status">
+    <WarningCircle size={14} weight="fill" aria-hidden="true" />
+    <div className="tool-error-text">
+      {type && <span className="tool-error-type">{type}</span>}
+      <p>{message || type}</p>
+      {detail && <pre>{detail}</pre>}
+    </div>
+  </div>;
 }
 
 /** Plain text output: a failing test run, numbered file lines, or raw text. */
@@ -81,9 +106,12 @@ export function ToolCardBody({ view }: { view: ToolView }) {
   const tr = useT();
   if (view.family === "shell") return <ShellBody view={view} />;
   const { readRange, path, body } = view;
+  // A turned-down plan update or a call that failed before running has only its error to show.
+  if (body && (view.rejected || (view.phase === "failed" && view.code === null))) {
+    return <><ToolError text={body} tone={view.rejected ? "warning" : "danger"} /><DenialHint view={view} /></>;
+  }
   return <>
     {readRange && path && <ReadToolbar path={path} line={readRange.start} />}
-    {view.rejected && body && <p className="plan-rejection">{body}</p>}
     <ResultView view={view} />
     <DenialHint view={view} />
     {view.hasDiff && !body && <p className="empty-small">{tr("web.no_diff")}</p>}
