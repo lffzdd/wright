@@ -161,15 +161,32 @@ describe("Files panel", () => {
     expect(document.activeElement).toBe(src);
   });
 
-  it("returns to the tree from the preview", async () => {
+  it("keeps the tree beside an open file and closes only the file", async () => {
     vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", content: "one", binary: false });
     await openFiles();
     fireEvent.click(screen.getByRole("treeitem", { name: /src/ }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
     await screen.findByText("one");
-    fireEvent.click(screen.getByRole("button", { name: "Back to files" }));
-    expect(await screen.findByRole("treeitem", { name: /a.ts/ })).toBeTruthy();
+    // The tree stays in view, marking the open file, with a resize bar between them.
+    const row = screen.getByRole("treeitem", { name: /a.ts/ });
+    expect(row.getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("separator", { name: "Resize the file tree" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close file" }));
     expect(screen.queryByText("one")).toBeNull();
+    expect(screen.queryByRole("separator", { name: "Resize the file tree" })).toBeNull();
+    expect(screen.getByRole("treeitem", { name: /a.ts/ }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("resizes the tree from the keyboard and remembers the size", async () => {
+    vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", content: "one", binary: false });
+    await openFiles();
+    fireEvent.click(screen.getByRole("treeitem", { name: /src/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
+    const grip = await screen.findByRole("separator", { name: "Resize the file tree" });
+    const before = Number(grip.getAttribute("aria-valuenow"));
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(Number(grip.getAttribute("aria-valuenow"))).toBe(before + 16);
+    expect(localStorage.getItem("wright.files.split.side")).toBe(String(before + 16));
   });
 
   it("cites the open file into the composer", async () => {

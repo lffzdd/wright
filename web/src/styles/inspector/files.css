@@ -11,7 +11,6 @@
   --files-press: color-mix(in srgb, var(--text-primary) 10%, var(--bg-panel));
   display: block; flex-direction: column; gap: 0; min-width: 0;
 }
-.inspector-body > .files-panel:has(> .files-preview) { flex: 1 1 auto; min-height: 0; }
 .files-panel .files-project-name {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600;
 }
@@ -128,7 +127,6 @@
 .files-preview:has(.cv-panel) { flex: 1 1 auto; min-height: 0; }
 #inspector-panel-files.inspector-body:has(.files-preview),
 .inspector .inspector-body.in-body:has(.files-preview) { display: flex; flex-direction: column; overflow: hidden; }
-.files-preview .icon-button .chev-back { transform: rotate(180deg); }
 .files-preview .file-view-code { flex: 1; min-height: 0; overflow: auto; }
 .files-preview .cv-body { padding: 10px 0 20px; }
 .files-preview .cv-src { padding: 0 14px; }
@@ -237,3 +235,25 @@
 .files-preview .cv-num { padding: 0 10px 0 12px; border-right: 1px solid var(--border); background: transparent; color: var(--text-3); }
 
 .files-preview .hint, .files-preview .form-error, .files-preview .empty-small { margin: 0; padding: 10px 12px; }
+
+/* ── .files-split ── */
+/* With a file open the tree stays beside it (wide panel) or above it (narrow); each side scrolls on its own. */
+#inspector-panel-files.inspector-body:has(.files-panel.has-file),
+.inspector .inspector-body.in-body:has(.files-panel.has-file) { display: flex; flex-direction: column; overflow: hidden; }
+.files-panel.has-file { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.files-split.has-file { flex: 1; min-height: 0; display: flex; }
+.files-split.has-file.stack { flex-direction: column; }
+.files-split.has-file > .files-split-browser { flex: 0 0 var(--files-split-size); min-width: 0; min-height: 0; overflow: auto; }
+.files-split.has-file > .files-split-file { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.files-split-file > .files-preview { flex: 1 1 auto; min-height: 0; }
+.files-split-file .files-preview-head { top: 0; margin: 0; }
+.files-split-grip { position: relative; flex: none; background: var(--border-subtle); outline: none; z-index: 3; }
+.files-split.side .files-split-grip { width: 1px; cursor: col-resize; }
+.files-split.stack .files-split-grip { height: 1px; cursor: row-resize; }
+/* A wider hit area than the 1px line it draws. */
+.files-split-grip::before { content: ""; position: absolute; inset: -4px 0; }
+.files-split.side .files-split-grip::before { inset: 0 -4px; }
+.files-split-grip:hover, .files-split-grip:focus-visible,
+body:is(.files-split-resizing-side, .files-split-resizing-stack) .files-split-grip { background: var(--accent); }
+body.files-split-resizing-side { cursor: col-resize; user-select: none; }
+body.files-split-resizing-stack { cursor: row-resize; user-select: none; }

@@ -1,4 +1,4 @@
-import { ArrowUUpLeft, At, CaretRight, GitDiff } from "@phosphor-icons/react";
+import { ArrowUUpLeft, At, GitDiff, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
@@ -28,7 +28,7 @@ function PreviewBody({ path, preview, focusLine }: { path: string; preview: Prev
 
 /** One file's content, with its git status and links to its diff and the call that used it. */
 export function FilePreview({
-  path, canRead, readFile, focusLine, status, usage, showCall, onBack, openChanges, onReference,
+  path, canRead, readFile, focusLine, status, usage, showCall, onClose, openChanges, onReference,
 }: {
   path: string;
   canRead: boolean;
@@ -39,7 +39,8 @@ export function FilePreview({
   /** How this session used it, if it did. */
   usage?: AccessedFile;
   showCall?: (callId: string) => void;
-  onBack: () => void;
+  /** Closes the file; the tree beside it stays. */
+  onClose: () => void;
   openChanges: (path: string) => void;
   onReference?: (path: string) => void;
 }) {
@@ -65,8 +66,6 @@ export function FilePreview({
   return <section ref={ref} tabIndex={-1} className="inspector-file-preview files-preview file-view"
     aria-label={tr("web.content_preview")}>
     <div className="pane-head files-preview-head">
-      <button type="button" className="icon-button sm" onClick={onBack} aria-label={tr("web.back_to_files")}
-        title={tr("web.back_to_files")}><CaretRight className="chev-back" size={14} aria-hidden="true" /></button>
       <span className="crumb-path grow" title={path}>{path}</span>
       {letter && <span className={`badge ${letter}`} title={status}>{letter}</span>}
       {usage && usageCall && <button type="button" className="icon-button sm" onClick={() => showCall?.(usageCall)}
@@ -76,6 +75,8 @@ export function FilePreview({
         aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
         aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
+      <button type="button" className="icon-button sm" onClick={onClose} aria-label={tr("web.files.close_file")}
+        title={tr("web.files.close_file")}><X size={14} aria-hidden="true" /></button>
     </div>
     <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} />
   </section>;

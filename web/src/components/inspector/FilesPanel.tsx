@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useT } from "../../i18n";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { FilePreview } from "./FilePreview";
+import { FilesSplit } from "./FilesSplit";
 import { FileSearchResults, type SearchResults } from "./FileSearchResults";
 import { SessionFileList } from "./SessionFileList";
 import { FileIcon, TreeSkeleton } from "./fileIcons";
@@ -127,7 +128,7 @@ export function FilesPanel({
 
   // After "show in tree", scroll to and flash the row once its folders have loaded.
   useEffect(() => {
-    if (!revealPath || filePath || !treeRef.current) return;
+    if (!revealPath || !treeRef.current) return;
     const rows = [...treeRef.current.querySelectorAll<HTMLElement>("[data-path]")];
     const row = rows.find((item) => item.dataset.path === revealPath);
     if (row) {
@@ -140,7 +141,7 @@ export function FilesPanel({
     const pending = chainOf(revealPath, false)
       .some((path) => !branches[path] || branches[path].status === "loading");
     if (!pending) setRevealPath(null);
-  }, [revealPath, branches, expanded, query, filePath]);
+  }, [revealPath, branches, expanded, query]);
   useEffect(() => {
     if (!flashPath) return;
     const timer = window.setTimeout(() => setFlashPath(null), REVEAL_FLASH_MS);
@@ -184,7 +185,6 @@ export function FilesPanel({
     setQuery(""); setResults(null); setSearchOpen(false); setView("tree");
     setFlashPath(path);
     setRevealPath(path);
-    openFile("");
   };
 
   const closeSearch = () => {
@@ -231,11 +231,6 @@ export function FilesPanel({
     event.preventDefault();
   };
 
-  if (filePath) {
-    return <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
-      status={changeStatus.get(filePath)} usage={accessedFiles.find((file) => file.path === filePath && file.access !== "list")}
-      showCall={showCall} onBack={() => openFile("")} openChanges={openChanges} onReference={onReference} />;
-  }
 
   // Folders known from any loaded listing, so a grep over `src` reads as a folder, not a file.
   const dirPaths = new Set(Object.values(branches).flatMap((branch) => "entries" in branch
@@ -270,7 +265,8 @@ export function FilesPanel({
       const pad = { paddingLeft: indent(depth) };
       const shared = { "data-path": entry.path, role: "treeitem", "aria-level": depth + 1, style: pad,
         title: absolutePath(entry.path, projectRoot) };
-      const marks = [entry.ignored && "files-ignored", flashPath === entry.path && "files-reveal"];
+      const marks = [entry.ignored && "files-ignored", flashPath === entry.path && "files-reveal",
+        filePath === entry.path && "active"];
       if (entry.kind === "dir") {
         const open = expanded.has(entry.path);
         const changedCount = changedDirs.get(entry.path) ?? 0;
@@ -292,6 +288,7 @@ export function FilesPanel({
       const kind = status ? treeKind(status) : "";
       const used = usedKinds.get(entry.path);
       return <button key={entry.path} type="button" {...shared} className={rowClass(kind, ...marks)}
+        aria-current={filePath === entry.path ? "true" : undefined}
         disabled={!canReadFiles} onClick={() => openFile(entry.path)}>
         <span className="tree-slot" aria-hidden="true" />
         <FileIcon name={entry.name} />
@@ -326,7 +323,11 @@ export function FilesPanel({
     </section>;
   };
 
-  return <div className="files-panel" onKeyDown={onPanelKey}>
+  // The open file sits beside the tree (or under it when narrow), so both stay in view.
+  const file = filePath ? <FilePreview path={filePath} canRead={canReadFiles} readFile={readFile} focusLine={focusLine}
+    status={changeStatus.get(filePath)} usage={accessedFiles.find((item) => item.path === filePath && item.access !== "list")}
+    showCall={showCall} onClose={() => openFile("")} openChanges={openChanges} onReference={onReference} /> : undefined;
+  const browser = <>
     {historyOnly && !canReadFiles && <p className="hint">{tr("web.inspector_history_files")}</p>}
     <div className={`pane-head files-project-head${searchVisible ? " searching" : ""}`}>
       {searchVisible ? <label className="files-filter">
@@ -357,5 +358,8 @@ export function FilesPanel({
       </span>
     </div>
     {body()}
+  </>;
+  return <div className={`files-panel${file ? " has-file" : ""}`} onKeyDown={onPanelKey}>
+    <FilesSplit browser={browser} file={file} />
   </div>;
 }
