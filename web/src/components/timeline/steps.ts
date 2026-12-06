@@ -47,6 +47,13 @@ export function stepFromTool(tool: ToolState, turnId?: string): Step {
   return { key: `tool:${tool.call_id}`, kind: "tool", name: tool.name, phase: tool.phase, turnId, tool };
 }
 
+/** The call id of the last plan update that went through, so the timeline can keep just that card open. */
+export function latestPlanCall(steps: Step[]): string | undefined {
+  const last = [...steps].reverse()
+    .find((step) => step.kind === "tool" && toolCategory(step.name, step.toolKind) === "plans" && step.phase === "succeeded");
+  return last?.item ? last.item.call_id || last.item.id : last?.tool?.call_id;
+}
+
 /** A question to the person is a decision, not process noise: it never folds into a group. */
 export function isQuestionStep(step: Step): boolean {
   return step.kind === "tool" && step.name === "ask_user";

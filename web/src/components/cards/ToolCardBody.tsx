@@ -49,7 +49,7 @@ function splitError(line: string): { type: string; message: string } {
  * Why a tool call failed or was turned down: the first line as a sentence, with its error type
  * on its own when it has one, and any further lines underneath as they came.
  */
-function ToolError({ text, tone }: { text: string; tone: "danger" | "warning" }) {
+export function ToolError({ text, tone }: { text: string; tone: "danger" | "warning" }) {
   const [first, ...rest] = text.trim().split("\n");
   const { type, message } = splitError(first);
   const detail = rest.join("\n").trim();

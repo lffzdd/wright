@@ -159,7 +159,6 @@
 
 .timeline .question-record { margin: 6px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); overflow: hidden; }
 
-.timeline .plan-card { margin: 10px 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); padding: 10px 14px 10px; }
 
 .timeline .tag-new { font-family: var(--font-sans); font-size: 10.5px; font-weight: 500; padding: 0 6px; border-radius: 4px; background: var(--green-soft); color: var(--ok); line-height: 17px; }
 

@@ -1,10 +1,11 @@
-import { CaretRight, Check, X } from "@phosphor-icons/react";
+import { CaretRight } from "@phosphor-icons/react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { TimelineItem, ToolState } from "../../types";
 import { RevealCallContext } from "../timeline/revealCall";
 import { PermissionAutoLine, PermissionDoneLine } from "./PermissionRecord";
-import { PlanTimelineCard, planCardPayload, planRejection } from "./PlanCard";
+import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
+import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, searchMatches, webHits } from "./ToolBodies";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
@@ -61,19 +62,6 @@ function lineRange(source: Record<string, unknown> | null | undefined) {
   const end = source?.end_line;
   if (typeof start !== "number" || typeof end !== "number" || end < start) return null;
   return { start, end };
-}
-
-/** Denied calls never reach the card, so a failure here is always an error. */
-function cardStatus(phase: string | undefined, failed: boolean) {
-  if (phase === "running") return "running";
-  if (failed) return "error";
-  return phase === "succeeded" ? "done" : phase || "";
-}
-
-function StatusGlyph({ status }: { status: string }) {
-  if (status === "running") return <span className="spin" />;
-  if (status === "error") return <X size={14} weight="bold" />;
-  return status === "done" ? <Check size={14} weight="bold" /> : null;
 }
 
 /** The call's argument in the header: the command, or the pattern and path it worked on. */
@@ -136,7 +124,7 @@ export function ToolCard({
     return <PermissionDoneLine callId={callId} command={command || path || name} decision="deny" enter={enter} />;
   }
   const planPayload = planCardPayload({ name, phase, display, data: metricSource, args, err: textOf(result?.err) });
-  if (planPayload) return <PlanTimelineCard {...planPayload} enter={enter} callId={callId} />;
+  if (planPayload) return <PlanToolCard {...planPayload} enter={enter} callId={callId} />;
   const diffSource = editDiffSource(family, metricSource, display);
   const hasDiff = family === "edit" && typeof diffSource?.diff === "string";
   const fallback = result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null);
@@ -264,7 +252,7 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   const planPayload = planCardPayload({
     name: tool.name, phase: item.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,
   });
-  if (planPayload) return <PlanTimelineCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
+  if (planPayload) return <PlanToolCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={item.id} callId={tool.call_id} name={tool.name} phase={item.phase} args={tool.arguments}
     result={data} display={tool.display} duration={item.duration_ms} output={toolOutput(tool)} kind={item.kind}
     sessionId={sessionId} enter={enter} live={live} />;
@@ -278,7 +266,7 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   const planPayload = planCardPayload({
     name: tool.name, phase: tool.phase, display: tool.display, data: tool.data, args: tool.arguments, err: tool.err,
   });
-  if (planPayload) return <PlanTimelineCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
+  if (planPayload) return <PlanToolCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={tool.call_id} callId={tool.call_id} name={tool.name} phase={tool.phase} args={tool.arguments}
     data={tool.data} display={tool.display} output={toolOutput(tool)} sessionId={sessionId} enter={enter}
     live={live} />;

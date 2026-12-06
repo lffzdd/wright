@@ -7,7 +7,8 @@ import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
-import { appendStep, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
+import { LatestPlanContext } from "./latestPlan";
+import { appendStep, latestPlanCall, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
 import { HistoryTurns } from "./HistoryTurns";
 import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
 import { TurnFooter } from "./TurnFooter";
@@ -139,6 +140,9 @@ export function Timeline({
   // Before the prompt is recorded, live steps render after it instead.
   const liveSegments: Segment[] = [];
   for (const step of liveSteps) appendStep(pendingPrompt ? liveSegments : segments, step);
+  const latestPlan = latestPlanCall([...segments, ...liveSegments].flatMap((segment) => (
+    segment.type === "steps" ? segment.steps : []
+  )));
   // Groups after the latest prompt belong to the running turn.
   let lastPrompt = -1;
   // A message sent mid-turn does not start a turn: steps after it stay live.
@@ -283,7 +287,7 @@ export function Timeline({
     <ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}
   </button>;
   const foot = typeof children === "function" ? children(jump) : <>{jump}{children}</>;
-  return <RevealCallContext.Provider value={reveal}>
+  return <RevealCallContext.Provider value={reveal}><LatestPlanContext.Provider value={latestPlan}>
   <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
       className="conversation-stream"
@@ -338,5 +342,5 @@ export function Timeline({
     </div>
     </div>
     </div>
-  </div></RevealCallContext.Provider>;
+  </div></LatestPlanContext.Provider></RevealCallContext.Provider>;
 }

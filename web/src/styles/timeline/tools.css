@@ -371,27 +371,26 @@ a.web-hit-title:hover { color: var(--accent); }
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%); mask-image: linear-gradient(to bottom, transparent, #000 40%);
 }
 
-/* ── .plan-card ── */
-.timeline .plan-card .pc-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); font-weight: 500; margin-bottom: 6px; }
-.timeline .plan-card .pc-head .count { margin-left: auto; color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 400; }
-.timeline .plan-card .todo { list-style: none; margin: 0; padding: 0; }
-.timeline .plan-card .todo li { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; font-size: 13px; transition: color .2s; }
-.timeline .plan-card .cb { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: none; margin-top: 3px; display: grid; place-items: center; transition: background .2s, border-color .2s; }
-.timeline .plan-card .todo li.done .cb { background: var(--ok); border-color: var(--ok); color: var(--bg-main); }
-.timeline .plan-card .todo li.done .tx { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
-.timeline .plan-card .todo li.active .cb { border-color: var(--accent); }
-.timeline .plan-card .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
-.timeline .plan-card .todo li.active .tx { font-weight: 500; }
+/* ── .plan-body ── */
+/* A plan update's checklist, inside its tool card. */
+.timeline .plan-body { padding: 8px 14px 10px; }
+.timeline .plan-body .todo { list-style: none; margin: 0; padding: 0; }
+.timeline .plan-body .todo li { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; font-size: 13px; transition: color .2s; }
+.timeline .plan-body .cb { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: none; margin-top: 3px; display: grid; place-items: center; transition: background .2s, border-color .2s; }
+.timeline .plan-body .todo li.done .cb { background: var(--ok); border-color: var(--ok); color: var(--bg-main); }
+.timeline .plan-body .todo li.done .tx { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+.timeline .plan-body .todo li.active .cb { border-color: var(--accent); }
+.timeline .plan-body .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
+.timeline .plan-body .todo li.active .tx { font-weight: 500; }
 /* What an update changed: its step stands out, the rest step back; a step blocking a rejected update is flagged. */
-.timeline .plan-card .pc-objective { margin: -2px 0 6px; color: var(--text-secondary); font-size: var(--text-sm); }
-.timeline .plan-card .pc-step { display: flex; flex-direction: column; min-width: 0; }
-.timeline .plan-card .pc-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
-.timeline .plan-card .pc-note.plan-attempt { color: var(--warning); }
-.timeline .plan-card .todo li.focus .tx { font-weight: 500; color: var(--text-primary); text-decoration: none; }
-.timeline .plan-card .todo li.dim { opacity: .55; }
-.timeline .plan-card .todo li.blocker .cb { border-color: var(--warning); }
-.timeline .plan-card .todo li.blocker .cb::after { background: var(--warning); }
-.timeline .plan-card .plan-rejection { margin: 8px 0 0; font-size: var(--text-xs); }
+.timeline .plan-body .pc-objective { margin: 0 0 6px; color: var(--text-secondary); font-size: var(--text-sm); }
+.timeline .plan-body .pc-step { display: flex; flex-direction: column; min-width: 0; }
+.timeline .plan-body .pc-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.timeline .plan-body .pc-note.plan-attempt { color: var(--warning); }
+.timeline .plan-body .todo li.focus .tx { font-weight: 500; color: var(--text-primary); text-decoration: none; }
+.timeline .plan-body .todo li.dim { opacity: .55; }
+.timeline .plan-body .todo li.blocker .cb { border-color: var(--warning); }
+.timeline .plan-body .todo li.blocker .cb::after { background: var(--warning); }
 .timeline .turn-footer-block { margin: 0; display: grid; gap: 0; }
 
 /* ── .sum ── original Loom file card (agent-harness-ui). */
@@ -535,6 +534,8 @@ a.web-hit-title:hover { color: var(--accent); }
   min-width: 0;
   flex: 1 1 auto;
 }
+/* A plan update's summary is a sentence, not an argument. */
+.conversation-stage .timeline .tool.tool-card.plan-tool > .tool-card-head .tool-arg { font-family: inherit; font-size: 13px; }
 .conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-meta {
   margin-left: auto;
   padding-left: 8px;

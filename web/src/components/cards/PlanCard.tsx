@@ -1,5 +1,10 @@
-import { Check, ListChecks } from "@phosphor-icons/react";
+import { CaretRight, Check, ListChecks } from "@phosphor-icons/react";
+import { useContext, useEffect, useState } from "react";
 import { useT } from "../../i18n";
+import { LatestPlanContext } from "../timeline/latestPlan";
+import { RevealCallContext } from "../timeline/revealCall";
+import { ToolError } from "./ToolCardBody";
+import { StatusGlyph, cardStatus } from "./toolHead";
 import { toolCategory, toolLabel } from "./toolKinds";
 import { textOf } from "./values";
 
@@ -39,10 +44,57 @@ function stepEmphasis(step: PlanStep, focusId: string | undefined, rejection?: P
   return rejection && step.id === rejection.params.active_id ? "blocker" : "dim";
 }
 
-/** Standalone plan card (reference `.plan-card`), distinct from expandable tool rows. */
-export function PlanTimelineCard({ name, plan, rejection, body, focusId, attempted, enter, callId }: {
-  /** The tool's name, shown as the card title like any other tool card. */
+/** The plan as a checklist: the objective, then each step with its status and note. */
+function PlanChecklist({ plan, rejection, focusId, attempted }: {
+  plan: PlanView; rejection?: PlanRejection | null; focusId?: string; attempted?: string;
+}) {
+  const tr = useT();
+  return <div className="plan-body">
+    {plan.objective && <p className="pc-objective">{plan.objective}</p>}
+    <ul className="todo plan-checklist">
+      {plan.steps.map((step) => <li key={step.id || step.title}
+        className={[planRowClass(step.status), step.status, stepEmphasis(step, focusId, rejection)].filter(Boolean).join(" ")}>
+        <span className="cb" aria-hidden="true">{step.status === "completed" ? <Check size={10} weight="bold" /> : null}</span>
+        <span className="pc-step">
+          <span className="tx">{step.title}</span>
+          {step.note && <small className="pc-note">{step.note}</small>}
+          {rejection && attempted && step.id === focusId
+            && <small className="pc-note plan-attempt">{tr("web.plan.tried", { status: tr(`web.plan.status.${attempted}`) })}</small>}
+        </span>
+      </li>)}
+    </ul>
+  </div>;
+}
+
+/**
+ * What one update did, for the folded header: a new or renamed objective, else the step it
+ * started, else the last step it finished, else the first step it touched.
+ */
+type UpdateSummary = { status: string; title: string };
+
+function updateSummary(plan: PlanView, args: Record<string, unknown> | undefined): UpdateSummary | null {
+  const objective = textOf(args?.objective);
+  if (objective) return { status: "", title: objective };
+  const sent = (Array.isArray(args?.steps) ? args.steps as Array<Record<string, unknown>> : [])
+    .filter((step) => step && typeof step === "object");
+  const pick = sent.find((step) => step.status === "in_progress")
+    ?? [...sent].reverse().find((step) => step.status === "completed") ?? sent[0];
+  if (!pick) return null;
+  const pickId = textOf(pick.id);
+  const known = plan.steps.find((step) => (pickId && step.id === pickId) || step.title === textOf(pick.title));
+  const title = known?.title || textOf(pick.title);
+  return title ? { status: textOf(pick.status), title } : null;
+}
+
+/**
+ * A plan update as a tool card: folded, its header says what the update did and how far the
+ * plan is; open, the checklist, and why the update was turned down when it was. The latest
+ * applied update starts open, earlier ones folded.
+ */
+export function PlanToolCard({ name, phase, args, plan, rejection, body, focusId, attempted, enter, callId }: {
   name: string;
+  phase?: string;
+  args?: Record<string, unknown>;
   plan: PlanView;
   rejection?: PlanRejection | null;
   body?: string;
@@ -54,27 +106,37 @@ export function PlanTimelineCard({ name, plan, rejection, body, focusId, attempt
   callId?: string;
 }) {
   const tr = useT();
+  const latest = useContext(LatestPlanContext);
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const reveal = useContext(RevealCallContext);
+  const revealId = reveal?.callId;
+  const revealRequest = reveal?.request;
+  useEffect(() => {
+    if (revealId && callId && revealId === callId) setToggled(true);
+  }, [revealId, revealRequest, callId]);
+  const open = toggled ?? (!rejection && Boolean(callId) && callId === latest);
   const done = plan.steps.filter((step) => step.status === "completed").length;
+  const summary = updateSummary(plan, args);
+  const status = cardStatus(phase, false);
+  const summaryText = summary && [summary.status && tr(`web.plan.status.${summary.status}`), summary.title]
+    .filter(Boolean).join(" · ");
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
-    <section className={`plan-card${rejection ? " rejected" : ""}`}>
-      <div className="pc-head"><ListChecks size={14} aria-hidden="true" />{toolLabel(name)}
-        {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
-        <span className="count">{tr("web.plan.count", { done, total: plan.steps.length })}</span>
-      </div>
-      {plan.objective && <p className="pc-objective">{plan.objective}</p>}
-      <ul className="todo plan-checklist">
-        {plan.steps.map((step) => <li key={step.id || step.title}
-          className={[planRowClass(step.status), step.status, stepEmphasis(step, focusId, rejection)].filter(Boolean).join(" ")}>
-          <span className="cb" aria-hidden="true">{step.status === "completed" ? <Check size={10} weight="bold" /> : null}</span>
-          <span className="pc-step">
-            <span className="tx">{step.title}</span>
-            {step.note && <small className="pc-note">{step.note}</small>}
-            {rejection && attempted && step.id === focusId
-              && <small className="pc-note plan-attempt">{tr("web.plan.tried", { status: tr(`web.plan.status.${attempted}`) })}</small>}
-          </span>
-        </li>)}
-      </ul>
-      {rejection && body && <p className="plan-rejection">{body}</p>}
+    <section className={`tool tool-card plan-tool${open ? " open" : ""}`} data-status={status} data-kind="plan">
+      <button type="button" className="tool-card-head tool-head" aria-expanded={open} onClick={() => setToggled(!open)}>
+        <span className="tool-ic" aria-hidden="true"><ListChecks size={14} /></span>
+        <span className="tool-name">{toolLabel(name)}</span>
+        {summaryText && <span className="tool-arg" title={summaryText}>{summaryText}</span>}
+        <span className="tool-meta">
+          {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
+          <span className="tool-meta-part">{tr("web.plan.count", { done, total: plan.steps.length })}</span>
+        </span>
+        <span className="tool-st" aria-hidden="true"><StatusGlyph status={status} /></span>
+        <CaretRight size={14} className="tool-chev" aria-hidden="true" />
+      </button>
+      {open && <div className="tool-card-body tool-body">
+        <PlanChecklist plan={plan} rejection={rejection} focusId={focusId} attempted={attempted} />
+        {rejection && body && <ToolError text={body} tone="warning" />}
+      </div>}
     </section>
   </div>;
 }
@@ -95,7 +157,7 @@ export function planCardPayload({ name, phase, display, data, args, err }: {
   if (!plan || !plan.steps.length) return null;
   const focusId = rejection ? rejection.params.step_id : textOf(args?.step_id) || undefined;
   const body = err || textOf(metricSource?.err);
-  return { name, plan, rejection, focusId, attempted: rejection ? attemptedStatus(args, focusId) : undefined, body: rejection ? body : "" };
+  return { name, phase, args, plan, rejection, focusId, attempted: rejection ? attemptedStatus(args, focusId) : undefined, body: rejection ? body : "" };
 }
 
 /** The status a plan update asked for on one step, from either the single-step or the list form of its arguments. */

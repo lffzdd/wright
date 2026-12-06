@@ -4,6 +4,7 @@ import { setLocale } from "../../i18n";
 import { ToolCard, toolCardFromState, toolCardFromTimeline } from "../cards/ToolCard";
 import { CodeView } from "./CodeView";
 import { languageForPath } from "./highlight";
+import { LatestPlanContext } from "../timeline/latestPlan";
 import { OpenFileContext } from "./openFile";
 
 beforeEach(() => setLocale("en"));
@@ -49,6 +50,11 @@ it("opens a search hit's file at its line", () => {
   expect(openFile).toHaveBeenCalledTimes(2);
 });
 
+/** Plan cards other than the latest start folded; open one the way a person would. */
+function openPlan() {
+  if (!document.querySelector(".plan-tool.open")) fireEvent.click(screen.getByRole("button", { name: /UpdatePlan/ }));
+}
+
 it("shows a plan as a checklist and singles out the step an update changed", () => {
   const plan = { objective: "Ship the fix", steps: [
     { id: "step_1", title: "Check the rollback", status: "completed", note: "Rollback is right" },
@@ -56,6 +62,7 @@ it("shows a plan as a checklist and singles out the step an update changed", () 
     { id: "step_3", title: "Run the suite", status: "pending", note: "" },
   ] };
   render(<ToolCard name="update_plan" phase="succeeded" args={{ step_id: "step_1", status: "completed" }} data={plan} />);
+  openPlan();
   expect(screen.getByText("1 / 3")).toBeTruthy();
   expect(screen.getAllByText("Check the rollback")).toHaveLength(1);
   const items = [...document.querySelectorAll(".plan-checklist li")];
@@ -81,11 +88,13 @@ function expectPlanChecklist() {
 
 it("renders a timeline plan card from the result's display field, not the short model-facing data", () => {
   render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "succeeded", arguments: {}, result: { ok: true, data: planAck, display: planDisplay } }));
+  openPlan();
   expectPlanChecklist();
 });
 
 it("renders a live plan card from the finished event's display field", () => {
   render(toolCardFromState({ call_id: "p", name: "update_plan", phase: "succeeded", ok: true, data: planAck, display: planDisplay }));
+  openPlan();
   expectPlanChecklist();
 });
 
@@ -98,6 +107,7 @@ it("shows a rejected plan update as the unchanged plan, not a red failure", () =
   ], rejected: { code: "plan.step_busy", params: { active_id: "step_2", step_id: "step_3" } } };
   const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
     arguments: { steps: [{ id: "step_3", title: "Run the suite", status: "in_progress" }] }, result: { ok: false, err, data: {}, display } }));
+  openPlan();
   expect(screen.getByText("Not applied")).toBeTruthy();
   expect(screen.queryByText("failed")).toBeNull();
   expect(container.querySelector(".step-icon.failed")).toBeNull();
@@ -109,15 +119,36 @@ it("shows a rejected plan update as the unchanged plan, not a red failure", () =
   expect(items[2].textContent).toContain("Tried: In progress");
 });
 
-it("titles the plan card with the tool's name, as when the update fails", () => {
-  render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "succeeded", arguments: {}, result: { ok: true, data: planAck, display: planDisplay } }));
-  expect(document.querySelector(".pc-head")?.textContent).toContain("UpdatePlan");
+it("folds a plan update into a tool row that says what it did and how far the plan is", () => {
+  const item = { id: "p", call_id: "p", kind: "tool" as const, name: "update_plan", phase: "succeeded",
+    arguments: { steps: [{ id: "step_1", status: "completed" }, { id: "step_2", status: "in_progress" }] },
+    result: { ok: true, data: planAck, display: planDisplay } };
+  const { container } = render(toolCardFromTimeline(item));
+  const head = screen.getByRole("button", { name: /UpdatePlan/ });
+  expect(head.getAttribute("aria-expanded")).toBe("false");
+  expect(head.querySelector(".tool-arg")?.textContent).toBe("In progress · Add a test");
+  expect(head.querySelector(".tool-meta")?.textContent).toContain("1 / 2");
+  expect(container.querySelector(".plan-checklist")).toBeNull();
+  fireEvent.click(head);
+  expect(container.querySelector(".plan-checklist")).toBeTruthy();
+  fireEvent.click(head);
+  expect(container.querySelector(".plan-checklist")).toBeNull();
+});
+
+it("opens only the latest applied plan update", () => {
+  const item = (id: string) => ({ id, call_id: id, kind: "tool" as const, name: "update_plan", phase: "succeeded",
+    arguments: {}, result: { ok: true, data: planAck, display: planDisplay } });
+  const { container } = render(<LatestPlanContext.Provider value="new">
+    {toolCardFromTimeline(item("old"))}{toolCardFromTimeline(item("new"))}
+  </LatestPlanContext.Provider>);
+  const cards = [...container.querySelectorAll(".plan-tool")];
+  expect(cards.map((card) => card.classList.contains("open"))).toEqual([false, true]);
 });
 
 it("shows a turned-down plan update with no plan yet as one warning, not the error twice", () => {
   const err = "Unknown step id: step_1";
   const { container } = render(toolCardFromTimeline({ id: "p", kind: "tool", name: "update_plan", phase: "failed",
-    arguments: {}, result: { ok: false, err, data: {}, display: { rejected: { code: "plan.unknown_step", params: { step_id: "step_1" } } } } }));
+    arguments: {}, result: { ok: false, err, data: {}, display: { rejected: { code: "plan.step_busy", params: { step_id: "step_1" } } } } }));
   expect(screen.getByText("UpdatePlan")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /UpdatePlan/ }));
   expect(screen.getAllByText(err)).toHaveLength(1);

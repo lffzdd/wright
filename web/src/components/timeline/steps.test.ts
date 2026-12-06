@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineItem } from "../../types";
-import { segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
+import { latestPlanCall, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
 
 const item = (id: string, kind: TimelineItem["kind"], extra: Partial<TimelineItem> = {}): TimelineItem => ({ id, kind, ...extra });
 
@@ -93,3 +93,16 @@ describe("stepCategory", () => {
   });
 });
 
+
+describe("latestPlanCall", () => {
+  it("picks the last plan update that went through, skipping turned-down ones", () => {
+    const steps = [
+      stepFromItem(item("p1", "tool", { name: "update_plan", phase: "succeeded" })),
+      stepFromItem(item("r", "shell", { name: "shell", phase: "succeeded" })),
+      stepFromItem(item("p2", "tool", { name: "update_plan", phase: "succeeded" })),
+      stepFromItem(item("p3", "tool", { name: "update_plan", phase: "failed" })),
+    ];
+    expect(latestPlanCall(steps)).toBe("p2");
+    expect(latestPlanCall(steps.slice(1, 2))).toBeUndefined();
+  });
+});
