@@ -344,6 +344,10 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .process-fold-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline .process-fold-failed { flex: none; color: var(--danger); }
 .timeline .process-fold-failed::before { content: "·"; margin-right: 8px; color: var(--text-muted); }
+/* Folded rows keep their place in the turn's grid; hidden ones take no space. */
+.timeline .process-fold-item { display: contents; }
+.timeline .process-fold-item[hidden] { display: none; }
+.timeline .process-fold-item > * { grid-column: 2; }
 
 /* ── .think ── */
 /*

@@ -54,6 +54,9 @@ export function TurnProcess({ steps, entries }: { steps: Step[]; entries: Proces
         {summary.failed > 0 && <span className="process-fold-failed">{tr("web.steps.failed", { count: summary.failed })}</span>}
       </button>
     </div>
-    {entries.filter((entry) => open || !entry.folds).map((entry) => <Fragment key={entry.key}>{entry.node}</Fragment>)}
+    {/* Folded rows stay mounted, only hidden, so a card opened while the turn ran is still open when unfolded. */}
+    {entries.map((entry) => entry.folds
+      ? <div key={entry.key} className="process-fold-item" hidden={!open}>{entry.node}</div>
+      : <Fragment key={entry.key}>{entry.node}</Fragment>)}
   </>;
 }

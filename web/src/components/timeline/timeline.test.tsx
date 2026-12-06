@@ -24,6 +24,9 @@ function emit(state: ViewState, type: string, payload: Record<string, unknown>, 
 }
 const transcript = (state: ViewState) => <Timeline state={state} />;
 
+/** Elements on screen: folded turn steps stay in the page, hidden. */
+const shown = (root: Element, selector: string) => [...root.querySelectorAll(selector)].filter((node) => !node.closest("[hidden]"));
+
 describe("real timeline projection", () => {
   it("shows a message sent mid-turn inside the running turn, marked as added while working", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });
@@ -226,20 +229,22 @@ describe("real timeline projection", () => {
     state = emit(state, outcome, {});
     rerender(transcript(state));
     // Once settled, the work before the answer folds into one line and the answer stays in view.
-    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(0);
-    expect(screen.queryByText("I will inspect")).toBeNull();
+    expect(shown(container, ".reasoning-card")).toHaveLength(0);
+    expect(screen.getByText("I will inspect").closest("[hidden]")).toBeTruthy();
     expect(screen.getAllByText("Final answer")).toHaveLength(1);
     const fold = screen.getByRole("button", { name: "Expand steps" });
     expect(fold.textContent).toContain("Read 2 files");
     fireEvent.click(fold);
-    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(2);
-    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThan(0);
-    expect(screen.getByText("I will inspect")).toBeTruthy();
+    expect(shown(container, ".reasoning-card")).toHaveLength(2);
+    expect(shown(container, ".tool-card").length).toBeGreaterThan(0);
+    expect(screen.getByText("I will inspect").closest("[hidden]")).toBeNull();
+    // The reasoning opened while the turn ran is still open after folding and unfolding.
+    expect(first.classList.contains("open")).toBe(true);
     expect(order()?.slice(0, expected.length)).toEqual(expected);
     // The fold the person opened stays open when the next turn starts.
     state = emit(state, "turn.started", { prompt: "Next" }, "turn-2");
     rerender(transcript(state));
-    expect(container.querySelectorAll(".reasoning-card")).toHaveLength(2);
+    expect(shown(container, ".reasoning-card")).toHaveLength(2);
   });
 
   it("continues a snapshot reasoning segment without duplicating it", () => {
@@ -393,11 +398,11 @@ describe("real timeline projection", () => {
     rerender(transcript(state));
     // Settled, the run folds to one line that still says a call failed; opening it shows every step.
     expect(screen.getByText("Done looking")).toBeTruthy();
-    expect(container.querySelectorAll(".tool-card")).toHaveLength(0);
+    expect(shown(container, ".tool-card")).toHaveLength(0);
     const fold = screen.getByRole("button", { name: "Expand steps" });
     expect(fold.textContent).toContain("1 failed");
     fireEvent.click(fold);
-    expect(container.querySelectorAll(".tool-card").length).toBeGreaterThanOrEqual(3);
+    expect(shown(container, ".tool-card").length).toBeGreaterThanOrEqual(3);
   });
 
   it("leaves a short finished turn flat and keeps edits out of a folded one", () => {
@@ -417,7 +422,7 @@ describe("real timeline projection", () => {
 
     const { container } = render(transcript(run([["r1", "read"], ["r2", "read"], ["e", "edit"], ["r3", "read"], ["r4", "read"]])));
     expect(container.querySelector(".process-fold")).toBeTruthy();
-    expect([...container.querySelectorAll(".tool-card")].map((card) => card.getAttribute("data-kind"))).toEqual(["edit"]);
+    expect(shown(container, ".tool-card").map((card) => card.getAttribute("data-kind"))).toEqual(["edit"]);
     expect(screen.getByText("All set")).toBeTruthy();
   });
 
