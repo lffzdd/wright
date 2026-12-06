@@ -27,6 +27,12 @@ describe("message copy buttons", () => {
     expect(screen.getByRole("button", { name: t("web.copied") })).toBeDefined();
   });
 
+  it("leaves narration between steps without actions of its own", () => {
+    const { container } = render(<AssistantMessage text="Checking the plan tool first." narration onFork={vi.fn()} />);
+    expect(container.querySelector(".msg-row.narration")).toBeTruthy();
+    expect(container.querySelector(".msg-actions")).toBeNull();
+  });
+
   it("copies a user message verbatim, including file references", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

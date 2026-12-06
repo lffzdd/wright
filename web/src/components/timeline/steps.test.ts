@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineItem } from "../../types";
-import { latestPlanCall, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
+import { latestPlanCall, narrationIds, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
 
 const item = (id: string, kind: TimelineItem["kind"], extra: Partial<TimelineItem> = {}): TimelineItem => ({ id, kind, ...extra });
 
@@ -104,5 +104,21 @@ describe("latestPlanCall", () => {
     ];
     expect(latestPlanCall(steps)).toBe("p2");
     expect(latestPlanCall(steps.slice(1, 2))).toBeUndefined();
+  });
+});
+
+describe("narrationIds", () => {
+  it("marks text with a step after it in the same turn, and live text while live steps follow", () => {
+    const items = [
+      item("u", "text", { role: "user", turn_id: "t1" }),
+      item("a", "text", { role: "assistant", turn_id: "t1" }),
+      item("p", "tool", { name: "update_plan", turn_id: "t1" }),
+      item("b", "text", { role: "assistant", turn_id: "t1" }),
+      item("u2", "text", { role: "user", turn_id: "t2" }),
+      item("c", "text", { role: "assistant", turn_id: "t2" }),
+    ];
+    const keys = items.map((entry) => entry.turn_id);
+    expect([...narrationIds(items, keys)]).toEqual(["a"]);
+    expect([...narrationIds(items, keys, { key: "t2", steps: true })].sort()).toEqual(["a", "c"]);
   });
 });

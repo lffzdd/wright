@@ -47,6 +47,27 @@ export function stepFromTool(tool: ToolState, turnId?: string): Step {
   return { key: `tool:${tool.call_id}`, kind: "tool", name: tool.name, phase: tool.phase, turnId, tool };
 }
 
+/**
+ * Replies the model wrote on its way to more work: text with a step after it in the same turn
+ * (`keys` holds each item's turn), or text in the running turn when live steps follow it.
+ * They read as narration between steps, not as answers of their own.
+ */
+export function narrationIds(
+  items: TimelineItem[], keys: Array<string | undefined>, live?: { key?: string; steps: boolean },
+) {
+  const ids = new Set<string>();
+  const stepAfter = new Set<string>();
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    const key = keys[index];
+    if (!key) continue;
+    if (isStepItem(item)) stepAfter.add(key);
+    const continues = stepAfter.has(key) || (live?.steps && key === live.key);
+    if (item.kind === "text" && item.role === "assistant" && continues) ids.add(item.id);
+  }
+  return ids;
+}
+
 /** The call id of the last plan update that went through, so the timeline can keep just that card open. */
 export function latestPlanCall(steps: Step[]): string | undefined {
   const last = [...steps].reverse()

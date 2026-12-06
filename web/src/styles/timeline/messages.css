@@ -196,6 +196,8 @@ html.light .markdown-body code:not(pre code) {
 .timeline .fu:hover { color: var(--text-primary); border-color: var(--accent); }
 
 .timeline > .msg-row.assistant-msg { margin: 8px 0; }
+/* Text on the way to more steps: no actions row, just room to breathe before the next card. */
+.timeline .msg-row.assistant-msg.narration { margin-bottom: 6px; }
 
 /* Sits under the reply, left-aligned like the user message's actions, so it stays next to the text it acts on. */
 .msg-row.assistant-msg .msg-actions {

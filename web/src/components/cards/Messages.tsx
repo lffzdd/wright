@@ -29,16 +29,21 @@ export function UserMessage({ text, userLabel, timestamp, tocId, enter, interjec
 
 /**
  * A reply. `actionsInFooter` leaves its actions to the turn footer, which puts
- * them on one row with the turn's stats.
+ * them on one row with the turn's stats. `narration` is text the model wrote on
+ * its way to more steps: it sits between them without actions of its own.
  */
-export function AssistantMessage({ text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter }: {
+export function AssistantMessage({
+  text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration,
+}: {
   text: string; enter?: boolean; streaming?: boolean; contextId?: string;
-  onRegenerate?: () => void; onFork?: () => void; actionsInFooter?: boolean;
+  onRegenerate?: () => void; onFork?: () => void; actionsInFooter?: boolean; narration?: boolean;
 }) {
-  return <div className={`msg-row assistant-msg${enter ? " enter" : ""}${streaming ? " streaming" : ""}`} data-context-id={contextId}>
+  const className = ["msg-row assistant-msg", enter && "enter", streaming && "streaming", narration && "narration"]
+    .filter(Boolean).join(" ");
+  return <div className={className} data-context-id={contextId}>
     <div className="msg-card">
       <div className="msg-body"><MarkdownContent content={text} /></div>
-      {!actionsInFooter && <div className="msg-actions">
+      {!actionsInFooter && !narration && <div className="msg-actions">
         <ReplyActions text={text} onRegenerate={onRegenerate} onFork={onFork} />
       </div>}
     </div>

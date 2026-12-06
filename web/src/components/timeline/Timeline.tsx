@@ -8,7 +8,7 @@ import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
 import { LatestPlanContext } from "./latestPlan";
-import { appendStep, latestPlanCall, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
+import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
 import { HistoryTurns } from "./HistoryTurns";
 import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
 import { TurnFooter } from "./TurnFooter";
@@ -163,6 +163,7 @@ export function Timeline({
   const keys = turnKeys(timeline);
   const turnSummaries = summarizeTurns(timeline, keys);
   const keyOf = new Map(timeline.map((item, index) => [item.id, keys[index]]));
+  const narration = narrationIds(timeline, keys, { key: activeTurn, steps: liveSteps.length > 0 });
   // While a turn runs, the newest turn is still open and gets no footer yet.
   const openKey = state.active_turn ? keys[keys.length - 1] : undefined;
   // The summary goes after the turn's last segment, whatever kind it is.
@@ -219,6 +220,7 @@ export function Timeline({
     const canRegenerate = actions && editableId && item.id === regenerateReplyId && !hasFooter;
     return <AssistantMessage key={item.id} contextId={`${item.id}:text`} text={item.text || ""}
       enter={entering(item.turn_id !== undefined ? `reply:${item.turn_id}` : item.id)} actionsInFooter={inFooter}
+      narration={narration.has(item.id)}
       onRegenerate={canRegenerate ? () => actions.regenerate(editableId) : undefined}
       onFork={actions && persisted(item.id) ? () => actions.fork(item.id) : undefined} />;
   };
