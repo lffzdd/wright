@@ -196,18 +196,17 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
   expect(screen.getByRole("heading", { name: "Files for this project" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Copy path for API keys/ })).toBeTruthy();
 
-  const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;
-  expect(envFold).toBeTruthy();
-  expect(envFold?.open).toBe(false);
+  expect(screen.getByRole("heading", { name: "Environment only" })).toBeTruthy();
+  expect(container.querySelectorAll(".settings-env-row").length).toBeGreaterThan(0);
 });
 
-it("auto-expands Environment only in Advanced when a process override is active", async () => {
+it("shows each environment-only variable as a row with its value", async () => {
   stubApi({ settings: baseView({}, true) });
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Advanced");
-  await screen.findByText("1 active");
-  const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;
-  expect(envFold?.open).toBe(true);
+  await screen.findByRole("heading", { name: "Environment only" });
+  const rows = [...container.querySelectorAll(".settings-env-row")];
+  expect(rows.some((row) => row.querySelector(".row-ctl .path-chip"))).toBe(true);
 });
 
 it("scopes Export, Import (auto-detecting file categories), and Reset independently on About", async () => {

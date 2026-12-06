@@ -3,6 +3,8 @@ import { api } from "../../../api";
 import { copyText } from "../../../app/browser";
 import { useT } from "../../../i18n";
 import type { ConfigFileView } from "../../../types";
+import { CodeView } from "../../code/CodeView";
+import { languageForPath } from "../../code/highlight";
 import { Icon } from "../../ui/Icon";
 
 export type SettingsFile = { key: string; scope: "user" | "project"; label: string; path: string };
@@ -25,7 +27,8 @@ function FilePreview({ view, error }: { view: ConfigFileView | null; error: stri
   if (!view.exists) return <p className="hint settings-file-preview-note">{tr("web.settings.file_missing")}</p>;
   return <div className="settings-file-preview">
     {view.masked && <p className="hint">{tr("web.settings.file_masked")}</p>}
-    <pre tabIndex={0}>{view.text || " "}</pre>
+    <CodeView variant="panel" lang={languageForPath(view.path)} label={view.path}
+      lines={view.text.replace(/\n$/, "").split("\n").map((text, index) => ({ num: index + 1, text }))} />
     {view.truncated && <p className="hint">{tr("web.settings.file_truncated")}</p>}
   </div>;
 }
@@ -80,37 +83,20 @@ export function SettingsFileRow({ file, projectId, home, projectRoot }: {
   </div>;
 }
 
-/** Process environment overrides: collapsed when none are active, auto-opened otherwise. */
-export function SettingsEnvFold({
-  items,
-  searching,
-}: {
-  items: Array<{ name: string; value: string | null; description: string }>;
-  searching: boolean;
-}) {
+/** One process environment variable as a settings row: name and what it does, then its value or "Not set". */
+export function SettingsEnvRow({ item }: { item: { name: string; value: string | null; description: string } }) {
   const tr = useT();
-  const activeCount = items.filter((item) => Boolean(item.value)).length;
-  const envText = (name: string, fallback: string) => {
-    const key = `web.settings.env.${name}`;
-    return tr(key) === key ? fallback : tr(key);
-  };
-  return <details className="settings-env-fold" open={activeCount > 0 || searching}>
-    <summary className="settings-env-summary">
-      <span>{tr("web.settings.group.environment")}</span>
-      <span className="settings-env-count">
-        {activeCount > 0
-          ? tr("web.settings.env_active_count", { count: activeCount })
-          : tr("web.settings.env_none_active")}
-      </span>
-    </summary>
-    <dl className="settings-files settings-gated">
-      {items.map((item) => <div key={item.name} className="settings-file">
-        <dt><code>{item.name}</code></dt>
-        <dd>
-          {item.value ? <code>{item.value}</code> : <span className="hint">{tr("web.runtime.empty")}</span>}
-          <p className="hint">{envText(item.name, item.description)}</p>
-        </dd>
-      </div>)}
-    </dl>
-  </details>;
+  const key = `web.settings.env.${item.name}`;
+  const description = tr(key) === key ? item.description : tr(key);
+  return <div className="settings-row srow settings-gated settings-env-row">
+    <div className="row-txt">
+      <span className="settings-label row-t"><code>{item.name}</code></span>
+      {description && <p className="hint">{description}</p>}
+    </div>
+    <div className="row-ctl">
+      {item.value
+        ? <code className="path-chip" title={item.value}>{item.value}</code>
+        : <span className="settings-env-unset">{tr("web.runtime.empty")}</span>}
+    </div>
+  </div>;
 }

@@ -3,7 +3,7 @@ import { api } from "../../../api";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
-import { SettingsEnvFold, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
+import { SettingsEnvRow, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting } from "./fields";
@@ -228,10 +228,11 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       node: <SettingsFileRow file={file} projectId={ctx.projectId} home={view?.paths.home}
         projectRoot={view?.paths.project_root} />,
     })),
-    environment.length > 0 && {
-      id: "environment",
-      terms: `${tr("web.settings.group.environment")} ${environment.map((item) => item.name).join(" ")}`,
-      node: <SettingsEnvFold items={environment} searching={ctx.searching} />,
-    },
+    ...environment.map((item) => ({
+      id: `env-${item.name}`,
+      group: "environment",
+      terms: `${tr("web.settings.group.environment")} ${item.name} ${item.description}`,
+      node: <SettingsEnvRow item={item} />,
+    })),
   ]);
 }

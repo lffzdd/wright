@@ -208,43 +208,32 @@
 .settings-problem { margin: 6px 0 0; font-size: var(--text-xs); color: var(--danger); }
 .settings input.mono-input, .settings textarea.mono { font-family: var(--font-mono); font-size: 12.5px; }
 
-/* Environment-only variables: name, value and what it does. */
-.settings-files { display: flex; flex-direction: column; gap: 8px; margin: 0; font-size: var(--text-xs); }
-.settings-file { display: grid; grid-template-columns: 185px minmax(0, 1fr); gap: 12px; align-items: start; }
-.settings-files dt { color: var(--text-muted); padding-top: 2px; }
-.settings-files dd { margin: 0; overflow-wrap: anywhere; }
-.settings-files code { font-family: var(--font-mono); color: var(--text-primary); }
-.settings-files dd .hint { margin: 2px 0 0; }
 /* A configuration file: its path as a chip under the name; view, open and copy on the right. */
 .settings-file-actions { gap: 2px; }
 .settings-file-actions .icon-button { width: 30px; height: 30px; border-radius: 7px; color: var(--text-3); }
 .settings-file-actions .icon-button:hover, .settings-file-actions .icon-button.on { background: var(--hover); color: var(--text); }
 .settings-file-preview, .settings-file-preview-note { margin: 0 0 12px; animation: pop .18s var(--ease); }
 .settings-file-preview { display: flex; flex-direction: column; gap: 6px; }
-.settings-file-preview pre {
-  max-height: 320px; margin: 0; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg-sub); color: var(--text-2); font: 12px/1.6 var(--font-mono); white-space: pre; tab-size: 2;
+.settings-file-preview .cv {
+  --cv-bg: var(--bg-sub); min-height: 0; max-height: 320px; border: 1px solid var(--border); border-radius: 8px; tab-size: 2;
 }
+.settings-file-preview .cv-body { padding: 8px 0; }
+.settings-file-preview .cv-num { padding: 0 10px 0 12px; color: var(--text-3); }
+.settings-file-preview .cv-src { padding: 0 14px 0 0; }
 .settings-file-preview .hint { margin: 0; }
 .srow .row-txt .hint .path-chip {
   display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   vertical-align: bottom; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px;
   background: var(--bg-sub); color: var(--text-2); font: 11.5px/1.6 var(--font-mono);
 }
-.settings-env-fold { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.settings-env-summary {
-  display: flex; align-items: center; gap: 7px; list-style: none; cursor: pointer;
-  color: var(--text-3); font-size: 12px; font-weight: 600; letter-spacing: .03em; user-select: none;
+/* Environment-only variables: the name in mono, its value as a chip or a muted "Not set". */
+.settings-env-row .row-t code { font: 12.5px/1.5 var(--font-mono); color: var(--text); }
+.settings-env-row .row-ctl .path-chip {
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg-sub); color: var(--text-2);
+  font: 11.5px/1.6 var(--font-mono);
 }
-.settings-env-summary::-webkit-details-marker { display: none; }
-.settings-env-summary::before {
-  content: ""; flex: none; width: 5px; height: 5px; margin: 0 2px;
-  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg); transition: transform 140ms var(--ease-out);
-}
-.settings-env-fold[open] > .settings-env-summary::before { transform: rotate(45deg); }
-.settings-env-summary:hover { color: var(--text-2); }
-.settings-env-count { margin-left: auto; font-weight: 400; font-size: 11.5px; color: var(--text-3); letter-spacing: 0; }
+.settings-env-unset { font-size: 12.5px; color: var(--text-3); }
 
 /* ── Knowledge readiness & Memory summary cards ── */
 .kstatus-card {
