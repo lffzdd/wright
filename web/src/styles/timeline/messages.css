@@ -82,8 +82,13 @@ html.light .code-block pre code {
 .code-block:hover .copy-button, .code-block:focus-within .copy-button, .code-block .copy-button.copied { opacity: 1; }
 .code-block .copy-button:hover { background: var(--bg-card-hover); border-color: transparent; }
 .code-block .copy-button.copied { color: var(--ok); }
+.code-block .code-actions { display: inline-flex; align-items: center; gap: 2px; }
+.code-block .code-wrap { width: 24px; height: 24px; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.code-block:hover .code-wrap, .code-block:focus-within .code-wrap, .code-block .code-wrap.on { opacity: 1; }
+.code-block .code-wrap.on { color: var(--accent); }
+.code-block pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (hover: none) {
-  .code-block .copy-button { opacity: 1; } }
+  .code-block .copy-button, .code-block .code-wrap { opacity: 1; } }
 /* Code fences: a card with a label band. */
 .code-block { margin: 10px 0 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
 .code-block pre, .code-block pre code { color: var(--text-primary); }

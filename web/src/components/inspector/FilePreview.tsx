@@ -1,7 +1,8 @@
-import { ArrowUUpLeft, At, GitDiff, X } from "@phosphor-icons/react";
+import { ArrowBendDownLeft, ArrowUUpLeft, At, GitDiff, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
+import { useCodeWrap } from "../code/codeWrap";
 import { languageForPath } from "../code/highlight";
 import { toolSummary, treeLetter, usageCallId, type AccessedFile } from "./filesModel";
 
@@ -10,7 +11,21 @@ const PREVIEW_LINES = 4000;
 
 type Preview = { text?: string; binary?: boolean; error?: string };
 
-function PreviewBody({ path, preview, focusLine }: { path: string; preview: Preview; focusLine?: number }) {
+/** The file view's own wrap switch, remembered; until it is used the view follows the setting. */
+const WRAP_KEY = "wright.files.wrap";
+const readWrap = () => {
+  try {
+    const value = localStorage.getItem(WRAP_KEY);
+    return value === null ? undefined : value === "1";
+  } catch { return undefined; }
+};
+const writeWrap = (value: boolean) => {
+  try { localStorage.setItem(WRAP_KEY, value ? "1" : "0"); } catch { /* storage unavailable */ }
+};
+
+function PreviewBody({ path, preview, focusLine, wrap }: {
+  path: string; preview: Preview; focusLine?: number; wrap: boolean;
+}) {
   const tr = useT();
   if (preview.error) return <p className="form-error" role="alert">{preview.error}</p>;
   if (preview.text === undefined) return <p className="hint" role="status">{tr("web.inspector_loading")}</p>;
@@ -19,7 +34,7 @@ function PreviewBody({ path, preview, focusLine }: { path: string; preview: Prev
   const lines = preview.text.replace(/\n$/, "").split("\n");
   const shown = lines.slice(0, PREVIEW_LINES);
   return <>
-    <div className="file-view-code"><CodeView variant="panel" wrap={false} lang={languageForPath(path)} label={path}
+    <div className="file-view-code"><CodeView variant="panel" wrap={wrap} lang={languageForPath(path)} label={path}
       focusLine={focusLine} lines={shown.map((text, index) => ({ num: index + 1, text }))} /></div>
     {lines.length > PREVIEW_LINES
       && <p className="hint">{tr("web.files.truncated", { shown: PREVIEW_LINES, total: lines.length })}</p>}
@@ -47,6 +62,10 @@ export function FilePreview({
   const tr = useT();
   const [preview, setPreview] = useState<Preview & { path: string }>({ path });
   const ref = useRef<HTMLElement>(null);
+  const setting = useCodeWrap();
+  const [ownWrap, setOwnWrap] = useState(readWrap);
+  const wrap = ownWrap ?? setting;
+  const toggleWrap = () => { setOwnWrap(!wrap); writeWrap(!wrap); };
   useEffect(() => {
     let current = true;
     setPreview({ path });
@@ -75,9 +94,11 @@ export function FilePreview({
         aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
         aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
+      <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={toggleWrap} aria-pressed={wrap}
+        aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}><ArrowBendDownLeft size={14} aria-hidden="true" /></button>
       <button type="button" className="icon-button sm" onClick={onClose} aria-label={tr("web.files.close_file")}
         title={tr("web.files.close_file")}><X size={14} aria-hidden="true" /></button>
     </div>
-    <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} />
+    <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} wrap={wrap} />
   </section>;
 }

@@ -1,7 +1,8 @@
-import { Check, Copy } from "@phosphor-icons/react";
+import { ArrowBendDownLeft, Check, Copy } from "@phosphor-icons/react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { memo, useMemo, useState, type CSSProperties } from "react";
+import { useCodeWrap } from "./codeWrap";
 import { languageForFence, useHighlight } from "./highlight";
 import { useT } from "../../i18n";
 
@@ -53,6 +54,10 @@ export function markdownChunks(content: string): MarkdownChunk[] {
 function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const tr = useT();
   const [copied, setCopied] = useState(false);
+  // A block's own wrap switch lasts while it is on screen; until used, the block follows the setting.
+  const setting = useCodeWrap();
+  const [ownWrap, setOwnWrap] = useState<boolean>();
+  const wrap = ownWrap ?? setting;
 
   const handleCopy = async () => {
     try {
@@ -73,17 +78,23 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
     <div className="code-block">
       <div className="code-header">
         <span className="code-lang">{label}</span>
-        <button
-          type="button"
-          className={`copy-button${copied ? " copied" : ""}`}
-          onClick={handleCopy}
-          title={copyLabel}
-          aria-label={copyLabel}
-        >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
-        </button>
+        <span className="code-actions">
+          <button type="button" className={`icon-button code-wrap${wrap ? " on" : ""}`} onClick={() => setOwnWrap(!wrap)}
+            aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
+            <ArrowBendDownLeft size={13} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`copy-button${copied ? " copied" : ""}`}
+            onClick={handleCopy}
+            title={copyLabel}
+            aria-label={copyLabel}
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+          </button>
+        </span>
       </div>
-      <pre><code>{tokens
+      <pre className={wrap ? "wrap" : undefined}><code>{tokens
         ? tokens.map((line, index) => <span key={index} className="code-line">
           {line.map((token, at) => <span key={at} className="cv-tok" style={token.style as CSSProperties}>{token.content}</span>)}
           {index < tokens.length - 1 ? "\n" : ""}

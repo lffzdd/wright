@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../i18n";
 import { ToolCard, toolCardFromState, toolCardFromTimeline } from "../cards/ToolCard";
 import { CodeView } from "./CodeView";
+import { CodeWrapContext } from "./codeWrap";
+import { MarkdownContent } from "./Markdown";
 import { languageForPath } from "./highlight";
 import { LatestPlanContext } from "../timeline/latestPlan";
 import { OpenFileContext } from "./openFile";
@@ -164,4 +166,27 @@ it("shows a call that failed before running as its error type and message", () =
   expect(block?.querySelector(".tool-error-type")?.textContent).toBe("InputValidationError");
   expect(block?.querySelector("p")?.textContent).toBe("update_plan argument $/steps[0] 'title' is a required property");
   expect(container.querySelector(".term-body")).toBeNull();
+});
+
+it("wraps code views by the setting unless a view says otherwise", () => {
+  const lines = [{ num: 1, text: "x".repeat(300) }];
+  const { container, rerender } = render(<CodeView lines={lines} />);
+  expect(container.querySelector(".cv")?.classList.contains("cv-wrap")).toBe(false);
+  rerender(<CodeWrapContext value><CodeView lines={lines} /></CodeWrapContext>);
+  expect(container.querySelector(".cv")?.classList.contains("cv-wrap")).toBe(true);
+  rerender(<CodeWrapContext value><CodeView lines={lines} wrap={false} /></CodeWrapContext>);
+  expect(container.querySelector(".cv")?.classList.contains("cv-wrap")).toBe(false);
+});
+
+it("lets one reply code block switch wrapping without touching the others", () => {
+  const { container } = render(<CodeWrapContext value>
+    <MarkdownContent content={"```js\nconst a = 1;\n```\n\ntext\n\n```js\nconst b = 2;\n```"} />
+  </CodeWrapContext>);
+  const pres = () => [...container.querySelectorAll(".code-block pre")].map((pre) => pre.classList.contains("wrap"));
+  expect(pres()).toEqual([true, true]);
+  const [first] = screen.getAllByRole("button", { name: "Wrap long lines" });
+  expect(first.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(first);
+  expect(pres()).toEqual([false, true]);
+  expect(first.getAttribute("aria-pressed")).toBe("false");
 });

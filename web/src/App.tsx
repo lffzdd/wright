@@ -1,5 +1,6 @@
 import { Brain, Clock, MagnifyingGlass, PuzzlePiece, Warning, X } from "@phosphor-icons/react";
 import { useEffect, useState, type CSSProperties } from "react";
+import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
@@ -222,7 +223,7 @@ export default function App() {
         actions.beginTurn(draftKey, commandId, prompt, attachmentIds, documentIds ?? [], references ?? []),
     }} />;
   return <div className="app-viewport" data-code-wrap={ui.codeWrap || undefined}
-    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}>
+    style={{ "--message-font-size": `${ui.messageSize}px` } as CSSProperties}><CodeWrapContext value={ui.codeWrap}>
     <div
       className="workspace-grid"
       inert={settings.shown}
@@ -402,5 +403,5 @@ export default function App() {
       await refreshSessions();
     }} />}
     <DialogHost />
-  </div>;
+  </CodeWrapContext></div>;
 }

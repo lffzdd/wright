@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useCodeWrap } from "./codeWrap";
 import { useHighlight } from "./highlight";
 
 export type CodeLine = {
@@ -13,9 +14,10 @@ export type CodeLine = {
  * Source lines with a line-number gutter and syntax colors.
  *
  * `card` caps its height for the timeline; `panel` grows with its container.
- * Long lines scroll sideways unless `wrap` is set; the gutter stays put.
+ * Long lines follow the "Wrap code lines" setting unless `wrap` says otherwise; when they
+ * wrap, the gutter stays put and only a line's first row is numbered.
  */
-export function CodeView({ lines, lang, variant = "card", wrap = false, focusLine, onLine, label }: {
+export function CodeView({ lines, lang, variant = "card", wrap, focusLine, onLine, label }: {
   lines: CodeLine[];
   lang?: string;
   variant?: "card" | "panel";
@@ -24,6 +26,8 @@ export function CodeView({ lines, lang, variant = "card", wrap = false, focusLin
   onLine?: (num: number) => void;
   label?: string;
 }) {
+  const setting = useCodeWrap();
+  const wrapped = wrap ?? setting;
   const code = lines.map((line) => line.text).join("\n");
   const tokens = useHighlight(code, lang);
   const box = useRef<HTMLDivElement>(null);
@@ -35,7 +39,7 @@ export function CodeView({ lines, lang, variant = "card", wrap = false, focusLin
   }, [focusLine, lines.length]);
   const gutter = lines.some((line) => line.num !== undefined);
   const digits = Math.max(2, ...lines.map((line) => String(line.num ?? "").length));
-  return <div ref={box} className={`cv cv-${variant}${wrap ? " cv-wrap" : ""}`} style={{ "--cv-digits": digits } as CSSProperties} role="region" aria-label={label} tabIndex={0}>
+  return <div ref={box} className={`cv cv-${variant}${wrapped ? " cv-wrap" : ""}`} style={{ "--cv-digits": digits } as CSSProperties} role="region" aria-label={label} tabIndex={0}>
     <div className="cv-body">
       {lines.map((line, index) => {
         const focus = focusLine !== undefined && line.num === focusLine;

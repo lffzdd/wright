@@ -432,7 +432,18 @@ html.dark[data-accent="rose"] { --accent: #f472b6; --accent-hover: #f9a8d4; --ac
 html.light[data-accent="graphite"] { --accent: #3f3f46; --accent-hover: #27272a; --accent-subtle: rgba(63,63,70,.10); }
 html.dark[data-accent="graphite"] { --accent: #d4d4d8; --accent-hover: #e4e4e7; --accent-subtle: rgba(212,212,216,.12); }
 html[data-mono="system"] { --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.app-viewport[data-code-wrap] .markdown-body pre, .app-viewport[data-code-wrap] .term-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* "Wrap code lines": terminal output, diffs and search hits wrap; code views and code blocks read the setting themselves. */
+.app-viewport[data-code-wrap] .term-body,
+.app-viewport[data-code-wrap] .search-hit,
+.app-viewport[data-code-wrap] .diff-table td.diff-code,
+.app-viewport[data-code-wrap] .diff-table .diff-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-viewport[data-code-wrap] .diff-table td.diff-code { width: 100%; }
+.app-viewport[data-code-wrap] .search-hit > * { min-width: 0; }
+.app-viewport[data-code-wrap] .tool-card-body .diff-body { width: auto; }
+.app-viewport[data-code-wrap] .tool-card-body .diff-body > div:not(.diff-meta) { grid-template-columns: 40px 40px 18px minmax(0, 1fr); }
+.app-viewport[data-code-wrap] .tool-card-body .diff-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
+}
 html[data-calm] *, html[data-calm] *::before, html[data-calm] *::after {
   animation-duration: .001ms !important; transition-duration: .001ms !important; animation-iteration-count: 1 !important;
 }

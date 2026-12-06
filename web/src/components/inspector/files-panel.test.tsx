@@ -177,6 +177,21 @@ describe("Files panel", () => {
     expect(screen.getByRole("treeitem", { name: /a.ts/ }).getAttribute("aria-current")).toBeNull();
   });
 
+  it("switches wrapping in the file view and remembers it", async () => {
+    vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", content: "one", binary: false });
+    await openFiles();
+    fireEvent.click(screen.getByRole("treeitem", { name: /src/ }));
+    fireEvent.click(await screen.findByRole("treeitem", { name: /a.ts/ }));
+    await screen.findByText("one");
+    const wrap = screen.getByRole("button", { name: "Wrap long lines" });
+    expect(wrap.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".files-preview .cv")?.classList.contains("cv-wrap")).toBe(false);
+    fireEvent.click(wrap);
+    expect(wrap.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".files-preview .cv")?.classList.contains("cv-wrap")).toBe(true);
+    expect(localStorage.getItem("wright.files.wrap")).toBe("1");
+  });
+
   it("resizes the tree from the keyboard and remembers the size", async () => {
     vi.spyOn(api, "file").mockResolvedValue({ path: "src/a.ts", content: "one", binary: false });
     await openFiles();
