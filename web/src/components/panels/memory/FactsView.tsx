@@ -179,8 +179,7 @@ function FactItem({ projectId, fact, spaces, run }: {
           <div className="mem-item-meta">
             <span className="mem-kind" data-kind={fact.kind}>{label(tr, "web.memory.kind", fact.kind)}</span>
             <span className="mem-meta-item"><SpaceIcon spaceId={fact.space_id} />{spaceName(tr, fact.space_id, spaces)}</span>
-            <span className="mem-meta-item"><ArrowsClockwise size={12} aria-hidden="true" />
-              {fact.use_count ? tr("web.memory.fact.used", { count: fact.use_count }) : tr("web.memory.fact.unused")}</span>
+            {fact.use_count > 0 && <UseCount fact={fact} />}
           </div>
         </button>
         <div className="mem-item-actions">
@@ -210,6 +209,17 @@ function FactItem({ projectId, fact, spaces, run }: {
       </dl>}
     </>}
   </li>;
+}
+
+/** How often the agent has used a fact, at the right of its card; when last, on hover. */
+function UseCount({ fact }: { fact: Fact }) {
+  const tr = useT();
+  const times = tr("web.memory.fact.used_times", { count: fact.use_count });
+  const title = fact.last_used_at
+    ? `${times} · ${tr("web.memory.fact.last_used", { time: relativeTime(tr, fact.last_used_at) })}` : times;
+  return <span className="mem-use" title={title} aria-label={title}>
+    <ArrowsClockwise size={12} aria-hidden="true" />{fact.use_count}×
+  </span>;
 }
 
 function KindPicker({ value, onChange }: { value: FactKind; onChange: (kind: FactKind) => void }) {

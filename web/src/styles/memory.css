@@ -45,6 +45,9 @@
 /* Scope and use: a small icon before the text, like the branch under a session. */
 .mem-meta-item { display: inline-flex; align-items: center; gap: 4px; }
 .mem-meta-item svg { flex: none; opacity: .85; }
+/* Use count: pushed to the right, no separator, digits that line up between cards. */
+.mem-item-meta > .mem-use { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding-left: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.mem-item-meta > .mem-use::before { content: none; }
 .mem-meta-text { font-size: var(--text-xs); color: var(--text-muted); }
 .mem-item-actions { display: flex; align-items: center; gap: 2px; flex: none; opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
 .mem-item:hover .mem-item-actions, .mem-item:focus-within .mem-item-actions, .mem-episode:hover .mem-item-actions, .mem-episode:focus-within .mem-item-actions { opacity: 1; }
