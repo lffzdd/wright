@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { marked } from "marked";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "./i18n";
 import { AssistantMessage, UserMessage } from "./components/cards/Messages";
 import { InteractionCard } from "./components/cards/InteractionCard";
@@ -287,6 +287,13 @@ describe("ToolCard states", () => {
 });
 
 describe("SessionRail", () => {
+  // Relative times and date groups depend on the clock: run at midday so "90 minutes ago" is still today.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   const rail = (workspaces: { project_id: string; name: string; selected?: boolean }[]) => <SessionRail
     sessions={[
       { session_id: "a", user_goal: "Listed task", project_id: "one", active: true, status: "idle", agent_status: "completed" },
