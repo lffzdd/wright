@@ -3,7 +3,7 @@ import { api } from "../../../api";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
-import { SettingsEnvFold, SettingsFileList, type SettingsFile } from "./AdvancedDetails";
+import { SettingsEnvFold, SettingsFileRow, type SettingsFile } from "./AdvancedDetails";
 import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting } from "./fields";
@@ -218,11 +218,12 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       node: plainRow(tr("web.settings.show_keys"), <Switch label={tr("web.settings.show_keys")} checked={ctx.showKeys}
         onChange={ctx.setShowKeys} />, tr("web.settings.show_keys_hint")),
     },
-    view && files.length > 0 && {
-      id: "files", group: "files",
-      terms: `${tr("web.settings.files")} settings.json .env mcp.json permission_settings.json permissions.json`,
-      node: <SettingsFileList files={files} home={view.paths.home} projectRoot={view.paths.project_root} />,
-    },
+    ...files.map((file) => ({
+      id: `file-${file.scope}-${file.path}`,
+      group: file.scope === "user" ? "files" : "project_files",
+      terms: `${tr("web.settings.files")} ${file.label} ${file.path}`,
+      node: <SettingsFileRow file={file} home={view?.paths.home} projectRoot={view?.paths.project_root} />,
+    })),
     environment.length > 0 && {
       id: "environment",
       terms: `${tr("web.settings.group.environment")} ${environment.map((item) => item.name).join(" ")}`,

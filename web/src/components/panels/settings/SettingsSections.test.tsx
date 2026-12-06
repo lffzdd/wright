@@ -188,7 +188,7 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
   openSection("Advanced");
   const refresh = await screen.findByLabelText("Model list refresh");
   expect(refresh.closest(".inp-g")?.textContent).toContain("hours");
-  expect(screen.getByRole("heading", { name: "This project" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Files for this project" })).toBeTruthy();
   expect(screen.getByRole("button", { name: /^Copy path for API keys/ })).toBeTruthy();
 
   const envFold = container.querySelector("details.settings-env-fold") as HTMLDetailsElement | null;

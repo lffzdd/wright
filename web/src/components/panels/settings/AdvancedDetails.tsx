@@ -13,54 +13,30 @@ export function shortPath(path: string, home?: string, projectRoot?: string | nu
   return path;
 }
 
-function splitPath(path: string) {
-  const cut = path.lastIndexOf("/") + 1;
-  return { folder: path.slice(0, cut), name: path.slice(cut) };
-}
-
-function FileRow({ file, shown, copied, onCopy }: {
-  file: SettingsFile; shown: string; copied: boolean; onCopy: () => void;
+/** One configuration file as a settings row: its name, its path, and a copy button. */
+export function SettingsFileRow({ file, home, projectRoot }: {
+  file: SettingsFile; home?: string; projectRoot?: string | null;
 }) {
   const tr = useT();
-  const { folder, name } = splitPath(shown);
-  return <div className="settings-file">
-    <dt>{file.label}</dt>
-    <dd className="settings-file-val">
-      {/* The folder gives way first, so the file name always shows. */}
-      <code title={file.path}><span className="settings-file-dir">{folder}</span><span>{name}</span></code>
-      <button type="button" className="icon-button sm settings-file-copy"
-        aria-label={tr("web.settings.copy_file_path", { name: `${file.label} (${shown})` })}
-        title={tr(copied ? "web.copied" : "web.settings.copy_path")} onClick={onCopy}>
-        <Icon name={copied ? "check" : "copy"} size={12} />
-      </button>
-    </dd>
-  </div>;
-}
-
-/** Configuration files, for all projects and for this one, each with a copy button. */
-export function SettingsFileList({ files, home, projectRoot }: {
-  files: SettingsFile[]; home?: string; projectRoot?: string | null;
-}) {
-  const tr = useT();
-  const [copiedPath, setCopiedPath] = useState("");
-  const copy = (path: string) => {
-    void copyText(path).then(() => {
-      setCopiedPath(path);
-      window.setTimeout(() => setCopiedPath((current) => current === path ? "" : current), 1600);
+  const [copied, setCopied] = useState(false);
+  const shown = shortPath(file.path, home, projectRoot);
+  const copy = () => {
+    void copyText(file.path).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
     }).catch(() => undefined);
   };
-  const groups = (["user", "project"] as const)
-    .map((scope) => ({ scope, rows: files.filter((file) => file.scope === scope) }))
-    .filter((group) => group.rows.length > 0);
-  return <div className="settings-files-groups settings-gated">
-    {groups.map(({ scope, rows }) => <section key={scope} className="settings-files-group">
-      <h4>{tr(scope === "user" ? "web.settings.files.all_projects" : "web.settings.files.this_project")}</h4>
-      <dl className="settings-files">
-        {rows.map((file) => <FileRow key={`${scope}-${file.label}`} file={file}
-          shown={shortPath(file.path, home, projectRoot)} copied={copiedPath === file.path}
-          onCopy={() => copy(file.path)} />)}
-      </dl>
-    </section>)}
+  return <div className="settings-row srow settings-gated">
+    <div className="row-txt">
+      <span className="settings-label row-t">{file.label}</span>
+      <p className="hint"><code className="path-chip" title={file.path}>{shown}</code></p>
+    </div>
+    <div className="row-ctl">
+      <button type="button" className="button sbtn" onClick={copy}
+        aria-label={tr("web.settings.copy_file_path", { name: `${file.label} (${shown})` })}>
+        <Icon name={copied ? "check" : "copy"} size={13} />{tr(copied ? "web.copied" : "web.settings.copy_path")}
+      </button>
+    </div>
   </div>;
 }
 
