@@ -97,20 +97,25 @@ update_plan_tool = Tool(
     description=(
         "Write the task plan as a list of steps with their status. Use it when the "
         "work has several steps, multiple tools, or needs progress tracking; skip it "
-        "for a one-step question. Mark a step in_progress when you start it and "
-        "completed as soon as it is done. At most one step is in_progress; steps "
-        "may finish in any order. Steps match the "
-        "current plan by id when given (pass the id to rename a step), otherwise by "
-        "title. Steps you leave out keep their status, so drop a step by marking it "
-        "skipped. If a step fails and you stop trying, mark it skipped with a note "
-        "saying why; keep it in_progress while you retry, and use blocked when it "
-        "waits on the user or something outside your control. Completed steps are "
-        "final; skipped ones can reopen. objective is "
-        "required to start a plan. To replace the plan, send a different objective "
-        "with all-new steps; a different objective with existing steps only renames "
-        "the goal, so omit objective on ordinary updates. An unfinished plan carries "
-        "into the next user turn, where you resume it or replace it. The current "
-        "plan is attached to every model request."
+        "for a one-step question. Start a plan with an objective and its steps, e.g. "
+        "{objective: 'Fix the login bug', steps: [{title: 'Reproduce', status: "
+        "'in_progress'}, {title: 'Fix', status: 'pending'}]}. Steps are numbered "
+        "step_1, step_2, ... in order (ids you give new steps in that form are kept). "
+        "To update, send only the steps that change, by id: {steps: [{id: 'step_1', "
+        "status: 'completed'}, {id: 'step_2', status: 'in_progress'}]}; the title may "
+        "be left out, or given to rename the step. A step without an id matches by "
+        "title; a step the plan does not have yet is added and needs a title. Steps "
+        "you leave out keep their status, so drop a step by marking it skipped. Mark "
+        "a step in_progress when you start it and completed as soon as it is done; "
+        "at most one step is in_progress, and steps may finish in any order. If a "
+        "step fails and you stop trying, mark it skipped with a note saying why; keep "
+        "it in_progress while you retry, and use blocked when it waits on the user or "
+        "something outside your control. Completed steps are final; skipped ones can "
+        "reopen. To replace the plan, send a different objective with all-new steps "
+        "and no ids; a different objective with existing steps only renames the goal, "
+        "so omit objective on ordinary updates. An unfinished plan carries into the "
+        "next user turn, where you resume it or replace it. The current plan is "
+        "attached to every model request."
     ),
     parameters={
         "type": "object",
@@ -127,15 +132,18 @@ update_plan_tool = Tool(
                 "items": {
                     "type": "object",
                     "properties": {
-                        "id": {"type": "string", "description": "Existing step id, such as step_2; omit for a new step"},
-                        "title": {"type": "string", "description": "Short step title"},
+                        "id": {"type": "string", "description": "Step id, such as step_2; optional for a new step"},
+                        "title": {
+                            "type": "string",
+                            "description": "Short step title; required for a new step, optional when id names one",
+                        },
                         "status": {
                             "type": "string",
                             "enum": ["pending", "in_progress", "completed", "blocked", "skipped"],
                         },
                         "note": {"type": "string", "description": "Optional progress, result, or blocker"},
                     },
-                    "required": ["title", "status"],
+                    "required": ["status"],
                 },
             },
         },

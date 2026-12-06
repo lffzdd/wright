@@ -152,7 +152,7 @@ def test_apply_steps_matches_titles_and_is_atomic():
         manager.apply_steps([{"title": "a", "status": "in_progress"}, {"title": "b", "status": "in_progress"}])
     with pytest.raises(PlanError):
         # Fails on the second item, after the first was already changed on the working copy.
-        manager.apply_steps([{"title": "a", "status": "completed"}, {"id": "step_9", "title": "x", "status": "pending"}])
+        manager.apply_steps([{"title": "a", "status": "completed"}, {"id": "step_9", "status": "pending"}])
     assert manager.snapshot() == unchanged
 
     done = manager.apply_steps([{"title": "a", "status": "completed"}, {"title": "b", "status": "completed"}])
@@ -184,6 +184,10 @@ def test_plan_history_is_bounded():
 
 def _s(*pairs):
     return [{"title": title, "status": status} for title, status in pairs]
+
+
+def _ids(plan):
+    return {step["title"]: step["id"] for step in plan["steps"]}
 
 
 def _rows(plan):
@@ -281,8 +285,6 @@ def test_step_id_matches_a_renamed_step():
     ])
 
     assert _rows(plan) == [("step_1", "read the code", "completed"), ("step_2", "fix", "in_progress")]
-    with pytest.raises(PlanError, match="Unknown step id"):
-        manager.apply_steps([{"id": "step_9", "title": "x", "status": "pending"}])
     with pytest.raises(PlanError, match="more than once"):
         manager.apply_steps([
             {"id": "step_2", "title": "fix", "status": "in_progress"},
@@ -381,3 +383,41 @@ def test_a_blocked_step_can_resume_after_later_work_is_completed():
 
     plan = manager.apply_steps(_s(("a", "in_progress")))
     assert _rows(plan) == [("step_1", "a", "in_progress"), ("step_2", "b", "completed")]
+
+
+def test_ids_given_to_new_steps_are_kept_when_free():
+    manager = PlanManager()
+    plan = manager.apply_steps([
+        {"id": "step_1", "title": "look", "status": "in_progress"},
+        {"id": "step_2", "title": "grep", "status": "pending"},
+    ], objective="goal")
+    assert _rows(plan) == [("step_1", "look", "in_progress"), ("step_2", "grep", "pending")]
+
+    plan = manager.apply_steps([{"id": "step_5", "title": "sum up", "status": "pending"}])
+    assert _ids(plan)["sum up"] == "step_5"
+    plan = manager.apply_steps([{"title": "one more", "status": "pending"}])
+    assert _ids(plan)["one more"] == "step_6"
+    assert PlanManager.from_snapshot(plan) is not None
+
+
+def test_new_steps_with_other_ids_are_numbered():
+    manager = PlanManager()
+    plan = manager.apply_steps([
+        {"id": "read", "title": "read", "status": "pending"},
+        {"id": "step_2", "title": "fix", "status": "pending"},
+        {"title": "test", "status": "pending"},
+    ], objective="goal")
+    assert [step["id"] for step in plan["steps"]] == ["step_1", "step_2", "step_3"]
+
+
+def test_a_step_named_by_id_keeps_its_title_when_none_is_given():
+    manager = PlanManager()
+    manager.apply_steps(_s(("look", "pending"), ("grep", "pending")), objective="goal")
+
+    plan = manager.apply_steps([{"id": "step_1", "status": "in_progress"}])
+    assert _rows(plan)[0] == ("step_1", "look", "in_progress")
+
+    with pytest.raises(PlanError, match="title is required for a new step"):
+        manager.apply_steps([{"id": "step_7", "status": "pending"}])
+    with pytest.raises(PlanError, match="title"):
+        manager.apply_steps([{"status": "pending"}])

@@ -31,6 +31,7 @@ MAX_OBJECTIVE_LENGTH = 240
 MAX_STEP_TITLE_LENGTH = 160
 MAX_NOTE_LENGTH = 240
 _TERMINAL_STATUSES = frozenset({"completed", "skipped"})
+_NEW_STEP_ID = re.compile(r"step_[1-9]\d{0,5}")
 _VALID_STEP_STATUSES = frozenset(
     {"pending", "in_progress", "completed", "blocked", "skipped"}
 )
@@ -118,8 +119,10 @@ class PlanManager:
         """Apply a submitted step list atomically.
 
         A submitted step matches an existing one by ``id`` when it carries one
-        (which also renames it), otherwise by title, so matched steps keep their
-        ids and timestamps. Existing steps left out of the list keep their
+        (which also renames it, or keeps the title when none is given), otherwise
+        by title, so matched steps keep their ids and timestamps. A step that
+        matches nothing is added: it keeps a free ``step_N`` id it was given and
+        is numbered after the others otherwise, and it needs a title. Existing steps left out of the list keep their
         status and their place relative to the submitted steps; dropping a step
         takes an explicit ``skipped``. Completed steps are final, skipped ones
         may reopen. Steps may start and finish in any order, but at most one is
@@ -138,7 +141,7 @@ class PlanManager:
                 cleaned_objective is not None
                 and cleaned_objective != self.objective
                 and not any(
-                    any(step.id == step_id if step_id is not None else step.title == title for step in self.steps)
+                    any(step.id == step_id or step.title == title for step in self.steps)
                     for step_id, title, _status, _note in items
                 )
             )
@@ -151,21 +154,38 @@ class PlanManager:
             now = time.time()
             unmatched = list(existing)
             route: list[PlanStep] = []
-            for step_id, title, status, note in items:
-                if step_id is not None:
-                    step = next((item for item in unmatched if item.id == step_id), None)
-                    if step is None:
-                        if any(item.id == step_id for item in route):
-                            raise PlanError(
-                                f"{step_id} appears more than once in steps",
-                                code="plan.duplicate_step", step_id=step_id,
-                            )
-                        raise PlanError(f"Unknown step id: {step_id}", code="plan.unknown_step", step_id=step_id)
-                else:
+            # Ids the caller gave to new steps, kept when they are free, so the
+            # plan uses the names the caller will refer back to.
+            taken = {item.id for item in existing}
+            wanted = {
+                step_id for step_id, _title, _status, _note in items
+                if step_id is not None and step_id not in taken and _NEW_STEP_ID.fullmatch(step_id)
+            }
+            for index, (step_id, title, status, note) in enumerate(items):
+                if step_id is not None and any(item.id == step_id for item in route):
+                    raise PlanError(
+                        f"{step_id} appears more than once in steps",
+                        code="plan.duplicate_step", step_id=step_id,
+                    )
+                step = next((item for item in unmatched if item.id == step_id), None) if step_id else None
+                if step is None and title is not None:
                     step = next((item for item in unmatched if item.title == title), None)
                 if step is None:
-                    counter += 1
-                    step = PlanStep(id=f"step_{counter}", title=title)
+                    if title is None:
+                        raise PlanError(
+                            f"steps[{index}].title is required for a new step",
+                            code="plan.field_required", field=f"steps[{index}].title",
+                        )
+                    if step_id in wanted:
+                        new_id = step_id
+                        counter = max(counter, int(step_id.split("_")[1]))
+                    else:
+                        counter += 1
+                        while f"step_{counter}" in wanted:
+                            counter += 1
+                        new_id = f"step_{counter}"
+                    taken.add(new_id)
+                    step = PlanStep(id=new_id, title=title)
                 else:
                     if step.status == "completed" and status != "completed":
                         raise PlanError(
@@ -173,7 +193,7 @@ class PlanManager:
                             code="plan.terminal_step", step_id=step.id, status=step.status, next_status=status,
                         )
                     unmatched.remove(step)
-                    step.title = title
+                    step.title = title or step.title
                 self._transition(step, status, now)
                 if note is not None:
                     step.note = note
@@ -236,7 +256,7 @@ class PlanManager:
         step.status = status
 
     @classmethod
-    def _clean_items(cls, values: object) -> list[tuple[str | None, str, PlanStepStatus, str | None]]:
+    def _clean_items(cls, values: object) -> list[tuple[str | None, str | None, PlanStepStatus, str | None]]:
         if not isinstance(values, list):
             raise PlanError("steps must be an array of objects", code="plan.steps_type")
         if not values:
@@ -252,7 +272,12 @@ class PlanManager:
                 cls._clean_text(raw_id, f"steps[{index}].id", max_length=64)
                 if raw_id not in (None, "") else None
             )
-            title = cls._clean_text(value.get("title"), f"steps[{index}].title", max_length=MAX_STEP_TITLE_LENGTH)
+            # A step named by its id may leave the title out to keep the one it has.
+            raw_title = value.get("title")
+            title = (
+                cls._clean_text(raw_title, f"steps[{index}].title", max_length=MAX_STEP_TITLE_LENGTH)
+                if raw_title not in (None, "") or step_id is None else None
+            )
             status = value.get("status", "pending")
             if status not in _VALID_STEP_STATUSES:
                 raise PlanError(
@@ -261,7 +286,7 @@ class PlanManager:
                 )
             note = cls._clean_note(value["note"]) if value.get("note") is not None else None
             items.append((step_id, title, status, note))
-        active = [title for _id, title, status, _note in items if status == "in_progress"]
+        active = [title or step_id for step_id, title, status, _note in items if status == "in_progress"]
         if len(active) > 1:
             raise PlanError(
                 f"{active[0]} is in progress. Finish, block, or skip it before starting {active[1]}.",
