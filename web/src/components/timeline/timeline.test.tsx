@@ -389,8 +389,11 @@ describe("real timeline projection", () => {
     state = emit(state, "tool.finished", { call_id: "g", ok: true, data: { matches: [] } });
     state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "false" } });
     const { container, rerender } = render(transcript(state));
-    expect(container.querySelectorAll(".tl-indent")).toBeTruthy();
+    // While it runs, the same line says it is working and stays open over the steps.
+    const working = screen.getByRole("button", { name: "Collapse steps" });
+    expect(working.textContent).toContain("Working");
     expect(screen.getByText("false")).toBeTruthy();
+    expect(shown(container, ".tool-card").length).toBeGreaterThanOrEqual(3);
 
     state = emit(state, "tool.finished", { call_id: "c", ok: false, err: "boom", data: { returncode: 1 } });
     state = emit(state, "content.final", { content: "Done looking" });
@@ -403,6 +406,21 @@ describe("real timeline projection", () => {
     expect(fold.textContent).toContain("1 failed");
     fireEvent.click(fold);
     expect(shown(container, ".tool-card").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("shows a short running turn under the working line and leaves it flat once it ends", () => {
+    let state = emit(fresh(), "turn.started", { prompt: "Peek" });
+    state = emit(state, "tool.planned", { call_id: "r", name: "read", arguments: { path: "a.py" } });
+    const { container, rerender } = render(transcript(state));
+    expect(screen.getByRole("button", { name: "Collapse steps" }).textContent).toContain("Working");
+    fireEvent.click(screen.getByRole("button", { name: "Collapse steps" }));
+    expect(shown(container, ".tool-card")).toHaveLength(0);
+
+    state = emit(state, "tool.finished", { call_id: "r", ok: true, data: "x" });
+    state = emit(state, "content.final", { content: "Seen" });
+    rerender(transcript(emit(state, "turn.completed", {})));
+    expect(container.querySelector(".process-fold")).toBeNull();
+    expect(shown(container, ".tool-card")).toHaveLength(1);
   });
 
   it("leaves a short finished turn flat and keeps edits out of a folded one", () => {

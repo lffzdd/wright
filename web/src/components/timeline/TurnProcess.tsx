@@ -1,5 +1,5 @@
 import { CaretRight } from "@phosphor-icons/react";
-import { Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { RevealCallContext } from "./revealCall";
 import { summarizeSteps, summaryCategories, type Step } from "./steps";
@@ -27,10 +27,15 @@ function revealIds(steps: Step[]): Set<string> {
  * A finished turn's work, folded into one line under the prompt so the answer is in view:
  * what it did, by kind, and how many calls failed. Opening it shows the steps where they were.
  * Edits and questions are not folded: they are the results and decisions, not the process.
+ * A running turn shows the same line, saying it is working, with its steps open beneath it.
  */
-export function TurnProcess({ steps, entries }: { steps: Step[]; entries: ProcessEntry[] }) {
+export function TurnProcess({ steps, entries, running = false }: {
+  steps: Step[]; entries: ProcessEntry[]; running?: boolean;
+}) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
+  // Until the user picks, the work stays open while the turn runs and folds once it ends.
+  const [choice, setChoice] = useState<boolean>();
+  const open = choice ?? running;
   const reveal = useContext(RevealCallContext);
   const revealCall = reveal?.callId;
   const revealContext = reveal?.contextId;
@@ -38,25 +43,29 @@ export function TurnProcess({ steps, entries }: { steps: Step[]; entries: Proces
   useEffect(() => {
     if (!revealCall && !revealContext) return;
     const ids = revealIds(steps);
-    if ((revealCall && ids.has(revealCall)) || (revealContext && ids.has(revealContext))) setOpen(true);
+    if ((revealCall && ids.has(revealCall)) || (revealContext && ids.has(revealContext))) setChoice(true);
   }, [revealCall, revealContext, revealRequest, steps]);
   const summary = summarizeSteps(steps);
   const parts = summaryCategories(summary).map(([category, count]) => (
     tr(count === 1 ? `web.steps.${category}.one` : `web.steps.${category}`, { count })
   ));
   if (!parts.length) parts.push(tr("web.steps.reasoning"));
+  if (running) parts.unshift(tr("web.steps.working"));
   return <>
     <div className="tl-indent process-fold">
-      <button type="button" className={`process-fold-head${open ? " open" : ""}`} aria-expanded={open}
-        aria-label={tr(open ? "web.steps.collapse" : "web.steps.expand")} onClick={() => setOpen(!open)}>
+      <button type="button" className={`process-fold-head${open ? " open" : ""}${running ? " running" : ""}`} aria-expanded={open}
+        aria-label={tr(open ? "web.steps.collapse" : "web.steps.expand")} onClick={() => setChoice(!open)}>
         <CaretRight size={12} weight="bold" className="process-fold-chev" aria-hidden="true" />
         <span className="process-fold-text">{parts.join(" · ")}</span>
         {summary.failed > 0 && <span className="process-fold-failed">{tr("web.steps.failed", { count: summary.failed })}</span>}
       </button>
     </div>
-    {/* Folded rows stay mounted, only hidden, so a card opened while the turn ran is still open when unfolded. */}
+    {/*
+      Folded rows stay mounted, only hidden, so a card opened while the turn ran is still open when unfolded.
+      Edits and questions always show; once the work is open they join the rail with the steps around them.
+    */}
     {entries.map((entry) => entry.folds
       ? <div key={entry.key} className="process-fold-item" hidden={!open}>{entry.node}</div>
-      : <Fragment key={entry.key}>{entry.node}</Fragment>)}
+      : <div key={entry.key} className={`process-keep-item${open ? " open" : ""}`}>{entry.node}</div>)}
   </>;
 }

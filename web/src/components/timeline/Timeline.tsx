@@ -251,19 +251,21 @@ export function Timeline({
   const entryNode = (entry: TurnEntry) => <Fragment key={segmentId(entry.segment)}>
     {renderSegment(entry.segment, entry.index)}
   </Fragment>;
-  // A finished turn folds its work before the answer into one line, so the answer stays in view.
+  // A finished turn folds its work before the answer into one line, so the answer stays in view;
+  // a running one shows that line open from its first step, so nothing jumps when it ends.
   const renderTurnBody = (key: string, group: TurnEntry[]) => {
-    const settled = key !== openKey && key !== activeTurn && closingSegment.has(key);
-    const reply = settled ? lastAssistantOf(key) : undefined;
+    const running = key === openKey || key === activeTurn;
+    const settled = !running && closingSegment.has(key);
+    const reply = settled || running ? lastAssistantOf(key) : undefined;
     const replyAt = reply && !narration.has(reply.id)
       ? group.findIndex(({ segment }) => segment.type === "item" && segment.item.id === reply.id) : -1;
     const process = group.slice(0, replyAt >= 0 ? replyAt : group.length);
     const folded = ({ segment }: TurnEntry) => segment.type === "steps"
       ? !segment.standalone : narration.has(segment.item.id);
     const steps = process.flatMap(({ segment }) => segment.type === "steps" && !segment.standalone ? segment.steps : []);
-    if (!settled || steps.length < PROCESS_FOLD_MIN_STEPS) return group.map(entryNode);
+    if (!(settled || running) || steps.length < (running ? 1 : PROCESS_FOLD_MIN_STEPS)) return group.map(entryNode);
     return <>
-      <TurnProcess key={`${key}:process`} steps={steps} entries={process.map((entry) => ({
+      <TurnProcess key={`${key}:process`} steps={steps} running={running} entries={process.map((entry) => ({
         key: segmentId(entry.segment), node: renderSegment(entry.segment, entry.index), folds: folded(entry),
       }))} />
       {group.slice(process.length).map(entryNode)}
@@ -330,8 +332,11 @@ export function Timeline({
         tocId={activeTurn ? `${activeTurn}:user` : "pending-user"}
         enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
       {(liveSegments.length > 0 || liveText || awaitingReply) && <div className="turn">
-        {liveSegments.map((segment) => segment.type === "steps" && <StepGroup key={segment.key} steps={segment.steps}
-          live={turnRunning} thinkingId={thinkingId} sessionId={sessionId} entering={entering} />)}
+        {liveSegments.length > 0 && <TurnProcess running steps={liveSteps} entries={liveSegments.map((segment) => ({
+          key: segmentId(segment), folds: segment.type === "steps" && !segment.standalone,
+          node: segment.type === "steps" && <StepGroup steps={segment.steps} live={turnRunning} thinkingId={thinkingId}
+            sessionId={sessionId} entering={entering} />,
+        }))} />}
         {liveText && <AssistantMessage text={liveText} streaming
           enter={entering(activeTurn ? `reply:${activeTurn}` : "live-reply")} />}
         {awaitingReply && <p className="empty-small working-indicator">{tr("web.working")}</p>}

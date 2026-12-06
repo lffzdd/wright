@@ -348,6 +348,36 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .process-fold-item { display: contents; }
 .timeline .process-fold-item[hidden] { display: none; }
 .timeline .process-fold-item > * { grid-column: 2; }
+/*
+ * Inside the process: a rail under the fold's chevron holds the steps together, every step is a
+ * plain row (chrome only once opened), icons share one column and narration steps back a shade.
+ * Geometry: the chevron's centre is 6px in, so the rail sits at 5px and steps start at 20px;
+ * a tool icon's glyph then lands at 35px, and the bulb and narration are moved to match.
+ */
+.timeline .process-keep-item { display: contents; }
+.timeline .process-keep-item > * { grid-column: 2; }
+.timeline .process-fold-item > *,
+.timeline .process-keep-item.open > *,
+:root[data-turn-steps="expand"] .timeline .process-keep-item > * {
+  display: flow-root; margin-left: 5px; padding-left: 14px; border-left: 1px solid var(--border);
+}
+.timeline .process-fold-item .think { margin: 2px 0; }
+.timeline .process-fold-item .think summary { width: 100%; margin-left: 0; }
+.timeline .process-fold-item .think-body { margin-left: 21px; }
+.timeline .process-fold-item > .msg-row.narration { padding-top: 4px; padding-bottom: 6px; margin-bottom: 0; }
+.timeline .process-fold-item > .msg-row.narration .msg-card { padding-left: 15px; }
+.timeline .process-fold-item > .msg-row.narration .msg-body,
+.timeline .process-fold-item > .msg-row.narration .markdown-body :is(p, li) { color: var(--text-secondary); }
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) {
+  margin: 0; border-color: transparent; background: transparent; box-shadow: none;
+}
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) .tool-ic { background: transparent; }
+.conversation-stage .timeline .process-fold-item .tool.tool-card:not(.open) .tool-name {
+  font-weight: 500; color: var(--text-secondary);
+}
+.conversation-stage .timeline .process-fold-item .tool.tool-card.open {
+  margin: 4px 0; border: 1px solid var(--border-subtle); background: var(--bg-card);
+}
 /* "Always show": no fold line, and folded rows stay in view. */
 :root[data-turn-steps="expand"] .timeline .process-fold { display: none; }
 :root[data-turn-steps="expand"] .timeline .process-fold-item[hidden] { display: contents; }
