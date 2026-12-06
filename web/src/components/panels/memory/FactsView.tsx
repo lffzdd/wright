@@ -1,5 +1,9 @@
 import { useMemo, useState } from "react";
-import { CaretDown, CaretRight, DotsThree, PencilSimple, PushPin, ShieldWarning } from "@phosphor-icons/react";
+import {
+  ArrowsClockwise, CaretDown, CaretRight, DotsThree, FolderSimple, GlobeSimple, PencilSimple, PushPin, ShieldWarning,
+  User,
+} from "@phosphor-icons/react";
+import { SegmentedControl } from "../../ui/SegmentedControl";
 import { confirmDialog } from "../../ui/dialogs";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
@@ -11,6 +15,14 @@ import type { Fact, FactKind, RunAction, Space, Tier } from "./types";
 const KINDS: FactKind[] = ["preference", "constraint", "fact", "feedback", "reference"];
 const TIERS: Tier[] = ["pinned", "indexed", "archived"];
 const NEW_SPACE = "__new__";
+
+type TierFilter = "all" | Tier;
+
+function SpaceIcon({ spaceId }: { spaceId: string }) {
+  if (spaceId === "global") return <GlobeSimple size={12} aria-hidden="true" />;
+  if (spaceId.startsWith("repo:")) return <FolderSimple size={12} aria-hidden="true" />;
+  return <User size={12} aria-hidden="true" />;
+}
 
 export function FactsView({ projectId, facts, spaces, space, query, composing, onCloseComposer, run }: {
   projectId: string;
@@ -24,12 +36,15 @@ export function FactsView({ projectId, facts, spaces, space, query, composing, o
   run: RunAction;
 }) {
   const tr = useT();
+  const [tier, setTier] = useState<TierFilter>("all");
   const [showHistory, setShowHistory] = useState(false);
   const visible = useMemo(() => facts.filter((fact) => (space === "all" || fact.space_id === space)
     && matches(query, fact.content, fact.why, ...fact.markers)), [facts, space, query]);
   const active = visible.filter((fact) => fact.status === "active");
   const quarantined = visible.filter((fact) => fact.status === "quarantined");
   const history = visible.filter((fact) => fact.status === "superseded");
+  const count = (value: TierFilter) => value === "all" ? active.length : active.filter((fact) => fact.tier === value).length;
+  const shown = tier === "all" ? TIERS : [tier];
   const filtered = Boolean(query.trim()) || space !== "all";
 
   return <div className="mem-view" role="tabpanel">
@@ -55,15 +70,24 @@ export function FactsView({ projectId, facts, spaces, space, query, composing, o
       </ul>
     </section>}
 
+    {active.length > 0 && <SegmentedControl className="mem-tiers" ariaLabel={tr("web.memory.filter.tier")} value={tier}
+      onChange={setTier} options={(["all", ...TIERS] as TierFilter[]).map((value) => ({
+        value, ariaLabel: `${tr(`web.memory.tier.${value}`)} ${count(value)}`,
+        label: <>{tr(`web.memory.tier.${value}`)}<span className="seg-n">{count(value)}</span></>,
+      }))} />}
+
     {active.length === 0 && !composing ? <div className="mem-empty">
       <p className="mem-empty-title">{filtered ? tr("web.memory.empty.no_match") : tr("web.memory.empty.facts")}</p>
       {!filtered && <p className="hint">{tr("web.memory.empty.facts_hint")}</p>}
-    </div> : TIERS.map((value) => {
+    </div> : shown.map((value) => {
       const items = active.filter((fact) => fact.tier === value);
-      if (!items.length) return null;
+      if (!items.length) {
+        return tier === "all" ? null
+          : <div key={value} className="mem-empty"><p className="hint">{tr("web.memory.empty.tier")}</p></div>;
+      }
       return <section key={value} className="mem-group" aria-label={tr(`web.memory.tier.${value}`)}>
         <header className="mem-group-head">
-          <h2>{tr(`web.memory.tier.${value}`)}<span className="mem-count">{items.length}</span></h2>
+          <h2>{tr(`web.memory.tier.${value}`)}</h2>
           <span>{tr(`web.memory.tier.${value}_hint`)}</span>
         </header>
         <ul className="mem-list">
@@ -154,8 +178,9 @@ function FactItem({ projectId, fact, spaces, run }: {
           <p className="mem-item-text">{fact.content}</p>
           <div className="mem-item-meta">
             <span className="mem-kind" data-kind={fact.kind}>{label(tr, "web.memory.kind", fact.kind)}</span>
-            <span>{spaceName(tr, fact.space_id, spaces)}</span>
-            <span className="mem-dim">{fact.use_count ? tr("web.memory.fact.used", { count: fact.use_count }) : tr("web.memory.fact.unused")}</span>
+            <span className="mem-meta-item"><SpaceIcon spaceId={fact.space_id} />{spaceName(tr, fact.space_id, spaces)}</span>
+            <span className="mem-meta-item"><ArrowsClockwise size={12} aria-hidden="true" />
+              {fact.use_count ? tr("web.memory.fact.used", { count: fact.use_count }) : tr("web.memory.fact.unused")}</span>
           </div>
         </button>
         <div className="mem-item-actions">
