@@ -174,6 +174,21 @@ describe("context categories", () => {
     expect(screen.getByRole("button", { name: /MCP tools/ })).toBeTruthy();
   });
 
+  it("jumps a reply or thought to its own row, with the turn's prompt as the fallback", async () => {
+    const onShowMessage = vi.fn();
+    const loadDetail = vi.fn().mockResolvedValue({ tokens: 40, items: [
+      { id: "m2:text", label: "Reply", detail: "All done", tokens: 40, turn: 0, content: "All done" },
+    ] });
+    const breakdown = { ...grouped, turns: [{ index: 0, label: "Fix it", record_id: "m1", tokens: 40,
+      parts: { text: 40, reasoning: 0, tool_calls: 0, tool_results: 0 } }] };
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} onShowMessage={onShowMessage}
+      loadDetail={loadDetail} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tool results/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /ReplyAll done/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
+    expect(onShowMessage).toHaveBeenCalledWith({ contextId: "m2:text", tocId: "m1" });
+  });
+
   it("opens a category in the detail pane with every item, its content, and a jump to the call", async () => {
     const onShowCall = vi.fn();
     const loadDetail = vi.fn().mockResolvedValue({ tokens: 35000, items: [
