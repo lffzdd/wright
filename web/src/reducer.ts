@@ -93,7 +93,10 @@ function upsertSegment(state: ViewState, event: UiEvent, text: (previous: string
   const previous = index >= 0 ? state.timeline[index].text ?? "" : "";
   const value = text(previous);
   if (index < 0 && !value) return state;
-  const item = { id, turn_id: turnKey(state, event), kind, role: "assistant", text: value };
+  const base = index >= 0 ? state.timeline[index] : { id, turn_id: turnKey(state, event), kind, role: "assistant" };
+  // A new thought notes when it started, so its duration can be stamped once the step moves on.
+  const started = index < 0 && kind === "reasoning" ? { thinking_since: event.emitted_at } : {};
+  const item = { ...base, ...started, text: value };
   return {
     ...state,
     timeline: index >= 0 ? state.timeline.map((old, i) => i === index ? item : old) : [...state.timeline, item],
@@ -144,6 +147,22 @@ function stampTurnResult(items: TimelineItem[], turnId: string | undefined, payl
   return items.map((item, i) => i === last ? { ...item, ...fields } : item);
 }
 
+/** Stamp how long the turn's open thought ran, now that something other than thinking arrived. */
+function finishThinking(state: ViewState, event: UiEvent): ViewState {
+  if (!state.timeline) return state;
+  const ended = Date.parse(event.emitted_at);
+  if (Number.isNaN(ended)) return state;
+  let changed = false;
+  const timeline = state.timeline.map((item) => {
+    if (item.kind !== "reasoning" || !item.thinking_since || typeof item.duration_ms === "number") return item;
+    const started = Date.parse(item.thinking_since);
+    if (Number.isNaN(started) || ended < started) return item;
+    changed = true;
+    return { ...item, duration_ms: ended - started };
+  });
+  return changed ? { ...state, timeline } : state;
+}
+
 function closeSegment(state: ViewState, event: UiEvent): ViewState {
   if (!state.active_turn || !state.timeline) return state;
   const open = state.timeline.some((item) => (item.id === segmentId(state, event) || item.id === segmentId(state, event, "reasoning")) && item.text);
@@ -175,6 +194,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
   if (child && event.type !== "interaction.requested" && event.type !== "interaction.resolved") {
     return applyAgent(next, event, child);
   }
+  // Anything but more thinking ends the open thought; its time comes from the events' own clocks.
+  if (event.type !== "reasoning.delta") next = finishThinking(next, event);
   if (event.type === "plan.updated") {
     if (event.payload.plan && typeof event.payload.plan === "object") next.plan = event.payload.plan as ViewState["plan"];
   } else if (event.type === "turn.started") {

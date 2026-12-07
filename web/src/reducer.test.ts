@@ -34,6 +34,19 @@ function event(seq: number, type: string, payload: Record<string, unknown>, turn
 }
 
 describe("UI event reducer", () => {
+  it("times a streamed thought from its first piece to the next step, by the events' clocks", () => {
+    const at = (seq: number, type: string, payload: Record<string, unknown>, emitted: string) => (
+      { ...event(seq, type, payload), emitted_at: emitted });
+    let next = applyEvent({ ...state, timeline: [] }, at(1, "turn.started", { prompt: "go" }, "2026-12-06T10:00:00.000Z"));
+    next = applyEvent(next, at(2, "reasoning.delta", { piece: "Look " }, "2026-12-06T10:00:01.000Z"));
+    next = applyEvent(next, at(3, "reasoning.delta", { piece: "first." }, "2026-12-06T10:00:02.500Z"));
+    const thought = () => next.timeline!.find((item) => item.kind === "reasoning")!;
+    expect(thought().duration_ms).toBeUndefined();
+    next = applyEvent(next, at(4, "tool.planned", { call_id: "c", name: "read", arguments: {} }, "2026-12-06T10:00:04.250Z"));
+    expect(thought().duration_ms).toBe(3250);
+    expect(thought().text).toBe("Look first.");
+  });
+
   it("places a message sent mid-turn in the running turn and takes it off the queue", () => {
     let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "migrate", command_id: "c1" }));
     next = applyEvent(next, event(2, "command.accepted", { command: "turn.submit", command_id: "c2", prompt: "skip B", queued: true }));

@@ -156,6 +156,8 @@ export type Notice = {
 
 export type TimelineItem = {
   id: string;
+  /** Client-only: when a streamed thought began, until its duration is known. */
+  thinking_since?: string;
   turn_id?: string;
   /** A user message sent while its turn was already running. */
   interjection?: boolean;
