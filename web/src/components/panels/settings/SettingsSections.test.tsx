@@ -34,7 +34,7 @@ function baseView(overrides: Record<string, Partial<RuntimeSetting>> = {}, envAc
     setting("memory.recall", { kind: "bool", default: true, value: true }),
     setting("memory.auto_extract", { kind: "bool", default: true, value: true }),
     setting("knowledge.enabled", { kind: "bool", default: false, value: false }),
-    setting("knowledge.retriever", { kind: "choice", default: "dense", value: "dense", choices: ["dense", "hybrid"] }),
+    setting("knowledge.paths", { kind: "list", default: ["docs", "README.md"], value: ["docs", "README.md"] }),
     setting("knowledge.reranker", { kind: "bool", default: false, value: false }),
     setting("knowledge.rag_dir", { kind: "path" }),
     setting("knowledge.index", { kind: "path" }),
@@ -61,10 +61,10 @@ function stubApi({
   settings = baseView(),
   knowledgeStatuses = [{
     enabled: true,
-    ready: false,
-    rag_dir: { configured: true, ok: true, path: "/rag" },
-    index: { configured: false, ok: true, path: "/rag/simple_index.json" },
-    api_key: { ok: false, status: "provider_missing", reason: "add the siliconflow provider", env: "SILICONFLOW_API_KEY" },
+    ready: true,
+    search: "keyword",
+    index: { path: "/home/.wright/projects/p/knowledge.sqlite3", exists: false, documents: 0, chunks: 0 },
+    sources: [{ entry: "docs", path: "/repo/docs", ok: true, reason: "" }],
   }],
   memorySummary = {
     facts: 4, episodes: 2, commitments: 1, storage_dir: "/home/.wright/memory", scope: "project",
@@ -126,32 +126,29 @@ const openSection = (name: string) =>
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
 
-it("shows knowledge readiness, enables SiliconFlow in one click, and drops the false OPENAI_API_KEY claim", async () => {
-  const ready: KnowledgeStatusView = {
+it("shows each indexed path, what the index holds, and no embedding key", async () => {
+  const status: KnowledgeStatusView = {
     enabled: true,
     ready: true,
-    rag_dir: { configured: true, ok: true, path: "/rag" },
-    index: { configured: false, ok: true, path: "/rag/simple_index.json" },
-    api_key: { ok: true, status: "ok", reason: "", env: "SILICONFLOW_API_KEY" },
-  };
-  const calls = stubApi({
-    settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }),
-    knowledgeStatuses: [
-      { ...ready, ready: false, api_key: { ok: false, status: "provider_missing", reason: "add siliconflow", env: "SILICONFLOW_API_KEY" } },
-      ready,
+    search: "keyword",
+    index: { path: "/home/.wright/projects/p/knowledge.sqlite3", exists: true, documents: 3, chunks: 12 },
+    sources: [
+      { entry: "docs", path: "/repo/docs", ok: true, reason: "" },
+      { entry: "../notes", path: "/notes", ok: false, reason: "outside_project" },
     ],
+  };
+  stubApi({
+    settings: baseView({ "knowledge.enabled": { value: true, user_value: true, source: "user" } }),
+    knowledgeStatuses: [status],
   });
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
   openSection("Knowledge search");
 
-  expect(await screen.findByText(/Setup incomplete/)).toBeTruthy();
-  expect(container.querySelector('[data-secret="SILICONFLOW_API_KEY"] .row-t')?.textContent).toBe("SiliconFlow API key");
-  expect(screen.queryByText(/OPENAI_API_KEY/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Retriever" }).textContent).toContain("Dense (vector)");
-
-  fireEvent.click(screen.getByRole("button", { name: "Add SiliconFlow" }));
-  await waitFor(() => expect(screen.getByText("Ready for knowledge_search")).toBeTruthy());
-  expect(calls.some((call) => call.url.includes("/settings/providers") && call.method === "POST")).toBe(true);
+  expect(await screen.findByText("Ready for knowledge_search")).toBeTruthy();
+  expect(screen.getByText(/3 documents, 12 passages indexed/)).toBeTruthy();
+  expect(screen.getByText("Outside the project, ignored")).toBeTruthy();
+  expect(container.querySelector('[data-setting="knowledge.paths"]')).toBeTruthy();
+  expect(container.querySelector('[data-secret="SILICONFLOW_API_KEY"]')).toBeNull();
 });
 
 it("shows memory counts, storage directory, and jumps to MemoryPage", async () => {

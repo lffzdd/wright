@@ -58,7 +58,6 @@ from ...infrastructure.storage.project_instructions import read_project_instruct
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.human_input import ask_user_tool
-from ...infrastructure.tools.knowledge import optional_knowledge_tools
 from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
     McpManager,
@@ -89,6 +88,7 @@ from ..tool_execution.approval import InteractiveApprovalHandler
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .capabilities import local_permission_service
 from .host import ApplicationHost
+from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import load_lifecycle_manager
 from .memory_assembly import (
     assemble_memory_manager,
@@ -106,7 +106,6 @@ from .settings import (
 
 logger = get_logger(__name__)
 # RAGChain's embedder and reranker call SiliconFlow, so its key comes from that provider.
-_KNOWLEDGE_EMBEDDING_PROVIDER = "siliconflow"
 # The only keys a project .env can set; everything else belongs in ~/.wright/
 # or ~/.wright/settings.json. Non-secret ones here are legacy aliases of
 # project-safe settings (llm.model, llm.context_limit, llm.memory_model).
@@ -436,11 +435,11 @@ def _open_request_log(
     return FileRequestLog(directory / f"{session_id}.jsonl")
 
 
-def _select_base_tools(config: RuntimeConfig, settings: WrightSettings) -> tuple[list, list]:
+def _select_base_tools(
+    config: RuntimeConfig, settings: WrightSettings, project_root: Path,
+) -> tuple[list, list]:
     knowledge_tools = optional_knowledge_tools(
-        settings.knowledge,
-        api_key=lambda: model_directory().api_key(_KNOWLEDGE_EMBEDDING_PROVIDER),
-        enabled=True if config.with_rag else None,
+        settings.knowledge, project_root, enabled=True if config.with_rag else None,
     )
     active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
     if config.mode == "general":
@@ -766,7 +765,7 @@ def assemble_runtime(
     # 默认只委派叶子子 Agent（max_depth=1）。嵌套 spawn 仍由控制面支持，
     # 无人值守 durable run 会显式打开第二层。
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
-    active_base_tools, knowledge_tools = _select_base_tools(config, settings)
+    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root)
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露。McpManager.start() 已经
     # 在启动时连接服务器并发现工具，这里不是延迟初始化。

@@ -16,6 +16,4 @@ class KnowledgeProvider(Protocol):
         ...
 
 
-IKnowledgeProvider = KnowledgeProvider
-
-__all__ = ["IKnowledgeProvider", "KnowledgeProvider"]
+__all__ = ["KnowledgeProvider"]

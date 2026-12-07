@@ -169,21 +169,9 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Offer the knowledge_search tool.",
     ),
     SettingSpec(
-        "knowledge.retriever", "choice", "dense", env=("WRIGHT_KNOWLEDGE_RETRIEVER",),
-        choices=("dense", "hybrid"),
-        description="Retriever used by knowledge_search.",
-    ),
-    SettingSpec(
-        "knowledge.reranker", "bool", False, env=("WRIGHT_KNOWLEDGE_RERANKER",),
-        description="Rerank knowledge_search results.",
-    ),
-    SettingSpec(
-        "knowledge.rag_dir", "path", "", env=("WRIGHT_RAG_DIR",), fail_closed=True,
-        description="Directory containing rag_chain.py; Wright imports Python from it.",
-    ),
-    SettingSpec(
-        "knowledge.index", "path", "", env=("WRIGHT_KNOWLEDGE_INDEX",), fail_closed=True,
-        description="Knowledge index file; defaults to simple_index.json in knowledge.rag_dir.",
+        "knowledge.paths", "list", ("docs", "README.md"), env=("WRIGHT_KNOWLEDGE_PATHS",), project_safe=True,
+        description="Files and folders, relative to the project, that knowledge_search indexes. "
+                    "Paths outside the project are ignored.",
     ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
@@ -315,10 +303,7 @@ class LoggingSettings:
 @dataclass(frozen=True)
 class KnowledgeSettings:
     enabled: bool = False
-    retriever: str = "dense"
-    reranker: bool = False
-    rag_dir: str = ""
-    index: str = ""
+    paths: tuple[str, ...] = ("docs", "README.md")
 
 
 @dataclass(frozen=True)

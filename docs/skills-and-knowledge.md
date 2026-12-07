@@ -118,55 +118,38 @@ Checkpoint 不另存一份技能正文。没有 `retention` 的工具结果按�
 
 ## knowledge_search
 
-默认关闭。未设置 `WRIGHT_KNOWLEDGE_ENABLED=1` 时，工具根本不进工具集，避免
-每个新会话都被一个不可用的检索工具占位。
+默认关闭（`knowledge.enabled`）。关闭时工具不进工具集，避免每个新会话都被一个
+用不上的检索工具占位。开启后不需要另装任何东西。
 
-启用后走 `KnowledgeProvider` 协议。Wright 的类型是 `KnowledgeHit`，不
-依赖 RAG 的 `SearchResult`。`RagKnowledgeProvider` 在第一次 `search()` 时才
-把 RAG 目录插入 `sys.path`、导入 `RAGChain` 并 `load_index()`。导入
-Wright 不会触发 RAG 导入、模型加载或网络请求。
+**索引什么。** `knowledge.paths` 列出项目里的文件和文件夹，默认 `docs` 和
+`README.md`；相对路径按项目根解析，解析到项目外的条目被忽略（所以这个设置可以写在
+项目的 settings.json 里）。文件夹里任何 UTF-8 文本文件都算，跳过二进制、超过
+1 MB 的文件、隐藏文件夹和 `node_modules`、`dist`、`.venv` 这类目录，最多 5000 个文件。
 
-初始化失败（缺索引、缺 SiliconFlow 的 Key、RAG 导入失败）返回
-`ToolResult.fail`，说明缺什么、怎么补；同一 provider 实例会缓存失败原因，
-不再反复重初始化。查询期的瞬时网络错误不缓存。
+**索引在哪、怎么更新。** 索引是 `~/.wright/projects/<id>/knowledge.sqlite3`，
+只是项目文件的缓存，表结构变了就删掉重建。`KnowledgeBase` 在检索前检查文件
+（同一进程里最多每 10 秒一次）：大小和 mtime 没变的跳过；变了的先比内容哈希，
+内容真的变了才重新切块；不在了的移出索引。不在启动时建索引，第一次检索才建。
 
-权限声明 `accesses_network`，与 `http_request` 一样走 `ask`，避免默认放行。
+**怎么检索。** `SqliteKnowledgeStore` 用 FTS5 的 trigram 分词，所以没有空格的
+中文、日文也能按子串匹配。查询拆成词：三个字符以上的词，以及 CJK 连续段的
+每个三字片段，用 OR 连起来按 BM25 排序；全是短词时退回 `LIKE`。
 
-环境变量：
+**向量（下一阶段）。** 存储和 `KnowledgeBase` 已经支持嵌入：建索引时按每批 32 段
+请求嵌入，检索时把关键词和向量两份排名用 RRF（k=60）合并，换嵌入模型会全量重嵌。
+还没有设置能选嵌入模型，所以目前只有关键词检索。见 BACKLOG。
 
-| 变量 | 含义 | 默认 |
-|---|---|---|
-| `WRIGHT_KNOWLEDGE_ENABLED` | `1`/`true`/`yes`/`on` 才把工具加入工具集 | 关闭 |
-| `WRIGHT_KNOWLEDGE_INDEX` | 索引文件路径 | 若设置了 `WRIGHT_RAG_DIR` 则为 `$WRIGHT_RAG_DIR/simple_index.json` |
-| `WRIGHT_RAG_DIR` | 含 `rag_chain.py` 的外部 RAG 目录 | 无（不导入 RAG） |
-| `WRIGHT_KNOWLEDGE_RETRIEVER` | `dense` 或 `hybrid` | `dense` |
-| `WRIGHT_KNOWLEDGE_RERANKER` | 是否启用 reranker | 关闭 |
+**权限。** 只有关键词检索时，它读的是 Wright 自己的本地索引，不联网，声明
+`internal_read`；接上嵌入 API 后改为 `network_read`，需要审批。
 
-RAGChain 的 embedding 和 reranker 调 SiliconFlow，所以 Key 来自设置页里的
-SiliconFlow 厂商：composition 在第一次检索时调 `ModelDirectory.api_key("siliconflow")`
-传给 `RagKnowledgeProvider`。没添加这个厂商、它被关掉或没设 `SILICONFLOW_API_KEY`
-时，工具返回失败并说明要补什么。`RagKnowledgeProvider` 不读环境变量，也不读 RAG
-目录里的 `.env`；RAGChain 用不到的生成 LLM 只拿到占位 Key。
-
-检索结果带来源，正文包在 `<untrusted-knowledge>` 里，并有“未经验证”的警告。
-`top_k` 限制 1..10，单条 content 截断 2000 字符，总输出 8000 字符。
-
-普通测试使用真实 `RAGChain` 和 `SimpleVectorStore` 加载临时索引，但替换掉会联网
-的 query embedder。需要验证现有索引和真实 embedding API 时显式运行：
-
-```bash
-WRIGHT_KNOWLEDGE_LIVE_TEST=1 pytest -q \
-  tests/knowledge/test_rag_provider.py \
-  -k live_rag_provider
-```
-
-该测试默认跳过，避免常规回归静默消耗 API 额度。
+检索结果带文件路径和起始行号，正文包在 `<untrusted-knowledge>` 里，并有"未经验证"的
+警告。`top_k` 限制 1..10，单条正文截断 2000 字符，总输出 8000 字符。
 
 ## 子 Agent 与 durable run
 
 - **knowledge_search 给子 Agent，不给 durable run。** 它是只读检索，没有跨会话
-  副作用，子任务常常需要查资料；但无人值守运行会消耗 embedding 额度、依赖
-  网络，且权限是 `ask`——fail-closed 下调用必被拒，放进工具集只会误导模型。
+  副作用，子任务常常需要查资料。无人值守运行暂不给：接上嵌入模型后它会联网、
+  消耗额度并需要审批，fail-closed 下调用必被拒。
 - **`load_skill` 不给子 Agent，也不给 durable run。** 子 Agent 的契约是自包含任务；
   父 Agent 应在 spawn 描述里写清流程。durable run 把步骤写进调度 prompt，避免
   用步数去发现和展开 skill。两者都没有技能目录。
@@ -184,7 +167,7 @@ WRIGHT_KNOWLEDGE_LIVE_TEST=1 pytest -q \
 - **`allowed-tools` 只是提示，不动态增删工具集，也不授权。** 文件里的 `allowed_tools` 会拒绝加载。
 - **不把 Skills 塞进 Memory。** 召回的是事实，展开的是流程；两者的失效策略、
   注入时机和所有权都不同。
-- **不用 `RAGChain.query()`。** 那条路径会再调 LLM 生成答案。这里只要检索。
+- **只检索，不生成答案。** 结果交给模型自己判断和引用。
 - **不把 skill 正文复制进 checkpoint 的独立字段。** 正文在 transcript 的
   tool result 里；请求投影从那里保留最新全文。
 - **不做按任务检索技能。** 当前规模下，目录给出全部 id；超预算只截描述。

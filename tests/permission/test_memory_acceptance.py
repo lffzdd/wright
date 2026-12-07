@@ -125,7 +125,7 @@ def test_remembered_program_respects_existing_mode_ceilings(boundary, permission
     assert result.resolution.decision == ("allow" if allowed else "deny")
 
 
-@pytest.mark.parametrize("tool", [web_search_tool, build_knowledge_tools(object())[0]], ids=["web", "knowledge"])
+@pytest.mark.parametrize("tool", [web_search_tool, build_knowledge_tools(object(), uses_network=True)[0]], ids=["web", "knowledge"])
 def test_named_search_rule_is_revocable(boundary, tool):
     session, service, backend = boundary
     call = ToolCall(tool.name, {"query": "first"}, "search")

@@ -753,19 +753,9 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     assert perms["project_path"] and perms["project_path"].endswith("permissions.json")
 
     knowledge = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
-    assert knowledge["ready"] is False and knowledge["api_key"]["env"] == "SILICONFLOW_API_KEY"
-    rag_dir = tmp_path / "rag"
-    rag_dir.mkdir()
-    (rag_dir / "rag_chain.py").write_text("# stub\n", encoding="utf-8")
-    (rag_dir / "simple_index.json").write_text("{}", encoding="utf-8")
-    client.put("/api/v1/settings", json={"scope": "user", "key": "knowledge.rag_dir", "value": str(rag_dir)})
-    client.put("/api/v1/settings/secrets/SILICONFLOW_API_KEY", json={"value": "sf-test-key"})
-    missing_provider = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
-    assert missing_provider["ready"] is False
-    assert missing_provider["api_key"]["status"] == "provider_missing"
-    client.post("/api/v1/settings/providers", json={"template": "siliconflow"})
-    ready_knowledge = client.get("/api/v1/workspaces/ws/settings/knowledge/status").json()
-    assert ready_knowledge["ready"] is True and ready_knowledge["api_key"]["status"] == "ok"
+    assert knowledge["search"] == "keyword"
+    assert [item["entry"] for item in knowledge["sources"]] == ["docs", "README.md"]
+    assert knowledge["index"]["documents"] == 0
 
     empty_mem = client.get("/api/v1/workspaces/ws/settings/memory/summary").json()
     assert empty_mem["facts"] == 0 and empty_mem["episodes"] == 0 and empty_mem["commitments"] == 0

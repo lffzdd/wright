@@ -625,13 +625,12 @@ export type PermissionDefaultsView = {
   rules: PermissionRuleRow[];
 };
 
-export type KnowledgeApiKeyStatus = "ok" | "key_missing" | "provider_missing" | "provider_disabled" | "error";
 export type KnowledgeStatusView = {
   enabled: boolean;
   ready: boolean;
-  rag_dir: { configured: boolean; ok: boolean; path: string };
-  index: { configured: boolean; ok: boolean; path: string };
-  api_key: { ok: boolean; status: KnowledgeApiKeyStatus; reason: string; env: string };
+  search: "keyword";
+  index: { path: string; exists: boolean; documents: number; chunks: number };
+  sources: Array<{ entry: string; path: string; ok: boolean; reason: "" | "missing" | "outside_project" }>;
 };
 
 export type MemorySummaryView = {

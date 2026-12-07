@@ -209,9 +209,10 @@ uv run playwright install chromium
 WRIGHT_E2E_WEB=1 uv run pytest tests/e2e_web
 ```
 
-Knowledge search is off unless `knowledge.enabled` is true. It is an optional
-adapter: set `knowledge.rag_dir` / `knowledge.index` if you have an external
-RAG package. Wright does not vendor that stack.
+Knowledge search is off unless `knowledge.enabled` is true. When on, Wright
+indexes the files and folders in `knowledge.paths` (default `docs` and
+`README.md`) into a local SQLite index and offers `knowledge_search`, a
+keyword search over them. Nothing extra to install.
 
 ## Layout
 

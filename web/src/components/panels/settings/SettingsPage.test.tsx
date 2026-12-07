@@ -68,7 +68,7 @@ function view(
     setting("memory.recall", { kind: "bool", default: true, value: true }),
     setting("memory.auto_extract", { kind: "bool", default: true, value: true }),
     setting("knowledge.enabled", { kind: "bool", default: false, value: false }),
-    setting("knowledge.retriever", { kind: "choice", choices: ["dense", "hybrid"], default: "dense", value: "dense" }),
+    setting("knowledge.paths", { kind: "list", default: ["docs", "README.md"], value: ["docs", "README.md"] }),
     setting("sandbox.default_execution", { kind: "choice", choices: ["sandbox", "host"], default: "sandbox", value: "sandbox" }),
     setting("tools.web_search", { kind: "choice", choices: ["auto", "tavily", "brave", "off"], default: "auto", value: "auto" }),
   ];
@@ -772,10 +772,10 @@ describe("SettingsPage navigation", () => {
     page();
     openSection("Knowledge search");
     expect(await screen.findByText(/Turn on knowledge search/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Retriever" })).toBeNull();
+    expect(document.querySelector('[data-setting="knowledge.paths"]')).toBeNull();
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "retriever" } });
-    expect(screen.getByRole("button", { name: "Retriever" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "indexed paths" } });
+    expect(document.querySelector('[data-setting="knowledge.paths"]')).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Model" })).toBeNull();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "theme" } });

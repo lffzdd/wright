@@ -2,14 +2,6 @@
 
 from __future__ import annotations
 
-from .search import (
-    build_knowledge_tools,
-    knowledge_search,
-    optional_knowledge_tools,
-)
+from .search import build_knowledge_tools, knowledge_search
 
-__all__ = [
-    "build_knowledge_tools",
-    "knowledge_search",
-    "optional_knowledge_tools",
-]
+__all__ = ["build_knowledge_tools", "knowledge_search"]

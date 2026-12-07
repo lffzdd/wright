@@ -1,12 +1,7 @@
-"""Application knowledge package exporting services and DTOs."""
+"""Application knowledge package: the project knowledge base."""
 
 from __future__ import annotations
 
-from .dto import IngestDocumentRequest, IngestResultDTO
-from .knowledge_service import KnowledgeService
+from .knowledge_base import KnowledgeBase, RefreshReport, SourceStatus, resolve_sources
 
-__all__ = [
-    "IngestDocumentRequest",
-    "IngestResultDTO",
-    "KnowledgeService",
-]
+__all__ = ["KnowledgeBase", "RefreshReport", "SourceStatus", "resolve_sources"]

@@ -1,6 +1,7 @@
 from jsonschema import validators
 
 from wright.application.composition.capabilities import assemble_tool_capabilities
+from wright.application.composition.knowledge import optional_knowledge_tools
 from wright.application.execution.roles import tools_for_role
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.knowledge import MAX_HIT_CONTENT_CHARS, KnowledgeHit
@@ -8,10 +9,7 @@ from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.tool import ToolCall
 from wright.infrastructure.storage.skill_registry import SkillRegistry
 from wright.infrastructure.storage.skills import write_skill
-from wright.infrastructure.tools.knowledge import (
-    build_knowledge_tools,
-    optional_knowledge_tools,
-)
+from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
 
@@ -50,8 +48,14 @@ def test_schema_is_valid_json_schema():
     validator_cls.check_schema(tool.parameters)
 
 
-def test_access_descriptor_declares_network_access():
+def test_keyword_search_reads_only_the_local_index():
     tool = build_knowledge_tools(FakeProvider())[0]
+    result = tool.describe_access({"query": "q"})
+    assert result.operations == frozenset({"internal_read"})
+
+
+def test_search_through_an_embedding_api_declares_network_access():
+    tool = build_knowledge_tools(FakeProvider(), uses_network=True)[0]
     result = tool.describe_access({"query": "q"})
     assert result.operations == frozenset({"network_read"})
     assert "network_read" in result.risk_flags
@@ -70,13 +74,13 @@ def test_tool_wraps_untrusted_content_and_truncates():
     assert "not verified fact" in result.data["warning"]
 
 
-def test_knowledge_tools_absent_when_disabled():
-    assert optional_knowledge_tools(KnowledgeSettings(), api_key=lambda: "k") == []
-    assert optional_knowledge_tools(KnowledgeSettings(enabled=False), api_key=lambda: "k") == []
+def test_knowledge_tools_absent_when_disabled(tmp_path):
+    assert optional_knowledge_tools(KnowledgeSettings(), tmp_path) == []
+    assert optional_knowledge_tools(KnowledgeSettings(enabled=False), tmp_path) == []
 
 
-def test_knowledge_tools_present_when_enabled():
-    names = [tool.name for tool in optional_knowledge_tools(KnowledgeSettings(enabled=True), api_key=lambda: "k")]
+def test_knowledge_tools_present_when_enabled(tmp_path):
+    names = [tool.name for tool in optional_knowledge_tools(KnowledgeSettings(enabled=True), tmp_path)]
     assert names == ["knowledge_search"]
 
 
@@ -98,3 +102,12 @@ def test_child_keeps_knowledge_search_but_drops_skill_tools(tmp_path):
     assert "list_skills" not in names
     assert "load_skill" not in names
     assert "unload_skill" not in names
+
+
+def test_keyword_search_runs_without_asking(tmp_path):
+    tool = build_knowledge_tools(FakeProvider([KnowledgeHit(content="x", score=1.0, source="docs/a.md")]))[0]
+    outcome = ToolDispatchService(
+        {tool.name: tool},
+        assemble_tool_capabilities(None, None, None, workspace_dir=tmp_path),
+    ).execute([ToolCall("knowledge_search", {"query": "q"}, "c1")])[0]
+    assert outcome.status == "succeeded"

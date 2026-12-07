@@ -55,6 +55,11 @@ def request_log_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "requests"
 
 
+def knowledge_index_path(workspace: Path) -> Path:
+    """The project's knowledge index; a cache rebuilt from its documents."""
+    return project_state_dir(workspace) / "knowledge.sqlite3"
+
+
 def task_db_path(workspace: Path) -> Path:
     return project_state_dir(workspace) / "tasks.sqlite3"
 

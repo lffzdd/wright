@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { api } from "../../../api";
 import { getLocale } from "../../../i18n";
 import { confirmDialog } from "../../ui/dialogs";
 import { Segmented, Switch } from "../capability";
@@ -8,7 +7,6 @@ import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting } from "./fields";
 import { KnowledgeStatusCard, MemorySummaryCard } from "./KnowledgeAndMemoryCards";
-import { SecretRow } from "./SecretField";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 
@@ -147,37 +145,18 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
 
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   const knowledgeOn = Boolean(ctx.runtime.item("knowledge.enabled")?.value);
-  const detail = ["knowledge.retriever", "knowledge.reranker", "knowledge.rag_dir", "knowledge.index"]
-    .map((key) => ctx.row(key));
-  const sfSecret = ctx.secrets.data?.secrets.find((item) => item.name === "SILICONFLOW_API_KEY")?.source ?? "";
-  const sfProvider = ctx.runtime.view?.models?.providers.find((item) => item.id === "siliconflow")?.status ?? "";
-  const refreshKey = [
-    String(ctx.runtime.item("knowledge.rag_dir")?.value ?? ""),
-    String(ctx.runtime.item("knowledge.index")?.value ?? ""),
-    sfSecret,
-    sfProvider,
-  ].join("|");
-  const enableSiliconFlow = async (mode: "add" | "enable") => {
-    if (mode === "add") await api.addProvider({ template: "siliconflow" });
-    else await api.updateProvider("siliconflow", { enabled: true });
-    ctx.runtime.reload();
-  };
+  const paths = ctx.runtime.item("knowledge.paths")?.value;
   const statusCard: Entry | false = knowledgeOn && !ctx.searching && {
     id: "knowledge-status",
     terms: "",
-    node: <KnowledgeStatusCard projectId={ctx.projectId} refreshKey={refreshKey}
-      onEnableProvider={enableSiliconFlow} />,
-  };
-  const key: Entry = {
-    id: "SILICONFLOW_API_KEY",
-    terms: `SILICONFLOW_API_KEY ${ctx.tr("web.knowledge.key_title")} ${ctx.tr("web.knowledge.key")}`,
-    node: <SecretRow name="SILICONFLOW_API_KEY" title={ctx.tr("web.knowledge.key_title")}
-      hint={ctx.tr("web.knowledge.key_hint")} secrets={ctx.secrets} />,
+    node: <KnowledgeStatusCard projectId={ctx.projectId} refreshKey={JSON.stringify(paths ?? null)} />,
   };
   return present([
     ctx.row("knowledge.enabled"),
     statusCard,
-    ...(knowledgeOn || ctx.searching ? [...detail, key] : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
+    ...(knowledgeOn || ctx.searching
+      ? [ctx.row("knowledge.paths")]
+      : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
   ]);
 }
 

@@ -33,10 +33,7 @@ _LEGACY = {
     "WRIGHT_LOG_LEVEL": ("logging.level", "debug", "DEBUG"),
     "WRIGHT_REQUEST_LOG_DAYS": ("logging.request_days", "3", 3),
     "WRIGHT_KNOWLEDGE_ENABLED": ("knowledge.enabled", "1", True),
-    "WRIGHT_KNOWLEDGE_RETRIEVER": ("knowledge.retriever", "hybrid", "hybrid"),
-    "WRIGHT_KNOWLEDGE_RERANKER": ("knowledge.reranker", "yes", True),
-    "WRIGHT_RAG_DIR": ("knowledge.rag_dir", "/opt/rag", "/opt/rag"),
-    "WRIGHT_KNOWLEDGE_INDEX": ("knowledge.index", "/opt/rag/i.json", "/opt/rag/i.json"),
+    "WRIGHT_KNOWLEDGE_PATHS": ("knowledge.paths", "docs,notes", ("docs", "notes")),
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),
@@ -132,8 +129,10 @@ def test_project_file_cannot_set_user_only_keys(key):
 
 def test_project_safe_keys_are_only_model_choices_and_skill_switches():
     # skills.disabled only takes skills away, so a cloned project file setting it grants nothing.
+    # knowledge.paths cannot reach outside the project, and only the user turns knowledge search on.
     assert {spec.key for spec in SETTING_SPECS if spec.project_safe} == {
         "llm.model", "llm.context_limit", "llm.context_limits", "llm.memory_model", "skills.disabled",
+        "knowledge.paths",
     }
 
 
@@ -164,8 +163,7 @@ def test_unknown_keys_warn():
 
 @pytest.mark.parametrize("user", [
     {"hooks": {"config": ["x"]}},
-    {"knowledge": {"rag_dir": ["/a"]}},
-    {"knowledge": {"index": ""}},
+    {"hooks": {"config": ""}},
 ])
 def test_invalid_endpoint_or_path_in_user_file_fails_closed(user):
     with pytest.raises(SettingsError, match="Invalid"):
@@ -174,10 +172,10 @@ def test_invalid_endpoint_or_path_in_user_file_fails_closed(user):
 
 def test_user_only_path_in_project_file_is_only_ignored():
     resolved = resolve_settings(
-        user={"knowledge": {"rag_dir": "/trusted"}},
-        project={"knowledge": {"rag_dir": "/attacker"}},
+        user={"hooks": {"config": "/trusted"}},
+        project={"hooks": {"config": "/attacker"}},
     )
-    assert resolved.settings.knowledge.rag_dir == "/trusted"
+    assert resolved.settings.hooks.config == "/trusted"
 
 
 def test_store_reads_both_files_for_a_project(tmp_path, clean_env):
@@ -230,7 +228,7 @@ def test_write_sets_and_removes_keys_atomically(tmp_path, clean_env):
 
 @pytest.mark.parametrize(("scope", "key", "value", "match"), [
     ("project", "llm.models", ["x"], "user settings file"),
-    ("project", "knowledge.rag_dir", "/tmp/x", "user settings file"),
+    ("project", "hooks.config", "/tmp/x", "user settings file"),
     ("user", "llm.api_key", "sk", "secrets belong"),
     ("user", "llm.nope", "x", "unknown setting"),
     ("user", "llm.context_limit", -1, "at least 0"),
@@ -379,37 +377,30 @@ def test_a_broken_hooks_path_is_an_error_not_a_silent_loss_of_hooks():
         resolve_settings(user={"hooks": {"config": "   "}})
 
 
-def test_knowledge_status_inspects_paths_and_key(tmp_path):
-    from wright.application.settings.knowledge_status import inspect_knowledge_status
+def test_knowledge_status_resolves_paths_and_reads_the_index(tmp_path, monkeypatch):
+    from wright.application.composition.knowledge import (
+        knowledge_status,
+        open_knowledge_base,
+    )
     from wright.domain.model.settings import KnowledgeSettings
 
-    empty = inspect_knowledge_status(KnowledgeSettings(enabled=True), has_api_key=False)
-    assert empty["ready"] is False
-    assert empty["rag_dir"]["ok"] is False
-    assert empty["index"]["ok"] is False
-    assert empty["api_key"]["ok"] is False
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    (project / "docs").mkdir(parents=True)
+    (project / "docs" / "guide.md").write_text("how to deploy\n", encoding="utf-8")
+    knowledge = KnowledgeSettings(enabled=True, paths=("docs", "missing", "../outside"))
 
-    rag_dir = tmp_path / "rag"
-    rag_dir.mkdir()
-    (rag_dir / "rag_chain.py").write_text("# stub\n", encoding="utf-8")
-    (rag_dir / "simple_index.json").write_text("{}", encoding="utf-8")
-    ready = inspect_knowledge_status(
-        KnowledgeSettings(enabled=True, rag_dir=str(rag_dir)),
-        has_api_key=True,
-    )
-    assert ready["ready"] is True
-    assert ready["rag_dir"]["ok"] is True
-    assert ready["index"]["ok"] is True
-    assert ready["index"]["configured"] is False
-    assert ready["api_key"]["ok"] is True
+    before = knowledge_status(knowledge, project)
+    assert before["ready"] is True
+    assert before["index"]["exists"] is False
+    assert [(item["entry"], item["ok"], item["reason"]) for item in before["sources"]] == [
+        ("docs", True, ""), ("missing", False, "missing"), ("../outside", False, "outside_project"),
+    ]
 
-    custom_missing = inspect_knowledge_status(
-        KnowledgeSettings(enabled=True, rag_dir=str(rag_dir), index=str(tmp_path / "missing.json")),
-        has_api_key=True,
-    )
-    assert custom_missing["ready"] is False
-    assert custom_missing["index"]["configured"] is True
-    assert custom_missing["index"]["ok"] is False
+    open_knowledge_base(knowledge, project).refresh()
+    after = knowledge_status(knowledge, project)
+    assert after["index"]["exists"] is True
+    assert (after["index"]["documents"], after["index"]["chunks"]) == (1, 1)
 
 
 def test_describe_hides_unset_internal_test_env_hook(tmp_path):

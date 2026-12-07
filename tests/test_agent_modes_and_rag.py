@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from wright.application.composition.agent_factory import create_agent
+from wright.application.composition.knowledge import optional_knowledge_tools
 from wright.application.composition.runtime import (
     RuntimeConfig,
     assemble_runtime,
@@ -19,7 +21,6 @@ from wright.domain.prompt import (
     build_system_prompt,
     get_role_instruction,
 )
-from wright.infrastructure.tools.knowledge import optional_knowledge_tools
 from wright.interfaces.cli.args import parse_cli_args, runtime_config_from_args
 
 
@@ -120,10 +121,10 @@ def test_create_agent_respects_profile_role_instruction(tmp_path):
 
 def test_optional_knowledge_tools_explicit_switches():
     # When enabled=False, returns empty even if the setting is on
-    assert optional_knowledge_tools(KnowledgeSettings(enabled=True), api_key=lambda: "k", enabled=False) == []
+    assert optional_knowledge_tools(KnowledgeSettings(enabled=True), Path("."), enabled=False) == []
 
     # When enabled=True (--with-rag), returns tools even if the setting is off
-    tools = optional_knowledge_tools(KnowledgeSettings(), api_key=lambda: "k", enabled=True)
+    tools = optional_knowledge_tools(KnowledgeSettings(), Path("."), enabled=True)
     assert len(tools) == 1
     assert tools[0].name == "knowledge_search"
 

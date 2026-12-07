@@ -1,17 +1,11 @@
-"""Knowledge infrastructure adapters and providers."""
+"""Knowledge infrastructure: the SQLite index and the embedding client."""
 
 from __future__ import annotations
 
 from .embedder import ApiEmbedder
-from .rag_provider import (
-    RagKnowledgeProvider,
-    knowledge_index_path,
-)
-from .vector_store import SimpleVectorStore
+from .sqlite_store import SqliteKnowledgeStore
 
 __all__ = [
     "ApiEmbedder",
-    "RagKnowledgeProvider",
-    "SimpleVectorStore",
-    "knowledge_index_path",
+    "SqliteKnowledgeStore",
 ]

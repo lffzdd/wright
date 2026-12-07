@@ -17,7 +17,6 @@ from ...core.paths import (
     user_skills_dir,
     wright_home,
 )
-from ...domain.gateway.credentials import CredentialError
 from ...domain.model.llm.providers import ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
 from ...domain.model.settings import SettingsError, WrightSettings
@@ -50,10 +49,10 @@ from ..models import (
 from ..permission.defaults import PermissionDefaults
 from ..settings import SettingsService
 from ..settings.config_files import ConfigFiles
-from ..settings.knowledge_status import inspect_knowledge_status
 from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
+from .knowledge import knowledge_status as inspect_knowledge
 
 _chatgpt_lock = threading.Lock()
 _chatgpt: ChatGPTService | None = None
@@ -193,34 +192,9 @@ def usage_ledger() -> UsageLedger:
 
 
 def knowledge_status(project_root: Path | None) -> dict:
-    """Read-only readiness check for knowledge_search paths and API key."""
-    knowledge = settings_service(project_root).load().knowledge
-    directory = model_directory()
-    api_key_status = "ok"
-    api_key_reason = ""
-    try:
-        has_api_key = bool(directory.api_key("siliconflow").strip())
-        if not has_api_key:
-            api_key_status = "key_missing"
-    except CredentialError as exc:
-        has_api_key = False
-        api_key_reason = str(exc)
-        try:
-            provider = directory.registry().get("siliconflow")
-        except ValueError:
-            provider = None
-        if provider is None:
-            api_key_status = "provider_missing"
-        elif not provider.enabled:
-            api_key_status = "provider_disabled"
-        else:
-            api_key_status = "key_missing"
-    return inspect_knowledge_status(
-        knowledge,
-        has_api_key=has_api_key,
-        api_key_status=api_key_status,  # type: ignore[arg-type]
-        api_key_reason=api_key_reason,
-    )
+    """Sources and index contents for the settings page's knowledge card."""
+    root = project_root or Path.cwd()
+    return inspect_knowledge(settings_service(project_root).load().knowledge, root)
 
 
 def memory_summary(project_root: Path | None) -> dict:

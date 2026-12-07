@@ -48,10 +48,7 @@ sessions.
 | `logging.level` | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
-| `knowledge.retriever` | `dense` \| `hybrid` | `dense` | `WRIGHT_KNOWLEDGE_RETRIEVER` | no |
-| `knowledge.reranker` | boolean | false | `WRIGHT_KNOWLEDGE_RERANKER` | no |
-| `knowledge.rag_dir` | path | empty | `WRIGHT_RAG_DIR` | no |
-| `knowledge.index` | path | `simple_index.json` in `rag_dir` | `WRIGHT_KNOWLEDGE_INDEX` | no |
+| `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
 | `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
@@ -171,8 +168,8 @@ them in a project file and logs a warning naming the file and key.
   stands.
 - Keys that look like credentials (`api_key`, `token`, `secret`, `password`)
   are rejected in any file. Put secrets in the environment or `.env`.
-- An unreadable user file, or an invalid `knowledge.rag_dir`,
-  `knowledge.index` or `hooks.config` in the user file, stops startup instead
+- An unreadable user file, or an invalid `hooks.config` in the user file,
+  stops startup instead
   of falling back. A fallback could load code from somewhere else or drop the
   hooks that deny tool calls. An unreadable `~/.wright/providers.json` stops
   new sessions the same way. An
@@ -281,7 +278,7 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
-| `GET /settings/knowledge/status` | read-only readiness check for `knowledge.rag_dir`, `knowledge.index` and `SILICONFLOW_API_KEY` |
+| `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, and how many documents and chunks the index holds |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |

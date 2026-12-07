@@ -1,0 +1,195 @@
+"""The project knowledge base: incremental indexing over knowledge.paths, keyword and hybrid search."""
+
+from __future__ import annotations
+
+import os
+
+from wright.application.knowledge import KnowledgeBase
+from wright.domain.model.knowledge import KnowledgeChunk, StoredDocument
+from wright.infrastructure.knowledge.sqlite_store import (
+    SqliteKnowledgeStore,
+    query_terms,
+)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class CountingStore(SqliteKnowledgeStore):
+    def __init__(self, path):
+        super().__init__(path)
+        self.put: list[str] = []
+
+    def put_document(self, document, chunks):
+        self.put.append(document.path)
+        super().put_document(document, chunks)
+
+
+class FakeEmbedder:
+    """Vectors from word counts over a tiny vocabulary, so similar text is close."""
+
+    VOCAB = ("deploy", "release", "cat", "dog")
+
+    def __init__(self):
+        self.batches: list[int] = []
+
+    def _vector(self, text):
+        words = text.lower().split()
+        return [float(sum(word.startswith(term) for word in words)) + 0.01 for term in self.VOCAB]
+
+    def embed_texts(self, texts):
+        self.batches.append(len(texts))
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text):
+        return self._vector(text)
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _base(tmp_path, paths=("docs",), **kwargs):
+    store = CountingStore(tmp_path / "state" / "knowledge.sqlite3")
+    return KnowledgeBase(store, tmp_path / "project", paths, refresh_interval=0, **kwargs), store
+
+
+def test_query_terms_split_cjk_runs_into_trigrams_and_keep_short_words_apart():
+    long, short = query_terms("部署流程 deploy go")
+    assert long == ["部署流", "署流程", "deploy"]
+    assert short == ["go"]
+
+
+def test_searches_english_and_chinese_and_cites_the_file_and_line(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "deploy.md", "# Deploy\n\nRun the release script before tagging.\n")
+    _write(project / "docs" / "zh" / "部署.md", "第一行\n部署流程：先跑测试，再打标签。\n")
+    base, _store = _base(tmp_path)
+
+    english = base.search("release script", top_k=3)
+    chinese = base.search("部署流程", top_k=3)
+
+    assert english[0].source == "docs/deploy.md"
+    assert english[0].line == 1
+    assert chinese[0].source == "docs/zh/部署.md"
+    assert "先跑测试" in chinese[0].content
+
+
+def test_short_words_fall_back_to_a_substring_match(tmp_path):
+    _write(tmp_path / "project" / "docs" / "langs.md", "We write services in Go.\n")
+    base, _store = _base(tmp_path)
+
+    hits = base.search("go", top_k=3)
+
+    assert [hit.source for hit in hits] == ["docs/langs.md"]
+
+
+def test_only_changed_files_are_reindexed_and_deleted_ones_leave(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "a.md", "alpha topic\n")
+    _write(project / "docs" / "b.md", "bravo topic\n")
+    base, store = _base(tmp_path)
+    first = base.refresh()
+    assert sorted(first.added) == ["docs/a.md", "docs/b.md"]
+
+    store.put.clear()
+    (project / "docs" / "a.md").write_text("alpha topic, revised with charlie\n", encoding="utf-8")
+    (project / "docs" / "b.md").unlink()
+    second = base.refresh()
+
+    assert second.updated == ["docs/a.md"]
+    assert second.removed == ["docs/b.md"]
+    assert store.put == ["docs/a.md"]
+    assert base.search("bravo", top_k=3) == []
+    assert base.search("charlie", top_k=3)[0].source == "docs/a.md"
+
+
+def test_a_touched_file_with_the_same_content_is_not_rechunked(tmp_path):
+    path = tmp_path / "project" / "docs" / "a.md"
+    _write(path, "alpha topic\n")
+    base, store = _base(tmp_path)
+    base.refresh()
+    store.put.clear()
+
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+    report = base.refresh()
+
+    assert store.put == []
+    assert report.unchanged == 1
+    assert store.documents()["docs/a.md"].mtime_ns == path.stat().st_mtime_ns
+
+
+def test_binary_hidden_dependency_and_outside_files_are_skipped(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "ok.md", "kept text\n")
+    (project / "docs" / "image.png").write_bytes(b"\x89PNG\x00\x00binary")
+    _write(project / "docs" / ".secret.md", "hidden text\n")
+    _write(project / "docs" / "node_modules" / "lib.md", "dependency text\n")
+    _write(tmp_path / "outside.md", "outside text\n")
+    base, store = _base(tmp_path, paths=("docs", "../outside.md"))
+
+    base.refresh()
+
+    assert set(store.documents()) == {"docs/ok.md"}
+    assert [(source.entry, source.reason) for source in base.sources()] == [
+        ("docs", ""), ("../outside.md", "outside_project"),
+    ]
+
+
+def test_search_refreshes_at_most_once_per_interval(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "a.md", "alpha topic\n")
+    clock = Clock()
+    store = SqliteKnowledgeStore(tmp_path / "state" / "k.sqlite3")
+    base = KnowledgeBase(store, project, ("docs",), refresh_interval=10, clock=clock)
+    base.search("alpha")
+
+    _write(project / "docs" / "b.md", "bravo topic\n")
+    assert base.search("bravo") == []
+    clock.now = 11
+    assert base.search("bravo")[0].source == "docs/b.md"
+
+
+def test_embeddings_are_requested_in_batches_and_merged_with_keywords(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "many.md", "\n\n".join(f"section {index} about cats" for index in range(40)))
+    _write(project / "docs" / "ship.md", "deploy deploy release steps\n")
+    embedder = FakeEmbedder()
+    base, _store = _base(tmp_path, embedder=embedder, embedding_model="m1", chunk_size=40, chunk_overlap=5)
+
+    hits = base.search("deploy", top_k=2)
+
+    assert max(embedder.batches) <= 32
+    assert sum(embedder.batches) > 32
+    assert hits[0].source == "docs/ship.md"
+
+
+def test_changing_the_embedding_model_reembeds_every_document(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy steps\n")
+    base, store = _base(tmp_path, embedder=FakeEmbedder(), embedding_model="m1")
+    base.refresh()
+    store.put.clear()
+
+    again = KnowledgeBase(store, tmp_path / "project", ("docs",), embedder=FakeEmbedder(), embedding_model="m2")
+    report = again.refresh()
+
+    assert report.updated == ["docs/a.md"]
+    assert store.get_meta("embedding_model") == "m2"
+
+
+def test_the_store_rebuilds_itself_after_a_schema_change(tmp_path):
+    path = tmp_path / "k.sqlite3"
+    store = SqliteKnowledgeStore(path)
+    store.put_document(StoredDocument("a.md", "h", 1, 1), [KnowledgeChunk("a.md", 0, "alpha text")])
+    store.set_meta("schema", "0")
+
+    fresh = SqliteKnowledgeStore(path)
+
+    assert fresh.documents() == {}

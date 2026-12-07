@@ -1,0 +1,281 @@
+"""KnowledgeBase: index a project's documents and search them.
+
+``knowledge.paths`` names files and folders inside the project. Before a
+search the base checks them again (at most every ``refresh_interval``
+seconds): a file whose size and mtime are unchanged is skipped, a changed one
+is hashed and re-chunked only when its content differs, and a file that is
+gone leaves the index. Any UTF-8 text file counts; binary files, files over
+``MAX_FILE_BYTES``, hidden folders and dependency/build folders do not.
+
+Without an embedding model the search is keyword-only (FTS5 with BM25). With
+one, chunks are embedded in batches when indexed, and keyword and vector
+results are merged by reciprocal rank fusion. Changing the model re-embeds
+every document.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ...core.logger import get_logger
+from ...domain.gateway.embedder import IEmbedder
+from ...domain.gateway.knowledge_store import KnowledgeStore
+from ...domain.model.knowledge import KnowledgeChunk, KnowledgeHit, StoredDocument
+from ...utils.text_splitter import split_text
+
+logger = get_logger(__name__)
+
+MAX_FILE_BYTES = 1_000_000
+MAX_FILES = 5_000
+EMBED_BATCH = 32
+RRF_K = 60
+_SKIPPED_DIRS = frozenset({
+    "node_modules", "__pycache__", "dist", "build", "target", "venv", ".venv", "site-packages",
+})
+_MODEL_KEY = "embedding_model"
+
+
+@dataclass(frozen=True)
+class SourceStatus:
+    """One ``knowledge.paths`` entry as resolved against the project."""
+
+    entry: str
+    path: str
+    ok: bool
+    reason: str = ""
+
+
+@dataclass
+class RefreshReport:
+    added: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    unchanged: int = 0
+    skipped: int = 0
+    truncated: bool = False
+
+
+def resolve_sources(root: Path, entries: Sequence[str]) -> list[SourceStatus]:
+    """Each entry resolved against ``root``; entries outside the project are refused."""
+    root = root.resolve()
+    statuses: list[SourceStatus] = []
+    for entry in entries:
+        text = entry.strip()
+        if not text:
+            continue
+        path = Path(text).expanduser()
+        path = (path if path.is_absolute() else root / path).resolve()
+        if not path.is_relative_to(root):
+            statuses.append(SourceStatus(text, str(path), False, "outside_project"))
+        elif not path.exists():
+            statuses.append(SourceStatus(text, str(path), False, "missing"))
+        else:
+            statuses.append(SourceStatus(text, str(path), True))
+    return statuses
+
+
+class KnowledgeBase:
+    """Implements ``KnowledgeProvider`` over a ``KnowledgeStore``."""
+
+    def __init__(
+        self,
+        store: KnowledgeStore,
+        root: Path,
+        paths: Sequence[str],
+        *,
+        embedder: IEmbedder | None = None,
+        embedding_model: str = "",
+        chunk_size: int = 1_200,
+        chunk_overlap: int = 150,
+        refresh_interval: float = 10.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.store = store
+        self.root = root.resolve()
+        self.paths = tuple(paths)
+        self.embedder = embedder
+        self.embedding_model = embedding_model if embedder is not None else ""
+        self.chunk_size = chunk_size
+        self.chunk_overlap = chunk_overlap
+        self.refresh_interval = refresh_interval
+        self._clock = clock
+        self._last_refresh: float | None = None
+        self._lock = threading.Lock()
+
+    def sources(self) -> list[SourceStatus]:
+        return resolve_sources(self.root, self.paths)
+
+    def refresh(self) -> RefreshReport:
+        """Bring the index in line with the files; returns what changed."""
+        with self._lock:
+            report = self._refresh()
+            self._last_refresh = self._clock()
+            return report
+
+    def search(self, query: str, top_k: int = 3) -> list[KnowledgeHit]:
+        text = query.strip()
+        if not text:
+            return []
+        with self._lock:
+            due = self._last_refresh is None or self._clock() - self._last_refresh >= self.refresh_interval
+        if due:
+            self.refresh()
+        pool = max(top_k * 4, 20)
+        keyword = self.store.keyword_search(text, pool)
+        if self.embedder is None:
+            ranked = keyword
+        else:
+            vector = self.store.vector_search(self.embedder.embed_query(text), pool)
+            ranked = _fuse([keyword, vector])
+        totals = self.store.chunk_counts()
+        return [
+            KnowledgeHit(
+                content=chunk.content, score=round(score, 6), source=chunk.path, line=chunk.line,
+                chunk_index=chunk.index, chunk_total=totals.get(chunk.path),
+            )
+            for chunk, score in ranked[:top_k]
+        ]
+
+    def _refresh(self) -> RefreshReport:
+        report = RefreshReport()
+        stored = self.store.documents()
+        reembed = self.store.get_meta(_MODEL_KEY) != self.embedding_model
+        seen: set[str] = set()
+        for path in self._files(report):
+            relative = path.relative_to(self.root).as_posix()
+            seen.add(relative)
+            try:
+                stat = path.stat()
+            except OSError:
+                report.skipped += 1
+                continue
+            previous = stored.get(relative)
+            if (
+                previous is not None and not reembed
+                and previous.size == stat.st_size and previous.mtime_ns == stat.st_mtime_ns
+            ):
+                report.unchanged += 1
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                report.skipped += 1
+                continue
+            text = _text(data)
+            if text is None:
+                report.skipped += 1
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            document = StoredDocument(relative, digest, stat.st_size, stat.st_mtime_ns)
+            if previous is not None and previous.hash == digest and not reembed:
+                self.store.touch_document(document)
+                report.unchanged += 1
+                continue
+            self.store.put_document(document, self._chunks(relative, text))
+            (report.updated if previous is not None else report.added).append(relative)
+        gone = sorted(set(stored) - seen)
+        self.store.remove_documents(gone)
+        report.removed = gone
+        if reembed:
+            self.store.set_meta(_MODEL_KEY, self.embedding_model)
+        if report.added or report.updated or report.removed:
+            logger.info(
+                "knowledge index: %d added, %d updated, %d removed",
+                len(report.added), len(report.updated), len(report.removed),
+            )
+        return report
+
+    def _files(self, report: RefreshReport) -> Iterator[Path]:
+        count = 0
+        seen: set[Path] = set()
+        for source in self.sources():
+            if not source.ok:
+                continue
+            for path in _walk(Path(source.path)):
+                if path in seen:
+                    continue
+                seen.add(path)
+                if count >= MAX_FILES:
+                    report.truncated = True
+                    return
+                count += 1
+                yield path
+
+    def _chunks(self, relative: str, text: str) -> list[KnowledgeChunk]:
+        pieces = [piece for piece in split_text(text, self.chunk_size, self.chunk_overlap) if piece.strip()]
+        lines = _start_lines(text, pieces)
+        vectors: list[Sequence[float]] = [()] * len(pieces)
+        if self.embedder is not None and pieces:
+            vectors = []
+            for start in range(0, len(pieces), EMBED_BATCH):
+                vectors.extend(self.embedder.embed_texts(pieces[start:start + EMBED_BATCH]))
+        return [
+            KnowledgeChunk(relative, index, piece, line, tuple(vector))
+            for index, (piece, line, vector) in enumerate(zip(pieces, lines, vectors, strict=True))
+        ]
+
+
+def _walk(path: Path) -> Iterator[Path]:
+    if path.is_file():
+        if path.stat().st_size <= MAX_FILE_BYTES:
+            yield path
+        return
+    for directory, folders, files in os.walk(path):
+        folders[:] = sorted(name for name in folders if not name.startswith(".") and name not in _SKIPPED_DIRS)
+        for name in sorted(files):
+            if name.startswith("."):
+                continue
+            candidate = Path(directory) / name
+            try:
+                if candidate.is_file() and candidate.stat().st_size <= MAX_FILE_BYTES:
+                    yield candidate
+            except OSError:
+                continue
+
+
+def _text(data: bytes) -> str | None:
+    """The file as text, or None for binary content."""
+    if b"\x00" in data[:8_192]:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _start_lines(text: str, pieces: Sequence[str]) -> list[int | None]:
+    """The 1-based line each piece starts on, found in order through the text."""
+    lines: list[int | None] = []
+    cursor = 0
+    for piece in pieces:
+        found = text.find(piece, cursor)
+        if found < 0:
+            found = text.find(piece)
+        if found < 0:
+            lines.append(None)
+            continue
+        lines.append(text.count("\n", 0, found) + 1)
+        cursor = found + 1
+    return lines
+
+
+def _fuse(rankings: Sequence[Sequence[tuple[KnowledgeChunk, float]]]) -> list[tuple[KnowledgeChunk, float]]:
+    """Reciprocal rank fusion: each list adds 1 / (RRF_K + rank) to a chunk's score."""
+    scores: dict[tuple[str, int], float] = {}
+    chunks: dict[tuple[str, int], KnowledgeChunk] = {}
+    for ranking in rankings:
+        for rank, (chunk, _score) in enumerate(ranking, 1):
+            key = (chunk.path, chunk.index)
+            chunks.setdefault(key, chunk)
+            scores[key] = scores.get(key, 0.0) + 1 / (RRF_K + rank)
+    ordered = sorted(scores, key=lambda key: scores[key], reverse=True)
+    return [(chunks[key], scores[key]) for key in ordered]
+
+
+__all__ = ["KnowledgeBase", "RefreshReport", "SourceStatus", "resolve_sources"]
