@@ -1164,3 +1164,22 @@ def test_list_directory_outside_git_marks_nothing_ignored(tmp_path: Path):
     (tmp_path / "a.txt").write_text("a\n", encoding="utf-8")
     entries = list_directory(tmp_path, "")["entries"]
     assert all("ignored" not in item for item in entries)
+
+
+def test_context_details_show_the_request_in_flight_while_one_is_out(tmp_path: Path):
+    from wright.domain.model.llm.events import ContentDone
+
+    seen: list[bool] = []
+    holder: dict = {}
+
+    def model(_messages, **_kwargs):
+        # Asked while the request is out, the details describe that request.
+        seen.append(holder["agent"].preview_context(detail=True).get("preview", False))
+        yield ContentDone("done", finish_reason="stop")
+
+    model.context_limit = 128_000
+    session = Session.create("goal", tmp_path)
+    holder["agent"] = create_agent(model, [], session)
+    holder["agent"].run("hello")
+    assert seen == [False]
+    assert holder["agent"].preview_context()["preview"] is True

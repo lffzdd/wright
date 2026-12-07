@@ -56,6 +56,7 @@ class ModelTurnRunner:
         self._is_cancelled = is_cancelled
         self._record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
+        self._in_flight_view = None
 
     @property
     def context_limit(self) -> int | None:
@@ -121,7 +122,12 @@ class ModelTurnRunner:
             ),
         })
         started = time.monotonic()
-        response, usage_record = self._stream_model_response(view, wire_messages, started)
+        # While the request is out, the Context details show this request, not a rebuilt next one.
+        self._in_flight_view = view
+        try:
+            response, usage_record = self._stream_model_response(view, wire_messages, started)
+        finally:
+            self._in_flight_view = None
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
         if point is not None:
             history = self.session_state.context_history
@@ -161,8 +167,9 @@ class ModelTurnRunner:
         """
         from ..workspace.context_usage import classify_context
 
+        view, preview = self._context_view()
         return classify_context(
-            self._preview_view(), preview=True, watermark=self.compactor.context_watermark,
+            view, preview=preview, watermark=self.compactor.context_watermark,
             limit=self.context_limit, detail=detail,
         )
 
@@ -170,12 +177,17 @@ class ModelTurnRunner:
         """The next request whole, every item with its content, plus what goes on the wire."""
         from ..workspace.context_usage import classify_context
 
-        view = self._preview_view()
+        view, preview = self._context_view()
         report = classify_context(
-            view, preview=True, watermark=self.compactor.context_watermark,
+            view, preview=preview, watermark=self.compactor.context_watermark,
             limit=self.context_limit, detail=True,
         )
         return {"report": report, "messages": list(view.messages), "tools": list(view.tools)}
+
+    def _context_view(self):
+        """The request in flight while one is out, else the next one; and whether it is that preview."""
+        in_flight = self._in_flight_view
+        return (in_flight, False) if in_flight is not None else (self._preview_view(), True)
 
     def _preview_view(self):
         schemas, _ = encode_tools(self._prompt_manager.visible_schema_tools())
