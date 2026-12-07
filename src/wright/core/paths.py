@@ -50,6 +50,11 @@ def trace_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "traces"
 
 
+def request_log_dir(workspace: Path) -> Path:
+    """Each session's model requests, for the timeline's request view."""
+    return project_state_dir(workspace) / "requests"
+
+
 def task_db_path(workspace: Path) -> Path:
     return project_state_dir(workspace) / "tasks.sqlite3"
 

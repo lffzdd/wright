@@ -20,7 +20,9 @@ const ICONS: Record<string, ReactNode> = {
  * 完成 · duration · tokens. Rounds (when > 1) and cost sit quieter on the
  * same row. Copy/fork/regenerate appear on hover.
  */
-export function TurnFooter({ summary, latest, enter, reply, onViewChanges, onSuggest, onRegenerate, onFork }: {
+export function TurnFooter({
+  summary, latest, enter, reply, onViewChanges, onSuggest, onRegenerate, onFork, onViewRequests,
+}: {
   summary: TurnSummary;
   latest?: boolean;
   enter?: boolean;
@@ -29,6 +31,8 @@ export function TurnFooter({ summary, latest, enter, reply, onViewChanges, onSug
   onSuggest?: (text: string) => void;
   onRegenerate?: () => void;
   onFork?: () => void;
+  /** Opens what was sent to the model in this turn. */
+  onViewRequests?: () => void;
 }) {
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
     {summary.fileChanges && <FileSummary files={summary.fileChanges}
@@ -41,7 +45,7 @@ export function TurnFooter({ summary, latest, enter, reply, onViewChanges, onSug
     <div className="turn-foot">
       <TurnResult summary={summary} />
       {reply !== undefined && <span className="tf-actions">
-        <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} />
+        <ReplyActions text={reply} onFork={onFork} onRegenerate={onRegenerate} onViewRequests={onViewRequests} />
       </span>}
     </div>
   </div>;

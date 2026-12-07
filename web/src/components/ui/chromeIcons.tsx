@@ -79,6 +79,11 @@ export function ForkIcon({ size = 16 }: { size?: number }) {
   </StrokeIcon>;
 }
 
+/** A list under a magnifier: look at what was sent. */
+export function RequestsIcon({ size = 16 }: { size?: number }) {
+  return <StrokeIcon size={size}><path d="M4 6h12M4 12h6M4 18h6" /><circle cx="16" cy="15" r="3.5" /><path d="m18.5 17.5 2.5 2.5" /></StrokeIcon>;
+}
+
 export function RegenerateIcon({ size = 16 }: { size?: number }) {
   return <StrokeIcon size={size}><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5" /></StrokeIcon>;
 }

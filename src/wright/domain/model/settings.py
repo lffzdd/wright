@@ -161,6 +161,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Lowest level shown in the terminal; the log file always keeps INFO.",
     ),
     SettingSpec(
+        "logging.request_days", "int", 14, env=("WRIGHT_REQUEST_LOG_DAYS",), minimum=0,
+        description="Days to keep each model request for the timeline's request view. Zero records none.",
+    ),
+    SettingSpec(
         "knowledge.enabled", "bool", False, env=("WRIGHT_KNOWLEDGE_ENABLED",),
         description="Offer the knowledge_search tool.",
     ),
@@ -298,6 +302,7 @@ class MemorySettings:
 @dataclass(frozen=True)
 class LoggingSettings:
     level: str = "WARNING"
+    request_days: int = 14
 
 
 @dataclass(frozen=True)

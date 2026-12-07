@@ -1,5 +1,6 @@
 import type {
-  ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, SkillView, ChangeActionResult, ChangePatch,
+  ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
+  ChangePatch,
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
@@ -181,6 +182,8 @@ export const api = {
   policy: (sessionId: string, body: { interaction_mode?: string; permission_mode?: string; execution_mode?: ExecutionMode }) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/policy`, { method: "POST", body: JSON.stringify(body) }),
   /** Only called for servers the snapshot marks `toggleable`. */
   contextRequest: (sessionId: string, raw = false) => json<ContextRequest>(`/api/v1/sessions/${sessionId}/context/request${raw ? "?raw=true" : ""}`),
+  turnRequests: (sessionId: string, ordinal: number) => json<{ requests: string[] }>(`/api/v1/sessions/${sessionId}/turns/${ordinal}/requests`),
+  recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
+from ...domain.gateway.request_log import RequestLog
 from ...domain.gateway.skills import ISkillCatalog
 from ...domain.model.attachment import (
     MAX_ATTACHMENTS_PER_TURN,
@@ -78,6 +79,7 @@ class Agent:
         expose_scheduling: bool = False,
         role_instruction: str = "",
         project_instructions: str = "",
+        request_log: RequestLog | None = None,
     ):
         self.llm = llm
         self.session_state = session_state
@@ -153,6 +155,7 @@ class Agent:
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,
+            request_log=request_log,
         )
 
     @property
@@ -176,6 +179,13 @@ class Agent:
     @property
     def messages(self) -> Sequence[dict]:
         return self.session_state.messages
+
+    @property
+    def request_log(self) -> RequestLog | None:
+        return self._model_turn.request_log
+
+    def recorded_request(self, request_id: str) -> dict | None:
+        return self._model_turn.recorded_request(request_id)
 
     def _run_turn(
         self,
@@ -735,6 +745,7 @@ class Agent:
                             "content": content,
                             "reasoning": response.reasoning,
                             "reasoning_ms": response.reasoning_ms,
+                            "request_id": response.request_id,
                             "tool_calls": [],
                             "final_answer": None,
                             "finish_reason": "cancelled",

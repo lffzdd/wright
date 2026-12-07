@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
+from ...domain.gateway.request_log import RequestLog
 from ...domain.model.llm import ModelRequest, UsageRecord
 from ...domain.model.llm.events import (
     ContentDelta,
@@ -20,7 +21,13 @@ from ...domain.model.session import Session
 from ...domain.protocol import encode_tools
 from ..memory import MemoryManager
 from ..session_runtime.events import SessionEvents
-from .context import ContextBudgetExceeded, ContextBuilder, default_output_reserve
+from .context import (
+    ContextBudgetExceeded,
+    ContextBuilder,
+    default_output_reserve,
+    request_numbers,
+    view_from_request,
+)
 from .prompt import AgentPromptManager
 
 logger = get_logger(__name__)
@@ -42,6 +49,7 @@ class ModelTurnRunner:
         is_cancelled: Callable[[], bool],
         record_auxiliary_usage: Callable[[UsageRecord], None],
         render_system_prompt: Callable[[], str] | None = None,
+        request_log: RequestLog | None = None,
     ) -> None:
         self.llm = llm
         self.session_state = session_state
@@ -57,6 +65,7 @@ class ModelTurnRunner:
         self._record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
         self._in_flight_view = None
+        self.request_log = request_log
 
     @property
     def context_limit(self) -> int | None:
@@ -122,12 +131,16 @@ class ModelTurnRunner:
             ),
         })
         started = time.monotonic()
+        request_id = self._log_request(view)
         # While the request is out, the Context details show this request, not a rebuilt next one.
         self._in_flight_view = view
         try:
             response, usage_record = self._stream_model_response(view, wire_messages, started)
         finally:
             self._in_flight_view = None
+        if request_id:
+            response = replace(response, request_id=request_id)
+            self._log_response(request_id, response, usage_record, started)
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
         if point is not None:
             history = self.session_state.context_history
@@ -158,6 +171,42 @@ class ModelTurnRunner:
 
         return response, usage_record
 
+    def _log_request(self, view) -> str:
+        """Keep this request for the timeline's request view; never fails the turn."""
+        if self.request_log is None:
+            return ""
+        run = self.session_state.active_run()
+        model_config = run.model_config if run is not None else {}
+        try:
+            return self.request_log.record({
+                "model": model_config.get("model") or str(getattr(self.llm, "model", "")),
+                "transport": model_config.get("transport") or "",
+                "context_limit": self.context_limit,
+                "watermark": self.compactor.context_watermark,
+                "entries": [
+                    {"record_id": entry.record_id, "source": entry.source, "message": entry.message}
+                    for entry in view.entries
+                ],
+                "tools": list(view.tools),
+                "numbers": request_numbers(view),
+            })
+        except Exception:
+            logger.warning("request_log record failed", exc_info=True)
+            return ""
+
+    def _log_response(self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float) -> None:
+        try:
+            self.request_log.finish(request_id, {
+                "content": response.content,
+                "reasoning": response.reasoning,
+                "tool_calls": list(response.tool_calls),
+                "finish_reason": response.finish_reason,
+                "duration_ms": round((time.monotonic() - started) * 1_000),
+                "usage": vars(usage) if usage is not None else None,
+            })
+        except Exception:
+            logger.warning("request_log finish failed", exc_info=True)
+
     def preview_context(self, *, detail: bool = False) -> dict:
         """Side-effect-free estimate of the next request, for the Context tab.
 
@@ -183,6 +232,23 @@ class ModelTurnRunner:
             limit=self.context_limit, detail=True,
         )
         return {"report": report, "messages": list(view.messages), "tools": list(view.tools)}
+
+    def recorded_request(self, request_id: str) -> dict | None:
+        """A logged request whole, laid out like ``request_context``, plus its reply."""
+        from ..workspace.context_usage import classify_context
+
+        stored = self.request_log.read(request_id) if self.request_log is not None else None
+        if stored is None:
+            return None
+        view = view_from_request(stored)
+        report = classify_context(
+            view, watermark=stored.get("watermark"), limit=stored.get("context_limit"), detail=True,
+        )
+        meta = {key: stored.get(key) for key in ("id", "at", "model", "transport")}
+        return {
+            "report": report, "messages": list(view.messages), "tools": list(view.tools),
+            "meta": meta, "response": stored.get("response"),
+        }
 
     def _context_view(self):
         """The request in flight while one is out, else the next one; and whether it is that preview."""

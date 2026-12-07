@@ -240,6 +240,16 @@ export type ContextRequest = {
   request?: { messages: unknown[]; tools: unknown[] };
 };
 
+/** A model request kept in the session's request log, and what came back. */
+export type RecordedRequest = ContextRequest & {
+  meta?: { id?: string; at?: number; model?: string; transport?: string };
+  response?: {
+    content?: string; reasoning?: string; tool_calls?: unknown[]; finish_reason?: string | null;
+    duration_ms?: number;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; cache_read_tokens?: number } | null;
+  };
+};
+
 /** A skill on disk and whether the model is offered it. */
 export type SkillView = { id: string; name: string; description: string; enabled: boolean };
 

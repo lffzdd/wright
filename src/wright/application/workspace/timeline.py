@@ -351,3 +351,31 @@ def _text(message: dict[str, Any]) -> str:
 
 
 __all__ = ["project_accessed_files", "project_subagents", "project_timeline", "run_result_fields"]
+
+
+def turn_request_ids(session: Any, ordinal: int) -> list[str]:
+    """Logged model requests of the ``ordinal``-th user turn, in order.
+
+    Turns are counted the way the timeline shows them: by the person's own
+    messages, not counting ones sent while a turn ran.
+    """
+    records = getattr(session, "message_records", None) or []
+    starts = [
+        index for index, record in enumerate(records)
+        if (getattr(record, "message", {}) or {}).get("role") == "user"
+        and getattr(record, "source", "") in USER_AUTHORED_SOURCES
+        and getattr(record, "source", "") != USER_INTERJECTION_SOURCE
+    ]
+    if not 0 <= ordinal < len(starts):
+        return []
+    begin = starts[ordinal]
+    end = starts[ordinal + 1] if ordinal + 1 < len(starts) else len(records)
+    position = {getattr(record, "id", None): index for index, record in enumerate(records)}
+    ids: list[str] = []
+    for turn in getattr(session, "turns", None) or []:
+        parsed = getattr(turn, "parsed", None)
+        request_id = parsed.get("request_id") if isinstance(parsed, dict) else None
+        index = position.get(getattr(turn, "message_id", None))
+        if request_id and index is not None and begin < index < end:
+            ids.append(str(request_id))
+    return ids

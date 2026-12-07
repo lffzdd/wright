@@ -31,6 +31,7 @@ _LEGACY = {
     "WRIGHT_MEMORY_RECALL": ("memory.recall", "no", False),
     "WRIGHT_MEMORY_AUTO_EXTRACT": ("memory.auto_extract", "0", False),
     "WRIGHT_LOG_LEVEL": ("logging.level", "debug", "DEBUG"),
+    "WRIGHT_REQUEST_LOG_DAYS": ("logging.request_days", "3", 3),
     "WRIGHT_KNOWLEDGE_ENABLED": ("knowledge.enabled", "1", True),
     "WRIGHT_KNOWLEDGE_RETRIEVER": ("knowledge.retriever", "hybrid", "hybrid"),
     "WRIGHT_KNOWLEDGE_RERANKER": ("knowledge.reranker", "yes", True),

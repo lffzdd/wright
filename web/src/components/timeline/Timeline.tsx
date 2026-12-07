@@ -13,6 +13,7 @@ import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool
 import { HistoryTurns } from "./HistoryTurns";
 import { useEntrance, useRevealCall, useStickyScroll } from "./timelineHooks";
 import { TurnFooter } from "./TurnFooter";
+import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
 import { summarizeTurns, turnKeys } from "./turnSummary";
 import { ConversationOutline } from "./ConversationOutline";
 import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
@@ -97,6 +98,8 @@ export function Timeline({
   const stageRef = useRef<HTMLDivElement>(null);
   // The outline list floats over the conversation; pinned keeps it open after the pointer leaves.
   const [outlinePinned, setOutlinePinned] = useState(false);
+  // Which user turn's model requests are open, counted from 0.
+  const [requestsTurn, setRequestsTurn] = useState<number | null>(null);
   const { stuck, onScroll, toBottom } = useStickyScroll(scroller, {
     restore: restoreScroll,
     scrollKey: `wright.scroll.${state.session.session_id}`,
@@ -164,6 +167,11 @@ export function Timeline({
   const keys = turnKeys(timeline);
   const turnSummaries = summarizeTurns(timeline, keys);
   const keyOf = new Map(timeline.map((item, index) => [item.id, keys[index]]));
+  const turnOrdinal = new Map<string, number>();
+  timeline.forEach((item, index) => {
+    const key = keys[index];
+    if (isUserText(item) && !item.interjection && !turnOrdinal.has(key)) turnOrdinal.set(key, turnOrdinal.size);
+  });
   const narration = narrationIds(timeline, keys, { key: activeTurn, steps: liveSteps.length > 0 });
   // While a turn runs, the newest turn is still open and gets no footer yet.
   const openKey = state.active_turn ? keys[keys.length - 1] : undefined;
@@ -203,6 +211,7 @@ export function Timeline({
       onSuggest={onSuggest}
       onRegenerate={canRegenerate ? () => actions?.regenerate(editableId!) : undefined}
       onFork={reply && actions && persisted(reply.id) ? () => actions.fork(reply.id) : undefined}
+      onViewRequests={turnOrdinal.has(key) ? () => setRequestsTurn(turnOrdinal.get(key)!) : undefined}
     />;
   };
   const thinkingId = streamingReasoningId(state.active_turn);
@@ -355,6 +364,8 @@ export function Timeline({
       {present(notice.code, notice.params, notice.text)}
     </div>)}
     {revealMissed && <p className="hint reveal-missed" role="status">{tr("web.reveal_call_missing")}</p>}
+    {requestsTurn != null && sessionId && <RequestHistoryDialog sessionId={sessionId} turn={requestsTurn}
+      onClose={() => setRequestsTurn(null)} />}
     </div>
     </div>
     </div>

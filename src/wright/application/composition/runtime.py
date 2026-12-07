@@ -22,6 +22,7 @@ from ...core.paths import (
     ensure_project_state,
     project_id,
     project_mcp_config_path,
+    request_log_dir,
     session_dir,
     skill_directories,
     task_db_path,
@@ -46,6 +47,7 @@ from ...domain.policy.verifier import Verifier
 from ...domain.prompt import get_role_instruction
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
+from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import (
@@ -405,6 +407,18 @@ def _is_interactive(interaction_broker: Any, prompter: UserPrompter | None) -> b
     return tty_interactive or (
         interaction_broker is not None and prompter is None
     )
+
+
+def _open_request_log(
+    config: RuntimeConfig, settings: WrightSettings, project_root: Path, session_id: str,
+) -> FileRequestLog | None:
+    """Each request of this session, kept ``logging.request_days`` days; none when off or not persisted."""
+    days = settings.logging.request_days
+    if days <= 0 or config.no_session_persistence:
+        return None
+    directory = request_log_dir(project_root)
+    prune_request_logs(directory, days)
+    return FileRequestLog(directory / f"{session_id}.jsonl")
 
 
 def _select_base_tools(config: RuntimeConfig, settings: WrightSettings) -> tuple[list, list]:
@@ -862,6 +876,7 @@ def assemble_runtime(
         expose_scheduling=True,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        request_log=_open_request_log(config, settings, project_root, session_state.session_id),
     )
     bind_root_checkpoint(agent)
 

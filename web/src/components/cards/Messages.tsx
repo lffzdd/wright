@@ -2,7 +2,7 @@ import { Lightbulb } from "@phosphor-icons/react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { useT } from "../../i18n";
-import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon } from "../ui/chromeIcons";
+import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { RevealCallContext } from "../timeline/revealCall";
 import { formatDuration } from "./values";
 
@@ -51,8 +51,8 @@ export function AssistantMessage({
 }
 
 /** Copy, fork and regenerate for one reply, in that order. */
-export function ReplyActions({ text, onRegenerate, onFork }: {
-  text: string; onRegenerate?: () => void; onFork?: () => void;
+export function ReplyActions({ text, onRegenerate, onFork, onViewRequests }: {
+  text: string; onRegenerate?: () => void; onFork?: () => void; onViewRequests?: () => void;
 }) {
   const tr = useT();
   return <>
@@ -60,6 +60,9 @@ export function ReplyActions({ text, onRegenerate, onFork }: {
     {onFork && <MessageActionButton label={tr("web.fork_here")} onClick={onFork}><ForkIcon size={15} /></MessageActionButton>}
     {onRegenerate && <MessageActionButton label={tr("web.regenerate")} onClick={onRegenerate}>
       <RegenerateIcon size={15} />
+    </MessageActionButton>}
+    {onViewRequests && <MessageActionButton label={tr("web.turn.view_requests")} onClick={onViewRequests}>
+      <RequestsIcon size={15} />
     </MessageActionButton>}
   </>;
 }

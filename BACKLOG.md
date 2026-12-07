@@ -51,12 +51,6 @@
 - 为什么没做：本地分词器要按服务商各配一套（OpenAI 的 tiktoken、DeepSeek/Qwen 在 Hugging Face 上的分词器），会增加依赖、拖慢计数；Anthropic 和 Gemini 只有在线 count_tokens 接口
 - 什么时候做：新增内容的估算误差影响到折叠或压缩的时机时；或 Anthropic 传输稳定后，只对 Anthropic 模型用 count_tokens 精确计分类
 
-### 看不到某一次调用实际发了什么
-- 现状：Context 面板只显示当前上下文（下一次请求）。之前弹窗里的"上一次请求"只存在内存里、重启就没了，而且空闲时和下一次几乎一样，已经去掉
-- 为什么没做：按调用记录原始请求属于调试和追踪（类似 LangSmith、Langfuse 的 trace），要决定存哪里、存多久、占多少空间，和上下文面板是两件事
-- 什么时候做：需要排查"模型为什么这么回答"、对比两次请求的差异时；做法是每次调用把请求（或相对上一次的增量）写进 trace，在时间线的每个模型回合上点开查看
-- 相关：`src/wright/application/agent/model_turn.py`、`docs/lifecycle-hooks-and-traces.md`
-
 ## Web UI
 
 ### 回合结束后没有 follow-up 建议芯片

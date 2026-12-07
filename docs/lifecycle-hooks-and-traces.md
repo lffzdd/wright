@@ -45,6 +45,23 @@ subagent 身份和有界 `payload`。记录器线程安全；恢复旧 session �
 
 Trace 是审计与后续 eval 的输入，不是完整 transcript，也不承诺能重放外部副作用。
 
+## 请求日志
+
+Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调用实际发了什么，另有请求日志：
+每个 session 写入 `~/.wright/projects/<project-id>/requests/<session_id>.jsonl`。
+
+- 每次请求一行，只存和上一次请求相同的前缀条数（`keep`）和之后的条目（`append`）；
+  工具列表按内容哈希只存一次。读取时从文件开头重放。新进程的第一行总是完整请求，
+  崩溃留下的半行会被跳过。
+- 回复另起一行（`kind: response`），带正文、思考、工具调用、耗时和 usage。
+- 请求 id 写进这一步 assistant turn 的 `parsed.request_id`，时间线按用户回合找出这一轮的所有请求。
+  Web 控制台在每轮回复的操作栏里打开“查看模型请求”，用和 Context 面板相同的完整请求视图展示，
+  可以在这一轮的多次调用之间切换，token 总数用服务商对这次调用的实际计数。
+- 保留天数由 `logging.request_days` 决定（默认 14，0 表示不记录）；运行时启动时删除超过期限未写入的文件。
+  `--no-session-persistence` 时不记录。
+- 只记录主 Agent 的请求；子 Agent 还没有接入。
+- 记录失败只写日志，不影响这一轮。
+
 ## 配置命令 Hook
 
 命令 Hook 不会从仓库自动加载。复制或修改 `docs/lifecycle-hooks.example.json` 后，必须由

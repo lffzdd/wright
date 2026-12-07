@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ...domain.gateway.llm_gateway import ILLMProvider
+from ...domain.gateway.request_log import RequestLog
 from ...domain.gateway.skills import ISkillCatalog
 from ...domain.model.agent import AgentProfile
 from ...domain.model.llm import UsageRecord
@@ -63,6 +64,7 @@ def create_agent(
     role_instruction: str = "",
     expose_scheduling: bool = False,
     project_instructions: str | None = None,
+    request_log: RequestLog | None = None,
 ) -> Agent:
     """Prepare tools, the system prompt, and events, then build an Agent.
 
@@ -126,6 +128,7 @@ def create_agent(
         expose_scheduling=expose_scheduling,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        request_log=request_log,
     )
     bind_root_checkpoint(agent)
     return agent

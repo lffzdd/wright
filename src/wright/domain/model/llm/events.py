@@ -46,6 +46,8 @@ class ContentDone:
     provider_state: dict[str, Any] = field(default_factory=dict)
     # How long the model streamed reasoning before its answer or tool calls, when it did.
     reasoning_ms: int | None = None
+    # Where the request behind this reply was logged, when it was.
+    request_id: str = ""
 
 @dataclass
 class UsageEvent:

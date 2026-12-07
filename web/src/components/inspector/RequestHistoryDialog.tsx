@@ -1,0 +1,85 @@
+import { CaretLeft, CaretRight } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../../api";
+import { useT } from "../../i18n";
+import type { RecordedRequest } from "../../types";
+import { ContextRequestDialog } from "./ContextRequest";
+
+/** What the model sent back for one request: thinking, text and tool calls. */
+function Reply({ response }: { response: NonNullable<RecordedRequest["response"]> }) {
+  const tr = useT();
+  const calls = response.tool_calls ?? [];
+  return <section className="req-reply" aria-label={tr("web.requests.reply")}>
+    <h3>{tr("web.requests.reply")}</h3>
+    {response.reasoning ? <>
+      <h4>{tr("web.requests.reasoning")}</h4>
+      <pre className="req-reply-text">{response.reasoning}</pre>
+    </> : null}
+    {response.content ? <pre className="req-reply-text">{response.content}</pre> : null}
+    {calls.length ? <>
+      <h4>{tr("web.requests.tool_calls")}</h4>
+      <pre className="req-reply-text">{JSON.stringify(calls, null, 2)}</pre>
+    </> : null}
+  </section>;
+}
+
+/** A turn's logged request ids, which one is shown, and a loader for it. */
+function useTurnRequests(sessionId: string, turn: number) {
+  const [ids, setIds] = useState<string[] | null>(null);
+  // Null until picked: the last request, the one that produced the reply on screen.
+  const [picked, setPicked] = useState<number | null>(null);
+  // Results by request id, so a slow earlier load cannot show under a later pick.
+  const [results, setResults] = useState<Record<string, RecordedRequest>>({});
+  const idsLoad = useMemo(() => api.turnRequests(sessionId, turn).then((result) => result.requests), [sessionId, turn]);
+  useEffect(() => {
+    let current = true;
+    idsLoad.then((list) => { if (current) setIds(list); }).catch(() => { if (current) setIds([]); });
+    return () => { current = false; };
+  }, [idsLoad]);
+  const load = useCallback(async () => {
+    const list = await idsLoad;
+    const id = list[picked ?? list.length - 1];
+    if (!id) throw new Error("no request kept");
+    const result = await api.recordedRequest(sessionId, id);
+    setResults((previous) => ({ ...previous, [id]: result }));
+    return result;
+  }, [idsLoad, picked, sessionId]);
+  const total = ids?.length ?? 0;
+  const index = picked ?? Math.max(0, total - 1);
+  const id = ids?.[index];
+  return { total, index, setIndex: setPicked, load, shown: id ? results[id] ?? null : null };
+}
+
+/** Every model request of one turn, one at a time, in the full-request layout. */
+export function RequestHistoryDialog({ sessionId, turn, onClose }: {
+  sessionId: string;
+  /** Which user turn, counted from 0 in the order the timeline shows them. */
+  turn: number;
+  onClose: () => void;
+}) {
+  const tr = useT();
+  const { total, index, setIndex, load, shown: reply } = useTurnRequests(sessionId, turn);
+  const label = (id: string) => {
+    const key = `web.context_category.${id}`;
+    const translated = tr(key);
+    return translated === key ? id.replace(/[_-]+/g, " ") : translated;
+  };
+  const meta = reply?.meta;
+  const seconds = reply?.response?.duration_ms != null ? `${(reply.response.duration_ms / 1000).toFixed(1)}s` : "";
+  const extra = total > 0 ? <span className="req-nav">
+    <button type="button" className="icon-button ctx-request-tool" disabled={index === 0}
+      aria-label={tr("web.requests.previous")} title={tr("web.requests.previous")} onClick={() => setIndex(index - 1)}>
+      <CaretLeft size={14} aria-hidden="true" />
+    </button>
+    <span className="req-nav-step">{tr("web.requests.step", { n: index + 1, total })}</span>
+    <button type="button" className="icon-button ctx-request-tool" disabled={index >= total - 1}
+      aria-label={tr("web.requests.next")} title={tr("web.requests.next")} onClick={() => setIndex(index + 1)}>
+      <CaretRight size={14} aria-hidden="true" />
+    </button>
+    {meta?.model ? <span className="ctx-request-source">{[meta.model, seconds].filter(Boolean).join(" · ")}</span> : null}
+  </span> : null;
+  return <ContextRequestDialog load={load} label={label} onClose={onClose} title={tr("web.requests.title")} extra={extra}
+    failedText={tr("web.requests.none")}
+    sourceText={tr(reply?.calibrated_used != null ? "web.requests.counted" : "web.context.request_estimated")}
+    after={reply?.response ? <Reply response={reply.response} /> : null} />;
+}

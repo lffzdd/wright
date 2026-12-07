@@ -453,6 +453,39 @@ class SessionHandle:
             result["request"] = {"messages": built["messages"], "tools": built["tools"]}
         return result
 
+    def turn_requests(self, ordinal: int) -> dict[str, Any]:
+        """The logged model requests of one user turn, oldest first."""
+        from ...application.workspace.timeline import turn_request_ids
+
+        state = getattr(self.runtime, "session_state", None)
+        return {"requests": turn_request_ids(state, ordinal) if state is not None else []}
+
+    def recorded_request(self, request_id: str) -> dict[str, Any]:
+        """One logged request in the full-request layout, with what came back."""
+        from ...application.workspace.context_usage import calibrate, context_detail
+
+        agent = getattr(self.runtime, "agent", None)
+        read = getattr(agent, "recorded_request", None)
+        stored = read(request_id) if callable(read) else None
+        if stored is None:
+            raise RuntimeManagerError("no such request, or it is no longer kept", status_code=404)
+        report = stored["report"]
+        usage = (stored.get("response") or {}).get("usage") or {}
+        actual = usage.get("prompt_tokens")
+        if isinstance(actual, int) and actual > 0 and isinstance(report.get("used"), int):
+            # The provider counted this very request, so its count is the total.
+            report = calibrate(report, [{"estimated": report["used"], "actual": actual}])
+        return {
+            **context_detail(report),
+            "used": report.get("used"),
+            "calibrated_used": report.get("calibrated_used"),
+            "limit": report.get("limit"),
+            "turns": report.get("turns", []),
+            "request": {"messages": stored["messages"], "tools": stored["tools"]},
+            "meta": stored.get("meta"),
+            "response": stored.get("response"),
+        }
+
     def summary(self) -> dict[str, Any]:
         summary = self.service.summary()
         return {

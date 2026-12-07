@@ -661,7 +661,7 @@ describe("message actions", () => {
     expect(feet).toHaveLength(2);
     expect(container.querySelectorAll(".assistant-msg .msg-actions")).toHaveLength(0);
     const last = feet[1].querySelector(".turn-foot")!;
-    const labels = ["Copy reply as Markdown", "Fork into a new session from here", "Regenerate reply"];
+    const labels = ["Copy reply as Markdown", "Fork into a new session from here", "Regenerate reply", "View model requests"];
     const buttons = [...last.querySelectorAll(".tf-actions button")];
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(labels);
     expect(buttons.map((button) => button.getAttribute("data-tip"))).toEqual(labels);

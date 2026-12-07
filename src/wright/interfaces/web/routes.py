@@ -266,6 +266,24 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
 
+    @router.get("/sessions/{session_id}/turns/{ordinal}/requests")
+    def turn_requests(session_id: str, ordinal: int, request: Request) -> dict[str, Any]:
+        """Ids of the model requests logged for the ``ordinal``-th user turn."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).turn_requests(ordinal)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+
+    @router.get("/sessions/{session_id}/requests/{request_id}")
+    def recorded_request(session_id: str, request_id: str, request: Request) -> dict[str, Any]:
+        """One logged model request whole, as sent, and its reply."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).recorded_request(request_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+
     @router.get("/sessions/{session_id}/commands/{command_id}")
     def command_status(session_id: str, command_id: str, request: Request) -> dict[str, Any]:
         """Query a durably accepted command after a client disconnect."""

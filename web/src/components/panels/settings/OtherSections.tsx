@@ -200,6 +200,7 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const inHost = runtime.item("sandbox.default_execution")?.value === "host";
   const legacyEgress = runtime.item("sandbox.egress")?.value === "legacy";
   const refreshItem = runtime.item("llm.model_list_refresh_hours");
+  const requestDaysItem = runtime.item("logging.request_days");
   const confirmTrust = async (value: unknown) => {
     if (String(value) !== "true") return true;
     return confirmDialog({
@@ -226,6 +227,9 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
       control: (props) => <TextSetting item={refreshItem} {...props} suffix={tr("web.unit.hours")} />,
     }),
     ctx.row("logging.level"),
+    requestDaysItem && ctx.row("logging.request_days", {
+      control: (props) => <TextSetting item={requestDaysItem} {...props} suffix={tr("web.unit.days")} />,
+    }),
     {
       id: "show-keys", terms: `${tr("web.settings.show_keys")} ${tr("web.settings.show_keys_hint")}`,
       node: plainRow(tr("web.settings.show_keys"), <Switch label={tr("web.settings.show_keys")} checked={ctx.showKeys}

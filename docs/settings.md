@@ -46,6 +46,7 @@ sessions.
 | `memory.recall` | boolean | true | `WRIGHT_MEMORY_RECALL` | no |
 | `memory.auto_extract` | boolean | true | `WRIGHT_MEMORY_AUTO_EXTRACT` | no |
 | `logging.level` | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
+| `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.retriever` | `dense` \| `hybrid` | `dense` | `WRIGHT_KNOWLEDGE_RETRIEVER` | no |
 | `knowledge.reranker` | boolean | false | `WRIGHT_KNOWLEDGE_RERANKER` | no |

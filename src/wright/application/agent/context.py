@@ -117,6 +117,36 @@ class ContextView:
 MAX_OUTPUT_RESERVE = 32_000
 
 
+_VIEW_NUMBERS = (
+    "estimated_tokens", "history_tokens", "transient_tokens", "tool_schema_tokens",
+    "output_reserve_tokens", "folded_tokens",
+)
+
+
+def request_numbers(view: ContextView) -> dict[str, Any]:
+    """The counts of a view a stored request needs to be shown again."""
+    return {
+        **{name: getattr(view, name) for name in _VIEW_NUMBERS},
+        "folded_record_ids": list(view.folded_record_ids),
+    }
+
+
+def view_from_request(request: dict[str, Any]) -> ContextView:
+    """Rebuild the view of a stored request, so it reads like the live one."""
+    numbers = request.get("numbers") or {}
+    entries = tuple(
+        ContextEntry(entry.get("record_id"), dict(entry.get("message") or {}), str(entry.get("source") or ""))
+        for entry in request.get("entries") or ()
+        if isinstance(entry, dict)
+    )
+    return ContextView(
+        entries=entries,
+        tools=tuple(request.get("tools") or ()),
+        **{name: int(numbers.get(name) or 0) for name in _VIEW_NUMBERS},
+        folded_record_ids=tuple(numbers.get("folded_record_ids") or ()),
+    )
+
+
 def default_output_reserve(context_limit: int | None, output_limit: int | None = None) -> int:
     """Room for the reply. A request that sets its own output limit gets exactly that much
     (up to half the window); otherwise an eighth of the window, capped at a long reply."""

@@ -1,5 +1,5 @@
 import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
@@ -57,8 +57,21 @@ const matches = (item: ContextItem, needle: string) =>
   [item.label, item.detail, item.content].some((value) => value?.toLowerCase().includes(needle));
 
 /** Every item of the next request, in the order it is sent, with a table of contents. */
-export function ContextRequestDialog({ load, memoryKey, focus, section: focusSection, label, onClose, conversation }: {
+export function ContextRequestDialog({
+  load, memoryKey, focus, section: focusSection, label, onClose, conversation,
+  title, extra, after, failedText, sourceText,
+}: {
   load: (raw?: boolean) => Promise<ContextRequest>;
+  /** Heading in place of "Full request". */
+  title?: string;
+  /** Shown in the header after the token count. */
+  extra?: ReactNode;
+  /** Shown below the request's sections, once loaded. */
+  after?: ReactNode;
+  /** Said when loading fails, in place of the default. */
+  failedText?: string;
+  /** Where the token total comes from, in place of the default. */
+  sourceText?: string;
   /** Folding and scroll are restored for the same key when the dialog opens again. */
   memoryKey?: string;
   /** Item to scroll to and open once loaded. */
@@ -193,9 +206,12 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
     <div className="ctx-request" role="dialog" aria-modal="true" aria-labelledby="ctx-request-title" ref={dialog} tabIndex={-1}
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <header className="ctx-request-bar">
-        <h2 id="ctx-request-title">{tr("web.context.full_request")}</h2>
+        <h2 id="ctx-request-title">{title ?? tr("web.context.full_request")}</h2>
         {data ? <span className="ctx-legend-tokens" title={`${exact.format(headline)} tok`}>{compact.format(headline)}{data.limit ? ` / ${compact.format(data.limit)}` : ""}</span> : null}
-        {data ? <span className="ctx-request-source">{tr(data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated")}</span> : null}
+        {data ? <span className="ctx-request-source">
+          {sourceText ?? tr(data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated")}
+        </span> : null}
+        {extra}
         <label className="ctx-filter ctx-request-search">
           <MagnifyingGlass size={12} aria-hidden="true" />
           <input type="search" value={filter} placeholder={tr("web.context.search")} aria-label={tr("web.context.search")} onChange={(event) => setFilter(event.target.value)} />
@@ -228,7 +244,7 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
         </nav>
         <div className="ctx-request-main" ref={main}>
           {!data && !failed ? <p className="hint" role="status">{tr("web.context.loading")}</p> : null}
-          {failed ? <p className="hint">{tr("web.context.detail_unavailable")}</p> : null}
+          {failed ? <p className="hint">{failedText ?? tr("web.context.detail_unavailable")}</p> : null}
           {data && shown.length === 0 ? <p className="empty-small">{tr("web.context.no_match")}</p> : null}
           {shown.map((section) => {
             // While searching, every section with a match is open.
@@ -251,6 +267,7 @@ export function ContextRequestDialog({ load, memoryKey, focus, section: focusSec
               </ul> : null}
             </section>;
           })}
+          {data ? after : null}
         </div>
       </div>
     </div>
