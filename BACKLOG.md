@@ -13,16 +13,16 @@
 
 ## 验证
 
-### 用其他模型跑一遍延迟工具和模式的真实测试
-- 现状：只用 deepseek-v4-flash 跑过 7 个场景 × 3 次，结果全部符合预期
-- 为什么没做：当时只有这一个模型的配置
-- 什么时候做：换默认模型或接入新服务商时
-- 相关：测试脚本当时放在会话临时目录，没进仓库；需要时可按同样思路写进 `scripts/`
+### 有的模型直接按名字调用延迟工具，不走 `call_tool`
+- 现状：`scripts/live_models.py` 在 SiliconFlow 上跑 4 个模型 × 2 种协议 × 6 个场景 × 3 次，除限流外只有 GLM-5.3（chat）的 deferred 场景失败 1 次：它反复直接调用 `mcp__vault__vault_lookup`，每次都收到"请用 call_tool(name, arguments)"的提示，仍然不改，14 次调用后放弃
+- 为什么没做：提示已经写明用法，其余模型和 GLM 的另外 5 次都按提示走了；直接调用自动改走 `call_tool` 会改变工具协议（直接名不在本次请求的 schema 里），需要单独设计
+- 什么时候做：再有模型这样失败，或换默认模型前复测仍出现时。做法可以是：直接调用已暴露的延迟工具时，按 `call_tool` 的同一套检查（模式、权限、schema 校验）执行，结果里提醒下次用 `call_tool`
+- 相关：`src/wright/application/tool_execution/tool_search.py`（`unavailable_tool_result`、`unwrap_call_tool`）、`docs/native-tool-calling.md`
 
-### 原生 Anthropic Messages 传输没有真实 API 测试
-- 现状：只有假 HTTP 的单元测试（`tests/test_anthropic_messages.py`），缓存断点和 thinking 回放没在真实 API 上验证
-- 为什么没做：`.env` 里没有 Anthropic API Key
-- 什么时候做：配好 Key 后，看 `cache_read_input_tokens` 是否随轮次增长
+### 原生 Anthropic Messages 传输没在 Anthropic 自家 API 上测过
+- 现状：在 SiliconFlow 的 Anthropic 兼容端点上，DeepSeek-V4-Flash、GLM-5.3、Kimi-K2.6、Qwen3.6-35B-A3B 都通过了全部场景（含多步工具调用和 thinking 回放）；缓存读取占比 84–93%（Qwen 为 0%，它在 chat 协议下也只有 14%，是服务商侧的差异）。Anthropic 自家 API 特有的部分没验证：`thinking-binding-controls` beta 头、adaptive thinking、折叠后丢弃 thinking 块
+- 为什么没做：没有 Anthropic API Key，用户不打算为此开通
+- 什么时候做：有 Anthropic Key 时，用 `scripts/live_models.py` 加一个 anthropic 服务商跑一遍，并造一次折叠看请求是否被接受
 - 相关：`src/wright/infrastructure/llm/anthropic_client.py`、`src/wright/domain/model/llm/anthropic_adapter.py`
 
 ### 并行跑测试时有偶发失败

@@ -21,6 +21,12 @@ uv run python scripts/smoke_subagent.py
 WRIGHT_SANDBOX_INTEGRATION=1 uv run pytest -q tests/runtime/test_native_sandbox.py
 ```
 
+真实模型矩阵（花钱、要网络，Key 用 `SILICONFLOW_API_KEY`）：换默认模型、改工具协议或传输层后跑：
+
+```bash
+uv run python scripts/live_models.py --runs 1
+```
+
 ## 设计文档
 
 改动以下部分前，先读对应文档：
