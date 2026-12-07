@@ -11,12 +11,6 @@
 - 什么时候做：再加一种执行角色，或两处规则出现不一致时
 - 相关：`src/wright/domain/model/agent/profile.py`、`src/wright/application/execution/roles.py`
 
-### durable run 仍能用 MCP 工具
-- 现状：MCP 工具声明 `ALL_ROLES`，定时任务等无人值守的运行也能调用
-- 为什么没做：用户可能为这些工具配了 allow 规则，直接拿掉会破坏已有用法
-- 什么时候做：重新梳理无人值守运行的权限边界时
-- 相关：`src/wright/infrastructure/tools/mcp_client.py`、`docs/permissions.md`
-
 ## 验证
 
 ### 用其他模型跑一遍延迟工具和模式的真实测试
