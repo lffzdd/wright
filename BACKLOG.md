@@ -145,12 +145,6 @@
 - 什么时候做：可用厂商多到菜单难找时
 - 相关：`application/session/service.py`（`model_choices`）、`web/src/components/composer/Composer.tsx`
 
-### 登录 ChatGPT 失败时页面只能等到超时
-- 现状：回调失败（拒绝授权、state 不匹配）时，设置页一直显示「正在等待浏览器」，直到 3 分钟超时或手动取消
-- 为什么没做：服务端没有保存最近一次登录的失败原因
-- 什么时候做：用户反馈登录失败不好排查时，在 ChatGPT 状态里加上最近一次错误
-- 相关：`interfaces/web/server.py`（`chatgpt_callback`）、`web/src/components/panels/settings/providers.ts`
-
 ## Web 前端样式
 
 ### 同一个选择器分写在两个样式文件里

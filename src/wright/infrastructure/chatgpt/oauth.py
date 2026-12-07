@@ -11,7 +11,7 @@ import threading
 import webbrowser
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -62,13 +62,15 @@ class LocalChatGPTAuth:
         self._open_browser = open_browser or webbrowser.open
         self._verify = verify_id_token or verify_id_token_jwt
         self._pending: PendingLogin | None = None
+        self._login_error = ""
         self._lock = threading.Lock()
 
     def status(self) -> ChatGPTStatus:
         profile = self._store.load_profile()
-        if profile is None:
-            return disconnected()
-        return ChatGPTStatus(connected=True, sharing=profile.sharing, email=profile.email)
+        status = disconnected() if profile is None else ChatGPTStatus(
+            connected=True, sharing=profile.sharing, email=profile.email,
+        )
+        return replace(status, login_error=self._login_error)
 
     def sharing_enabled(self) -> bool:
         profile = self._store.load_profile()
@@ -113,6 +115,7 @@ class LocalChatGPTAuth:
         else:
             query["agent_name_hint"] = APP_NAME
         with self._lock:
+            self._login_error = ""
             self._pending = PendingLogin(
                 state=state, nonce=nonce, verifier=verifier, redirect_uri=uri,
                 client_id=client_id, reauthorization=reauthorization,
@@ -120,6 +123,14 @@ class LocalChatGPTAuth:
         return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
     def finish_login(self, params: Mapping[str, str]) -> ChatGPTStatus:
+        """Finish a browser sign-in; a failure is kept for the page that is waiting on it."""
+        try:
+            return self._finish_login(params)
+        except ChatGPTAuthError as exc:
+            self._login_error = str(exc)
+            raise
+
+    def _finish_login(self, params: Mapping[str, str]) -> ChatGPTStatus:
         with self._lock:
             pending = self._pending
             self._pending = None

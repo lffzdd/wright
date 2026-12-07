@@ -173,7 +173,9 @@ function ChatGPTLine({ chatgpt, provider, ctx, onSignedIn }: {
     </>;
   }
   return <>
-    <span className="hint">{signIn.timedOut ? tr("web.models.chatgpt_timed_out") : tr("web.models.chatgpt_hint")}</span>
+    {signIn.failure
+      ? <span className="hint form-error" role="alert">{tr("web.models.chatgpt_failed", { reason: signIn.failure })}</span>
+      : <span className="hint">{signIn.timedOut ? tr("web.models.chatgpt_timed_out") : tr("web.models.chatgpt_hint")}</span>}
     <button type="button" className="button" onClick={() => { signIn.start().catch(() => undefined); }}>
       {tr("web.models.chatgpt_continue")}
     </button>

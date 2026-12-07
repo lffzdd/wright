@@ -96,6 +96,18 @@ def test_finish_login_rejects_a_mismatched_state(tmp_path):
     assert calls == []
 
 
+def test_a_failed_sign_in_is_reported_until_the_next_one_starts(tmp_path):
+    auth = _auth(tmp_path, lambda _request: httpx.Response(200, json=_token_payload()))
+    url = auth.start_login("http://127.0.0.1:1455/auth/callback")
+    state = dict(httpx.URL(url).params)["state"]
+    with pytest.raises(ChatGPTAuthError, match="denied"):
+        auth.finish_login({"state": state, "error": "access_denied"})
+    assert auth.status().as_dict()["login_error"] == "ChatGPT sign-in was denied"
+
+    auth.start_login("http://127.0.0.1:1455/auth/callback")
+    assert auth.status().login_error == ""
+
+
 def test_finish_login_exchanges_the_code_and_saves_a_profile(tmp_path):
     def handler(request: httpx.Request) -> httpx.Response:
         assert str(request.url).endswith("/oauth/token")

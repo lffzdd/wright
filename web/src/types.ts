@@ -569,6 +569,8 @@ export type ChatGPTView = {
   sharing: boolean;
   email: string;
   usage_url: string;
+  /** Why the last browser sign-in failed, until the next one starts. */
+  login_error?: string;
 };
 
 export type RuntimeSettingsView = {

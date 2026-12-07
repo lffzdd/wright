@@ -17,6 +17,8 @@ class ChatGPTStatus:
     sharing: bool
     email: str = ""
     usage_url: str = USAGE_URL
+    # Why the last browser sign-in failed, until the next one starts; never a token.
+    login_error: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         """JSON for settings; never includes tokens."""
@@ -25,6 +27,7 @@ class ChatGPTStatus:
             "sharing": self.sharing,
             "email": self.email,
             "usage_url": self.usage_url,
+            "login_error": self.login_error,
         }
 
 

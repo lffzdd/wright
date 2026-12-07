@@ -40,10 +40,13 @@ const SIGN_IN_WAIT_MS = 180_000;
 export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "projectId">, onSignedIn: () => void) {
   const [waiting, setWaiting] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+  // The server's reason when the browser comes back with a failed sign-in.
+  const [failure, setFailure] = useState("");
   const cancelled = useRef(false);
   useEffect(() => () => { cancelled.current = true; }, []);
   const start = async () => {
     setTimedOut(false);
+    setFailure("");
     if (await ctx.run(() => api.chatgptLogin()) === undefined) return;
     cancelled.current = false;
     setWaiting(true);
@@ -52,6 +55,7 @@ export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "
       while (!cancelled.current && Date.now() < deadline) {
         const view = await api.runtimeSettings(ctx.projectId);
         if (view.chatgpt?.connected) { onSignedIn(); return; }
+        if (view.chatgpt?.login_error) { setFailure(view.chatgpt.login_error); return; }
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       if (!cancelled.current) setTimedOut(true);
@@ -63,5 +67,5 @@ export function useChatGPTSignIn(ctx: Pick<SectionContext, "run" | "runtime" | "
   const signOut = async () => {
     if (await ctx.run(() => api.chatgptLogout()) !== undefined) ctx.runtime.reload();
   };
-  return { waiting, timedOut, start, cancel: () => { cancelled.current = true; }, signOut };
+  return { waiting, timedOut, failure, start, cancel: () => { cancelled.current = true; }, signOut };
 }
