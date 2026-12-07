@@ -7,11 +7,13 @@ from collections.abc import Sequence
 
 from .model.mcp import mcp_server_of
 from .model.tool import ModelVisibleTool, ToolCall, ToolResult
-from .model.tool_names import LEGACY_TOOL_NAMES
+from .model.tool_names import CALL_TOOL, LEGACY_TOOL_NAMES, TOOL_SEARCH
 
 # Deferred tools beyond this many are not listed as stubs. Providers cap the
-# number of functions per request (OpenAI: 128), and baseline tools need room.
+# number of functions per request (OpenAI: 128), and baseline tools need room:
+# the stubs never take more than what the baseline tools leave under that cap.
 DEFERRED_STUB_LIMIT = 64
+MAX_FUNCTIONS_PER_REQUEST = 128
 STUB_PARAMETERS: dict = {"type": "object"}
 
 
@@ -30,7 +32,7 @@ def build_tool_results_messages(
 
 
 def call_tool_only(
-    tools: Sequence[ModelVisibleTool], limit: int = DEFERRED_STUB_LIMIT
+    tools: Sequence[ModelVisibleTool], limit: int | None = None
 ) -> frozenset[str]:
     """Deferred tools that get no stub and run only through ``call_tool``.
 
@@ -38,9 +40,15 @@ def call_tool_only(
     each group in assembly order, so the overflow is the tail of MCP tools.
     """
     seen: dict[str, None] = {}
+    baseline: set[str] = set()
     for tool in tools:
         if tool.expose_to_model and tool.defer_to_model:
             seen.setdefault(tool.name)
+        elif tool.expose_to_model and tool.name not in (TOOL_SEARCH, CALL_TOOL):
+            baseline.add(tool.name)
+    if limit is None:
+        # tool_search and call_tool always keep their two slots, whether they are in the list yet or not.
+        limit = max(0, min(DEFERRED_STUB_LIMIT, MAX_FUNCTIONS_PER_REQUEST - 2 - len(baseline)))
     ordered = [name for name in seen if mcp_server_of(name) is None]
     ordered += [name for name in seen if mcp_server_of(name) is not None]
     return frozenset(ordered[limit:])

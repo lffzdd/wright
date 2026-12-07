@@ -20,11 +20,16 @@ from typing import Any
 
 from ...domain.model.tool import ToolAccess, ToolCall, ToolResult, split_tool_catalog
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name, legacy_tool_names
+from ...domain.model.tool_names import (
+    CALL_TOOL,
+    TOOL_SEARCH,
+    canonical_tool_name,
+    legacy_tool_names,
+)
 from ...domain.model.tool_runtime import ToolRuntime
 from ...domain.protocol import call_tool_only
 
-TOOL_SEARCH_NAME = "tool_search"
+TOOL_SEARCH_NAME = TOOL_SEARCH
 CALL_TOOL_NAME = CALL_TOOL
 DISCOVERY_TOOL_NAMES = frozenset({TOOL_SEARCH_NAME, CALL_TOOL_NAME})
 _STOP_WORDS = frozenset({
@@ -234,9 +239,9 @@ def make_tool_search_tool(
 
         matches = [tool for _score, tool in ranked][:max_results]
         known_normalized = {_normalize(name) for name in deferred}
-        # Same split encode_tools makes: over every deferred tool, because
-        # turning a server off does not change the schema list.
-        overflow = call_tool_only(list(all_deferred.values()))
+        # Same split encode_tools makes: over every tool, because turning a
+        # server off does not change the schema list.
+        overflow = call_tool_only(tools)
         note = (
             "Call invoke=direct tools by name like any other tool. Their schemas "
             "stay in this conversation, so do not search for them again."

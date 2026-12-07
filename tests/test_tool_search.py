@@ -10,7 +10,12 @@ from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.model.tool_runtime import ToolRuntime
-from wright.domain.protocol import DEFERRED_STUB_LIMIT, call_tool_only, encode_tools
+from wright.domain.protocol import (
+    DEFERRED_STUB_LIMIT,
+    MAX_FUNCTIONS_PER_REQUEST,
+    call_tool_only,
+    encode_tools,
+)
 from wright.infrastructure.tools import tools as built_in_tools
 from wright.infrastructure.tools.web_search import optional_web_search_tools
 
@@ -590,3 +595,13 @@ def test_a_call_tool_call_shows_the_tool_it_ran_in_the_timeline(tmp_path):
     [tool] = [item for item in project_timeline(session) if item["kind"] == "tool"]
     assert tool["name"] == "mcp__srv__lookup"
     assert tool["arguments"] == {"q": "x"}
+
+
+def test_stubs_shrink_so_a_request_stays_under_the_function_cap():
+    baseline = [_tool(f"base_{index}", "Baseline tool") for index in range(MAX_FUNCTIONS_PER_REQUEST - 10)]
+    deferred = _filler(20)
+    overflow = call_tool_only([*baseline, *deferred])
+    schemas, _ = encode_tools([*baseline, *deferred])
+    # Two slots stay free for tool_search and call_tool.
+    assert len(overflow) == 12
+    assert len(schemas) == MAX_FUNCTIONS_PER_REQUEST - 2

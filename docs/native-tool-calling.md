@@ -92,7 +92,9 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
 3. 延迟工具超过 `DEFERRED_STUB_LIMIT`（64，见 `domain/protocol.py`）个时，超出部分
    不发占位，只能经 `call_tool(name, arguments)` 调用。内置延迟工具先占名额，MCP 工具
    排在后面，所以溢出的总是 MCP 工具的尾部。上限是为了给服务商的函数个数上限
-   （OpenAI 每次请求 128 个）留出基础工具的位置。只有存在溢出时 `tools` 里才有
+   （`MAX_FUNCTIONS_PER_REQUEST`，按 OpenAI 每次请求 128 个）留出基础工具的位置：
+   基础工具很多时，占位名额再缩小到 128 减去基础工具和 `tool_search`、`call_tool`
+   两个位置。只有存在溢出时 `tools` 里才有
    `call_tool`。
 4. 两条路径共用分发层的同一套流程。`call_tool` 在任何检查之前还原成真实调用：交互模式、
    MCP 开关、能力快照、参数校验、钩子、出口检查、权限和审批都按真实工具名执行，

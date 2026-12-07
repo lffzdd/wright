@@ -15,6 +15,7 @@ LIST = "ls"
 SHELL = "shell"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
 CALL_TOOL = "call_tool"
+TOOL_SEARCH = "tool_search"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
