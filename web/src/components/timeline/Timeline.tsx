@@ -263,9 +263,11 @@ export function Timeline({
     const folded = ({ segment }: TurnEntry) => segment.type === "steps"
       ? !segment.standalone : narration.has(segment.item.id);
     const steps = process.flatMap(({ segment }) => segment.type === "steps" && !segment.standalone ? segment.steps : []);
-    if (!(settled || running) || steps.length < (running ? 1 : PROCESS_FOLD_MIN_STEPS)) return group.map(entryNode);
+    if (!(settled || running) || !steps.length) return group.map(entryNode);
+    // A short finished turn keeps the same rows without the line, so nothing remounts when it ends.
+    const flat = !running && steps.length < PROCESS_FOLD_MIN_STEPS;
     return <>
-      <TurnProcess key={`${key}:process`} steps={steps} running={running} entries={process.map((entry) => ({
+      <TurnProcess key={`${key}:process`} steps={steps} running={running} flat={flat} entries={process.map((entry) => ({
         key: segmentId(entry.segment), node: renderSegment(entry.segment, entry.index), folds: folded(entry),
       }))} />
       {group.slice(process.length).map(entryNode)}

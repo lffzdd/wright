@@ -358,7 +358,8 @@ a.web-hit-title:hover { color: var(--accent); }
  * Geometry: the chevron's centre is 6px in, so the rail sits at 5px and steps start at 20px;
  * a tool icon's glyph then lands at 35px, and the bulb and narration are moved to match.
  */
-.timeline .process-keep-item { display: contents; }
+.timeline .process-keep-item, .timeline .process-flat-item { display: contents; }
+.timeline .process-flat-item > * { grid-column: 2; }
 .timeline .process-keep-item > * { grid-column: 2; }
 .timeline .process-fold-item > *,
 .timeline .process-keep-item.open > *,

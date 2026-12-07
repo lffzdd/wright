@@ -17,18 +17,6 @@
 - 什么时候做：MCP 工具多到出现溢出，或接入函数上限更低的服务商时
 - 相关：`src/wright/domain/protocol.py`（`call_tool_only`）
 
-### `tool_search` 可以接受 `name` 作为 `names` 的别名
-- 现状：真实模型测试里 21 次有 1 次传了 `{"name": ...}`，校验失败后模型自己改对
-- 为什么没做：只多一个来回，频率低
-- 什么时候做：换模型后这类错误变多时
-- 相关：`src/wright/application/tool_execution/tool_search.py`
-
-### MCP 开关可以加"关掉时连占位也移除"的选项
-- 现状：关掉 server 后占位保留（保缓存），模型仍能看到工具名，token 也照算
-- 为什么没做：选的是保缓存，目前没人需要用开关省上下文
-- 什么时候做：有用户关 server 是为了省上下文、或某个 server 工具特别多时
-- 相关：`src/wright/application/agent/prompt.py`（`visible_schema_tools`）、`docs/native-tool-calling.md`
-
 ### `AgentProfile.allowed_tools` 和 `Tool.roles` 功能重叠
 - 现状：两者都能限制某个 Agent 拿到哪些工具，同时存在
 - 为什么没做：各自有调用方，合并要动子 Agent 和 durable run 的组装
@@ -135,27 +123,6 @@
 - 什么时候做：下次动工具卡片，或 MCP 工具多到出现溢出时
 - 相关：`web/src/components/cards/`
 
-### 回合结束后把过程折叠成一行
-- 现状：思考和工具调用一直平铺。每段思考已经折成一行预览，但一个回合里步骤多时，时间线仍然很长
-- 为什么没做：试过按"连续步骤"折叠（`StepGroup` 里 3 步以上收成摘要），有三个问题，已经撤掉：
-  1. 中间的旁白、编辑和提问会把一个回合切成好几段，爱写旁白的模型（Claude、GPT）会出现多行摘要夹着旁白，每段又常常不到门槛，结果不折叠
-  2. 门槛按每段算，不按整个回合算
-  3. 回合结束时马上收起，正在往上看过程的人会遇到内容消失、滚动位置跳动
-- 什么时候做：再有人嫌时间线太长时。做法是按回合折叠：用户提问之后、最终回复之前的思考、工具、旁白和编辑都收进一行摘要（`summarizeSteps` 可以复用），提问单独显示，门槛按整个回合的总步数算，不在底部时不在结束那一刻收起；页脚的 "N tool calls" 和"定位到此调用"要能展开折叠。`Timeline.tsx` 已经到 400 行上限，要先把按回合分组的逻辑拆出去
-- 相关：`web/src/components/timeline/Timeline.tsx`（`renderTurnGroups`）、`web/src/components/timeline/StepGroup.tsx`、`web/src/components/timeline/steps.ts`
-
-### 思考没有用时
-- 现状：时间线里的 reasoning 条目不带 `duration_ms`，所以折叠后的思考行和步骤摘要都显示不了"思考了 Xs"，前端已经按有值时显示做好了
-- 为什么没做：要在后端记录每段思考的起止时间，属于后端改动，不在思考行样式那次范围内
-- 什么时候做：下次动时间线投影或 `reasoning.delta` 事件时
-- 相关：`src/wright/application/workspace/timeline.py`（reasoning 条目）、`web/src/components/cards/Messages.tsx`（`ReasoningRow`）
-
-### 39 个前端单元测试在 main 上就是失败的
-- 现状：`npm run test` 有 39 个失败，集中在工具卡片、计划卡片和面板的测试，断言的还是迁移到新布局之前的界面
-- 为什么没做：整理前端结构时确认这些失败在 HEAD 上就存在，修它们要逐个判断是测试过时还是代码有问题，超出那次整理的范围
-- 什么时候做：下次改这几个组件之前，先把对应测试修好，否则改动是否破坏行为没法靠测试判断
-- 相关：`web/src/components/cards/`、`web/src/components/panels/`、`web/src/components/timeline/timeline.test.tsx`
-
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制
@@ -201,10 +168,3 @@
 - 现状：xterm.js 在打开终端时插入两个 `<style>` 标签（DOM 渲染器的尺寸/主题样式和滚动条样式），被 `style-src 'self'` 拒绝，控制台每开一个 shell 报十几条。显示不受影响：用 WebGL 渲染器画颜色和字格，视口底色在 `styles/terminal.css` 里补上了
 - 为什么没做：要么给 CSP 加 `'unsafe-inline'`（放宽全站样式限制），要么等 xterm 支持 nonce 或可构造样式表；两者都不值得为控制台噪音去做
 - 什么时候做：xterm 提供不插 `<style>` 的方式时，或者 WebGL 不可用导致终端没有颜色时
-
-## Web 端到端测试
-
-### `tests/reasoning.spec.ts` 在主干上就失败
-- 现状：测试等待 `.reasoning-card` 里的按钮，30 秒超时；在上一次提交的代码上同样失败，和这次的 lint 清理无关
-- 为什么没做：要先确认推理卡片现在的交互（是否还能折叠），再决定改测试还是改组件
-- 什么时候做：下次改推理卡片或跑 `npm run test:e2e` 前

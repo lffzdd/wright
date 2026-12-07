@@ -29,8 +29,10 @@ function revealIds(steps: Step[]): Set<string> {
  * Edits and questions are not folded: they are the results and decisions, not the process.
  * A running turn shows the same line, saying it is working, with its steps open beneath it.
  */
-export function TurnProcess({ steps, entries, running = false }: {
+export function TurnProcess({ steps, entries, running = false, flat = false }: {
   steps: Step[]; entries: ProcessEntry[]; running?: boolean;
+  /** A short finished turn: no line and no rail, but the same rows, so cards keep their state. */
+  flat?: boolean;
 }) {
   const tr = useT();
   // Until the user picks, the work stays open while the turn runs and folds once it ends.
@@ -51,21 +53,24 @@ export function TurnProcess({ steps, entries, running = false }: {
   ));
   if (!parts.length) parts.push(tr("web.steps.reasoning"));
   if (running) parts.unshift(tr("web.steps.working"));
+  const rowClass = (entry: ProcessEntry) => {
+    if (flat) return "process-flat-item";
+    return entry.folds ? "process-fold-item" : `process-keep-item${open ? " open" : ""}`;
+  };
   return <>
-    <div className="tl-indent process-fold">
+    {!flat && <div className="tl-indent process-fold">
       <button type="button" className={`process-fold-head${open ? " open" : ""}${running ? " running" : ""}`} aria-expanded={open}
         aria-label={tr(open ? "web.steps.collapse" : "web.steps.expand")} onClick={() => setChoice(!open)}>
         <CaretRight size={12} weight="bold" className="process-fold-chev" aria-hidden="true" />
         <span className="process-fold-text">{parts.join(" · ")}</span>
         {summary.failed > 0 && <span className="process-fold-failed">{tr("web.steps.failed", { count: summary.failed })}</span>}
       </button>
-    </div>
+    </div>}
     {/*
       Folded rows stay mounted, only hidden, so a card opened while the turn ran is still open when unfolded.
       Edits and questions always show; once the work is open they join the rail with the steps around them.
     */}
-    {entries.map((entry) => entry.folds
-      ? <div key={entry.key} className="process-fold-item" hidden={!open}>{entry.node}</div>
-      : <div key={entry.key} className={`process-keep-item${open ? " open" : ""}`}>{entry.node}</div>)}
+    {entries.map((entry) => <div key={entry.key} className={rowClass(entry)}
+      hidden={!flat && entry.folds && !open}>{entry.node}</div>)}
   </>;
 }

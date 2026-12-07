@@ -423,6 +423,20 @@ describe("real timeline projection", () => {
     expect(shown(container, ".tool-card")).toHaveLength(1);
   });
 
+  it("keeps a card opened while a short turn runs open once it ends", () => {
+    let state = emit(fresh(), "turn.started", { prompt: "Peek" });
+    state = emit(state, "reasoning.delta", { piece: "Look first" });
+    state = emit(state, "tool.planned", { call_id: "r", name: "read", arguments: { path: "a.py" } });
+    state = emit(state, "tool.finished", { call_id: "r", ok: true, data: "x" });
+    const { container, rerender } = render(transcript(state));
+    fireEvent.click(container.querySelector(".reasoning-card summary")!);
+    expect(container.querySelector(".reasoning-card .reasoning-body")).toBeTruthy();
+
+    state = emit(state, "content.final", { content: "Seen" });
+    rerender(transcript(emit(state, "turn.completed", {})));
+    expect(container.querySelector(".reasoning-card .reasoning-body")).toBeTruthy();
+  });
+
   it("leaves a short finished turn flat and keeps edits out of a folded one", () => {
     const run = (calls: Array<[string, string]>) => {
       let state = emit(fresh(), "turn.started", { prompt: "Go" });
