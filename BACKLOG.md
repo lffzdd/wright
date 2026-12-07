@@ -110,12 +110,6 @@
 - 什么时候做：用 `KnowledgeService` 替换 RAGChain 时：加 `knowledge.embedding_model`（`provider/model`），composition 用 `ModelRouter.route()` 取地址和模型、用 `ModelDirectory.api_key()` 取 Key 来构造 `ApiEmbedder`；模型列表保留嵌入模型并标上类型，让两个选择器共用一份缓存
 - 相关：`application/composition/runtime.py`（`_select_base_tools`）、`infrastructure/llm/model_listing.py`（`_NOT_CHAT`）
 
-### Web 输入框的模型菜单没有按厂商分组
-- 现状：设置页的模型选择按厂商分组、标出不可用原因；输入框旁的菜单只列 `provider/model` 字符串
-- 为什么没做：会话快照里的 `models` 还是字符串列表，分组要改快照结构和 Composer
-- 什么时候做：可用厂商多到菜单难找时
-- 相关：`application/session/service.py`（`model_choices`）、`web/src/components/composer/Composer.tsx`
-
 ## Web 前端样式
 
 ### 同一个选择器分写在两个样式文件里

@@ -48,8 +48,19 @@ export function buildComposerModelMenu(
       onSelect: () => pick(row.ref),
     });
   }
-  for (const id of extras) {
-    entries.push({ label: id, checked: id === current, onSelect: () => pick(id) });
+  // Models the catalog does not know still group under their provider prefix.
+  // Ones without a prefix go last, under their own header when anything above has one.
+  let extraProvider: string | undefined;
+  const prefixOf = (id: string) => (id.indexOf("/") > 0 ? id.slice(0, id.indexOf("/")) : "");
+  for (const id of [...extras.filter(prefixOf), ...extras.filter((item) => !prefixOf(item))]) {
+    const prefix = prefixOf(id);
+    const slash = prefix.length;
+    const newGroup = prefix !== extraProvider && !(prefix && prefix === provider);
+    if (newGroup && (prefix || entries.length)) {
+      entries.push({ section: prefix || tr("web.model_menu.other") });
+    }
+    extraProvider = prefix;
+    entries.push({ label: prefix ? id.slice(slash + 1) : id, checked: id === current, onSelect: () => pick(id) });
   }
   if (!entries.length) entries.push({ section: tr("web.model_menu.empty") });
   if (onManage) {

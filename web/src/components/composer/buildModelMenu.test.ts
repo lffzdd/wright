@@ -32,4 +32,18 @@ describe("buildComposerModelMenu", () => {
     expect(tail && isRow(tail) && tail.label).toBe("web.settings.manage_models");
     expect(openSettings).not.toHaveBeenCalled();
   });
+
+  it("groups models the catalog does not know under their provider prefix", () => {
+    const pick = vi.fn();
+    const items = buildComposerModelMenu(["local/llama-4", "local/qwen-4", "odd-model"], "local/qwen-4", undefined, tr, pick);
+    const shape = items.map((entry) => {
+      if (typeof entry === "object" && "section" in entry) return `[${entry.section}]`;
+      return isRow(entry) ? entry.label : entry;
+    });
+    expect(shape).toEqual(["[local]", "llama-4", "qwen-4", "[web.model_menu.other]", "odd-model"]);
+    const qwen = items.find((entry) => isRow(entry) && entry.label === "qwen-4");
+    expect(qwen && isRow(qwen) && qwen.checked).toBe(true);
+    if (qwen && isRow(qwen)) qwen.onSelect?.();
+    expect(pick).toHaveBeenCalledWith("local/qwen-4");
+  });
 });
