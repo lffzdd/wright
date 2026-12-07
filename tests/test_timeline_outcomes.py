@@ -1,17 +1,21 @@
 """Failed and cancelled turns stay visible where they happened."""
 
+import time
 from threading import Event
 from types import SimpleNamespace
 
 import pytest
 
+from tests.responses import event, response
+from wright.application.composition.agent_factory import create_agent
 from wright.application.session.dispatch import _publish_turn_terminal
 from wright.application.session.history_projection import project_history
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.timeline import project_timeline, run_result_fields
 from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
-from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
+from wright.domain.model.tool_definition import Tool
 from wright.interfaces.web.runtime_manager import _tool_state
 
 
@@ -171,3 +175,32 @@ def test_live_turn_index_zero_uses_session_boundary(tmp_path):
         "timeline": [{"id": "live", "kind": "text", "role": "user", "text": "second", "order": 2}],
     })
     assert [item.get("text") for item in timeline] == ["first", "kept", "second"]
+
+
+class _ScriptLLM:
+    context_limit = 128_000
+
+    def __init__(self, script):
+        self.script = list(script)
+
+    def __call__(self, messages, **kwargs):
+        del messages, kwargs
+        yield event(content=self.script.pop(0))
+
+
+def test_a_tool_card_gets_how_long_the_tool_itself_ran(tmp_path):
+    def slow(args, runtime):
+        del args, runtime
+        time.sleep(0.05)
+        return ToolResult.success("done")
+
+    tool = Tool(
+        name="slow", description="Wait a little", parameters={"type": "object", "properties": {}}, call=slow,
+        access_descriptor=lambda args: ToolAccess.internal_read(),
+    )
+    llm = _ScriptLLM([response(calls=[{"name": "slow", "arguments": {}}]), response(content="finished")])
+    session = Session.create("timed", tmp_path)
+    create_agent(llm, [tool], session).run("wait")
+
+    item = next(item for item in project_timeline(session) if item.get("name") == "slow")
+    assert item["duration_ms"] is not None and 40 <= item["duration_ms"] < 5_000

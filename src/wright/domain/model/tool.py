@@ -196,6 +196,9 @@ class ToolExecutionOutcome:
     call: ToolCall
     result: ToolResult
     status: ToolExecutionStatus
+    # Wall-clock seconds around the tool's own run, without the approval wait; None if it never ran.
+    started_at: float | None = None
+    ended_at: float | None = None
 
 
 class ModelVisibleTool(Protocol):

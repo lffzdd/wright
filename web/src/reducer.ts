@@ -1,6 +1,7 @@
 import type { AgentView, Attachment, Interaction, TimelineItem, ToolState, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
 import { addNotice } from "./reducerNotices";
+import { toolTiming } from "./reducerTiming";
 
 function knownNumber(value: unknown, current: number | null): number | null {
   if (value === undefined) return current;
@@ -383,10 +384,10 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     const callId = String(event.payload.call_id ?? "");
     if (callId) {
       const index = next.timeline.findIndex((item) => item.id === callId);
-      const previous = index >= 0 ? next.timeline[index] : { id: callId, kind: "tool" as const };
+      const previous: TimelineItem = index >= 0 ? next.timeline[index] : { id: callId, kind: "tool" };
       const phase = toolPhase(event) ?? previous.phase;
       const item = {
-        ...previous, phase,
+        ...previous, ...toolTiming(previous, event), phase,
         call_id: callId,
         name: String(event.payload.name ?? previous.name ?? "tool"),
         arguments: event.payload.arguments as Record<string, unknown> | undefined ?? previous.arguments,

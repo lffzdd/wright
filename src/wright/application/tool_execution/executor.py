@@ -83,12 +83,16 @@ class ConcurrentToolExecutor(IToolExecutor):
             if on_call_start is not None:
                 on_call_start()
             execution_started = time.monotonic()
+            if timings is not None:
+                timings["started_at"] = time.time()
             tool_result = tool.call(arguments, runtime)
         except ToolCancelledError as e:
             tool_result = ToolResult.fail(str(e))
         except Exception as e:
             tool_result = ToolResult.fail(f"{type(e).__name__}: {e}")
         finally:
+            if timings is not None and execution_started is not None:
+                timings["ended_at"] = time.time()
             if timings is not None:
                 timings["execution_ms"] = (
                     (time.monotonic() - execution_started) * 1_000
@@ -180,6 +184,8 @@ class ConcurrentToolExecutor(IToolExecutor):
             call=tool_call,
             result=result,
             status=status,
+            started_at=timings.get("started_at"),
+            ended_at=timings.get("ended_at"),
         )
 
         if on_outcome is not None:

@@ -158,6 +158,8 @@ export type TimelineItem = {
   id: string;
   /** Client-only: when a streamed thought began, until its duration is known. */
   thinking_since?: string;
+  /** When a tool started running in this browser; its duration is stamped from it on finish. */
+  running_since?: string;
   turn_id?: string;
   /** A user message sent while its turn was already running. */
   interjection?: boolean;

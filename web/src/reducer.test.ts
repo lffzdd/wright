@@ -47,6 +47,20 @@ describe("UI event reducer", () => {
     expect(thought().text).toBe("Look first.");
   });
 
+  it("times a live tool from running to finished, leaving out the wait for approval", () => {
+    const at = (seq: number, type: string, payload: Record<string, unknown>, emitted: string) => (
+      { ...event(seq, type, payload), emitted_at: emitted });
+    let next = applyEvent({ ...state, timeline: [] }, at(1, "turn.started", { prompt: "go" }, "2026-12-06T10:00:00.000Z"));
+    next = applyEvent(next, at(2, "tool.planned", { call_id: "c", name: "shell", arguments: {} }, "2026-12-06T10:00:01.000Z"));
+    next = applyEvent(next, at(3, "tool.awaiting_approval", { call_id: "c", name: "shell" }, "2026-12-06T10:00:01.100Z"));
+    next = applyEvent(next, at(4, "tool.running", { call_id: "c", name: "shell" }, "2026-12-06T10:00:09.000Z"));
+    next = applyEvent(next, at(5, "tool.output", { call_id: "c", output: "ok" }, "2026-12-06T10:00:09.200Z"));
+    const tool = () => next.timeline!.find((item) => item.id === "c")!;
+    expect(tool().duration_ms).toBeUndefined();
+    next = applyEvent(next, at(6, "tool.finished", { call_id: "c", name: "shell", ok: true }, "2026-12-06T10:00:09.750Z"));
+    expect(tool().duration_ms).toBe(750);
+  });
+
   it("places a message sent mid-turn in the running turn and takes it off the queue", () => {
     let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "migrate", command_id: "c1" }));
     next = applyEvent(next, event(2, "command.accepted", { command: "turn.submit", command_id: "c2", prompt: "skip B", queued: true }));

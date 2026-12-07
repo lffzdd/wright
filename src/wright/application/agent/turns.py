@@ -208,6 +208,8 @@ def handle_tool_calls_turn(
             call_id=outcome.call.id,
             result=outcome.result,
             status=outcome.status,
+            started_at=outcome.started_at,
+            ended_at=outcome.ended_at,
         )
 
     for message in build_tool_results_messages(
