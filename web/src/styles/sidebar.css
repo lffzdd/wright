@@ -7,7 +7,7 @@
 .sidebar .search-trigger.sb-search:hover, .sidebar .search-trigger.sb-search:focus-visible {
   background: var(--bg-elev); border-color: var(--accent); color: var(--text-3);
 }
-.icon-button:hover, .search-trigger:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.search-trigger:hover { border-color: var(--border-strong); color: var(--text-primary); }
 
 /* ── .search-trigger ── */
 .search-trigger:hover { background: var(--bg-card); border-color: var(--border-subtle); color: var(--text-secondary); }

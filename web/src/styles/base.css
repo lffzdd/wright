@@ -267,7 +267,7 @@ html.light {
 .button.revert { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 
 /* ── .icon-button ── */
-.icon-button:hover { background: var(--hover); color: var(--text-primary); }
+.icon-button:hover { background: var(--hover); border-color: var(--border-strong); color: var(--text-primary); }
 .icon-button.on { color: var(--accent); }
 /* Interaction feedback: every control answers hover and press the same way. */
 .button, .icon-button, .search-trigger, .perm-choice, .nav-row, .changes-file, .copy-button, .text-button, .mention-menu.popup button {
@@ -374,10 +374,8 @@ kbd, .kbd {
 .chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 10px 1px; }
 
 /* ── .chip ── */
-.chip { display: inline-flex; gap: 4px; align-items: center; border-radius: var(--radius-sm); }
 .chip.reference-chip { border-color: color-mix(in srgb, var(--accent) 20%, transparent); }
 .chip.command-chip { background: var(--bg-sidebar); border-color: var(--border-subtle); color: var(--text-secondary); }
-.chip button { width: 12px; height: 12px; display: inline-grid; place-items: center; padding: 0; border: 0; background: transparent; color: inherit; }
 
 /* ── .~elements ── */
 ::selection { background: var(--accent-subtle); }
