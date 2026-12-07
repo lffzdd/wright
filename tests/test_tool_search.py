@@ -5,6 +5,7 @@ import json
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.tool_execution.tool_search import make_tool_search_tool
+from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
@@ -571,3 +572,22 @@ def test_tool_search_takes_a_single_name_like_names():
 
     assert result.ok
     assert [item["name"] for item in result.data["tools"]] == ["mcp__srv__lookup"]
+
+
+def test_a_call_tool_call_shows_the_tool_it_ran_in_the_timeline(tmp_path):
+    tools = [*_filler(DEFERRED_STUB_LIMIT), _tool("mcp__srv__lookup", "Look something up", deferred=True)]
+
+    def model(messages, **_kwargs):
+        if messages[-1]["role"] == "user":
+            yield response(calls=[{"id": "c1", "name": "call_tool",
+                                   "arguments": {"name": "mcp__srv__lookup", "arguments": {"q": "x"}}}])
+        else:
+            yield response(content="ok")
+
+    model.context_limit = 128_000
+    session = Session.create("goal", tmp_path)
+    assert create_agent(model, tools, session).run("go") == "ok"
+
+    [tool] = [item for item in project_timeline(session) if item["kind"] == "tool"]
+    assert tool["name"] == "mcp__srv__lookup"
+    assert tool["arguments"] == {"q": "x"}

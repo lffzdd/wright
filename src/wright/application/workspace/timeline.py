@@ -13,6 +13,7 @@ from ...domain.model.session import (
     USER_AUTHORED_SOURCES,
     USER_INTERJECTION_SOURCE,
 )
+from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 
 _SHELL = frozenset({"shell"})
@@ -221,6 +222,12 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
 def _tool_item(execution: Any, order: int) -> dict[str, Any]:
     call = execution.call
     name = str(call.name)
+    arguments = dict(call.arguments)
+    # A tool past the stub limit is recorded as call_tool(name, arguments); show the tool it ran.
+    if name == CALL_TOOL and isinstance(arguments.get("name"), str) and arguments["name"].strip():
+        inner = arguments.get("arguments")
+        name = canonical_tool_name(arguments["name"].strip())
+        arguments = dict(inner) if isinstance(inner, dict) else {}
     if name in _SHELL:
         kind = "shell"
     elif name in _EDIT:
@@ -238,7 +245,7 @@ def _tool_item(execution: Any, order: int) -> dict[str, Any]:
         "kind": kind,
         "name": name,
         "call_id": call.id,
-        "arguments": dict(call.arguments),
+        "arguments": arguments,
         "phase": tool_phase(getattr(execution, "status", "")),
         "run_id": getattr(execution, "run_id", ""),
         "duration_ms": duration_ms,

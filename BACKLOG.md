@@ -117,12 +117,6 @@
 - 什么时候做：需要按时间回看某个文件被反复读写的过程时，把 `last_calls` 换成按工具的调用列表，界面上点同一个工具名依次往前跳
 - 相关：`src/wright/application/workspace/timeline.py`、`web/src/components/inspector/FilesPanel.tsx`
 
-### `call_tool` 调用的显示没检查
-- 现状：事件和 trace 用真实工具名，transcript 记录的是 `call_tool`，界面上的工具卡片显示哪一个没有看过
-- 为什么没做：当时只改了后端
-- 什么时候做：下次动工具卡片，或 MCP 工具多到出现溢出时
-- 相关：`web/src/components/cards/`
-
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制

@@ -20,12 +20,12 @@ from typing import Any
 
 from ...domain.model.tool import ToolAccess, ToolCall, ToolResult, split_tool_catalog
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import canonical_tool_name, legacy_tool_names
+from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name, legacy_tool_names
 from ...domain.model.tool_runtime import ToolRuntime
 from ...domain.protocol import call_tool_only
 
 TOOL_SEARCH_NAME = "tool_search"
-CALL_TOOL_NAME = "call_tool"
+CALL_TOOL_NAME = CALL_TOOL
 DISCOVERY_TOOL_NAMES = frozenset({TOOL_SEARCH_NAME, CALL_TOOL_NAME})
 _STOP_WORDS = frozenset({
     "a",
