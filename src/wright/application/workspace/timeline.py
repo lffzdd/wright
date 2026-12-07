@@ -9,9 +9,11 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.model.session import (
+    COMPACT_SUMMARY_SOURCE,
     TERMINAL_RUN_STATUSES,
     USER_AUTHORED_SOURCES,
     USER_INTERJECTION_SOURCE,
+    compact_summary_text,
 )
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
@@ -42,7 +44,15 @@ def project_timeline(
         message = getattr(record, "message", {}) or {}
         role = message.get("role")
         source = getattr(record, "source", "")
-        if role == "user" and source in USER_AUTHORED_SOURCES:
+        if source == COMPACT_SUMMARY_SOURCE:
+            # Everything above was summarized; requests start here.
+            items.append({
+                "id": getattr(record, "id", f"compaction:{index}"),
+                "kind": "compaction",
+                "text": compact_summary_text(_text(message)),
+                "order": index,
+            })
+        elif role == "user" and source in USER_AUTHORED_SOURCES:
             item = {
                 "id": getattr(record, "id", f"user:{index}"),
                 "kind": "text",
@@ -163,6 +173,13 @@ def _user_positions(items: list[dict[str, Any]]) -> list[int]:
     ]
 
 
+def _turn_end(items: list[dict[str, Any]], end: int) -> int:
+    """A turn ends before any compaction marker that follows it; the marker belongs to no turn."""
+    while end > 0 and items[end - 1].get("kind") == "compaction":
+        end -= 1
+    return end
+
+
 def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled user turn ended.
 
@@ -182,7 +199,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
         return items
     pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
     inserts: dict[int, dict[str, Any]] = {}
-    boundaries = [*user_positions[1:], len(items)]
+    boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
     end_of = dict(zip(user_positions, boundaries, strict=True))
     for position, run in pairs:
         status = str(getattr(run, "status", ""))
@@ -207,7 +224,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
         items = result
         user_positions = _user_positions(items)
         pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
-        boundaries = [*user_positions[1:], len(items)]
+        boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
         end_of = dict(zip(user_positions, boundaries, strict=True))
     for position, run in pairs:
         if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:

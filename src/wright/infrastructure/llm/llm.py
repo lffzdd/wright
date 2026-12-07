@@ -103,6 +103,8 @@ class LLMClient(ILLMProvider):
         self.reasoning_effort = "default"
         self.fast_client: LLMClient | None = None
         self.plan_client: LLMClient | None = None
+        # Writes conversation summaries for /compact; None uses this client.
+        self.compact_client: LLMClient | None = None
         self.fallback_client: LLMClient | None = None
         self.stream = stream
         self.max_attempts = max_attempts

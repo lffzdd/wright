@@ -14,7 +14,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from ...domain.model.session import MessageRecord
+from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...utils import estimate_message_tokens, estimate_tools_tokens
 
 
@@ -121,6 +121,18 @@ _VIEW_NUMBERS = (
     "estimated_tokens", "history_tokens", "transient_tokens", "tool_schema_tokens",
     "output_reserve_tokens", "folded_tokens",
 )
+
+
+def since_last_summary(records: Sequence[MessageRecord]) -> list[MessageRecord]:
+    """The records a request is built from: the system prompt, then the latest summary onward."""
+    last = next(
+        (index for index in range(len(records) - 1, -1, -1) if records[index].source == COMPACT_SUMMARY_SOURCE),
+        None,
+    )
+    if last is None:
+        return list(records)
+    system = [record for record in records[:last] if record.message.get("role") == "system"]
+    return [*system, *records[last:]]
 
 
 def request_numbers(view: ContextView) -> dict[str, Any]:
@@ -389,7 +401,7 @@ class ContextBuilder:
     ) -> ContextView:
         history = [
             ContextEntry(record.id, deepcopy(record.message), record.source)
-            for record in records
+            for record in since_last_summary(records)
             if not _is_persisted_memory_recall(record.message)
             and not _is_persisted_skill_catalog(record.message)
         ]

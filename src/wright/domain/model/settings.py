@@ -242,6 +242,11 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("llm.compact_threshold", "choice", "75", env=("WRIGHT_COMPACT_THRESHOLD",),
                 choices=("50", "55", "60", "65", "70", "75", "80", "85", "90", "95"),
                 description="Context usage percent that triggers folding."),
+    SettingSpec("llm.compact_strategy", "choice", "fold", env=("WRIGHT_COMPACT_STRATEGY",), choices=("fold", "summary"),
+                description="fold: fold old tool results first and summarize only when that is not enough; "
+                "summary: summarize at the threshold."),
+    SettingSpec("llm.compact_model", "str", "", env=("WRIGHT_COMPACT_MODEL",),
+                description="Model that writes conversation summaries. Empty uses the session's model."),
     SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
@@ -279,6 +284,8 @@ class LlmSettings:
     reasoning_effort: str = "default"
     auto_compact: bool = True
     compact_threshold: str = "75"
+    compact_strategy: str = "fold"
+    compact_model: str = ""
 
 
 @dataclass(frozen=True)

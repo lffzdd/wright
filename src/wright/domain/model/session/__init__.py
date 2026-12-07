@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from .authorization import SessionAuthorization
 from .conversation import (
+    COMPACT_SUMMARY_HEADER,
+    COMPACT_SUMMARY_SOURCE,
     USER_AUTHORED_SOURCES,
     USER_INPUT_SOURCE,
     USER_INTERJECTION_SOURCE,
@@ -14,6 +16,8 @@ from .conversation import (
     MessageRecord,
     TextPart,
     UserTurnInput,
+    compact_summary_message,
+    compact_summary_text,
 )
 from .records import (
     CallId,
@@ -29,6 +33,8 @@ from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 from .session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError, Session
 
 __all__ = [
+    "COMPACT_SUMMARY_HEADER",
+    "COMPACT_SUMMARY_SOURCE",
     "INTERACTIVE_SESSION_LABEL",
     "TERMINAL_RUN_STATUSES",
     "USER_AUTHORED_SOURCES",
@@ -54,5 +60,7 @@ __all__ = [
     "TurnRoute",
     "UserTurnInput",
     "VerificationRecord",
+    "compact_summary_message",
+    "compact_summary_text",
     "new_run_id",
 ]

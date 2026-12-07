@@ -21,6 +21,7 @@ def tui_slash_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
         SlashCommand("/cancel", t("tui.command.cancel"), "/cancel COMMAND_ID"),
         SlashCommand("/status", t("tui.command.status"), "/status"),
+        SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|plan|bypass"),

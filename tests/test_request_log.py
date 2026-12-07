@@ -2,12 +2,20 @@ import json
 import os
 import time
 
-from wright.application.agent.context import ContextEntry, ContextView, request_numbers, view_from_request
+from wright.application.agent.context import (
+    ContextEntry,
+    ContextView,
+    request_numbers,
+    view_from_request,
+)
 from wright.application.composition.agent_factory import create_agent
 from wright.application.workspace.timeline import turn_request_ids
 from wright.domain.model.llm.events import ContentDone, UsageEvent
 from wright.domain.model.session import Session
-from wright.infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
+from wright.infrastructure.persistence.request_log import (
+    FileRequestLog,
+    prune_request_logs,
+)
 
 
 def _entry(text, role="user"):

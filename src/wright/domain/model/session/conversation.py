@@ -74,6 +74,27 @@ class ConversationMessage:
 USER_INPUT_SOURCE = "user_input"
 USER_INTERJECTION_SOURCE = "user_interjection"
 USER_AUTHORED_SOURCES = frozenset({USER_INPUT_SOURCE, USER_INTERJECTION_SOURCE})
+# A summary of everything before it. Requests start from the latest one; the
+# records it replaced stay in the transcript.
+COMPACT_SUMMARY_SOURCE = "compact_summary"
+COMPACT_SUMMARY_HEADER = (
+    "This conversation was compacted. The summary below replaces the earlier messages; "
+    "continue the work from it."
+)
+_SUMMARY_OPEN = "<conversation-summary>\n"
+_SUMMARY_CLOSE = "\n</conversation-summary>"
+
+
+def compact_summary_message(summary: str) -> str:
+    """The content of the record that stands in for everything before it."""
+    return f"{COMPACT_SUMMARY_HEADER}\n\n{_SUMMARY_OPEN}{summary}{_SUMMARY_CLOSE}"
+
+
+def compact_summary_text(content: str) -> str:
+    """The summary itself from a summary record's content."""
+    start = content.find(_SUMMARY_OPEN)
+    end = content.rfind(_SUMMARY_CLOSE)
+    return content[start + len(_SUMMARY_OPEN):end] if start >= 0 and end > start else content
 
 
 @dataclass
@@ -84,6 +105,8 @@ class MessageRecord:
 
 
 __all__ = [
+    "COMPACT_SUMMARY_HEADER",
+    "COMPACT_SUMMARY_SOURCE",
     "USER_AUTHORED_SOURCES",
     "USER_INPUT_SOURCE",
     "USER_INTERJECTION_SOURCE",
@@ -94,4 +117,6 @@ __all__ = [
     "MessageRecord",
     "TextPart",
     "UserTurnInput",
+    "compact_summary_message",
+    "compact_summary_text",
 ]

@@ -44,14 +44,19 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
 
 export function contextEntries(ctx: SectionContext): Entry[] {
   const { tr, runtime } = ctx;
+  const overview = runtime.view?.models;
+  const main = resolveCatalogModel(overview, display(runtime.item("llm.model")?.value));
+  const autoCompact = runtime.item("llm.auto_compact")?.value !== false;
   const suggestions = runtime.view?.models?.models.map((model) => model.ref) ?? [];
   const listOf = (stored: unknown) => Array.isArray(stored) ? stored.map(String) : [];
   const contextLimit = runtime.item("llm.context_limit");
   return present([
     ctx.row("llm.auto_compact", {}, "compact"),
-    runtime.item("llm.auto_compact")?.value !== false && ctx.row("llm.compact_threshold", { control: (props) =>
+    autoCompact && ctx.row("llm.compact_strategy", {}, "compact"),
+    autoCompact && ctx.row("llm.compact_threshold", { control: (props) =>
       <RangeControl {...props} min={50} max={95} step={5} unit="%"
         fallback={Number(runtime.item("llm.compact_threshold")?.value ?? 75)} /> }, "compact"),
+    roleEntry(ctx, "llm.compact_model", overview, main, "compact"),
     contextLimit && ctx.row("llm.context_limit", {
       control: (props) => <TextSetting item={contextLimit} {...props}
         suffix={tr("web.unit.tokens")}
@@ -71,7 +76,7 @@ export function contextEntries(ctx: SectionContext): Entry[] {
 }
 
 function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | undefined,
-  main: ReturnType<typeof resolveCatalogModel>): Entry | null {
+  main: ReturnType<typeof resolveCatalogModel>, group = "models"): Entry | null {
   const item = ctx.runtime.item(key);
   if (!item) return null;
   const { tr } = ctx;
@@ -94,7 +99,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
       label={label} value={display(stored ?? item.value)}
       empty={empty} detail={followsMain ? fastDefault || main?.name : undefined}
       overview={overview} disabled={disabled} apply={apply} actions={actions} />,
-  }, "models");
+  }, group);
 }
 
 function ReasoningEffort({ item, label, disabled, apply }: ControlProps & { item: RuntimeSetting }) {

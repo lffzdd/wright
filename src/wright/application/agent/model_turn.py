@@ -21,11 +21,13 @@ from ...domain.model.session import Session
 from ...domain.protocol import encode_tools
 from ..memory import MemoryManager
 from ..session_runtime.events import SessionEvents
+from .compaction import CompactionError, append_summary, summarize
 from .context import (
     ContextBudgetExceeded,
     ContextBuilder,
     default_output_reserve,
     request_numbers,
+    since_last_summary,
     view_from_request,
 )
 from .prompt import AgentPromptManager
@@ -50,6 +52,7 @@ class ModelTurnRunner:
         record_auxiliary_usage: Callable[[UsageRecord], None],
         render_system_prompt: Callable[[], str] | None = None,
         request_log: RequestLog | None = None,
+        summary_at: float | None = None,
     ) -> None:
         self.llm = llm
         self.session_state = session_state
@@ -66,6 +69,8 @@ class ModelTurnRunner:
         self._render_system_prompt = render_system_prompt
         self._in_flight_view = None
         self.request_log = request_log
+        # Share of the context limit past which the conversation is summarized; None never.
+        self.summary_at = summary_at
 
     @property
     def context_limit(self) -> int | None:
@@ -90,6 +95,8 @@ class ModelTurnRunner:
         self.ui.on_turn_begin()
 
         view, recall, reminders = self._build_turn_view(reminders)
+        if self._summary_due(view) and self._compact_quietly():
+            view, recall, reminders = self._build_turn_view(reminders)
         if view.omitted_optional_reminders:
             logger.info("episode_recall omitted reason=context_budget")
         self.session_state.request_context_tokens = view.estimated_tokens
@@ -170,6 +177,43 @@ class ModelTurnRunner:
         })
 
         return response, usage_record
+
+    def compact(self, instructions: str = "") -> dict:
+        """Summarize the conversation so far; later requests start from the summary.
+
+        Raises ``CompactionError`` when there is nothing to summarize or the
+        model gives no summary; the conversation is then left as it was.
+        """
+        records = since_last_summary(self.session_state.message_records)
+        messages = [record.message for record in records if record.message.get("role") != "system"]
+        if len(messages) < 2:
+            raise CompactionError("there is nothing to compact yet")
+        before = self.session_state.request_context_tokens
+        self._emit_lifecycle("pre_compact", {
+            "kind": "summary", "context_tokens": before, "context_limit": self.context_limit,
+            "instructions": instructions,
+        })
+        llm = getattr(self.llm, "compact_client", None) or self.llm
+        summary = summarize(llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage)
+        record_id = append_summary(self.session_state, summary)
+        self._emit_lifecycle("post_compact", {
+            "kind": "summary", "summarized_messages": len(messages), "summary_record_id": record_id,
+            "summary_chars": len(summary),
+        })
+        return {"record_id": record_id, "summarized_messages": len(messages), "context_tokens_before": before}
+
+    def _summary_due(self, view) -> bool:
+        limit = self.context_limit
+        return bool(self.summary_at and limit and view.estimated_tokens > limit * self.summary_at)
+
+    def _compact_quietly(self) -> bool:
+        """Summarize before a request that would not fit well; on failure send it as it is."""
+        try:
+            self.compact()
+        except CompactionError as exc:
+            logger.warning("automatic compaction skipped: %s", exc)
+            return False
+        return True
 
     def _log_request(self, view) -> str:
         """Keep this request for the timeline's request view; never fails the turn."""

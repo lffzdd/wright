@@ -64,6 +64,8 @@ _LEGACY = {
     "WRIGHT_REASONING_EFFORT": ("llm.reasoning_effort", "medium", "medium"),
     "WRIGHT_AUTO_COMPACT": ("llm.auto_compact", "0", False),
     "WRIGHT_COMPACT_THRESHOLD": ("llm.compact_threshold", "85", "85"),
+    "WRIGHT_COMPACT_STRATEGY": ("llm.compact_strategy", "summary", "summary"),
+    "WRIGHT_COMPACT_MODEL": ("llm.compact_model", "siliconflow/GLM-5.3", "siliconflow/GLM-5.3"),
     "WRIGHT_DISABLED_MODELS": ("llm.disabled_models", "openai/gpt-5", ("openai/gpt-5",)),
     "WRIGHT_DISABLED_TOOLS": ("tools.disabled", "read,write", ("read", "write")),
     "WRIGHT_SHELL_TIMEOUT": ("tools.shell_timeout", "60", 60),

@@ -80,6 +80,7 @@ class Agent:
         role_instruction: str = "",
         project_instructions: str = "",
         request_log: RequestLog | None = None,
+        summary_at: float | None = None,
     ):
         self.llm = llm
         self.session_state = session_state
@@ -156,6 +157,7 @@ class Agent:
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,
             request_log=request_log,
+            summary_at=summary_at,
         )
 
     @property
@@ -186,6 +188,12 @@ class Agent:
 
     def recorded_request(self, request_id: str) -> dict | None:
         return self._model_turn.recorded_request(request_id)
+
+    def compact(self, instructions: str = "") -> dict:
+        """Summarize the conversation now; see ``ModelTurnRunner.compact``."""
+        result = self._model_turn.compact(instructions)
+        self._checkpoint()
+        return result
 
     def _run_turn(
         self,

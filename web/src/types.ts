@@ -163,7 +163,7 @@ export type TimelineItem = {
   interjection?: boolean;
   attachments?: Attachment[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction";
   status?: string;
   /** Set on a resolved approval record in the transcript. */
   decision?: "allow" | "always" | "deny" | "abort";

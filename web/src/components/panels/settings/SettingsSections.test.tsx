@@ -181,7 +181,7 @@ it("groups compaction into Context & cost, aligns stacked row menus in row-top, 
   const { container } = render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
 
   openSection("Context & cost");
-  expect(await screen.findByRole("switch", { name: "Automatically fold older context" })).toBeTruthy();
+  expect(await screen.findByRole("switch", { name: "Automatically compact context" })).toBeTruthy();
   const limit = screen.getByLabelText("Context limit") as HTMLInputElement;
   expect(limit.placeholder).toBe("Model default");
   expect(limit.closest(".inp-g")?.textContent).toContain("tokens");

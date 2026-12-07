@@ -179,6 +179,20 @@ def _cmd_status(_text: str, rt: WrightRuntime) -> None:
     )
 
 
+def _cmd_compact(text: str, rt: WrightRuntime) -> None:
+    parts = text.strip().split(maxsplit=1)
+    instructions = parts[1] if len(parts) > 1 else ""
+    _notice(rt, "Compacting the conversation…", code="notice.compacting")
+    result = rt.agent.compact(instructions)
+    count = result["summarized_messages"]
+    _notice(
+        rt,
+        f"Conversation compacted: {count} messages summarized. Later requests start from the summary.",
+        code="notice.compacted",
+        count=count,
+    )
+
+
 def _cmd_event(text: str, rt: WrightRuntime) -> None:
     event_name, event_payload = _parse_external_event_command(text)
     scheduler = rt.services.job_scheduler
@@ -204,6 +218,9 @@ SLASH_COMMANDS: dict[str, SlashCommand] = {
     "/help": SlashCommand("/help", "show available commands", "/help", _cmd_help),
     "/status": SlashCommand("/status", "show session and task usage", "/status", _cmd_status),
     "/history": SlashCommand("/history", "show prior turns", "/history [all|N]", _cmd_history),
+    "/compact": SlashCommand(
+        "/compact", "summarize the conversation so far", "/compact [instructions]", _cmd_compact,
+    ),
     "/loop": SlashCommand("/loop", "create, list, or stop a loop", "/loop <interval|list|stop>", _cmd_loop),
     "/event": SlashCommand("/event", "emit an external event", "/event <name> [JSON]", _cmd_event),
     "/settings": SlashCommand("/settings", "show or change runtime settings", SETTINGS_USAGE, _cmd_settings),

@@ -409,6 +409,21 @@ def _is_interactive(interaction_broker: Any, prompter: UserPrompter | None) -> b
     )
 
 
+def _fold_watermark(llm: LlmSettings) -> float:
+    """Where folding starts: the threshold when folding comes first, never when off or summary-only."""
+    if not llm.auto_compact or llm.compact_strategy == "summary":
+        return float("inf")
+    return int(llm.compact_threshold) / 100
+
+
+def _summary_watermark(llm: LlmSettings) -> float | None:
+    """Where a summary is written on its own: the threshold, or 90% (at least) behind folding."""
+    if not llm.auto_compact:
+        return None
+    threshold = int(llm.compact_threshold) / 100
+    return threshold if llm.compact_strategy == "summary" else max(0.9, threshold)
+
+
 def _open_request_log(
     config: RuntimeConfig, settings: WrightSettings, project_root: Path, session_id: str,
 ) -> FileRequestLog | None:
@@ -477,8 +492,9 @@ def _create_llm_clients(
     selector_llm = auxiliary(llm.memory_model)
     fast_llm = auxiliary(llm.fast_model, stream=True) if llm.fast_model else selector_llm
     plan_llm = auxiliary(llm.plan_model, stream=True) if llm.plan_model else None
+    compact_llm = auxiliary(llm.compact_model, stream=True) if llm.compact_model else None
     fallback_llm = auxiliary(llm.fallback_model, stream=True) if llm.fallback_model else None
-    for client in {llm_client, selector_llm, fast_llm, plan_llm, fallback_llm} - {None}:
+    for client in {llm_client, selector_llm, fast_llm, plan_llm, fallback_llm, compact_llm} - {None}:
         client.price_book = llm_client.price_book
         client.usage_ledger = usage_ledger()
         client.session_id = session_state.session_id
@@ -488,6 +504,7 @@ def _create_llm_clients(
         client.session_attachments = session_state.attachments
     llm_client.fast_client = fast_llm if llm.fast_model else None
     llm_client.plan_client = plan_llm
+    llm_client.compact_client = compact_llm
     llm_client.fallback_client = fallback_llm
     return llm_client, selector_llm
 
@@ -846,7 +863,7 @@ def assemble_runtime(
         events=event_renderer,
         prepared=prepared,
         assembly=assembly,
-        context_watermark=int(settings.llm.compact_threshold) / 100 if settings.llm.auto_compact else float("inf"),
+        context_watermark=_fold_watermark(settings.llm),
         keep_recent_tool_results=3,
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_event.is_set,
@@ -877,6 +894,7 @@ def assemble_runtime(
         role_instruction=role_instruction,
         project_instructions=project_instructions,
         request_log=_open_request_log(config, settings, project_root, session_state.session_id),
+        summary_at=_summary_watermark(settings.llm),
     )
     bind_root_checkpoint(agent)
 

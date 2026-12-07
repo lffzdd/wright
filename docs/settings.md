@@ -88,7 +88,20 @@ whose cache write prices are outside the available bound.
 Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
 optional named models. Use `llm.disabled_models` for provider-qualified
 exclusions. `llm.reasoning_effort` applies to supported OpenAI model families.
-`llm.auto_compact` and `llm.compact_threshold` configure context folding. Folding goes in batches: past the threshold, the oldest tool results are folded down to two thirds of it, and that set stays until the folded request crosses the threshold again.
+`llm.auto_compact` turns automatic compaction on or off; `llm.compact_strategy`
+picks how it works and `llm.compact_threshold` (a share of the context window) says
+when it starts.
+
+- `fold` (default): past the threshold, the oldest tool results are folded down to
+  two thirds of it, and that set stays until the folded request crosses the
+  threshold again. Only a request still above 90% of the window, or above the
+  threshold if that is higher, gets a summary.
+- `summary`: past the threshold, the conversation is summarized and later
+  requests start from the summary.
+
+`llm.compact_model` names the model that writes summaries, for automatic
+compaction and for `/compact [instructions]`; empty uses the session's model. A
+summary that fails leaves the conversation as it was.
 `tools.disabled` excludes named built-ins from new sessions, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` caps retained output.
 

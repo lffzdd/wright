@@ -16,6 +16,7 @@ import { TurnFooter } from "./TurnFooter";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
 import { summarizeTurns, turnKeys } from "./turnSummary";
 import { ConversationOutline } from "./ConversationOutline";
+import { CompactionDivider } from "./CompactionDivider";
 import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
 
 export function InteractionDock({ sessionId, pending, respond, root }: {
@@ -246,14 +247,16 @@ export function Timeline({
     if (item.kind === "status") {
       return <TurnOutcome key={item.id} status={item.status} detail={item.text} enter={entering(item.id)} />;
     }
+    if (item.kind === "compaction") return <CompactionDivider key={item.id} text={item.text || ""} />;
     if (item.kind === "approval" && item.interaction && item.decision) {
       return <PermissionDoneLine key={item.id} command={permissionTarget(item.interaction)} decision={item.decision}
         enter={entering(item.id)} />;
     }
     return null;
   };
-  const isUserSegment = (segment: Segment): segment is Extract<Segment, { type: "item" }> => (
-    segment.type === "item" && isUserText(segment.item)
+  // A user message or a compaction marker stands between turns, never inside one.
+  const standsAlone = (segment: Segment): segment is Extract<Segment, { type: "item" }> => (
+    segment.type === "item" && (isUserText(segment.item) || segment.item.kind === "compaction")
   );
   const segmentId = (segment: Segment) => segment.type === "steps" ? segment.key : segment.item.id;
   type TurnEntry = { segment: Segment; index: number };
@@ -287,7 +290,7 @@ export function Timeline({
     let index = 0;
     while (index < segments.length) {
       const segment = segments[index];
-      if (isUserSegment(segment)) {
+      if (standsAlone(segment)) {
         nodes.push(<Fragment key={segment.item.id}>{renderSegment(segment, index)}</Fragment>);
         index += 1;
         continue;
@@ -296,7 +299,7 @@ export function Timeline({
       const group: Array<{ segment: Segment; index: number }> = [];
       while (index < segments.length) {
         const next = segments[index];
-        if (isUserSegment(next)) break;
+        if (standsAlone(next)) break;
         if ((segmentKey(next) || `turn:${index}`) !== key) break;
         group.push({ segment: next, index });
         index += 1;
