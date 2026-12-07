@@ -78,6 +78,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
           client_request_id: clientRequestId,
           interaction_mode: drafts.draftPolicy.interaction_mode,
           permission_mode: drafts.draftPolicy.permission_mode,
+          ...(drafts.draftPolicy.model ? { model: drafts.draftPolicy.model } : {}),
         });
         sessionId = created.session.session_id;
         bind(sessionId);

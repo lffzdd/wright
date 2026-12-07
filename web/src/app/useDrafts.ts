@@ -2,7 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 import type { ExecutionMode } from "../types";
 
-export type DraftPolicy = { interaction_mode: string; permission_mode: string };
+/** Choices made on the new-session screen; `model` stays unset until someone picks one. */
+export type DraftPolicy = { interaction_mode: string; permission_mode: string; model?: string };
 export type UpdateDraft = (owner: string, patch: (current: Draft) => Draft) => void;
 
 /**

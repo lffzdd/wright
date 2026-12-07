@@ -27,7 +27,8 @@ export function WelcomePane({
   git: boolean;
   workLabel: string;
   composer: Pick<ComposerProps,
-    "sendWithModifier" | "projectId" | "models" | "currentModel" | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
+    "sendWithModifier" | "projectId" | "models" | "currentModel" | "modelOverview" | "onModel" | "onManageModels"
+    | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
 }) {
   const tr = useT();
   const applyStarter = (key: (typeof STARTERS)[number][0]) =>

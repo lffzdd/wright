@@ -216,7 +216,9 @@ export default function App() {
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-      currentModel: String(project?.default_model ?? ""),
+      currentModel: drafts.draftPolicy.model || String(project?.default_model ?? ""),
+      modelOverview: settingsView?.models, onManageModels: () => openSettings("models"),
+      onModel: (model) => drafts.chooseDraftPolicy({ model }),
       interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,
       onPolicy: async (body) => drafts.chooseDraftPolicy(body),
       submit: (commandId, prompt, attachmentIds, documentIds, references) =>
