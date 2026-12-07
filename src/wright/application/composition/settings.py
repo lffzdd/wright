@@ -17,9 +17,10 @@ from ...core.paths import (
     user_skills_dir,
     wright_home,
 )
+from ...domain.model.llm.catalog import ModelRouter
 from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
-from ...domain.model.settings import SettingsError, WrightSettings
+from ...domain.model.settings import KnowledgeSettings, SettingsError, WrightSettings
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
@@ -53,6 +54,7 @@ from ..settings.secrets import SecretsService
 from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
+from .knowledge import rebuild_knowledge, try_knowledge_search
 
 _chatgpt_lock = threading.Lock()
 _chatgpt: ChatGPTService | None = None
@@ -191,15 +193,31 @@ def usage_ledger() -> UsageLedger:
     return UsageLedger(wright_home() / "model-usage.sqlite3")
 
 
-def knowledge_status(project_root: Path | None) -> dict:
-    """Sources and index contents for the settings page's knowledge card."""
-    root = project_root or Path.cwd()
+def _knowledge_context(project_root: Path | None) -> tuple[KnowledgeSettings, Path, ModelRouter | None]:
     settings = settings_service(project_root).load()
     try:
         router = model_directory().router(settings.llm)
     except ProviderConfigError:
         router = None
-    return inspect_knowledge(settings.knowledge, root, router=router)
+    return settings.knowledge, project_root or Path.cwd(), router
+
+
+def knowledge_status(project_root: Path | None) -> dict:
+    """Sources and index contents for the settings page's knowledge card."""
+    knowledge, root, router = _knowledge_context(project_root)
+    return inspect_knowledge(knowledge, root, router=router)
+
+
+def knowledge_rebuild(project_root: Path | None) -> dict:
+    """Rebuild the project's knowledge index now; may call the embedding API."""
+    knowledge, root, router = _knowledge_context(project_root)
+    return rebuild_knowledge(knowledge, root, router=router)
+
+
+def knowledge_try_search(project_root: Path | None, query: str, top_k: int) -> dict:
+    """Search the project's knowledge index from the settings page."""
+    knowledge, root, router = _knowledge_context(project_root)
+    return try_knowledge_search(knowledge, root, query, top_k, router=router)
 
 
 def memory_summary(project_root: Path | None) -> dict:

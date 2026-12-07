@@ -12,7 +12,7 @@ from ...domain.model.settings import KnowledgeSettings
 from ...domain.model.tool_definition import Tool
 from ...infrastructure.knowledge import ApiEmbedder, SqliteKnowledgeStore
 from ...infrastructure.tools.knowledge import build_knowledge_tools
-from ..knowledge import KnowledgeBase, resolve_sources
+from ..knowledge import KnowledgeBase, resolve_sources, skipped_files
 
 logger = get_logger(__name__)
 
@@ -81,11 +81,14 @@ def knowledge_status(
     index = knowledge_index_path(project_root)
     documents = chunks = 0
     embedded_with = ""
+    files: list[dict[str, Any]] = []
     if SqliteKnowledgeStore.exists(index):
         store = SqliteKnowledgeStore(index)
         counts = store.chunk_counts()
         documents, chunks = len(counts), sum(counts.values())
         embedded_with = store.get_meta("embedding_model")
+        files = [{"path": path, "status": "indexed", "chunks": count} for path, count in sorted(counts.items())]
+        files += [{"path": path, "status": "skipped", "reason": reason} for path, reason in skipped_files(store)]
     route, problem = openai_style_route(router, knowledge.embedding_model, "embeddings")
     return {
         "enabled": knowledge.enabled,
@@ -96,6 +99,7 @@ def knowledge_status(
             "indexed": bool(route) and embedded_with == route.ref,
         },
         "index": {"path": str(index), "exists": index.is_file(), "documents": documents, "chunks": chunks},
+        "files": files,
         "sources": [
             {"entry": source.entry, "path": source.path, "ok": source.ok, "reason": source.reason}
             for source in sources
@@ -103,4 +107,30 @@ def knowledge_status(
     }
 
 
-__all__ = ["knowledge_status", "open_knowledge_base", "openai_style_route", "optional_knowledge_tools"]
+def rebuild_knowledge(
+    knowledge: KnowledgeSettings, project_root: Path, *, router: ModelRouter | None = None,
+) -> dict[str, Any]:
+    """Build the index again from the files; what changed, then the status the page shows."""
+    base = open_knowledge_base(knowledge, project_root, router=router)
+    report = base.rebuild()
+    return {"report": report.as_dict(), "status": knowledge_status(knowledge, project_root, router=router)}
+
+
+def try_knowledge_search(
+    knowledge: KnowledgeSettings, project_root: Path, query: str, top_k: int = 5,
+    *, router: ModelRouter | None = None,
+) -> dict[str, Any]:
+    """A search from the settings page: the hits as the tool would rank them, with full scores."""
+    base = open_knowledge_base(knowledge, project_root, router=router)
+    hits = base.search(query, top_k=max(1, min(top_k, 10)))
+    return {
+        "mode": base.last_mode,
+        "note": base.search_note(),
+        "hits": [hit.to_dict() for hit in hits],
+    }
+
+
+__all__ = [
+    "knowledge_status", "open_knowledge_base", "openai_style_route", "optional_knowledge_tools",
+    "rebuild_knowledge", "try_knowledge_search",
+]

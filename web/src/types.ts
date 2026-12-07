@@ -578,6 +578,9 @@ export type ModelOverview = {
   role_choices?: string[];
   /** Providers the add form can prefill. */
   templates: ProviderTemplate[];
+  /** Knowledge-base models of ready providers, as provider/model. */
+  embedding_models?: string[];
+  rerank_models?: string[];
 };
 
 export type ChatGPTView = {
@@ -627,12 +630,31 @@ export type PermissionDefaultsView = {
   rules: PermissionRuleRow[];
 };
 
+export type KnowledgeFile =
+  | { path: string; status: "indexed"; chunks: number }
+  | { path: string; status: "skipped"; reason: "too_large" | "binary" | "unreadable" };
+
 export type KnowledgeStatusView = {
   enabled: boolean;
   ready: boolean;
-  search: "keyword";
+  search: "keyword" | "hybrid";
+  /** Why a configured embedding model is not used; indexed when every chunk has its vectors. */
+  embedding?: { model: string; problem: string; indexed: boolean };
   index: { path: string; exists: boolean; documents: number; chunks: number };
+  files?: KnowledgeFile[];
   sources: Array<{ entry: string; path: string; ok: boolean; reason: "" | "missing" | "outside_project" }>;
+};
+
+export type KnowledgeHitView = {
+  content: string; score: number; source: string; line: number | null;
+  chunk_index: number | null; chunk_total: number | null;
+};
+
+export type KnowledgeSearchView = { mode: "keyword" | "hybrid"; note: string; hits: KnowledgeHitView[] };
+
+export type KnowledgeRebuildView = {
+  report: { added: string[]; updated: string[]; removed: string[]; unchanged: number; truncated: boolean };
+  status: KnowledgeStatusView;
 };
 
 export type MemorySummaryView = {

@@ -7,6 +7,7 @@ import { AccentSwatches, MessageSizeSetting } from "./AppearanceControls";
 import { note, present, settingTerms, type Entry, type SectionContext } from "./entries";
 import { choiceLabel, TextSetting } from "./fields";
 import { KnowledgeStatusCard, MemorySummaryCard } from "./KnowledgeAndMemoryCards";
+import { KnowledgeModelPicker } from "./KnowledgeIndexTools";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 
@@ -143,19 +144,32 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
+function embeddingRow(ctx: SectionContext): Entry | null {
+  const item = ctx.runtime.item("knowledge.embedding_model");
+  if (!item) return null;
+  const models = ctx.runtime.view?.models?.embedding_models ?? [];
+  return ctx.row("knowledge.embedding_model", {
+    showMenu: false,
+    control: ({ label, stored, disabled, apply }) => <KnowledgeModelPicker label={label}
+      value={String(stored ?? item.value ?? "")} models={models} disabled={disabled} apply={apply} />,
+  });
+}
+
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   const knowledgeOn = Boolean(ctx.runtime.item("knowledge.enabled")?.value);
   const paths = ctx.runtime.item("knowledge.paths")?.value;
+  const embedding = ctx.runtime.item("knowledge.embedding_model")?.value;
   const statusCard: Entry | false = knowledgeOn && !ctx.searching && {
     id: "knowledge-status",
     terms: "",
-    node: <KnowledgeStatusCard projectId={ctx.projectId} refreshKey={JSON.stringify(paths ?? null)} />,
+    node: <KnowledgeStatusCard projectId={ctx.projectId}
+      refreshKey={JSON.stringify([paths ?? null, embedding ?? null])} />,
   };
   return present([
     ctx.row("knowledge.enabled"),
     statusCard,
     ...(knowledgeOn || ctx.searching
-      ? [ctx.row("knowledge.paths")]
+      ? [ctx.row("knowledge.paths"), embeddingRow(ctx)]
       : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
   ]);
 }

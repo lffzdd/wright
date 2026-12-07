@@ -1,7 +1,8 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
   ChangePatch,
-  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView, KnowledgeStatusView,
+  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView,
+  KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, UserTerminal, UserTerminalsView,
@@ -56,6 +57,12 @@ export const api = {
   }),
   modelUsage: () => json<ModelUsageView>("/api/v1/settings/usage"),
   knowledgeStatus: (projectId: string | null) => json<KnowledgeStatusView>(`${settingsPath(projectId)}/knowledge/status`),
+  knowledgeRebuild: (projectId: string | null) => json<KnowledgeRebuildView>(
+    `${settingsPath(projectId)}/knowledge/rebuild`, { method: "POST", body: JSON.stringify({}) },
+  ),
+  knowledgeSearch: (projectId: string | null, query: string, topK = 5) => json<KnowledgeSearchView>(
+    `${settingsPath(projectId)}/knowledge/search`, { method: "POST", body: JSON.stringify({ query, top_k: topK }) },
+  ),
   memorySummary: (projectId: string | null) => json<MemorySummaryView>(`${settingsPath(projectId)}/memory/summary`),
   release: () => json<{ current: string; latest: string | null; available: boolean; url?: string }>("/api/v1/settings/release"),
   health: () => json<{ ok: boolean }>("/api/v1/health", { cache: "no-store" }),

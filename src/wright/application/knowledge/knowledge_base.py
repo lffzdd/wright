@@ -22,6 +22,7 @@ rather than ranking only the documents that happen to have vectors.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 import time
@@ -46,6 +47,7 @@ _SKIPPED_DIRS = frozenset({
     "node_modules", "__pycache__", "dist", "build", "target", "venv", ".venv", "site-packages",
 })
 _MODEL_KEY = "embedding_model"
+_SKIPPED_KEY = "skipped_files"
 
 
 @dataclass(frozen=True)
@@ -64,8 +66,25 @@ class RefreshReport:
     updated: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     unchanged: int = 0
-    skipped: int = 0
+    # Files under knowledge.paths left out of the index, with why: too_large, binary, unreadable.
+    skipped: list[tuple[str, str]] = field(default_factory=list)
     truncated: bool = False
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "added": self.added, "updated": self.updated, "removed": self.removed,
+            "unchanged": self.unchanged, "truncated": self.truncated,
+            "skipped": [{"path": path, "reason": reason} for path, reason in self.skipped],
+        }
+
+
+def skipped_files(store: KnowledgeStore) -> list[tuple[str, str]]:
+    """What the last refresh left out of the index, and why."""
+    try:
+        items = json.loads(store.get_meta(_SKIPPED_KEY) or "[]")
+        return [(str(path), str(reason)) for path, reason in items]
+    except (ValueError, TypeError):
+        return []
 
 
 def resolve_sources(root: Path, entries: Sequence[str]) -> list[SourceStatus]:
@@ -128,6 +147,15 @@ class KnowledgeBase:
     def refresh(self) -> RefreshReport:
         """Bring the index in line with the files; returns what changed."""
         with self._lock:
+            report = self._refresh()
+            self._last_refresh = self._clock()
+            return report
+
+    def rebuild(self) -> RefreshReport:
+        """Drop the index and build it again from the files, re-embedding everything."""
+        with self._lock:
+            self.store.remove_documents(list(self.store.documents()))
+            self.store.set_meta(_MODEL_KEY, "")
             report = self._refresh()
             self._last_refresh = self._clock()
             return report
@@ -204,7 +232,10 @@ class KnowledgeBase:
             try:
                 stat = path.stat()
             except OSError:
-                report.skipped += 1
+                report.skipped.append((relative, "unreadable"))
+                continue
+            if stat.st_size > MAX_FILE_BYTES:
+                report.skipped.append((relative, "too_large"))
                 continue
             previous = stored.get(relative)
             if (
@@ -216,11 +247,11 @@ class KnowledgeBase:
             try:
                 data = path.read_bytes()
             except OSError:
-                report.skipped += 1
+                report.skipped.append((relative, "unreadable"))
                 continue
             text = _text(data)
             if text is None:
-                report.skipped += 1
+                report.skipped.append((relative, "binary"))
                 continue
             digest = hashlib.sha256(data).hexdigest()
             document = StoredDocument(relative, digest, stat.st_size, stat.st_mtime_ns)
@@ -233,9 +264,11 @@ class KnowledgeBase:
                 missing_vectors = True
             self.store.put_document(document, chunks)
             (report.updated if previous is not None else report.added).append(relative)
-        gone = sorted(set(stored) - seen)
+        indexed = {relative for relative, _reason in report.skipped}
+        gone = sorted(set(stored) - (seen - indexed))
         self.store.remove_documents(gone)
         report.removed = gone
+        self.store.set_meta(_SKIPPED_KEY, json.dumps(report.skipped))
         if missing_vectors:
             # Re-embed everything once the API answers again.
             if self.store.get_meta(_MODEL_KEY):
@@ -287,8 +320,7 @@ class KnowledgeBase:
 
 def _walk(path: Path) -> Iterator[Path]:
     if path.is_file():
-        if path.stat().st_size <= MAX_FILE_BYTES:
-            yield path
+        yield path
         return
     for directory, folders, files in os.walk(path):
         folders[:] = sorted(name for name in folders if not name.startswith(".") and name not in _SKIPPED_DIRS)
@@ -296,11 +328,8 @@ def _walk(path: Path) -> Iterator[Path]:
             if name.startswith("."):
                 continue
             candidate = Path(directory) / name
-            try:
-                if candidate.is_file() and candidate.stat().st_size <= MAX_FILE_BYTES:
-                    yield candidate
-            except OSError:
-                continue
+            if candidate.is_file():
+                yield candidate
 
 
 def _text(data: bytes) -> str | None:
@@ -342,4 +371,4 @@ def _fuse(rankings: Sequence[Sequence[tuple[KnowledgeChunk, float]]]) -> list[tu
     return [(chunks[key], scores[key]) for key in ordered]
 
 
-__all__ = ["KnowledgeBase", "RefreshReport", "SourceStatus", "resolve_sources"]
+__all__ = ["KnowledgeBase", "RefreshReport", "SourceStatus", "resolve_sources", "skipped_files"]

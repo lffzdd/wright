@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 
-from wright.application.knowledge import KnowledgeBase
+from wright.application.knowledge import KnowledgeBase, skipped_files
+from wright.application.knowledge.knowledge_base import MAX_FILE_BYTES
 from wright.domain.model.knowledge import KnowledgeChunk, StoredDocument
 from wright.infrastructure.knowledge.sqlite_store import (
     SqliteKnowledgeStore,
@@ -141,6 +142,31 @@ def test_binary_hidden_dependency_and_outside_files_are_skipped(tmp_path):
     assert [(source.entry, source.reason) for source in base.sources()] == [
         ("docs", ""), ("../outside.md", "outside_project"),
     ]
+
+
+
+def test_skipped_files_are_recorded_with_why_and_a_file_that_turns_binary_leaves(tmp_path):
+    project = tmp_path / "project"
+    _write(project / "docs" / "ok.md", "kept text\n")
+    _write(project / "docs" / "huge.md", "x" * (MAX_FILE_BYTES + 1))
+    base, store = _base(tmp_path)
+    report = base.refresh()
+    assert report.skipped == [("docs/huge.md", "too_large")]
+    assert skipped_files(store) == [("docs/huge.md", "too_large")]
+
+    (project / "docs" / "ok.md").write_bytes(b"\x00now binary")
+    base.refresh()
+    assert set(store.documents()) == set()
+    assert dict(skipped_files(store))["docs/ok.md"] == "binary"
+
+
+def test_rebuild_reindexes_every_file(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy steps\n")
+    base, store = _base(tmp_path)
+    base.refresh()
+    store.put.clear()
+    report = base.rebuild()
+    assert report.added == ["docs/a.md"] and store.put == ["docs/a.md"]
 
 
 def test_search_refreshes_at_most_once_per_interval(tmp_path):

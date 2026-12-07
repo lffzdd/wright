@@ -279,7 +279,9 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
 | `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
-| `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, and how many documents and chunks the index holds |
+| `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, how many documents and chunks the index holds, each file's state (indexed, or skipped and why), and whether search is hybrid |
+| `POST /settings/knowledge/rebuild` | drop the index and build it again; may call the embedding API |
+| `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |
