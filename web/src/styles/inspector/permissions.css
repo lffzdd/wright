@@ -1,7 +1,6 @@
 /* Permissions tab: decisions, grants, sandbox and policy. */
 
 /* Inspector panel: tabs, overview, task, context, files, changes, permissions. */
-.audit-note { color: var(--text-muted); font-size: var(--text-xs); }
 .policy-card.warn { background: color-mix(in srgb, var(--warning) 10%, transparent); border-color: color-mix(in srgb, var(--warning) 30%, transparent); }
 .policy-card small { color: var(--text-muted); font-size: var(--text-2xs); }
 

@@ -1,6 +1,6 @@
 import { present, t } from "../../i18n";
 import type { Interaction } from "../../types";
-import { commandRuleDetails, commandRuleLabel, networkRuleLabel } from "./permission-resource";
+import { commandRuleDetails, commandRuleLabel, networkRuleLabel, programName } from "./permission-resource";
 
 export type Choice = NonNullable<Interaction["choices"]>[number];
 export type Action = "shell" | "network" | "http" | "file_write" | "file_read" | "tool";
@@ -66,7 +66,13 @@ export function describeChoice(choice: Choice, root?: string): string {
     const [command] = choice.scope.split(" · ");
     return t("web.approval.rule_shell", { command: command || choice.scope, lifetime });
   }
-  if (kind === "command") return `${commandRuleLabel(choice.resource ?? {}, choice.scope)} · ${lifetime}`;
+  if (kind === "command") {
+    // The program's name reads better than its full path; the path stays in the button's tooltip.
+    const resource = choice.resource ?? {};
+    const argv = resource.argv ?? [];
+    const short = argv.length ? { ...resource, argv: [programName(argv[0]), ...argv.slice(1)] } : resource;
+    return `${commandRuleLabel(short, choice.scope)} · ${lifetime}`;
+  }
   if (kind === "sandbox_network") {
     return t("web.approval.rule_sandbox_network", { lifetime });
   }
@@ -130,7 +136,7 @@ export function directoryLevels(choices: Choice[]): Record<string, Choice[]> {
 
 const LIFETIME_ORDER: Record<string, number> = { session: 0, project: 1, user: 2 };
 const KIND_ORDER: Record<string, number> = {
-  file: 0, directory: 1, sandbox_network: 2, shell: 3, command: 4, network: 5, tool: 6,
+  file: 0, directory: 1, shell: 3, command: 4, network: 5, tool: 6, sandbox_network: 7,
 };
 
 /** Narrow and short-lived first: the list reads from least to most authority. */
@@ -168,7 +174,7 @@ export function approvalReason(interaction: Interaction, risks: string[], outsid
 export function quickRuleDetails(quick: Choice | undefined, host: boolean): string {
   if (quick?.resource_kind === "command") {
     const boundary = t(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary");
-    return `${commandRuleDetails(quick.resource ?? {})} ${boundary}`;
+    return [commandRuleDetails(quick.resource ?? {}), boundary].filter(Boolean).join(" ");
   }
   return quick?.resource_kind === "directory" ? t("web.approval.directory_recursive") : "";
 }
@@ -179,4 +185,19 @@ export function keptChoiceLabel(choiceId: string, choices: Choice[], root?: stri
   if (choiceId === "allow_once") return t("web.allow_once");
   const choice = choices.find((item) => item.id === choiceId) ?? { id: choiceId, label: choiceId, scope: "", persistence: "" };
   return describeChoice(choice, root);
+}
+
+/** Remote git operations; other git subcommands stay local. */
+const GIT_REMOTE = /(^|[\s;&|(])git\s+(clone|fetch|pull|push|ls-remote|submodule)\b/;
+const NETWORK_PROGRAMS = /(^|[\s;&|(])(ssh|scp|sftp|rsync|ping|nc|telnet|ftp|gh)\b/;
+
+/**
+ * Whether a shell command looks like it reaches the network, so the card puts
+ * "also allow network" next to the buttons. Other commands keep it under More options.
+ */
+export function mayNeedNetwork(interaction: Interaction): boolean {
+  const flags = interaction.risk_flags ?? [];
+  if (flags.includes("network_fetch") || flags.includes("package_manager")) return true;
+  const command = interaction.command || interaction.subject || "";
+  return GIT_REMOTE.test(command) || NETWORK_PROGRAMS.test(command);
 }

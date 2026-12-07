@@ -13,8 +13,28 @@ export function commandRuleLabel(resource: PermissionResource, fallback: string)
   return t("web.grant_line.argv_prefix", { prefix: argv.length ? commandArguments(argv) : fallback });
 }
 
+/** Programs that run code they are given, so "any arguments" also means "any code". */
+const RUNS_CODE = new Set([
+  "bash", "sh", "zsh", "fish", "dash", "ksh", "pwsh", "powershell", "cmd", "env", "xargs", "sudo", "find",
+  "python", "python3", "node", "deno", "bun", "ruby", "perl", "php", "lua", "java", "osascript",
+  "npm", "npx", "pnpm", "yarn", "make", "cargo", "go", "uv", "uvx", "pip", "pip3", "poetry", "gradle", "mvn",
+]);
+
+/** The file name of a program path, without a Windows .exe suffix. */
+export function programName(path: string): string {
+  return (path.split(/[\\/]/).pop() || path).replace(/\.exe$/i, "");
+}
+
+/** Whether a program reads its arguments as code to run (interpreters, shells, task runners). */
+export function runsCode(path: string): boolean {
+  return RUNS_CODE.has(programName(path).toLowerCase().replace(/[\d.]+$/, ""));
+}
+
+/** What an "any arguments" or prefix rule covers beyond its label; empty when the label says it all. */
 export function commandRuleDetails(resource: PermissionResource): string {
-  return t(resource.command_match === "executable" ? "web.approval.executable_details" : "web.approval.prefix_details");
+  if (resource.command_match !== "executable") return t("web.approval.prefix_details");
+  const programs = resource.programs?.length ? resource.programs : resource.argv ?? [];
+  return programs.some(runsCode) ? t("web.approval.executable_details") : "";
 }
 
 export function networkRuleLabel(resource: PermissionResource, fallback: string, methods?: string[]): string {

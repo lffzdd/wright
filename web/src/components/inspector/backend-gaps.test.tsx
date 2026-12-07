@@ -91,7 +91,8 @@ describe("backend data in workspace panels", () => {
     render(toolCardFromState({ call_id: "c", name: "edit", phase: "succeeded", data: { diff: "", additions: 0, deletions: 0, diff_truncated: false } }, undefined, undefined, true));
     expect(screen.getByText("No textual diff.")).toBeTruthy();
     render(<InteractionCard sessionId="s" interaction={{ request_id: "permission", kind: "permission", choices: [{ id: "deny", label: "Deny", scope: "invocation", persistence: "none" }] }} respond={async () => true} />);
-    expect(screen.getByText(/Permission requests and decisions are recorded/)).toBeTruthy();
+    // The audit note is the header's tooltip rather than a line on every card.
+    expect(document.querySelector(".approval-head")?.getAttribute("title")).toMatch(/Permission requests and decisions are recorded/);
   });
 
   it("updates elapsed time while live and freezes a history preview", async () => {

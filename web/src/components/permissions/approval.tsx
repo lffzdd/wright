@@ -21,7 +21,7 @@ import { Select } from "../ui/Select";
 import { commandRuleDetails } from "./permission-resource";
 import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
-  isMac, keptChoiceLabel, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
+  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
 
 export { DIGIT_ARM_MS, describeChoice, displayPath, quickChoice } from "./approvalChoices";
@@ -62,6 +62,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const deny = choices.find((choice) => choice.id === "deny");
   const once = choices.find((choice) => choice.id === "allow_once");
   const onceNetwork = host ? undefined : choices.find((choice) => choice.id === "allow_once_network");
+  // Most commands never touch the network; for them the option waits under More options.
+  const networkUp = Boolean(onceNetwork) && mayNeedNetwork(interaction);
   const remembered = useMemo(
     () => choices.filter((choice) => !["deny", "allow_once", "allow_once_network"].includes(choice.id)),
     [choices],
@@ -121,7 +123,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const quickShown = Boolean(quick) && (!network || quick?.resource_kind === "sandbox_network");
   const sessionButton = quick && quickShown && <button type="button"
     className={`perm-choice session${longRule ? " long" : ""}`} disabled={busy || shellBlocked}
-    onClick={() => choose(quick.id)} title={describeChoice(quick, root)}>
+    onClick={() => choose(quick.id)} title={quick.resource_kind === "command" ? quick.scope : describeChoice(quick, root)}>
     {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
   </button>;
 
@@ -135,6 +137,14 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       window.setTimeout(() => setCopied(false), 1200);
     }).catch(() => undefined);
   };
+  const sandboxPaths = (interaction.sandbox_readable ?? [])
+    .map((path) => displayPath(path, root))
+    .map((path) => path === "." ? tr("web.sandbox.this_project") : path);
+  const networkToggle = onceNetwork && <label className="approval-toggle">
+    <input type="checkbox" checked={network} onChange={(event) => setNetwork(event.target.checked)} disabled={busy || shellBlocked} />
+    <Icon name="globe" size={13} />
+    <span>{tr("web.approval.with_network")}<small>{tr("web.approval.with_network_hint")}</small></span>
+  </label>;
   let onceText = "web.allow_once";
   if (network) onceText = "web.allow_once_network";
   else if (action === "network") onceText = "web.approval.allow_for_command";
@@ -156,7 +166,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         }
       }}
     >
-      <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`}>
+      <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`} title={tr("web.audit_recorded")}>
         {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
         <h3 id={headingId}>{compact ? tr("web.approval.headline") : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" })}</h3>
         {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
@@ -174,8 +184,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         {action === "network" && <p className="approval-meta">{tr("web.approval.network_host_note")}</p>}
         {action === "shell" && interaction.cwd && displayPath(interaction.cwd, root) !== "." && <p className="approval-meta">{tr("web.approval.in_folder", { path: displayPath(interaction.cwd, root) })}</p>}
         {action === "shell" && host && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
-        {action === "shell" && !host && Boolean(interaction.sandbox_readable?.length) && <div className="sandbox-scope">
-          <span title={tr("web.sandbox.scope_note")}>{tr("web.sandbox.scope_short", { paths: interaction.sandbox_readable!.map((path) => displayPath(path, root)).join(", ") })}</span>
+        {action === "shell" && !host && sandboxPaths.length > 0 && <div className="sandbox-scope">
+          <span title={tr("web.sandbox.scope_note")}>{tr("web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
         {interaction.preview && <details className="permission-preview approval-preview" open={action === "file_write"}>
@@ -199,14 +209,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           {shell.error && <button type="button" className="text-button" disabled={Boolean(shell.busy)} onClick={shell.refresh}>{tr("web.sandbox.refresh")}</button>}
         </div>}
 
-        {onceNetwork && <label className="approval-toggle">
-          <input type="checkbox" checked={network} onChange={(event) => setNetwork(event.target.checked)} disabled={busy || shellBlocked} />
-          <Icon name="globe" size={13} />
-          <span>{tr("web.approval.with_network")}<small>{tr("web.approval.with_network_hint")}</small></span>
-        </label>}
+        {networkUp && networkToggle}
 
         {error && <p className="form-error" role="alert">{error}</p>}
-        <small className="audit-note">{tr("web.audit_recorded")}</small>
       </div>
 
       <footer className="approval-actions perm-actions">
@@ -222,10 +227,11 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           {tr(more ? "web.approval.fewer_options" : "web.approval.more_options")}
         </button>}
         {longRule && sessionButton}
-        {quickNote && (!network || quick?.resource_kind === "sandbox_network") && <small className="approval-quick-note">{quickNote}</small>}
+        {quickNote && !more && (!network || quick?.resource_kind === "sandbox_network") && <small className="approval-quick-note">{quickNote}</small>}
       </footer>
 
       {more && <div className="approval-more">
+        {!networkUp && networkToggle}
         {network && <p className="hint" role="status">{tr("web.network_remember_sandbox")}</p>}
         <fieldset disabled={busy}>
           <legend>{tr("web.approval.remember_legend")}</legend>
@@ -243,8 +249,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
               {choice.resource_kind === "directory" && <><br /><small>{tr("web.approval.directory_recursive")}</small></>}
               {choice.resource_kind === "sandbox_network" && <><br /><small>{tr("web.approval.sandbox_network_details")}</small></>}
               {(choice.resource_kind === "command" || choice.resource_kind === "shell") && <><br /><small>
-                {choice.resource_kind === "command" && `${commandRuleDetails(choice.resource ?? {})} `}
-                {tr(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary")}
+                {[
+                  choice.resource_kind === "command" ? commandRuleDetails(choice.resource ?? {}) : "",
+                  tr(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary"),
+                ].filter(Boolean).join(" ")}
               </small></>}
               {choice.resource_kind === "tool" && <><br /><small>{tr("web.approval.tool_operations", { operations: (choice.operations ?? []).map((operation) => tr(`web.operation.${operation}`)).join(", ") })}</small></>}
             </span>

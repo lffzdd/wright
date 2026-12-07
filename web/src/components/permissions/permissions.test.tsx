@@ -227,8 +227,9 @@ it("can deny a Shell request even when isolation is unavailable", async () => {
 
 it("network opt-in can remember sandbox network and cannot silently save offline authority", async () => {
   vi.spyOn(api, "grants").mockResolvedValue(readyGrants);
+  const interaction = { ...shellInteraction, risk_flags: ["executes_shell", "network_fetch"] };
   const respond = vi.fn(() => new Promise<boolean>(() => undefined));
-  render(<InteractionCard sessionId="s" interaction={shellInteraction} respond={respond} />);
+  render(<InteractionCard sessionId="s" interaction={interaction} respond={respond} />);
   await waitFor(() => expect((screen.getByRole("button", { name: /Allow once/i }) as HTMLButtonElement).disabled).toBe(false));
   expect(screen.getByRole("button", { name: /Allow “echo hello” for this session/ })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox"));
@@ -244,12 +245,25 @@ it("network opt-in can remember sandbox network and cannot silently save offline
 
 it("saves sandbox network from the session button while network is selected", async () => {
   vi.spyOn(api, "grants").mockResolvedValue(readyGrants);
+  const interaction = { ...shellInteraction, risk_flags: ["executes_shell", "network_fetch"] };
   const respond = vi.fn().mockResolvedValue(true);
-  render(<InteractionCard sessionId="s" interaction={shellInteraction} respond={respond} />);
+  render(<InteractionCard sessionId="s" interaction={interaction} respond={respond} />);
   await waitFor(() => expect((screen.getByRole("button", { name: /Allow once/i }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: /Allow sandbox network for this session/ }));
   await waitFor(() => expect(respond).toHaveBeenCalledWith("shell", "allow_session_sandbox_network"));
+});
+
+it("keeps the network option under More options for a command that does not look networked", async () => {
+  vi.spyOn(api, "grants").mockResolvedValue(readyGrants);
+  render(<InteractionCard sessionId="s" interaction={shellInteraction} respond={vi.fn()} />);
+  await waitFor(() => expect((screen.getByRole("button", { name: /Allow once/i }) as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.queryByText(/recorded in the session log/)).toBeNull();
+  fireEvent.click(screen.getByText("More options"));
+  expect(screen.getByRole("checkbox", { name: /network/i })).toBeTruthy();
+  const options = [...document.querySelectorAll(".approval-option")].map((row) => row.textContent ?? "");
+  expect(options.at(-1)).toMatch(/Sandbox network/);
 });
 
 it("shows only the facts that change the decision, localized", async () => {
@@ -296,7 +310,7 @@ it("makes arbitrary interpreter arguments and subprocesses explicit before quick
   render(<InteractionCard sessionId="s" root="/project" interaction={{ ...shellInteraction, command: "python -c 'print(1)'", choices: [...shellInteraction.choices!, executableChoice] }} respond={respond} />);
   expect(screen.getByText(/Includes running interpreter code and scripts/).textContent).toContain("launch subprocesses");
   expect(screen.getByText(/Offline and limited by the OS sandbox/)).toBeTruthy();
-  const button = screen.getByRole("button", { name: /Allow any arguments for \/usr\/bin\/python.*for this session/ });
+  const button = screen.getByRole("button", { name: /Allow any arguments for python.*for this session/ });
   await waitFor(() => expect(button).toHaveProperty("disabled", false));
   fireEvent.click(button);
   await waitFor(() => expect(respond).toHaveBeenCalledWith("shell", executableChoice.id));
@@ -308,8 +322,8 @@ it("defaults to the session rule, preserving exact commands and explicit long-te
   const project = { ...executableChoice, id: "allow_project_command_executable", lifetime: "project" };
   render(<InteractionCard sessionId="s" interaction={{ ...shellInteraction, choices: [...shellInteraction.choices!, executableChoice, project] }} respond={respond} />);
   fireEvent.click(screen.getByText("More options"));
-  expect(screen.getByLabelText(/Any arguments for \/usr\/bin\/python · for this session/)).toHaveProperty("checked", true);
-  expect(screen.getByLabelText(/Any arguments for \/usr\/bin\/python · in this project/)).toHaveProperty("checked", false);
+  expect(screen.getByLabelText(/Any arguments for python · for this session/)).toHaveProperty("checked", true);
+  expect(screen.getByLabelText(/Any arguments for python · in this project/)).toHaveProperty("checked", false);
   const exact = screen.getByLabelText(/“echo hello” for this session/);
   fireEvent.click(exact);
   await waitFor(() => expect(screen.getByRole("button", { name: "Save and allow" })).toHaveProperty("disabled", false));
@@ -320,8 +334,8 @@ it("defaults to the session rule, preserving exact commands and explicit long-te
 it("recommends a bounded argument prefix when offered without hiding the executable option", () => {
   const prefix = { ...executableChoice, id: "prefix", resource: { ...executableChoice.resource, argv: ["/usr/bin/git", "status"], command_match: "argv_prefix" } };
   expect(quickChoice([executableChoice, prefix], false)?.id).toBe("prefix");
-  expect(describeChoice(prefix)).toContain("any following arguments for /usr/bin/git status");
-  expect(describeChoice(executableChoice)).toContain("any arguments for /usr/bin/python");
+  expect(describeChoice(prefix)).toContain("any following arguments for git status");
+  expect(describeChoice(executableChoice)).toContain("any arguments for python");
 });
 
 it("distinguishes HTTP origin from exact path and recommends all paths with the current method", async () => {
@@ -359,7 +373,7 @@ it("renders and revokes command, HTTP path and named tool records using server i
 
 it("localizes broad program, HTTP path and recursive directory scope in Chinese", () => {
   setLocale("zh-CN");
-  expect(describeChoice(executableChoice)).toContain("任意参数运行 /usr/bin/python");
+  expect(describeChoice(executableChoice)).toContain("任意参数运行 python");
   expect(describeGrant({ id: "http", source: "session", lifetime: "session", resource_kind: "network", target: "https://example.com/api", operations: ["network_read"], recursive: false, resource: { path_match: "exact", methods: ["GET"] } })).toBe("仅对路径 https://example.com/api 的 GET 请求（查询参数不限）");
   render(<InteractionCard sessionId="s" interaction={{ request_id: "file", kind: "permission", choices }} respond={vi.fn()} />);
   fireEvent.click(screen.getByText("更多选项"));
@@ -420,12 +434,15 @@ it("describes a sandbox network grant", () => {
   expect(describeChoice({ id: "allow_session_sandbox_network", label: "Session", scope: "Sandbox network", persistence: "", lifetime: "session", resource_kind: "sandbox_network" })).toContain("sandbox network for this session");
 });
 
-it("names program rules by program and keeps the shared caveat in each row's tooltip", () => {
+it("names program rules by program and keeps the interpreter caveat for interpreters", () => {
   const rule = (id: string, path: string) => ({ id, source: "project", lifetime: "project" as const, resource_kind: "command", target: path, operations: ["shell"], recursive: false, resource: { ...executableChoice.resource, argv: [path] } });
-  render(<PermissionGrants sessionId="s" grants={{ ...readyGrants, grants: [rule("a", "/opt/homebrew/bin/git"), rule("b", "/usr/bin/tail")] }} update={vi.fn()} />);
-  expect(screen.getByText("git *")).toBeTruthy();
+  render(<PermissionGrants sessionId="s" grants={{ ...readyGrants, grants: [rule("a", "/opt/homebrew/bin/python3"), rule("b", "/usr/bin/tail")] }} update={vi.fn()} />);
+  expect(screen.getByText("python3 *")).toBeTruthy();
   expect(screen.getByText("tail *")).toBeTruthy();
-  for (const row of document.querySelectorAll(".rule-row")) expect(row.getAttribute("title")).toContain(commandRuleDetails(executableChoice.resource));
+  // Only a program that runs code it is given carries the interpreter caveat.
+  const [python, tail] = [...document.querySelectorAll(".rule-row")].map((row) => row.getAttribute("title") ?? "");
+  expect(python).toContain(commandRuleDetails(executableChoice.resource));
+  expect(tail).not.toContain(commandRuleDetails(executableChoice.resource));
 });
 
 it("lists saved grants, then the policy's ask and deny rules once each, and lets user and project restrictions be removed", async () => {

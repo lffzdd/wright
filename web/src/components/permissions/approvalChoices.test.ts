@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { describeChoice, mayNeedNetwork, quickRuleDetails, type Choice } from "./approvalChoices";
+
+const program = (path: string): Choice => ({
+  id: "allow_session_command_executable", label: `any arguments for ${path}`, scope: `${path} *`, persistence: "Session",
+  lifetime: "session", resource_kind: "command", operations: ["shell"],
+  resource: { kind: "command", command_match: "executable", argv: [path], cwd: "/p", sandbox_key: "offline", dialect: "posix" },
+});
+
+describe("approval choices", () => {
+  it("names a program rule by the program, not its full path", () => {
+    expect(describeChoice(program("/usr/bin/wc"))).toBe("any arguments for wc · for this session");
+  });
+
+  it("warns that any arguments means any code only for programs that run code", () => {
+    expect(quickRuleDetails(program("/usr/bin/wc"), false)).toBe("Offline and limited by the OS sandbox.");
+    expect(quickRuleDetails(program("/usr/bin/python3.12"), false)).toMatch(/^Includes running interpreter code/);
+  });
+
+  it("puts the network option up front only for commands that look networked", () => {
+    const shell = (command: string, flags: string[] = []) => ({ request_id: "r", kind: "permission" as const, command, risk_flags: flags });
+    expect(mayNeedNetwork(shell("wc -l docs/release.md"))).toBe(false);
+    expect(mayNeedNetwork(shell("git status && git push origin main"))).toBe(true);
+    expect(mayNeedNetwork(shell("ssh host uptime"))).toBe(true);
+    expect(mayNeedNetwork(shell("npm install", ["package_manager"]))).toBe(true);
+    expect(mayNeedNetwork(shell("curl -s example.com", ["network_fetch"]))).toBe(true);
+    expect(mayNeedNetwork(shell("ls github"))).toBe(false);
+  });
+});

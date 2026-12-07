@@ -88,7 +88,7 @@ function grantTitle(grant: Grant): string {
     parts.push(t(boundary));
   }
   if (grant.lifetime === "user") parts.push(t("web.cross_project"));
-  return parts.join(" · ");
+  return parts.filter(Boolean).join(" · ");
 }
 
 const GRANT_LIFETIMES = ["session", "project", "user"] as const;
