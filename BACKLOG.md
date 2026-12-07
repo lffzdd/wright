@@ -5,12 +5,6 @@
 
 ## 工具加载
 
-### 占位 schema 的提示句可以挪进 system prompt
-- 现状：每个延迟工具的占位都带一句 "Parameters are omitted here; call tool_search with this name before first use."，实测每个占位约 58 token，这句占了不少
-- 为什么没做：占位在缓存前缀里，实际花费很小
-- 什么时候做：延迟工具接近占位上限，或接入不做前缀缓存的服务商时
-- 相关：`src/wright/domain/protocol.py`（`_STUB_HINT`）、`src/wright/domain/prompt.py`
-
 ### 占位上限 64 是写死的
 - 现状：`DEFERRED_STUB_LIMIT = 64`，不看服务商的函数个数上限，也不看基础工具有多少
 - 为什么没做：目前工具数远低于 OpenAI 每次请求 128 个函数的上限

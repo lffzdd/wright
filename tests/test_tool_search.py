@@ -160,9 +160,8 @@ def test_encode_tools_sends_deferred_tools_as_stubs():
     assert [item["name"] for item in schemas] == ["read", "special"]
     stub = schemas[1]
     assert stub["parameters"] == {"type": "object"}
-    assert stub["description"].startswith("Run a specialized job.")
-    assert "many options" not in stub["description"]
-    assert "tool_search" in stub["description"]
+    # Only the first sentence: the system prompt says once that stubs need tool_search first.
+    assert stub["description"] == "Run a specialized job."
     assert names["special"] == "special"
 
 

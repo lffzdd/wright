@@ -13,7 +13,6 @@ from .model.tool_names import LEGACY_TOOL_NAMES
 # number of functions per request (OpenAI: 128), and baseline tools need room.
 DEFERRED_STUB_LIMIT = 64
 STUB_PARAMETERS: dict = {"type": "object"}
-_STUB_HINT = "Parameters are omitted here; call tool_search with this name before first use."
 
 
 def build_tool_results_messages(
@@ -53,7 +52,8 @@ def _stub_description(description: str) -> str:
     sentence = match.group(1) if match else line
     if len(sentence) > 160:
         sentence = sentence[:157].rstrip() + "..."
-    return f"{sentence} {_STUB_HINT}".strip()
+    # The system prompt says once that stubs need tool_search first; repeating it per stub costs tokens.
+    return sentence.strip()
 
 
 def encode_tools(

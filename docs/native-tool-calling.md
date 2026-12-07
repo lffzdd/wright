@@ -79,7 +79,7 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
 
 `defer_to_model=True` 的工具（MCP、定时任务、子 Agent 管理、部分记忆工具等）
 已注册、受权限约束，但完整 schema 不进入请求的 `tools` 参数。`encode_tools`
-只给它们发一个占位：真实名称、描述的第一句，参数是 `{"type": "object"}`。
+只给它们发一个占位：真实名称、描述的第一句，参数是 `{"type": "object"}`。"先用 `tool_search` 取 schema"的提示只在系统提示词里说一次，不在每个占位里重复。
 模型这样使用它们：
 
 1. `tool_search(query | names | name)` 返回匹配工具的完整 schema（名称、描述、参数；`name` 是只查一个时 `names` 的写法），
