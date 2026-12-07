@@ -22,7 +22,7 @@ from wright.domain.model.llm.anthropic_adapter import (
 from wright.domain.model.llm.model_errors import resolve_transport
 from wright.domain.model.llm.provider_usage import usage_from_provider
 from wright.domain.model.llm.wire import assistant_message
-from wright.infrastructure.llm.anthropic_client import sdk_base_url
+from wright.infrastructure.llm.anthropic_client import STREAM_MAX_TOKENS, sdk_base_url
 from wright.infrastructure.llm.llm import LLMClient
 
 TOOLS = (
@@ -272,3 +272,13 @@ def test_non_streaming_request_and_truncation_is_not_executable():
 def test_thinking_settings_by_model(model, adaptive, binding):
     assert supports_adaptive_thinking(model) is adaptive
     assert checks_thinking_binding(model) is binding
+
+
+def test_the_messages_transport_reports_the_output_limit_it_asks_for():
+    client = LLMClient(base_url="https://api.anthropic.com/v1/", api_key="sk-ant-test", model="claude-opus-5-5")
+    assert client.transport_name == "messages"
+    assert client.output_limit == STREAM_MAX_TOKENS
+    chat = LLMClient("https://test.invalid/v1", "test-key", "test-model")
+    assert chat.output_limit is None
+    chat.max_output_tokens = 8_000
+    assert chat.output_limit == 8_000

@@ -20,7 +20,7 @@ from ...domain.model.session import Session
 from ...domain.protocol import encode_tools
 from ..memory import MemoryManager
 from ..session_runtime.events import SessionEvents
-from .context import ContextBudgetExceeded, ContextBuilder
+from .context import ContextBudgetExceeded, ContextBuilder, default_output_reserve
 from .prompt import AgentPromptManager
 
 logger = get_logger(__name__)
@@ -188,7 +188,11 @@ class ModelTurnRunner:
             reminders=self._prompt_manager.ephemeral_reminders(),
             system_prompt=system_prompt,
             context_limit=self.context_limit,
+            output_reserve_tokens=self._output_reserve(),
         )
+
+    def _output_reserve(self) -> int:
+        return default_output_reserve(self.context_limit, getattr(self.llm, "output_limit", None))
 
     def _system_prompt(self, records) -> str | None:
         """This request's system prompt; None keeps the stored one unchanged.
@@ -228,6 +232,7 @@ class ModelTurnRunner:
             system_prompt=system_prompt,
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
+            output_reserve_tokens=self._output_reserve(),
         )
         return view, recall, reminders
 

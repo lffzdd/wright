@@ -5,12 +5,6 @@
 
 ## 工具加载
 
-### 占位上限 64 是写死的
-- 现状：`DEFERRED_STUB_LIMIT = 64`，不看服务商的函数个数上限，也不看基础工具有多少
-- 为什么没做：目前工具数远低于 OpenAI 每次请求 128 个函数的上限
-- 什么时候做：MCP 工具多到出现溢出，或接入函数上限更低的服务商时
-- 相关：`src/wright/domain/protocol.py`（`call_tool_only`）
-
 ### `AgentProfile.allowed_tools` 和 `Tool.roles` 功能重叠
 - 现状：两者都能限制某个 Agent 拿到哪些工具，同时存在
 - 为什么没做：各自有调用方，合并要动子 Agent 和 durable run 的组装
@@ -56,12 +50,6 @@
 - 现状：条目只能跳到对话里对应的调用
 - 为什么没做：和 `/compact` 一样，需要一个跨请求保持的折叠标记
 - 什么时候做：和 `/compact` 一起做
-
-### 回复预留是固定上限，不是模型真实的最大输出
-- 现状：预留取窗口的 1/8，最多 32K（`MAX_OUTPUT_RESERVE`）。目录里没有各模型的最大输出；Anthropic 传输实际请求 64K
-- 为什么没做：要逐个服务商核对官方文档，目录目前只记上下文窗口
-- 什么时候做：给目录补模型元数据时，或预留明显偏离实际回复长度时
-- 相关：`src/wright/domain/model/llm/catalog.py`、`src/wright/infrastructure/llm/anthropic_client.py`
 
 ### 分类数字是粗略估算
 - 现状：总数已按上一次请求的 provider 计数校准，各分类和上一次请求之后新增的内容仍是粗估：UTF-8 字节数 ÷ 4 向上取整，每条消息另加 3（`utils/token_counter.py`）。中文因此略偏高（DeepSeek 参考约 0.6 token/字，估算 0.75）

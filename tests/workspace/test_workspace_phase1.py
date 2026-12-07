@@ -244,6 +244,9 @@ def test_reply_reserve_is_capped_for_large_windows():
     assert default_output_reserve(200_000) == 25_000
     assert default_output_reserve(1_000_000) == MAX_OUTPUT_RESERVE
     assert default_output_reserve(None) == 0
+    # A request that sets its own output limit reserves exactly that, up to half the window.
+    assert default_output_reserve(1_000_000, 64_000) == 64_000
+    assert default_output_reserve(100_000, 64_000) == 50_000
 
 
 def test_context_lists_only_the_largest_items():

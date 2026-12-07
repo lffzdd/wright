@@ -49,7 +49,7 @@ from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.tool import ArtifactRef
 from ..storage.artifacts import ArtifactStore
 from ..storage.attachments import AttachmentError, AttachmentStore
-from .anthropic_client import AnthropicMessagesClient
+from .anthropic_client import STREAM_MAX_TOKENS, AnthropicMessagesClient
 from .usage_ledger import UsageLedger
 
 
@@ -135,6 +135,13 @@ class LLMClient(ILLMProvider):
     @property
     def route(self) -> ModelRoute | None:
         return self._route
+
+    @property
+    def output_limit(self) -> int | None:
+        """The most reply tokens a streamed request asks for, when the request sets one."""
+        if self.transport_name == "messages":
+            return STREAM_MAX_TOKENS
+        return self.max_output_tokens or None
 
     @property
     def api_model(self) -> str:

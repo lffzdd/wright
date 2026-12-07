@@ -117,9 +117,13 @@ class ContextView:
 MAX_OUTPUT_RESERVE = 32_000
 
 
-def default_output_reserve(context_limit: int | None) -> int:
+def default_output_reserve(context_limit: int | None, output_limit: int | None = None) -> int:
+    """Room for the reply. A request that sets its own output limit gets exactly that much
+    (up to half the window); otherwise an eighth of the window, capped at a long reply."""
     if context_limit is None:
         return 0
+    if output_limit:
+        return min(output_limit, context_limit // 2)
     return min(max(256, context_limit // 8), MAX_OUTPUT_RESERVE)
 
 
