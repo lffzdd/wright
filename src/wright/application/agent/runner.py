@@ -77,6 +77,7 @@ class Agent:
         on_run_started: Callable[[str], None] | None = None,
         expose_scheduling: bool = False,
         role_instruction: str = "",
+        project_instructions: str = "",
     ):
         self.llm = llm
         self.session_state = session_state
@@ -146,7 +147,9 @@ class Agent:
             tool_schemas=prepared.schemas,
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
-            render_system_prompt=lambda: render_system_prompt(prepared, memory, role_instruction),
+            render_system_prompt=lambda: render_system_prompt(
+                prepared, memory, role_instruction, project_instructions,
+            ),
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,
             record_auxiliary_usage=self._record_auxiliary_usage,

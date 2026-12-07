@@ -116,13 +116,14 @@ def ensure_system_prompt(
     prepared: PreparedTools,
     memory: MemoryManager | None,
     role_instruction: str = "",
+    project_instructions: str = "",
 ) -> None:
     """Store the first system prompt as history; requests render a fresh one."""
     if session.message_records:
         return
     session.append_message({
         "role": "system",
-        "content": render_system_prompt(prepared, memory, role_instruction),
+        "content": render_system_prompt(prepared, memory, role_instruction, project_instructions),
     })
 
 

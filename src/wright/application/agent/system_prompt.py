@@ -22,6 +22,7 @@ def render_system_prompt(
     prepared: PreparedTools,
     memory: MemoryManager | None,
     role_instruction: str = "",
+    project_instructions: str = "",
 ) -> str:
     """Static instructions for these tools; the resident memory block is added per request."""
     prompt_tools = [
@@ -32,6 +33,7 @@ def render_system_prompt(
         prompt_tools,
         memory_section=memory.instructions() if memory else "",
         role_instruction=role_instruction or getattr(prepared.profile, "role_instruction", ""),
+        project_instructions=project_instructions,
     )
 
 

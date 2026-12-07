@@ -52,6 +52,7 @@ from ...infrastructure.storage.attachments import (
     AttachmentStore,
     DraftAttachments,
 )
+from ...infrastructure.storage.project_instructions import read_project_instructions
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.human_input import ask_user_tool
@@ -821,7 +822,11 @@ def assemble_runtime(
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
         role_instruction = f"{role_instruction}\nReply to the user in {reply_language} unless they request another language."
-    ensure_system_prompt(session_state, prepared, memory_manager, role_instruction=role_instruction)
+    project_instructions = read_project_instructions(workspace_dir)
+    ensure_system_prompt(
+        session_state, prepared, memory_manager,
+        role_instruction=role_instruction, project_instructions=project_instructions,
+    )
     components = assemble_agent_components(
         session_state=session_state,
         events=event_renderer,
@@ -856,6 +861,7 @@ def assemble_runtime(
         runtime_resources=runtime_resources,
         expose_scheduling=True,
         role_instruction=role_instruction,
+        project_instructions=project_instructions,
     )
     bind_root_checkpoint(agent)
 

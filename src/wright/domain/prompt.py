@@ -24,6 +24,7 @@ def build_system_prompt(
     tools: Sequence[ModelVisibleTool],
     memory_section: str = "",
     role_instruction: str = "",
+    project_instructions: str = "",
 ) -> str:
     baseline, deferred = split_tool_catalog(tools)
     names = set(baseline)
@@ -79,8 +80,18 @@ def build_system_prompt(
     )
     prompt = "\n\n".join(paragraphs) + "\n"
     if memory_section:
-        return f"{prompt}\n{memory_section}\n"
+        prompt = f"{prompt}\n{memory_section}\n"
+    if project_instructions.strip():
+        # Last, so its own Markdown headings stay inside this one section.
+        prompt = (
+            f"{prompt}\n{PROJECT_INSTRUCTIONS_HEADING}\n\n"
+            "The project's AGENTS.md. Follow it for work in this project unless the user says otherwise.\n\n"
+            f"{project_instructions.strip()}\n"
+        )
     return prompt
+
+
+PROJECT_INSTRUCTIONS_HEADING = "# Project instructions"
 
 
 # Opening words of the tool-usage paragraphs ``build_system_prompt`` writes.
@@ -101,7 +112,10 @@ def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
     for part in (part.strip() for part in prompt.split("\n\n")):
         if not part:
             continue
-        if part.startswith("# "):
+        if part.startswith(PROJECT_INSTRUCTIONS_HEADING) and heading != "Project instructions":
+            heading = "Project instructions"
+            sections.setdefault(heading, [])
+        elif part.startswith("# ") and heading != "Project instructions":
             heading = part.splitlines()[0][2:].strip() or "Instructions"
             sections.setdefault(heading, [])
         if heading:

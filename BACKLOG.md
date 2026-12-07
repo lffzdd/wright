@@ -57,11 +57,6 @@
 - 为什么没做：本地分词器要按服务商各配一套（OpenAI 的 tiktoken、DeepSeek/Qwen 在 Hugging Face 上的分词器），会增加依赖、拖慢计数；Anthropic 和 Gemini 只有在线 count_tokens 接口
 - 什么时候做：新增内容的估算误差影响到折叠或压缩的时机时；或 Anthropic 传输稳定后，只对 Anthropic 模型用 count_tokens 精确计分类
 
-### 系统提示词里没有项目指令
-- 现状：Wright 不读取项目里的 AGENTS.md 这类说明文件，所以面板也没有"项目指令"这一类
-- 为什么没做：这是独立的功能，和面板无关
-- 什么时候做：要支持项目级说明文件时，同时在 `context_usage.py` 加一个分类
-
 ### 分类详情总是按下一次请求组装
 - 现状：`/context/detail` 和完整请求弹窗（`/context/request`）每次按需组装下一次请求（同 Context 页空闲时的预览），不含本轮的记忆召回；请求进行中时，概览显示的是在途请求，详情可能多出或少几项。弹窗顶部总数和圆环一样按上次服务商计数校准，各分区仍是粗估
 - 为什么没做：让详情跟随在途请求要改快照的组装方式
@@ -73,12 +68,6 @@
 - 为什么没做：按调用记录原始请求属于调试和追踪（类似 LangSmith、Langfuse 的 trace），要决定存哪里、存多久、占多少空间，和上下文面板是两件事
 - 什么时候做：需要排查"模型为什么这么回答"、对比两次请求的差异时；做法是每次调用把请求（或相对上一次的增量）写进 trace，在时间线的每个模型回合上点开查看
 - 相关：`src/wright/application/agent/model_turn.py`、`docs/lifecycle-hooks-and-traces.md`
-
-### 内置工具没有开关
-- 现状：skill 有开关（`skills.disabled`），MCP server 有会话级开关，内置工具（shell、edit 等）没有
-- 为什么没做：工具 schema 要整个会话保持字节不变才能命中缓存，关掉内置工具只能像 MCP 一样由调度器拒绝、schema 照发，省不了上下文；多数工程 Agent 也没有这项
-- 什么时候做：有人需要在某个项目里禁用某个内置工具（例如不许联网搜索）时，按 MCP 开关的做法加
-- 相关：`src/wright/application/agent/prompt.py`（`visible_schema_tools`）、`src/wright/application/tool_execution/dispatch.py`
 
 ## Web UI
 

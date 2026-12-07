@@ -12,6 +12,7 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.policy.verifier import Verifier
+from ...infrastructure.storage.project_instructions import read_project_instructions
 from ..agent.assembly import (
     assemble_agent_components,
     bind_root_checkpoint,
@@ -61,6 +62,7 @@ def create_agent(
     assembly: CapabilityAssembly | None = None,
     role_instruction: str = "",
     expose_scheduling: bool = False,
+    project_instructions: str | None = None,
 ) -> Agent:
     """Prepare tools, the system prompt, and events, then build an Agent.
 
@@ -80,7 +82,12 @@ def create_agent(
         runtime_resources = assembly.runtime_resources or resources
     prepared = prepare_model_tools(session_state, tools, profile)
     role_instruction = role_instruction or (profile.role_instruction if profile else "")
-    ensure_system_prompt(session_state, prepared, memory, role_instruction=role_instruction)
+    if project_instructions is None:
+        project_instructions = read_project_instructions(session_state.workspace_dir)
+    ensure_system_prompt(
+        session_state, prepared, memory,
+        role_instruction=role_instruction, project_instructions=project_instructions,
+    )
     components = assemble_agent_components(
         session_state=session_state,
         events=events,
@@ -118,6 +125,7 @@ def create_agent(
         on_run_started=on_run_started,
         expose_scheduling=expose_scheduling,
         role_instruction=role_instruction,
+        project_instructions=project_instructions,
     )
     bind_root_checkpoint(agent)
     return agent

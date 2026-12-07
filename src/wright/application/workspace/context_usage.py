@@ -82,7 +82,7 @@ _TURN_PART_OF = {
 _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # Headed sections with a fixed label, so the UI does not show the heading
 # itself, which reads like the memory content rather than how to use it.
-_SYSTEM_HEADINGS = {"Long-term memory": "system_memory"}
+_SYSTEM_HEADINGS = {"Long-term memory": "system_memory", "Project instructions": "system_project"}
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
 _MEMORY_OPEN = "<MEMORY_CONTEXT>"
