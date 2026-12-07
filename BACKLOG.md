@@ -35,6 +35,7 @@
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过；合并后在 main 上跑一次没复现，具体是哪些测试没有记录
 - 2026-11-20 复现一次：`tests/knowledge/test_service.py::test_api_embedder_missing_key_raises` 在 `-n auto` 下失败，单独跑能过
 - 同日又一次：`tests/test_capabilities.py::test_command_tool_starts_and_waits_through_execution_backend`，同样单独跑和整体重跑都能过
+- 2026-12-06 连续两次整体跑各失败几条，单独跑都能过：`tests/runtime/test_egress_proxy.py::test_names_resolving_privately_are_decided_again_as_private`（`IndexError`，第 143 行）、`tests/autonomy/test_process_recovery.py::test_real_process_child_agent_side_effect_becomes_unknown_without_replay`（两次都失败）
 - 为什么没做：没能稳定复现
 - 什么时候做：再次出现时记下测试名，查共享状态或时序问题
 
