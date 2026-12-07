@@ -8,7 +8,7 @@
 ### `AgentProfile.allowed_tools` 和 `Tool.roles` 功能重叠
 - 现状：两者都能限制某个 Agent 拿到哪些工具，同时存在
 - 为什么没做：各自有调用方，合并要动子 Agent 和 durable run 的组装
-- 什么时候做：再加一种执行角色，或两处规则出现不一致时
+- 什么时候做：再加一种执行角色（比如只读的规划/审查 Agent、钩子触发的 Agent）时一起合并：工具只描述自己的属性，由一处策略按角色算出工具集，`allowed_tools` 变成算出来的结果。在那之前，可以先加一个测试检查两边对每种角色给出的工具一致
 - 相关：`src/wright/domain/model/agent/profile.py`、`src/wright/application/execution/roles.py`
 
 ## 验证
@@ -43,8 +43,8 @@
 
 ### 面板上不能折叠或丢弃单条工具结果
 - 现状：条目只能跳到对话里对应的调用
-- 为什么没做：和 `/compact` 一样，需要一个跨请求保持的折叠标记
-- 什么时候做：和 `/compact` 一起做
+- 为什么没做：手动挑哪条该折，用户很少会用，价值不大
+- 什么时候做：确实有人需要时，复用 `/compact` 的压缩边界记录，加一种按条目的折叠标记
 
 ### 分类数字是粗略估算
 - 现状：总数已按上一次请求的 provider 计数校准，各分类和上一次请求之后新增的内容仍是粗估：UTF-8 字节数 ÷ 4 向上取整，每条消息另加 3（`utils/token_counter.py`）。中文因此略偏高（DeepSeek 参考约 0.6 token/字，估算 0.75）
@@ -62,7 +62,7 @@
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」
 - 为什么没做：截图要对齐的是完成勾、耗时和 tokens；建议芯片是另一档产品，模型或规则从哪来还没定
-- 什么时候做：要在回复下面给可点的下一步时，先定建议从哪来（模型另写、固定模板、还是从回复里抽），再接到现有 `suggestions` 口
+- 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
 ## 设置
@@ -75,8 +75,8 @@
 
 ### 设置页只能查看生命周期钩子，不能编辑
 - 现状：Tools → Lifecycle hooks 能设置 `hooks.config` 路径，并只读列出文件里的钩子
-- 为什么没做：钩子会以用户身份执行任意命令，在网页里编辑需要额外的确认和审计设计
-- 什么时候做：有人需要频繁调整钩子，或者钩子配置需要按项目区分时
+- 为什么没做：钩子会以用户身份执行任意命令，网页能写钩子就等于网页能在本机执行命令，决定不做网页编辑器
+- 什么时候做：可以补三样小东西：“在编辑器中打开”按钮、“重新加载并校验”按钮、从 trace 的 `hook_result` / `hook_error` 接出执行记录。改钩子仍然编辑文件
 - 相关：`src/wright/application/composition/lifecycle_loader.py`（`read_hook_config`）、`web/src/components/panels/settings/ToolsSection.tsx`
 
 ## 模型厂商
@@ -86,10 +86,3 @@
 - 为什么没做：没有用得上的地方，加一个选嵌入模型的设置也改不了 RAGChain 调谁
 - 什么时候做：用 `KnowledgeService` 替换 RAGChain 时：加 `knowledge.embedding_model`（`provider/model`），composition 用 `ModelRouter.route()` 取地址和模型、用 `ModelDirectory.api_key()` 取 Key 来构造 `ApiEmbedder`；模型列表保留嵌入模型并标上类型，让两个选择器共用一份缓存
 - 相关：`application/composition/runtime.py`（`_select_base_tools`）、`infrastructure/llm/model_listing.py`（`_NOT_CHAT`）
-
-## Web 前端样式
-
-### 打开用户 shell 时控制台有 CSP 报错
-- 现状：xterm.js 在打开终端时插入两个 `<style>` 标签（DOM 渲染器的尺寸/主题样式和滚动条样式），被 `style-src 'self'` 拒绝，控制台每开一个 shell 报十几条。显示不受影响：用 WebGL 渲染器画颜色和字格，视口底色在 `styles/terminal.css` 里补上了
-- 为什么没做：要么给 CSP 加 `'unsafe-inline'`（放宽全站样式限制），要么等 xterm 支持 nonce 或可构造样式表；两者都不值得为控制台噪音去做
-- 什么时候做：xterm 提供不插 `<style>` 的方式时，或者 WebGL 不可用导致终端没有颜色时
