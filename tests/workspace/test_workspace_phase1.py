@@ -695,6 +695,21 @@ def test_timeline_projects_reasoning_apart_from_assistant_text():
     assert timeline[1]["text"] == "List the tools. Keep the reply short."
     assert timeline[2]["id"] == "m2"
     assert timeline[2]["text"] == "I can read files."
+    assert "duration_ms" not in timeline[1]
+
+
+def test_timeline_reasoning_carries_how_long_the_model_thought():
+    record = SimpleNamespace(
+        id="m2", source="model_output",
+        message={"role": "assistant", "content": "Done.", "reasoning": "Think first."},
+    )
+    session = SimpleNamespace(
+        message_records=[record],
+        tool_executions={},
+        turns=[SimpleNamespace(message_id="m2", parsed={"reasoning": "Think first.", "reasoning_ms": 1840})],
+    )
+    reasoning = next(item for item in project_timeline(session) if item["kind"] == "reasoning")
+    assert reasoning["duration_ms"] == 1840
 
 
 def test_checkpoint_relabel_updates_the_display_name(tmp_path: Path):

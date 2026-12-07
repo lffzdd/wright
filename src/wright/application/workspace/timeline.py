@@ -31,6 +31,12 @@ def project_timeline(
     executions = getattr(session, "tool_executions", {}) or {}
     items: list[dict[str, Any]] = []
     seen_calls: set[str] = set()
+    # How long each model step thought, by the assistant record it produced.
+    reasoning_ms = {
+        turn.message_id: turn.parsed.get("reasoning_ms")
+        for turn in getattr(session, "turns", []) or []
+        if isinstance(getattr(turn, "parsed", None), dict)
+    }
     for index, record in enumerate(records):
         message = getattr(record, "message", {}) or {}
         role = message.get("role")
@@ -51,13 +57,17 @@ def project_timeline(
             record_id = getattr(record, "id", f"assistant:{index}")
             reasoning = str(message.get("reasoning") or message.get("reasoning_content") or "").strip()
             if reasoning:
-                items.append({
+                item = {
                     "id": f"{record_id}:reason",
                     "kind": "reasoning",
                     "role": "assistant",
                     "text": reasoning,
                     "order": index,
-                })
+                }
+                duration = reasoning_ms.get(record_id)
+                if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
+                    item["duration_ms"] = duration
+                items.append(item)
             text = _text(message)
             if text:
                 items.append({

@@ -44,6 +44,8 @@ class ContentDone:
     # Opaque provider continuation data (currently Responses output items).
     # It is persisted with the assistant record but never rendered to users.
     provider_state: dict[str, Any] = field(default_factory=dict)
+    # How long the model streamed reasoning before its answer or tool calls, when it did.
+    reasoning_ms: int | None = None
 
 @dataclass
 class UsageEvent:

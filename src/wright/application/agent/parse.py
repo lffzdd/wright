@@ -66,6 +66,7 @@ def parse_turn(response: ContentDone) -> ParsedTurn:
     parsed = {
         "content": response.content,
         "reasoning": response.reasoning,
+        "reasoning_ms": response.reasoning_ms,
         "tool_calls": [
             {"id": call.id, "name": call.name, "arguments": call.arguments}
             for call in calls

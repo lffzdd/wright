@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
@@ -259,6 +260,9 @@ class ModelTurnRunner:
         usage_record: UsageRecord | None = None
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
+        # Thinking runs from its first piece to the first piece of anything else.
+        reasoning_started: float | None = None
+        reasoning_ended: float | None = None
         try:
             run_config = (
                 self.session_state.active_run().model_config
@@ -291,12 +295,18 @@ class ModelTurnRunner:
                     )
                     break
                 if isinstance(event, ReasoningDelta):
+                    if reasoning_started is None:
+                        reasoning_started = time.monotonic()
                     self._partial_reasoning.append(event.piece)
                     self.ui.on_reasoning_delta(event.piece)
                 elif isinstance(event, ContentDelta):
+                    if reasoning_started is not None and reasoning_ended is None:
+                        reasoning_ended = time.monotonic()
                     self._partial_content.append(event.piece)
                     self.ui.on_content_delta(event.piece)
                 elif isinstance(event, ContentDone):
+                    if reasoning_started is not None and reasoning_ended is None:
+                        reasoning_ended = time.monotonic()
                     response = event
                 elif isinstance(event, UsageEvent):
                     usage_record = usage_from_provider(event.usage, cost_usd=event.cost_usd)
@@ -309,4 +319,7 @@ class ModelTurnRunner:
                 "duration_ms": round((time.monotonic() - started) * 1_000, 3),
             })
             raise
+        if reasoning_started is not None and response.reasoning:
+            ended = reasoning_ended if reasoning_ended is not None else time.monotonic()
+            response = replace(response, reasoning_ms=round((ended - reasoning_started) * 1_000))
         return response, usage_record

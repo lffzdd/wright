@@ -731,6 +731,7 @@ class Agent:
                         parsed={
                             "content": content,
                             "reasoning": response.reasoning,
+                            "reasoning_ms": response.reasoning_ms,
                             "tool_calls": [],
                             "final_answer": None,
                             "finish_reason": "cancelled",
