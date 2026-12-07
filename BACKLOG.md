@@ -69,11 +69,8 @@
 
 ## 模型厂商
 
-### 知识库还只有关键词检索（第 2–4 阶段）
-- 现状：第 1 阶段已做：`KnowledgeBase` 把 `knowledge.paths` 里的文本文件按内容哈希增量索引进 SQLite（FTS5 trigram 分词，中英文都能搜），删掉的文件会移出索引；`knowledge_search` 只用关键词（BM25）。存储和 `KnowledgeBase` 已支持向量（分批请求嵌入、RRF 融合、换模型全量重嵌），但还没有设置能选嵌入模型，生产代码不会构造 embedder。模型列表会把 `embed` 类模型过滤掉
-- 为什么没做：按约定分阶段推进，第 1 阶段先让知识库开箱可用
-- 什么时候做，按顺序：
-  1. 嵌入模型：加 `knowledge.embedding_model`（`provider/model`），composition 用 `ModelRouter.route()` 取地址和模型、`ModelDirectory.api_key()` 取 Key 构造 `ApiEmbedder` 传给 `KnowledgeBase`，工具改用 `uses_network=True`（需要审批）；模型列表保留嵌入模型并标类型
-  2. 网页管理：设置页的知识库卡片显示每个文件的索引状态，提供"立即重建"，并能在页面上试搜
-  3. PDF 文本提取、rerank、按代码结构切块、文件监听（取代现在每次检索前最多 10 秒一次的扫描）；向量多到 Python 逐条比较变慢时换 sqlite-vec
-- 相关：`src/wright/application/knowledge/knowledge_base.py`、`src/wright/infrastructure/knowledge/sqlite_store.py`、`src/wright/application/composition/knowledge.py`、`infrastructure/llm/model_listing.py`（`_NOT_CHAT`）
+### 知识库向量检索还是 Python 逐条比较
+- 现状：嵌入、混合检索、rerank、PDF、按结构切块和文件监听都已做完。向量存在 SQLite 的普通列里，检索时 Python 逐条算余弦相似度
+- 为什么没做：sqlite-vec 是原生扩展，要随平台分发二进制，几千段以内逐条比较足够快，不值得多一个原生依赖
+- 什么时候做：索引超过约 1 万段、或 `knowledge_search` 明显变慢时换成 sqlite-vec
+- 相关：`src/wright/infrastructure/knowledge/sqlite_store.py`、`src/wright/application/knowledge/knowledge_base.py`

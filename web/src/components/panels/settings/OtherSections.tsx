@@ -144,13 +144,14 @@ export function memoryEntries(ctx: SectionContext): Entry[] {
   ]);
 }
 
-function embeddingRow(ctx: SectionContext): Entry | null {
-  const item = ctx.runtime.item("knowledge.embedding_model");
+function knowledgeModelRow(ctx: SectionContext, kind: "embedding" | "rerank"): Entry | null {
+  const key = `knowledge.${kind}_model`;
+  const item = ctx.runtime.item(key);
   if (!item) return null;
-  const models = ctx.runtime.view?.models?.embedding_models ?? [];
-  return ctx.row("knowledge.embedding_model", {
+  const models = ctx.runtime.view?.models?.[`${kind}_models`] ?? [];
+  return ctx.row(key, {
     showMenu: false,
-    control: ({ label, stored, disabled, apply }) => <KnowledgeModelPicker label={label}
+    control: ({ label, stored, disabled, apply }) => <KnowledgeModelPicker kind={kind} label={label}
       value={String(stored ?? item.value ?? "")} models={models} disabled={disabled} apply={apply} />,
   });
 }
@@ -158,18 +159,18 @@ function embeddingRow(ctx: SectionContext): Entry | null {
 export function knowledgeEntries(ctx: SectionContext): Entry[] {
   const knowledgeOn = Boolean(ctx.runtime.item("knowledge.enabled")?.value);
   const paths = ctx.runtime.item("knowledge.paths")?.value;
-  const embedding = ctx.runtime.item("knowledge.embedding_model")?.value;
+  const models = ["embedding", "rerank"].map((kind) => ctx.runtime.item(`knowledge.${kind}_model`)?.value ?? null);
   const statusCard: Entry | false = knowledgeOn && !ctx.searching && {
     id: "knowledge-status",
     terms: "",
     node: <KnowledgeStatusCard projectId={ctx.projectId}
-      refreshKey={JSON.stringify([paths ?? null, embedding ?? null])} />,
+      refreshKey={JSON.stringify([paths ?? null, ...models])} />,
   };
   return present([
     ctx.row("knowledge.enabled"),
     statusCard,
     ...(knowledgeOn || ctx.searching
-      ? [ctx.row("knowledge.paths"), embeddingRow(ctx)]
+      ? [ctx.row("knowledge.paths"), knowledgeModelRow(ctx, "embedding"), knowledgeModelRow(ctx, "rerank")]
       : [note("knowledge-off", ctx.tr("web.settings.knowledge_off"))]),
   ]);
 }

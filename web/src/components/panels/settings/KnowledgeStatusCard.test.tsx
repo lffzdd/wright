@@ -25,7 +25,7 @@ describe("KnowledgeStatusCard", () => {
       report: { added: ["docs/release.md"], updated: [], removed: [], unchanged: 0, truncated: false }, status: status(),
     });
     const search = vi.spyOn(api, "knowledgeSearch").mockResolvedValue({
-      mode: "hybrid", note: "",
+      mode: "hybrid", reranked: true, note: "",
       hits: [{ content: "Run make verify.", score: 0.0321, source: "docs/release.md", line: 3, chunk_index: 0, chunk_total: 2 }],
     });
     render(<KnowledgeStatusCard projectId="p" refreshKey="" />);
@@ -41,6 +41,7 @@ describe("KnowledgeStatusCard", () => {
     await waitFor(() => expect(search).toHaveBeenCalledWith("p", "verify"));
     expect(await screen.findByText("docs/release.md:3")).toBeTruthy();
     expect(screen.getByText("0.0321")).toBeTruthy();
+    expect(screen.getByText(/Reordered by the rerank model/)).toBeTruthy();
   });
 
   it("says why a configured embedding model is not in use", async () => {

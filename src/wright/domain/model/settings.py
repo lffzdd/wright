@@ -173,13 +173,19 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Files and folders, relative to the project, that knowledge_search indexes. "
                     "Paths outside the project are ignored.",
     ),
-    # Not project_safe: it sends document text to a provider, so a cloned
-    # repository must not be able to switch it on.
+    # Not project_safe: either model sends document text to a provider, so a
+    # cloned repository must not be able to switch it on.
     SettingSpec(
         "knowledge.embedding_model", "str", "", env=("WRIGHT_KNOWLEDGE_EMBEDDING_MODEL",),
         description="Embedding model (provider/model) for vector search alongside keywords. Indexing and each "
                     "search send text to its provider, so knowledge_search then asks before running. "
                     "Empty keeps search keyword-only and local.",
+    ),
+    SettingSpec(
+        "knowledge.rerank_model", "str", "", env=("WRIGHT_KNOWLEDGE_RERANK_MODEL",),
+        description="Rerank model (provider/model) that reorders the best candidates. Each search sends the "
+                    "query and those passages to its provider, so knowledge_search then asks before running. "
+                    "Empty keeps the merged ranking.",
     ),
     SettingSpec(
         "tools.web_search", "choice", "auto", env=("WRIGHT_SEARCH_PROVIDER",),
@@ -313,6 +319,7 @@ class KnowledgeSettings:
     enabled: bool = False
     paths: tuple[str, ...] = ("docs", "README.md")
     embedding_model: str = ""
+    rerank_model: str = ""
 
 
 @dataclass(frozen=True)

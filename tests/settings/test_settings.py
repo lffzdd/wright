@@ -35,6 +35,9 @@ _LEGACY = {
     "WRIGHT_KNOWLEDGE_ENABLED": ("knowledge.enabled", "1", True),
     "WRIGHT_KNOWLEDGE_PATHS": ("knowledge.paths", "docs,notes", ("docs", "notes")),
     "WRIGHT_KNOWLEDGE_EMBEDDING_MODEL": ("knowledge.embedding_model", "siliconflow/BAAI/bge-m3", "siliconflow/BAAI/bge-m3"),
+    "WRIGHT_KNOWLEDGE_RERANK_MODEL": (
+        "knowledge.rerank_model", "siliconflow/BAAI/bge-reranker-v2-m3", "siliconflow/BAAI/bge-reranker-v2-m3",
+    ),
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),

@@ -44,7 +44,10 @@ export function KnowledgeTrySearch({ result, searching, onSearch }: {
       </button>
     </form>
     {result && <div className="ksearch-result" role="status">
-      <p className="hint">{tr(`web.knowledge.mode.${result.mode}`)}{result.note ? ` ${result.note}` : ""}</p>
+      <p className="hint">
+        {tr(`web.knowledge.mode.${result.mode}`)}{result.reranked ? ` ${tr("web.knowledge.mode.reranked")}` : ""}
+        {result.note ? ` ${result.note}` : ""}
+      </p>
       {!result.hits.length && <p className="hint">{tr("web.knowledge.no_hits")}</p>}
       <ol className="ksearch-hits">
         {result.hits.map((hit) => <li key={`${hit.source}:${hit.chunk_index}`}>
@@ -60,10 +63,11 @@ export function KnowledgeTrySearch({ result, searching, onSearch }: {
 }
 
 /**
- * Picks knowledge.embedding_model from the embedding models ready providers
- * list; a stored value that is not listed stays selectable so it can be seen.
+ * Picks knowledge.embedding_model or knowledge.rerank_model from the models
+ * ready providers list; a stored value that is not listed stays selectable.
  */
-export function KnowledgeModelPicker({ label, value, models, disabled, apply }: {
+export function KnowledgeModelPicker({ kind, label, value, models, disabled, apply }: {
+  kind: "embedding" | "rerank";
   label: string;
   value: string;
   models: string[];
@@ -73,10 +77,10 @@ export function KnowledgeModelPicker({ label, value, models, disabled, apply }: 
   const tr = useT();
   const listed = value && !models.includes(value) ? [value, ...models] : models;
   const options = [
-    { value: "", label: tr("web.knowledge.embedding_off") },
+    { value: "", label: tr(`web.knowledge.${kind}_off`) },
     ...listed.map((ref) => ({ value: ref, label: ref })),
   ];
   return <Select className="select" ariaLabel={label} value={value} disabled={disabled} options={options}
-    placeholder={models.length ? undefined : tr("web.knowledge.embedding_none_listed")}
+    placeholder={models.length ? undefined : tr(`web.knowledge.${kind}_none_listed`)}
     onChange={(next) => apply(next || null)} />;
 }

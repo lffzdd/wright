@@ -10,7 +10,13 @@ from ...core.paths import knowledge_index_path
 from ...domain.model.llm.catalog import ModelRoute, ModelRouteError, ModelRouter
 from ...domain.model.settings import KnowledgeSettings
 from ...domain.model.tool_definition import Tool
-from ...infrastructure.knowledge import ApiEmbedder, SqliteKnowledgeStore
+from ...infrastructure.knowledge import (
+    ApiEmbedder,
+    ApiReranker,
+    PdfTextExtractor,
+    SqliteKnowledgeStore,
+    watch_paths,
+)
 from ...infrastructure.tools.knowledge import build_knowledge_tools
 from ..knowledge import KnowledgeBase, resolve_sources, skipped_files
 
@@ -37,7 +43,7 @@ def openai_style_route(router: ModelRouter | None, ref: str, purpose: str) -> tu
 
 
 def open_knowledge_base(
-    knowledge: KnowledgeSettings, project_root: Path, *, router: ModelRouter | None = None,
+    knowledge: KnowledgeSettings, project_root: Path, *, router: ModelRouter | None = None, watch: bool = False,
 ) -> KnowledgeBase:
     """Search over ``knowledge.paths``; the index lives in the project's state folder.
 
@@ -49,9 +55,17 @@ def open_knowledge_base(
     if problem:
         logger.warning("knowledge search stays keyword-only: %s", problem)
     embedder = ApiEmbedder(base_url=route.base_url, api_key=route.api_key, model=route.model) if route else None
+    rerank_route, rerank_problem = openai_style_route(router, knowledge.rerank_model, "reranking")
+    if rerank_problem:
+        logger.warning("knowledge search is not reranked: %s", rerank_problem)
+    reranker = None
+    if rerank_route is not None:
+        reranker = ApiReranker(base_url=rerank_route.base_url, api_key=rerank_route.api_key, model=rerank_route.model)
     return KnowledgeBase(
         store, project_root, knowledge.paths,
         embedder=embedder, embedding_model=route.ref if route else "", embedding_problem=problem,
+        extractors=(PdfTextExtractor(),), reranker=reranker, rerank_problem=rerank_problem,
+        watch=watch_paths if watch else None,
     )
 
 
@@ -66,8 +80,9 @@ def optional_knowledge_tools(
     active = enabled if enabled is not None else knowledge.enabled
     if not active:
         return []
-    base = open_knowledge_base(knowledge, project_root, router=router)
-    return build_knowledge_tools(base, uses_network=base.embedder is not None)
+    # A session's base lives as long as the session, so it watches the files instead of scanning.
+    base = open_knowledge_base(knowledge, project_root, router=router, watch=True)
+    return build_knowledge_tools(base, uses_network=base.embedder is not None or base.reranker is not None)
 
 
 def knowledge_status(
@@ -90,6 +105,7 @@ def knowledge_status(
         files = [{"path": path, "status": "indexed", "chunks": count} for path, count in sorted(counts.items())]
         files += [{"path": path, "status": "skipped", "reason": reason} for path, reason in skipped_files(store)]
     route, problem = openai_style_route(router, knowledge.embedding_model, "embeddings")
+    rerank_route, rerank_problem = openai_style_route(router, knowledge.rerank_model, "reranking")
     return {
         "enabled": knowledge.enabled,
         "ready": any(source.ok for source in sources),
@@ -98,6 +114,7 @@ def knowledge_status(
             "model": knowledge.embedding_model, "problem": problem,
             "indexed": bool(route) and embedded_with == route.ref,
         },
+        "rerank": {"model": knowledge.rerank_model, "problem": rerank_problem, "active": rerank_route is not None},
         "index": {"path": str(index), "exists": index.is_file(), "documents": documents, "chunks": chunks},
         "files": files,
         "sources": [
@@ -125,6 +142,7 @@ def try_knowledge_search(
     hits = base.search(query, top_k=max(1, min(top_k, 10)))
     return {
         "mode": base.last_mode,
+        "reranked": base.last_reranked,
         "note": base.search_note(),
         "hits": [hit.to_dict() for hit in hits],
     }

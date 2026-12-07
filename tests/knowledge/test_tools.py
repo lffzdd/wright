@@ -1,3 +1,5 @@
+import threading
+
 from jsonschema import validators
 
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -13,6 +15,7 @@ from wright.domain.model.llm.catalog import ModelRouter
 from wright.domain.model.llm.providers import ProviderRegistry, ProviderSpec
 from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.tool import ToolCall
+from wright.infrastructure.knowledge import watch_paths
 from wright.infrastructure.storage.skill_registry import SkillRegistry
 from wright.infrastructure.storage.skills import write_skill
 from wright.infrastructure.tools.knowledge import build_knowledge_tools
@@ -139,3 +142,32 @@ def test_an_unusable_embedding_model_keeps_search_local_and_says_why(tmp_path):
     status = knowledge_status(settings, tmp_path, router=_router({}))
     assert status["search"] == "keyword"
     assert "ACME_API_KEY" in status["embedding"]["problem"]
+
+
+def test_a_rerank_model_alone_also_makes_search_ask_first(tmp_path):
+    settings = KnowledgeSettings(enabled=True, rerank_model="acme/rerank-1")
+    [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
+    assert "network_read" in tool.access_descriptor({"query": "deploy"}).operations
+    status = knowledge_status(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
+    assert status["search"] == "keyword" and status["rerank"]["active"] is True
+
+
+def test_the_real_watcher_reports_a_new_file(tmp_path):
+    folder = tmp_path / "docs"
+    folder.mkdir()
+    seen = threading.Event()
+
+    class Base:
+        def on_change(self, stopped):
+            if not stopped:
+                seen.set()
+
+    base = Base()
+    assert watch_paths([folder], base.on_change) is True
+    assert watch_paths([tmp_path / "missing"], base.on_change) is False
+    deadline = 0
+    while not seen.is_set() and deadline < 40:
+        (folder / f"note{deadline}.md").write_text("hello", encoding="utf-8")
+        seen.wait(0.5)
+        deadline += 1
+    assert seen.is_set()

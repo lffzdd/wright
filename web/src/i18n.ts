@@ -1967,6 +1967,12 @@ const EN: Record<string, string> = {
   "web.knowledge.no_hits": "No matches.",
   "web.knowledge.embedding_off": "Off (keyword search only)",
   "web.knowledge.embedding_none_listed": "No ready provider lists an embedding model",
+  "web.setting.knowledge.rerank_model": "Rerank model",
+  "web.setting.knowledge.rerank_model.hint": "Reorders the best candidates by how well they answer the query. Each search sends the query and those passages to this model's provider, so knowledge_search asks before it runs.",
+  "web.knowledge.rerank_off": "Off (keep the merged ranking)",
+  "web.knowledge.rerank_none_listed": "No ready provider lists a rerank model",
+  "web.knowledge.rerank_problem": "Rerank model not in use: {problem}",
+  "web.knowledge.mode.reranked": "Reordered by the rerank model.",
 };
 
 const ZH: Record<string, string> = {
@@ -3933,6 +3939,12 @@ const ZH: Record<string, string> = {
   "web.knowledge.no_hits": "没有匹配。",
   "web.knowledge.embedding_off": "关闭（只用关键词检索）",
   "web.knowledge.embedding_none_listed": "已就绪的服务商没有列出嵌入模型",
+  "web.setting.knowledge.rerank_model": "Rerank 模型",
+  "web.setting.knowledge.rerank_model.hint": "按与查询的相关程度重排最靠前的候选。每次检索都会把查询和这些片段发给这个模型的服务商，所以 knowledge_search 运行前会先请求批准。",
+  "web.knowledge.rerank_off": "关闭（保持合并后的排序）",
+  "web.knowledge.rerank_none_listed": "已就绪的服务商没有列出 rerank 模型",
+  "web.knowledge.rerank_problem": "Rerank 模型没有生效：{problem}",
+  "web.knowledge.mode.reranked": "已由 rerank 模型重排。",
 };
 
 let locale: Locale = "en";

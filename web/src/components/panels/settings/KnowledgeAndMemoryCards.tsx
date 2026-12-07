@@ -53,6 +53,7 @@ export function KnowledgeStatusCard({ projectId, refreshKey }: { projectId: stri
     ? tr("web.knowledge.status.indexed", { documents, chunks })
     : tr("web.knowledge.status.first_search");
   const problem = status.embedding?.problem;
+  const rerankProblem = status.rerank?.problem;
   return <div className={`kstatus-card ${status.ready ? "ready" : "incomplete"}`} role="status">
     <div className="kstatus-head">
       <span className={`prov-dot ${status.ready ? "ok" : "warning"}`} aria-hidden="true" />
@@ -66,6 +67,7 @@ export function KnowledgeStatusCard({ projectId, refreshKey }: { projectId: stri
     </div>
     {status.ready && <p className="hint">{summary} {tr(searchMode(status))}</p>}
     {problem && <p className="kstatus-problem">{tr("web.knowledge.embedding_problem", { problem })}</p>}
+    {rerankProblem && <p className="kstatus-problem">{tr("web.knowledge.rerank_problem", { problem: rerankProblem })}</p>}
     <ul className="kstatus-list">
       {status.sources.map((source) => <KnowledgeCheckItem key={source.entry} ok={source.ok} label={source.entry}
         detail={tr(SOURCE_DETAIL[source.reason] ?? "web.knowledge.source.missing")} title={source.path} />)}

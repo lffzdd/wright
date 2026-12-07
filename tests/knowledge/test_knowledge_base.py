@@ -272,3 +272,89 @@ def test_a_configured_model_that_cannot_be_used_says_why(tmp_path):
     base, _store = _base(tmp_path, embedding_problem="Set ACME_API_KEY to use Acme.")
     base.search("deploy")
     assert base.search_note() == "Vector search is off: Set ACME_API_KEY to use Acme. Keyword results only."
+
+
+class FakeReranker:
+    """Scores a passage by how often it says ``release``; fails while ``down``."""
+
+    def __init__(self):
+        self.down = False
+        self.calls = 0
+
+    def rerank(self, query, documents):
+        self.calls += 1
+        if self.down:
+            raise RuntimeError("HTTP 500")
+        scores = [(index, float(text.count("release"))) for index, text in enumerate(documents)]
+        return sorted(scores, key=lambda item: item[1], reverse=True)
+
+
+def test_a_rerank_model_reorders_the_best_candidates_and_pauses_when_it_fails(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy deploy deploy\n")
+    _write(tmp_path / "project" / "docs" / "b.md", "deploy once, then release release\n")
+    reranker, clock = FakeReranker(), Clock()
+    base, _store = _base(tmp_path, reranker=reranker, clock=clock)
+
+    hits = base.search("deploy", top_k=2)
+    assert [hit.source for hit in hits] == ["docs/b.md", "docs/a.md"]
+    assert hits[0].score == 2.0 and base.last_reranked and base.search_note() == ""
+
+    reranker.down = True
+    hits = base.search("deploy", top_k=2)
+    assert hits[0].source == "docs/a.md" and not base.last_reranked
+    assert "HTTP 500" in base.search_note()
+    calls = reranker.calls
+    base.search("deploy")
+    assert reranker.calls == calls  # paused
+
+    reranker.down = False
+    clock.now += 301
+    assert base.search("deploy")[0].source == "docs/b.md"
+
+
+class FakeWatch:
+    def __init__(self, works=True):
+        self.works = works
+        self.on_change = None
+        self.paths = None
+
+    def __call__(self, paths, on_change):
+        self.paths, self.on_change = list(paths), on_change
+        return self.works
+
+
+def test_a_watched_base_rescans_only_after_a_change_or_the_safety_interval(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy steps\n")
+    watch, clock = FakeWatch(), Clock()
+    store = CountingStore(tmp_path / "state" / "knowledge.sqlite3")
+    base = KnowledgeBase(store, tmp_path / "project", ("docs",), watch=watch, clock=clock, refresh_interval=0)
+    base.search("deploy")
+    assert base.watching() and watch.paths == [(tmp_path / "project" / "docs").resolve()]
+
+    _write(tmp_path / "project" / "docs" / "b.md", "deploy more\n")
+    clock.now += 60
+    assert {hit.source for hit in base.search("deploy", top_k=5)} == {"docs/a.md"}  # no event yet
+
+    watch.on_change(False)
+    assert {hit.source for hit in base.search("deploy", top_k=5)} == {"docs/a.md", "docs/b.md"}
+
+    _write(tmp_path / "project" / "docs" / "c.md", "deploy again\n")
+    clock.now += 301
+    assert len(base.search("deploy", top_k=5)) == 3  # the safety scan
+
+
+def test_when_watching_stops_or_cannot_start_the_base_scans_on_its_interval(tmp_path):
+    _write(tmp_path / "project" / "docs" / "a.md", "deploy steps\n")
+    for works in (False, True):
+        watch, clock = FakeWatch(works), Clock()
+        store = CountingStore(tmp_path / "state" / f"k{works}.sqlite3")
+        base = KnowledgeBase(store, tmp_path / "project", ("docs",), watch=watch, clock=clock, refresh_interval=10)
+        base.search("deploy")
+        if works:
+            watch.on_change(True)
+        assert not base.watching()
+        store.put.clear()
+        _write(tmp_path / "project" / "docs" / f"new{works}.md", "deploy new\n")
+        clock.now += 11
+        base.search("deploy")
+        assert store.put == [f"docs/new{works}.md"]
