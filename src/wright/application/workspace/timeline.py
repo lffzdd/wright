@@ -396,3 +396,22 @@ def turn_request_ids(session: Any, ordinal: int) -> list[str]:
         if request_id and index is not None and begin < index < end:
             ids.append(str(request_id))
     return ids
+
+
+def turn_message_ids(session: Any) -> list[dict[str, str]]:
+    """Ids of the current turn's messages, as the timeline shows them.
+
+    The browser draws a running turn with temporary ids; when the turn ends it
+    swaps in these, in order, so actions on saved messages work at once.
+    """
+    records = getattr(session, "message_records", None) or []
+    start = int(getattr(session, "active_turn_start_message_index", 0) or 0)
+    ids: list[dict[str, str]] = []
+    for record in records[start:]:
+        message = getattr(record, "message", {}) or {}
+        role = message.get("role")
+        if role == "user" and getattr(record, "source", "") in USER_AUTHORED_SOURCES:
+            ids.append({"id": str(record.id), "role": "user"})
+        elif role == "assistant" and _text(message):
+            ids.append({"id": str(record.id), "role": "assistant"})
+    return ids

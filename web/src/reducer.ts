@@ -1,6 +1,7 @@
 import type { AgentView, Attachment, Interaction, TimelineItem, ToolState, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
 import { addNotice } from "./reducerNotices";
+import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
 
 function knownNumber(value: unknown, current: number | null): number | null {
@@ -281,6 +282,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       const id = `${runId || turnId || event.event_id}:status`;
       next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail }];
     }
+    // Saved ids replace the live ones, so actions on these messages work at once.
+    if (next.timeline) next.timeline = adoptSavedIds(next.timeline, turnId, event.payload);
     if (next.timeline) next.timeline = stampTurnResult(next.timeline, turnId, event.payload);
     next.active_turn = null;
     next.session = { ...next.session, status: "idle", agent_status: event.type.split(".")[1] };

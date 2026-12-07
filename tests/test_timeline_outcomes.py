@@ -95,6 +95,32 @@ def test_publish_turn_terminal_includes_run_result_fields(tmp_path):
     assert event.payload["model_turns"] == fields["model_turns"]
 
 
+def test_publish_turn_terminal_sends_the_ids_the_timeline_shows_for_this_turn(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "earlier", "old answer")
+    session.begin_user_turn("prompt")
+    user_id = session.append_user_message("prompt")
+    session.append_message({"role": "assistant", "content": "", "tool_calls": []}, source="model")
+    first = session.append_message({"role": "assistant", "content": "first"}, source="model")
+    extra = session.append_message({"role": "user", "content": "also"}, source="user_interjection")
+    second = session.append_message({"role": "assistant", "content": "second"}, source="model")
+    session.mark_completed()
+    publisher = EventPublisher(project_id="project", session_id="session")
+    _publish_turn_terminal(SimpleNamespace(
+        session_state=session, publisher=publisher, cancellation_event=Event(),
+    ), "cmd-1", "turn-1")
+    sent = publisher.retained_events()[-1].payload["message_ids"]
+    shown = [
+        item["id"] for item in project_timeline(session)
+        if item.get("kind") == "text" and item["id"] in {user_id, first, extra, second}
+    ]
+    assert sent == [
+        {"id": user_id, "role": "user"}, {"id": first, "role": "assistant"},
+        {"id": extra, "role": "user"}, {"id": second, "role": "assistant"},
+    ]
+    assert [entry["id"] for entry in sent] == shown
+
+
 def test_failed_run_stamps_result_fields_on_the_status_item(tmp_path):
     session = Session.create("goal", tmp_path)
     session.begin_user_turn("prompt")

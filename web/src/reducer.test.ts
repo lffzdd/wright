@@ -261,6 +261,27 @@ describe("UI event reducer", () => {
     expect(next.pending_interactions[0].request_id).toBe("perm-1");
   });
 
+  it("gives a finished turn's messages their saved ids so fork and edit work at once", () => {
+    let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "go" }));
+    next = applyEvent(next, event(2, "content.final", { content: "first" }));
+    next = applyEvent(next, event(3, "turn.interjected", { prompt: "also this", command_id: "cmd-2" }));
+    next = applyEvent(next, event(4, "content.final", { content: "second" }));
+    next = applyEvent(next, event(5, "turn.completed", { message_ids: [
+      { id: "msg_4", role: "user" }, { id: "msg_5", role: "assistant" },
+      { id: "msg_7", role: "user" }, { id: "msg_8", role: "assistant" },
+    ] }, "run-1"));
+    const texts = next.timeline?.filter((item) => item.kind === "text").map((item) => [item.id, item.text]);
+    expect(texts).toEqual([["msg_4", "go"], ["msg_5", "first"], ["msg_7", "also this"], ["msg_8", "second"]]);
+  });
+
+  it("keeps live ids for a role whose saved ids do not line up", () => {
+    let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "go" }));
+    next = applyEvent(next, event(2, "content.delta", { piece: "partial" }));
+    next = applyEvent(next, event(3, "turn.failed", { error: "boom", message_ids: [{ id: "msg_1", role: "user" }] }));
+    const ids = next.timeline?.filter((item) => item.kind === "text").map((item) => item.id);
+    expect(ids).toEqual(["msg_1", "abc:1:assistant:0"]);
+  });
+
   it("keeps tools and separate turns when the user text repeats", () => {
     let next = applyEvent(state, event(1, "turn.started", { prompt: "继续" }, "turn-a"));
     next = applyEvent(next, event(2, "tool.finished", { call_id: "call-a", name: "read", ok: true, artifacts: [{ id: "art-1", name: "a.txt", media_type: "text/plain", size: 1 }] }));
