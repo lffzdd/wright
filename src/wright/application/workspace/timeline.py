@@ -317,6 +317,9 @@ def project_accessed_files(session: Any) -> list[dict[str, Any]]:
             last_calls = dict(previous["last_calls"]) if previous else {}
             last_calls.pop(name, None)
             last_calls[name] = call.id
+            # Every call per tool, oldest first, so a client can step back through them.
+            calls = {tool: list(ids) for tool, ids in (previous["calls"] if previous else {}).items()}
+            calls.setdefault(name, []).append(call.id)
             found[path] = {
                 "path": path,
                 "access": "write" if wrote else access,
@@ -325,6 +328,7 @@ def project_accessed_files(session: Any) -> list[dict[str, Any]]:
                 "count": (previous["count"] if previous else 0) + 1,
                 "tools": tools,
                 "last_calls": last_calls,
+                "calls": calls,
             }
     return list(found.values())
 

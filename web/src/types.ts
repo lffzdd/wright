@@ -418,6 +418,8 @@ export type Snapshot = {
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
     last_calls?: Record<string, string>;
+    /** Every call per tool, oldest first. */
+    calls?: Record<string, string[]>;
   }>;
   context_breakdown?: ContextBreakdown;
   usage: {

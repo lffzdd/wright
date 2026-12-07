@@ -2,6 +2,8 @@ export type TreeEntry = { name: string; path: string; kind: string; size?: numbe
 export type AccessedFile = {
   path: string; access?: string; call_id?: string; tool?: string;
   tools?: Record<string, number>; last_calls?: Record<string, string>;
+  /** Every call per tool, oldest first. */
+  calls?: Record<string, string[]>;
 };
 
 export const splitPath = (path: string) => {
@@ -131,8 +133,10 @@ export function mergeAccessed(files: Array<AccessedFile & { count?: number }>, r
       delete lastCalls[name];
       lastCalls[name] = callId;
     }
+    const calls: Record<string, string[]> = { ...(previous?.calls ?? {}) };
+    for (const [name, ids] of Object.entries(file.calls ?? {})) calls[name] = [...(calls[name] ?? []), ...ids];
     const access = previous?.access === "write" ? "write" : file.access;
-    byPath.set(path, { ...file, path, tools, last_calls: lastCalls, access });
+    byPath.set(path, { ...file, path, tools, last_calls: lastCalls, calls, access });
   }
   return { files: [...byPath.values()], counts };
 }

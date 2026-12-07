@@ -1035,7 +1035,7 @@ def test_accessed_files_lists_directories_without_treating_them_as_files():
     )
     assert project_accessed_files(session) == [
         {"path": "web/src", "access": "list", "tool": "ls", "call_id": "c3", "count": 1,
-         "tools": {"ls": 1}, "last_calls": {"ls": "c3"}}
+         "tools": {"ls": 1}, "last_calls": {"ls": "c3"}, "calls": {"ls": ["c3"]}}
     ]
 
 
@@ -1069,9 +1069,10 @@ def test_accessed_files_orders_by_last_access_and_keeps_write_access():
     ]))
     assert project_accessed_files(session) == [
         {"path": "src/b.py", "access": "read", "tool": "read", "call_id": "c2", "count": 1,
-         "tools": {"read": 1}, "last_calls": {"read": "c2"}},
+         "tools": {"read": 1}, "last_calls": {"read": "c2"}, "calls": {"read": ["c2"]}},
         {"path": "src/a.py", "access": "write", "tool": "read", "call_id": "c3", "count": 2,
-         "tools": {"edit": 1, "read": 1}, "last_calls": {"edit": "c1", "read": "c3"}},
+         "tools": {"edit": 1, "read": 1}, "last_calls": {"edit": "c1", "read": "c3"},
+         "calls": {"edit": ["c1"], "read": ["c3"]}},
     ]
 
 
@@ -1091,6 +1092,8 @@ def test_accessed_files_counts_each_tool_per_path():
     assert entry["count"] == 4
     assert entry["tools"] == {"read": 2, "grep": 1, "write": 1}
     assert list(entry["last_calls"].items()) == [("grep", "c2"), ("read", "c3"), ("write", "c4")]
+    # Every call per tool, oldest first, for stepping back through them.
+    assert entry["calls"] == {"read": ["c1", "c3"], "grep": ["c2"], "write": ["c4"]}
 
 
 def test_workspace_changes_report_git_status_without_starting_a_session(

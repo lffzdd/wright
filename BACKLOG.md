@@ -88,12 +88,6 @@
 - 什么时候做：要在回复下面给可点的下一步时，先定建议从哪来（模型另写、固定模板、还是从回复里抽），再接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
-### Files 面板的"本会话"每个工具只能跳到最近一次
-- 现状：每个文件对每个工具只记最近一次调用（`last_calls`），标签里的 "read ×2" 只能跳到最后那次读
-- 为什么没做：要逐次保存每个文件的调用 id，快照会变大；多数时候看最近一次就够，回看改动有 Changes 页
-- 什么时候做：需要按时间回看某个文件被反复读写的过程时，把 `last_calls` 换成按工具的调用列表，界面上点同一个工具名依次往前跳
-- 相关：`src/wright/application/workspace/timeline.py`、`web/src/components/inspector/FilesPanel.tsx`
-
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制

@@ -1,24 +1,41 @@
 import { ArrowUUpLeft, TreeStructure } from "@phosphor-icons/react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { useT } from "../../i18n";
 import { FileIcon, FolderIcon } from "./fileIcons";
 import { absolutePath, accessKind, splitPath, toolRuns, toolSummary, usageCallId, type AccessedFile } from "./filesModel";
 
 const isRootPath = (path: string) => /^\.?\/?$/.test(path);
 
-/** Each tool jumps to its own latest call; only one call per tool is kept. */
+/** The calls a tool's button steps through, newest first; the latest one when only that is known. */
+const callsOf = (file: AccessedFile, tool: string) => {
+  const all = file.calls?.[tool];
+  if (all?.length) return [...all].reverse();
+  const latest = file.last_calls?.[tool];
+  return latest ? [latest] : [];
+};
+
+/** Each tool jumps to its latest call; clicking it again steps back to the one before, then wraps. */
 function ToolCalls({ file, showCall }: { file: AccessedFile; showCall: (callId: string) => void }) {
   const tr = useT();
   const perTool = Object.entries(file.tools ?? {});
+  // How far back each tool's button has stepped; the next click shows this call.
+  const [steps, setSteps] = useState<Record<string, number>>({});
+  const jump = (tool: string, ids: string[]) => {
+    const at = (steps[tool] ?? 0) % ids.length;
+    showCall(ids[at]);
+    setSteps({ ...steps, [tool]: at + 1 });
+  };
   return <span className="files-calls" role="group" aria-label={`${tr("web.files.show_call")}: ${file.path}`}>
     <ArrowUUpLeft size={12} aria-hidden="true" />
     {perTool.map(([tool, runs], index) => {
-      const id = file.last_calls?.[tool];
+      const ids = callsOf(file, tool);
+      const title = ids.length > 1 ? tr("web.files.step_tool_calls", { tool, count: ids.length })
+        : tr("web.files.show_tool_call", { tool });
       return <Fragment key={tool}>
         {index > 0 && <span className="files-calls-sep" aria-hidden="true">·</span>}
-        {id
-          ? <button type="button" className="files-show-call" onClick={() => showCall(id)}
-            title={tr("web.files.show_tool_call", { tool })}>{toolRuns(tool, runs)}</button>
+        {ids.length
+          ? <button type="button" className="files-show-call" onClick={() => jump(tool, ids)}
+            title={title}>{toolRuns(tool, runs)}</button>
           : <span className="files-calls-plain">{toolRuns(tool, runs)}</span>}
       </Fragment>;
     })}
