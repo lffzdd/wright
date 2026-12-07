@@ -277,3 +277,56 @@ def test_agent_fails_explicitly_when_safe_projection_cannot_fit(tmp_path: Path):
     assert agent.run("too small") is None
     assert session.current_run_status() == "failed"
     assert llm.calls == 0
+
+
+def _add_results(session: Session, count: int, size: int = 4_000, start: int = 0) -> None:
+    for index in range(start, start + count):
+        session.append_message({"role": "assistant", "content": "calling"})
+        session.append_message(_tool_result(f"call_{index}", "x" * size))
+
+
+def _folded_ids(builder: ContextBuilder, session: Session, limit: int) -> tuple[str, ...]:
+    view = builder.build(
+        session.message_records, tools=[], context_limit=limit, output_reserve_tokens=0,
+        conversation_key=session.session_id,
+    )
+    return view.folded_record_ids
+
+
+def test_folding_goes_in_batches_and_keeps_its_boundary(tmp_path: Path):
+    # The limit holds about ten results: the watermark is 7.5 of them and a batch folds down to 5.
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("batches", tmp_path)
+    _add_results(session, 6)
+    builder = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1))
+    assert _folded_ids(builder, session, limit) == ()
+
+    _add_results(session, 3, start=6)
+    first = _folded_ids(builder, session, limit)
+    # Folded down to the target in one go, oldest first, not just past the watermark.
+    assert len(first) >= 4
+    assert first == tuple(record.id for record in session.message_records if record.id in first)[: len(first)]
+    assert session.message_records[1].id in first
+
+    # New results while the folded request is under the watermark: the same set, so the prefix stays cached.
+    _add_results(session, 1, start=9)
+    assert _folded_ids(builder, session, limit) == first
+
+    # Crossing the watermark again adds a batch on top of the first.
+    _add_results(session, 3, start=10)
+    second = _folded_ids(builder, session, limit)
+    assert set(first) < set(second)
+
+
+def test_a_preview_folds_what_the_next_request_will(tmp_path: Path):
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("preview", tmp_path)
+    _add_results(session, 9)
+    compactor = ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1)
+    sent = _folded_ids(ContextBuilder(compactor), session, limit)
+    assert sent
+    _add_results(session, 1, start=9)
+    preview = ContextBuilder(compactor.detached())
+    assert _folded_ids(preview, session, limit) == sent
+    # The preview did not move the live boundary.
+    assert _folded_ids(ContextBuilder(compactor), session, limit) == sent

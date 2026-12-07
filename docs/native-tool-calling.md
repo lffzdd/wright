@@ -74,6 +74,7 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
 `parsed.final_answer` 等是程序内部记录字段，不再要求模型生成这个信封。
 `reasoning` 只记录供应商实际返回的推理内容；它不代表模型完整的内部思考。
 上下文压缩只作用于当次请求投影：它折叠可丢弃的旧工具结果正文，保留角色和调用 ID；完整结果仍在执行记录中。带 `retention=instruction` 的结果（技能正文、`tool_search` 返回的 schema）不会被换成占位符。
+折叠按批进行：请求超过水位线时，从最旧的结果起一次折到水位线的三分之二（75% 时折到 50%），之后这批保持不变；折叠后的请求再次超过水位线才追加下一批。这样折叠边界不会每次请求都后移一格，提示缓存只在加批那一次失效。最近 3 条结果和每条指令的最新版本不折。
 
 ## 延迟工具：占位 schema、`tool_search` 与 `call_tool`
 
@@ -172,8 +173,8 @@ Claude 4.6 及以后的模型发 `thinking: {"type": "adaptive", "display": "sum
 （Fable/Mythos 5.1+，Opus/Sonnet/Haiku 5.5+）额外带
 `block_binding.prefix_mismatch_behavior: "drop_block"`（beta
 `thinking-binding-controls-2026-08-01`）：上下文压缩折叠旧工具结果属于改写历史，
-这样只会丢掉受影响的 thinking 块，不会返回 400。折叠位置变化时，断点之后的消息
-缓存会失效，这是已知代价。
+这样只会丢掉受影响的 thinking 块，不会返回 400。每加一批折叠，断点之后的消息
+缓存会失效一次，这是已知代价。
 
 ## 会话兼容与失败处理
 

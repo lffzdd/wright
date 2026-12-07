@@ -88,7 +88,7 @@ whose cache write prices are outside the available bound.
 Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
 optional named models. Use `llm.disabled_models` for provider-qualified
 exclusions. `llm.reasoning_effort` applies to supported OpenAI model families.
-`llm.auto_compact` and `llm.compact_threshold` configure context folding.
+`llm.auto_compact` and `llm.compact_threshold` configure context folding. Folding goes in batches: past the threshold, the oldest tool results are folded down to two thirds of it, and that set stays until the folded request crosses the threshold again.
 `tools.disabled` excludes named built-ins from new sessions, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` caps retained output.
 

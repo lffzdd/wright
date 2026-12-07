@@ -157,8 +157,48 @@ def default_output_reserve(context_limit: int | None, output_limit: int | None =
     return min(max(256, context_limit // 8), MAX_OUTPUT_RESERVE)
 
 
+def _folded_content(message: dict[str, Any], content: Any) -> str | None:
+    """The placeholder for one tool result, or None when it cannot or need not shrink."""
+    if not isinstance(content, str):
+        return None
+    try:
+        raw = json.loads(content)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(raw, dict) or raw.get("folded"):
+        return None
+    instruction = _instruction_key(message)
+    if instruction is not None:
+        body = {
+            "ok": raw.get("ok", True),
+            "err": raw.get("err", ""),
+            "data": "[earlier instruction superseded; the latest full text remains in this request]",
+            "folded": True,
+            "superseded": True,
+            "retention": "instruction",
+            "retention_key": instruction,
+        }
+    else:
+        body = {
+            "ok": raw.get("ok", True),
+            "err": raw.get("err", ""),
+            "data": "[older tool result folded for this request]",
+            "folded": True,
+        }
+    replacement = json.dumps(body, ensure_ascii=False)
+    return replacement if len(replacement) < len(content) else None
+
+
 class ContextCompactor:
-    """Deterministically fold old tool results in a ContextView only."""
+    """Deterministically fold old tool results in a ContextView only.
+
+    Folding goes in batches. Once a request crosses the watermark, the oldest
+    tool results are folded until the request is back near ``fold_target``,
+    and that set stays folded, unchanged, on later requests. Only when the
+    folded request crosses the watermark again is another batch added. Each
+    batch changes earlier messages and so costs the provider's prompt cache
+    once; a boundary that moved on every request would cost it every time.
+    """
 
     def __init__(
         self,
@@ -171,12 +211,23 @@ class ContextCompactor:
         self._compact_announced = False
         self._compact_lock = threading.Lock()
         self._conversation_key: str | None = None
+        # Record ids folded by the batches so far, for this conversation.
+        self._folded: set[str] = set()
         self.context_watermark = context_watermark
         self.keep_recent_tool_results = keep_recent_tool_results
 
+    @property
+    def fold_target(self) -> float:
+        """Share of the limit a new batch folds down to: two thirds of the watermark, 50% at 75%."""
+        return self.context_watermark * 2 / 3
+
     def detached(self) -> ContextCompactor:
-        """Same folding rules with no announcement, for side-effect-free previews."""
-        return ContextCompactor(self.context_watermark, self.keep_recent_tool_results)
+        """Same folding, batches included, with no announcement, for side-effect-free previews."""
+        copy = ContextCompactor(self.context_watermark, self.keep_recent_tool_results)
+        with self._compact_lock:
+            copy._conversation_key = self._conversation_key
+            copy._folded = set(self._folded)
+        return copy
 
     def project(
         self,
@@ -186,30 +237,69 @@ class ContextCompactor:
         context_limit: int | None,
         conversation_key: str | None = None,
     ) -> tuple[tuple[ContextEntry, ...], tuple[str, ...]]:
-        """Return folded copies when the watermark is exceeded.
+        """Return copies with this conversation's folded tool results replaced.
 
         Tool result messages remain in place with the same call id. This keeps
         native function-call/result ordering valid for both provider adapters.
         """
+        copied = [
+            ContextEntry(entry.record_id, deepcopy(entry.message), entry.source)
+            for entry in entries
+        ]
         with self._compact_lock:
             if conversation_key != self._conversation_key:
                 self._conversation_key = conversation_key
                 self._compact_announced = False
-            copied = [
-                ContextEntry(entry.record_id, deepcopy(entry.message), entry.source)
-                for entry in entries
-            ]
-            if (
-                context_limit is None
-                or estimated_tokens <= context_limit * self.context_watermark
-            ):
+                self._folded = set()
+            if context_limit is None or estimated_tokens <= context_limit * self.context_watermark:
+                # Nothing needs folding, as after a rewind or a larger window.
                 self._compact_announced = False
+                self._folded = set()
                 return tuple(copied), ()
+            replacements = self._replacements(copied)
+            savings = {
+                index: estimate_message_tokens(copied[index].message)
+                - estimate_message_tokens({**copied[index].message, "content": text})
+                for index, text in replacements.items()
+            }
+            chosen = {index for index in replacements if copied[index].record_id in self._folded}
+            projected = estimated_tokens - sum(savings[index] for index in chosen)
+            grew = False
+            if projected > context_limit * self.context_watermark:
+                target = context_limit * self.fold_target
+                for index in sorted(replacements):
+                    if projected <= target:
+                        break
+                    if index in chosen:
+                        continue
+                    chosen.add(index)
+                    projected -= savings[index]
+                    grew = True
+            folded: list[str] = []
+            for index in sorted(chosen):
+                entry = copied[index]
+                entry.message["content"] = replacements[index]
+                if entry.record_id is not None:
+                    folded.append(entry.record_id)
+            self._folded = set(folded)
+            if grew:
+                self._compact_announced = False
+            # Say so once per batch. The flag and the callback share one
+            # critical section so a concurrent conversation switch cannot
+            # clear the flag after this batch has claimed it.
+            if self.on_compact is not None and grew and folded and not self._compact_announced:
+                self._compact_announced = True
+                self.on_compact(len(folded), estimated_tokens, context_limit, self.context_watermark)
+        return tuple(copied), tuple(folded)
 
+    def _replacements(self, copied: Sequence[ContextEntry]) -> dict[int, str]:
+        """Placeholder content for every tool result that may be folded, by position.
+
+        The newest ``keep_recent_tool_results`` stay whole, and so does the
+        latest copy of each standing instruction.
+        """
         candidates = [
-            index
-            for index, entry in enumerate(copied)
-            if self._is_tool_result_message(entry.message)
+            index for index, entry in enumerate(copied) if self._is_tool_result_message(entry.message)
         ]
         latest_instruction: dict[str, int] = {}
         for index, entry in enumerate(copied):
@@ -220,66 +310,15 @@ class ContextCompactor:
             latest_instruction[key or f"\0{index}"] = index
         protected = set(latest_instruction.values())
         keep_recent = max(0, self.keep_recent_tool_results)
-        fold_indexes = candidates[:-keep_recent] if keep_recent else candidates
-        folded: list[str] = []
-        for index in fold_indexes:
+        result: dict[int, str] = {}
+        for index in candidates[:-keep_recent] if keep_recent else candidates:
             if index in protected:
                 continue
-            entry = copied[index]
-            content = entry.message.get("content")
-            if not isinstance(content, str):
-                continue
-            try:
-                raw = json.loads(content)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(raw, dict) or raw.get("folded"):
-                continue
-            instruction = _instruction_key(entry.message)
-            if instruction is not None:
-                replacement_body = {
-                    "ok": raw.get("ok", True),
-                    "err": raw.get("err", ""),
-                    "data": (
-                        "[earlier instruction superseded; the latest full "
-                        "text remains in this request]"
-                    ),
-                    "folded": True,
-                    "superseded": True,
-                    "retention": "instruction",
-                    "retention_key": instruction,
-                }
-            else:
-                replacement_body = {
-                    "ok": raw.get("ok", True),
-                    "err": raw.get("err", ""),
-                    "data": "[older tool result folded for this request]",
-                    "folded": True,
-                }
-            replacement = json.dumps(replacement_body, ensure_ascii=False)
-            if len(replacement) >= len(content):
-                continue
-            entry.message["content"] = replacement
-            if entry.record_id is not None:
-                folded.append(entry.record_id)
-
-        folded_count = len(folded)
-        # Folding repeats on every request above the watermark; say so once per
-        # crossing. Keep the flag and the callback in one critical section so a
-        # concurrent conversation switch or under-watermark reset cannot clear
-        # `_compact_announced` after this crossing has claimed it.
-        with self._compact_lock:
-            if (
-                self.on_compact is not None
-                and folded_count
-                and conversation_key == self._conversation_key
-                and not self._compact_announced
-            ):
-                self._compact_announced = True
-                self.on_compact(
-                    folded_count, estimated_tokens, context_limit, self.context_watermark
-                )
-        return tuple(copied), tuple(folded)
+            content = copied[index].message.get("content")
+            replacement = _folded_content(copied[index].message, content)
+            if replacement is not None:
+                result[index] = replacement
+        return result
 
     @staticmethod
     def _is_tool_result_message(message: dict[str, Any]) -> bool:
