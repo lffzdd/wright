@@ -17,7 +17,7 @@ from ...core.paths import (
     user_skills_dir,
     wright_home,
 )
-from ...domain.model.llm.providers import ProviderRegistry
+from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
 from ...domain.model.settings import SettingsError, WrightSettings
 from ...infrastructure.chatgpt import LocalChatGPTAuth
@@ -194,7 +194,12 @@ def usage_ledger() -> UsageLedger:
 def knowledge_status(project_root: Path | None) -> dict:
     """Sources and index contents for the settings page's knowledge card."""
     root = project_root or Path.cwd()
-    return inspect_knowledge(settings_service(project_root).load().knowledge, root)
+    settings = settings_service(project_root).load()
+    try:
+        router = model_directory().router(settings.llm)
+    except ProviderConfigError:
+        router = None
+    return inspect_knowledge(settings.knowledge, root, router=router)
 
 
 def memory_summary(project_root: Path | None) -> dict:

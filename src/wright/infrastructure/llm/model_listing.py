@@ -3,22 +3,16 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 import httpx
 
 from ...domain.gateway.provider_config import ModelListError
-from ...domain.model.llm.providers import ProviderSpec
+from ...domain.model.llm.providers import ProviderSpec, model_kind
 
 _TIMEOUT = 15.0
 _MAX_MODELS = 2_000
 _MAX_PAGES = 20
-# Models a coding agent cannot talk to: embeddings, speech, images, moderation.
-_NOT_CHAT = re.compile(
-    r"(embed|whisper|tts|transcribe|dall-e|gpt-image|imagen|moderation|rerank|realtime|audio|search-preview|veo|sora)",
-    re.IGNORECASE,
-)
 
 
 class HttpModelLister:
@@ -47,8 +41,9 @@ class HttpModelLister:
         finally:
             if self._http is None:
                 client.close()
-        chat = [name for name in dict.fromkeys(names) if not _NOT_CHAT.search(name)]
-        return tuple(sorted(chat)[:_MAX_MODELS])
+        # Chat, embedding and rerank models; the caller sorts them by kind.
+        usable = [name for name in dict.fromkeys(names) if model_kind(name) != "other"]
+        return tuple(sorted(usable)[:_MAX_MODELS])
 
 
 def _get(client: httpx.Client, url: str, headers: dict[str, str], params: dict[str, Any], label: str) -> Any:

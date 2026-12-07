@@ -16,4 +16,13 @@ class KnowledgeProvider(Protocol):
         ...
 
 
-__all__ = ["KnowledgeProvider"]
+@runtime_checkable
+class ExplainsSearch(Protocol):
+    """A provider that can say why its last search was narrower than configured."""
+
+    def search_note(self) -> str:
+        """Empty when the last search ran as configured."""
+        ...
+
+
+__all__ = ["ExplainsSearch", "KnowledgeProvider"]

@@ -193,3 +193,56 @@ def test_the_store_rebuilds_itself_after_a_schema_change(tmp_path):
     fresh = SqliteKnowledgeStore(path)
 
     assert fresh.documents() == {}
+
+
+class FlakyEmbedder(FakeEmbedder):
+    """Fails while ``down`` is set, like an embedding API that is unreachable."""
+
+    def __init__(self):
+        super().__init__()
+        self.down = False
+
+    def embed_texts(self, texts):
+        if self.down:
+            raise RuntimeError("HTTP 503")
+        return super().embed_texts(texts)
+
+    def embed_query(self, text):
+        if self.down:
+            raise RuntimeError("HTTP 503")
+        return super().embed_query(text)
+
+
+def test_an_embedding_outage_falls_back_to_keywords_and_reembeds_once_it_answers(tmp_path):
+    _write(tmp_path / "project" / "docs" / "ship.md", "deploy steps\n")
+    embedder, clock = FlakyEmbedder(), Clock()
+    base, store = _base(tmp_path, embedder=embedder, embedding_model="m1", clock=clock)
+    assert base.search("deploy")[0].source == "docs/ship.md"
+    assert base.last_mode == "hybrid" and base.search_note() == ""
+
+    embedder.down = True
+    _write(tmp_path / "project" / "docs" / "new.md", "deploy again\n")
+    hits = base.search("deploy", top_k=5)
+    assert {hit.source for hit in hits} == {"docs/ship.md", "docs/new.md"}
+    assert base.last_mode == "keyword"
+    assert "HTTP 503" in base.search_note()
+    # new.md has no vectors, so the index is no longer complete for m1.
+    assert store.get_meta("embedding_model") == ""
+
+    # Paused: no more calls until the pause is over, even once the API is back.
+    embedder.down = False
+    calls = len(embedder.batches)
+    base.search("deploy")
+    assert len(embedder.batches) == calls and base.last_mode == "keyword"
+
+    clock.now += 301
+    base.search("deploy")
+    assert store.get_meta("embedding_model") == "m1"
+    assert base.last_mode == "hybrid" and base.search_note() == ""
+
+
+def test_a_configured_model_that_cannot_be_used_says_why(tmp_path):
+    _write(tmp_path / "project" / "docs" / "ship.md", "deploy steps\n")
+    base, _store = _base(tmp_path, embedding_problem="Set ACME_API_KEY to use Acme.")
+    base.search("deploy")
+    assert base.search_note() == "Vector search is off: Set ACME_API_KEY to use Acme. Keyword results only."

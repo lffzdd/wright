@@ -49,6 +49,7 @@ sessions.
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |
+| `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |
 | `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |

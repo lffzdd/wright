@@ -11,6 +11,12 @@ Without an embedding model the search is keyword-only (FTS5 with BM25). With
 one, chunks are embedded in batches when indexed, and keyword and vector
 results are merged by reciprocal rank fusion. Changing the model re-embeds
 every document.
+
+When the embedding API fails, vectors pause for ``EMBED_PAUSE`` seconds and
+search falls back to keywords, saying so in ``search_note()``. Documents
+indexed meanwhile have no vectors, so the index is marked incomplete and
+re-embedded once the API answers again; until then vector search stays off
+rather than ranking only the documents that happen to have vectors.
 """
 
 from __future__ import annotations
@@ -35,6 +41,7 @@ MAX_FILE_BYTES = 1_000_000
 MAX_FILES = 5_000
 EMBED_BATCH = 32
 RRF_K = 60
+EMBED_PAUSE = 300.0
 _SKIPPED_DIRS = frozenset({
     "node_modules", "__pycache__", "dist", "build", "target", "venv", ".venv", "site-packages",
 })
@@ -91,6 +98,7 @@ class KnowledgeBase:
         *,
         embedder: IEmbedder | None = None,
         embedding_model: str = "",
+        embedding_problem: str = "",
         chunk_size: int = 1_200,
         chunk_overlap: int = 150,
         refresh_interval: float = 10.0,
@@ -101,12 +109,18 @@ class KnowledgeBase:
         self.paths = tuple(paths)
         self.embedder = embedder
         self.embedding_model = embedding_model if embedder is not None else ""
+        # Why a configured embedding model is not in use (no key, unknown provider).
+        self.embedding_problem = embedding_problem
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.refresh_interval = refresh_interval
         self._clock = clock
         self._last_refresh: float | None = None
         self._lock = threading.Lock()
+        self._vectors_paused_until = 0.0
+        self._vector_error = ""
+        self._note = ""
+        self.last_mode = "keyword"
 
     def sources(self) -> list[SourceStatus]:
         return resolve_sources(self.root, self.paths)
@@ -128,11 +142,13 @@ class KnowledgeBase:
             self.refresh()
         pool = max(top_k * 4, 20)
         keyword = self.store.keyword_search(text, pool)
-        if self.embedder is None:
+        query_vector = self._query_vector(text)
+        if query_vector is None:
             ranked = keyword
         else:
-            vector = self.store.vector_search(self.embedder.embed_query(text), pool)
-            ranked = _fuse([keyword, vector])
+            ranked = _fuse([keyword, self.store.vector_search(query_vector, pool)])
+        self.last_mode = "keyword" if query_vector is None else "hybrid"
+        self._note = self._fallback_note() if query_vector is None else ""
         totals = self.store.chunk_counts()
         return [
             KnowledgeHit(
@@ -142,10 +158,45 @@ class KnowledgeBase:
             for chunk, score in ranked[:top_k]
         ]
 
+    def search_note(self) -> str:
+        """Why the last search used keywords only although an embedding model is set; empty otherwise."""
+        return self._note
+
+    def vectors_ready(self) -> bool:
+        """Whether every indexed chunk carries a vector from the current model."""
+        return self.embedder is not None and self.store.get_meta(_MODEL_KEY) == self.embedding_model
+
+    def _embedding_live(self) -> bool:
+        return self.embedder is not None and self._clock() >= self._vectors_paused_until
+
+    def _pause_vectors(self, exc: Exception) -> None:
+        self._vectors_paused_until = self._clock() + EMBED_PAUSE
+        self._vector_error = str(exc) or type(exc).__name__
+        logger.warning("knowledge embeddings paused for %ds: %s", int(EMBED_PAUSE), self._vector_error)
+
+    def _query_vector(self, text: str) -> Sequence[float] | None:
+        if not self._embedding_live() or not self.vectors_ready():
+            return None
+        try:
+            return self.embedder.embed_query(text)  # type: ignore[union-attr]
+        except Exception as exc:  # any API failure falls back to keywords
+            self._pause_vectors(exc)
+            return None
+
+    def _fallback_note(self) -> str:
+        if self.embedder is None:
+            return f"Vector search is off: {self.embedding_problem} Keyword results only." if self.embedding_problem else ""
+        if self._vector_error and not self._embedding_live():
+            return f"Vector search is paused after an embedding error ({self._vector_error}). Keyword results only."
+        return "Vector search is not ready until the index is embedded. Keyword results only."
+
     def _refresh(self) -> RefreshReport:
         report = RefreshReport()
         stored = self.store.documents()
-        reembed = self.store.get_meta(_MODEL_KEY) != self.embedding_model
+        complete = self.store.get_meta(_MODEL_KEY) == self.embedding_model
+        # Without a model, a leftover model mark means vectors to strip; with one, missing vectors to add.
+        reembed = not complete and (self.embedder is None or self._embedding_live())
+        missing_vectors = False
         seen: set[str] = set()
         for path in self._files(report):
             relative = path.relative_to(self.root).as_posix()
@@ -177,12 +228,19 @@ class KnowledgeBase:
                 self.store.touch_document(document)
                 report.unchanged += 1
                 continue
-            self.store.put_document(document, self._chunks(relative, text))
+            chunks = self._chunks(relative, text)
+            if self.embedder is not None and any(not chunk.embedding for chunk in chunks):
+                missing_vectors = True
+            self.store.put_document(document, chunks)
             (report.updated if previous is not None else report.added).append(relative)
         gone = sorted(set(stored) - seen)
         self.store.remove_documents(gone)
         report.removed = gone
-        if reembed:
+        if missing_vectors:
+            # Re-embed everything once the API answers again.
+            if self.store.get_meta(_MODEL_KEY):
+                self.store.set_meta(_MODEL_KEY, "")
+        elif reembed:
             self.store.set_meta(_MODEL_KEY, self.embedding_model)
         if report.added or report.updated or report.removed:
             logger.info(
@@ -211,10 +269,16 @@ class KnowledgeBase:
         pieces = [piece for piece in split_text(text, self.chunk_size, self.chunk_overlap) if piece.strip()]
         lines = _start_lines(text, pieces)
         vectors: list[Sequence[float]] = [()] * len(pieces)
-        if self.embedder is not None and pieces:
-            vectors = []
-            for start in range(0, len(pieces), EMBED_BATCH):
-                vectors.extend(self.embedder.embed_texts(pieces[start:start + EMBED_BATCH]))
+        if self.embedder is not None and pieces and self._embedding_live():
+            try:
+                embedded: list[Sequence[float]] = []
+                for start in range(0, len(pieces), EMBED_BATCH):
+                    embedded.extend(self.embedder.embed_texts(pieces[start:start + EMBED_BATCH]))
+                if len(embedded) != len(pieces):
+                    raise ValueError(f"expected {len(pieces)} vectors, got {len(embedded)}")
+                vectors = embedded
+            except Exception as exc:  # the text is still worth indexing for keywords
+                self._pause_vectors(exc)
         return [
             KnowledgeChunk(relative, index, piece, line, tuple(vector))
             for index, (piece, line, vector) in enumerate(zip(pieces, lines, vectors, strict=True))

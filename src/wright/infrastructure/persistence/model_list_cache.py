@@ -28,13 +28,14 @@ class JsonModelListCache:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            models = tuple(str(item) for item in data.get("models", []) if str(item).strip())
             return ListedModels(
-                models,
+                _names(data, "models"),
                 float(data.get("fetched_at") or 0),
                 str(data.get("error") or ""),
                 str(data.get("credential") or ""),
                 data.get("refused") is True,
+                embedding=_names(data, "embedding"),
+                rerank=_names(data, "rerank"),
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             # A cache is only a cache: an unreadable one is the same as none.
@@ -51,6 +52,10 @@ class JsonModelListCache:
         path = self._path(provider_id)
         if path is not None:
             path.unlink(missing_ok=True)
+
+
+def _names(data: dict, key: str) -> tuple[str, ...]:
+    return tuple(str(item) for item in data.get(key) or [] if str(item).strip())
 
 
 __all__ = ["JsonModelListCache"]

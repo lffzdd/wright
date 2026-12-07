@@ -44,6 +44,7 @@ from ...domain.model.llm.providers import (
     ProviderConfigError,
     ProviderRegistry,
     ProviderSpec,
+    model_kind,
 )
 from ...domain.model.settings import LlmSettings
 from .providers import ProviderConfigService
@@ -155,6 +156,8 @@ class ModelDirectory:
             raise ProviderConfigError(f"no provider {provider_id}")
         previous = self.cache.load(provider_id)
         kept = previous.models if previous is not None else ()
+        embedding = previous.embedding if previous is not None else ()
+        rerank = previous.rerank if previous is not None else ()
         router = self.router(LlmSettings(), registry)
         state = router.state(provider)
         error = ""
@@ -171,14 +174,17 @@ class ModelDirectory:
             try:
                 secret = self.credentials.secret(provider, state.credential)
                 protocol = router.protocol(provider, state.credential)
-                models = self.lister.list_models(provider, api_key=secret or "unused", protocol=protocol)
+                fetched = self.lister.list_models(provider, api_key=secret or "unused", protocol=protocol)
+                models = tuple(name for name in fetched if model_kind(name) == "chat")
+                embedding = tuple(name for name in fetched if model_kind(name) == "embedding")
+                rerank = tuple(name for name in fetched if model_kind(name) == "rerank")
             except CredentialError as exc:
                 error = str(exc)
             except ModelListError as exc:
                 error = str(exc)
                 refused = exc.refused
         used = state.credential.kind if state.credential is not None else ""
-        listed = ListedModels(tuple(models), self._clock(), error, used, refused)
+        listed = ListedModels(tuple(models), self._clock(), error, used, refused, embedding, rerank)
         self.cache.save(provider_id, listed)
         return listed
 
@@ -364,11 +370,21 @@ class ModelDirectory:
                 if provider.id not in refused_ids and router.state(provider).status == "ready":
                     if router.model_enabled(provider.id, model):
                         role_choices.append(ref)
+        # Knowledge-base models, always as provider/model: chat routing does not list them.
+        knowledge_models: dict[str, list[str]] = {"embedding": [], "rerank": []}
+        for provider in registry.providers:
+            listed = self.cache.load(provider.id)
+            if listed is None or provider.id in refused_ids or router.state(provider).status != "ready":
+                continue
+            knowledge_models["embedding"].extend(f"{provider.id}/{name}" for name in listed.embedding)
+            knowledge_models["rerank"].extend(f"{provider.id}/{name}" for name in listed.rerank)
         return {
             "config": {"path": str(self.providers.store.path()), "error": config_error},
             "problems": problems,
             "providers": providers,
             "models": models,
+            "embedding_models": knowledge_models["embedding"],
+            "rerank_models": knowledge_models["rerank"],
             "automatic_choices": list(automatic_choices),
             "role_choices": role_choices,
             "templates": [item.as_dict() for item in PROVIDER_TEMPLATES if item.id not in ids],

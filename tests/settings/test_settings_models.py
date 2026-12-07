@@ -122,6 +122,22 @@ def test_refresh_lists_models_and_a_failure_keeps_the_old_list(tmp_path):
     assert _by_id(directory.overview(llm, {}))["gw"]["listed"]["error"] == failed.error
 
 
+def test_embedding_and_rerank_models_are_kept_apart_from_chat_models(tmp_path):
+    lister = _Lister(["chat-1", "bge-m3-embedding", "bge-reranker-v2"])
+    directory = _directory(tmp_path, {"GW_API_KEY": "sk-gw"}, lister)
+    directory.providers.add({"id": "gw", "name": "GW", "base_url": "https://gw.example/v1"})
+    listed = directory.refresh("gw")
+    assert (listed.models, listed.embedding, listed.rerank) == (("chat-1",), ("bge-m3-embedding",), ("bge-reranker-v2",))
+    # They survive the cache and are offered only as knowledge-base models.
+    view = directory.overview(LlmSettings(), {})
+    assert view["embedding_models"] == ["gw/bge-m3-embedding"]
+    assert view["rerank_models"] == ["gw/bge-reranker-v2"]
+    assert {item["name"] for item in view["models"] if item["provider"] == "gw"} == {"chat-1"}
+    assert "gw/bge-m3-embedding" not in directory.choices(LlmSettings())
+    # And an explicit provider/model still routes, for the embedding API.
+    assert directory.router(LlmSettings()).route("gw/bge-m3-embedding").model == "bge-m3-embedding"
+
+
 def test_manual_models_survive_refresh_without_overriding_picker_settings(tmp_path):
     directory = _directory(tmp_path, {"ANTHROPIC_API_KEY": "test"}, _Lister(["claude-fetched"]))
     ref = "anthropic/custom-claude"
@@ -247,7 +263,7 @@ def test_http_lister_reads_openai_anthropic_and_chatgpt_shapes():
 
     lister = HttpModelLister(httpx.Client(transport=httpx.MockTransport(handler)))
     openai_like = ProviderSpec("p", "P", "https://api.example/v1/", "P_API_KEY")
-    assert lister.list_models(openai_like, api_key="k", protocol="chat") == ("gemini-y", "gpt-x")
+    assert lister.list_models(openai_like, api_key="k", protocol="chat") == ("gemini-y", "gpt-x", "text-embedding-3-small")
     assert seen[-1].headers["authorization"] == "Bearer k"
     assert str(seen[-1].url) == "https://api.example/v1/models"
     anthropic = ProviderSpec("a", "A", "https://api.anthropic.com/v1/", "A_API_KEY")

@@ -436,10 +436,10 @@ def _open_request_log(
 
 
 def _select_base_tools(
-    config: RuntimeConfig, settings: WrightSettings, project_root: Path,
+    config: RuntimeConfig, settings: WrightSettings, project_root: Path, router: ModelRouter,
 ) -> tuple[list, list]:
     knowledge_tools = optional_knowledge_tools(
-        settings.knowledge, project_root, enabled=True if config.with_rag else None,
+        settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
     )
     active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
     if config.mode == "general":
@@ -765,7 +765,7 @@ def assemble_runtime(
     # 默认只委派叶子子 Agent（max_depth=1）。嵌套 spawn 仍由控制面支持，
     # 无人值守 durable run 会显式打开第二层。
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
-    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root)
+    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, router)
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露。McpManager.start() 已经
     # 在启动时连接服务器并发现工具，这里不是延迟初始化。

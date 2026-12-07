@@ -135,12 +135,23 @@ Checkpoint 不另存一份技能正文。没有 `retention` 的工具结果按�
 中文、日文也能按子串匹配。查询拆成词：三个字符以上的词，以及 CJK 连续段的
 每个三字片段，用 OR 连起来按 BM25 排序；全是短词时退回 `LIKE`。
 
-**向量（下一阶段）。** 存储和 `KnowledgeBase` 已经支持嵌入：建索引时按每批 32 段
-请求嵌入，检索时把关键词和向量两份排名用 RRF（k=60）合并，换嵌入模型会全量重嵌。
-还没有设置能选嵌入模型，所以目前只有关键词检索。见 BACKLOG。
+**向量。** 设置 `knowledge.embedding_model`（`provider/model`，如
+`siliconflow/BAAI/bge-m3`）后检索变成混合检索：建索引时按每批 32 段请求嵌入，
+检索时把关键词和向量两份排名用 RRF（k=60）合并，换嵌入模型会全量重嵌。模型经
+`ModelRouter.route()` 取地址和 Key，只接受 OpenAI 风格的 `/embeddings` 端点和 API Key
+（Messages 协议和登录令牌不行）。这个设置不是 project_safe：它会把文档内容发给
+服务商，克隆来的仓库不能替用户打开它。
+
+模型列表把嵌入和 rerank 模型与对话模型分开存（`ListedModels.embedding` /
+`rerank`），只在知识库设置里提供，不进对话模型菜单；路由时写成 `provider/model`。
+
+**嵌入失败时。** 设置了但用不了（没 Key、服务商不认识）时只用关键词，工具结果的
+`note` 说明原因。嵌入 API 出错时向量暂停 5 分钟，期间只用关键词；这段时间新索引的
+文档没有向量，索引标为不完整，API 恢复后全量重嵌。索引不完整时不做向量检索，避免
+只在有向量的那部分文档里排名。
 
 **权限。** 只有关键词检索时，它读的是 Wright 自己的本地索引，不联网，声明
-`internal_read`；接上嵌入 API 后改为 `network_read`，需要审批。
+`internal_read`；接上嵌入 API 后声明 `network_read`，需要审批（可按会话记住）。
 
 检索结果带文件路径和起始行号，正文包在 `<untrusted-knowledge>` 里，并有"未经验证"的
 警告。`top_k` 限制 1..10，单条正文截断 2000 字符，总输出 8000 字符。

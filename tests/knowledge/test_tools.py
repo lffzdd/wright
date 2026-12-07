@@ -1,10 +1,16 @@
 from jsonschema import validators
 
 from wright.application.composition.capabilities import assemble_tool_capabilities
-from wright.application.composition.knowledge import optional_knowledge_tools
+from wright.application.composition.knowledge import (
+    knowledge_status,
+    optional_knowledge_tools,
+)
 from wright.application.execution.roles import tools_for_role
+from wright.application.models import EnvironmentCredentials
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.knowledge import MAX_HIT_CONTENT_CHARS, KnowledgeHit
+from wright.domain.model.llm.catalog import ModelRouter
+from wright.domain.model.llm.providers import ProviderRegistry, ProviderSpec
 from wright.domain.model.settings import KnowledgeSettings
 from wright.domain.model.tool import ToolCall
 from wright.infrastructure.storage.skill_registry import SkillRegistry
@@ -111,3 +117,25 @@ def test_keyword_search_runs_without_asking(tmp_path):
         assemble_tool_capabilities(None, None, None, workspace_dir=tmp_path),
     ).execute([ToolCall("knowledge_search", {"query": "q"}, "c1")])[0]
     assert outcome.status == "succeeded"
+
+
+def _router(keys):
+    acme = ProviderSpec("acme", "Acme", "https://api.acme.example/v1", "ACME_API_KEY")
+    return ModelRouter(ProviderRegistry([acme]), EnvironmentCredentials(keys, []))
+
+
+def test_an_embedding_model_makes_search_hybrid_and_ask_first(tmp_path):
+    settings = KnowledgeSettings(enabled=True, embedding_model="acme/embed-1")
+    [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))
+    access = tool.access_descriptor({"query": "deploy"})
+    assert "network_read" in access.operations
+    assert knowledge_status(settings, tmp_path, router=_router({"ACME_API_KEY": "k"}))["search"] == "hybrid"
+
+
+def test_an_unusable_embedding_model_keeps_search_local_and_says_why(tmp_path):
+    settings = KnowledgeSettings(enabled=True, embedding_model="acme/embed-1")
+    [tool] = optional_knowledge_tools(settings, tmp_path, router=_router({}))
+    assert tool.access_descriptor({"query": "deploy"}).operations == frozenset({"internal_read"})
+    status = knowledge_status(settings, tmp_path, router=_router({}))
+    assert status["search"] == "keyword"
+    assert "ACME_API_KEY" in status["embedding"]["problem"]

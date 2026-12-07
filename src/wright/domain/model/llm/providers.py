@@ -312,9 +312,31 @@ __all__ = [
 ]
 
 
+_EMBEDDING = re.compile(r"embed", re.IGNORECASE)
+_RERANK = re.compile(r"rerank", re.IGNORECASE)
+# Models neither a coding agent nor the knowledge base can talk to: speech, images, moderation.
+_UNUSED = re.compile(
+    r"(whisper|tts|transcribe|dall-e|gpt-image|imagen|moderation|realtime|audio|search-preview|veo|sora)",
+    re.IGNORECASE,
+)
+
+
+def model_kind(name: str) -> str:
+    """``chat``, ``embedding``, ``rerank``, or ``other`` for a listed model name."""
+    if _RERANK.search(name):
+        return "rerank"
+    if _EMBEDDING.search(name):
+        return "embedding"
+    return "other" if _UNUSED.search(name) else "chat"
+
+
 @dataclass(frozen=True)
 class ListedModels:
-    """A provider's model list as last fetched; ``error`` when that fetch failed."""
+    """A provider's model list as last fetched; ``error`` when that fetch failed.
+
+    ``models`` holds chat models only; embedding and rerank models, which the
+    knowledge base can use, are kept apart so they never reach a chat picker.
+    """
 
     models: tuple[str, ...]
     fetched_at: float
@@ -322,6 +344,8 @@ class ListedModels:
     # The credential kind the fetch used, and whether the provider turned it down.
     credential: str = ""
     refused: bool = False
+    embedding: tuple[str, ...] = ()
+    rerank: tuple[str, ...] = ()
 
     def refuses(self, credential: str | None) -> bool:
         """The last fetch with this same credential was turned down."""
@@ -331,4 +355,5 @@ class ListedModels:
         return {
             "models": list(self.models), "fetched_at": self.fetched_at, "error": self.error,
             "credential": self.credential, "refused": self.refused,
+            "embedding": list(self.embedding), "rerank": list(self.rerank),
         }
