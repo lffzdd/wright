@@ -82,7 +82,7 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
 只给它们发一个占位：真实名称、描述的第一句，参数是 `{"type": "object"}`。
 模型这样使用它们：
 
-1. `tool_search(query | names)` 返回匹配工具的完整 schema（名称、描述、参数），
+1. `tool_search(query | names | name)` 返回匹配工具的完整 schema（名称、描述、参数；`name` 是只查一个时 `names` 的写法），
    每项带 `invoke`：`direct` 或 `call_tool`。结果带 `retention=instruction`，
    `retention_key` 是 `tool_search:` 加排序后的工具名，压缩时保留；超过水位线折叠时，
    同一组工具较早的副本标成 superseded。

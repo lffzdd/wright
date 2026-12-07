@@ -560,3 +560,14 @@ def test_searched_schemas_survive_request_folding(tmp_path):
     last = json.dumps(llm.requests[-1], ensure_ascii=False)
     assert "Create a durable recurring scheduled task" in last
     assert "x" * 1_000 not in last
+
+
+def test_tool_search_takes_a_single_name_like_names():
+    tools = [_tool("mcp__srv__lookup", "Look something up", deferred=True)]
+    search = _search(tools)
+    assert "name" in search.parameters["properties"]
+
+    result = search.call({"name": "mcp__srv__lookup"}, ToolRuntime(tool_name="tool_search"))
+
+    assert result.ok
+    assert [item["name"] for item in result.data["tools"]] == ["mcp__srv__lookup"]

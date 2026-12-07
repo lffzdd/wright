@@ -162,6 +162,12 @@ def _description(tools: Sequence[Tool]) -> str:
     return " ".join(parts)
 
 
+def _requested_names(arguments: dict) -> list:
+    """``names``, plus ``name``: the single-name form models sometimes use instead."""
+    single = [arguments["name"]] if arguments.get("name") else []
+    return [*(arguments.get("names") or []), *single]
+
+
 def make_tool_search_tool(
     tools: Sequence[Tool],
     available: Callable[[str], bool] = lambda _name: True,
@@ -176,7 +182,7 @@ def make_tool_search_tool(
     def search(arguments: dict, runtime: ToolRuntime) -> ToolResult:
         runtime.raise_if_cancelled()
         query = _normalize(str(arguments.get("query") or ""))
-        requested = arguments.get("names") or []
+        requested = _requested_names(arguments)
         max_results = max(1, min(int(arguments.get("max_results", 5)), 20))
         if not query and not requested:
             return ToolResult.fail("query or names is required")
@@ -297,6 +303,10 @@ def make_tool_search_tool(
                     "maxItems": 20,
                     "description": "Optional exact tool names when already known",
                 },
+                "name": {
+                    "type": "string",
+                    "description": "One exact tool name; same as names with a single entry",
+                },
                 "max_results": {
                     "type": "integer",
                     "minimum": 1,
@@ -309,7 +319,7 @@ def make_tool_search_tool(
         call=search,
         access_descriptor=lambda args: ToolAccess(
             frozenset({"internal_read"}),
-            subject=str(args.get("query") or ",".join(args.get("names") or ())),
+            subject=str(args.get("query") or ",".join(str(name) for name in _requested_names(args))),
             reason="search the registered tool catalog",
         ),
         is_concurrency_safe=lambda args: True,
