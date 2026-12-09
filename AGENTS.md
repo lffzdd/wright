@@ -21,7 +21,9 @@ uv run python scripts/smoke_subagent.py
 WRIGHT_SANDBOX_INTEGRATION=1 uv run pytest -q tests/runtime/test_native_sandbox.py
 ```
 
-真实模型矩阵（花钱、要网络，Key 用 `SILICONFLOW_API_KEY`）：换默认模型、改工具协议或传输层后跑：
+真实模型矩阵（要网络）：换默认模型、改工具协议、传输层或发给模型的内容（系统提示、上下文组装）后跑。
+需要真实调用来验证时就直接跑，包括用 `~/.wright/.env` 里的 Key 调厂商接口，不要因为花钱而跳过或只报"未验证"。
+默认用 DeepSeek（`DEEPSEEK_API_KEY`）；要覆盖多家模型时才加 `--vendor siliconflow`（`SILICONFLOW_API_KEY`）：
 
 ```bash
 uv run python scripts/live_models.py --runs 1
