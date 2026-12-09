@@ -46,4 +46,14 @@ describe("buildComposerModelMenu", () => {
     if (qwen && isRow(qwen)) qwen.onSelect?.();
     expect(pick).toHaveBeenCalledWith("local/qwen-4");
   });
+
+  it("shows a current model that is no longer offered, but not as a choice", () => {
+    const items = buildComposerModelMenu(["local/llama-4"], "gpt-4o", overview, tr, vi.fn());
+    const current = items.find((entry) => isRow(entry) && entry.label === "GPT-4o");
+    expect(current && isRow(current) && current.checked).toBe(true);
+    expect(current && isRow(current) && current.disabled).toBe(true);
+    expect(current && isRow(current) && current.hint).toBe("web.models.choice_unavailable");
+    const offered = items.find((entry) => isRow(entry) && entry.label === "llama-4");
+    expect(offered && isRow(offered) && offered.disabled).toBeFalsy();
+  });
 });

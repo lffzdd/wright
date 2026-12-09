@@ -27,7 +27,10 @@ export function buildComposerModelMenu(
   pick: (ref: string) => void,
   onManage?: () => void,
 ): MenuEntry[] {
+  // The current model is shown even when it cannot be used now, but only offered models can be picked.
   const listed = visibleModels(models, current);
+  const offered = new Set(models.map((id) => id.trim().toLowerCase()));
+  const unavailable = tr("web.models.choice_unavailable");
   const catalog = catalogForRefs(overview, listed);
   const covered = new Set(catalog.flatMap((row) => [row.ref.toLowerCase(), row.name.toLowerCase()]));
   const extras = listed.filter((id) => !covered.has(id.toLowerCase()));
@@ -39,12 +42,13 @@ export function buildComposerModelMenu(
       provider = row.provider;
       entries.push({ section: row.providerName });
     }
+    const usable = row.reachable && (offered.has(row.ref.toLowerCase()) || offered.has(row.name.toLowerCase()));
     entries.push({
       label: row.name,
-      hint: modelHint(row, tr),
+      hint: usable ? modelHint(row, tr) : unavailable,
       icon: <Cpu size={15} aria-hidden />,
       checked: row.ref === current || row.name === current,
-      disabled: !row.reachable,
+      disabled: !usable,
       onSelect: () => pick(row.ref),
     });
   }
@@ -60,7 +64,11 @@ export function buildComposerModelMenu(
       entries.push({ section: prefix || tr("web.model_menu.other") });
     }
     extraProvider = prefix;
-    entries.push({ label: prefix ? id.slice(slash + 1) : id, checked: id === current, onSelect: () => pick(id) });
+    const usable = offered.has(id.toLowerCase());
+    entries.push({
+      label: prefix ? id.slice(slash + 1) : id, checked: id === current, onSelect: () => pick(id),
+      ...(usable ? {} : { hint: unavailable, disabled: true }),
+    });
   }
   if (!entries.length) entries.push({ section: tr("web.model_menu.empty") });
   if (onManage) {

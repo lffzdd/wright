@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlparse
 
@@ -300,6 +300,7 @@ __all__ = [
     "SIGN_IN_CHATGPT",
     "SIGN_IN_NAMES",
     "ListedModels",
+    "ModelNames",
     "ProviderConfigError",
     "ProviderRegistry",
     "ProviderSpec",
@@ -330,6 +331,22 @@ def model_kind(name: str) -> str:
     return "other" if _UNUSED.search(name) else "chat"
 
 
+class ModelNames(tuple):
+    """Model ids an endpoint listed, with the context windows it reported for some of them.
+
+    A plain tuple of names to anything that only needs the ids.
+    """
+
+    context_windows: dict[str, int]
+
+    def __new__(cls, names=(), context_windows: Mapping[str, int] | None = None) -> ModelNames:
+        listed = super().__new__(cls, names)
+        listed.context_windows = {
+            str(name): int(tokens) for name, tokens in (context_windows or {}).items() if int(tokens) > 0
+        }
+        return listed
+
+
 @dataclass(frozen=True)
 class ListedModels:
     """A provider's model list as last fetched; ``error`` when that fetch failed.
@@ -346,6 +363,8 @@ class ListedModels:
     refused: bool = False
     embedding: tuple[str, ...] = ()
     rerank: tuple[str, ...] = ()
+    # Context windows the provider reported, by model name; most providers report none.
+    context_windows: Mapping[str, int] = field(default_factory=dict)
 
     def refuses(self, credential: str | None) -> bool:
         """The last fetch with this same credential was turned down."""
@@ -356,4 +375,5 @@ class ListedModels:
             "models": list(self.models), "fetched_at": self.fetched_at, "error": self.error,
             "credential": self.credential, "refused": self.refused,
             "embedding": list(self.embedding), "rerank": list(self.rerank),
+            "context_windows": dict(self.context_windows),
         }

@@ -213,8 +213,7 @@ def test_refresh_of_a_provider_without_a_key_says_so_without_fetching(tmp_path):
 def test_choices_offer_presets_of_ready_providers_and_configured_models_win(tmp_path):
     directory = _directory(tmp_path, {"DEEPSEEK_API_KEY": "k"})
     assert directory.choices(LlmSettings()) == ("deepseek-v4-pro", "deepseek-flash")
-    assert directory.choices(LlmSettings(), "gpt-4o")[0] == "gpt-4o"
-    assert directory.choices(LlmSettings(models=("a", "b"))) == ("a", "b")
+    assert directory.choices(LlmSettings(models=("deepseek-flash",))) == ("deepseek-flash",)
 
 
 def test_an_unreadable_provider_file_is_reported_and_routes_nothing(tmp_path):
@@ -359,3 +358,89 @@ def test_overview_exposes_catalog_capabilities_without_guessing_unknown_models(t
     assert models["deepseek-v4-pro"]["capabilities"] == ["tools", "reasoning"]
     assert models["gw/gpt-4o"]["capabilities"] == ["vision", "tools"]
     assert models["gw/mystery-model"]["capabilities"] == []
+
+
+def _same_answer_everywhere(directory, llm, environ):
+    """The settings view and every picker offer the same models for the same settings."""
+    offered = directory.choices(llm)
+    assert offered == tuple(directory.overview(llm, environ)["role_choices"])
+    return offered
+
+
+def test_pickers_and_settings_offer_the_same_models(tmp_path):
+    environ = {"DEEPSEEK_API_KEY": "k"}
+    directory = _directory(tmp_path, environ)
+    assert _same_answer_everywhere(directory, LlmSettings(), environ) == ("deepseek-v4-pro", "deepseek-flash")
+    # A disabled model is gone from both.
+    disabled = LlmSettings(disabled_models=["deepseek/deepseek-flash"])
+    assert _same_answer_everywhere(directory, disabled, environ) == ("deepseek-v4-pro",)
+    # Configured names nothing can route, or whose provider is not ready, are offered nowhere.
+    configured = LlmSettings(models=("deepseek-flash", "my-model", "gpt-4o"))
+    assert _same_answer_everywhere(directory, configured, environ) == ("deepseek-flash",)
+    # Without any key nothing is offered, configured or not.
+    assert _same_answer_everywhere(_directory(tmp_path / "none"), configured, {}) == ()
+
+
+def test_a_provider_that_refused_its_key_is_offered_nowhere(tmp_path):
+    cache = JsonModelListCache(tmp_path)
+    service = ProviderConfigService(JsonProviderConfigStore(tmp_path), cache)
+    environ = {"OPENAI_API_KEY": "bad"}
+    directory = ModelDirectory(service, EnvironmentCredentials(environ), cache, _Refusing())
+    directory.refresh("openai")
+    llm = LlmSettings(models=("gpt-4o",))
+    assert _same_answer_everywhere(directory, llm, environ) == ()
+
+
+def test_an_unreadable_provider_file_offers_nothing_anywhere(tmp_path):
+    (tmp_path / "providers.json").write_text("{not json", encoding="utf-8")
+    directory = _directory(tmp_path, {"DEEPSEEK_API_KEY": "k"})
+    assert _same_answer_everywhere(directory, LlmSettings(models=("deepseek-flash",)), {}) == ()
+
+
+def test_lister_keeps_context_windows_the_endpoint_reports():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "generativelanguage.googleapis.com":
+            if request.url.path == "/v1beta/models":
+                assert request.headers["x-goog-api-key"] == "g"
+                if "pageToken" not in request.url.params:
+                    return httpx.Response(200, json={
+                        "models": [{"name": "models/gemini-a", "inputTokenLimit": 1_048_576}],
+                        "nextPageToken": "next",
+                    })
+                return httpx.Response(200, json={"models": [{"name": "models/gemini-b", "inputTokenLimit": 32_768}]})
+            return httpx.Response(200, json={"data": [{"id": "models/gemini-a"}, {"id": "models/gemini-b"}]})
+        return httpx.Response(200, json={"data": [
+            {"id": "vendor/chat-x", "context_length": 200_000}, {"id": "chat-y"},
+        ]})
+
+    lister = HttpModelLister(httpx.Client(transport=httpx.MockTransport(handler)))
+    router_like = lister.list_models(ProviderSpec("r", "R", "https://router.example/v1", "R_API_KEY"),
+                                     api_key="k", protocol="chat")
+    assert router_like == ("chat-y", "vendor/chat-x")
+    assert router_like.context_windows == {"vendor/chat-x": 200_000}
+    google = lister.list_models(
+        ProviderSpec("google", "Google", "https://generativelanguage.googleapis.com/v1beta/openai/", "G"),
+        api_key="g", protocol="chat",
+    )
+    assert google.context_windows == {"gemini-a": 1_048_576, "gemini-b": 32_768}
+
+
+def test_a_reported_context_window_is_cached_and_used_when_the_table_has_none(tmp_path):
+    from wright.domain.model.llm.providers import ModelNames
+
+    class Reporting:
+        def list_models(self, provider, *, api_key, protocol):
+            return ModelNames(("gemini-3.5-flash-lite", "mystery-model"), {"gemini-3.5-flash-lite": 1_048_576})
+
+    environ = {"GEMINI_API_KEY": "g"}
+    directory = _directory(tmp_path, environ, Reporting())
+    directory.refresh("google")
+    assert directory.cache.load("google").context_windows == {"gemini-3.5-flash-lite": 1_048_576}
+    router = directory.router(LlmSettings())
+    assert router.context_limit("gemini-3.5-flash-lite") == 1_048_576
+    assert router.context_limit("mystery-model") == 128_000
+    # Settings still win over what the provider says.
+    overridden = directory.router(LlmSettings(context_limits=("gemini-3.5-flash-lite=200000",)))
+    assert overridden.context_limit("gemini-3.5-flash-lite") == 200_000
+    shown = {item["name"]: item for item in directory.overview(LlmSettings(), environ)["models"]}
+    assert shown["gemini-3.5-flash-lite"]["context_window"] == 1_048_576

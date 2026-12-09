@@ -172,7 +172,9 @@ export default function App() {
   const dirty = atLaunch ? Number(project?.uncommitted_count ?? 0) : 0;
   const projectName = String(selectedWorkspace?.name ?? project?.name ?? tr("web.local"));
   const launchProject = String(project?.project_id ?? "");
-  const models = Array.isArray(project?.models) ? project.models as string[] : [];
+  // The same list Settings assigns roles from, so the two never disagree.
+  const models = settingsView?.models?.role_choices
+    ?? (Array.isArray(project?.models) ? project.models as string[] : []);
   // Sessions waiting on the person, counted in the tab title so a background tab still asks.
   useEffect(() => {
     document.title = tabTitle(sessions, state);

@@ -1102,14 +1102,13 @@ class SessionService:
         }
 
     def model_choices(self) -> tuple[str, ...]:
-        """What the model picker offers now, the current model first."""
-        current = str(self.runtime.session_state.model_name or "")
+        """What the model picker offers now; the current model is not added when it cannot be used."""
         choose = getattr(self.runtime, "model_choices", None)
         if callable(choose):
-            return tuple(choose(current))
+            return tuple(choose())
         # Test doubles of the runtime may carry neither choices nor settings.
         settings = getattr(self.runtime, "settings", None)
-        return available_models(current, settings.llm.models if settings is not None else ())
+        return available_models("", settings.llm.models if settings is not None else ())
 
     def activity(self) -> dict[str, Any]:
         """Canonical execution projection for every interface.

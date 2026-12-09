@@ -143,8 +143,8 @@ class WrightRuntime:
     skills: EnabledSkills | None = None
     # Effective settings this runtime was built with.
     settings: WrightSettings = field(default_factory=WrightSettings)
-    # Models the picker offers now; asked on each look so new keys and sign-ins show up.
-    model_choices: Callable[[str], tuple[str, ...]] = field(default=lambda current: (current,) if current else ())
+    # Models the picker offers now; asked on each look so settings changes, new keys and sign-ins show up.
+    model_choices: Callable[[], tuple[str, ...]] = field(default=tuple)
     # The ApplicationHost owns durable scheduling, SQLite and durable workers.
     # A session catalog may retain it after this Session closes.
     application_host: ApplicationHost | None = None
@@ -523,12 +523,24 @@ def model_router(llm: LlmSettings) -> ModelRouter:
     return router
 
 
-def model_choices(llm: LlmSettings, current: str = "") -> tuple[str, ...]:
-    """Models the picker offers: llm.models, else what ready providers offer."""
+def model_choices(llm: LlmSettings) -> tuple[str, ...]:
+    """Models every picker offers, the same list Settings assigns roles from."""
     load_env()
     directory = model_directory()
     directory.refresh_stale_in_background(llm)
-    return directory.choices(llm, current)
+    return directory.choices(llm)
+
+
+def live_model_choices(project_root: Path, started_with: LlmSettings) -> tuple[str, ...]:
+    """``model_choices`` for the settings as they are now, not as the session started.
+
+    A settings file that cannot be read keeps the settings the session started with.
+    """
+    try:
+        llm = load_settings(project_root).llm
+    except SettingsError:
+        llm = started_with
+    return model_choices(llm)
 
 
 def _price_book(entries: Sequence[str]) -> PriceBook:
@@ -936,7 +948,7 @@ def assemble_runtime(
         title_llm=(llm_client.fast_client or selector_llm) if settings.session.auto_title else None,
         skills=skill_registry,
         settings=settings,
-        model_choices=lambda current: model_choices(settings.llm, current),
+        model_choices=lambda: live_model_choices(project_root, settings.llm),
     )
 
 

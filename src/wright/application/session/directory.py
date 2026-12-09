@@ -174,7 +174,7 @@ class SessionDirectory:
             "default_model": base_model,
             "default_execution": getattr(self.base_args, "execution_mode", None) or settings.sandbox.default_execution,
             "default_permission_mode": default_permission_mode,
-            "models": list(model_choices(llm, base_model)),
+            "models": list(model_choices(llm)),
             **_git_fields(self.project_root),
         }
 

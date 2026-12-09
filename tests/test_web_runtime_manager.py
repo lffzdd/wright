@@ -377,18 +377,22 @@ def test_project_exposes_configured_models_not_a_hardcoded_default(monkeypatch, 
     assert empty["default_model"] == ""
     assert empty["models"] == []
 
-    monkeypatch.setenv("OPENAI_MODEL", "deepseek-v4-flash")
-    monkeypatch.setenv("WRIGHT_MODELS", "deepseek-v4-flash,deepseek-chat")
+    monkeypatch.setenv("OPENAI_MODEL", "deepseek-v4-pro")
+    monkeypatch.setenv("WRIGHT_MODELS", "deepseek-v4-pro,deepseek-flash")
     configured = manager.project()
-    assert configured["default_model"] == "deepseek-v4-flash"
-    assert configured["models"] == ["deepseek-v4-flash", "deepseek-chat"]
+    assert configured["default_model"] == "deepseek-v4-pro"
+    # Without a key none of them can be used, so the picker offers none, as Settings does.
+    assert configured["models"] == []
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    assert manager.project()["models"] == ["deepseek-v4-pro", "deepseek-flash"]
 
     cli_manager = RuntimeManager(
         tmp_path, capacity=1, base_args=argparse.Namespace(model="cli-model")
     )
     overridden = cli_manager.project()
     assert overridden["default_model"] == "cli-model"
-    assert overridden["models"] == ["cli-model", "deepseek-v4-flash", "deepseek-chat"]
+    # The model a session starts with is shown on its own; the list holds only usable models.
+    assert overridden["models"] == ["deepseek-v4-pro", "deepseek-flash"]
 
 
 def test_create_without_a_provider_key_is_a_recoverable_error(monkeypatch, tmp_path):
@@ -412,8 +416,11 @@ def test_project_offers_catalog_presets_of_providers_with_a_key(monkeypatch, tmp
 
     assert manager.project()["models"] == ["deepseek-v4-pro", "deepseek-flash"]
 
+    monkeypatch.setenv("WRIGHT_MODELS", "deepseek-flash")
+    assert manager.project()["models"] == ["deepseek-flash"]
+    # A configured name no provider serves is not offered.
     monkeypatch.setenv("WRIGHT_MODELS", "my-model")
-    assert manager.project()["models"] == ["my-model"]
+    assert manager.project()["models"] == []
 
 
 def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monkeypatch, tmp_path):

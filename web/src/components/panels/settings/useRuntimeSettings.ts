@@ -86,11 +86,19 @@ export function useRuntimeSettings(
   const [view, setView] = useState<RuntimeSettingsView | null>(null);
   const [error, setError] = useState("");
   const generation = useRef(0);
+  // Every fresh view also reaches the rest of the app, so the composer's model menu follows provider changes.
+  const saved = useRef(onSaved);
+  useEffect(() => { saved.current = onSaved; });
   const reload = useCallback(async () => {
     const request = ++generation.current;
     try {
       const next = await api.runtimeSettings(projectId);
-      if (request === generation.current) { setView(asView(next)); setError(""); }
+      if (request === generation.current) {
+        const fresh = asView(next);
+        setView(fresh);
+        setError("");
+        if (fresh) saved.current?.(fresh);
+      }
     } catch (reason) {
       if (request === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
     }

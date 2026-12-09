@@ -233,6 +233,7 @@ class ModelRouter:
         context_overrides: Mapping[str, int] | None = None,
         listed: Mapping[str, Iterable[str]] | None = None,
         disabled: Iterable[str] = (),
+        listed_context: Mapping[str, Mapping[str, int]] | None = None,
     ) -> None:
         self.providers = providers
         self.catalog = catalog or ModelCatalog()
@@ -240,6 +241,11 @@ class ModelRouter:
         self._disabled = frozenset(normalize_model_name(name) for name in disabled)
         self._default_limit = context_limit
         self._context = {normalize_model_name(name): tokens for name, tokens in (context_overrides or {}).items()}
+        # Context windows providers reported with their lists, by provider id, then model.
+        self._listed_context = {
+            provider_id: {normalize_model_name(name): tokens for name, tokens in windows.items()}
+            for provider_id, windows in (listed_context or {}).items()
+        }
         # Model lists fetched from providers, by provider id.
         self._listed = {
             provider_id: tuple(dict.fromkeys(str(name) for name in names))
@@ -270,17 +276,31 @@ class ModelRouter:
         return self._listed.get(provider_id, ())
 
     def context_limit(self, model: str) -> int:
-        """llm.context_limits, then llm.context_limit, then the catalog, then 128000."""
+        """llm.context_limits, then llm.context_limit, then what the provider
+        reported in its model list, then the catalog, then 128000."""
         for candidate in name_and_bare(normalize_model_name(model)):
             found = self._context.get(candidate) or self._context.get(snapshot_family(candidate))
             if found:
                 return found
         if self._default_limit > 0:
             return self._default_limit
+        reported = self.reported_context(model)
+        if reported:
+            return reported
         known = self.catalog.model(model)
         if known is not None and known.context_window:
             return known.context_window
         return DEFAULT_CONTEXT_LIMIT
+
+    def reported_context(self, ref: str) -> int | None:
+        """The context window the serving provider reported for ``ref``, if any."""
+        if not self._listed_context:
+            return None
+        try:
+            provider, name = self.resolve(ref)
+        except ModelRouteError:
+            return None
+        return self._listed_context.get(provider.id, {}).get(normalize_model_name(name))
 
     def resolve(self, ref: str) -> tuple[ProviderSpec, str]:
         """The provider and the API model name of ``ref``."""

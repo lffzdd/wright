@@ -31,7 +31,6 @@ from ...domain.model.llm.catalog import (
     ModelRouter,
     parse_context_entry,
 )
-from ...domain.model.llm.model_adapters import available_models
 from ...domain.model.llm.pricing import (
     ModelPrice,
     PriceBook,
@@ -118,27 +117,46 @@ class ModelDirectory:
             context_overrides=context_overrides(llm.context_limits),
             listed=self._listed(registry),
             disabled=llm.disabled_models,
+            listed_context=self._listed_context(registry),
         )
 
-    def choices(self, llm: LlmSettings, current: str = "") -> tuple[str, ...]:
-        """Picker models: llm.models when set, else presets and listed models of ready providers."""
+    def choices(self, llm: LlmSettings) -> tuple[str, ...]:
+        """Models every picker offers: the one answer settings, composers and /model share.
+
+        ``llm.models`` when set, else presets and listed models of ready providers;
+        either way only models that can be routed now.
+        """
         try:
-            router = self.router(llm)
+            registry = self.registry()
         except ProviderConfigError:
-            return available_models(current, llm.models, ())
-        return self._choices(router, llm.models, current)
+            return ()
+        router = self.router(llm, registry)
+        return self._selectable(router, llm.models, self._refused(router, registry))
 
-    def _choices(self, router: ModelRouter, configured: tuple[str, ...], current: str = "") -> tuple[str, ...]:
-        def enabled(ref: str) -> bool:
+    def _selectable(self, router: ModelRouter, configured: tuple[str, ...], refused: set[str]) -> tuple[str, ...]:
+        """Candidates whose provider is ready and accepts its credential and that are not disabled."""
+        offered = []
+        for ref in configured or self._automatic(router):
             try:
-                provider, name = router.resolve(ref)
+                provider, model = router.resolve(ref)
             except ModelRouteError:
-                return True
-            return router.model_enabled(provider.id, name)
+                continue
+            if provider.id in refused or router.state(provider).status != "ready":
+                continue
+            if router.model_enabled(provider.id, model):
+                offered.append(ref)
+        return tuple(dict.fromkeys(offered))
 
-        if configured:
-            return available_models(current, tuple(filter(enabled, configured)))
+    @staticmethod
+    def _enabled(router: ModelRouter, ref: str) -> bool:
+        try:
+            provider, name = router.resolve(ref)
+        except ModelRouteError:
+            return True
+        return router.model_enabled(provider.id, name)
 
+    def _automatic(self, router: ModelRouter) -> tuple[str, ...]:
+        """What is offered when llm.models is empty: presets, then each ready provider's own models."""
         offered: list[str] = list(router.presets())
         with_presets = {model.provider for model in self.catalog.models() if model.preset}
         for provider in router.ready():
@@ -146,7 +164,18 @@ class ModelDirectory:
             if provider.id in with_presets:
                 continue
             offered.extend(router.display_ref(provider.id, name) for name in router.listed(provider.id)[:_LISTED_CHOICES])
-        return available_models(current, tuple(filter(enabled, offered)))
+        return tuple(dict.fromkeys(offered))
+
+    def _refused(self, router: ModelRouter, registry: ProviderRegistry) -> set[str]:
+        """Ready providers whose last model-list fetch turned down the credential in use now."""
+        refused = set()
+        for provider in registry.providers:
+            state = router.state(provider)
+            listed = self.cache.load(provider.id)
+            kind = state.credential.kind if state.credential is not None else None
+            if state.status == "ready" and listed is not None and listed.refuses(kind):
+                refused.add(provider.id)
+        return refused
 
     def refresh(self, provider_id: str) -> ListedModels:
         """Fetch one provider's model list now and keep it; a failure keeps the old list."""
@@ -163,6 +192,7 @@ class ModelDirectory:
         error = ""
         refused = False
         models = kept
+        windows = dict(previous.context_windows) if previous is not None else {}
         if self.lister is None:
             error = "model lists cannot be fetched here"
         elif state.status != "ready" or state.credential is None:
@@ -178,13 +208,15 @@ class ModelDirectory:
                 models = tuple(name for name in fetched if model_kind(name) == "chat")
                 embedding = tuple(name for name in fetched if model_kind(name) == "embedding")
                 rerank = tuple(name for name in fetched if model_kind(name) == "rerank")
+                reported = getattr(fetched, "context_windows", {})
+                windows = {name: reported[name] for name in models if name in reported}
             except CredentialError as exc:
                 error = str(exc)
             except ModelListError as exc:
                 error = str(exc)
                 refused = exc.refused
         used = state.credential.kind if state.credential is not None else ""
-        listed = ListedModels(tuple(models), self._clock(), error, used, refused, embedding, rerank)
+        listed = ListedModels(tuple(models), self._clock(), error, used, refused, embedding, rerank, windows)
         self.cache.save(provider_id, listed)
         return listed
 
@@ -287,14 +319,11 @@ class ModelDirectory:
         router = self.router(llm, registry)
         prices = price_book(llm.prices)
         providers = []
-        refused_ids: set[str] = set()
+        refused_ids = self._refused(router, registry)
         for provider in registry.providers:
             state = router.state(provider)
             listed = self.cache.load(provider.id)
-            kind = state.credential.kind if state.credential is not None else None
-            refused = state.status == "ready" and listed is not None and listed.refuses(kind)
-            if refused:
-                refused_ids.add(provider.id)
+            refused = provider.id in refused_ids
             providers.append({
                 **provider.as_dict(),
                 # key_refused is only shown here; routing still treats the provider as ready.
@@ -310,6 +339,7 @@ class ModelDirectory:
             })
         models = []
         ids = registry.ids()
+        listed_windows = self._listed_context(registry)
         for item in self.catalog.models():
             if item.provider not in ids:
                 continue
@@ -317,7 +347,7 @@ class ModelDirectory:
                 "ref": item.name,
                 "name": item.name,
                 "provider": item.provider,
-                "context_window": item.context_window,
+                "context_window": item.context_window or listed_windows.get(item.provider, {}).get(item.name),
                 "preset": item.preset,
                 "price": _price(prices.price_for(item.name)),
                 "capabilities": list(item.capabilities),
@@ -330,11 +360,12 @@ class ModelDirectory:
                 if ref == name and self.catalog.model(name) is not None:
                     continue
                 known = self.catalog.model(name)
+                reported = listed_windows.get(provider.id, {}).get(name)
                 models.append({
                     "ref": ref,
                     "name": name,
                     "provider": provider.id,
-                    "context_window": known.context_window if known is not None else None,
+                    "context_window": reported or (known.context_window if known is not None else None),
                     "preset": False,
                     "price": _price(prices.price_for(name)),
                     "capabilities": list(known.capabilities) if known is not None else [],
@@ -359,17 +390,11 @@ class ModelDirectory:
                 continue
             if provider.id in refused_ids:
                 problems[key] = f"{provider.name} refused its credential; fix it under Connection ({name})"
-        automatic_choices = self._choices(router, ()) if not config_error else ()
-        role_choices = []
-        if not config_error:
-            for ref in self._choices(router, llm.models) if llm.models else automatic_choices:
-                try:
-                    provider, model = router.resolve(ref)
-                except ModelRouteError:
-                    continue
-                if provider.id not in refused_ids and router.state(provider).status == "ready":
-                    if router.model_enabled(provider.id, model):
-                        role_choices.append(ref)
+        # The automatic list as the model-menu editor shows it: disabled models left out.
+        automatic_choices = () if config_error else tuple(
+            ref for ref in self._automatic(router) if self._enabled(router, ref)
+        )
+        role_choices = self._selectable(router, llm.models, refused_ids) if not config_error else ()
         # Knowledge-base models, always as provider/model: chat routing does not list them.
         knowledge_models: dict[str, list[str]] = {"embedding": [], "rerank": []}
         for provider in registry.providers:
@@ -386,9 +411,17 @@ class ModelDirectory:
             "embedding_models": knowledge_models["embedding"],
             "rerank_models": knowledge_models["rerank"],
             "automatic_choices": list(automatic_choices),
-            "role_choices": role_choices,
+            "role_choices": list(role_choices),
             "templates": [item.as_dict() for item in PROVIDER_TEMPLATES if item.id not in ids],
         }
+
+    def _listed_context(self, registry: ProviderRegistry) -> dict[str, dict[str, int]]:
+        found = {}
+        for provider in registry.providers:
+            listed = self.cache.load(provider.id)
+            if listed is not None and listed.context_windows:
+                found[provider.id] = dict(listed.context_windows)
+        return found
 
     def _listed(self, registry: ProviderRegistry) -> dict[str, tuple[str, ...]]:
         listed = {}

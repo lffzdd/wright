@@ -36,6 +36,7 @@ class JsonModelListCache:
                 data.get("refused") is True,
                 embedding=_names(data, "embedding"),
                 rerank=_names(data, "rerank"),
+                context_windows=_windows(data),
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             # A cache is only a cache: an unreadable one is the same as none.
@@ -52,6 +53,16 @@ class JsonModelListCache:
         path = self._path(provider_id)
         if path is not None:
             path.unlink(missing_ok=True)
+
+
+def _windows(data: dict) -> dict[str, int]:
+    found = data.get("context_windows")
+    if not isinstance(found, dict):
+        return {}
+    return {
+        str(name): tokens for name, tokens in found.items()
+        if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens > 0
+    }
 
 
 def _names(data: dict, key: str) -> tuple[str, ...]:

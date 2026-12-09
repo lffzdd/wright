@@ -695,8 +695,8 @@ class WrightTUI(App):
             choose = getattr(self.rt, "model_choices", None)
             settings = getattr(self.rt, "settings", None)
             choices = (
-                tuple(choose(current)) if callable(choose)
-                else available_models(current, settings.llm.models if settings is not None else ())
+                tuple(choose()) if callable(choose)
+                else available_models("", settings.llm.models if settings is not None else ())
             )
         model = await self.push_screen_wait(ModelModal(choices, current))
         if model:

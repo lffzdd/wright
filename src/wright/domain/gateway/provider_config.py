@@ -29,7 +29,8 @@ class ProviderConfigStore(Protocol):
 
 class ModelLister(Protocol):
     def list_models(self, provider: ProviderSpec, *, api_key: str, protocol: str) -> tuple[str, ...]:
-        """Model ids the endpoint offers. Raises ModelListError."""
+        """Model ids the endpoint offers, a ``ModelNames`` when it also reported
+        context windows. Raises ModelListError."""
         ...
 
 

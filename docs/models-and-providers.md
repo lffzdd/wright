@@ -116,21 +116,38 @@ Building a view never waits on the network.
 A failed fetch keeps the previous list and shows the error on the provider.
 Embedding, speech, image and moderation models are left out.
 
+## Context windows
+
+A session's context window comes from, in order: `llm.context_limits` for
+that model, `llm.context_limit`, the window the serving provider reported in
+its model list, the model table, then 128000. A provider reports one in a
+list row's `context_length`, `context_window`, `max_context_length`,
+`max_input_tokens` or `inputTokenLimit`; most report none. Google's
+OpenAI-compatible list has none, so for Google the lister also reads
+`inputTokenLimit` from its own `/v1beta/models`. Reported windows are cached
+with the list and refreshed with it.
+
 ## Pickers
 
-Every picker (the Settings page, the Web composer, TUI `/model`) asks the
-directory:
+Every picker (the Settings page's role assignment, the Web composer, TUI
+`/model`) offers the same list, `ModelDirectory.choices()`:
 
 1. `llm.models`, when set, replaces everything else;
 2. otherwise the table's presets of every ready provider;
 3. plus, for a ready provider without presets, up to 30 of its listed models.
 
-Role assignment in Settings further filters those choices to enabled models
-at available providers. A saved role stays assigned when its model leaves
-the switcher list. Session switchers keep the current model first. Sessions
-ask on every look, so a key
-added or a sign-in finished while a session is open shows up without
-restarting it.
+Either way a model is offered only when it can be used now: it routes to a
+provider, that provider is ready and has not refused its credential, and the
+model is not disabled. The Settings view returns this list as `role_choices`;
+the composer reads it from there and refetches when Settings changes.
+
+The current model is not added to the list. A picker shows it on its own and,
+when it is no longer offered, marks it unavailable instead of offering it.
+A saved role stays assigned when its model leaves the list.
+
+Sessions ask on every look and read the settings as they are then, so a key
+added, a sign-in finished or a model enabled while a session is open shows
+up without restarting it.
 
 ## Protocol of a session
 

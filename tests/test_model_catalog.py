@@ -358,7 +358,7 @@ def test_session_picker_asks_the_runtime_each_time(tmp_path):
     offered = [("a",)]
     runtime = SimpleNamespace(
         session_state=Session.create("goal", tmp_path),
-        model_choices=lambda current: (current, *offered[0]) if current else offered[0],
+        model_choices=lambda: offered[0],
     )
     service = SessionService.__new__(SessionService)
     service.runtime = runtime
@@ -391,3 +391,23 @@ def test_a_resumed_responses_conversation_stays_on_responses(tmp_path):
     )
     assert resumed.transport_name == "responses"
     assert session.llm_transport == "responses"
+
+
+def test_a_running_session_offers_models_from_the_settings_as_they_are_now(monkeypatch, tmp_path):
+    from wright.application.composition import runtime as assembly
+    from wright.domain.model.settings import LlmSettings, SettingsError, WrightSettings
+
+    started = LlmSettings(models=("old",))
+    now = [WrightSettings(llm=LlmSettings(models=("new",)))]
+
+    def load(root):
+        if isinstance(now[0], Exception):
+            raise now[0]
+        return now[0]
+
+    monkeypatch.setattr(assembly, "load_settings", load)
+    monkeypatch.setattr(assembly, "model_choices", lambda llm: llm.models)
+    assert assembly.live_model_choices(tmp_path, started) == ("new",)
+    # A broken settings file keeps what the session started with.
+    now[0] = SettingsError("bad file")
+    assert assembly.live_model_choices(tmp_path, started) == ("old",)
