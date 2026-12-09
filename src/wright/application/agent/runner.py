@@ -33,7 +33,7 @@ from .model_turn import ModelTurnRunner
 from .parse import TurnAbort, parse_turn
 from .prompt import AgentPromptManager
 from .run_events import AgentRunEvents
-from .system_prompt import render_system_prompt
+from .system_prompt import describe_environment, render_system_prompt
 from .turns import (
     RetryCounters,
     TurnControl,
@@ -135,6 +135,8 @@ class Agent:
             usage_observer=usage_observer,
             has_live_agent_tasks=self._has_live_agent_tasks,
         )
+        # Captured once: a prompt prefix that changes mid-session loses the provider's cache.
+        environment = describe_environment(session_state.workspace_dir)
         self._prompt_manager = AgentPromptManager(
             session_state,
             skills=skills,
@@ -152,6 +154,8 @@ class Agent:
             # The stored system prompt may predate this agent's tools or memory.
             render_system_prompt=lambda: render_system_prompt(
                 prepared, memory, role_instruction, project_instructions,
+                environment=environment,
+                skill_catalog=self._prompt_manager.skill_catalog_section(),
             ),
             emit_lifecycle=self._run_events.emit,
             is_cancelled=self._is_cancelled,

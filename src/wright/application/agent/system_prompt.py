@@ -8,10 +8,15 @@ deterministic, so the provider's prompt cache still matches between requests.
 
 from __future__ import annotations
 
+import platform
+from datetime import date
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ...domain.model.tool_names import CALL_TOOL
 from ...domain.prompt import build_system_prompt
 from ..tool_execution.tool_search import DISCOVERY_TOOL_NAMES
+from ..workspace.git_status import current_branch
 from .components import PreparedTools
 
 if TYPE_CHECKING:
@@ -23,6 +28,9 @@ def render_system_prompt(
     memory: MemoryManager | None,
     role_instruction: str = "",
     project_instructions: str = "",
+    *,
+    environment: str = "",
+    skill_catalog: str = "",
 ) -> str:
     """Static instructions for these tools; the resident memory block is added per request."""
     prompt_tools = [
@@ -34,7 +42,33 @@ def render_system_prompt(
         memory_section=memory.instructions() if memory else "",
         role_instruction=role_instruction or getattr(prepared.profile, "role_instruction", ""),
         project_instructions=project_instructions,
+        call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),
+        environment=environment,
+        skill_catalog=skill_catalog,
     )
 
 
-__all__ = ["render_system_prompt"]
+def describe_environment(workspace: Path, *, today: date | None = None) -> str:
+    """Where and when the session runs, as it was when the session started.
+
+    Captured once so the prompt prefix stays the same for the whole session;
+    the model can ask the shell when it needs the current state.
+    """
+    if platform.system() == "Darwin":
+        system = f"macOS {platform.mac_ver()[0]}".strip()
+    else:
+        system = f"{platform.system() or 'unknown'} {platform.release()}".strip()
+    branch = current_branch(workspace)
+    lines = [
+        "# Environment",
+        "",
+        "As of when this session started:",
+        f"- Working directory: {workspace}",
+        f"- Platform: {system}",
+        f"- Date: {(today or date.today()).isoformat()}",
+        f"- Git branch: {branch}" if branch else "- Not a git checkout",
+    ]
+    return "\n".join(lines)
+
+
+__all__ = ["describe_environment", "render_system_prompt"]

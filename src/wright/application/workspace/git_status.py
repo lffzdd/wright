@@ -41,6 +41,35 @@ def summarize_git(root: Path) -> dict[str, object]:
     }
 
 
+def current_branch(root: Path) -> str | None:
+    """The checked-out branch, even before its first commit; ``HEAD`` when detached; None outside git.
+
+    Read from the HEAD file rather than by running git, so starting a session
+    does not wait on a subprocess.
+    """
+    path = root.expanduser().resolve()
+    for folder in (path, *path.parents):
+        marker = folder / ".git"
+        try:
+            if marker.is_dir():
+                gitdir = marker
+            elif marker.is_file():
+                pointer = marker.read_text(encoding="utf-8").strip()
+                if not pointer.startswith("gitdir:"):
+                    return None
+                gitdir = Path(pointer.removeprefix("gitdir:").strip())
+                gitdir = gitdir if gitdir.is_absolute() else folder / gitdir
+            else:
+                continue
+            head = (gitdir / "HEAD").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError):
+            return None
+        if head.startswith("ref: refs/heads/"):
+            return head.removeprefix("ref: refs/heads/")
+        return "HEAD" if head else None
+    return None
+
+
 def _inside_git(root: Path) -> bool:
     result = subprocess.run(
         git_command(root, "rev-parse", "--is-inside-work-tree"),
@@ -63,4 +92,4 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-__all__ = ["summarize_git"]
+__all__ = ["current_branch", "summarize_git"]

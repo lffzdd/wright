@@ -67,6 +67,9 @@ class ModelTurnRunner:
         self._is_cancelled = is_cancelled
         self._record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
+        # The resident memory block, kept for the session so a memory write
+        # does not change the prompt prefix; entering another space renders it again.
+        self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
         self.request_log = request_log
         # Share of the context limit past which the conversation is summarized; None never.
@@ -319,8 +322,8 @@ class ModelTurnRunner:
     def _system_prompt(self, records) -> str | None:
         """This request's system prompt; None keeps the stored one unchanged.
 
-        It is rendered from the current tools and memory, so a resumed session
-        is not told about tools it no longer has. Resident memory goes on top.
+        It is rendered from the current tools, so a resumed session is not
+        told about tools it no longer has. Resident memory goes last.
         """
         if self._render_system_prompt is not None:
             base_prompt = self._render_system_prompt()
@@ -331,7 +334,22 @@ class ModelTurnRunner:
             )
         else:
             return None
-        return self.memory.project_system_prompt(base_prompt) if self.memory is not None else base_prompt
+        if self.memory is None:
+            return base_prompt
+        if not callable(getattr(self.memory, "resident_block", None)):
+            # A memory without its own block decides on its own.
+            return self.memory.project_system_prompt(base_prompt)
+        return self.memory.project_system_prompt(base_prompt, self._resident_block())
+
+    def _resident_block(self) -> str:
+        memory = self.memory
+        key = (
+            tuple(getattr(memory, "readable_space_ids", ()) or ()),
+            getattr(memory, "current_space_id", ""),
+        )
+        if self._resident is None or self._resident[0] != key:
+            self._resident = (key, memory.resident_block())
+        return self._resident[1]
 
     def _build_turn_view(self, reminders: Sequence[dict]):
         """Project the transcript and this turn's reminders into one request view."""

@@ -17,6 +17,13 @@ from .dto import WriteRequest
 from .manager import MemoryManager
 from .service import MemoryServiceError
 
+_KIND_HELP = (
+    "preference: how the user likes things done. constraint: a rule that must hold. "
+    "fact: true about the user, a person or the project and not obvious from the code. "
+    "feedback: a correction or confirmation the user gave about your work, with the reason. "
+    "reference: where an external resource lives and what it is for."
+)
+
 _SEARCH_TYPES = ("fact", "episode", "commitment")
 
 
@@ -226,7 +233,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "content": {"type": "string", "description": "The fact, readable on its own."},
-                    "kind": {"type": "string", "enum": list(FACT_KINDS)},
+                    "kind": {"type": "string", "enum": list(FACT_KINDS), "description": _KIND_HELP},
                     "subject": {"type": "string", "enum": list(FACT_SUBJECTS), "default": "other"},
                     "why": {"type": "string", "description": "Why it matters or when it applies."},
                     "space": {"type": "string", "description": space_help},

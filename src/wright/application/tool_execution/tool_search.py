@@ -153,13 +153,18 @@ def _score_tool(tool: Tool, query: str, tokens: set[str], requested: set[str]) -
 
 
 def _description(tools: Sequence[Tool]) -> str:
+    """Tools listed as stubs are already named in the schema list; only the
+    ones without a stub are named here, since nothing else shows they exist."""
     _, deferred = split_tool_catalog(tools)
+    hidden = call_tool_only(tools)
+    unlisted = [name for name in deferred if name in hidden]
     parts = [
-        "Find specialized tools omitted from the baseline schema set and return their full schemas.",
+        "Return the full schemas of specialized tools listed with one sentence and no parameters.",
         "Do not search for tools already in this turn's schema.",
     ]
-    if deferred:
-        parts.append("Use it for: " + ", ".join(deferred) + ".")
+    if unlisted:
+        parts.append("These are not listed at all; find them here, then run them with call_tool: "
+                     + ", ".join(unlisted) + ".")
     parts.append(
         "Call a found tool by its name; a result marked invoke=call_tool goes "
         "through call_tool(name, arguments)."

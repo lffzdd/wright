@@ -78,3 +78,65 @@ def test_a_resumed_session_lists_tools_added_since(tmp_path):
     create_agent(llm, [_tool("read"), _tool("grep")], session).run("hi")
     assert "grep" in _sent_system(llm)
     assert "grep" not in _stored(session)
+
+
+def test_memory_written_mid_session_leaves_the_prompt_prefix_alone(tmp_path):
+    from types import SimpleNamespace
+
+    from wright.domain.model.session import USER_AUTHORED_SOURCES
+
+    user_source = min(USER_AUTHORED_SOURCES)
+
+    manager = assemble_memory_manager(None, directory=tmp_path / "memory")
+    manager.bind_project(tmp_path)
+    tools = {tool.name: tool for tool in memory_tools(manager)}
+    llm = _Model()
+    agent = create_agent(llm, [_tool("read"), *tools.values()], Session.create("m", tmp_path), memory=manager)
+    agent.run("hi")
+    before = _sent_system(llm)
+
+    said = SimpleNamespace(source=user_source, message={"role": "user", "content": "记住：回答一律用中文"})
+    manager.observe_session(SimpleNamespace(active_turn_start_message_index=0, message_records=[said]))
+    written = tools["memory_write"].call(
+        {"content": "回答一律用中文", "kind": "preference", "subject": "user", "space": "global", "pin": True}, None,
+    )
+    assert written.ok, written.err
+    agent.run("again")
+    assert _sent_system(llm) == before
+    # A new session starts with it, at the end of the prompt.
+    fresh = _Model()
+    create_agent(fresh, [_tool("read"), *tools.values()], Session.create("n", tmp_path), memory=manager).run("hi")
+    sent = _sent_system(fresh)
+    assert "回答一律用中文" in sent
+    assert sent.rstrip().endswith("</MEMORY_CONTEXT>")
+
+
+def test_the_prompt_names_the_environment_and_only_tools_that_exist(tmp_path):
+    from wright.application.agent.system_prompt import describe_environment
+
+    llm = _Model()
+    create_agent(llm, [_tool("read")], Session.create("env", tmp_path)).run("hi")
+    sent = _sent_system(llm)
+    assert "# Environment" in sent
+    assert f"- Working directory: {tmp_path}" in sent
+    assert "- Not a git checkout" in sent
+
+    import subprocess
+    subprocess.run(["git", "init", "-q", "-b", "trunk", str(tmp_path)], check=True)
+    assert "- Git branch: trunk" in describe_environment(tmp_path)
+
+
+def test_branch_is_read_from_head_in_a_checkout_and_a_linked_worktree(tmp_path):
+    from wright.application.workspace.git_status import current_branch
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/feature/x\n", encoding="utf-8")
+    assert current_branch(repo / "src") == "feature/x"
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (tmp_path / "meta").mkdir()
+    (tmp_path / "meta" / "HEAD").write_text("0123abcd\n", encoding="utf-8")
+    (linked / ".git").write_text("gitdir: ../meta\n", encoding="utf-8")
+    assert current_branch(linked) == "HEAD"
+    assert current_branch(tmp_path / "elsewhere") is None

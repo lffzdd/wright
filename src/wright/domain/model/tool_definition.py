@@ -47,6 +47,10 @@ class Tool:
     # Registration, permission checks, and any startup (for example an MCP
     # connection) are separate and are not deferred by this flag.
     defer_to_model: bool = False
+    # A deferred tool without a stub is not in the schema list at all: only
+    # tool_search names it, and it runs through call_tool. For rarely used
+    # families, where a stub on every request costs more than it helps.
+    stub_to_model: bool = True
     # Skills disclosure is request-scoped, so the loader is omitted from the
     # frozen system-prompt tool list.
     list_in_system_prompt: bool = True

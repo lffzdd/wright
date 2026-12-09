@@ -53,7 +53,10 @@ def test_pinned_overflow_falls_back_to_the_index(tmp_path):
 def test_project_resident_replaces_any_earlier_prefix():
     once = project_resident("SYSTEM", "<MEMORY_CONTEXT>\nA\n</MEMORY_CONTEXT>")
     twice = project_resident(once, "<MEMORY_CONTEXT>\nB\n</MEMORY_CONTEXT>")
-    assert twice == "<MEMORY_CONTEXT>\nB\n</MEMORY_CONTEXT>\n\nSYSTEM"
+    assert twice == "SYSTEM\n\n<MEMORY_CONTEXT>\nB\n</MEMORY_CONTEXT>\n"
+    # A block stored at the front by an older version moves to the end.
+    legacy = project_resident("<MEMORY_CONTEXT>\nA\n</MEMORY_CONTEXT>\n\nSYSTEM", "<MEMORY_CONTEXT>\nB\n</MEMORY_CONTEXT>")
+    assert legacy == twice
     legacy = project_resident("<CORE_MEMORY>\nold\n</CORE_MEMORY>\n\nSYSTEM", "")
     assert legacy == "SYSTEM"
 

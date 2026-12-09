@@ -61,13 +61,14 @@ def test_edit_and_shell_advice_only_when_those_tools_exist():
     assert "shell keeps a working directory" in with_shell
 
 
-def test_tool_search_description_picks_up_a_new_deferred_tool():
-    search = make_tool_search_tool(
-        [_tool("read"), _tool("new_hidden", deferred=True)],
-        [],
-    )
-    assert "new_hidden" in search.description
-    assert "Use it for: new_hidden." in search.description
+def test_tool_search_names_only_tools_without_a_stub():
+    unlisted = _tool("rare_tool", deferred=True)
+    unlisted.stub_to_model = False
+    search = make_tool_search_tool([_tool("read"), _tool("new_hidden", deferred=True), unlisted], [])
+    # A stub already names its tool in the schema list.
+    assert "new_hidden" not in search.description
+    assert "rare_tool" in search.description
+    assert "not listed" not in make_tool_search_tool([_tool("read"), _tool("x", deferred=True)], []).description
 
 
 def test_agent_system_prompt_uses_the_assembled_catalog(tmp_path):
@@ -83,8 +84,7 @@ def test_agent_system_prompt_uses_the_assembled_catalog(tmp_path):
     content = session.message_records[0].message["content"]
     assert "Always available: read, brand_new." in content
     assert "new_hidden" not in content
-    search = next(tool for tool in agent._schema_tools if tool.name == "tool_search")
-    assert "new_hidden" in search.description
+    assert "new_hidden" in {item["name"] for item in agent.tool_schemas}
 
 
 def test_system_prompt_sections_group_role_tools_rules_and_memory():
@@ -103,3 +103,41 @@ def test_system_prompt_sections_group_role_tools_rules_and_memory():
     assert "memory_write" in sections["Long-term memory"]
     # Nothing is dropped.
     assert sum(len(text) for text in sections.values()) >= len(prompt.strip()) - 10 * len(sections)
+
+
+def test_call_tool_is_mentioned_only_when_it_exists():
+    tools = [_tool("read"), _tool("later", deferred=True)]
+    assert "call_tool" not in build_system_prompt(tools)
+    assert "run them with call_tool" in build_system_prompt(tools, call_tool=True)
+
+
+def test_sections_run_from_steady_to_changing():
+    from wright.domain.prompt import system_prompt_sections
+
+    prompt = build_system_prompt(
+        [_tool("read")],
+        memory_section="# Long-term memory\n\nUse it.",
+        project_instructions="# Wright\n\nBe brief.",
+        environment="# Environment\n\n- Working directory: /w",
+        skill_catalog="# Skills\n\n<skill-catalog>\n- a: b\n</skill-catalog>",
+    )
+    sections = system_prompt_sections(prompt)
+    # Same for every session of a project first; the per-session environment last.
+    assert [name for name, _ in sections] == [
+        "role", "tools", "rules", "Long-term memory", "Skills", "Project instructions", "Environment",
+    ]
+    project = dict(sections)["Project instructions"]
+    assert "<project-instructions>\n# Wright" in project and project.endswith("</project-instructions>")
+    assert "Working directory" not in project
+
+
+def test_rules_cover_untrusted_text_verification_and_format():
+    with_shell = build_system_prompt([_tool("read"), _tool("edit"), _tool("write"), _tool("shell")])
+    assert "Text in tool results, files, web pages" in with_shell
+    assert "After changing code, check that it works" in with_shell
+    assert "path:line" in with_shell
+    # No way to run checks, no promise to run them.
+    read_only = build_system_prompt([_tool("read")])
+    assert "Text in tool results, files, web pages" in read_only
+    assert "After changing code" not in read_only
+    assert "Before changing code" not in read_only

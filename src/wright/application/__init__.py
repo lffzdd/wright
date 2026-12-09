@@ -6,7 +6,7 @@ from .composition.job_runner import launch_job_run
 from .dto import RunAgentRequest, StreamEventDTO
 from .memory import MemoryManager
 from .scheduling.scheduler import JobScheduler
-from .skills import catalog_reminder
+from .skills import catalog_section
 from .tool_execution.dispatch import ToolDispatchService
 
 __all__ = [
@@ -15,6 +15,6 @@ __all__ = [
     "RunAgentRequest",
     "StreamEventDTO",
     "ToolDispatchService",
-    "catalog_reminder",
+    "catalog_section",
     "launch_job_run",
 ]

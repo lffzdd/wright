@@ -65,9 +65,11 @@ def test_resident_block_reaches_the_system_prompt(tmp_path):
     manager.observe_session(_session("记住：回答一律用中文"))
     tools["memory_write"].call({"content": "回答一律用中文", "kind": "preference", "subject": "user", "space": "global", "pin": True}, None)
     prompt = manager.project_system_prompt("BASE PROMPT")
-    assert prompt.startswith("<MEMORY_CONTEXT>")
-    assert "回答一律用中文" in prompt and prompt.endswith("BASE PROMPT")
+    # Last, so a change to memory leaves the instructions above it cached.
+    assert prompt.startswith("BASE PROMPT\n\n<MEMORY_CONTEXT>")
+    assert "回答一律用中文" in prompt and prompt.rstrip().endswith("</MEMORY_CONTEXT>")
     assert manager.project_system_prompt(prompt).count("<MEMORY_CONTEXT>") == 1
+    assert manager.project_system_prompt("BASE PROMPT", "") == "BASE PROMPT"
 
 
 def test_personal_space_isolates_reads_and_takes_writes(tmp_path):

@@ -10,7 +10,7 @@ import pytest
 from wright.application.agent.context import _is_persisted_memory_recall
 from wright.application.memory.prompt import build_memory_instructions
 from wright.application.memory.recall import project_resident
-from wright.application.skills.prompt import catalog_reminder
+from wright.application.skills.prompt import catalog_section
 from wright.domain.model.skills import SkillMeta
 from wright.domain.model.tool import ToolAccess
 from wright.domain.policy.permission.resolver import PermissionPolicy
@@ -101,7 +101,7 @@ def test_user_and_skill_text_stay_in_their_own_language(tmp_path: Path):
     projected = project_resident(instructions, "<MEMORY_CONTEXT>\n- 用户喜欢用中文写提交说明\n</MEMORY_CONTEXT>")
     assert "Long-term memory" in projected
     assert "用户喜欢用中文写提交说明" in projected
-    catalog = catalog_reminder([
+    catalog = catalog_section([
         SkillMeta(
             id="hanyu",
             name="hanyu",
@@ -111,7 +111,7 @@ def test_user_and_skill_text_stay_in_their_own_language(tmp_path: Path):
         )
     ])
     assert "用中文解释汉字" in catalog
-    assert "skill catalog" in catalog
+    assert "# Skills" in catalog
     old = {
         "role": "user",
         "content": "<system-reminder>\n历史记忆数据\n历史执行经历\n</system-reminder>",

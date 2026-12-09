@@ -33,17 +33,22 @@ def test_disabled_skill_leaves_catalog_and_cannot_be_loaded(tmp_path: Path):
     tools = build_skill_tools(catalog)
     manager = AgentPromptManager(session, skills=catalog, schema_tools=tools)
 
-    text = manager.skill_catalog_message()["content"]
+    text = manager.skill_catalog_section()
     assert "- alpha:" in text and "beta" not in text
-    refused = tools[0].call({"skill_id": "beta"}, tool_runtime_for_session(session, workspace_dir=tmp_path))
+    runtime = tool_runtime_for_session(session, workspace_dir=tmp_path)
+    refused = tools[0].call({"skill_id": "beta"}, runtime)
     assert not refused.ok and "turned off" in refused.err
     assert [meta.id for meta in catalog.all_metas()] == ["alpha", "beta"]
 
-    # With every skill off the loader keeps its schema, so the tool list and
-    # the cached prefix stay as they were; only the catalog goes away.
+    # Turning a skill off mid-session leaves the prompt and tool list as they
+    # were, so the cache holds; loading it is refused from then on.
     off.append("alpha")
     assert [tool.name for tool in manager.visible_schema_tools()] == ["load_skill"]
-    assert manager.skill_catalog_message() is None
+    assert manager.skill_catalog_section() == text
+    refused = tools[0].call({"skill_id": "alpha"}, runtime)
+    assert not refused.ok and "turned off" in refused.err
+    # A new session starts without it.
+    assert AgentPromptManager(session, skills=catalog, schema_tools=tools).skill_catalog_section() == ""
 
 
 def test_switch_writes_project_settings_and_applies_on_next_read(tmp_path: Path):

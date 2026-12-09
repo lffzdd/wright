@@ -30,9 +30,10 @@ from ...utils.token_counter import (
     estimate_tools_tokens,
 )
 
-# In the order a request lays them out: the system prompt with resident memory
-# appended, the tool list, then the conversation. The skill catalog rides at
-# the tail of each request, but it is listed with what every request sends.
+# In the order a request lays them out: the system prompt, the tool list, then
+# the conversation. The skill catalog and resident memory are parts of the
+# system prompt with categories of their own (older sessions sent the catalog
+# as a reminder at the tail; it is counted under the same category).
 _CATEGORIES: tuple[tuple[str, str], ...] = (
     ("system_prompt", "fixed"),
     ("memory", "fixed"),
@@ -82,7 +83,9 @@ _TURN_PART_OF = {
 _SYSTEM_KEYS = frozenset({"role", "tools", "rules"})
 # Headed sections with a fixed label, so the UI does not show the heading
 # itself, which reads like the memory content rather than how to use it.
-_SYSTEM_HEADINGS = {"Long-term memory": "system_memory", "Project instructions": "system_project"}
+_SYSTEM_HEADINGS = {
+    "Long-term memory": "system_memory", "Project instructions": "system_project", "Skills": "skill_catalog",
+}
 _LABEL_CHARS = 80
 _ARG_KEYS = ("path", "file_path", "command", "cmd", "query", "pattern", "url", "name", "skill", "task")
 _MEMORY_OPEN = "<MEMORY_CONTEXT>"
@@ -204,7 +207,7 @@ def classify_context(
         source = getattr(entry, "source", "") or ""
         record_id = getattr(entry, "record_id", None)
         walk.base = str(record_id) if record_id else f"m{index}"
-        if message.get("role") == "system" and _MEMORY_OPEN in _text(message):
+        if message.get("role") == "system" and _memory_block(_text(message)):
             contains_memory = True
         if source == "transient" or message.get("role") == "system":
             walk.turn = None
@@ -390,8 +393,18 @@ def _system_prompt(walk: _Pass, content: str, tokens: int) -> None:
     tally = walk.tallies["system_prompt"]
     sections = system_prompt_sections(content)
     walk.base = "system"
+    catalog_tokens = 0
     for name, text in sections:
         key = f"system_{name}" if name in _SYSTEM_KEYS else _SYSTEM_HEADINGS.get(name, "system_section")
+        if key == "skill_catalog":
+            # Like resident memory: it sits in the system prompt but has its own
+            # category, so its size shows next to memory and the tools.
+            catalog_tokens = min(tokens, estimate_tokens(text))
+            walk.add(
+                "skills", catalog_tokens, "Skill catalog", f":{name}", key=key,
+                count=text.count("\n- "), content=lambda text=text: text,
+            )
+            continue
         walk.add(
             "system_prompt", estimate_tokens(text), _first_line(text) if name == "role" else name,
             f":{name}", key=key, prose=True, content=lambda text=text: text,
@@ -399,7 +412,7 @@ def _system_prompt(walk: _Pass, content: str, tokens: int) -> None:
     if not sections:
         walk.add("system_prompt", tokens, "System prompt", key="system_prompt")
     # The whole-message estimate is what the request budget uses.
-    tally.tokens = tokens
+    tally.tokens = tokens - catalog_tokens
     tally.count = 1
 
 
@@ -560,11 +573,20 @@ def _payload(message: dict[str, Any]) -> dict[str, Any]:
 
 
 def _memory_block(content: str) -> str:
-    start = content.find(_MEMORY_OPEN)
-    end = content.find(_MEMORY_CLOSE, start)
-    if start < 0 or end < 0:
-        return ""
-    return content[start:end + len(_MEMORY_CLOSE)]
+    """The resident block: the tags on lines of their own, at the end (or, in old prompts, the start).
+
+    The memory instructions name the tag in a sentence; that is not the block.
+    """
+    stripped = content.rstrip()
+    if stripped.endswith(_MEMORY_CLOSE):
+        start = stripped.rfind("\n" + _MEMORY_OPEN + "\n")
+        if start >= 0:
+            return stripped[start + 1:]
+    if content.startswith(_MEMORY_OPEN + "\n"):
+        end = content.find("\n" + _MEMORY_CLOSE)
+        if end >= 0:
+            return content[:end + 1 + len(_MEMORY_CLOSE)]
+    return ""
 
 
 def _text(message: dict[str, Any]) -> str:

@@ -97,8 +97,11 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
    排在后面，所以溢出的总是 MCP 工具的尾部。上限是为了给服务商的函数个数上限
    （`MAX_FUNCTIONS_PER_REQUEST`，按 OpenAI 每次请求 128 个）留出基础工具的位置：
    基础工具很多时，占位名额再缩小到 128 减去基础工具和 `tool_search`、`call_tool`
-   两个位置。只有存在溢出时 `tools` 里才有
-   `call_tool`。
+   两个位置。另外，标了 `stub_to_model=False` 的延迟工具从不发占位，同样只经
+   `call_tool` 调用；用于很少用到的一族工具（目前是定时任务的 10 个工具），省下
+   每次请求的占位 token。只有存在这类不发占位的工具时 `tools` 里才有 `call_tool`。
+   `tool_search` 的描述只列出这些不发占位的工具名：有占位的工具已经出现在
+   `tools` 里，不再重复列出。
 4. 两条路径共用分发层的同一套流程。`call_tool` 在任何检查之前还原成真实调用：交互模式、
    MCP 开关、能力快照、参数校验、钩子、出口检查、权限和审批都按真实工具名执行，
    事件和 trace 里也是真实工具名；transcript 保留模型实际发出的 `call_tool` 调用。
@@ -145,6 +148,14 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 
 渲染是确定的，同一个 Agent 的每次请求逐字节相同，不影响提示缓存；只有配置变了
 提示才变，而那时 `tools` 也变了，缓存本来就要失效一次。
+
+各节按变化频率从低到高排：角色、工具说明、通用规则（含行为指引）、记忆说明、
+`# Skills`（技能目录）、`# Project instructions`（AGENTS.md，包在
+`<project-instructions>` 标签里，项目自己的标题不会和 Wright 的混在一起），然后是
+`# Environment`（工作目录、平台、日期、Git 分支），最后是常驻记忆块。环境之前的
+部分对同一项目的所有会话都相同，服务商可以跨会话复用缓存；环境每个会话不同，所以
+放在后面。环境、技能目录和常驻记忆块都在 Agent 开始时取一次，会话内不变，中途变化
+不改前缀。只有会话里确实注册了 `call_tool` 时，提示才提到它。
 
 ## Anthropic Messages 传输
 

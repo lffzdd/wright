@@ -36,22 +36,27 @@ def call_tool_only(
 ) -> frozenset[str]:
     """Deferred tools that get no stub and run only through ``call_tool``.
 
-    Built-in deferred tools take the stub slots first and MCP tools follow,
-    each group in assembly order, so the overflow is the tail of MCP tools.
+    Tools marked ``stub_to_model=False`` never get one. Of the rest, built-in
+    deferred tools take the stub slots first and MCP tools follow, each group
+    in assembly order, so the overflow is the tail of MCP tools.
     """
     seen: dict[str, None] = {}
+    unstubbed: set[str] = set()
     baseline: set[str] = set()
     for tool in tools:
         if tool.expose_to_model and tool.defer_to_model:
             seen.setdefault(tool.name)
+            if not getattr(tool, "stub_to_model", True):
+                unstubbed.add(tool.name)
         elif tool.expose_to_model and tool.name not in (TOOL_SEARCH, CALL_TOOL):
             baseline.add(tool.name)
     if limit is None:
         # tool_search and call_tool always keep their two slots, whether they are in the list yet or not.
         limit = max(0, min(DEFERRED_STUB_LIMIT, MAX_FUNCTIONS_PER_REQUEST - 2 - len(baseline)))
-    ordered = [name for name in seen if mcp_server_of(name) is None]
-    ordered += [name for name in seen if mcp_server_of(name) is not None]
-    return frozenset(ordered[limit:])
+    stubbed = [name for name in seen if name not in unstubbed]
+    ordered = [name for name in stubbed if mcp_server_of(name) is None]
+    ordered += [name for name in stubbed if mcp_server_of(name) is not None]
+    return frozenset({*unstubbed, *ordered[limit:]})
 
 
 def _stub_description(description: str) -> str:

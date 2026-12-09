@@ -209,9 +209,12 @@ class MemoryManager:
             logger.info("memory_resident failure_type=%s", type(exc).__name__)
             return ""
 
-    def project_system_prompt(self, system_prompt: str) -> str:
-        """Prefix the resident memory block on a request copy; history is not changed."""
-        return project_resident(system_prompt, self.resident_block())
+    def project_system_prompt(self, system_prompt: str, block: str | None = None) -> str:
+        """Append the resident memory block to a request copy; history is not changed.
+
+        ``block`` is a block the caller kept from earlier; None renders the current one.
+        """
+        return project_resident(system_prompt, self.resident_block() if block is None else block)
 
     def recall_for_turn(self, session_state: Any) -> MemoryContextDTO:
         """Recall once per user turn. A memory write refreshes the chosen facts without a new selector call."""

@@ -475,6 +475,7 @@ def build_agent_tools(
         tools.extend(agent_tools)
         tools.extend(command_tools)
         if enable_scheduling:
-            tools.extend(replace(tool, defer_to_model=True) for tool in schedule_tools)
+            # Rarely used: named by tool_search, not stubbed on every request.
+            tools.extend(replace(tool, defer_to_model=True, stub_to_model=False) for tool in schedule_tools)
         tools.append(get_agent_tree_tool)
     return tools

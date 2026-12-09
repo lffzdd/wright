@@ -55,13 +55,22 @@ MAX_SELECTED_FACTS = 5
 
 
 def project_resident(system_prompt: str, block: str) -> str:
-    """Replace any earlier memory prefix on a request copy of the system prompt."""
+    """Put the memory block at the end of a request copy of the system prompt.
+
+    The block changes more often than the instructions above it, so it goes
+    last and a change leaves the rest of the prompt cached. Any earlier block,
+    including one stored at the front by older versions, is replaced.
+    """
     for opening, closing in _LEGACY_PREFIXES:
         if system_prompt.startswith(opening):
             _, found, remainder = system_prompt.partition(closing)
             if found:
                 system_prompt = remainder.lstrip("\n")
-    return f"{block}\n\n{system_prompt}" if block else system_prompt
+    start = system_prompt.rfind("\n\n" + RESIDENT_OPEN + "\n")
+    if start >= 0 and system_prompt.rstrip().endswith(RESIDENT_CLOSE):
+        system_prompt = system_prompt[:start]
+    base = system_prompt.rstrip("\n")
+    return f"{base}\n\n{block}\n" if block else system_prompt
 
 
 def _space_label(space_id: str, current: str) -> str:

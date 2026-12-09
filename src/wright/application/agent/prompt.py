@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ...domain.model.mcp import mcp_server_of
 from ..planning.prompt import plan_prompt_block
-from ..skills import SKILL_LOADER_NAME, catalog_reminder
+from ..skills import SKILL_LOADER_NAME, catalog_section
 from ..workspace.modes import mode_notice
 
 if TYPE_CHECKING:
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 
 class AgentPromptManager:
-    """Request-scoped reminders. The skill catalog is not written to the transcript."""
+    """Request-scoped reminders, and the skill catalog this agent was started with."""
 
     def __init__(
         self,
@@ -28,6 +28,7 @@ class AgentPromptManager:
         self.session_state = session_state
         self.skills = skills
         self.schema_tools = schema_tools
+        self._catalog: list | None = None
 
     def plan_reminder(self) -> dict | None:
         block = plan_prompt_block(self.session_state.plan_manager)
@@ -35,9 +36,20 @@ class AgentPromptManager:
         # 并由 plan_prompt_block 的 JSON 数据边界明确它不具备指令权限。
         return {"role": "user", "content": block} if block else None
 
+    def catalog_snapshot(self) -> list:
+        """Skills offered to the model, read once and kept for this agent.
+
+        Keeping it fixed keeps the system prompt and the tool list the same on
+        every request, so the provider's cache holds. load_skill still checks
+        the live catalog, so a skill removed or turned off later is refused.
+        """
+        if self._catalog is None:
+            self._catalog = list(self.skills.list_metas()) if self.skills is not None else []
+        return self._catalog
+
     def skill_loader_exposed(self) -> bool:
-        """True when this request should both list and be able to call load_skill."""
-        if self.skills is None or not self.skills.has_skills():
+        """True when this session both lists skills and can call load_skill."""
+        if self.skills is None or not self.catalog_snapshot():
             return False
         tool = next(
             (item for item in self.schema_tools if item.name == SKILL_LOADER_NAME),
@@ -60,13 +72,11 @@ class AgentPromptManager:
             return list(self.schema_tools)
         return [tool for tool in self.schema_tools if tool.name != SKILL_LOADER_NAME]
 
-    def skill_catalog_message(self) -> dict | None:
-        if not self.skill_loader_exposed() or self.skills is None:
-            return None
-        catalog = catalog_reminder(self.skills.list_metas())
-        if not catalog:
-            return None
-        return {"role": "user", "content": catalog}
+    def skill_catalog_section(self) -> str:
+        """The system prompt's skill section; empty when the loader is not offered."""
+        if not self.skill_loader_exposed():
+            return ""
+        return catalog_section(self.catalog_snapshot())
 
     def mode_reminder(self) -> dict | None:
         notice = mode_notice(self.session_state)
@@ -96,9 +106,6 @@ class AgentPromptManager:
         plan = self.plan_reminder()
         if plan is not None:
             reminders.append(plan)
-        catalog = self.skill_catalog_message()
-        if catalog is not None:
-            reminders.append(catalog)
         # Last, so the newest constraints sit right before the model's reply.
         mcp = self.mcp_reminder()
         if mcp is not None:

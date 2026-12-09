@@ -1186,3 +1186,63 @@ def test_context_details_show_the_request_in_flight_while_one_is_out(tmp_path: P
     holder["agent"].run("hello")
     assert seen == [False]
     assert holder["agent"].preview_context()["preview"] is True
+
+
+def test_resident_memory_is_only_the_block_at_the_end_of_the_system_prompt():
+    from wright.application.memory.prompt import build_memory_instructions
+    from wright.application.memory.recall import project_resident
+    from wright.domain.prompt import build_system_prompt
+
+    # The memory instructions mention the tag by name; that is not the block.
+    base = build_system_prompt(
+        [], memory_section=build_memory_instructions(),
+        skill_catalog="# Skills\n\n<skill-catalog>\n- a: b\n</skill-catalog>",
+        project_instructions="# Wright\n\nBe brief.",
+    )
+    block = "<MEMORY_CONTEXT>\n- [f-1] (global, preference) answers in Chinese\n</MEMORY_CONTEXT>"
+    view = SimpleNamespace(
+        entries=(_Message("system", project_resident(base, block)), _Message("user", "hi", "user_input")),
+        tools=(), tool_schema_tokens=0, output_reserve_tokens=0,
+    )
+    report = classify_context(view, detail=True)
+    by_id = {item["id"]: item for item in report["categories"]}
+    [resident] = context_detail(report, category="memory")["items"]
+    assert "answers in Chinese" in resident["content"]
+    assert "Project instructions" not in resident["content"]
+    keys = {item["key"] for item in by_id["system_prompt"]["items"]}
+    assert {"system_memory", "system_project"} <= keys
+
+
+def test_the_skill_catalog_in_the_system_prompt_is_counted_under_skills():
+    from wright.domain.prompt import build_system_prompt
+
+    catalog = "# Skills\n\n<skill-catalog>\n- a: b\n- c: d\n</skill-catalog>"
+    view = SimpleNamespace(
+        entries=(_Message("system", build_system_prompt([], skill_catalog=catalog, project_instructions="Be brief.")),),
+        tools=(), tool_schema_tokens=0, output_reserve_tokens=0,
+    )
+    report = classify_context(view, detail=True)
+    by_id = {item["id"]: item for item in report["categories"]}
+    [skills] = context_detail(report, category="skills")["items"]
+    assert skills["key"] == "skill_catalog" and skills["count"] == 2
+    assert "skill_catalog" not in {item["key"] for item in by_id["system_prompt"]["items"]}
+    # Each token is counted once: the system prompt no longer includes the catalog.
+    whole = classify_context(SimpleNamespace(
+        entries=(_Message("system", build_system_prompt([], project_instructions="Be brief.")),),
+        tools=(), tool_schema_tokens=0, output_reserve_tokens=0,
+    ))
+    system = next(item for item in whole["categories"] if item["id"] == "system_prompt")
+    assert abs(by_id["system_prompt"]["tokens"] - system["tokens"]) <= 2
+
+
+def test_memory_instructions_alone_do_not_count_as_resident_memory():
+    from wright.application.memory.prompt import build_memory_instructions
+    from wright.domain.prompt import build_system_prompt
+
+    view = SimpleNamespace(
+        entries=(_Message("system", build_system_prompt([], memory_section=build_memory_instructions())),),
+        tools=(), tool_schema_tokens=0, output_reserve_tokens=0,
+    )
+    report = classify_context(view)
+    assert report["system_prompt_contains_memory"] is False
+    assert not next(item for item in report["categories"] if item["id"] == "memory").get("items")

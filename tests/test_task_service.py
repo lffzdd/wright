@@ -207,8 +207,9 @@ def test_execution_controls_are_root_only_and_history_does_not_restore_retired_n
     registered = {tool.name for tool in prepared.tools}
     assert "schedule_task" not in registered
     assert "get_task" not in registered
-    # Deferred: listed as a stub; the catalog is small enough for no call_tool.
+    # Rarely used: no stub on every request; tool_search names it and call_tool runs it.
     assert "create_schedule" in registered
-    stub = next(item for item in prepared.schemas if item["name"] == "create_schedule")
-    assert stub["parameters"] == {"type": "object"}
-    assert "call_tool" not in schema_names
+    assert "create_schedule" not in schema_names
+    assert "call_tool" in schema_names
+    search = next(item for item in prepared.schemas if item["name"] == "tool_search")
+    assert "create_schedule" in search["description"]

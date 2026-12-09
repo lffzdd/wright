@@ -27,7 +27,7 @@ from ..tool_execution.tool_search import (
 from .cancellation import CancellationToken
 from .components import AgentComponents, PreparedTools
 from .context import ContextBuilder, ContextCompactor
-from .system_prompt import render_system_prompt
+from .system_prompt import describe_environment, render_system_prompt
 
 if TYPE_CHECKING:
     from .runner import Agent
@@ -123,7 +123,10 @@ def ensure_system_prompt(
         return
     session.append_message({
         "role": "system",
-        "content": render_system_prompt(prepared, memory, role_instruction, project_instructions),
+        "content": render_system_prompt(
+            prepared, memory, role_instruction, project_instructions,
+            environment=describe_environment(session.workspace_dir),
+        ),
     })
 
 

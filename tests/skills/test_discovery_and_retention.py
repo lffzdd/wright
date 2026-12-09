@@ -117,53 +117,45 @@ def test_child_and_durable_roles_do_not_gain_skills(tmp_path: Path):
     assert "load_skill" not in _names(llm.seen_tools[0])
 
 
-def test_catalog_tracks_file_changes_and_starts_empty(tmp_path: Path):
-    registry = SkillRegistry(tmp_path)
-    llm = ScriptLLM([
-        _final("empty"),
-        _final("added"),
-        _final("updated"),
-        _final("removed"),
-    ])
-    agent = create_agent(
-        llm,
-        resident_skill_tools(registry),
-        Session.create("files", tmp_path),
-        skills=registry,
-    )
-
-    assert agent.run("look") == "empty"
-    assert _catalogs(llm.seen_messages[0]) == []
-    assert "load_skill" not in _names(llm.seen_tools[0])
-
+def test_catalog_is_fixed_for_the_session_and_loading_checks_the_disk(tmp_path: Path):
     write_skill(
         tmp_path, "release-check",
         name="release-check", description="release deployment checks", body="first body",
     )
-    assert agent.run("again") == "added"
-    assert "release-check" in _catalogs(llm.seen_messages[1])[0]
-    assert "release deployment checks" in _catalogs(llm.seen_messages[1])[0]
-    assert "load_skill" in _names(llm.seen_tools[1])
+    registry = SkillRegistry(tmp_path)
+    llm = ScriptLLM([
+        _final("first"),
+        _final("second"),
+        response(calls=[_call("load_skill", skill_id="release-check")]),
+        _final("gone"),
+        _final("fresh"),
+    ])
+    session = Session.create("files", tmp_path)
+    agent = create_agent(llm, resident_skill_tools(registry), session, skills=registry)
 
-    write_skill(
-        tmp_path, "release-check",
-        name="release-check", description="updated deployment checks", body="second body",
-    )
-    write_skill(
-        tmp_path, "notes",
-        name="notes", description="meeting notes", body="take notes",
-    )
-    assert agent.run("third") == "updated"
-    catalog = _catalogs(llm.seen_messages[2])[0]
-    assert "updated deployment checks" in catalog
-    assert "notes" in catalog
-    assert "release deployment checks" not in catalog
+    assert agent.run("look") == "first"
+    first = llm.seen_messages[0][0]
+    assert first["role"] == "system" and "release deployment checks" in first["content"]
+    assert "load_skill" in _names(llm.seen_tools[0])
 
+    # Changes on disk do not rewrite the prompt prefix of a running session.
+    write_skill(tmp_path, "notes", name="notes", description="meeting notes", body="take notes")
+    assert agent.run("again") == "second"
+    assert llm.seen_messages[1][0] == first
+    assert llm.seen_tools[1] == llm.seen_tools[0]
+
+    # A skill removed since is still listed, but loading it reads the disk and fails.
     (tmp_path / "release-check" / "SKILL.md").unlink()
-    assert agent.run("fourth") == "removed"
-    latest = _catalogs(llm.seen_messages[3])[0]
-    assert "notes" in latest
-    assert "release-check" not in latest
+    assert agent.run("load it") == "gone"
+    results = [message for message in llm.seen_messages[3] if message.get("role") == "tool"]
+    assert results and "release-check" in str(results[-1]["content"])
+    assert "first body" not in str(results[-1]["content"])
+
+    # The next session starts from what is on disk then.
+    fresh = ScriptLLM([_final("fresh")])
+    create_agent(fresh, resident_skill_tools(registry), Session.create("next", tmp_path), skills=registry).run("hi")
+    catalog = _catalogs(fresh.seen_messages[0])[0]
+    assert "notes" in catalog and "release-check" not in catalog
     transcript = "\n".join(
         str(record.message.get("content", "")) for record in agent.session_state.message_records
     )
@@ -247,7 +239,8 @@ def test_repeat_load_keeps_the_latest_body_in_the_request(tmp_path: Path):
     last = json.dumps(llm.seen_messages[-1], ensure_ascii=False)
     assert "NEW-STEP follow this exact procedure" in last
     assert "OLD-STEP" not in last
-    assert "second description" in _catalogs(llm.seen_messages[-1])[0]
+    # The body is read live; the catalog in the prompt prefix stays as the session started.
+    assert "first description" in _catalogs(llm.seen_messages[-1])[0]
     assert "superseded" in last
 
 

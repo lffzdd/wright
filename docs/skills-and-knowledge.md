@@ -30,8 +30,10 @@ schema 后按名称直接调用；超过占位上限的部分（MCP 工具优先
   resident_skill_tools       注册 load_skill（不 defer）
   tools_for_role             load_skill 只声明 root，子 Agent / durable run 拿不到
         │
+会话的第一次模型请求
+  AgentPromptManager         读一次目录并固定下来；有技能才暴露 load_skill
+  render_system_prompt       目录作为系统提示的 "# Skills" 一节
 每一轮模型请求
-  AgentPromptManager         有技能才暴露 load_skill，并附上当前目录
   encode_tools               本轮 schema / 名称快照
   ContextBuilder             丢掉历史里的旧目录消息，保留指令类工具结果
         │
@@ -44,18 +46,20 @@ load_skill
 `tool_search` 只发现被 `defer_to_model` 标出的工具。技能不走这条路：
 目录直接给出 id 和用途，`load_skill` 在有技能时属于当轮 schema。
 
-## 目录契约：可更新的请求投影
+## 目录契约：会话内固定，加载时实时校验
 
-目录不写入 transcript，也不进 checkpoint。每一轮从 `SkillRegistry` 现读，
-作为 ephemeral user 消息放进这次请求。因此：
+目录在 Agent 第一次请求模型时从 `SkillRegistry` 读一次，作为系统提示的
+`# Skills` 一节，之后整个会话不变。系统提示和工具列表因此每轮相同，
+厂商的提示缓存可以一直命中。具体来说：
 
-- 启动、恢复、继续运行看到的都是当时磁盘上的目录；
-- 技能文件增删或描述更新后，下一次模型请求换成新目录；
-- 不会每轮往历史里再追加一份目录；
-- 旧 checkpoint 里已经写入的 `<skill-catalog>` 消息会从请求投影中省略，
-  避免和当前目录叠成两份；
-- 没有技能时不注入空目录，也不把 `load_skill` 放进当轮 schema。
-  根 Agent 仍注册这个加载器，所以会话中途出现第一个技能后，下一轮就能看见它；
+- 启动、恢复、继续运行看到的都是那一刻磁盘上的目录；
+- 会话中途增删技能、改描述、在设置里开关技能，都不改这个会话的目录，
+  下一个会话（或恢复会话）才看到新目录；
+- `load_skill` 每次都读当前文件并检查开关：中途被删掉或关掉的技能会被拒绝，
+  正文改过的技能加载到的是新正文；
+- 目录不写入 transcript；旧 checkpoint 里作为 user 消息写入的 `<skill-catalog>`
+  会从请求投影中省略；
+- 会话开始时没有启用的技能，就不写这一节，也不把 `load_skill` 放进 schema；
 - 超 2500 字符时只截描述，不丢掉 id。
 
 目录不写入 checkpoint。
