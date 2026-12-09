@@ -38,6 +38,7 @@ import { SessionTerminal } from "./components/terminal/SessionTerminal";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
 import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
+import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
 import { sessionTitle } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
@@ -269,6 +270,9 @@ export default function App() {
         onRenameCancel={() => setRenaming(null)}
         onRenameSubmit={renameSession}
         onArchive={(session) => actions.archiveSession(session.session_id).catch(fail)}
+        onDelete={(session) => { actions.deleteSession(session).catch(fail); }}
+        archived={<ArchivedSessions
+          projectId={selectedProjectId || undefined} changed={sessions} actions={actions} onError={fail} />}
         onClose={(session) => actions.closeSession(session).catch(fail)}
         nav={<>{navRow("memory", Brain)}{navRow("skills", PuzzlePiece)}{navRow("schedules", Clock)}</>}
       >

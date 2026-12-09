@@ -381,8 +381,8 @@ def test_session_owner_queries_reach_the_manager_without_using_ui_selection(tmp_
     calls = []
 
     class OwnerManager(FakeManager):
-        def list_sessions(self, *, all_projects=False):
-            calls.append(("list", all_projects))
+        def list_sessions(self, *, all_projects=False, archived=False):
+            calls.append(("list", all_projects) if not archived else ("list-archived", all_projects))
             return [{"session_id": "saved", "project_id": "owner", "project_root": "/owner"}]
 
         def preview(self, session_id, *, registered_id=None):
@@ -397,6 +397,13 @@ def test_session_owner_queries_reach_the_manager_without_using_ui_selection(tmp_
             calls.append(("archive", session_id, registered_id))
             return SimpleNamespace(removed=False, retained=True, reason="local workspace", path=Path("/owner"), branch_name="")
 
+        def unarchive(self, session_id, *, registered_id=None):
+            calls.append(("unarchive", session_id, registered_id))
+
+        def delete(self, session_id, *, registered_id=None):
+            calls.append(("delete", session_id, registered_id))
+            return SimpleNamespace(removed=False, retained=True, reason="local workspace", path=Path("/owner"), branch_name="")
+
     static = tmp_path / "static"
     static.mkdir()
     (static / "index.html").write_text("Wright")
@@ -408,9 +415,14 @@ def test_session_owner_queries_reach_the_manager_without_using_ui_selection(tmp_
     assert client.get("/api/v1/sessions/saved/preview?project_id=owner").status_code == 200
     assert client.post("/api/v1/sessions/saved/label?project_id=owner", json={"label": "Renamed"}, headers=origin).status_code == 200
     assert client.post("/api/v1/sessions/saved/archive?project_id=owner", headers=origin).status_code == 200
+    assert client.get("/api/v1/sessions?archived=true").status_code == 200
+    assert client.post("/api/v1/sessions/saved/unarchive?project_id=owner", headers=origin).json() == {"archived": False}
+    deleted = client.delete("/api/v1/sessions/saved?project_id=owner", headers=origin)
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
     assert calls == [
         ("list", False), ("list", True), ("preview", "saved", "owner"),
         ("label", "saved", "Renamed", "owner"), ("archive", "saved", "owner"),
+        ("list-archived", False), ("unarchive", "saved", "owner"), ("delete", "saved", "owner"),
     ]
 
 

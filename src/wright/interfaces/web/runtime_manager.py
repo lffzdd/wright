@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import threading
+from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -742,20 +743,20 @@ class RuntimeManager:
             status = 404 if exc.kind == "not_found" else None
             raise RuntimeManagerError(str(exc), status_code=status) from exc
 
-    def _owned_sessions(self, directory: SessionDirectory) -> list[dict[str, Any]]:
+    def _owned_sessions(self, directory: SessionDirectory, *, archived: bool = False) -> list[dict[str, Any]]:
         return [{
             **item, "project_id": project_id(directory.project_root),
             "project_root": str(directory.project_root),
-        } for item in directory.list_sessions()]
+        } for item in directory.list_sessions(archived=archived)]
 
-    def list_sessions(self, *, all_projects: bool = False) -> list[dict[str, Any]]:
+    def list_sessions(self, *, all_projects: bool = False, archived: bool = False) -> list[dict[str, Any]]:
         directories = [self.directory]
         if all_projects:
             for item in self.workspaces()["projects"]:
                 if item.get("exists") is False or item["project_id"] == project_id(self.project_root):
                     continue
                 directories.append(self._directory_for(item["project_id"]))
-        return [item for directory in directories for item in self._owned_sessions(directory)]
+        return [item for directory in directories for item in self._owned_sessions(directory, archived=archived)]
 
     def close(self, session_id: str) -> dict[str, Any]:
         with self._lock:
@@ -770,13 +771,31 @@ class RuntimeManager:
         return summary
 
     def archive(self, session_id: str, *, registered_id: str | None = None) -> ArchiveResult:
+        return self._release(session_id, registered_id, SessionDirectory.archive)
+
+    def delete(self, session_id: str, *, registered_id: str | None = None) -> ArchiveResult:
+        return self._release(session_id, registered_id, SessionDirectory.delete)
+
+    def unarchive(self, session_id: str, *, registered_id: str | None = None) -> None:
+        directory = self._directory_for(registered_id) if registered_id else self._ui_directory()
+        try:
+            directory.unarchive(session_id)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404) from exc
+
+    def _release(
+        self, session_id: str, registered_id: str | None,
+        action: Callable[[SessionDirectory, str], ArchiveResult],
+    ) -> ArchiveResult:
+        """Archive or delete; both close the session and give back its worktree."""
         with self._lock:
             handle = self._handles.get(session_id)
         directory = self._directory_for(registered_id) if registered_id else getattr(handle, "owner", None) or self._ui_directory()
         try:
-            return directory.archive(session_id)
+            return action(directory, session_id)
         except SessionDirectoryError as exc:
-            raise RuntimeManagerError(str(exc)) from exc
+            status = 404 if exc.kind == "not_found" else None
+            raise RuntimeManagerError(str(exc), status_code=status) from exc
         finally:
             with self._lock:
                 handle = self._handles.get(session_id)

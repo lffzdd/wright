@@ -33,6 +33,8 @@ export type SessionSummary = {
   pending_interactions?: number;
   active: boolean;
   recoverable?: boolean;
+  /** Hidden from the main list; listed under Archived until restored or deleted. */
+  archived?: boolean;
   saved_at?: string;
 };
 

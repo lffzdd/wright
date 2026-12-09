@@ -14,7 +14,7 @@ type Outcome = "accepted" | "rejected" | "unknown";
 
 /**
  * Everything the console does to sessions on the server: starting and
- * resuming them, renaming, archiving, closing, switching model and policy,
+ * resuming them, renaming, archiving, restoring, deleting, closing, switching model and policy,
  * and rewinding or forking a conversation. Async work checks `epoch` so a
  * reply for a view that was replaced meanwhile changes nothing.
  */
@@ -171,12 +171,35 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     if (!ok) return;
     const owner = listed(sessionId)?.project_id || state?.session.project_id || workspaceId.current || undefined;
     await api.archive(sessionId, owner);
-    if (selected === sessionId) {
-      list.remember(null);
-      list.showDraft();
-      setState(null);
-    }
+    leaveIfShown(sessionId);
     await refreshSessions();
+  };
+
+  /** Clears the view when the session it shows has gone from the list. */
+  const leaveIfShown = (sessionId: string) => {
+    if (selected !== sessionId) return;
+    list.remember(null);
+    list.showDraft();
+    setState(null);
+  };
+
+  const restoreSession = async (session: SessionSummary) => {
+    await api.unarchive(session.session_id, session.project_id);
+    await refreshSessions();
+  };
+
+  const deleteSession = async (session: SessionSummary) => {
+    const label = sessionTitle(summaryOf(session), tr);
+    const ok = await confirmDialog({
+      title: tr("web.delete_session_title", { label }), message: tr("web.delete_session_help"),
+      confirmLabel: tr("web.delete_session"), danger: true,
+    });
+    if (!ok) return false;
+    const owner = session.project_id || listed(session.session_id)?.project_id || workspaceId.current || undefined;
+    await api.deleteSession(session.session_id, owner);
+    leaveIfShown(session.session_id);
+    await refreshSessions();
+    return true;
   };
 
   const closeSession = async (session: { session_id: string }) => {
@@ -282,7 +305,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   } : undefined;
 
   return {
-    beginTurn, resumeSelected, changeModel, updatePolicy, archiveSession, closeSession, renameSession,
-    selectSession, findSession, messageActions,
+    beginTurn, resumeSelected, changeModel, updatePolicy, archiveSession, restoreSession, deleteSession, closeSession,
+    renameSession, selectSession, findSession, messageActions,
   };
 }

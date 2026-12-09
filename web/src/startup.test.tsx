@@ -159,8 +159,55 @@ describe("web startup", () => {
     fireEvent.click(within(document.querySelector(".sidebar") as HTMLElement).getByRole("button", { name: "Session actions" }));
     expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Archive" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Stop and close" })).toBeTruthy();
     expect(screen.queryByText("#abc123")).toBeNull();
+  });
+
+  it("archives a session out of the list, restores it, and deletes it after confirming", async () => {
+    let rows = [
+      { session_id: "abc123", user_goal: "Fix Redis leak", active: false, status: "closed", saved_at: "2026-09-29 12:00:00" },
+    ];
+    let archived: typeof rows = [];
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      calls.push(`${method} ${path}`);
+      if (path.includes("/preferences")) return jsonResponse({ interface_language: "en", theme: "dark", inspector_open: true });
+      if (path.includes("/workspaces")) return jsonResponse({
+        selected_project_id: "p", projects: [{ project_id: "p", name: "demo", selected: true, root: "/tmp/demo" }],
+      });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
+      if (path.includes("/preview")) return jsonResponse({ session: { ...rows[0], session_id: "abc123", recoverable: true }, history: [], timeline: [] });
+      if (path.includes("/abc123/archive")) { archived = rows; rows = []; return jsonResponse({ removed: false }); }
+      if (path.includes("/abc123/unarchive")) { rows = archived; archived = []; return jsonResponse({ archived: false }); }
+      if (method === "DELETE" && path.includes("/sessions/abc123")) { rows = []; archived = []; return jsonResponse({ deleted: true }); }
+      if (path.includes("/sessions")) return jsonResponse(path.includes("archived=true") ? archived : rows);
+      return jsonResponse({});
+    }));
+
+    render(<App />);
+    const rail = () => document.querySelector(".sidebar") as HTMLElement;
+    await within(rail()).findByText("Fix Redis leak");
+    fireEvent.click(within(rail()).getByRole("button", { name: "Session actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(within(rail()).queryByRole("button", { name: "Fix Redis leak" })).toBeNull());
+
+    fireEvent.click(within(rail()).getByRole("button", { name: "Archived" }));
+    fireEvent.click(await within(rail()).findByRole("button", { name: "Restore “Fix Redis leak”" }));
+    await waitFor(() => expect(calls).toContain("POST /api/v1/sessions/abc123/unarchive"));
+    await within(rail()).findByText("No archived sessions");
+    expect(within(rail()).getByText("Fix Redis leak")).toBeTruthy();
+
+    fireEvent.click(within(rail()).getByRole("button", { name: "Session actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByText(/removed for good/)).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(calls.some((call) => call.startsWith("DELETE /api/v1/sessions/abc123"))).toBe(true));
+    await waitFor(() => expect(within(rail()).queryByText("Fix Redis leak")).toBeNull());
   });
 
   it.each(["fixture", "empty"])("uses the production workspace even with the old visual=%s query", async (visual) => {

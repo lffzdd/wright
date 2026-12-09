@@ -189,9 +189,14 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
 
     @router.get("/sessions")
-    def sessions(request: Request, all_projects: bool = False) -> list[dict[str, Any]]:
+    def sessions(request: Request, all_projects: bool = False, archived: bool = False) -> list[dict[str, Any]]:
         _require_auth(request, auth)
-        return manager.list_sessions(all_projects=True) if all_projects else manager.list_sessions()
+        options: dict[str, bool] = {}
+        if all_projects:
+            options["all_projects"] = True
+        if archived:
+            options["archived"] = True
+        return manager.list_sessions(**options)
 
     @router.post("/sessions")
     def create_session(body: SessionRequest, request: Request) -> dict[str, Any]:
@@ -467,6 +472,32 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             }
         except (RuntimeManagerError, ValueError, WorktreeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.post("/sessions/{session_id}/unarchive")
+    def unarchive_session(session_id: str, request: Request, project_id: str | None = None) -> dict[str, bool]:
+        _require_auth(request, auth)
+        try:
+            manager.unarchive(session_id, registered_id=project_id) if project_id else manager.unarchive(session_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+        return {"archived": False}
+
+    @router.delete("/sessions/{session_id}")
+    def delete_session(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
+        _require_auth(request, auth)
+        try:
+            result = manager.delete(session_id, registered_id=project_id) if project_id else manager.delete(session_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+        except (ValueError, WorktreeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {
+            "deleted": True,
+            "worktree_removed": result.removed,
+            "reason": result.reason,
+            "path": str(result.path),
+            "branch_name": result.branch_name,
+        }
 
     @router.get("/sessions/{session_id}/changes")
     def changes(session_id: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:

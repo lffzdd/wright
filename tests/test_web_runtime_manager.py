@@ -834,3 +834,53 @@ def test_idle_sessions_show_the_next_request_and_running_ones_the_request_in_fli
         assert handle.snapshot()["context_breakdown"]["note"] == "sent"
     finally:
         handle.runtime.agent_idle.set()
+
+
+def test_archived_session_leaves_the_list_and_can_be_restored(offline_manager):
+    # Archive used to clean the worktree only; the checkpoint stayed in the
+    # main list, so the action looked like it did nothing.
+    manager, _calls = offline_manager
+    session = manager.create(environment="local")
+    session_id = session.session_id
+    manager.close(session_id)
+
+    manager.archive(session_id)
+    assert session_id not in {row["session_id"] for row in manager.list_sessions()}
+    archived = manager.list_sessions(archived=True)
+    assert [row["session_id"] for row in archived] == [session_id]
+    assert archived[0]["archived"] is True
+
+    manager.unarchive(session_id)
+    assert session_id in {row["session_id"] for row in manager.list_sessions()}
+    assert manager.list_sessions(archived=True) == []
+
+
+def test_resuming_an_archived_session_restores_it(offline_manager):
+    manager, _calls = offline_manager
+    session = manager.create(environment="local")
+    session_id = session.session_id
+    manager.close(session_id)
+    manager.archive(session_id)
+
+    manager.create(resume=session_id, client_request_id="resume-archived")
+    manager.close(session_id)
+    assert session_id in {row["session_id"] for row in manager.list_sessions()}
+
+
+def test_delete_removes_the_session_and_its_stored_data(offline_manager):
+    from wright.core.paths import attachment_dir, session_dir
+
+    manager, _calls = offline_manager
+    session = manager.create(environment="local")
+    session_id = session.session_id
+    attachments = attachment_dir(manager.project_root) / session_id
+    attachments.mkdir(parents=True)
+    (attachments / "note.txt").write_text("x")
+
+    manager.delete(session_id)
+    assert session_id not in {row["session_id"] for row in manager.list_sessions()}
+    assert not (session_dir(manager.project_root) / f"{session_id}.json").exists()
+    assert not attachments.exists()
+    with pytest.raises(RuntimeManagerError) as error:
+        manager.delete(session_id)
+    assert error.value.status_code == 404

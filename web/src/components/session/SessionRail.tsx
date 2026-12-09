@@ -52,6 +52,7 @@ type WorkspaceRow = { project_id: string; name: string; root?: string; selected?
 type RowActions = {
   onRenameStart?: (session: SessionSummary) => void;
   onArchive?: (session: SessionSummary) => void;
+  onDelete?: (session: SessionSummary) => void;
   onClose?: (session: SessionSummary) => void;
 };
 
@@ -59,8 +60,11 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   const items: MenuEntry[] = [];
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
   items.push({ label: tr("web.copy_session_id"), icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(session.session_id).catch(() => undefined); } });
-  if (actions.onArchive || actions.onClose) items.push("separator");
+  if (actions.onArchive || actions.onClose || actions.onDelete) items.push("separator");
   if (actions.onArchive) items.push({ label: tr("web.archive"), icon: <Archive size={13} />, onSelect: () => actions.onArchive?.(session) });
+  if (actions.onDelete) {
+    items.push({ label: tr("web.delete_session"), icon: <Trash size={13} />, danger: true, onSelect: () => actions.onDelete?.(session) });
+  }
   if (actions.onClose) items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, danger: true, onSelect: () => actions.onClose?.(session) });
   return items;
 }
@@ -192,7 +196,7 @@ function ProjectSwitcher({
 export function SessionRail({
   sessions, selected, onSelect, onCreate, open, collapsed = false, children, nav, projectName, projectRoot, search,
   footer, connectionLatency = null, workspaces = [], onSelectWorkspace, onRegisterWorkspace, onUnregisterWorkspace,
-  renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onArchive, onClose,
+  renaming = null, onRenameStart, onRenameSubmit, onRenameCancel, onArchive, onDelete, onClose, archived,
 }: {
   sessions: SessionSummary[];
   selected: string | null;
@@ -223,10 +227,13 @@ export function SessionRail({
   onRenameSubmit?: (session: SessionSummary, title: string) => void;
   onRenameCancel?: () => void;
   onArchive?: (session: SessionSummary) => void;
+  onDelete?: (session: SessionSummary) => void;
   onClose?: (session: SessionSummary) => void;
+  /** The archived sessions, folded under the list. */
+  archived?: ReactNode;
 }) {
   const tr = useT();
-  const actions: RowActions = { onRenameStart, onArchive, onClose };
+  const actions: RowActions = { onRenameStart, onArchive, onDelete, onClose };
   const current = workspaces.find((item) => item.selected);
   const ownerOf = (session: SessionSummary) => session.project_id ?? current?.project_id;
   const registered = (id?: string) => workspaces.some((item) => item.project_id === id);
@@ -277,6 +284,7 @@ export function SessionRail({
         {groups.get(group)!.map(row)}
       </section>)}
       {!visible.length && <p className="sb-empty">{tr("web.no_project_sessions")}</p>}
+      {archived}
       {children}
     </nav>
     {nav && <nav className="sidebar-nav" aria-label={tr("web.capabilities")}>{nav}</nav>}

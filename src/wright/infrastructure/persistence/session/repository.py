@@ -115,6 +115,35 @@ class FileSessionRepository(ISessionRepository):
             atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
         return {"session_id": session_id, "user_goal": label, "active": False}
 
+    def set_archived(self, session_id: str, archived: bool) -> None:
+        """Mark a checkpoint archived so lists hide it; saving the session again clears the mark."""
+
+        path = self.path_for(session_id)
+        with transaction(), self._save_lock:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except FileNotFoundError as exc:
+                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+            except (OSError, json.JSONDecodeError) as exc:
+                raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
+            if not isinstance(data, dict):
+                raise _CheckpointError(f"cannot read checkpoint: {session_id}")
+            if archived:
+                data["archived_at"] = datetime.now().astimezone().isoformat()
+            elif data.pop("archived_at", None) is None:
+                return
+            atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+
+    def delete(self, session_id: str) -> None:
+        """Remove a checkpoint for good."""
+
+        path = self.path_for(session_id)
+        with transaction(), self._save_lock:
+            try:
+                path.unlink()
+            except FileNotFoundError as exc:
+                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+
     def load(self, session_id: str) -> Session:
         return self.load_with_saved_at(session_id)[0]
 
@@ -201,6 +230,7 @@ class FileSessionRepository(ISessionRepository):
                     "branch_name": session_info.get("branch_name"),
                     "git_branch": _saved_branch(session_info, saved_time),
                     "execution_root": session_info.get("workspace_dir", ""),
+                    "archived": bool(data.get("archived_at")),
                     "recoverable": bool(
                         data.get("version") == CHECKPOINT_VERSION
                         and session_info.get("workspace_dir")

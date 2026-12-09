@@ -39,6 +39,7 @@ from ..composition.runtime import (
 from ..composition.settings import load_settings, permission_defaults
 from ..composition.stores import (
     copy_session_attachments,
+    delete_session_files,
     open_autonomy_store,
     project_checkpoints,
     project_worktrees,
@@ -377,6 +378,12 @@ class SessionDirectory:
                     "close a session before opening another",
                     kind="capacity",
                 )
+        if saved is not None:
+            # Opening an archived conversation brings it back to the main list.
+            try:
+                self.checkpoints.set_archived(saved.session_id, False)
+            except CheckpointError:
+                logger.exception("could not clear the archive mark of %s", saved.session_id)
         if client_request_id:
             self._remember_request(client_request_id, opened.session_id)
         return opened
@@ -524,7 +531,8 @@ class SessionDirectory:
                     self._sessions.pop(session_id, None)
         return summary
 
-    def list_sessions(self) -> list[dict[str, Any]]:
+    def list_sessions(self, *, archived: bool = False) -> list[dict[str, Any]]:
+        """Sessions for the main list, or with ``archived`` only the archived ones."""
         with self._lock:
             self._prune_closed_locked()
             active = {
@@ -532,7 +540,11 @@ class SessionDirectory:
                 for key, value in self._sessions.items()
             }
         results = list(active.values())
+        if archived:
+            results = []
         for saved in self.checkpoints.list_recent_sessions(limit=100):
+            if bool(saved.get("archived")) != archived:
+                continue
             live = active.get(saved["session_id"])
             if live is not None:
                 # The live summary has no clock of its own; the checkpoint's
@@ -582,6 +594,33 @@ class SessionDirectory:
             raise SessionDirectoryError(str(exc), kind="not_found") from exc
 
     def archive(self, session_id: str) -> ArchiveResult:
+        """Close the session, clean up its worktree, and hide it from the main list."""
+        result = self._release(session_id)
+        try:
+            self.checkpoints.set_archived(session_id, True)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        return result
+
+    def unarchive(self, session_id: str) -> None:
+        try:
+            self.checkpoints.set_archived(session_id, False)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+
+    def delete(self, session_id: str) -> ArchiveResult:
+        """Close the session, clean up its worktree, and remove everything it stored."""
+        result = self._release(session_id)
+        try:
+            self.checkpoints.delete(session_id)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        delete_session_files(self.project_root, session_id)
+        self._forget_requests(session_id)
+        return result
+
+    def _release(self, session_id: str) -> ArchiveResult:
+        """Close a session and give back its execution directory, refusing while in use."""
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is not None:
@@ -681,6 +720,23 @@ class SessionDirectory:
         except CheckpointError:
             return None
         return session_id
+
+    def _forget_requests(self, session_id: str) -> None:
+        path = self._request_path()
+        if not path.is_file():
+            return
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(loaded, dict):
+            return
+        kept = {key: value for key, value in loaded.items() if value != session_id}
+        if len(kept) == len(loaded):
+            return
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(kept), encoding="utf-8")
+        os.replace(temporary, path)
 
     def _remember_request(self, request_id: str, session_id: str) -> None:
         path = self._request_path()
