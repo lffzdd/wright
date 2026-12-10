@@ -556,3 +556,19 @@ it("hides ready macOS sandbox cards, shows unready sandbox cards, and collapses 
   expect(document.querySelector(".pm-notices .sandbox-card")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Initialize / retry (administrator)" })).toBeTruthy();
 });
+
+it("labels every risk flag the runtime sends instead of showing raw keys", () => {
+  const flags = [
+    "controls_live_execution", "external_mcp", "memory_egress", "network_read", "persistent_automation",
+    "persistent_state", "private_network", "starts_agent_execution",
+  ];
+  for (const locale of ["en", "zh-CN"] as const) {
+    setLocale(locale);
+    render(<InteractionCard sessionId="s" root="/project" interaction={{
+      request_id: "r", kind: "permission", tool_name: "memory_write", operation: "memory_write", targets: ["fact"],
+      risk_flags: flags, choices,
+    }} respond={vi.fn()} />);
+    expect(screen.queryAllByText(/web\.risk_flag\./)).toHaveLength(0);
+    cleanup();
+  }
+});
