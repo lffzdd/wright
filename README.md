@@ -1,207 +1,218 @@
 # Wright
 
-A coding agent for the terminal. Point it at a workspace, give it a task, and it
-uses files, shell, web, MCP tools, skills, and sub-agents to get the work done.
+[![CI](https://github.com/lffzdd/wright/actions/workflows/ci.yml/badge.svg)](https://github.com/lffzdd/wright/actions/workflows/ci.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Wright uses native function calling through the OpenAI-compatible Chat Completions
-API. The model returns tool calls or a normal text answer; Wright runs the tools
-and returns each result with its original call ID. Permissions, concurrent tools,
-checkpoints, memory, and autonomy remain in the runtime.
+English · [简体中文](README.zh-CN.md)
 
-The original custom JSON ReAct implementation is preserved at the
-`legacy-json-react` Git tag. See [the migration and study guide](docs/native-tool-calling.md)
-for the reading order, execution records, and how to open the old version.
+**A coding agent for your terminal and browser.** Point Wright at a project, describe
+the task, and it reads code, edits files, runs commands, searches the web and calls
+MCP tools until the job is done — asking before anything risky.
 
-## Install
+![Wright fixing two bugs and running the tests in the Web console](docs/assets/demo.gif)
+
+<sub>A real run with DeepSeek V4 Pro: it finds two bugs, asks before editing and before
+running the tests, and gets them passing in 17 seconds. Only the model's thinking is
+sped up (2×). [Watch as MP4](docs/assets/demo.mp4).</sub>
+
+## Why Wright
+
+- **Bring any model.** OpenAI, Anthropic, Google, DeepSeek, Zhipu and Qwen are built
+  in, and any OpenAI- or Anthropic-compatible endpoint (OpenRouter, Ollama, a company
+  gateway) can be added. Switch models mid-session; use a ChatGPT plan with
+  `--chatgpt-login`.
+- **A real workspace, not just a prompt.** The local Web console shows every tool
+  call, the diff, context usage and pending approvals side by side. Prefer the
+  keyboard? The same runtime powers a terminal UI and a plain CLI.
+- **Parallel tasks that don't collide.** In a Git project each Web session runs in its
+  own worktree and branch, so you can run several tasks at once and review each one
+  separately.
+- **Safe by default.** Writes, commands and network access ask first; shell commands
+  run in a native sandbox; settings, MCP servers and hooks from a cloned repository
+  are not trusted. When anything is uncertain, Wright refuses rather than guesses.
+- **Work that keeps going.** Delegate to sub-agents, run long commands in the
+  background, and schedule recurring jobs that a headless host runs and that are
+  never silently replayed after a crash.
+- **Extensible.** MCP servers, skills, lifecycle hooks, long-term memory and a local
+  knowledge search over your own docs.
+
+## Quick start
+
+Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone git@github.com:lffzdd/wright.git
 cd wright
-uv sync
+uv tool install .
 ```
 
-Put your API key in `~/.wright/.env` (or the real environment):
+Add an API key for any provider to `~/.wright/.env`:
 
 ```bash
-OPENAI_API_KEY=sk-...
+DEEPSEEK_API_KEY=sk-...
 ```
 
-Put the model, which must support native function calling, in
-`~/.wright/settings.json`:
-
-```json
-{
-  "llm": { "model": "gpt-6.2-sol" }
-}
-```
-
-OpenAI, Anthropic, Google, DeepSeek, Zhipu and Qwen are built-in providers:
-set a provider's key (`ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …) and the
-model picker offers its current models. OpenAI also works with a ChatGPT plan
-(`wright --chatgpt-login`). Any other OpenAI- or Anthropic-compatible endpoint
-(OpenRouter, Ollama, a company gateway) can be added as a provider in
-Settings → Models, with its own key; its models are fetched from the endpoint.
-See [docs/models-and-providers.md](docs/models-and-providers.md).
-
-A project's `.wright/settings.json` may only choose the model
-(`llm.model`, `llm.context_limit`, `llm.context_limits`, `llm.memory_model`); a project `.env` only
-supplies API keys and those model names. Wright ignores anything else there,
-because a cloned repository or a sandboxed command can write those files.
-Environment variables such as `OPENAI_MODEL` still work and override both
-files. See [docs/settings.md](docs/settings.md) for every key.
-
-### Web search
-
-`web_search` is offered to the model only when a search provider key is set;
-`web_fetch` and `http_request` are always available. Supported providers are
-Tavily (`TAVILY_API_KEY`) and Brave Search (`BRAVE_API_KEY`). With several keys,
-set `WRIGHT_SEARCH_PROVIDER=tavily|brave` in `~/.wright/.env`; otherwise the
-first configured one wins. `TAVILY_BASE_URL` / `BRAVE_BASE_URL` point at a proxy
-and, like every endpoint setting, are ignored in a project `.env`.
-
-## Run
-
-From the repo root:
-
-```bash
-uv run wright
-```
-
-or:
-
-```bash
-uv run python -m wright.main
-```
-
-That starts the localhost-only Web console and opens a browser. Use `--ui tui`
-for the terminal UI, `--ui cli` for the text REPL, or `--ui headless` for the
-automation host.
-
-The agent edits the current directory (or `--workspace DIR`). Sessions, traces,
-and the task database go to `~/.wright/projects/<id>/`, not into your repo.
-Resume with `wright --continue` or `wright --resume`. Native sessions use checkpoint
-version 2; version 1 sessions must be opened with `legacy-json-react`. Start a new
-session after upgrading; existing checkpoint files are not converted or deleted.
-
-The TUI also offers `/new`, `/resume`, and `/model`. `/new` and `/resume` rebuild
-the session runtime cleanly; `/model` switches the active OpenAI-compatible model
-for subsequent requests. Configure optional model choices with `llm.models`.
+Then start Wright in your project:
 
 ```bash
 cd /path/to/your/project
-uv run --directory /path/to/wright wright
-# or, after `uv tool install`:
 wright
-wright --workspace /path/to/your/project
 ```
 
-### Local Web console
+The Web console opens in your browser. Pick a model from the model picker and start
+typing. To run without installing, use `uv run --directory /path/to/wright wright`.
 
-`wright` starts the Web console by default:
+## Tour
 
-```bash
-wright --workspace /path/to/your/project
-wright --web-port 8765 --web-capacity 4 --no-open
+**See exactly what the model saw.** The Context panel breaks every request down by system prompt, tools and turns, and you can step through each model call with its reply, thinking and tool calls. ([MP4](docs/assets/tour-context.mp4))
+
+![Stepping through the model requests of a session](docs/assets/tour-context.gif)
+
+**Run tasks side by side.** Each session can get its own Git worktree and branch, so two agents edit the same project without touching each other's files. Review the result in Changes and commit it from there. The wait is sped up 5×. ([MP4](docs/assets/tour-parallel.mp4))
+
+![Two sessions working in parallel worktrees, then committing one](docs/assets/tour-parallel.gif)
+
+**Branch off or rewind.** Fork a conversation into a new session from any reply, or edit an earlier message and resend it; Wright tells you which file changes the rewind leaves in place. ([MP4](docs/assets/tour-fork.mp4))
+
+![Forking a session and editing an earlier message](docs/assets/tour-fork.gif)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/subagents.png" alt="Two subagents reviewing code in parallel"></td>
+    <td width="50%"><img src="docs/assets/ask-user.png" alt="The agent asking which option to take"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Subagents work in parallel and report back</sub></td>
+    <td align="center"><sub>When a request is ambiguous, the agent asks</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/schedules.png" alt="The Schedules page with a daily test run"></td>
+    <td width="50%"><img src="docs/assets/memory.png" alt="The Memory page with facts and episodes"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Schedules keep running work without you</sub></td>
+    <td align="center"><sub>Memory you can read, search and edit</sub></td>
+  </tr>
+</table>
+
+## Interfaces
+
+| Command | What you get |
+|---|---|
+| `wright` | Local Web console on `127.0.0.1`, with sessions, diffs and settings |
+| `wright --ui tui` | Full-screen terminal UI (`/new`, `/resume`, `/model`, `/language`) |
+| `wright --ui cli` | Plain text REPL |
+| `wright --ui headless` | Host that runs scheduled jobs, no UI |
+
+Useful flags:
+
+| Flag | Effect |
+|---|---|
+| `--workspace DIR` | Project to work on (default: current directory) |
+| `-c`, `--resume [ID]` | Continue the last session, or choose one |
+| `--model MODEL` | Override the configured model |
+| `--mode general` | Read-only analysis, no file writes or commands |
+| `--environment worktree` | Run a new session in its own Git worktree |
+| `--execution-mode host` | Run shell commands without the sandbox |
+
+Run `wright --help` for the full list.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/web-approval.png" alt="Wright asking for approval before editing a file"></td>
+    <td width="50%"><img src="docs/assets/tui.png" alt="The same session in the terminal UI"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Every edit, command and network call can require approval</sub></td>
+    <td align="center"><sub>The same session, resumed in the terminal UI</sub></td>
+  </tr>
+</table>
+
+## Models and configuration
+
+Set a provider key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, …)
+and the model picker lists that provider's current models. Other endpoints are added
+in **Settings → Models**. Models must support native function calling.
+
+To fix a default model, put it in `~/.wright/settings.json`:
+
+```json
+{
+  "llm": { "model": "deepseek-v4-pro" }
+}
 ```
 
-Wright binds only to `127.0.0.1`. At startup it creates a one-time bootstrap
-token in the URL fragment, exchanges it for an HttpOnly SameSite cookie, and
-removes the fragment in the browser.
+Web search is enabled when `TAVILY_API_KEY` or `BRAVE_API_KEY` is set; `web_fetch`
+and `http_request` are always available.
 
-After changing the Web frontend, run `npm ci` and `npm run build` from `web/`.
-Vite writes the production bundle into `src/wright/interfaces/web/static`, the
-same directory served by `wright`. The normal `/` entry renders the
-reference-inspired workspace with real session data; no visual fixture mode is
-required or shipped.
+A project's own `.wright/settings.json` and `.env` may only choose the model and
+supply API keys. Everything else there is ignored, because a cloned repository or a
+sandboxed command can write those files.
 
-For Git projects, new Web sessions use independent worktrees by default under
-`~/.wright/worktrees/<project-id>/<session-id>` on branches named
-`wright/<session-id>`. They start from the current checkout's `HEAD`; uncommitted
-checkout changes are not copied. Choose **Current checkout** explicitly to use
-those existing changes. Only one local-checkout session can be active at once.
-Non-Git projects use that local mode automatically.
+More: [models and providers](docs/models-and-providers.md) ·
+[all settings](docs/settings.md)
 
-Closing a session saves its checkpoint and stops its runtime while retaining
-the execution directory. Archiving removes a worktree only when it is clean and
-has no commits after its recorded base; otherwise Wright retains the branch and
-path for manual review. The Changes inspector is read-only and Git-only.
+## Where things live
 
-### Job scheduling and recovery
+Wright never writes its state into your repository.
 
-`wright --ui headless --workspace <project>` explicitly starts the local
-ApplicationHost for persisted job definitions; it does not install a service or
-leave a background process behind. Closing a chat session does not cancel an
-already accepted durable run, while stopping the host stops new scheduling and
-waits for workers before closing MCP connections and SQLite.
+| Path | Contents |
+|---|---|
+| `~/.wright/.env`, `settings.json` | API keys and user settings |
+| `~/.wright/projects/<id>/` | Sessions, traces, scheduled jobs |
+| `~/.wright/worktrees/<id>/<session>/` | Per-session Git worktrees |
+| `~/.wright/memory/` | Long-term memory |
+| `~/.wright/mcp.json`, `{project}/.wright/mcp.json` | MCP servers |
+| `~/.wright/skills/`, `{project}/.wright/skills/` | Skills |
 
-Interactive command IDs are stored with their payload and state. Accepted but
-not started input is re-queued after a restart; a command interrupted while it
-was running is recorded as `unknown` and is not automatically replayed. This
-prevents duplicate side effects but is not an exactly-once guarantee for shell,
-MCP, or other external work.
+Sample skills and an `mcp.json` template are in [`examples/`](examples/). Project MCP
+servers only start with `--trust-project-mcp`.
 
-Pending permission and ask-user requests are also recorded with their Run
-scope. The current protocol deliberately fails them closed on process restart:
-the old in-memory waiter no longer exists, so a late reply cannot restart a
-tool call. A future resumable interaction transport must create a new explicit
-request rather than reuse a historic approval.
+## How it works
 
-Delivered MCP images are copied to managed project artifacts instead of being
-kept as base64 in history/checkpoints. The authenticated Web endpoint is
-`/api/v1/sessions/<session>/artifacts/<artifact>`; it serves only references
-recorded by that session's tool history. PNG/JPEG/WebP content is decoded and
-validated against the declared MIME type using the same limits as uploaded
-attachments. Invalid images are reported explicitly and are not registered.
-Chat and Responses requests resolve image references only at the provider
-boundary, after the corresponding batch of tool results. Missing or damaged
-artifacts produce an explicit unavailable-image note; base64 never enters the
-checkpoint. Context estimates reserve an image budget for these references.
+![Wright's four layers: interfaces, application, domain and infrastructure](docs/assets/architecture.svg)
 
-Web sessions sharing an execution directory reuse one ApplicationHost while
-retaining separate job definitions. Their schedulers share a single dispatch
-slot. A tool whose result cannot be committed makes its durable Run `unknown`;
-that Run is never automatically retried, even with a retry policy. Whole-run
-retries are limited to failures before any tool executed.
+Wright talks to models through native function calling. Each turn, the model either
+answers or asks for tools; Wright checks each call against the permission policy,
+runs it (in the sandbox for shell commands) and returns the result with its original
+call ID. Permissions, concurrent tools, checkpoints, memory and scheduling all live in
+the runtime, not in the prompt.
 
-Durable Runs keep an independent SQLite history (`durable_run_history`) with
-ordered user input, model-step, tool-intent/result, child-agent, and completion
-facts. This history remains queryable after the source chat session closes and
-is exposed to authenticated Web clients at `/api/v1/runs/<run-id>`. It is not a
-checkpoint and contains no live threads, processes, or unredacted credentials.
+The code is split into four layers with a one-way dependency rule, checked in CI:
+interfaces only reach the application layer, the application layer works against
+domain models and gateway interfaces, and infrastructure (model clients, tools,
+sandbox, storage) implements those gateways.
 
-## Interface language
+## Documentation
 
-The application interface language is an app-wide preference, not a project or
-session setting. It covers buttons, menus, settings, help, status, and permission
-prompts in the Web console, TUI, and CLI. It does not control the assistant's
-reply language. Replies follow the user's language, and internal instructions
-sent to the model stay in English.
+| Topic | Doc |
+|---|---|
+| Permissions, approvals and sandbox | [permissions.md](docs/permissions.md) |
+| Settings and environment variables | [settings.md](docs/settings.md) |
+| Model providers, keys and routing | [models-and-providers.md](docs/models-and-providers.md) |
+| Web console, worktrees and interface language | [web-console.md](docs/web-console.md) |
+| Tool-calling protocol | [native-tool-calling.md](docs/native-tool-calling.md) |
+| Sub-agents | [multiagent-control-plane.md](docs/multiagent-control-plane.md) |
+| Agent and shell tasks | [unified-task-runtime.md](docs/unified-task-runtime.md) |
+| Scheduled jobs and restart safety | [long-running-autonomy.md](docs/long-running-autonomy.md) |
+| Long-term memory | [memory.md](docs/memory.md) |
+| Skills and knowledge search | [skills-and-knowledge.md](docs/skills-and-knowledge.md) |
+| Lifecycle hooks and traces | [lifecycle-hooks-and-traces.md](docs/lifecycle-hooks-and-traces.md) |
+| Windows | [windows.md](docs/windows.md) |
 
-The preference is stored in `~/.wright/preferences.json` as `interface_language`.
-Supported values are `en` (English, the default) and `zh-CN` (简体中文). An
-invalid value falls back to English.
-
-- CLI: `wright --interface-language zh-CN` saves the preference and uses it for
-  that process. A later start reads the saved value. `--help` uses the saved
-  language. A running CLI does not switch language in place.
-- TUI: `/language` shows the current language. `/language en` or
-  `/language zh-CN` updates the current screen and saves the preference without
-  rebuilding the agent, clearing the session, or stopping a running task.
-- Web: the Interface language control in the top bar applies immediately and
-  saves the same preference. The open session and any running task stay in place.
-
-## Tests
+## Development
 
 ```bash
+uv sync
 uv run pytest -q
+uv run ruff check src tests
+uv run lint-imports --no-cache
 uv run python scripts/smoke_agent.py
-uv run python scripts/smoke_subagent.py
 ```
 
-Browser end-to-end tests drive the real web console in headless Chromium against
-a scripted OpenAI-compatible model (`tests/e2e_web/fake_llm.py`), including
-provider quirks such as HTTP errors, slow streams and non-standard tool-call
-fragments. They are opt-in:
+Browser end-to-end tests drive the real Web console against a scripted model. They
+are opt-in:
 
 ```bash
 uv sync --group e2e
@@ -209,35 +220,12 @@ uv run playwright install chromium
 WRIGHT_E2E_WEB=1 uv run pytest tests/e2e_web
 ```
 
-Knowledge search is off unless `knowledge.enabled` is true. When on, Wright
-indexes the files and folders in `knowledge.paths` (default `docs` and
-`README.md`) into a local SQLite index and offers `knowledge_search`, a
-keyword search over them. Nothing extra to install.
+The Web console source is in `web/`; after changing it, run `npm ci && npm run build`
+there. Architecture rules and contributor notes are in [AGENTS.md](AGENTS.md).
 
-## Layout
-
-| Path | Role |
-|------|------|
-| cwd / `--workspace` | Project files the agent may edit |
-| `~/.wright/projects/<id>/` | Sessions, traces, shared task DB |
-| `~/.wright/worktrees/<id>/<session-id>/` | Isolated Web-session worktrees |
-| `~/.wright/memory/` | Long-term memory |
-| `~/.wright/mcp.json` | User MCP servers |
-| `{project}/.wright/mcp.json` | Project MCP servers (override user on the same name) |
-| `{project}/.wright/skills/` | Project skills (override user skills) |
-| `~/.wright/skills/` | User skills |
-| `src/wright/` | Agent runtime |
-| `web/` | React + TypeScript Web console source |
-| `src/wright/interfaces/web/static/` | Prebuilt Web assets included in the Python package |
-| `tests/` | pytest suite |
-| `examples/` | Sample skills and an `mcp.json` template |
-| `docs/` | Design notes |
-
-Copy `examples/skills/` into `~/.wright/skills` or a project’s `.wright/skills`.
-The root agent discloses the current catalog and loads a body with `load_skill`.
-See `docs/skills-and-knowledge.md`.
-Copy `examples/mcp.json` to `~/.wright/mcp.json` or `{project}/.wright/mcp.json`
-when you actually want MCP servers — Wright does not seed a dummy config.
+Wright originally used a custom JSON ReAct loop; that version is kept at the
+`legacy-json-react` tag, and sessions saved by it must be opened there. See
+[native-tool-calling.md](docs/native-tool-calling.md).
 
 ## License
 

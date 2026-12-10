@@ -43,6 +43,7 @@ uv run python scripts/live_models.py --runs 1
 - 长期记忆和出口检查：[docs/memory.md](docs/memory.md)
 - Skills 和知识检索：[docs/skills-and-knowledge.md](docs/skills-and-knowledge.md)
 - 生命周期钩子和 trace：[docs/lifecycle-hooks-and-traces.md](docs/lifecycle-hooks-and-traces.md)
+- Web 控制台访问、会话 worktree、MCP 图片产物、界面语言：[docs/web-console.md](docs/web-console.md)
 - Windows 兼容和文件锁：[docs/windows.md](docs/windows.md)
 
 ## 分层规则
