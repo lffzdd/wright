@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 506" width="1000" height="506" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="1000" height="506" rx="16" fill="#ffffff"/>
+<text x="184" y="48" font-size="15" font-weight="700" fill="#111827">Global</text>
+<text x="184" y="68" font-size="12" fill="#6b7280">about you</text>
+<text x="457" y="48" font-size="15" font-weight="700" fill="#111827">Project</text>
+<text x="457" y="68" font-size="12" fill="#6b7280">this repository</text>
+<text x="730" y="48" font-size="15" font-weight="700" fill="#111827">Personal topic</text>
+<text x="730" y="68" font-size="12" fill="#6b7280">one you open, e.g. Renovation</text>
+<line x1="20" y1="84" x2="980" y2="84" stroke="#e5e7eb"/>
+<text x="28" y="124" font-size="15" font-weight="700" fill="#111827">Facts</text>
+<text x="28" y="144" font-size="12" fill="#6b7280">what is true</text>
+<rect x="180" y="94" width="254" height="178" rx="12" fill="#f9fafb"/>
+<rect x="192" y="106" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="204" y="125" font-size="12.5" fill="#111827">Email: alex.chen@example.com</text>
+<rect x="202" y="132" width="67" height="15" rx="7.5" fill="#ede9fe"/>
+<text x="209" y="143" font-size="10.5" fill="#5b21b6">you said it</text>
+<rect x="192" y="160" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="204" y="179" font-size="12.5" fill="#111827">Prefers short answers</text>
+<rect x="202" y="186" width="58" height="15" rx="7.5" fill="#f3f4f6"/>
+<text x="209" y="197" font-size="10.5" fill="#4b5563">inferred</text>
+<rect x="453" y="94" width="254" height="178" rx="12" fill="#f9fafb"/>
+<rect x="465" y="106" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="125" font-size="12.5" fill="#111827">Money uses Decimal, never float</text>
+<rect x="475" y="132" width="67" height="15" rx="7.5" fill="#ede9fe"/>
+<text x="482" y="143" font-size="10.5" fill="#5b21b6">you said it</text>
+<rect x="465" y="160" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="179" font-size="12.5" fill="#111827">Tests run with python3 -m unittest</text>
+<rect x="475" y="186" width="58" height="15" rx="7.5" fill="#f3f4f6"/>
+<text x="482" y="197" font-size="10.5" fill="#4b5563">inferred</text>
+<rect x="465" y="214" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="233" font-size="12.5" fill="#111827">CI targets Python 3.10</text>
+<rect x="475" y="240" width="145" height="15" rx="7.5" fill="#fef3c7"/>
+<text x="482" y="251" font-size="10.5" fill="#92400e">from a tool · unconfirmed</text>
+<rect x="726" y="94" width="254" height="178" rx="12" fill="#f9fafb"/>
+<rect x="738" y="106" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="750" y="125" font-size="12.5" fill="#111827">Budget is ¥80,000</text>
+<rect x="748" y="132" width="67" height="15" rx="7.5" fill="#ede9fe"/>
+<text x="755" y="143" font-size="10.5" fill="#5b21b6">you said it</text>
+<rect x="738" y="160" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="750" y="179" font-size="12.5" fill="#111827">Kitchen first, then bathroom</text>
+<rect x="748" y="186" width="67" height="15" rx="7.5" fill="#ede9fe"/>
+<text x="755" y="197" font-size="10.5" fill="#5b21b6">you said it</text>
+<text x="28" y="312" font-size="15" font-weight="700" fill="#111827">Episodes</text>
+<text x="28" y="332" font-size="12" fill="#6b7280">what happened</text>
+<rect x="180" y="282" width="254" height="124" rx="12" fill="#fafafa" stroke="#e5e7eb" stroke-dasharray="4 4"/>
+<text x="307.0" y="348.0" font-size="12" fill="#9ca3af" text-anchor="middle">episodes belong to a project</text>
+<rect x="453" y="282" width="254" height="124" rx="12" fill="#f9fafb"/>
+<rect x="465" y="294" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="313" font-size="12.5" fill="#111827">Added apply_discount; 7 tests pass</text>
+<rect x="475" y="320" width="122" height="15" rx="7.5" fill="#f3f4f6"/>
+<text x="482" y="331" font-size="10.5" fill="#4b5563">saved after the turn</text>
+<rect x="465" y="348" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="367" font-size="12.5" fill="#111827">Fixed subtotal ignoring quantity</text>
+<rect x="475" y="374" width="122" height="15" rx="7.5" fill="#f3f4f6"/>
+<text x="482" y="385" font-size="10.5" fill="#4b5563">saved after the turn</text>
+<rect x="726" y="282" width="254" height="124" rx="12" fill="#fafafa" stroke="#e5e7eb" stroke-dasharray="4 4"/>
+<text x="853.0" y="348.0" font-size="12" fill="#9ca3af" text-anchor="middle">episodes belong to a project</text>
+<text x="28" y="446" font-size="15" font-weight="700" fill="#111827">Commitments</text>
+<text x="28" y="466" font-size="12" fill="#6b7280">what it promised</text>
+<rect x="180" y="416" width="254" height="70" rx="12" fill="#f9fafb"/>
+<rect x="192" y="428" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="204" y="447" font-size="12.5" fill="#111827">Remind me to renew the domain</text>
+<rect x="202" y="454" width="77" height="15" rx="7.5" fill="#fee2e2"/>
+<text x="209" y="465" font-size="10.5" fill="#991b1b">due · Friday</text>
+<rect x="453" y="416" width="254" height="70" rx="12" fill="#f9fafb"/>
+<rect x="465" y="428" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="477" y="447" font-size="12.5" fill="#111827">Move totals to Decimal</text>
+<rect x="475" y="454" width="94" height="15" rx="7.5" fill="#fee2e2"/>
+<text x="482" y="465" font-size="10.5" fill="#991b1b">due · next week</text>
+<rect x="726" y="416" width="254" height="70" rx="12" fill="#f9fafb"/>
+<rect x="738" y="428" width="230" height="46" rx="9" fill="#ffffff" stroke="#e5e7eb"/>
+<text x="750" y="447" font-size="12.5" fill="#111827">Compare three quotes</text>
+<rect x="748" y="454" width="109" height="15" rx="7.5" fill="#fee2e2"/>
+<text x="755" y="465" font-size="10.5" fill="#991b1b">due · end of month</text>
+</svg>

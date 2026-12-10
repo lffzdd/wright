@@ -74,3 +74,11 @@
 - 为什么没做：sqlite-vec 是原生扩展，要随平台分发二进制，几千段以内逐条比较足够快，不值得多一个原生依赖
 - 什么时候做：索引超过约 1 万段、或 `knowledge_search` 明显变慢时换成 sqlite-vec
 - 相关：`src/wright/infrastructure/knowledge/sqlite_store.py`、`src/wright/application/knowledge/knowledge_base.py`
+
+## 记忆
+
+### 召回会把别的 worktree 分支上的经历当成当前状态
+- 现状：录 README 演示时，worktree 会话里提炼出的事实和 episode（如"给 `LineItem` 加了 `__post_init__` 校验"）在当前 checkout 的新会话里被召回，Agent 在思考里把它当成"已经有的修改"，而当前分支上并没有这段代码。原因是仓库空间按 `project_root` 划分，同一项目的所有 worktree 和分支共用一个空间，episode 和推断事实没有记录产生它的分支或提交
+- 为什么没做：当时在做 README 和演示，不在范围内；要决定是给 episode 和推断事实记分支/提交并在召回时过滤或降权，还是只在召回提示里标注"来自分支 X"，需要单独设计
+- 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
+- 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/memory.md`（空间、召回、Episode 三节）
