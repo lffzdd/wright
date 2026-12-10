@@ -651,6 +651,10 @@ class SessionDirectory:
                 if item.execution_root == root
             ]
             host = self._hosts.get(root)
+        if users and context.environment != "worktree":
+            # A checkout is never removed and its host belongs to the sessions
+            # still open there (an original and its forks, say): leave both.
+            return self.worktrees.archive(context)
         if users:
             raise SessionDirectoryError(
                 "worktree is still used by an open session", kind="busy",

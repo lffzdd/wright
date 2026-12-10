@@ -891,3 +891,29 @@ def test_delete_removes_the_session_and_its_stored_data(offline_manager):
     with pytest.raises(RuntimeManagerError) as error:
         manager.delete(session_id)
     assert error.value.status_code == 404
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+def test_fork_of_a_checkout_session_can_be_released_while_the_original_stays_open(offline_manager, action):
+    # A fork of a "This checkout" session works in the same directory as its
+    # original. Archive and delete never remove that directory, so the open
+    # original must not block them.
+    manager, _calls = offline_manager
+    manager.directory.capacity = 2
+    source = manager.create(environment="local")
+    source.submit("first", "c1")
+    _wait_completed(source, "c1")
+    reply = next(
+        item["id"] for item in source.snapshot()["timeline"]
+        if item["kind"] == "text" and item.get("role") == "assistant"
+    )
+    fork = manager.fork(source.session_id, reply)
+    assert fork.runtime.project_context.execution_root == source.runtime.project_context.execution_root
+
+    result = getattr(manager, action)(fork.session_id)
+
+    assert result.removed is False
+    assert result.retained is True
+    assert source.session_id in {row["session_id"] for row in manager.list_sessions() if row["active"]}
+    source.submit("still works", "c2")
+    _wait_completed(source, "c2")

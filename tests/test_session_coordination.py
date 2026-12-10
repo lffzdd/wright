@@ -107,7 +107,7 @@ def _scripted_open_runtime(session_id: str, root: Path, host, broker, publisher)
     runtime.interaction_broker = broker
     if publisher is not None:
         runtime.publisher = publisher
-    runtime.project_context = SimpleNamespace(execution_root=root)
+    runtime.project_context = SimpleNamespace(execution_root=root, environment="local")
     return runtime
 
 
@@ -440,8 +440,11 @@ def test_two_local_sessions_share_a_host_and_capacity_does_not_close_busy_ones(t
             directory.open(environment="local")
         assert caught.value.kind == "capacity"
         assert len([item for item in directory.list_sessions() if item["active"]]) == 2
-        with pytest.raises(SessionDirectoryError, match="open session"):
-            directory.archive(second.session_id)
+        # Releasing one checkout session (archive or delete) leaves the shared
+        # checkout and host to the session still open there. The scripted
+        # runtime saves no checkpoint, so this calls the release step only.
+        result = directory._release(second.session_id)
+        assert result.retained is True and result.removed is False
         assert created[0].closed == 0
         assert first.session_id in {
             item["session_id"] for item in directory.list_sessions() if item["active"]
@@ -455,6 +458,35 @@ def test_two_local_sessions_share_a_host_and_capacity_does_not_close_busy_ones(t
     assert created[0].closed == 1
     directory.close(first.session_id)
     directory.close("missing")
+
+
+def test_isolated_worktree_is_not_released_while_another_open_session_uses_it(tmp_path, monkeypatch):
+    _git_repo(tmp_path)
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(
+        "wright.application.session.directory.shutdown_runtime", lambda _runtime: None,
+    )
+
+    def assemble(_config, *, session_id=None, application_host=None, interaction_broker=None, publisher=None, project_context=None, **_kwargs):
+        host = application_host or _Host()
+        host.start()
+        runtime = _scripted_open_runtime(session_id, project_context.execution_root, host, interaction_broker, publisher)
+        runtime.project_context = project_context
+        return runtime
+
+    directory = SessionDirectory(tmp_path, capacity=2, assemble=assemble)
+    opened = directory.open(environment="worktree")
+    root = opened.runtime.project_context.execution_root
+    try:
+        # Forks cannot share a worktree today; this guards the cleanup in case
+        # another path ever lets two open sessions work in one.
+        directory._sessions["other"] = SimpleNamespace(session_id="other", execution_root=root)
+        with pytest.raises(SessionDirectoryError, match="open session"):
+            directory.archive(opened.session_id)
+        assert root.is_dir()
+    finally:
+        directory._sessions.pop("other", None)
+        directory.shutdown()
 
 
 def test_full_capacity_closes_the_least_recently_used_idle_session(tmp_path, monkeypatch):
