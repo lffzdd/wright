@@ -4,6 +4,7 @@ import importlib.util
 import runpy
 import subprocess
 import sys
+from ctypes import wintypes
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -86,7 +87,7 @@ def test_policy_access_is_limited_to_existing_powershell_keys(monkeypatch):
     registry = MagicMock()
     registry.OpenKey.side_effect = [MagicMock(), FileNotFoundError(), FileNotFoundError(), MagicMock()]
     monkeypatch.setitem(sys.modules, "winreg", registry)
-    monkeypatch.setitem(sys.modules, "windows_native", Mock())
+    monkeypatch.setitem(sys.modules, "windows_native", SimpleNamespace(w=wintypes))
     monkeypatch.setitem(sys.modules, "windows_wfp", Mock())
     setup = runpy.run_path(str(Path(runtime.__file__).with_name("windows_setup.py")))
     assert list(setup["powershell_policy_keys"]()) == [
