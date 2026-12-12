@@ -270,3 +270,39 @@ def test_shareable_fact_may_leave(world):
 
 def test_space_ids_follow_project_roots(world):
     assert world.facts["host"].space_id == repo_space_id(project_id(world.repo_a))
+
+
+# --- false positives seen in real sessions ---------------------------------
+
+TOOLS_NOTE = ("When testing tools (grep, read, write, edit, shell, etc.), "
+              "do not modify any existing files or directories in the project.")
+
+
+def test_L28_plain_lowercase_words_are_not_markers(world):
+    # A note stored with tool names as markers must not hold every edit that says "write".
+    world.facts["tools"] = fact = world.service.write_fact(WriteRequest(
+        content=TOOLS_NOTE, kind="fact", space_id=GLOBAL_SPACE_ID, subject="user", actor="user",
+        markers=("grep", "read", "write", "edit", "shell"),
+    )).fact
+    assert fact.sensitivity in {"personal", "sensitive"}
+    guard = EgressGuard(world.service)
+    assert write_file(guard, world.repo_a, world.repo_a / "io.py", "def write(path):\n    return shell(read(path))\n").allowed
+    assert shell(guard, world.repo_a, "rg -l write src > out.txt").allowed
+
+
+def test_L29_two_common_english_words_are_not_a_content_match(world):
+    world.service.write_fact(WriteRequest(content=TOOLS_NOTE, kind="fact", space_id=GLOBAL_SPACE_ID, subject="user", actor="user"))
+    guard = EgressGuard(world.service)
+    text = "Keep the project root and existing files as they are when testing.\n"
+    assert write_file(guard, world.repo_a, world.repo_a / "README.md", text).allowed
+
+
+def test_L30_a_verbatim_english_sentence_is_still_held(world):
+    fact = world.service.write_fact(WriteRequest(
+        content="I am interviewing with other companies and have not told my team yet",
+        kind="fact", space_id=GLOBAL_SPACE_ID, subject="user", actor="user",
+    )).fact
+    verdict = shell(EgressGuard(world.service), world.repo_a,
+                    'git commit -m "handover: interviewing with other companies and have not told"')
+    assert verdict.action == "ask"
+    assert verdict.hits[0].fact_id == fact.id

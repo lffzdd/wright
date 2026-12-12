@@ -180,7 +180,7 @@ def normalize_markers(values: Iterable[object]) -> list[str]:
         if not isinstance(value, str):
             continue
         text = " ".join(value.split()).strip(" .,;:，。；：")
-        if not _marker_is_distinctive(text):
+        if not marker_is_distinctive(text):
             continue
         key = normalize_for_match(text)
         if key in seen:
@@ -192,11 +192,22 @@ def normalize_markers(values: Iterable[object]) -> list[str]:
     return markers
 
 
-def _marker_is_distinctive(text: str) -> bool:
+_PLAIN_WORD = re.compile(r"[a-z]+")
+
+
+def marker_is_distinctive(text: str) -> bool:
+    """Long enough, and not a plain lowercase word.
+
+    Words like ``write`` or ``shell`` turn up in any code, so as markers they
+    would hold every edit. Names (capitals), handles, hosts, paths and numbers
+    still count; the fact's own wording is matched by content runs instead.
+    """
     norm = normalize_for_match(text)
     if not norm:
         return False
     has_cjk = any("㐀" <= ch <= "鿿" for ch in norm)
+    if not has_cjk and _PLAIN_WORD.fullmatch(text.strip()):
+        return False
     return len(norm) >= (2 if has_cjk else 3)
 
 
@@ -222,6 +233,7 @@ __all__ = [
     "has_remember_intent",
     "infer_origin",
     "looks_sensitive",
+    "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
     "shingles",

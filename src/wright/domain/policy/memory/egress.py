@@ -14,6 +14,7 @@ Rules (docs/memory.md, "边界规则"):
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
@@ -29,7 +30,7 @@ from ...model.memory import (
     space_type_of,
 )
 from .secrets import find_secrets
-from .write import normalize_for_match
+from .write import marker_is_distinctive, normalize_for_match
 
 # --- sink classification -------------------------------------------------
 
@@ -207,8 +208,13 @@ def _is_foreign_repo(space_id: str, current_space_id: str) -> bool:
         return False
 
 
-CONTENT_SHINGLE = 10
+# A content run is a stretch of consecutive tokens worth CONTENT_WEIGHT: one
+# per CJK character, LATIN_WORD_WEIGHT per Latin word. Ten CJK characters or
+# five English words; ten letters would be two common words like "the project".
+CONTENT_WEIGHT = 10
+LATIN_WORD_WEIGHT = 2
 MIN_CONTENT_MATCH = 6
+_TOKEN = re.compile(r"[\u3400-\u9fff]|[^\W_]+")
 
 
 def scan(
@@ -230,11 +236,14 @@ def scan(
     if not norm_text:
         return hits
     user_joined = "\n".join(user_texts)
-    norm_user = normalize_for_match(user_joined)
-    text_runs = _runs(norm_text, CONTENT_SHINGLE)
-    user_runs = _runs(norm_user, CONTENT_SHINGLE) if norm_user else set()
+    text_tokens = _tokens(text)
+    user_tokens = _tokens(user_joined)
+    text_runs = _runs(text_tokens)
+    user_runs = _runs(user_tokens)
     for item in items:
-        hit = _marker_hit(item, text, norm_text, user_joined) or _content_hit(item, text_runs, user_runs, norm_text, norm_user)
+        hit = _marker_hit(item, text, norm_text, user_joined) or _content_hit(
+            item, text_runs, user_runs, _joined(text_tokens), _joined(user_tokens),
+        )
         if hit is not None:
             hits.append(hit)
     return hits
@@ -242,6 +251,9 @@ def scan(
 
 def _marker_hit(item: ProtectedItem, text: str, norm_text: str, user_text: str) -> EgressHit | None:
     for marker in item.markers:
+        # Facts saved before markers were checked may still carry plain words.
+        if not marker_is_distinctive(marker):
+            continue
         if not _marker_in(marker, text, norm_text) or (user_text and _marker_in(marker, user_text, normalize_for_match(user_text))):
             continue
         return EgressHit(item.level, "marker", marker, item.fact_id, item.space_id, item.summary)
@@ -266,26 +278,54 @@ def _content_hit(
     item: ProtectedItem,
     text_runs: set[str],
     user_runs: set[str],
-    norm_text: str,
-    norm_user: str,
+    text_joined: str,
+    user_joined: str,
 ) -> EgressHit | None:
-    norm = normalize_for_match(item.content)
-    if len(norm) < MIN_CONTENT_MATCH:
+    if len(normalize_for_match(item.content)) < MIN_CONTENT_MATCH:
         return None
-    if len(norm) < CONTENT_SHINGLE:
-        if norm in norm_text and not (norm_user and norm in norm_user):
-            return EgressHit(item.level, "content", norm, item.fact_id, item.space_id, item.summary)
+    tokens = _tokens(item.content)
+    if _weight(tokens) < CONTENT_WEIGHT:
+        whole = _joined(tokens)
+        if whole in text_joined and whole not in user_joined:
+            return EgressHit(item.level, "content", whole.strip(), item.fact_id, item.space_id, item.summary)
         return None
-    for run in _runs(norm, CONTENT_SHINGLE):
+    for run in _runs(tokens):
         if run in text_runs and run not in user_runs:
             return EgressHit(item.level, "content", run, item.fact_id, item.space_id, item.summary)
     return None
 
 
-def _runs(norm: str, size: int) -> set[str]:
-    if len(norm) < size:
-        return {norm} if norm else set()
-    return {norm[index:index + size] for index in range(len(norm) - size + 1)}
+def _tokens(text: str) -> list[str]:
+    folded = unicodedata.normalize("NFKC", text or "").casefold()
+    return _TOKEN.findall(folded)
+
+
+def _token_weight(token: str) -> int:
+    return 1 if "\u3400" <= token[0] <= "\u9fff" else LATIN_WORD_WEIGHT
+
+
+def _weight(tokens: Sequence[str]) -> int:
+    return sum(_token_weight(token) for token in tokens)
+
+
+def _joined(tokens: Sequence[str]) -> str:
+    """Space-delimited on both ends, so a sequence matches only whole tokens."""
+    return " " + " ".join(tokens) + " " if tokens else ""
+
+
+def _runs(tokens: Sequence[str]) -> set[str]:
+    """From each token, the shortest stretch worth CONTENT_WEIGHT."""
+    runs: set[str] = set()
+    for start in range(len(tokens)):
+        weight = 0
+        for end in range(start, len(tokens)):
+            weight += _token_weight(tokens[end])
+            if weight >= CONTENT_WEIGHT:
+                runs.add(" ".join(tokens[start:end + 1]))
+                break
+        else:
+            break
+    return runs
 
 
 def rules_file_requested(user_texts: Sequence[str]) -> bool:
@@ -324,7 +364,7 @@ def describe_verdict(verdict: EgressVerdict) -> str:
 
 
 __all__ = [
-    "CONTENT_SHINGLE",
+    "CONTENT_WEIGHT",
     "SHARED_RULE_FILES",
     "ProtectedItem",
     "SinkClass",
