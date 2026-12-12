@@ -32,9 +32,6 @@ _LOCK = threading.RLock()
 _READ = 0x1200A9
 _MODIFY = 0x1301BF
 _WRITE = 0xD0156
-# Existing ACLs on Windows libraries and registry keys grant this restricting SID
-# access without giving the worker an additional group in its normal token.
-_RESTRICTED_APP_PACKAGES = "S-1-15-2-2"
 
 
 def runtime_dir() -> Path:
@@ -252,7 +249,7 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
         raise SandboxUnavailable("Native PowerShell is unavailable")
     request = {"command": command, "cwd": grant.cwd.value, "scratch": str(scratch), "cwd_file": str(cwd_file),
                "output": str(scratch / "output.log"), "shell": shell, "environment": env,
-               "identities": [_RESTRICTED_APP_PACKAGES, state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
+               "identities": [state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
     request_path = scratch / "request.json"
     request_path.write_text(json.dumps(request), encoding="utf-8")
     job = native.new_job()

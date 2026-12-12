@@ -87,7 +87,11 @@ jobs:
       - name: Windows administrator initialization
         if: runner.os == 'Windows'
         shell: pwsh
-        run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(elevated=True); assert result['available'], result"
+        run: |
+          foreach ($path in @("$env:windir\System32", (Get-Command pwsh).Source, (Get-Command git).Source, (Get-Command node).Source)) {
+            icacls $path
+          }
+          uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(elevated=True); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
       - name: Clean up Windows accounts and owned ACLs
