@@ -69,7 +69,9 @@ function stubApi({
   memorySummary = {
     facts: 4, episodes: 2, commitments: 1, storage_dir: "/home/.wright/memory", scope: "project",
   },
+  permissions = {},
 }: {
+  permissions?: Partial<PermissionDefaultsView>;
   settings?: RuntimeSettingsView;
   knowledgeStatuses?: KnowledgeStatusView[];
   memorySummary?: MemorySummaryView;
@@ -83,6 +85,7 @@ function stubApi({
   const permsPayload: PermissionDefaultsView = {
     mode: "default", modes: ["default"], path: "/home/.wright/permission_settings.json",
     project_path: "/home/.wright/projects/p1/permissions.json", project: true, rules: [],
+    ...permissions,
   };
   const mcpPayload: McpConfigView = {
     project_trusted: false,
@@ -263,4 +266,25 @@ it("views a settings file read-only, opens it in the editor, and copies its path
   await waitFor(() => expect(calls.some((call) => call.method === "POST"
     && call.url === "/api/v1/workspaces/ws/settings/files/keys/open")).toBe(true));
   expect(screen.getByRole("button", { name: "Copy path for API keys" })).toBeTruthy();
+});
+
+it("lists the built-in read-only allows as locked rules and turns them off from a switch", async () => {
+  const calls = stubApi({ permissions: {
+    read_only_commands: true,
+    rules: [{ id: "builtin-read-only-rg", effect: "allow", scope: "user", text: "shell(rg *)",
+      description: "Sandbox only. Still asks for: --pre", locked: true, read_only_command: true }],
+  } });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Permissions");
+
+  const row = (await screen.findByText("shell(rg *)")).closest("li")!;
+  expect(within(row).getByText("Sandbox only")).toBeTruthy();
+  expect(within(row).getByRole("img", { name: /locked|Locked|built-in/i })).toBeTruthy();
+  expect(within(row).queryByRole("button")).toBeNull();
+
+  fireEvent.click(screen.getByRole("switch", { name: "Allow read-only commands in the sandbox" }));
+  await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({
+    method: "PUT", body: { enabled: false },
+    url: expect.stringContaining("/permissions/read-only-commands"),
+  })));
 });

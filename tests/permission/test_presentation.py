@@ -28,7 +28,7 @@ def test_web_permission_fixtures_match_the_current_backend():
 
 @pytest.mark.parametrize(("command", "level", "flag"), [
     ("echo hello", "review", "executes_shell"),
-    ("git status", "review", "executes_shell"),
+    ("git diff --ext-diff", "review", "executes_shell"),
     ("rm file", "elevated", "deletes_files"),
     ("Remove-Item file", "elevated", "deletes_files"),
     ("git reset --hard", "elevated", "modifies_git_state"),

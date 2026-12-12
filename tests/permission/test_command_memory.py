@@ -204,7 +204,7 @@ def test_command_choices_and_exact_legacy_fallback():
             execute_command_tool, {"command": command}, backend=backend
         ).prompt
         assert not any(item.resource_kind == "command" for item in prompt.choices)
-    git = resolve(execute_command_tool, {"command": "git status --short"})
+    git = resolve(execute_command_tool, {"command": "git diff --ext-diff"})
     assert any(item.id == "allow_project_command_prefix" for item in git.prompt.choices)
 
 

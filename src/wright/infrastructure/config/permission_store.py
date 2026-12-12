@@ -305,6 +305,14 @@ class FilePermissionRepository:
 
         _update_settings(update, None)
 
+    def set_read_only_commands(self, enabled: bool) -> None:
+        """Whether sandboxed read-only commands skip the prompt; user layer only."""
+
+        def update(data: dict) -> None:
+            data["readOnlyCommands"] = bool(enabled)
+
+        _update_settings(update, None)
+
     def add_restriction(self, text: str, effect: str, lifetime: str) -> None:
         """Append a deny or ask rule in its text form. Only tightens access."""
         if effect not in {"deny", "ask"}:

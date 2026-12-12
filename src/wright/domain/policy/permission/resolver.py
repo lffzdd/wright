@@ -13,6 +13,7 @@ from .approval import (
     ResolvedTarget,
 )
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
+from .read_only import read_only_program
 from .scope import AccessScope, PathClass, is_under, path_module
 from .settings import (
     MatchContext,
@@ -140,6 +141,22 @@ def _allow_rules(call: _Call) -> _Outcome | None:
             "rule_config", "permission.allow_rule", {"tool_name": call.tool_name, "subject": call.subject})
 
 
+def _read_only_command(call: _Call) -> _Outcome | None:
+    """A sandboxed, offline command made only of known readers needs no prompt.
+
+    Deny and ask rules, Plan/Ask ceilings and network requests are decided
+    before this stage; the sandbox still limits what the command can read.
+    """
+    context = call.context
+    if context is None or not context.read_only or call.execution_mode != "sandbox":
+        return None
+    if call.settings is not None and not call.settings.read_only_commands:
+        return None
+    if not call.in_scope or call.effective.operations != frozenset({"shell"}):
+        return None
+    return "allow", "Read-only command in the sandbox", "default", "permission.read_only_command", {}
+
+
 # What each mode allows inside the session scope when no rule decided:
 # (modes, operations the call must stay within, reason, display code).
 _MODE_FALLBACK = (
@@ -179,7 +196,7 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _mode_fallback)
+           _allow_rules, _read_only_command, _mode_fallback)
 
 
 class PermissionPolicy:
@@ -365,6 +382,8 @@ class PermissionResolver:
         executable_target = backend.resolve_path(executable, cwd=fixed_cwd).value if executable else ""
         context = replace(_match_context(arguments, resolved, scope), cwd=fixed_cwd.value, sandbox_key=sandbox_key,
                           operations=tuple(sorted(access.operations)), executable=executable or "", executable_target=executable_target, execution_mode=self.execution_mode)
+        if "shell" in access.operations and self.execution_mode == "sandbox":
+            context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))
         missing_command_rules: tuple[PermissionRule, ...] = ()
         applied_rules = session_rules
@@ -697,6 +716,20 @@ def _permission_shape(access: ToolAccess) -> tuple:
         access.operations,
         tuple((target.kind, target.operation, target.value, target.recursive, target.http_method) for target in access.targets),
         access.subject,
+    )
+
+
+def _reads_only(command: str, backend, cwd: ExecutionPath, scope: AccessScope) -> bool:
+    """Every program is a known reader installed outside the session's directories.
+
+    A program under the workspace or a granted directory could be anything that
+    happens to share a reader's name, so it is not trusted by that name.
+    """
+    segments = _resolved_segments(command, backend, cwd)
+    return bool(segments) and all(
+        read_only_program(target, args)
+        and all(scope.classify(path) == PathClass.OUTSIDE and not scope.can_write(path) for path in (executable, target))
+        for executable, target, args in segments
     )
 
 

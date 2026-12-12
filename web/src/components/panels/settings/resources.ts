@@ -62,6 +62,7 @@ export function usePermissionDefaults(
       onDefault?.(next.mode);
       return next;
     }),
+    setReadOnlyCommands: (enabled: boolean) => resourceState.apply(() => api.setReadOnlyCommands(projectId, enabled)),
     addRule: (body: { effect: "deny" | "ask"; scope: SettingScope; text: string }) => resourceState.apply(() => api.addPermissionRule(projectId, body)),
     addAllow: (scope: SettingScope, resource: Record<string, unknown>) =>
       resourceState.apply(() => api.addPermissionAllow(projectId, scope, resource)),

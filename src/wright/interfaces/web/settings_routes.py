@@ -69,6 +69,10 @@ class ModeRequest(BaseModel):
     mode: str
 
 
+class ToggleRequest(BaseModel):
+    enabled: bool
+
+
 class RuleRequest(BaseModel):
     effect: Literal["deny", "ask"]
     scope: Scope
@@ -255,6 +259,13 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     def write_mode(body: ModeRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
         try:
             return permission_defaults(root).set_mode(body.mode)
+        except PermissionDefaultsError as exc:
+            raise _refused(exc) from exc
+
+    @router.put(f"{base}/permissions/read-only-commands")
+    def write_read_only_commands(body: ToggleRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return permission_defaults(root).set_read_only_commands(body.enabled)
         except PermissionDefaultsError as exc:
             raise _refused(exc) from exc
 

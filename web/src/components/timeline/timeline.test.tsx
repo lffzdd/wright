@@ -349,6 +349,19 @@ describe("real timeline projection", () => {
     expect(container.textContent).toBe(snapshotText);
   });
 
+  it("tags a command the sandbox let through as read-only, live and saved", () => {
+    const audit = { decision: "allow", source: "default", reason_code: "permission.read_only_command" };
+    const live = { call_id: "c", name: "shell", phase: "succeeded" as const, arguments: { command: "rg foo" },
+      ok: true, data: { returncode: 0, output: "" }, permission_audit: audit };
+    const { container, rerender } = render(toolCardFromState(live));
+    expect(container.querySelector(".auto-pill")?.textContent).toMatch(/Read-only|只读/);
+    rerender(toolCardFromTimeline({ id: "c", kind: "shell", name: "shell", call_id: "c", phase: "succeeded",
+      arguments: { command: "rg foo" }, result: { ok: true, data: { returncode: 0 }, permission_audit: audit } } as never));
+    expect(container.querySelector(".auto-pill")).not.toBeNull();
+    rerender(toolCardFromState({ ...live, permission_audit: { ...audit, reason_code: "permission.allow_rule" } }));
+    expect(container.querySelector(".auto-pill")).toBeNull();
+  });
+
   it("explains a sandbox denial and grants the directory read-only on request", async () => {
     vi.spyOn(api, "grants").mockResolvedValue({ version: "v1" } as never);
     const addGrant = vi.spyOn(api, "addGrant").mockResolvedValue({} as never);

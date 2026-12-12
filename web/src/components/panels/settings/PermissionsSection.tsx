@@ -4,7 +4,7 @@ import type { PermissionRuleRow } from "../../../types";
 import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
 import { SegmentedControl } from "../../ui/SegmentedControl";
-import { Tag } from "../capability";
+import { Switch, Tag } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
 import { PermissionRuleForm } from "./PermissionRuleForm";
 import type { PermissionDefaultsState } from "./resources";
@@ -29,6 +29,8 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
   const legacyEgress = ctx.runtime.item("sandbox.egress")?.value === "legacy";
   return present([
     { id: "mode", group: "defaults", terms: modeTerms, node: <DefaultModeRow permissions={ctx.permissions} /> },
+    { id: "read_only", group: "defaults", terms: [tr("web.permissions.read_only"), tr("web.permissions.read_only_hint")].join(" "),
+      node: <ReadOnlyCommandsRow permissions={ctx.permissions} /> },
     { id: "rules", group: "rules", terms: ruleTerms, node: <RulesCard key={ctx.projectId ?? ""} permissions={ctx.permissions} hasProject={Boolean(ctx.projectId)} /> },
     ctx.row("sandbox.default_execution", {
       confirm: confirmRisky("sandbox.default_execution"),
@@ -80,6 +82,22 @@ function DefaultModeRow({ permissions }: { permissions: PermissionDefaultsState 
         </button>;
       })}
     </div>}
+  </div>;
+}
+
+/** Sandboxed read-only commands skip the prompt; their list sits with the built-in allow rules. */
+function ReadOnlyCommandsRow({ permissions }: { permissions: PermissionDefaultsState }) {
+  const tr = useT();
+  const view = permissions.data;
+  if (!view) return null;
+  const enabled = view.read_only_commands !== false;
+  return <div className="settings-row srow">
+    <div className="runtime-meta row-txt">
+      <div className="row-t">{tr("web.permissions.read_only")}</div>
+      <p className="hint">{tr("web.permissions.read_only_hint")}</p>
+    </div>
+    <Switch label={tr("web.permissions.read_only")} checked={enabled}
+      onChange={(next) => { permissions.setReadOnlyCommands(next).catch(() => undefined); }} />
   </div>;
 }
 
@@ -159,6 +177,7 @@ function RuleItem({ rule, onRemove }: { rule: PermissionRuleRow; onRemove: () =>
     <Icon name={effectIcon(rule.effect)} size={13} />
     <code>{rule.text}</code>
     <Tag tone={rule.scope === "project" ? "accent" : "neutral"}>{scopeTag}</Tag>
+    {rule.read_only_command && <Tag tone="neutral">{tr("web.permissions.sandbox_only")}</Tag>}
     {rule.locked
       ? <span className="settings-lock" role="img" aria-label={tr("web.permissions.locked")}
         title={tr("web.permissions.locked")}><Icon name="lock" size={13} /></span>

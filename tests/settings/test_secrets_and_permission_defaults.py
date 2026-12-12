@@ -124,3 +124,36 @@ def test_explicit_command_prefix_binds_resolved_program_and_sandbox(tmp_path):
     assert not grant.covers(str(program.resolve()), str(program.resolve()), ("run",), "sandbox")
     with pytest.raises(PermissionDefaultsError, match="literal"):
         defaults.add_allow({"kind": "command", "command": f"{program} test | cat"}, "user")
+
+
+def test_read_only_allows_are_listed_locked_and_can_be_turned_off(tmp_path):
+    defaults = permission_defaults(tmp_path)
+    view = defaults.describe()
+    builtin = [row for row in view["rules"] if row.get("read_only_command")]
+    assert view["read_only_commands"] is True
+    assert {"shell(rg *)", "shell(git *)", "shell(sed *)"} <= {row["text"] for row in builtin}
+    assert all(row["effect"] == "allow" and row["locked"] for row in builtin)
+    assert "-i" in next(row for row in builtin if row["text"] == "shell(sed *)")["description"]
+    with pytest.raises(PermissionDefaultsError):
+        defaults.remove_rule(builtin[0]["id"], builtin[0]["scope"])
+
+    off = defaults.set_read_only_commands(False)
+
+    assert off["read_only_commands"] is False
+    assert not any(row.get("read_only_command") for row in off["rules"])
+    stored = json.loads(user_permission_settings_path().read_text(encoding="utf-8"))
+    assert stored["readOnlyCommands"] is False
+    assert defaults.set_read_only_commands(True)["read_only_commands"] is True
+
+
+def test_a_project_file_cannot_turn_read_only_allows_back_on(tmp_path):
+    defaults = permission_defaults(tmp_path)
+    defaults.set_read_only_commands(False)
+    project_path = defaults.describe()["project_path"]
+    assert project_path
+    from pathlib import Path
+    Path(project_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(project_path).write_text(json.dumps({"version": 2, "readOnlyCommands": True}), encoding="utf-8")
+
+    assert defaults.describe()["read_only_commands"] is False
+    defaults.set_read_only_commands(True)

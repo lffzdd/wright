@@ -76,8 +76,10 @@ function ToolArg({ family, name, command, pattern, path }: {
 }
 
 export const ToolCard = memo(function ToolCard({
-  name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false,
+  name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false, audit,
 }: {
+  /** How the permission check decided this call. */
+  audit?: ToolState["permission_audit"];
   enter?: boolean;
   /** Anchors the card so other views can scroll to this call. */
   callId?: string;
@@ -187,6 +189,8 @@ export const ToolCard = memo(function ToolCard({
         <ToolArg family={family} name={name} command={command} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
+          {audit?.reason_code === "permission.read_only_command"
+            && <span className="auto-pill">{tr("web.tool.read_only_auto")}</span>}
           {phase === "failed" && code === null && !rejection
             && <span className="fail-pill">{tr("web.status.failed")}</span>}
           {metaParts.map((part, index) => <span key={index} className="tool-meta-part">{part}</span>)}
@@ -226,6 +230,7 @@ function timelineTool(item: TimelineItem): ToolState {
     data: envelope ? result.data : result,
     display: envelope ? result.display : undefined,
     err: envelope ? textOf(result.err) : undefined,
+    permission_audit: envelope ? result.permission_audit as ToolState["permission_audit"] : undefined,
   };
 }
 
@@ -255,7 +260,7 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   if (planPayload) return <PlanToolCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={item.id} callId={tool.call_id} name={tool.name} phase={item.phase} args={tool.arguments}
     result={data} display={tool.display} duration={item.duration_ms} output={toolOutput(tool)} kind={item.kind}
-    sessionId={sessionId} enter={enter} live={live} />;
+    sessionId={sessionId} enter={enter} live={live} audit={tool.permission_audit} />;
 }
 
 export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: boolean, live?: boolean) {
@@ -269,5 +274,5 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   if (planPayload) return <PlanToolCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={tool.call_id} callId={tool.call_id} name={tool.name} phase={tool.phase} args={tool.arguments}
     data={tool.data} display={tool.display} output={toolOutput(tool)} sessionId={sessionId} enter={enter}
-    live={live} />;
+    live={live} audit={tool.permission_audit} />;
 }

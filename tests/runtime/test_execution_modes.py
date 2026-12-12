@@ -282,7 +282,7 @@ def test_sandbox_prompt_lists_the_directories_approval_cannot_widen(tmp_path):
     def deny(request):
         prompts.append(request.prompt)
         return PermissionResponse("deny")
-    resolve(workflow("sandbox", deny), backend, "ls -A /elsewhere")
+    resolve(workflow("sandbox", deny), backend, "touch /elsewhere/x")
     payload = prompts[0].to_dict()
     assert payload["sandbox_readable"] == [str(tmp_path)]
     assert payload["sandbox_writable"] == [str(tmp_path)]

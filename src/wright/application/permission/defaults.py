@@ -15,6 +15,7 @@ from typing import Any, get_args
 from uuid import uuid4
 
 from ...domain.gateway.permissions import PermissionRepository
+from ...domain.policy.permission.read_only import read_only_catalog
 from ...domain.policy.permission.scope import AccessScope
 from ...domain.policy.permission.settings import (
     PermissionMode,
@@ -57,6 +58,7 @@ class PermissionDefaults:
         except (ValueError, TypeError, OSError) as exc:
             raise PermissionDefaultsError(f"Could not read permission settings: {exc}") from exc
         rules = [
+            *(_read_only_rows() if settings.read_only_commands else ()),
             *(_row(rule, "allow") for rule in settings.allow),
             *(_row(rule, "ask") for rule in settings.ask),
             *(_row(rule, "deny") for rule in settings.deny),
@@ -68,12 +70,17 @@ class PermissionDefaults:
             "project_path": self.project_settings_path,
             "project": self.has_project,
             "rules": rules,
+            "read_only_commands": settings.read_only_commands,
         }
 
     def set_mode(self, mode: str) -> dict[str, Any]:
         if mode not in PERMISSION_MODES:
             raise PermissionDefaultsError(f"Unknown permission mode {mode!r}; choose one of {', '.join(PERMISSION_MODES)}")
         self._apply(lambda: self.repository.set_default_mode(mode))
+        return self.describe()
+
+    def set_read_only_commands(self, enabled: bool) -> dict[str, Any]:
+        self._apply(lambda: self.repository.set_read_only_commands(bool(enabled)))
         return self.describe()
 
     def add_rule(self, text: str, effect: str, scope: str) -> dict[str, Any]:
@@ -193,6 +200,25 @@ def _row(rule: PermissionRule, effect: str) -> dict[str, Any]:
         "description": rule.describe(),
         "locked": rule.source == _BUILTIN,
     }
+
+
+def _read_only_rows() -> list[dict[str, Any]]:
+    """Built-in allows, shown and locked like the built-in denies."""
+    rows = []
+    for program, excluded in read_only_catalog():
+        description = "Sandbox only, offline, program installed outside the workspace"
+        if excluded:
+            description += f". Still asks for: {excluded}"
+        rows.append({
+            "id": f"builtin-read-only-{program}",
+            "effect": "allow",
+            "scope": "user",
+            "text": f"shell({program} *)",
+            "description": description,
+            "locked": True,
+            "read_only_command": True,
+        })
+    return rows
 
 
 def _text(rule: PermissionRule) -> str:

@@ -189,7 +189,7 @@ class _Paths(FixturePaths):
 @pytest.mark.parametrize("execution_mode,offered", [("sandbox", True), ("host", False)])
 def test_git_read_prefix_is_only_offered_inside_the_sandbox(execution_mode, offered):
     result = AuthorizationWorkflow(PermissionPolicy(), execution_mode=execution_mode).resolve(
-        ToolCall("shell", {"command": "git status --short"}, "git"), execute_command_tool,
+        ToolCall("shell", {"command": "git diff --ext-diff"}, "git"), execute_command_tool,
         backend=_Paths(), scope=AccessScope(Path("/project")), identity=InvocationIdentity("session"))
     ids = {choice.id for choice in result.prompt.choices}
     assert ("allow_project_command_prefix" in ids) is offered

@@ -122,6 +122,8 @@ export const api = {
   // A null or empty value removes the key. The response never carries a value.
   setSecret: (name: string, value: string | null) => json<SecretsView>(`/api/v1/settings/secrets/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ value }) }),
   permissionDefaults: (projectId: string | null) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions`),
+  setReadOnlyCommands: (projectId: string | null, enabled: boolean) => json<PermissionDefaultsView>(
+    `${settingsPath(projectId)}/permissions/read-only-commands`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   setPermissionMode: (projectId: string | null, mode: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/mode`, { method: "PUT", body: JSON.stringify({ mode }) }),
   addPermissionRule: (projectId: string | null, body: { effect: "deny" | "ask"; scope: SettingScope; text: string }) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules`, { method: "POST", body: JSON.stringify(body) }),
   addPermissionAllow: (projectId: string | null, scope: SettingScope, resource: Record<string, unknown>) =>

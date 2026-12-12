@@ -46,6 +46,9 @@ class MatchContext:
     network_host: str = ""
     network_port: int = 0
     network_private: bool = False
+    # Every program the shell command runs is a known reader (see read_only.py),
+    # installed outside the session's directories. Only the sandbox trusts this.
+    read_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -1175,6 +1178,9 @@ class PermissionSettings:
     project_rules: list[PermissionRule] = field(default_factory=list)
     managed: bool = False
     revision: str = ""
+    # Sandboxed read-only commands (read_only.py) run without a prompt.
+    # Only the user file sets it; a project file cannot turn it back on.
+    read_only_commands: bool = True
 
     @classmethod
     def from_dict(cls, data: dict) -> PermissionSettings:
@@ -1192,8 +1198,12 @@ class PermissionSettings:
             raise ValueError("Use bounded directory authorization records instead of additionalDirectories")
         if not isinstance(perms, dict) or any(not isinstance(perms.get(key, []), list) for key in ("allow", "deny", "ask")):
             raise ValueError("permission allow/deny/ask must be arrays")
+        read_only_commands = data.get("readOnlyCommands", True)
+        if not isinstance(read_only_commands, bool):
+            raise TypeError("readOnlyCommands must be true or false")
         return cls(
             mode=mode,
+            read_only_commands=read_only_commands,
             revision=str(data.get("revision", "")),
             allow=[_load_rule(item, "allow") for item in perms.get("allow", [])],
             deny=[_load_rule(item, "deny") for item in perms.get("deny", [])],
@@ -1239,6 +1249,7 @@ class PermissionConfiguration:
     ask: tuple[PermissionRule, ...]
     project_rules: tuple[PermissionRule, ...]
     revision: str
+    read_only_commands: bool = True
 
     def __post_init__(self) -> None:
         for name in ("allow", "deny", "ask", "project_rules"):
@@ -1251,4 +1262,5 @@ class PermissionConfiguration:
 
     @classmethod
     def from_settings(cls, settings: PermissionSettings) -> PermissionConfiguration:
-        return cls(settings.mode, tuple(settings.allow), tuple(settings.deny), tuple(settings.ask), tuple(settings.project_rules), settings.revision)
+        return cls(settings.mode, tuple(settings.allow), tuple(settings.deny), tuple(settings.ask), tuple(settings.project_rules),
+                   settings.revision, settings.read_only_commands)

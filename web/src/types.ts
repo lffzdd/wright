@@ -50,6 +50,8 @@ export type ToolState = {
   display?: unknown;
   phase?: "planned" | "awaiting_approval" | "running" | "succeeded" | "failed";
   artifacts?: ArtifactRef[];
+  /** How the permission check decided this call, from ToolResult.permission_audit. */
+  permission_audit?: { reason_code?: string; source?: string; decision?: string };
 };
 
 export type ArtifactRef = {
@@ -633,6 +635,8 @@ export type PermissionRuleRow = {
   text: string;
   description: string;
   locked: boolean;
+  /** A built-in sandbox read-only allow; listed only while the switch is on. */
+  read_only_command?: boolean;
 };
 export type PermissionDefaultsView = {
   mode: string;
@@ -641,6 +645,7 @@ export type PermissionDefaultsView = {
   project_path?: string | null;
   project: boolean;
   rules: PermissionRuleRow[];
+  read_only_commands?: boolean;
 };
 
 export type KnowledgeFile =
