@@ -197,3 +197,9 @@ html.light .permission-preview {
   border-color: var(--border-strong); background: var(--bg-card-hover); color: var(--text-primary);
 }
 .approval-prompt { font: 12.5px/1.55 var(--font-mono); color: var(--accent); }
+
+/* An approval a subagent asked for, not the main agent. */
+.approval-origin {
+  margin: 0 0 6px; font-size: var(--text-xs); color: var(--accent);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}

@@ -8,6 +8,7 @@ import { PermissionGrants, PermissionsPanel } from "./permissions";
 import { DIGIT_ARM_MS, describeChoice, quickChoice } from "./approval";
 import { describeGrant } from "./permissions";
 import { commandRuleDetails } from "./permission-resource";
+import { SubagentContext } from "../timeline/subagentIndex";
 
 const choices: Interaction["choices"] = [
   { id: "allow_once", label: "Once", scope: "/project/a", persistence: "", lifetime: "once" },
@@ -571,4 +572,21 @@ it("labels every risk flag the runtime sends instead of showing raw keys", () =>
     expect(screen.queryAllByText(/web\.risk_flag\./)).toHaveLength(0);
     cleanup();
   }
+});
+
+it("names the subagent that asks, falling back to its id", () => {
+  const ask = { request_id: "r", kind: "permission" as const, tool_name: "shell", agent_task_id: "task-1", agent_depth: 1,
+    choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
+  const index = new Map([["task-1", { task_id: "task-1", tool_call_id: "c", depth: 1, status: "running",
+    task: "Run the backend tests", steps: 0, step_budget: 20, total_tokens: 0, error: "", content: "", tools: [], live: true }]]);
+  const { unmount } = render(<SubagentContext.Provider value={index}>
+    <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
+  </SubagentContext.Provider>);
+  expect(screen.getByText("Asked by a subagent: Run the backend tests")).toBeTruthy();
+  unmount();
+  render(<InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />);
+  expect(screen.getByText("Subagent task-1")).toBeTruthy();
+  cleanup();
+  render(<InteractionCard sessionId="s" interaction={{ ...ask, agent_task_id: undefined }} respond={vi.fn()} />);
+  expect(document.querySelector(".approval-origin")).toBeNull();
 });

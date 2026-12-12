@@ -18,6 +18,7 @@ import { useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
+import { SubagentBadge } from "../timeline/SubagentBadge";
 import { commandRuleDetails } from "./permission-resource";
 import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
@@ -174,6 +175,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       </header>
 
       <div className="approval-body">
+        {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
         <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>

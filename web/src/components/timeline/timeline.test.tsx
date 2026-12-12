@@ -27,6 +27,61 @@ const transcript = (state: ViewState) => <Timeline state={state} />;
 /** Elements on screen: folded turn steps stay in the page, hidden. */
 const shown = (root: Element, selector: string) => [...root.querySelectorAll(selector)].filter((node) => !node.closest("[hidden]"));
 
+describe("subagents in the transcript", () => {
+  const spawn = { type: "agent_task", task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1,
+    task: "Read the backend routes", status: "running", steps: 0, step_budget: 20, usage: 0, error: "" };
+  const running = () => {
+    let state = emit(fresh(), "turn.started", { prompt: "Fix it" });
+    state = emit(state, "tool.planned", { call_id: "call-spawn", name: "spawn_agent", arguments: { task: spawn.task } });
+    state = emit(state, "tool.finished", { call_id: "call-spawn", name: "spawn_agent", ok: true, data: { status: "running" } });
+    state = emit(state, "task.updated", spawn);
+    state = emit(state, "tool.finished", { call_id: "child-read", name: "read", ok: true, arguments: { file: "routes.py" },
+      data: { content: "child bytes" }, agent_depth: 1, agent_task_id: "task-1" });
+    return state;
+  };
+
+  it("shows the subagent under its spawn call with status, progress and its own tool calls", () => {
+    const { container } = render(transcript(running()));
+    const card = container.querySelector(".subagent-card") as HTMLElement;
+    expect(card.closest("[data-call-id]")).toBeNull();
+    const spawnCard = container.querySelector('[data-call-id="call-spawn"]') as HTMLElement;
+    expect(spawnCard.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.textContent).toContain("Read the backend routes");
+    expect(card.textContent).toContain("Running");
+    expect(card.textContent).toContain("0/20 steps");
+    expect(card.textContent).toContain("Now: read");
+    expect(container.querySelectorAll(".subagent-card")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the backend routes/ }));
+    expect(card.querySelector('[data-call-id="child-read"]')).toBeTruthy();
+  });
+
+  it("says why a subagent stopped", () => {
+    const state = emit(running(), "task.updated", { ...spawn, status: "cancelled", steps: 17, usage: 513207,
+      error: "This turn's shared child-Agent token budget is exhausted" });
+    const card = render(transcript(state)).container.querySelector(".subagent-card") as HTMLElement;
+    expect(card.dataset.status).toBe("failed");
+    expect(card.textContent).toContain("Cancelled");
+    expect(card.textContent).toContain("17/20 steps");
+    expect(card.textContent).toContain("513k tokens");
+    expect(card.textContent).toContain("token budget is exhausted");
+  });
+
+  it("shows a saved session's subagent summary and says its tool calls were not kept", () => {
+    const state = fresh();
+    state.session.active = false;
+    state.timeline = [{ id: "call-spawn", call_id: "call-spawn", kind: "tool", name: "spawn_agent", phase: "succeeded",
+      turn_id: "t1", arguments: { task: "Saved task" } }];
+    state.subagents = [{ task_id: "task-9", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed",
+      task: "Saved task", steps_used: 3, step_budget: 20, total_tokens: 1200, error: "" }];
+    const { container } = render(transcript(state));
+    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Saved task/ }));
+    const card = container.querySelector(".subagent-card") as HTMLElement;
+    expect(card.textContent).toContain("Completed");
+    expect(card.textContent).toContain("tool calls");
+    expect(card.textContent).toContain("Saved sessions keep a subagent's summary");
+  });
+});
+
 describe("real timeline projection", () => {
   it("shows a message sent mid-turn inside the running turn, marked as added while working", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });

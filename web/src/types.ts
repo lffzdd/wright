@@ -98,6 +98,13 @@ export type AgentView = {
   content: string;
   tools: ToolState[];
   status: string;
+  /** From the parent's lifecycle updates (task.updated `agent_task`). */
+  task?: string;
+  tool_call_id?: string;
+  steps?: number | null;
+  step_budget?: number | null;
+  total_tokens?: number | null;
+  error?: string;
   request_usage?: {
     prompt_tokens: number | null;
     completion_tokens: number | null;
@@ -430,7 +437,11 @@ export type Snapshot = {
   queued_commands: QueuedCommand[];
   queue_depth: number;
   timeline?: TimelineItem[];
-  subagents?: Array<{ task_id?: string; parent_id?: string; status?: string; task?: string; ended_at?: string | null }>;
+  subagents?: Array<{
+    task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string; task?: string;
+    ended_at?: string | number | null; steps_used?: number; step_budget?: number; total_tokens?: number | null;
+    error?: string;
+  }>;
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
     last_calls?: Record<string, string>;

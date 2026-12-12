@@ -261,6 +261,23 @@ describe("UI event reducer", () => {
     expect(next.pending_interactions[0].request_id).toBe("perm-1");
   });
 
+  it("tracks a subagent's lifecycle from the parent's task updates, not as a notice", () => {
+    const task = { type: "agent_task", task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1,
+      task: "read the backend", status: "running", steps: 0, step_budget: 20, usage: 0, error: "" };
+    let next = applyEvent(state, event(1, "turn.started", { prompt: "parent" }));
+    next = applyEvent(next, event(2, "task.updated", task));
+    next = applyEvent(next, event(3, "content.final", { content: "partial", agent_depth: 1, agent_task_id: "task-1" }));
+    expect(next.agents?.[0]).toMatchObject({ status: "running", tool_call_id: "call-spawn", task: "read the backend" });
+    next = applyEvent(next, event(4, "task.updated", { ...task, status: "cancelled", steps: 17, usage: 513207,
+      error: "budget exhausted" }));
+    expect(next.agents).toHaveLength(1);
+    expect(next.agents?.[0]).toMatchObject({
+      status: "cancelled", steps: 17, step_budget: 20, total_tokens: 513207, error: "budget exhausted", content: "partial",
+    });
+    expect(next.subagents).toEqual([expect.objectContaining({ task_id: "task-1", status: "cancelled", steps_used: 17 })]);
+    expect(next.notices).toEqual([]);
+  });
+
   it("gives a finished turn's messages their saved ids so fork and edit work at once", () => {
     let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "go" }));
     next = applyEvent(next, event(2, "content.final", { content: "first" }));

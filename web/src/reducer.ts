@@ -1,83 +1,10 @@
-import type { AgentView, Attachment, Interaction, TimelineItem, ToolState, UiEvent, ViewState } from "./types";
+import type { Attachment, Interaction, TimelineItem, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
 import { addNotice } from "./reducerNotices";
 import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
-
-function knownNumber(value: unknown, current: number | null): number | null {
-  if (value === undefined) return current;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
-  return null;
-}
-
-function upsertTool(tools: ToolState[], payload: Record<string, unknown>): ToolState[] {
-  const callId = String(payload.call_id ?? "");
-  const index = tools.findIndex((tool) => tool.call_id === callId);
-  const previous = index >= 0 ? tools[index] : { call_id: callId, name: String(payload.name ?? "tool") };
-  const output = eventOutput(previous.output, payload);
-  const next = {
-    ...previous,
-    ...payload,
-    name: String(payload.name ?? previous.name ?? "tool"),
-    output,
-  } as ToolState;
-  return index >= 0 ? tools.map((tool, i) => (i === index ? next : tool)) : [...tools, next];
-}
-
-function eventOutput(previous: string | undefined, payload: Record<string, unknown>): string | undefined {
-  if (payload.output === undefined) return previous;
-  return `${previous ?? ""}${String(payload.output ?? "")}`;
-}
-
-function toolResult(payload: Record<string, unknown>): Record<string, unknown> {
-  // These are the fields serialized by backend ToolResult.to_dict().
-  const fields = ["ok", "err", "data", "summary", "content", "artifacts", "retention", "retention_key", "display", "permission_audit"];
-  const result = Object.fromEntries(fields.filter((key) => key in payload).map((key) => [key, payload[key]]));
-  if (Array.isArray(result.artifacts)) {
-    result.artifacts = result.artifacts.map((artifact: unknown) => artifact && typeof artifact === "object"
-      ? Object.fromEntries(Object.entries(artifact).filter(([key]) => key !== "storage_path")) : artifact);
-  }
-  return result;
-}
-
-function childIdentity(event: UiEvent): { taskId: string; depth: number } | null {
-  const taskId = String(event.payload.agent_task_id ?? "");
-  const depth = Number(event.payload.agent_depth ?? 0);
-  if (depth > 0 || taskId) return { taskId: taskId || "child", depth: depth || 1 };
-  return null;
-}
-
-function applyAgent(state: ViewState, event: UiEvent, identity: { taskId: string; depth: number }): ViewState {
-  const agents = [...(state.agents ?? [])];
-  const index = agents.findIndex((agent) => agent.task_id === identity.taskId);
-  const current: AgentView = index >= 0
-    ? agents[index]
-    : { task_id: identity.taskId, depth: identity.depth, content: "", tools: [], status: "running" };
-  let next = current;
-  if (event.type === "content.delta") {
-    next = { ...current, content: current.content + String(event.payload.piece ?? "") };
-  } else if (event.type === "content.final") {
-    next = { ...current, content: String(event.payload.content ?? ""), status: "finished" };
-  }
-  else if (event.type.startsWith("tool.")) {
-    const phase = toolPhase(event);
-    next = { ...current, tools: upsertTool(current.tools, { ...event.payload, ...(phase ? { phase } : {}) }) };
-  } else if (event.type === "usage.request") {
-    next = {
-      ...current,
-      request_usage: {
-        prompt_tokens: knownNumber(event.payload.prompt_tokens, current.request_usage?.prompt_tokens ?? null),
-        completion_tokens: knownNumber(
-          event.payload.completion_tokens, current.request_usage?.completion_tokens ?? null,
-        ),
-        total_tokens: knownNumber(event.payload.total_tokens, current.request_usage?.total_tokens ?? null),
-      },
-    };
-  }
-  const updated = index >= 0 ? agents.map((agent, i) => (i === index ? next : agent)) : [...agents, next];
-  return { ...state, agents: updated };
-}
+import { eventOutput, knownNumber, toolPhase, toolResult, upsertTool } from "./reducerTools";
+import { applyAgent, applyAgentTask, childIdentity } from "./reducerAgents";
 
 function turnKey(state: ViewState, event: UiEvent): string {
   return state.active_turn?.turn_id || event.turn_id || event.event_id;
@@ -111,13 +38,6 @@ function permissionDecision(status: string, choice: string) {
   if (status === "denied" || choice === "deny") return "deny";
   if (status !== "approved" && !choice.startsWith("allow")) return null;
   return choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow";
-}
-
-/** The phase a tool event moves its call to; output keeps the phase it had. */
-function toolPhase(event: UiEvent): string | undefined {
-  if (event.type === "tool.output") return undefined;
-  if (event.type === "tool.finished") return event.payload.ok ? "succeeded" : "failed";
-  return event.type.slice("tool.".length);
 }
 
 /** Keep allow/always/cancel in the transcript; deny is already the failed tool card. */
@@ -184,7 +104,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     return { ...state, resync: true };
   }
   const seen = [...state.seen.slice(-1999), event.event_id];
-  const child = childIdentity(event);
+  const agentTask = event.type === "task.updated" && event.payload.type === "agent_task";
+  const child = agentTask ? null : childIdentity(event);
   let next: ViewState = {
     ...state,
     agents: state.agents ?? [],
@@ -193,6 +114,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     last_seq: event.seq,
     resync: false,
   };
+  if (agentTask) return applyAgentTask(next, event.payload);
   if (child && event.type !== "interaction.requested" && event.type !== "interaction.resolved") {
     return applyAgent(next, event, child);
   }

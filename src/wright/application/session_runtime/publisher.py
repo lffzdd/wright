@@ -48,6 +48,10 @@ class DisplayFold:
         payload = event.payload
         depth = int(payload.get("agent_depth") or 0)
         task_id = str(payload.get("agent_task_id") or "")
+        if event.type == "task.updated" and payload.get("type") == "agent_task":
+            # A nested spawn arrives scoped to its parent child; it is still its own task.
+            self._apply_agent_task(payload)
+            return
         if depth > 0 or task_id:
             self._apply_agent(event, task_id or "child", depth)
             return
@@ -180,20 +184,38 @@ class DisplayFold:
         self.published_runs.update(run_ids)
         self._seeded = True
 
-    def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:
-        agent = self.agents.setdefault(task_id, {
+    def _agent(self, task_id: str, depth: int) -> dict[str, Any]:
+        return self.agents.setdefault(task_id, {
             "task_id": task_id,
             "depth": depth,
             "content": "",
             "tools": {},
             "status": "running",
         })
+
+    def _apply_agent_task(self, payload: dict[str, Any]) -> None:
+        """Lifecycle of a delegation, reported by the parent that spawned it."""
+        task_id = str(payload.get("task_id") or "")
+        if not task_id:
+            return
+        agent = self._agent(task_id, int(payload.get("depth") or 1))
+        agent.update({
+            "status": str(payload.get("status") or agent["status"]),
+            "task": str(payload.get("task") or ""),
+            "tool_call_id": str(payload.get("tool_call_id") or ""),
+            "steps": payload.get("steps"),
+            "step_budget": payload.get("step_budget"),
+            "total_tokens": payload.get("usage"),
+            "error": str(payload.get("error") or ""),
+        })
+
+    def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:
+        agent = self._agent(task_id, depth)
         payload = event.payload
         if event.type == "content.delta":
             agent["content"] += str(payload.get("piece") or "")
         elif event.type == "content.final":
             agent["content"] = payload.get("content")
-            agent["status"] = "finished"
         elif event.type.startswith("tool."):
             call_id = str(payload.get("call_id") or "")
             tool = agent["tools"].setdefault(call_id, {"call_id": call_id})

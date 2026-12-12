@@ -110,6 +110,29 @@ def test_child_fold_does_not_replace_root_content_or_usage():
     assert view["agents"][0]["request_usage"]["total_tokens"] == 18
 
 
+def test_child_fold_takes_lifecycle_from_task_updates():
+    publisher = EventPublisher(project_id="project", session_id="session")
+    publisher.publish("turn.started", {"prompt": "parent"}, turn_id="root")
+    start = {
+        "type": "agent_task", "task_id": "task-1", "parent_id": None, "tool_call_id": "call_spawn",
+        "depth": 1, "task": "read the backend", "status": "running", "steps": 0, "step_budget": 20,
+        "usage": 0, "error": "",
+    }
+    publisher.publish("task.updated", start)
+    publisher.publish("tool.planned", {"call_id": "c1", "name": "read", "agent_depth": 1, "agent_task_id": "task-1"})
+    publisher.publish("content.final", {"content": "partial", "agent_depth": 1, "agent_task_id": "task-1"})
+    assert publisher.display.view()["agents"][0]["status"] == "running"
+    publisher.publish("task.updated", {**start, "status": "cancelled", "steps": 17, "usage": 513207,
+                                       "error": "budget exhausted"})
+    agent = publisher.display.view()["agents"][0]
+    assert agent["status"] == "cancelled"
+    assert agent["tool_call_id"] == "call_spawn" and agent["task"] == "read the backend"
+    assert agent["steps"] == 17 and agent["step_budget"] == 20 and agent["total_tokens"] == 513207
+    assert agent["error"] == "budget exhausted"
+    assert [tool["call_id"] for tool in agent["tools"]] == ["c1"]
+    assert publisher.display.view()["active_turn"]["content"] == ""
+
+
 def test_history_keeps_distinct_turns_and_failed_runs():
     turn_a = SimpleNamespace(
         step=1, step_id="turn-a", run_id="run-a", route="final", error=None,

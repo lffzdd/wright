@@ -30,6 +30,12 @@ class InteractiveApprovalHandler:
         self._prompter = prompter
         self._notify_phase = notify_phase
 
+    def scoped(self, *, notify_phase: PhaseNotifier | None, origin: dict[str, Any]) -> InteractiveApprovalHandler:
+        """The same prompter for a child agent: its phases and questions carry its identity."""
+        with_origin = getattr(self._prompter, "with_origin", None)
+        prompter = with_origin(origin) if callable(with_origin) else self._prompter
+        return InteractiveApprovalHandler(prompter, notify_phase=notify_phase)
+
     def with_validator(self, validator):
         return lambda request: self._approve(request, validator)
 

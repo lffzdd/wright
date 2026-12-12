@@ -704,3 +704,30 @@ a.web-hit-title:hover { color: var(--accent); }
   border: 1.6px solid currentColor; border-right-color: transparent;
   animation: rot .7s linear infinite; flex: none;
 }
+
+/* ── Subagent cards: a delegation under the spawn_agent call that started it ── */
+.subagent-card {
+  margin-left: 22px; border: 1px solid var(--border-subtle); border-left: 2px solid var(--accent);
+  border-radius: var(--radius-md); background: var(--bg-card); padding: 2px 0 6px;
+}
+.subagent-card[data-status="ok"] { border-left-color: var(--ok); }
+.subagent-card[data-status="failed"] { border-left-color: var(--danger); }
+.subagent-head {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 10px;
+  background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: var(--text-sm);
+  text-align: left; cursor: pointer; border-radius: var(--radius-md);
+}
+.subagent-head:hover { background: var(--hover); color: var(--text-primary); }
+.subagent-icon { color: var(--accent); flex-shrink: 0; }
+.subagent-label { color: var(--text-primary); font-weight: 600; flex-shrink: 0; }
+.subagent-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-status { flex-shrink: 0; font-size: var(--text-xs); color: var(--text-muted); }
+.subagent-card[data-status="running"] .subagent-status { color: var(--accent); }
+.subagent-card[data-status="ok"] .subagent-status { color: var(--ok); }
+.subagent-card.open .tool-chev { transform: rotate(90deg); }
+.subagent-meta, .subagent-error { margin: 0; padding: 0 10px 0 32px; font-size: var(--text-xs); }
+.subagent-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.subagent-error { color: var(--danger); margin-top: 2px; }
+.subagent-body { display: grid; gap: 2px; padding: 6px 8px 0 24px; }
+.subagent-body .tl-indent { grid-column: auto; }
+.subagent-answer { padding: 4px 6px; }

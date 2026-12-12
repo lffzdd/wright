@@ -280,15 +280,21 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
     if not isinstance(records, list):
         return []
     projected = []
+    # Every node is a delegation; a direct child of the session has no parent.
     for item in _flatten(records):
-        if item.get("parent_id") in (None, ""):
-            continue
+        usage = item.get("usage") if isinstance(item.get("usage"), dict) else {}
         projected.append({
             "task_id": item.get("id") or item.get("task_id"),
             "parent_id": item.get("parent_id"),
+            "tool_call_id": item.get("tool_call_id") or "",
+            "depth": item.get("depth") or 1,
             "status": item.get("status"),
             "task": item.get("task"),
             "ended_at": item.get("ended_at"),
+            "steps_used": item.get("steps_used") or 0,
+            "step_budget": item.get("step_budget") or 0,
+            "total_tokens": usage.get("total_tokens"),
+            "error": str(item.get("error") or "")[:500],
         })
     return projected
 

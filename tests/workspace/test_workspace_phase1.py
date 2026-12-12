@@ -645,15 +645,26 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
             Record("m2", "assistant", "the sub-agent is completed", "model"),
         ],
         tool_executions={},
+        # The real tree lists delegations only: a direct child has no parent.
         control_plane=SimpleNamespace(tree=lambda _root: [{
-            "id": "root",
-            "parent_id": "",
-            "status": "running",
+            "id": "child",
+            "parent_id": None,
+            "tool_call_id": "call_spawn",
+            "depth": 1,
+            "status": "cancelled",
+            "task": "look around",
+            "ended_at": 12.5,
+            "step_budget": 20,
+            "steps_used": 17,
+            "usage": {"total_tokens": 513207},
+            "error": "budget exhausted",
             "children": [{
-                "id": "child",
-                "parent_id": "root",
+                "id": "grandchild",
+                "parent_id": "child",
+                "tool_call_id": "call_nested",
+                "depth": 2,
                 "status": "running",
-                "task": "look around",
+                "task": "dig deeper",
                 "ended_at": None,
                 "children": [],
             }],
@@ -664,11 +675,13 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
     assert timeline[-1]["kind"] == "approval"
     agents = project_subagents(session)
     assert agents == [{
-        "task_id": "child",
-        "parent_id": "root",
-        "status": "running",
-        "task": "look around",
-        "ended_at": None,
+        "task_id": "child", "parent_id": None, "tool_call_id": "call_spawn", "depth": 1,
+        "status": "cancelled", "task": "look around", "ended_at": 12.5,
+        "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "error": "budget exhausted",
+    }, {
+        "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
+        "status": "running", "task": "dig deeper", "ended_at": None,
+        "steps_used": 0, "step_budget": 0, "total_tokens": None, "error": "",
     }]
 
 

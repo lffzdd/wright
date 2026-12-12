@@ -47,7 +47,7 @@
 }
 
 /* ── .turn ── */
-.turn, .system-notice, .agent-progress {
+.turn, .system-notice {
   border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: var(--radius-md); padding: 8px 10px;
 }
 .system-notice { border-radius: 10px; font-size: var(--text-sm); }
@@ -60,7 +60,7 @@
 .timeline .working-indicator,
 .timeline .turn,
 .timeline .system-notice,
-.timeline .agent-progress,
+.timeline .subagent-card,
 .timeline .queue-item,
 .timeline .hint.queue-reason,
 .timeline .empty-small,

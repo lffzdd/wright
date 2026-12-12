@@ -1,6 +1,5 @@
 import { ArrowDown, X } from "@phosphor-icons/react";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { MarkdownContent } from "../code/Markdown";
 import { present, useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
@@ -9,6 +8,8 @@ import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord"
 import { FileContext } from "../code/openFile";
 import { useFileResolver } from "../code/useFileResolver";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
+import { spawnCallIds, UnplacedSubagents } from "./SubagentProgress";
+import { SubagentContext, subagentIndex } from "./subagentIndex";
 import { LatestPlanContext } from "./latestPlan";
 import { PROCESS_FOLD_MIN_STEPS, TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
@@ -346,7 +347,9 @@ export function Timeline({
   );
   const owner = state.session.active ? undefined : state.session.project_id;
   const fileMeta = useFileResolver(state.session.session_id, accessedPaths, owner);
-  return <FileContext.Provider value={fileMeta}><RevealCallContext.Provider value={reveal}>
+  const subagents = useMemo(() => subagentIndex(state.agents, state.subagents), [state.agents, state.subagents]);
+  return <FileContext.Provider value={fileMeta}><SubagentContext.Provider value={subagents}>
+  <RevealCallContext.Provider value={reveal}>
   <LatestPlanContext.Provider value={latestPlan}>
   <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
@@ -380,10 +383,7 @@ export function Timeline({
     {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
       {tr("web.queued_reason", { reason: state.session.queue_reason || tr("web.queued_default") })}
     </p>}
-    {(state.agents ?? []).map((agent) => <section className="agent-progress" key={agent.task_id}>
-      <strong>Subagent {agent.task_id} · {agent.status}</strong>
-      {agent.content && <MarkdownContent content={agent.content} />}
-    </section>)}
+    <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} sessionId={sessionId} />
     {visibleNotices(state.notices).map((notice) => <div className="system-notice" role="status" key={notice.id}>
       {present(notice.code, notice.params, notice.text)}
     </div>)}
@@ -407,5 +407,5 @@ export function Timeline({
     </div>
     </div>
     </div>
-  </div></LatestPlanContext.Provider></RevealCallContext.Provider></FileContext.Provider>;
+  </div></LatestPlanContext.Provider></RevealCallContext.Provider></SubagentContext.Provider></FileContext.Provider>;
 }

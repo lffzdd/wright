@@ -58,6 +58,13 @@ class RoutedPrompter:
     ) -> None:
         self._interaction = interaction
         self._fallback: UserPrompter = fallback or DeniedPrompter()
+        self._origin: dict[str, Any] = {}
+
+    def with_origin(self, origin: dict[str, Any]) -> RoutedPrompter:
+        """The same router, labelling each question with who asks (a child agent)."""
+        routed = RoutedPrompter(self._interaction, fallback=self._fallback)
+        routed._origin = {**self._origin, **origin}
+        return routed
 
     def _on_collector_thread(self) -> bool:
         check = getattr(self._interaction, "is_collector_thread", None)
@@ -69,7 +76,7 @@ class RoutedPrompter:
         return self.prompt_permission_guarded(permission_prompt)
 
     def prompt_permission_guarded(self, permission_prompt: PermissionPrompt, validator=None):
-        payload = permission_prompt.to_dict()
+        payload = {**permission_prompt.to_dict(), **self._origin}
         interaction = self._interaction
         if validator is not None:
             validator()

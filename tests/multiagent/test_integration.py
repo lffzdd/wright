@@ -198,6 +198,9 @@ def test_spawn_emits_structured_lifecycle_events(tmp_path):
     assert result.ok
     assert [event["status"] for event in events] == ["running", "completed"]
     assert events[0]["task_id"] == result.data["agent_task_id"]
+    # The UI places the child under the spawn_agent call that started it.
+    assert {event["tool_call_id"] for event in events} == {"call_1"}
+    assert events[-1]["step_budget"] > 0 and events[-1]["error"] == ""
 
 
 def test_child_runtime_cannot_leave_background_processes(tmp_path):
@@ -218,3 +221,52 @@ def test_child_runtime_cannot_leave_background_processes(tmp_path):
     assert not immediate.ok
     assert not timed.ok
     assert session.commands == {}
+
+
+def test_child_approval_names_the_child_and_stays_off_the_root_turn(tmp_path):
+    from wright.application.session_runtime.events import SessionEvents
+    from wright.application.session_runtime.interaction import RoutedPrompter
+    from wright.application.session_runtime.publisher import EventPublisher
+    from wright.application.tool_execution.approval import InteractiveApprovalHandler
+    from wright.infrastructure.tools.file import write_file_tool
+
+    class Hub:
+        def __init__(self):
+            self.payloads = []
+
+        def request(self, kind, payload, **_kwargs):
+            self.payloads.append(payload)
+            return "allow_once"
+
+    llm = ScriptLLM([
+        _tool("spawn_agent", task="write it"),
+        _tool("write", file="note.txt", content="hi"),
+        _final("child done"),
+        _final("root done"),
+    ])
+    publisher = EventPublisher(project_id="project", session_id="root")
+    events = SessionEvents(publisher)
+    hub = Hub()
+    permission_workflow = AuthorizationWorkflow(
+        PermissionPolicy(PermissionSettings(mode="default")),
+        approval_handler=InteractiveApprovalHandler(RoutedPrompter(hub), notify_phase=events.on_tool_phase),
+    )
+    session = Session.create("root", tmp_path)
+    tools = build_agent_tools(
+        llm, [write_file_tool], max_depth=1, permission_workflow=permission_workflow, publisher=publisher,
+    )
+
+    result = create_agent(llm, tools, session, permission_workflow=permission_workflow, events=events).run("go")
+
+    assert result == "root done"
+    assert (tmp_path / "note.txt").read_text() == "hi"
+    child_id = session.control_plane.tree(session.agent_root_turn_id)[0]["id"]
+    asked = [(p["tool_name"], p.get("agent_task_id"), p.get("agent_depth")) for p in hub.payloads]
+    assert asked == [("spawn_agent", None, None), ("write", child_id, 1)]
+    waiting = [e for e in publisher.retained_events() if e.type == "tool.awaiting_approval"]
+    assert [(e.payload["name"], e.payload.get("agent_task_id")) for e in waiting] == [
+        ("spawn_agent", None), ("write", child_id),
+    ]
+    # No event shows the child's call as the root agent's own.
+    child_calls = [e for e in publisher.retained_events() if e.type.startswith("tool.") and e.payload.get("name") == "write"]
+    assert child_calls and all(e.payload.get("agent_task_id") == child_id for e in child_calls)

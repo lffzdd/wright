@@ -91,11 +91,14 @@ def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
             "type": "agent_task",
             "task_id": record.id,
             "parent_id": record.parent_id,
+            "tool_call_id": record.tool_call_id,
             "depth": record.depth,
             "task": record.task,
             "status": record.status,
             "steps": record.steps_used,
+            "step_budget": record.step_budget,
             "usage": record.total_tokens,
+            "error": record.error[:500],
         })
 
 
@@ -275,12 +278,22 @@ def make_spawn_agent_tool(
         child_prepared = prepare_model_tools(child_session, child_tools, child_profile)
         ensure_system_prompt(child_session, child_prepared, None)
         child_events_for_agent = child_events or open_session_events(child_session)
+        # Approvals go to the same person and rules, but on the child's stream and
+        # labelled with it, so a prompt never looks like the parent's own call.
+        child_workflow = (
+            permission_workflow.for_agent(
+                notify_phase=child_events.on_tool_phase,
+                origin={"agent_task_id": record.id, "agent_depth": child_depth},
+            )
+            if permission_workflow is not None and child_events is not None
+            else permission_workflow
+        )
         child_components = assemble_agent_components(
             session_state=child_session,
             events=child_events_for_agent,
             prepared=child_prepared,
             assembly=child_assembly,
-            permission_workflow=permission_workflow,
+            permission_workflow=child_workflow,
             cancellation_check=cancelled,
             allow_background_tasks=False,
             lifecycle=runtime.lifecycle,

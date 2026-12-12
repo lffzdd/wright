@@ -1,8 +1,10 @@
 """Application approval workflow; domain resolution never waits for a user."""
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from ...domain.gateway.execution import ExecutionPath, PathResolver
@@ -67,6 +69,19 @@ class AuthorizationWorkflow:
         self.interaction_handler = interaction_handler
 
         self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
+
+    def for_agent(self, *, notify_phase: Any, origin: dict[str, Any]) -> AuthorizationWorkflow:
+        """This workflow as a child agent uses it.
+
+        Policy, resolver and decisions are shared unchanged; only the approval
+        adapter reports phases on the child's stream and names the child.
+        """
+        scoped = getattr(self.approval_handler, "scoped", None)
+        if not callable(scoped):
+            return self
+        child = copy(self)
+        child.approval_handler = scoped(notify_phase=notify_phase, origin=origin)
+        return child
 
     def resolve(
         self,
