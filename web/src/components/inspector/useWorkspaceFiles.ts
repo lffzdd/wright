@@ -5,16 +5,28 @@ import { normalizeRoot, projectRelative } from "./filesModel";
 
 type HistoryWorkspace = { sessionId: string; root: string; projectId: string };
 
+type SessionFiles = {
+  root?: string | null;
+  /** Registered project that owns a saved session; unused for a live one. */
+  ownerId?: string;
+  /** False once a saved session's execution directory is gone. */
+  recoverable?: boolean;
+};
+
 /**
- * Reads the session's project files. A live session reads through its runtime;
- * a history session has none, so it reads its project's registered workspace
- * instead, when one still matches its root.
+ * Reads the session's files. Files, tree and search always go through the
+ * session, so a saved session reads its own execution directory (including a
+ * worktree) without being resumed. Git status for a saved session has no
+ * runtime, so it comes from the project's registered workspace, and only when
+ * that workspace is the session's own root.
  */
-export function useWorkspaceFiles(sessionId: string, historyOnly: boolean, root?: string | null) {
+export function useWorkspaceFiles(
+  sessionId: string, historyOnly: boolean, { root, ownerId, recoverable }: SessionFiles,
+) {
   const tr = useT();
   const [history, setHistory] = useState<HistoryWorkspace | null>(null);
   const historyProjectId = history?.sessionId === sessionId && history.root === root ? history.projectId : null;
-  const viaWorkspace = historyOnly && historyProjectId ? historyProjectId : null;
+  const owner = historyOnly ? ownerId : undefined;
   useEffect(() => {
     let current = true;
     setHistory(null);
@@ -29,25 +41,21 @@ export function useWorkspaceFiles(sessionId: string, historyOnly: boolean, root?
     return () => { current = false; };
   }, [sessionId, historyOnly, root]);
 
-  const readTree = useCallback((path: string) => viaWorkspace
-    ? api.workspaceTree(viaWorkspace, path)
-    : api.tree(sessionId, path), [sessionId, viaWorkspace]);
+  const readTree = useCallback((path: string) => api.tree(sessionId, path, owner), [sessionId, owner]);
   const readFile = useCallback((path: string) => {
     const relative = projectRelative(path, root ?? undefined);
     if (relative === null) return Promise.reject(new Error(tr("web.file_outside_workspace")));
-    return viaWorkspace ? api.workspaceFile(viaWorkspace, relative) : api.file(sessionId, relative);
-  }, [sessionId, viaWorkspace, root, tr]);
+    return api.file(sessionId, relative, owner);
+  }, [sessionId, owner, root, tr]);
   const searchFiles = useCallback(async (query: string) => {
-    const result = viaWorkspace
-      ? await api.workspaceSearch(viaWorkspace, query, "file")
-      : await api.search(sessionId, query, "file");
+    const result = await api.search(sessionId, query, "file", owner);
     return result.results.filter((item): item is { path: string } => typeof item.path === "string");
-  }, [sessionId, viaWorkspace]);
-  const readChanges = useCallback(() => viaWorkspace
-    ? api.workspaceChanges(viaWorkspace)
-    : api.changes(sessionId), [sessionId, viaWorkspace]);
+  }, [sessionId, owner]);
+  const readChanges = useCallback(() => historyOnly && historyProjectId
+    ? api.workspaceChanges(historyProjectId)
+    : api.changes(sessionId), [sessionId, historyOnly, historyProjectId]);
 
   return {
-    historyProjectId, canReadFiles: !historyOnly || !!historyProjectId, readTree, readFile, searchFiles, readChanges,
+    historyProjectId, canReadFiles: !historyOnly || recoverable !== false, readTree, readFile, searchFiles, readChanges,
   };
 }

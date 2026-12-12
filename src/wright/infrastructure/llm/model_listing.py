@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
 from ...domain.gateway.provider_config import ModelListError
+from ...domain.model.llm.metadata import ModelCapability, ModelMetadata, merge_metadata
+from ...domain.model.llm.pricing import ModelPrice
 from ...domain.model.llm.providers import ModelNames, ProviderSpec, model_kind
 
 _TIMEOUT = 15.0
@@ -17,6 +21,9 @@ _MAX_PAGES = 20
 # Fields an endpoint may use for a model's context window, by provider family.
 _WINDOW_KEYS = ("context_length", "context_window", "max_context_length", "max_input_tokens", "inputTokenLimit")
 _GOOGLE_HOST = "generativelanguage.googleapis.com"
+_ISO_DATE_PREFIX = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+# Ignore placeholder timestamps (0, 1, etc.) from local stubs; accept 2020-01-01 onward.
+_MIN_CREATED_EPOCH = 1_577_836_800
 
 
 class HttpModelLister:
@@ -33,12 +40,13 @@ class HttpModelLister:
             headers = {"Authorization": f"Bearer {api_key}"}
         names: list[str] = []
         windows: dict[str, int] = {}
+        metadata: dict[str, ModelMetadata] = {}
         params: dict[str, Any] = {"limit": 1000} if protocol == "messages" else {}
         client = self._http or httpx.Client(timeout=_TIMEOUT, follow_redirects=False)
         try:
             for _ in range(_MAX_PAGES):
                 data = _get(client, url, headers, params, provider.name)
-                names.extend(_names(data, windows))
+                names.extend(_names(data, windows, metadata))
                 # Anthropic pages with has_more/last_id; OpenAI-style lists come whole.
                 if not (isinstance(data, dict) and data.get("has_more") and data.get("last_id")):
                     break
@@ -49,9 +57,20 @@ class HttpModelLister:
         finally:
             if self._http is None:
                 client.close()
-        # Chat, embedding and rerank models; the caller sorts them by kind.
-        usable = sorted(name for name in dict.fromkeys(names) if model_kind(name) != "other")[:_MAX_MODELS]
-        return ModelNames(usable, {name: windows[name] for name in usable if name in windows})
+        # Preserve provider order; the directory sorts chat models by release date and version.
+        usable = [name for name in dict.fromkeys(names) if model_kind(name) != "other"][:_MAX_MODELS]
+        usable_windows = {name: windows[name] for name in usable if name in windows}
+        usable_meta: dict[str, ModelMetadata] = {}
+        for name in usable:
+            extra = metadata.get(name)
+            win = usable_windows.get(name)
+            combined = merge_metadata(
+                ModelMetadata(context_window=win) if win else None,
+                extra,
+            )
+            if not combined.is_empty():
+                usable_meta[name] = combined
+        return ModelNames(usable, usable_windows, usable_meta)
 
 
 def _get(client: httpx.Client, url: str, headers: dict[str, str], params: dict[str, Any], label: str) -> Any:
@@ -88,15 +107,102 @@ def _google_windows(client: httpx.Client, base_url: str, api_key: str) -> dict[s
     return windows
 
 
-def _window(item: dict) -> int | None:
+def _window(item: dict[str, Any]) -> int | None:
     for key in _WINDOW_KEYS:
         value = item.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+    top_provider = item.get("top_provider")
+    if isinstance(top_provider, dict):
+        value = top_provider.get("context_length")
         if isinstance(value, int) and not isinstance(value, bool) and value > 0:
             return value
     return None
 
 
-def _names(data: Any, windows: dict[str, int] | None = None) -> list[str]:
+def _release_date(item: dict[str, Any]) -> str:
+    created_at = item.get("created_at")
+    if isinstance(created_at, str):
+        match = _ISO_DATE_PREFIX.match(created_at.strip())
+        if match is not None:
+            return match.group(1)
+    created = item.get("created")
+    if isinstance(created, (int, float)) and not isinstance(created, bool) and created >= _MIN_CREATED_EPOCH:
+        try:
+            return datetime.fromtimestamp(float(created), tz=timezone.utc).strftime("%Y-%m-%d")
+        except (OverflowError, OSError, ValueError):
+            return ""
+    return ""
+
+
+def _per_token_to_per_million(raw: Any) -> float | None:
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if value < 0:
+        return None
+    return round(value * 1_000_000, 6)
+
+
+def _pricing(item: dict[str, Any]) -> ModelPrice | None:
+    pricing = item.get("pricing")
+    if not isinstance(pricing, dict):
+        return None
+    # OpenRouter and compatible gateways report USD per single token as decimal strings.
+    inp = _per_token_to_per_million(pricing.get("prompt"))
+    out = _per_token_to_per_million(pricing.get("completion"))
+    if inp is None or out is None:
+        return None
+    cache = _per_token_to_per_million(pricing.get("input_cache_read"))
+    return ModelPrice(inp, out, cache)
+
+
+def _capabilities(item: dict[str, Any]) -> tuple[ModelCapability, ...] | None:
+    arch = item.get("architecture")
+    modalities = (
+        arch.get("input_modalities")
+        if isinstance(arch, dict) and isinstance(arch.get("input_modalities"), list)
+        else item.get("input_modalities")
+    )
+    params = item.get("supported_parameters")
+    # Only report capabilities when the provider exposes explicit capability fields.
+    if not isinstance(modalities, list) and not isinstance(params, list):
+        return None
+    caps: list[ModelCapability] = []
+    if isinstance(modalities, list) and "image" in modalities:
+        caps.append("vision")
+    if isinstance(params, list):
+        if "tools" in params:
+            caps.append("tools")
+        if "reasoning" in params or "include_reasoning" in params:
+            caps.append("reasoning")
+    elif item.get("supported_reasoning_levels") or item.get("default_reasoning_level"):
+        caps.append("reasoning")
+    # Partial capability reporting (e.g. only input_modalities without tool info) should not
+    # hide tool/reasoning capabilities from models.dev; require explicit parameter support too.
+    if not isinstance(params, list):
+        return None
+    return tuple(caps)
+
+
+def _row_metadata(item: dict[str, Any]) -> ModelMetadata | None:
+    meta = ModelMetadata(
+        context_window=_window(item),
+        price=_pricing(item),
+        capabilities=_capabilities(item),
+        release_date=_release_date(item),
+    )
+    return None if meta.is_empty() else meta
+
+
+def _names(
+    data: Any,
+    windows: dict[str, int] | None = None,
+    metadata: dict[str, ModelMetadata] | None = None,
+) -> list[str]:
     if not isinstance(data, dict):
         return []
     rows = data.get("data")
@@ -117,6 +223,10 @@ def _names(data: Any, windows: dict[str, int] | None = None) -> list[str]:
             window = _window(item)
             if window is not None and windows is not None:
                 windows[name] = window
+            if metadata is not None:
+                meta = _row_metadata(item)
+                if meta is not None:
+                    metadata[name] = meta
     return names
 
 

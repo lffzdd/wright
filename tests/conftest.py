@@ -30,6 +30,22 @@ def no_background_model_lists(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def no_live_models_dev(monkeypatch):
+    """Tests never hit the real models.dev endpoint unless they pass a mock httpx client."""
+    from wright.domain.model.llm.metadata import MetadataFetchResult
+    from wright.infrastructure.llm.models_dev import ModelsDevFetcher
+
+    original = ModelsDevFetcher.fetch
+
+    def guarded(self, *, etag: str = ""):
+        if self._http is None:
+            return MetadataFetchResult("error", error="disabled in tests")
+        return original(self, etag=etag)
+
+    monkeypatch.setattr(ModelsDevFetcher, "fetch", guarded)
+
+
+@pytest.fixture(autouse=True)
 def public_test_resolver(monkeypatch, request):
     """HTTP tools check where a host resolves; tests use fake public hosts."""
     if request.node.get_closest_marker("real_resolver"):

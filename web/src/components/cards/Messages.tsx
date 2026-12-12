@@ -1,12 +1,14 @@
 import { Lightbulb } from "@phosphor-icons/react";
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { useT } from "../../i18n";
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { RevealCallContext } from "../timeline/revealCall";
 import { formatDuration } from "./values";
 
-export function UserMessage({ text, userLabel, timestamp, tocId, enter, interjection, onEdit }: {
+export const UserMessage = memo(function UserMessage({
+  text, userLabel, timestamp, tocId, enter, interjection, onEdit,
+}: {
   text: string; userLabel?: string; timestamp?: string; tocId?: string; enter?: boolean; interjection?: boolean;
   onEdit?: () => void;
 }) {
@@ -25,14 +27,14 @@ export function UserMessage({ text, userLabel, timestamp, tocId, enter, interjec
       <p className="msg-body">{parts.map((part, index) => part.startsWith("@") ? <span className="prompt-reference" key={`${part}-${index}`}>{part}</span> : part)}</p>
     </div>
   </div>;
-}
+});
 
 /**
  * A reply. `actionsInFooter` leaves its actions to the turn footer, which puts
  * them on one row with the turn's stats. `narration` is text the model wrote on
  * its way to more steps: it sits between them without actions of its own.
  */
-export function AssistantMessage({
+export const AssistantMessage = memo(function AssistantMessage({
   text, enter, onRegenerate, onFork, streaming, contextId, actionsInFooter, narration,
 }: {
   text: string; enter?: boolean; streaming?: boolean; contextId?: string;
@@ -48,7 +50,7 @@ export function AssistantMessage({
       </div>}
     </div>
   </div>;
-}
+});
 
 /** Copy, fork and regenerate for one reply, in that order. */
 export function ReplyActions({ text, onRegenerate, onFork, onViewRequests }: {
@@ -103,7 +105,7 @@ const PREVIEW_CHARS = 240;
  * opening words, folded once done. While it streams, the last few lines
  * scroll by under the label. How loud it reads is the `thought_style` preference.
  */
-export function ReasoningRow({ text, durationMs, enter, live, contextId }: {
+export const ReasoningRow = memo(function ReasoningRow({ text, durationMs, enter, live, contextId }: {
   text: string; durationMs?: number | null; enter?: boolean; live?: boolean; contextId?: string;
 }) {
   const tr = useT();
@@ -143,7 +145,7 @@ export function ReasoningRow({ text, durationMs, enter, live, contextId }: {
       {open && preview ? <div className="think-body"><ReasoningBody text={text} tail={running && toggled === null} /></div> : null}
     </details>
   </div>;
-}
+});
 
 /**
  * Scrollable reasoning text; the bottom fades only while more text is below.

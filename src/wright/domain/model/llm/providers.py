@@ -15,6 +15,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlparse
 
+from .metadata import ModelMetadata
+
 PROTOCOLS = ("auto", "chat", "responses", "messages")
 # A model's own protocol is always a concrete one.
 _MODEL_PROTOCOLS = PROTOCOLS[1:]
@@ -332,18 +334,39 @@ def model_kind(name: str) -> str:
 
 
 class ModelNames(tuple):
-    """Model ids an endpoint listed, with the context windows it reported for some of them.
+    """Model ids an endpoint listed, with any metadata it reported for them.
 
     A plain tuple of names to anything that only needs the ids.
     """
 
     context_windows: dict[str, int]
+    metadata: dict[str, ModelMetadata]
 
-    def __new__(cls, names=(), context_windows: Mapping[str, int] | None = None) -> ModelNames:
+    def __new__(
+        cls,
+        names=(),
+        context_windows: Mapping[str, int] | None = None,
+        metadata: Mapping[str, ModelMetadata] | None = None,
+    ) -> ModelNames:
         listed = super().__new__(cls, names)
-        listed.context_windows = {
+        windows = {
             str(name): int(tokens) for name, tokens in (context_windows or {}).items() if int(tokens) > 0
         }
+        meta: dict[str, ModelMetadata] = {}
+        for name, item in (metadata or {}).items():
+            key = str(name)
+            if not item.is_empty():
+                meta[key] = item
+                if item.context_window and item.context_window > 0 and key not in windows:
+                    windows[key] = item.context_window
+        for key, tokens in windows.items():
+            existing = meta.get(key)
+            if existing is None:
+                meta[key] = ModelMetadata(context_window=tokens)
+            elif existing.context_window is None:
+                meta[key] = replace(existing, context_window=tokens)
+        listed.context_windows = windows
+        listed.metadata = meta
         return listed
 
 
@@ -365,6 +388,8 @@ class ListedModels:
     rerank: tuple[str, ...] = ()
     # Context windows the provider reported, by model name; most providers report none.
     context_windows: Mapping[str, int] = field(default_factory=dict)
+    # Extra per-model metadata the provider reported (price, capabilities, release date).
+    metadata: Mapping[str, ModelMetadata] = field(default_factory=dict)
 
     def refuses(self, credential: str | None) -> bool:
         """The last fetch with this same credential was turned down."""

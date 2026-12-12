@@ -262,7 +262,7 @@ def test_http_lister_reads_openai_anthropic_and_chatgpt_shapes():
 
     lister = HttpModelLister(httpx.Client(transport=httpx.MockTransport(handler)))
     openai_like = ProviderSpec("p", "P", "https://api.example/v1/", "P_API_KEY")
-    assert lister.list_models(openai_like, api_key="k", protocol="chat") == ("gemini-y", "gpt-x", "text-embedding-3-small")
+    assert lister.list_models(openai_like, api_key="k", protocol="chat") == ("gpt-x", "text-embedding-3-small", "gemini-y")
     assert seen[-1].headers["authorization"] == "Bearer k"
     assert str(seen[-1].url) == "https://api.example/v1/models"
     anthropic = ProviderSpec("a", "A", "https://api.anthropic.com/v1/", "A_API_KEY")
@@ -416,7 +416,7 @@ def test_lister_keeps_context_windows_the_endpoint_reports():
     lister = HttpModelLister(httpx.Client(transport=httpx.MockTransport(handler)))
     router_like = lister.list_models(ProviderSpec("r", "R", "https://router.example/v1", "R_API_KEY"),
                                      api_key="k", protocol="chat")
-    assert router_like == ("chat-y", "vendor/chat-x")
+    assert router_like == ("vendor/chat-x", "chat-y")
     assert router_like.context_windows == {"vendor/chat-x": 200_000}
     google = lister.list_models(
         ProviderSpec("google", "Google", "https://generativelanguage.googleapis.com/v1beta/openai/", "G"),

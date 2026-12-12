@@ -47,6 +47,7 @@ from ...application.workspace.schedule_api import (
     update_schedule,
 )
 from ...application.workspace.search import (
+    resolve_file_references,
     search_content,
     search_files,
     search_symbols,
@@ -103,6 +104,11 @@ class PolicyBody(BaseModel):
     interaction_mode: str | None = None
     permission_mode: str | None = None
     execution_mode: Literal["sandbox", "host"] | None = None
+
+
+class ResolveFilesBody(BaseModel):
+    candidates: list[str] = Field(default_factory=list)
+    context_paths: list[str] = Field(default_factory=list)
 
 
 class ConfirmBody(BaseModel):
@@ -372,22 +378,45 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         }
 
     @router.get("/sessions/{session_id}/tree")
-    def session_tree(session_id: str, request: Request, path: str = "") -> dict[str, Any]:
+    def session_tree(
+        session_id: str, request: Request, path: str = "", project_id: str | None = None,
+    ) -> dict[str, Any]:
         require(request)
-        return _files(_execution_root(manager, session_id), path, listing=True)
+        root, _owner = _read_root(manager, session_id, project_id)
+        return _files(root, path, listing=True)
 
     @router.get("/sessions/{session_id}/file")
-    def session_file(session_id: str, request: Request, path: str) -> dict[str, Any]:
+    def session_file(
+        session_id: str, request: Request, path: str, project_id: str | None = None,
+    ) -> dict[str, Any]:
         require(request)
-        return _files(_execution_root(manager, session_id), path, listing=False)
+        root, _owner = _read_root(manager, session_id, project_id)
+        return _files(root, path, listing=False)
 
     @router.get("/sessions/{session_id}/search")
-    def session_search(session_id: str, request: Request, q: str = "", kind: str = "file") -> dict[str, Any]:
+    def session_search(
+        session_id: str, request: Request, q: str = "", kind: str = "file", project_id: str | None = None,
+    ) -> dict[str, Any]:
         require(request)
-        handle = _handle(manager, session_id)
-        root = _execution_root(manager, session_id)
-        owner = getattr(handle, "owner", manager.directory)
+        root, owner = _read_root(manager, session_id, project_id)
         return {"kind": kind, "results": _search(root, owner.list_sessions(), q, kind)}
+
+    @router.post("/sessions/{session_id}/resolve-files")
+    def session_resolve_files(
+        session_id: str,
+        body: ResolveFilesBody,
+        request: Request,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        require(request)
+        root, _owner = _read_root(manager, session_id, project_id)
+        return {
+            "resolved": resolve_file_references(
+                root,
+                body.candidates[:200],
+                context_paths=body.context_paths[:200],
+            ),
+        }
 
     @router.post("/sessions/{session_id}/policy")
     def set_policy(session_id: str, body: PolicyBody, request: Request) -> dict[str, Any]:
@@ -710,8 +739,12 @@ def _handle(manager: RuntimeManager, session_id: str):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _execution_root(manager: RuntimeManager, session_id: str) -> Path:
-    return Path(_handle(manager, session_id).runtime.session_state.workspace_dir)
+def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | None):
+    """Live or saved session directory; never resumes the session."""
+    try:
+        return manager.read_root(session_id, registered_id=registered_id)
+    except RuntimeManagerError as exc:
+        raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
 
 
 def resolve_project_root(manager: RuntimeManager, registered_id: str) -> Path:

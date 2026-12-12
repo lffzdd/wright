@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HighlighterCore } from "shiki/core";
 
 /** One colored run of text; `style` carries both theme colors as CSS variables. */
@@ -102,19 +102,63 @@ async function tokenize(code: string, lang: string): Promise<Token[][] | null> {
   })));
 }
 
+const STREAM_THROTTLE_MS = 100;
+
+function mergeStreamTail(lines: Token[][], tail: string): Token[][] {
+  if (!tail) return lines;
+  const tailLines = tail.split("\n");
+  if (lines.length === 0) {
+    return tailLines.map((line) => (line ? [{ content: line }] : []));
+  }
+  const next = lines.slice();
+  if (tailLines[0]) {
+    next[next.length - 1] = [...next[next.length - 1], { content: tailLines[0] }];
+  }
+  for (let i = 1; i < tailLines.length; i += 1) {
+    next.push(tailLines[i] ? [{ content: tailLines[i] }] : []);
+  }
+  return next;
+}
+
 /**
  * Syntax colors for `code`, one token list per line, or null until they are
  * ready (and for unknown languages). Callers render plain text meanwhile.
  */
 export function useHighlight(code: string, lang: string | undefined): Token[][] | null {
   const [state, setState] = useState<{ code: string; lang: string; lines: Token[][] } | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRunRef = useRef(0);
+
   useEffect(() => {
     if (!lang || !GRAMMARS[lang] || !code || code.length > MAX_CHARS || IN_TESTS) return;
     let live = true;
-    tokenize(code, lang).then((lines) => {
-      if (live && lines) setState({ code, lang, lines });
-    }).catch(() => undefined);
-    return () => { live = false; };
+    const run = () => {
+      lastRunRef.current = Date.now();
+      tokenize(code, lang).then((lines) => {
+        if (live && lines) setState({ code, lang, lines });
+      }).catch(() => undefined);
+    };
+
+    const elapsed = Date.now() - lastRunRef.current;
+    if (elapsed >= STREAM_THROTTLE_MS) {
+      run();
+    } else {
+      timerRef.current = setTimeout(run, STREAM_THROTTLE_MS - elapsed);
+    }
+
+    return () => {
+      live = false;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
   }, [code, lang]);
-  return state && state.code === code && state.lang === lang ? state.lines : null;
+
+  if (!lang || !GRAMMARS[lang] || !code || code.length > MAX_CHARS || IN_TESTS) return null;
+  if (!state || state.lang !== lang) return null;
+  if (state.code === code) return state.lines;
+  // Keep previous highlighted prefix while streaming new lines to avoid flashing plain text.
+  if (code.startsWith(state.code)) return mergeStreamTail(state.lines, code.slice(state.code.length));
+  return null;
 }

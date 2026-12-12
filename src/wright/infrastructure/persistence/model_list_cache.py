@@ -9,6 +9,7 @@ from pathlib import Path
 from ...core.paths import wright_home
 from ...domain.model.llm.providers import ListedModels
 from ..config.files import replace_text
+from .model_metadata_cache import decode_metadata_map, encode_metadata_map
 
 _SAFE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
@@ -28,6 +29,8 @@ class JsonModelListCache:
             return None
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            raw_meta = data.get("metadata")
+            metadata = decode_metadata_map(raw_meta) if isinstance(raw_meta, dict) else {}
             return ListedModels(
                 _names(data, "models"),
                 float(data.get("fetched_at") or 0),
@@ -37,6 +40,7 @@ class JsonModelListCache:
                 embedding=_names(data, "embedding"),
                 rerank=_names(data, "rerank"),
                 context_windows=_windows(data),
+                metadata=metadata,
             )
         except (OSError, UnicodeDecodeError, ValueError, TypeError, AttributeError):
             # A cache is only a cache: an unreadable one is the same as none.
@@ -47,7 +51,10 @@ class JsonModelListCache:
         if path is None:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        replace_text(path, json.dumps(listed.as_dict(), ensure_ascii=False) + "\n", mode=0o600)
+        payload = listed.as_dict()
+        if listed.metadata:
+            payload["metadata"] = encode_metadata_map(listed.metadata)
+        replace_text(path, json.dumps(payload, ensure_ascii=False) + "\n", mode=0o600)
 
     def clear(self, provider_id: str) -> None:
         path = self._path(provider_id)

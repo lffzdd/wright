@@ -26,7 +26,7 @@ from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
-from ...domain.model.workspace.worktree import ArchiveResult
+from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
 from ..composition.host import ApplicationHost, ProjectHostBusyError
 from ..composition.runtime import (
     RuntimeAssemblyError,
@@ -456,6 +456,48 @@ class SessionDirectory:
                 "recoverable": execution_root.is_dir(),
             },
         }
+
+    def read_root(self, session_id: str) -> Path:
+        """Return a saved session's execution directory for read-only file access.
+
+        This does not start a runtime. The directory must still be the one Wright
+        would resume into: the project root for a local session, or a worktree
+        Wright created for this project. Anything else is refused, never replaced
+        with the current checkout.
+        """
+
+        with self._lock:
+            opened = self._sessions.get(session_id)
+        if opened is not None:
+            return Path(opened.runtime.session_state.workspace_dir).resolve()
+        try:
+            saved = self.checkpoints.load(session_id)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        saved_project = (saved.project_root or self.project_root).resolve()
+        if saved_project != self.project_root:
+            raise SessionDirectoryError("checkpoint belongs to a different project")
+        try:
+            context = ProjectContext(
+                project_root=saved_project,
+                execution_root=Path(saved.workspace_dir),
+                environment=saved.environment,
+                base_commit=saved.base_commit,
+                branch_name=saved.branch_name,
+            )
+            if context.environment == "worktree":
+                self.worktrees.validate(context)
+            elif context.execution_root != self.project_root:
+                raise WorktreeError("execution directory is not this project")
+        except (ValueError, WorktreeError) as exc:
+            raise SessionDirectoryError(
+                f"execution directory cannot be verified: {exc}", kind="history_only",
+            ) from exc
+        if not context.execution_root.is_dir():
+            raise SessionDirectoryError(
+                "execution directory is no longer available", kind="history_only",
+            )
+        return context.execution_root
 
     def fork(self, session_id: str, message_id: str | None = None) -> str:
         """Save a new session holding ``session_id``'s history up to the turn

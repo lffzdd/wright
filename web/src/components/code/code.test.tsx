@@ -5,9 +5,10 @@ import { ToolCard, toolCardFromState, toolCardFromTimeline } from "../cards/Tool
 import { CodeView } from "./CodeView";
 import { CodeWrapContext } from "./codeWrap";
 import { MarkdownContent } from "./Markdown";
+import { parseFileReference } from "./fileRef";
 import { languageForPath } from "./highlight";
 import { LatestPlanContext } from "../timeline/latestPlan";
-import { OpenFileContext } from "./openFile";
+import { FileContext, OpenFileContext } from "./openFile";
 
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); setLocale("en"); });
@@ -189,4 +190,63 @@ it("lets one reply code block switch wrapping without touching the others", () =
   fireEvent.click(first);
   expect(pres()).toEqual([false, true]);
   expect(first.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("parses workspace file references and ignores urls or version numbers", () => {
+  expect(parseFileReference("src/app.ts:42")).toEqual({ path: "src/app.ts", line: 42 });
+  expect(parseFileReference("./web/src/App.tsx#L10-L20")).toEqual({ path: "web/src/App.tsx", line: 10 });
+  expect(parseFileReference("file:///repo/src/main.py#L7")).toEqual({ path: "/repo/src/main.py", line: 7 });
+  expect(parseFileReference("Markdown.tsx")).toEqual({ path: "Markdown.tsx" });
+  expect(parseFileReference("App.tsx:116")).toEqual({ path: "App.tsx", line: 116 });
+  expect(parseFileReference("https://example.com/a.ts:116")).toBeNull();
+  expect(parseFileReference("https://example.com/a.ts")).toBeNull();
+  expect(parseFileReference("v1.2.3")).toBeNull();
+  expect(parseFileReference("npm run test")).toBeNull();
+});
+
+it("highlights and opens only server-verified files and requests resolution for unknown candidates", () => {
+  const openFile = vi.fn();
+  const requestResolve = vi.fn();
+  const table: Record<string, string | null> = {
+    "src/main.py": "src/main.py",
+    "App.tsx": "web/src/App.tsx",
+    "/repo/README.md": "README.md",
+    "src/fake.ts": null,
+  };
+  const resolve = (rawPath: string) => (rawPath in table ? table[rawPath] : undefined);
+  const { container } = render(
+    <FileContext.Provider value={{ resolve, requestResolve }}>
+      <OpenFileContext.Provider value={openFile}>
+        <MarkdownContent
+          content={
+            "Check `src/main.py:12`, `App.tsx`, `src/fake.ts`, `pending.ts`, "
+            + "[link](file:///repo/README.md#L5), `v1.2.3`, and [web](https://example.com)."
+          }
+        />
+      </OpenFileContext.Provider>
+    </FileContext.Provider>,
+  );
+
+  expect(screen.getByText("src/main.py:12").getAttribute("data-file-resolvable")).toBe("true");
+  expect(screen.getByText("App.tsx").getAttribute("data-file-resolvable")).toBe("true");
+  expect(screen.getByText("src/fake.ts").getAttribute("data-file-resolvable")).toBeNull();
+  expect(screen.getByText("pending.ts").getAttribute("data-file-resolvable")).toBeNull();
+  expect(requestResolve).toHaveBeenCalledTimes(1);
+  expect(requestResolve).toHaveBeenCalledWith("pending.ts");
+
+  fireEvent.click(screen.getByText("src/main.py:12"));
+  expect(openFile).toHaveBeenLastCalledWith("src/main.py", 12);
+
+  fireEvent.click(screen.getByText("App.tsx"));
+  expect(openFile).toHaveBeenLastCalledWith("web/src/App.tsx", undefined);
+
+  fireEvent.click(screen.getByText("link"));
+  expect(openFile).toHaveBeenLastCalledWith("README.md", 5);
+
+  const countBefore = openFile.mock.calls.length;
+  fireEvent.click(screen.getByText("src/fake.ts"));
+  fireEvent.click(screen.getByText("v1.2.3"));
+  fireEvent.click(screen.getByText("web"));
+  expect(openFile).toHaveBeenCalledTimes(countBefore);
+  expect(container.querySelector('[data-file-path="v1.2.3"]')).toBeNull();
 });

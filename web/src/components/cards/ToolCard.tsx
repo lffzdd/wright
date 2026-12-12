@@ -1,5 +1,5 @@
 import { CaretRight } from "@phosphor-icons/react";
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { TimelineItem, ToolState } from "../../types";
 import { RevealCallContext } from "../timeline/revealCall";
@@ -75,7 +75,7 @@ function ToolArg({ family, name, command, pattern, path }: {
   </span>;
 }
 
-export function ToolCard({
+export const ToolCard = memo(function ToolCard({
   name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false,
 }: {
   enter?: boolean;
@@ -199,7 +199,7 @@ export function ToolCard({
       </div>}
     </section>
   </div>;
-}
+});
 
 function dataText(data: unknown) {
   if (typeof data === "string") return data;

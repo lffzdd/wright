@@ -34,6 +34,7 @@ from ...gateway.credentials import (
     CredentialKind,
     CredentialSource,
 )
+from .metadata import MetadataCatalog, ModelCapability
 from .model_names import name_and_bare, normalize_model_name, snapshot_family
 from .providers import PROTOCOLS, SIGN_IN_NAMES, ProviderRegistry, ProviderSpec
 
@@ -41,7 +42,6 @@ CATALOG_CHECKED = "2026-11-18"
 DEFAULT_CONTEXT_LIMIT = 128_000
 
 
-ModelCapability = Literal["vision", "tools", "reasoning"]
 _VTR: tuple[ModelCapability, ...] = ("vision", "tools", "reasoning")
 _VT: tuple[ModelCapability, ...] = ("vision", "tools")
 _TR: tuple[ModelCapability, ...] = ("tools", "reasoning")
@@ -234,6 +234,7 @@ class ModelRouter:
         listed: Mapping[str, Iterable[str]] | None = None,
         disabled: Iterable[str] = (),
         listed_context: Mapping[str, Mapping[str, int]] | None = None,
+        metadata: MetadataCatalog | None = None,
     ) -> None:
         self.providers = providers
         self.catalog = catalog or ModelCatalog()
@@ -246,6 +247,7 @@ class ModelRouter:
             provider_id: {normalize_model_name(name): tokens for name, tokens in windows.items()}
             for provider_id, windows in (listed_context or {}).items()
         }
+        self._metadata = metadata
         # Model lists fetched from providers, by provider id.
         self._listed = {
             provider_id: tuple(dict.fromkeys(str(name) for name in names))
@@ -277,20 +279,30 @@ class ModelRouter:
 
     def context_limit(self, model: str) -> int:
         """llm.context_limits, then llm.context_limit, then what the provider
-        reported in its model list, then the catalog, then 128000."""
-        for candidate in name_and_bare(normalize_model_name(model)):
-            found = self._context.get(candidate) or self._context.get(snapshot_family(candidate))
-            if found:
-                return found
+        reported in its model list, then live metadata, then the catalog, then 128000."""
+        override = self.context_override(model)
+        if override:
+            return override
         if self._default_limit > 0:
             return self._default_limit
         reported = self.reported_context(model)
         if reported:
             return reported
+        meta_window = self.metadata_context(model)
+        if meta_window:
+            return meta_window
         known = self.catalog.model(model)
         if known is not None and known.context_window:
             return known.context_window
         return DEFAULT_CONTEXT_LIMIT
+
+    def context_override(self, model: str) -> int | None:
+        """Per-model ``llm.context_limits`` override, if configured."""
+        for candidate in name_and_bare(normalize_model_name(model)):
+            found = self._context.get(candidate) or self._context.get(snapshot_family(candidate))
+            if found:
+                return found
+        return None
 
     def reported_context(self, ref: str) -> int | None:
         """The context window the serving provider reported for ``ref``, if any."""
@@ -301,6 +313,20 @@ class ModelRouter:
         except ModelRouteError:
             return None
         return self._listed_context.get(provider.id, {}).get(normalize_model_name(name))
+
+    def metadata_context(self, ref: str) -> int | None:
+        """The context window from the live public metadata catalog, if any."""
+        if self._metadata is None or self._metadata.empty:
+            return None
+        provider_id: str | None = None
+        name = ref
+        try:
+            provider, name = self.resolve(ref)
+            provider_id = provider.id
+        except ModelRouteError:
+            pass
+        found = self._metadata.lookup(name, provider=provider_id)
+        return found.context_window if found is not None and found.context_window else None
 
     def resolve(self, ref: str) -> tuple[ProviderSpec, str]:
         """The provider and the API model name of ``ref``."""

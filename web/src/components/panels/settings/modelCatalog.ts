@@ -13,9 +13,7 @@ function sortCatalog(options: CatalogOption[], providers: ModelOverview["provide
   const order = new Map(providers.map((item, index) => [item.id, index]));
   options.sort((a, b) => {
     if (a.reachable !== b.reachable) return a.reachable ? -1 : 1;
-    const delta = (order.get(a.provider) ?? 99) - (order.get(b.provider) ?? 99);
-    if (delta) return delta;
-    return Number(b.preset) - Number(a.preset);
+    return (order.get(a.provider) ?? 99) - (order.get(b.provider) ?? 99);
   });
 }
 

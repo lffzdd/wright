@@ -10,6 +10,12 @@ import type {
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
 
+function sessionRead(id: string, resource: string, projectId?: string) {
+  const path = `/api/v1/sessions/${id}/${resource}`;
+  if (!projectId) return path;
+  return `${path}${resource.includes("?") ? "&" : "?"}project_id=${encodeURIComponent(projectId)}`;
+}
+
 export class ApiError extends Error {
   constructor(message: string, public status: number, public latest?: Grants) { super(message); }
 }
@@ -186,9 +192,21 @@ export const api = {
   workspaceSessions: (projectId: string) => json<SessionSummary[]>(`/api/v1/workspaces/${projectId}/sessions`),
   createInWorkspace: (projectId: string, body: Record<string, unknown>) => json<Snapshot>(`/api/v1/workspaces/${projectId}/sessions`, { method: "POST", body: JSON.stringify(body) }),
   commands: () => json<Array<{ name: string; description: string; usage: string }>>("/api/v1/commands"),
-  search: (sessionId: string, q: string, kind: string) => json<{ kind: string; results: Array<Record<string, unknown>> }>(`/api/v1/sessions/${sessionId}/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`),
-  tree: (sessionId: string, path = "") => json<{ path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }> }>(`/api/v1/sessions/${sessionId}/tree?path=${encodeURIComponent(path)}`),
-  file: (sessionId: string, path: string) => json<{ path: string; content: string; binary: boolean; line_count?: number }>(`/api/v1/sessions/${sessionId}/file?path=${encodeURIComponent(path)}`),
+  search: (sessionId: string, q: string, kind: string, projectId?: string) => json<{
+    kind: string; results: Array<Record<string, unknown>>;
+  }>(sessionRead(sessionId, `search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`, projectId)),
+  resolveFiles: (sessionId: string, candidates: string[], contextPaths: string[], projectId?: string) => json<{
+    resolved: Record<string, string | null>;
+  }>(sessionRead(sessionId, "resolve-files", projectId), {
+    method: "POST",
+    body: JSON.stringify({ candidates, context_paths: contextPaths }),
+  }),
+  tree: (sessionId: string, path = "", projectId?: string) => json<{
+    path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }>;
+  }>(sessionRead(sessionId, `tree?path=${encodeURIComponent(path)}`, projectId)),
+  file: (sessionId: string, path: string, projectId?: string) => json<{
+    path: string; content: string; binary: boolean; line_count?: number;
+  }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}`, projectId)),
   workspaceInfo: (sessionId: string) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/workspace`),
   policy: (sessionId: string, body: { interaction_mode?: string; permission_mode?: string; execution_mode?: ExecutionMode }) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/policy`, { method: "POST", body: JSON.stringify(body) }),
   /** Only called for servers the snapshot marks `toggleable`. */

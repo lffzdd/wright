@@ -11,8 +11,9 @@ API they speak, and which models a picker offers.
 | Provider file | `~/.wright/providers.json` | the user's changes to built-in providers and their own providers |
 | Keys | `~/.wright/.env` or the environment | one variable per provider; never in the provider file |
 | ChatGPT sign-in | `~/.wright/chatgpt/` | tokens of Sign in with ChatGPT (mode 0600) |
-| Model table | `domain/model/llm/catalog.py` | context windows and picker presets of common models |
+| Model table | `domain/model/llm/catalog.py` | offline fallback context windows, capabilities and picker presets |
 | Model lists | `~/.wright/cache/models/<id>.json` | what each provider's `/models` returned when last fetched |
+| Live metadata | `~/.wright/cache/models-metadata.json` | cached public catalog (`models.dev`, ETag-revalidated) for prices, limits, capabilities and release dates |
 | Router | `ModelRouter` in `catalog.py` | model name → provider, endpoint, key, protocol, context window |
 | Directory | `application/models/directory.py` | the one place settings, pickers and sessions ask |
 
@@ -116,16 +117,33 @@ Building a view never waits on the network.
 A failed fetch keeps the previous list and shows the error on the provider.
 Embedding, speech, image and moderation models are left out.
 
-## Context windows
+Once a provider has a fetched model list, Settings and pickers show only the
+models that provider actually returned (plus any `manual_models`), sorted newest
+first by release date (or semantic version when undated) and flagship tier. The
+built-in model table only acts as an offline fallback before a list is fetched.
 
-A session's context window comes from, in order: `llm.context_limits` for
-that model, `llm.context_limit`, the window the serving provider reported in
-its model list, the model table, then 128000. A provider reports one in a
-list row's `context_length`, `context_window`, `max_context_length`,
-`max_input_tokens` or `inputTokenLimit`; most report none. Google's
-OpenAI-compatible list has none, so for Google the lister also reads
-`inputTokenLimit` from its own `/v1beta/models`. Reported windows are cached
-with the list and refreshed with it.
+Active refreshes and stale background refreshes also revalidate the public
+`models.dev` metadata catalog (sending no API keys and using HTTP `ETag` /
+`304 Not Modified`), caching compact pricing, context windows, capabilities and
+release dates in `~/.wright/cache/models-metadata.json`. Failures are logged
+and keep the previous cache or built-in fallback.
+
+## Context windows and pricing
+
+A session's context window (and what Settings shows) comes from, in order:
+`llm.context_limits` for that model, `llm.context_limit` (runtime), the window
+the serving provider reported in its model list for the active credential, the
+cached `models.dev` metadata catalog, the built-in model table, then 128000. A
+provider reports one in a list row's `context_length`, `context_window`,
+`max_context_length`, `max_input_tokens`, `inputTokenLimit` or
+`top_provider.context_length`; most report none. Google's OpenAI-compatible
+list has none, so for Google the lister also reads `inputTokenLimit` from its
+own `/v1beta/models`. Reported windows are cached with the list and refreshed
+with it.
+
+Pricing follows the same precedence: `llm.prices`, then prices reported by the
+serving provider (such as OpenRouter), then cached `models.dev` metadata, then
+the built-in fallback price table.
 
 ## Pickers
 
@@ -133,8 +151,11 @@ Every picker (the Settings page's role assignment, the Web composer, TUI
 `/model`) offers the same list, `ModelDirectory.choices()`:
 
 1. `llm.models`, when set, replaces everything else;
-2. otherwise the table's presets of every ready provider;
-3. plus, for a ready provider without presets, up to 30 of its listed models.
+2. for a ready provider with a fetched model list: its usable presets plus up to
+   3 newer tool-capable models ahead of them (or up to 30 live models when no
+   built-in presets are present) and its `manual_models`;
+3. for a ready provider without a fetched list yet: its built-in presets (if
+   any) and `manual_models`.
 
 Either way a model is offered only when it can be used now: it routes to a
 provider, that provider is ready and has not refused its credential, and the

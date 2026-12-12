@@ -228,7 +228,7 @@ describe("Inspector request and content state", () => {
     fireEvent.click(await screen.findByRole("treeitem", { name: /src/ }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /empty.ts/ }));
     expect(await screen.findByText("This file is empty.")).toBeTruthy();
-    expect(file).toHaveBeenCalledWith("a", "src/empty.ts");
+    expect(file).toHaveBeenCalledWith("a", "src/empty.ts", undefined);
   });
 
   it("does not open a listed directory as a file", () => {
@@ -268,31 +268,36 @@ describe("Inspector request and content state", () => {
 });
 
 describe("Inspector historical sessions", () => {
-  it("uses only the matching registered workspace for current file previews", async () => {
+  it("reads a saved session's own directory for current file previews", async () => {
     vi.spyOn(api, "workspaces").mockResolvedValue({ selected_project_id: "other", projects: [
       { project_id: "other", name: "other", root: "/other" },
       { project_id: "project", name: "project", root: "/project", exists: true },
     ] });
-    const tree = vi.spyOn(api, "workspaceTree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }] });
-    const file = vi.spyOn(api, "workspaceFile").mockResolvedValue({ path: "a.txt", content: "current workspace bytes", binary: false });
+    const tree = vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }] });
+    const file = vi.spyOn(api, "file").mockResolvedValue({ path: "a.txt", content: "current workspace bytes", binary: false });
     const grants = vi.spyOn(api, "grants");
-    render(inspector(view("saved", false)));
+    const checkout = [vi.spyOn(api, "workspaceTree"), vi.spyOn(api, "workspaceFile")];
+    const saved = view("saved", false); saved.session.project_id = "project";
+    render(inspector(saved));
     fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
     fireEvent.click(await screen.findByRole("treeitem", { name: /a.txt/ }));
     expect(await screen.findByText("current workspace bytes")).toBeTruthy();
-    expect(tree).toHaveBeenCalledWith("project", ""); expect(file).toHaveBeenCalledWith("project", "a.txt");
+    expect(tree).toHaveBeenCalledWith("saved", "", "project");
+    expect(file).toHaveBeenCalledWith("saved", "a.txt", "project");
     fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
     expect(screen.getByText(/Resume this session to inspect its working tree/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept ready" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
     expect(screen.getByText("Permissions are available after this session is resumed.")).toBeTruthy();
     expect(screen.queryByRole("radio")).toBeNull();
-    for (const call of [api.changes, api.review, api.tree, grants]) expect(call).not.toHaveBeenCalled();
+    for (const call of [api.changes, api.review, ...checkout, grants]) {
+      expect(call).not.toHaveBeenCalled();
+    }
   });
 
   it("marks changed files from the project's git status without resuming the session", async () => {
     vi.spyOn(api, "workspaces").mockResolvedValue({ selected_project_id: "project", projects: [{ project_id: "project", name: "project", root: "/project", exists: true }] });
-    vi.spyOn(api, "workspaceTree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }, { path: "b.txt", name: "b.txt", kind: "file", size: 10 }] });
+    vi.spyOn(api, "tree").mockResolvedValue({ path: "", entries: [{ path: "a.txt", name: "a.txt", kind: "file", size: 10 }, { path: "b.txt", name: "b.txt", kind: "file", size: 10 }] });
     const status = vi.spyOn(api, "workspaceChanges").mockResolvedValue({ changes: [{ path: "a.txt", status: "M" }], baseline: "HEAD", local_warning: false });
     render(inspector(view("saved", false)));
     fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
@@ -304,10 +309,26 @@ describe("Inspector historical sessions", () => {
     expect(api.changes).not.toHaveBeenCalled();
   });
 
-  it("does not substitute the project directory for an unmatched worktree", async () => {
+  it("opens a saved worktree through its owner without resuming or reading the checkout", async () => {
+    vi.spyOn(api, "workspaces").mockResolvedValue({ selected_project_id: "other", projects: [] });
+    const file = vi.spyOn(api, "file").mockResolvedValue({ path: "App.tsx", content: "saved tree", binary: false });
+    const checkout = vi.spyOn(api, "workspaceFile");
+    const state = view("saved", false);
+    state.session.execution_root = "/worktrees/saved";
+    state.session.project_id = "owner";
+    const resume = vi.fn();
+    render(<Inspector state={state} sessionId="saved" open close={vi.fn()} onResume={resume}
+      focusPath="App.tsx" focusRequest={1} />);
+    await waitFor(() => expect(file).toHaveBeenCalledWith("saved", "App.tsx", "owner"));
+    expect(checkout).not.toHaveBeenCalled();
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute the project directory for a removed worktree", async () => {
     vi.spyOn(api, "workspaces").mockResolvedValue({ selected_project_id: "project", projects: [{ project_id: "project", name: "project", root: "/project" }] });
     const file = vi.spyOn(api, "workspaceFile");
     const state = view("saved", false); state.session.execution_root = "/worktrees/saved";
+    state.session.recoverable = false;
     render(inspector(state));
     fireEvent.click(screen.getByRole("tab", { name: /Files/ }));
     await waitFor(() => expect(api.workspaces).toHaveBeenCalled());
@@ -330,7 +351,7 @@ describe("Inspector files, context and visibility", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter files in this project" }), { target: { value: "app" } });
     fireEvent.click(await screen.findByRole("button", { name: /app.ts/ }));
     await screen.findByText("two");
-    expect(api.search).toHaveBeenCalledWith("a", "app", "file");
+    expect(api.search).toHaveBeenCalledWith("a", "app", "file", undefined);
     expect(document.querySelectorAll(".cv-row")).toHaveLength(2);
   });
 

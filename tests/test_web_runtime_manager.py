@@ -917,3 +917,85 @@ def test_fork_of_a_checkout_session_can_be_released_while_the_original_stays_ope
     assert source.session_id in {row["session_id"] for row in manager.list_sessions() if row["active"]}
     source.submit("still works", "c2")
     _wait_completed(source, "c2")
+
+
+def _history_client(manager, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from wright.interfaces.web.auth import BootstrapAuth
+    from wright.interfaces.web.server import create_app
+
+    static = tmp_path / "static"
+    static.mkdir(exist_ok=True)
+    (static / "index.html").write_text("Wright")
+    client = TestClient(create_app(manager, BootstrapAuth("secret"), static_dir=static))
+    client.headers["origin"] = "http://testserver"
+    assert client.post("/api/v1/auth/exchange", json={"token": "secret"}).status_code == 200
+    return client
+
+
+def test_saved_session_reads_its_files_without_starting_a_runtime(offline_manager, tmp_path):
+    manager, calls = offline_manager
+    (manager.project_root / "web").mkdir()
+    (manager.project_root / "web" / "App.tsx").write_text("export const app = 1;\n")
+    session_id = manager.create(environment="local").session_id
+    manager.close(session_id)
+    client = _history_client(manager, tmp_path)
+    base = f"/api/v1/sessions/{session_id}"
+
+    assert client.get(f"{base}/file?path=web/App.tsx").json()["content"] == "export const app = 1;\n"
+    assert any(item["name"] == "web" for item in client.get(f"{base}/tree").json()["entries"])
+    found = client.get(f"{base}/search?q=App&kind=file").json()["results"]
+    assert any(item["path"] == "web/App.tsx" for item in found)
+    resolved = client.post(f"{base}/resolve-files", json={"candidates": ["App.tsx"]})
+    assert resolved.json()["resolved"] == {"App.tsx": "web/App.tsx"}
+    owner = runtime_module.project_id(manager.project_root)
+    assert client.get(f"{base}/file?path=web/App.tsx&project_id={owner}").status_code == 200
+    with pytest.raises(RuntimeManagerError):
+        manager.get(session_id)
+    assert calls == []
+
+
+def test_saved_worktree_reads_its_own_tree_and_never_falls_back_to_the_checkout(offline_manager, tmp_path):
+    import shutil
+    import subprocess
+
+    manager, calls = offline_manager
+    root = manager.project_root
+    (root / "App.tsx").write_text("checkout\n")
+    for args in (("init",), ("add", "."), ("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Initial")):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+    handle = manager.create(environment="worktree")
+    session_id = handle.session_id
+    worktree = handle.runtime.session_state.workspace_dir
+    (worktree / "App.tsx").write_text("worktree\n")
+    manager.close(session_id)
+    client = _history_client(manager, tmp_path)
+    url = f"/api/v1/sessions/{session_id}/file?path=App.tsx"
+
+    assert client.get(url).json()["content"] == "worktree\n"
+    shutil.rmtree(worktree)
+    missing = client.get(url)
+    assert missing.status_code == 409
+    assert "checkout" not in missing.text
+    assert client.post(f"/api/v1/sessions/{session_id}/resolve-files", json={"candidates": ["App.tsx"]}).status_code == 409
+    assert calls == []
+
+
+def test_saved_session_with_an_unmanaged_execution_root_is_refused(offline_manager, tmp_path):
+    manager, _calls = offline_manager
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("outside secret")
+    session_id = manager.create(environment="local").session_id
+    manager.close(session_id)
+    store = manager.directory.checkpoints
+    saved = store.load(session_id)
+    saved.workspace_dir = outside
+    store.save(saved)
+    client = _history_client(manager, tmp_path)
+
+    refused = client.get(f"/api/v1/sessions/{session_id}/file?path=secret.txt")
+    assert refused.status_code == 409
+    assert "outside secret" not in refused.text
+    assert client.get("/api/v1/sessions/unknown/file?path=secret.txt").status_code == 404

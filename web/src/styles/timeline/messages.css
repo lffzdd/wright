@@ -126,6 +126,15 @@ html.light .markdown-chunk code:not(pre code),
 html.light .markdown-body code:not(pre code) {
   color: var(--text-primary);
 }
+html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(pre code) {
+  cursor: pointer;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+}
+html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(pre code):hover {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+}
 .markdown-chunk:has(> table) {
   overflow-x: auto;
   margin: 8px 0;

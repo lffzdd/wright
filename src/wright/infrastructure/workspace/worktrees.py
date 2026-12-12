@@ -69,7 +69,8 @@ class WorktreeManager:
             branch_name=branch_name,
         )
 
-    def _validate_worktree_context(self, context: ProjectContext) -> None:
+    def validate(self, context: ProjectContext) -> None:
+        """Reject a worktree context that Wright did not create for this project."""
         expected_root = (
             wright_home() / "worktrees" / project_id(self.project_root)
         ).resolve()
@@ -89,7 +90,7 @@ class WorktreeManager:
                 ),
                 "new_commits": 0,
             }
-        self._validate_worktree_context(context)
+        self.validate(context)
         dirty = bool(_git(context.execution_root, "status", "--porcelain"))
         new_commits = int(
             _git(
@@ -109,7 +110,7 @@ class WorktreeManager:
                 reason="local checkout is retained",
                 path=context.execution_root,
             )
-        self._validate_worktree_context(context)
+        self.validate(context)
         state = self.inspect(context)
         if state["dirty"] or state["new_commits"]:
             details = []

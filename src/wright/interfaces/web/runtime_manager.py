@@ -902,6 +902,33 @@ class RuntimeManager:
         result["session"]["project_id"] = project_id(Path(result["session"]["project_root"]))
         return result
 
+    def read_root(
+        self, session_id: str, *, registered_id: str | None = None,
+    ) -> tuple[Path, SessionDirectory]:
+        """Execution directory and owner for read-only file access.
+
+        A live session reads through its runtime. A saved one reads its
+        verified original directory without being resumed.
+        """
+        with self._lock:
+            handle = self._handles.get(session_id)
+        if handle is not None and not handle.closed:
+            root = Path(handle.runtime.session_state.workspace_dir)
+            return root, getattr(handle, "owner", None) or self.directory
+        if registered_id:
+            candidates = [self._directory_for(registered_id)]
+        else:
+            candidates = [self._ui_directory(), self.directory]
+        first: SessionDirectoryError | None = None
+        for directory in dict.fromkeys(candidates):
+            try:
+                return directory.read_root(session_id), directory
+            except SessionDirectoryError as exc:
+                if exc.kind != "not_found":
+                    raise RuntimeManagerError(str(exc), status_code=409) from exc
+                first = first or exc
+        raise RuntimeManagerError(str(first or "session not found"), status_code=404)
+
     def relabel(self, session_id: str, label: str, *, registered_id: str | None = None) -> dict[str, Any]:
         with self._lock:
             handle = self._handles.get(session_id)

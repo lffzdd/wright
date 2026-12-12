@@ -477,7 +477,7 @@ def _create_llm_clients(
     llm_client.router = router.route
     llm_client.transport_preference = preference or "auto"
     session_state.llm_transport = llm_client.transport_name
-    llm_client.price_book = _price_book(llm.prices)
+    llm_client.price_book = _live_price_book(llm)
     # 记忆的召回/提取 side-query 可选用更便宜的模型省钱(对标 memdir 用 Sonnet 选记忆)。
     # 配了 llm.memory_model 就单独建个非流式 client,否则复用主 client。
     def auxiliary(name: str, *, stream: bool = False) -> LLMClient:
@@ -541,6 +541,17 @@ def live_model_choices(project_root: Path, started_with: LlmSettings) -> tuple[s
     except SettingsError:
         llm = started_with
     return model_choices(llm)
+
+
+def _live_price_book(llm: LlmSettings) -> PriceBook:
+    """Live provider & public metadata prices plus llm.prices overrides, falling back offline."""
+    # Log any malformed llm.prices entries using the same check as _price_book.
+    for entry in llm.prices:
+        try:
+            parse_price_entry(entry)
+        except PriceError as exc:
+            logger.warning("Ignored llm.prices entry: %s", exc)
+    return model_directory().price_book(llm)
 
 
 def _price_book(entries: Sequence[str]) -> PriceBook:

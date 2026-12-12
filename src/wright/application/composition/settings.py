@@ -32,9 +32,11 @@ from ...infrastructure.config.provider_store import JsonProviderConfigStore
 from ...infrastructure.config.secret_store import DotenvSecretStore
 from ...infrastructure.config.settings_store import JsonSettingsStore
 from ...infrastructure.llm.model_listing import HttpModelLister
+from ...infrastructure.llm.models_dev import ModelsDevFetcher
 from ...infrastructure.llm.usage_ledger import UsageLedger
 from ...infrastructure.persistence.memory import DATABASE_NAME, SqliteMemoryStore
 from ...infrastructure.persistence.model_list_cache import JsonModelListCache
+from ...infrastructure.persistence.model_metadata_cache import JsonModelMetadataCache
 from ...infrastructure.runtime import LocalExecutionBackend
 from ...infrastructure.runtime.file_opener import SystemFileOpener
 from ...infrastructure.storage.skill_registry import SkillRegistry
@@ -80,6 +82,8 @@ def model_directory() -> ModelDirectory:
         EnvironmentCredentials(os.environ, [ChatGPTSignIn(chatgpt_service())]),
         JsonModelListCache(),
         HttpModelLister(),
+        metadata_cache=JsonModelMetadataCache(),
+        metadata_fetcher=ModelsDevFetcher(),
     )
 
 

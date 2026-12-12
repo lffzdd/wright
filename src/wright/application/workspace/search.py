@@ -9,13 +9,19 @@ from __future__ import annotations
 import ast
 import os
 import re
+import subprocess
 from pathlib import Path
 
-from .files import _SKIP_DIRS, resolve_inside
+from ...core.git import git_command
+from .files import _SKIP_DIRS, PathRejected, resolve_inside
 
 MAX_FILES = 4_000
+MAX_INDEX_FILES = 20_000
 MAX_MATCHES = 100
 MAX_FILE_BYTES = 1_000_000
+_EXTRA_SKIP_DIRS = frozenset({
+    ".claude", ".codex", ".cursor", ".wright", ".pytest_cache", ".ruff_cache", ".mypy_cache",
+})
 
 _DEFINITION = {
     ".go": re.compile(
@@ -123,15 +129,156 @@ def search_within(root: Path, relative_root: str = "") -> Path:
     return resolve_inside(root, relative_root)
 
 
-def _iter_files(root: Path):
+def _git_files(root: Path, *, limit: int) -> list[Path] | None:
+    """Return non-ignored files in a git checkout, or None outside git / on failure."""
+    try:
+        result = subprocess.run(
+            git_command(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"),
+            check=False,
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    files: list[Path] = []
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        rel = raw.decode("utf-8", errors="surrogateescape")
+        candidate = root / rel
+        if candidate.is_file():
+            files.append(candidate)
+            if len(files) >= limit:
+                break
+    return files
+
+
+def _iter_files(root: Path, *, limit: int = MAX_FILES):
+    git_listed = _git_files(root, limit=limit)
+    if git_listed is not None:
+        yield from git_listed
+        return
+    skip = _SKIP_DIRS | _EXTRA_SKIP_DIRS
     seen = 0
     for directory, dirnames, filenames in os.walk(root):
-        dirnames[:] = [name for name in dirnames if name not in _SKIP_DIRS]
+        dirnames[:] = [name for name in dirnames if name not in skip]
         for name in filenames:
             seen += 1
-            if seen > MAX_FILES:
+            if seen > limit:
                 return
             yield Path(directory) / name
+
+
+def _normalize_candidate(root_resolved: Path, raw: str) -> str:
+    text = raw.replace("\\", "/").strip()
+    if not text:
+        return ""
+    text = text.removeprefix("file://")
+    root_prefix = root_resolved.as_posix().rstrip("/") + "/"
+    text = text.removeprefix(root_prefix)
+    while text.startswith("./"):
+        text = text[2:]
+    return text.strip()
+
+
+def _extract_context_dirs(root_resolved: Path, context_paths: list[str] | None) -> tuple[set[str], set[str]]:
+    exact_files: set[str] = set()
+    context_dirs: set[str] = set()
+    for raw in context_paths or []:
+        rel = _normalize_candidate(root_resolved, raw).rstrip("/")
+        if not rel:
+            continue
+        try:
+            target = resolve_inside(root_resolved, rel)
+        except PathRejected:
+            continue
+        if target.is_dir():
+            context_dirs.add(rel)
+        elif target.is_file():
+            exact_files.add(rel)
+            parent = target.parent.relative_to(root_resolved).as_posix()
+            context_dirs.add("" if parent == "." else parent)
+        elif "/" in rel:
+            context_dirs.add(rel.rsplit("/", 1)[0])
+    return exact_files, context_dirs
+
+
+def resolve_file_references(
+    root: Path,
+    candidates: list[str],
+    *,
+    context_paths: list[str] | None = None,
+) -> dict[str, str | None]:
+    """Resolve candidate file paths or bare filenames against ``root``.
+
+    Explicit paths are verified directly with ``resolve_inside``. Bare filenames
+    are matched against git-respecting workspace files and disambiguated using
+    ``context_paths`` (recently accessed files and listed directories).
+    """
+    root_resolved = root.expanduser().resolve()
+    resolved: dict[str, str | None] = {}
+    bare_candidates: list[tuple[str, str]] = []
+
+    for raw in candidates:
+        if raw in resolved:
+            continue
+        norm = _normalize_candidate(root_resolved, raw)
+        if not norm or norm.endswith("/"):
+            resolved[raw] = None
+            continue
+        if "/" in norm:
+            try:
+                target = resolve_inside(root_resolved, norm)
+            except PathRejected:
+                resolved[raw] = None
+                continue
+            if target.is_file():
+                resolved[raw] = target.relative_to(root_resolved).as_posix()
+            else:
+                resolved[raw] = None
+        else:
+            bare_candidates.append((raw, norm))
+
+    if not bare_candidates:
+        return resolved
+
+    by_basename: dict[str, list[str]] = {}
+    for path in _iter_files(root_resolved, limit=MAX_INDEX_FILES):
+        rel = path.relative_to(root_resolved).as_posix()
+        by_basename.setdefault(path.name, []).append(rel)
+
+    context_files, context_dirs = _extract_context_dirs(root_resolved, context_paths)
+
+    for raw, basename in bare_candidates:
+        matches = by_basename.get(basename, [])
+        if len(matches) == 1:
+            resolved[raw] = matches[0]
+            continue
+        if len(matches) > 1:
+            direct = [m for m in matches if m in context_files]
+            if len(direct) == 1:
+                resolved[raw] = direct[0]
+                continue
+            in_ctx_dir = [
+                m for m in matches
+                if (m.rsplit("/", 1)[0] if "/" in m else "") in context_dirs
+            ]
+            if len(in_ctx_dir) == 1:
+                resolved[raw] = in_ctx_dir[0]
+                continue
+            # Also match descendants under a listed directory (e.g. `List web` -> `web/src/App.tsx`).
+            under_ctx_dir = [
+                m for m in matches
+                if any(d and m.startswith(f"{d}/") for d in context_dirs)
+            ]
+            if len(under_ctx_dir) == 1:
+                resolved[raw] = under_ctx_dir[0]
+                continue
+        resolved[raw] = None
+
+    return resolved
 
 
 def _definitions(path: Path) -> list[dict[str, object]]:
@@ -180,6 +327,7 @@ def _pattern_definitions(text: str, pattern: re.Pattern[str]) -> list[dict[str, 
 
 
 __all__ = [
+    "resolve_file_references",
     "search_content",
     "search_files",
     "search_symbols",

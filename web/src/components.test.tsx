@@ -79,6 +79,39 @@ describe("MarkdownContent", () => {
     expect(container.querySelector("b")).toBeNull();
     expect(screen.getByText("<b>raw</b>")).toBeDefined();
   });
+
+  it("reuses cached blocks and preserves DOM nodes when streaming new paragraphs", () => {
+    const parseSpy = vi.spyOn(marked, "parse");
+    const first = "# Streaming Title\n\nFirst completed paragraph.";
+    const { container, rerender } = render(<MarkdownContent content={first} />);
+    const firstChunkEl = container.querySelector(".markdown-chunk");
+    const initialCalls = parseSpy.mock.calls.length;
+    expect(initialCalls).toBe(2);
+
+    parseSpy.mockClear();
+    rerender(<MarkdownContent content={`${first}\n\nSecond streaming paragraph`} />);
+    // Only the newly added paragraph should be parsed; earlier blocks hit the cache.
+    expect(parseSpy.mock.calls.length).toBe(1);
+    expect(container.querySelector(".markdown-chunk")).toBe(firstChunkEl);
+    expect(screen.getByText("Second streaming paragraph")).toBeDefined();
+  });
+
+  it("resolves reference-style links across blocks", () => {
+    const { container } = render(
+      <MarkdownContent content={"See [the docs][docs-ref].\n\n[docs-ref]: https://example.com/docs"} />,
+    );
+    const anchor = container.querySelector("a");
+    expect(anchor?.getAttribute("href")).toBe("https://example.com/docs");
+    expect(anchor?.textContent).toBe("the docs");
+  });
+
+  it("skips re-rendering memoized AssistantMessage when props are unchanged", () => {
+    const onFork = vi.fn();
+    const { container, rerender } = render(<AssistantMessage text="Settled answer" onFork={onFork} />);
+    const card = container.querySelector(".msg-card");
+    rerender(<AssistantMessage text="Settled answer" onFork={onFork} />);
+    expect(container.querySelector(".msg-card")).toBe(card);
+  });
 });
 
 describe("session titles", () => {

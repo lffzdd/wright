@@ -1,11 +1,13 @@
 import { ArrowDown, X } from "@phosphor-icons/react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { present, useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
+import { FileContext } from "../code/openFile";
+import { useFileResolver } from "../code/useFileResolver";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
 import { LatestPlanContext } from "./latestPlan";
 import { PROCESS_FOLD_MIN_STEPS, TurnProcess } from "./TurnProcess";
@@ -217,6 +219,18 @@ export function Timeline({
   };
   const thinkingId = streamingReasoningId(state.active_turn);
   const sessionId = state.session?.session_id;
+  const forkHandler = useMemo(() => {
+    const cache = new Map<string, () => void>();
+    return (id: string) => {
+      if (!actions) return undefined;
+      let fn = cache.get(id);
+      if (!fn) {
+        fn = () => actions.fork(id);
+        cache.set(id, fn);
+      }
+      return fn;
+    };
+  }, [actions]);
   const renderUser = (item: Extract<Segment, { type: "item" }>["item"]) => {
     const enterKey = item.turn_id !== undefined && !item.interjection ? `user:${item.turn_id}` : item.id;
     const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, item.text || "") : undefined;
@@ -233,7 +247,7 @@ export function Timeline({
       enter={entering(item.turn_id !== undefined ? `reply:${item.turn_id}` : item.id)} actionsInFooter={inFooter}
       narration={narration.has(item.id)}
       onRegenerate={canRegenerate ? () => actions.regenerate(editableId) : undefined}
-      onFork={actions && persisted(item.id) ? () => actions.fork(item.id) : undefined} />;
+      onFork={persisted(item.id) ? forkHandler(item.id) : undefined} />;
   };
   const renderSegment = (segment: Segment, index: number) => {
     if (segment.type === "steps") {
@@ -326,7 +340,14 @@ export function Timeline({
     <ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}
   </button>;
   const foot = typeof children === "function" ? children(jump) : <>{jump}{children}</>;
-  return <RevealCallContext.Provider value={reveal}><LatestPlanContext.Provider value={latestPlan}>
+  const accessedPaths = useMemo(
+    () => (state.accessed_files ?? []).map((item) => item.path),
+    [state.accessed_files],
+  );
+  const owner = state.session.active ? undefined : state.session.project_id;
+  const fileMeta = useFileResolver(state.session.session_id, accessedPaths, owner);
+  return <FileContext.Provider value={fileMeta}><RevealCallContext.Provider value={reveal}>
+  <LatestPlanContext.Provider value={latestPlan}>
   <div className="conversation-stage" ref={stageRef} data-compact={outlineCompact ? "true" : undefined}>
     <div
       className="conversation-stream"
@@ -386,5 +407,5 @@ export function Timeline({
     </div>
     </div>
     </div>
-  </div></LatestPlanContext.Provider></RevealCallContext.Provider>;
+  </div></LatestPlanContext.Provider></RevealCallContext.Provider></FileContext.Provider>;
 }

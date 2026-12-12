@@ -197,39 +197,91 @@ def parse_price_entry(entry: str) -> tuple[str, ModelPrice]:
 
 
 class PriceBook:
-    """Built-in list prices, with the person's own entries taking precedence."""
+    """List prices: user overrides, then live provider/catalog metadata, then built-in fallback."""
 
-    def __init__(self, overrides: Mapping[str, ModelPrice] | None = None, catalog: Mapping[str, ModelPrice | PriceSchedule] | None = None) -> None:
+    def __init__(
+        self,
+        overrides: Mapping[str, ModelPrice] | None = None,
+        catalog: Mapping[str, ModelPrice | PriceSchedule] | None = None,
+        *,
+        dynamic_providers: Mapping[str, Mapping[str, ModelPrice]] | None = None,
+        dynamic_models: Mapping[str, ModelPrice] | None = None,
+    ) -> None:
         self._overrides = {name.lower(): price for name, price in (overrides or {}).items()}
+        self._dynamic_providers = {
+            provider_id.lower(): {name.lower(): price for name, price in prices.items()}
+            for provider_id, prices in (dynamic_providers or {}).items()
+        }
+        self._dynamic_models = {name.lower(): price for name, price in (dynamic_models or {}).items()}
         self._catalog = {name.lower(): price for name, price in (catalog if catalog is not None else _CATALOG).items()}
 
     @classmethod
     def from_entries(cls, entries: Iterable[str]) -> PriceBook:
         return cls(dict(parse_price_entry(entry) for entry in entries))
 
-    def price_for(self, model: str, *, on: date | None = None) -> ModelPrice | None:
+    def price_for(self, model: str, *, on: date | None = None, provider: str | None = None) -> ModelPrice | None:
         key = normalize_model_name(model)
         if not key:
             return None
+        candidates = name_and_bare(key)
+        # 1. User llm.prices overrides win over every other source.
         if key in self._overrides:
             return self._overrides[key]
+        for candidate in candidates:
+            found = self._overrides.get(candidate) or self._overrides.get(snapshot_family(candidate))
+            if found is not None:
+                return found
+        # 2. Live provider-specific pricing (provider /models or public metadata catalog).
+        if provider:
+            table = self._dynamic_providers.get(provider.strip().lower())
+            if table:
+                found = _lookup_price(table, candidates)
+                if found is not None:
+                    return found
+        head, sep, rest = key.partition("/")
+        if sep and rest:
+            table = self._dynamic_providers.get(head)
+            if table:
+                found = _lookup_price(table, (rest, snapshot_family(rest)))
+                if found is not None:
+                    return found
+        # 3. Live canonical pricing (for bare names or custom gateways).
+        if self._dynamic_models:
+            found = _lookup_price(self._dynamic_models, candidates)
+            if found is not None:
+                return found
+        # 4. Built-in offline fallback table.
         # Gateways such as OpenRouter prefix the vendor: "openai/gpt-5".
         # A dated snapshot costs what its family does.
-        for candidate in name_and_bare(key):
-            found = self._catalog.get(candidate)
-            if found is None:
-                family = snapshot_family(candidate)
-                found = self._overrides.get(family) or self._catalog.get(family)
+        for candidate in candidates:
+            found = self._catalog.get(candidate) or self._catalog.get(snapshot_family(candidate))
             if found is not None:
                 return found.on(on or datetime.now(timezone.utc).date()) if isinstance(found, PriceSchedule) else found
         return None
 
-    def cost(self, model: str, prompt_tokens: int, completion_tokens: int, cache_read_tokens: int = 0, *, at: datetime | None = None) -> float | None:
+    def cost(
+        self,
+        model: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        cache_read_tokens: int = 0,
+        *,
+        at: datetime | None = None,
+        provider: str | None = None,
+    ) -> float | None:
         moment = at or datetime.now(timezone.utc)
-        price = self.price_for(model, on=moment.date())
+        price = self.price_for(model, on=moment.date(), provider=provider)
         if price is None:
             return None
         return price.cost(prompt_tokens, completion_tokens, cache_read_tokens, at=moment)
+
+
+def _lookup_price(table: Mapping[str, ModelPrice], candidates: Iterable[str]) -> ModelPrice | None:
+    for candidate in candidates:
+        found = table.get(candidate) or table.get(snapshot_family(candidate))
+        if found is not None:
+            return found
+    return None
 
 
 __all__ = ["PRICES_CHECKED", "ModelPrice", "PriceBook", "PriceError", "PriceSchedule", "parse_price_entry"]

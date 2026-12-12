@@ -1,9 +1,11 @@
 import { ArrowBendDownLeft, Check, Copy } from "@phosphor-icons/react";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useCodeWrap } from "./codeWrap";
+import { parseFileReference } from "./fileRef";
 import { languageForFence, useHighlight } from "./highlight";
+import { useFileContext, useOpenFile } from "./openFile";
 import { useT } from "../../i18n";
 
 type MarkdownChunk =
@@ -11,12 +13,54 @@ type MarkdownChunk =
   | { type: "html"; html: string }
   | { type: "text"; text: string };
 
+const HTML_CACHE_LIMIT = 500;
+const htmlCache = new Map<string, string>();
+const baseRenderer = new marked.Renderer();
+const markdownRenderer = new marked.Renderer();
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+markdownRenderer.codespan = function (token) {
+  const html = baseRenderer.codespan.call(this, token);
+  const ref = parseFileReference(token.text);
+  if (!ref) return html;
+  const lineAttr = ref.line !== undefined ? ` data-file-line="${ref.line}"` : "";
+  return html.replace(
+    /^<code>/,
+    `<code class="md-file-ref" data-file-path="${escapeAttr(ref.path)}"${lineAttr}>`,
+  );
+};
+
+const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
+
 function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
+    ALLOWED_URI_REGEXP,
+    ADD_ATTR: ["data-file-path", "data-file-line"],
     FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "input", "button", "script"],
     FORBID_ATTR: ["style"],
   });
+}
+
+function parseBlockHtml(raw: string): string {
+  const cached = htmlCache.get(raw);
+  if (cached !== undefined) {
+    htmlCache.delete(raw);
+    htmlCache.set(raw, cached);
+    return cached;
+  }
+  const html = sanitizeHtml(
+    marked.parse(raw, { async: false, gfm: true, breaks: true, renderer: markdownRenderer }) as string,
+  );
+  if (htmlCache.size >= HTML_CACHE_LIMIT) {
+    const oldest = htmlCache.keys().next().value;
+    if (oldest !== undefined) htmlCache.delete(oldest);
+  }
+  htmlCache.set(raw, html);
+  return html;
 }
 
 export function markdownChunks(content: string): MarkdownChunk[] {
@@ -24,34 +68,43 @@ export function markdownChunks(content: string): MarkdownChunk[] {
   try {
     const tokens = marked.lexer(content);
     const result: MarkdownChunk[] = [];
-    let buffer = "";
+    const hasLinks = tokens.links && Object.keys(tokens.links).length > 0;
 
-    const flush = () => {
-      if (buffer) {
-        result.push({
-          type: "html",
-          html: sanitizeHtml(marked.parse(buffer, { async: false, gfm: true, breaks: true }) as string),
-        });
+    if (hasLinks) {
+      let buffer = "";
+      const flush = () => {
+        if (!buffer) return;
+        const html = parseBlockHtml(buffer);
+        if (html) result.push({ type: "html", html });
         buffer = "";
+      };
+      for (const token of tokens) {
+        if (token.type === "code") {
+          flush();
+          result.push({ type: "code", lang: token.lang, text: token.text });
+        } else {
+          buffer += token.raw;
+        }
       }
-    };
+      flush();
+      return result;
+    }
 
     for (const token of tokens) {
       if (token.type === "code") {
-        flush();
         result.push({ type: "code", lang: token.lang, text: token.text });
-      } else {
-        buffer += token.raw;
+      } else if (token.type !== "space") {
+        const html = parseBlockHtml(token.raw);
+        if (html) result.push({ type: "html", html });
       }
     }
-    flush();
     return result;
   } catch {
     return [{ type: "text", text: content }];
   }
 }
 
-function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+const CodeBlock = memo(function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   const tr = useT();
   const [copied, setCopied] = useState(false);
   // A block's own wrap switch lasts while it is on screen; until used, the block follows the setting.
@@ -102,29 +155,96 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
         : code}</code></pre>
     </div>
   );
-}
+});
+
+const HtmlChunk = memo(function HtmlChunk({ html }: { html: string }) {
+  const openFile = useOpenFile();
+  const { resolve, requestResolve } = useFileContext();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!root) return;
+    const nodes = root.querySelectorAll<HTMLElement>("code[data-file-path]");
+    for (const node of nodes) {
+      const rawPath = node.getAttribute("data-file-path");
+      if (!openFile || !rawPath) {
+        node.removeAttribute("data-file-resolvable");
+        continue;
+      }
+      const resolved = resolve(rawPath);
+      if (typeof resolved === "string") {
+        node.setAttribute("data-file-resolvable", "true");
+      } else {
+        node.removeAttribute("data-file-resolvable");
+        if (resolved === undefined) requestResolve?.(rawPath);
+      }
+    }
+    if (!openFile) return;
+    const anchors = root.querySelectorAll<HTMLAnchorElement>("a[href]");
+    for (const anchor of anchors) {
+      const href = anchor.getAttribute("href");
+      const ref = href ? parseFileReference(href) : null;
+      if (ref && resolve(ref.path) === undefined) {
+        requestResolve?.(ref.path);
+      }
+    }
+  }, [html, openFile, resolve, requestResolve]);
+
+  const handleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (!openFile) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const codeRef = target.closest("[data-file-path]");
+    if (codeRef) {
+      const rawPath = codeRef.getAttribute("data-file-path");
+      if (!rawPath) return;
+      const resolved = resolve(rawPath);
+      if (typeof resolved !== "string") return;
+      const rawLine = codeRef.getAttribute("data-file-line");
+      const line = rawLine ? Number(rawLine) : undefined;
+      openFile(resolved, line);
+      return;
+    }
+
+    const anchor = target.closest("a[href]");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href");
+    if (!href) return;
+    const ref = parseFileReference(href);
+    if (!ref) return;
+    event.preventDefault();
+    const resolved = resolve(ref.path);
+    if (typeof resolved === "string") openFile(resolved, ref.line);
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className="markdown-chunk"
+      onClick={openFile ? handleClick : undefined}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+});
 
 export const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
   const chunks = useMemo(() => markdownChunks(content), [content]);
+  const openFile = useOpenFile();
 
   if (!content) return null;
 
   return (
-    <div className="markdown-body">
+    <div className="markdown-body" data-can-open={openFile ? "true" : undefined}>
       {chunks.map((chunk, index) => {
         if (chunk.type === "code") {
-          return <CodeBlock key={index} code={chunk.text} lang={chunk.lang} />;
+          return <CodeBlock key={`code-${index}`} code={chunk.text} lang={chunk.lang} />;
         }
         if (chunk.type === "text") {
-          return <p key={index} className="markdown-fallback">{chunk.text}</p>;
+          return <p key={`text-${index}`} className="markdown-fallback">{chunk.text}</p>;
         }
-        return (
-          <div
-            key={index}
-            className="markdown-chunk"
-            dangerouslySetInnerHTML={{ __html: chunk.html }}
-          />
-        );
+        return <HtmlChunk key={`html-${index}`} html={chunk.html} />;
       })}
     </div>
   );

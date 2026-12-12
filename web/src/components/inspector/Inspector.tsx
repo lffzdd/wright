@@ -164,7 +164,9 @@ export function Inspector({
     : <p className="hint" role="status">{tr("web.resuming_session")}</p>;
   const resumeStatus = onResume && state.session.recoverable !== false ? resumeMessage : null;
   const { historyProjectId, canReadFiles, readTree, readFile, searchFiles, readChanges } =
-    useWorkspaceFiles(sessionId, historyOnly, state.session.execution_root);
+    useWorkspaceFiles(sessionId, historyOnly, {
+      root: state.session.execution_root, ownerId: state.session.project_id, recoverable: state.session.recoverable,
+    });
   const [grants, setGrants] = useState<Grants | null>(null);
   const execution = state.session.execution ?? state.session.status;
   const livePlan = state.session.active && state.connection === "connected"

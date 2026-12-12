@@ -56,4 +56,23 @@ describe("buildComposerModelMenu", () => {
     const offered = items.find((entry) => isRow(entry) && entry.label === "llama-4");
     expect(offered && isRow(offered) && offered.disabled).toBeFalsy();
   });
+
+  it("preserves backend model ordering within a provider instead of demoting newer non-preset models", () => {
+    const ordered: ModelOverview = {
+      ...overview,
+      models: [
+        {
+          ref: "openai/gpt-6.3-astra", name: "gpt-6.3-astra", provider: "openai", context_window: 272000,
+          preset: false, price: { input: 8, output: 40, cache_read: 0.4 }, source: "listed",
+        },
+        {
+          ref: "gpt-6.2-astra", name: "gpt-6.2-astra", provider: "openai", context_window: 272000,
+          preset: true, price: { input: 8, output: 40, cache_read: 0.4 }, source: "listed",
+        },
+      ],
+    };
+    const items = buildComposerModelMenu(["openai/gpt-6.3-astra", "gpt-6.2-astra"], "gpt-6.2-astra", ordered, tr, vi.fn());
+    const labels = items.filter(isRow).map((entry) => entry.label);
+    expect(labels).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"]);
+  });
 });

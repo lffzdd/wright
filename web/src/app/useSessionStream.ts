@@ -5,6 +5,8 @@ import { applyEvent } from "../reducer";
 import type { SessionSummary, Snapshot, ViewState } from "../types";
 import { emptyDraft, type Draft } from "../components/composer/draft";
 
+type StreamEvent = Parameters<typeof applyEvent>[1];
+
 export type Browsing = "draft" | "preview" | "live";
 export type CommandOutcome = "accepted" | "rejected" | "unknown";
 
@@ -86,6 +88,15 @@ export function useSessionStream({
     const sessionId = selected;
     socket.current?.close();
     let retryTimer: number | undefined;
+    let pendingDeltas: StreamEvent[] = [];
+    let flushFrame: number | null = null;
+    const clearPendingDeltas = () => {
+      if (flushFrame !== null) {
+        cancelAnimationFrame(flushFrame);
+        flushFrame = null;
+      }
+      pendingDeltas = [];
+    };
     const owned = () => epoch.current === generation;
     const connect = (snapshot: Snapshot, attempt = 0) => {
       if (!owned()) return;
@@ -95,6 +106,21 @@ export function useSessionStream({
       const protocol = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${protocol}://${location.host}/api/v1/sessions/${sessionId}/stream?stream_id=${snapshot.stream_id}&last_seq=${snapshot.last_seq}`);
       socket.current = ws;
+      const flushDeltas = (tailEvent?: StreamEvent) => {
+        if (flushFrame !== null) {
+          cancelAnimationFrame(flushFrame);
+          flushFrame = null;
+        }
+        const batch = pendingDeltas;
+        pendingDeltas = [];
+        if (batch.length === 0 && !tailEvent) return;
+        setState((current) => {
+          if (!current || current.session.session_id !== sessionId) return current;
+          let next = current;
+          for (const queued of batch) next = applyEvent(next, queued);
+          return tailEvent ? applyEvent(next, tailEvent) : next;
+        });
+      };
       ws.onopen = () => {
         if (!owned()) { ws.close(); return; }
         setState((current) => current && current.session.session_id === sessionId ? { ...current, connection: "connected" } : current);
@@ -114,6 +140,7 @@ export function useSessionStream({
         }
       };
       ws.onclose = () => {
+        flushDeltas();
         for (const id of sentHere) {
           const waiter = commandWaiters.current.get(id);
           if (waiter) {
@@ -146,6 +173,7 @@ export function useSessionStream({
         if (body && typeof body === "object" && "snapshot" in (body as Record<string, unknown>)) {
           const snapshot = (body as { snapshot: Snapshot }).snapshot;
           if (snapshot.session?.session_id && snapshot.session.session_id !== sessionId) return;
+          clearPendingDeltas();
           streamId.current = snapshot.stream_id;
           setState({ ...initialView(snapshot), connection: "connected" });
           refreshSessions().catch(() => undefined);
@@ -167,10 +195,17 @@ export function useSessionStream({
             waiter(event.type === "command.accepted" ? "accepted" : "rejected");
           }
         }
-        setState((current) => {
-          if (!current || current.session.session_id !== sessionId) return current;
-          return applyEvent(current, event);
-        });
+        if (event.type === "content.delta" || event.type === "reasoning.delta") {
+          pendingDeltas.push(event);
+          if (flushFrame === null) {
+            flushFrame = requestAnimationFrame(() => {
+              flushFrame = null;
+              flushDeltas();
+            });
+          }
+        } else {
+          flushDeltas(event);
+        }
         if ([
           "turn.started", "turn.completed", "turn.failed", "turn.cancelled",
           "interaction.requested", "interaction.resolved", "session.status_changed", "session.policy_updated",
@@ -191,6 +226,7 @@ export function useSessionStream({
     });
     return () => {
       epoch.current += 1;
+      clearPendingDeltas();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       socket.current?.close();
     };
