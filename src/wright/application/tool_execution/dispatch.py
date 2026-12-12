@@ -318,7 +318,7 @@ class ToolDispatchService:
         )
 
     def _egress_check(self, call: ToolCall, tool: Tool) -> ToolResult | None:
-        """Hold calls that would carry private memory off the machine (docs/memory.md).
+        """Hold calls that would carry private memory off the machine (docs/architecture/memory.md).
 
         Runs before permission so a refused call never asks for a second
         approval. Any failure here holds the call instead of letting it pass.

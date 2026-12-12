@@ -91,7 +91,7 @@ def user_preferences_path() -> Path:
 
 
 def user_settings_path() -> Path:
-    """Typed runtime settings set by the person. See docs/settings.md."""
+    """Typed runtime settings set by the person. See docs/architecture/settings.md."""
     return wright_home() / "settings.json"
 
 

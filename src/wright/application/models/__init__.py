@@ -1,4 +1,4 @@
-"""Model providers, their credentials, and the models they offer. See docs/models-and-providers.md."""
+"""Model providers, their credentials, and the models they offer. See docs/architecture/models-and-providers.md."""
 
 from __future__ import annotations
 

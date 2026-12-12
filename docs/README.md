@@ -1,0 +1,29 @@
+# Wright User guide
+
+[简体中文](zh-CN/README.md) · [Wright](../README.md)
+
+Start with [your first task](getting-started.md). If you already have a session, try [checking what the model received](memory.md).
+
+## Set up Wright
+
+- [Getting started](getting-started.md)
+- [Models and providers](models.md)
+- [Configuration](configuration.md)
+
+## Work on a project
+
+- [Web console and sessions](web-console.md)
+- [Worktrees and changes](worktrees.md)
+- [Manage memory](memory.md)
+- [How Wright memory works](how-memory-works.md)
+- [Approvals and shell isolation](permissions.md)
+
+## Extend and automate
+
+- [Connect an MCP server](mcp.md)
+- [Skills and document search](skills.md)
+- [Scheduled tasks](schedules.md)
+
+## Help
+
+[Troubleshooting](troubleshooting.md) · [Examples](../examples/) · [Architecture for contributors](architecture/README.md)

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="206" viewBox="0 0 640 206" lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">每个回合如何筛选相关记忆</title>
+  <style>
+    svg { color: #24292f }
+    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
+    .label { font-weight: 600 }
+    .note { fill: #57606a }
+    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e6edf3 }
+      .note { fill: #b1bac4 }
+    }
+  </style>
+  <g text-anchor="middle">
+    <text class="label" x="150" y="32">事实</text>
+    <text class="label" x="490" y="32">过往情景</text>
+    <text class="note" x="150" y="63">最多 60 条候选</text>
+    <text class="note" x="490" y="63">最多 40 条，首轮补充近期情景</text>
+    <path d="M150 77V108H236m-8 -7 8 7-8 7 M490 77V108H404m8 -7-8 7 8 7"/>
+    <text class="label" x="320" y="115">模型筛选</text>
+    <path d="M320 129V161m-7 -8 7 8 7-8"/>
+    <text x="320" y="193">本回合最多召回 5 条事实和 3 条情景</text>
+  </g>
+</svg>

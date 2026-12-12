@@ -1,0 +1,27 @@
+# 模型与厂商
+
+[用户指南](README.md) · [English](../models.md)
+
+## 连接模型厂商
+
+在 **设置 → 模型** 中启用厂商，填写 API Key，选择默认模型。通义千问还需要填写自己工作空间的接口地址。列表里找不到模型时，可以在对应厂商下手动添加准确的模型 ID。新建会话，发一个简短问题验证连接。这次请求可能产生费用。
+
+习惯使用终端的话，可以把 Key 写入 `~/.wright/.env`，使用各厂商独立的变量名，例如 `DEEPSEEK_API_KEY`。不要把密钥放进对话、Git 或 `settings.json`。
+
+## 使用 ChatGPT 套餐
+
+运行 `wright --chatgpt-login`，在浏览器完成登录，用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
+
+## 连接兼容服务
+
+选择 **添加厂商**，填写服务信息。下图以本地 Ollama 服务为例。
+
+![添加自定义端点，填写本地 Ollama 地址并留空 API Key](../assets/guides/models.zh.png)
+
+连接后，选择模型或手动添加模型 ID。也可以通过文件配置同一端点，把以下条目合并到 `~/.wright/providers.json`。
+
+```json
+{"providers":{"ollama":{"name":"Ollama","base_url":"http://localhost:11434/v1","protocol":"chat","key_env":""}}}
+```
+
+先单独启动模型服务，再运行 `wright --model ollama/MODEL_ID`，把 `MODEL_ID` 换成已安装且支持工具调用的模型名。多家厂商提供同名模型时，用 `厂商ID/模型ID` 指定来源。连接远程网关时，先核对地址，再提供专用密钥。

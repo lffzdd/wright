@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="176" viewBox="0 0 640 176" lang="en" role="img" aria-labelledby="title">
+  <title id="title">Three kinds of records in local memory</title>
+  <style>
+    svg { color: #24292f }
+    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
+    .label { font-weight: 600 }
+    .note { fill: #57606a }
+    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e6edf3 }
+      .note { fill: #b1bac4 }
+    }
+  </style>
+  <text class="label" x="8" y="94">Local memory</text>
+  <path d="M158 87H206 M206 25V149 M206 25H236 M206 87H236 M206 149H236"/>
+  <text class="label" x="252" y="32">Fact</text>
+  <text class="label" x="252" y="94">Episode</text>
+  <text class="label" x="252" y="156">Commitment</text>
+  <g text-anchor="end">
+    <text class="note" x="632" y="32">Use uv for tests</text>
+    <text class="note" x="632" y="94">Tests passed with uv</text>
+    <text class="note" x="632" y="156">Recheck on Friday</text>
+  </g>
+</svg>

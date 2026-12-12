@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="176" viewBox="0 0 640 176" lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">本地记忆库中的三类记录</title>
+  <style>
+    svg { color: #24292f }
+    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
+    .label { font-weight: 600 }
+    .note { fill: #57606a }
+    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e6edf3 }
+      .note { fill: #b1bac4 }
+    }
+  </style>
+  <text class="label" x="8" y="94">本地记忆库</text>
+  <path d="M158 87H206 M206 25V149 M206 25H236 M206 87H236 M206 149H236"/>
+  <text class="label" x="252" y="32">事实</text>
+  <text class="label" x="252" y="94">情景</text>
+  <text class="label" x="252" y="156">承诺</text>
+  <g text-anchor="end">
+    <text class="note" x="632" y="32">用 uv 运行测试</text>
+    <text class="note" x="632" y="94">上次用 uv 测试通过</text>
+    <text class="note" x="632" y="156">周五再检查一次</text>
+  </g>
+</svg>

@@ -1,7 +1,7 @@
 """MemoryService: every read and write of long-term memory goes through here.
 
 Tools, the extractor, consolidation, and the web console all call this class.
-It owns the write pipeline (docs/memory.md, "写入流水线"), the change log, and a
+It owns the write pipeline (docs/architecture/memory.md, "写入流水线"), the change log, and a
 generation counter that tells cached recall when memory has changed.
 """
 

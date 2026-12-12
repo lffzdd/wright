@@ -8,7 +8,7 @@ here. ``tier`` decides how a fact reaches the model:
 - ``archived``: only through search or turn recall.
 
 ``origin`` is decided by the write pipeline, never by the model. ``sensitivity``
-drives the egress rules (P0/P1/P2 in docs/memory.md).
+drives the egress rules (P0/P1/P2 in docs/architecture/memory.md).
 """
 
 from __future__ import annotations

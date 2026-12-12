@@ -1,41 +1,6 @@
-# 原生工具调用与旧版复盘
+# 原生工具调用
 
-## 旧版保存在哪里
-
-`legacy-json-react` 是迁移前的附注标签，指向提交
-`4a3e062`（完整版本可用 `git rev-parse legacy-json-react^{commit}` 查看）。
-迁移在同一仓库的 `codex/native-tool-calling` 分支完成。无需另建仓库。
-标签完整保留旧版代码、测试和当时的文档；本地 `.env` 等被忽略的配置不属于 Git 快照。
-
-只看旧文件，不切换当前目录：
-
-```bash
-git show legacy-json-react:src/wright/prompt.py
-git show legacy-json-react:src/wright/protocol.py
-git diff legacy-json-react -- src/wright/agent.py src/wright/llm.py
-```
-
-需要同时打开两份代码时，从仓库根目录执行：
-
-```bash
-git worktree add --detach ../wright-legacy-study legacy-json-react
-```
-
-这会创建同一仓库的旧版工作目录。依赖可在那个目录中用 `uv sync` 安装；
-配置不会自动复制。用于运行旧会话时，使用旧版程序明确选择对应的会话。
-
-## 按什么顺序理解
-
-旧版阅读路线：
-
-1. `prompt.py`：把工具列表、回合 JSON Schema 和二选一规则写进提示词。
-2. `llm.py`：请求 JSON mode，接收正文字符串。
-3. `protocol.py`：解析、修复、校验 JSON，生成 `ParsedTurn`。
-4. `agent.py`：决定执行工具还是完成回答。
-5. `executor.py`：校验参数、处理权限、执行工具、收集结果。
-6. `util.py` / `session.py`：把结果装进用户消息，保存记录，继续下一轮。
-
-新版沿用同一个执行循环，模型交互改为：
+## 请求与执行循环
 
 1. `protocol.encode_tools` 把模型可见工具放入 API `tools` 参数；
    过长或含特殊字符的 MCP 名称使用稳定别名，执行和权限仍使用原名。
@@ -62,7 +27,7 @@ git worktree add --detach ../wright-legacy-study legacy-json-react
 模型可同时输出说明文字和工具调用。工具定义逐请求传入，不在共享客户端上修改；
 因此主 Agent、子 Agent 和记忆查询不会互相覆盖工具列表。
 
-## 如何复盘新版
+## 会话记录与请求投影
 
 现有会话 checkpoint 和 lifecycle trace 仍保留：
 

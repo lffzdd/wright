@@ -17,7 +17,7 @@
 - 现状：`scripts/live_models.py` 在 SiliconFlow 上跑 4 个模型 × 2 种协议 × 6 个场景 × 3 次，除限流外只有 GLM-5.3（chat）的 deferred 场景失败 1 次：它反复直接调用 `mcp__vault__vault_lookup`，每次都收到"请用 call_tool(name, arguments)"的提示，仍然不改，14 次调用后放弃
 - 为什么没做：提示已经写明用法，其余模型和 GLM 的另外 5 次都按提示走了；直接调用自动改走 `call_tool` 会改变工具协议（直接名不在本次请求的 schema 里），需要单独设计
 - 什么时候做：再有模型这样失败，或换默认模型前复测仍出现时。做法可以是：直接调用已暴露的延迟工具时，按 `call_tool` 的同一套检查（模式、权限、schema 校验）执行，结果里提醒下次用 `call_tool`
-- 相关：`src/wright/application/tool_execution/tool_search.py`（`unavailable_tool_result`、`unwrap_call_tool`）、`docs/native-tool-calling.md`
+- 相关：`src/wright/application/tool_execution/tool_search.py`（`unavailable_tool_result`、`unwrap_call_tool`）、`docs/architecture/native-tool-calling.md`
 
 ### 原生 Anthropic Messages 传输没在 Anthropic 自家 API 上测过
 - 现状：在 SiliconFlow 的 Anthropic 兼容端点上，DeepSeek-V4-Flash、GLM-5.3、Kimi-K2.6、Qwen3.6-35B-A3B 都通过了全部场景（含多步工具调用和 thinking 回放）；缓存读取占比 84–93%（Qwen 为 0%，它在 chat 协议下也只有 14%，是服务商侧的差异）。Anthropic 自家 API 特有的部分没验证：`thinking-binding-controls` beta 头、adaptive thinking、折叠后丢弃 thinking 块
@@ -46,6 +46,11 @@
 - 什么时候做：新增内容的估算误差影响到折叠或压缩的时机时；或 Anthropic 传输稳定后，只对 Anthropic 模型用 count_tokens 精确计分类
 
 ## Web UI
+
+### 变更计数与模型设置的本地化
+- 现状：英文变更面板只有一个文件时显示 `1 files`。中文模型页的快速模型、计划模型和回退模型说明仍显示英文。
+- 为什么没做：整理指南截图时发现，修复需要改前端文案和构建产物，超出本次文档及 CI 范围。
+- 什么时候做：下次更新 Web 本地化时，覆盖单文件与多文件计数，并核对中文模型分配说明。
 
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」
@@ -81,4 +86,4 @@
 - 现状：录 README 演示时，worktree 会话里提炼出的事实和 episode（如"给 `LineItem` 加了 `__post_init__` 校验"）在当前 checkout 的新会话里被召回，Agent 在思考里把它当成"已经有的修改"，而当前分支上并没有这段代码。原因是仓库空间按 `project_root` 划分，同一项目的所有 worktree 和分支共用一个空间，episode 和推断事实没有记录产生它的分支或提交
 - 为什么没做：当时在做 README 和演示，不在范围内；要决定是给 episode 和推断事实记分支/提交并在召回时过滤或降权，还是只在召回提示里标注"来自分支 X"，需要单独设计
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
-- 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/memory.md`（空间、召回、Episode 三节）
+- 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）

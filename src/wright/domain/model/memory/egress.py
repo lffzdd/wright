@@ -1,6 +1,6 @@
 """Value types for the egress check: what is leaving, and what it may contain.
 
-Information levels (docs/memory.md):
+Information levels (docs/architecture/memory.md):
 - ``secret`` (S): credentials. Never leaves, not even with approval.
 - ``sensitive`` (P2) and ``personal`` (P1): facts about the user or third parties.
 - ``foreign_project``: technical facts that belong to a different repo space.

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="188" viewBox="0 0 640 188" lang="zh-CN" role="img" aria-labelledby="title">
+  <title id="title">在下次会话中复用测试命令</title>
+  <style>
+    svg { color: #24292f }
+    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
+    .label { font-weight: 600 }
+    .code { font: 19px ui-monospace, Menlo, Consolas, monospace }
+    .note { fill: #57606a }
+    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e6edf3 }
+      .note { fill: #b1bac4 }
+    }
+  </style>
+  <path d="M8 46H270 M370 46H632" opacity=".45"/>
+  <text class="label" x="8" y="30">第一次会话</text>
+  <text class="label" x="370" y="30">下一次会话</text>
+  <text class="code" x="8" y="79">$ pytest</text>
+  <text class="note" x="8" y="106">缺少依赖</text>
+  <text class="code" x="8" y="146">$ uv run pytest</text>
+  <text class="note" x="8" y="173">测试通过</text>
+  <path d="M278 108H362m-9 -8 9 8-9 8"/>
+  <text class="note" x="320" y="91" text-anchor="middle">召回</text>
+  <text x="370" y="79">核对项目配置</text>
+  <text class="code note" x="370" y="106">pyproject.toml</text>
+  <text class="code" x="370" y="146">$ uv run pytest</text>
+  <text class="note" x="370" y="173">检查本次测试结果</text>
+</svg>

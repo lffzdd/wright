@@ -1,9 +1,6 @@
-# 第四阶段：Lifecycle Hooks 与结构化 Trace
+# Lifecycle Hooks 与结构化 Trace
 
-## 为什么先做这一层
-
-前三阶段已经让 Agent 能规划、询问、验证、恢复、记忆和委派，但运行过程仍主要只能从
-终端输出倒推。第四阶段把“发生了什么”与“发生时允许外部做什么”分开：
+## 记录与决策
 
 - `TraceRecorder` 是只追加的事实日志，失败也不改变 Agent 决策；
 - `LifecycleManager` 把事实分发给可选 Hook；
@@ -65,7 +62,7 @@ Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调�
 
 ## 配置命令 Hook
 
-命令 Hook 不会从仓库自动加载。复制或修改 `docs/lifecycle-hooks.example.json` 后，必须由
+命令 Hook 不会从仓库自动加载。复制或修改 `examples/lifecycle-hooks.example.json` 后，必须由
 用户显式指定：启动时传 `--hooks-config`，或在用户设置里写 `hooks.config`（环境变量
 `WRIGHT_HOOKS_CONFIG`，Web 设置页 Tools → Lifecycle hooks）。命令行参数优先。`hooks.config`
 只能写在用户设置文件里，项目文件不能设置；它是 fail closed 的路径，文件不存在或解析失败时

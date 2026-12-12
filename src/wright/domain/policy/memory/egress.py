@@ -3,7 +3,7 @@
 Pure functions. The application layer gathers facts and the tool call, calls
 these, and turns the verdict into "run", "ask the user" or "refuse".
 
-Rules (docs/memory.md, "边界规则"):
+Rules (docs/architecture/memory.md, "规则"):
 - R1  credentials never reach E1-E3, approval or not.
 - R2  P1/P2 facts do not reach E1-E3 unless the user typed that content this turn.
 - R3  a repo space's P0 facts do not reach another repo's artifacts or E3.
@@ -333,7 +333,7 @@ def rules_file_requested(user_texts: Sequence[str]) -> bool:
 
 
 def decide(request: EgressRequest, hits: Sequence[EgressHit]) -> EgressVerdict:
-    """Matrix from docs/memory.md. E0 never asks; credentials are refused outright."""
+    """Matrix from docs/architecture/memory.md. E0 never asks; credentials are refused outright."""
     if request.sink == "E0":
         return EgressVerdict.allow()
     if any(hit.level == "secret" for hit in hits):

@@ -1,6 +1,6 @@
 """EgressGuard: the check the tool dispatcher runs before text leaves the machine.
 
-Layers (docs/memory.md, "执行机制"):
+Layers (docs/architecture/memory.md, "执行机制"):
 1. credential scan, then marker and verbatim-content matching against
    protected facts (deterministic, every E1-E3 call);
 2. a small-model judgement for paraphrases, only on E2 (commits, pushes,

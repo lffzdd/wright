@@ -6,39 +6,29 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**An open-source coding agent that remembers, and shows its work.** Wright reads,
-edits and runs code in your project from a local Web console or the terminal. It
-carries what you tell it across sessions, works with any model that supports function
-calling, and lets you inspect every request it sends to the model.
+**An open-source coding agent that remembers your preferences and draws on past work.**
 
-![Wright fixing two bugs and running the tests in the Web console](docs/assets/demo.gif)
+Wright writes code in your terminal or local Web console. Inspect the project rules and past experiences it brings into each model request.
 
-<sub>Real run with DeepSeek V4 Pro: 17 seconds, $0.006. [MP4](docs/assets/demo.mp4)</sub>
+[Quick start](#quick-start) · [Memory](#long-term-memory) · [Demos](#wright-in-action) · [Privacy and permissions](#privacy-and-permissions) · [User guide](docs/README.md)
 
-> **Status:** early and under active development. Expect breaking changes.
+![Wright uses Decimal in a new session and asks before writing a remembered email address to a file](docs/assets/tour-memory.gif)
+
+<sub>In a new session, Wright uses <code>Decimal</code> for money and asks before putting a saved email address in <code>AUTHORS</code>. <a href="docs/assets/tour-memory.mp4">Watch MP4</a></sub>
+
+> Wright is in early development. Expect breaking changes.
 
 ## Why Wright
 
-- **Memory you can audit.** Preferences and project rules carry over between
-  sessions. Each fact records whether you said it or the agent inferred it, facts
-  taken from tool output stay in quarantine until you confirm them, and personal
-  details need your approval before they go into files, commands or network requests.
-- **Any model, low cost.** OpenAI, Anthropic, Google, DeepSeek, Zhipu and Qwen are
-  built in; any OpenAI- or Anthropic-compatible endpoint can be added, and a ChatGPT
-  plan works via `--chatgpt-login`.
-- **Nothing hidden.** Step through every model request: system prompt, tools,
-  history, reply and token count.
-- **Parallel sessions.** Each Web session can run in its own Git worktree and branch;
-  review and commit from the Changes panel.
-- **Safe by default.** Edits, commands and network access ask first, shell commands
-  run in a sandbox, and settings, MCP servers and hooks from a cloned repository are not trusted.
-
-Also: sub-agents, background commands, schedules, MCP, skills,
-hooks and search over your own docs.
+- **Reuse past work.** Wright can extract a lesson from a failed attempt followed by a successful one.
+- **Control memory.** Check where a fact came from, correct it or forget it.
+- **Inspect a reply.** Step through the prompts, tools, responses and token counts behind it.
+- **Choose your model.** Use OpenAI, Anthropic, Google, DeepSeek, Zhipu, Qwen or a [compatible endpoint](docs/models.md).
+- **Work in parallel.** Give each Web session its own Git worktree and review changes before committing.
 
 ## Quick start
 
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
+Requires Git, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/lffzdd/wright.git
@@ -46,35 +36,61 @@ cd wright
 uv tool install .
 ```
 
-Run `wright` in your project. In the Web console that opens, go to **Settings →
-Models**, paste an API key and pick a model.
+Run `wright` in your project. Open **Settings → Models**, add an API key and pick a model. For ChatGPT sign-in, see [Models](docs/models.md).
 
-## Tour
+| Command | Interface |
+|---|---|
+| `wright` | Web console on `127.0.0.1` |
+| `wright --ui tui` | Terminal UI |
+| `wright --ui cli` | Plain REPL |
+| `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
-**Memory across sessions**, with personal details kept out of your code.
-([MP4](docs/assets/tour-memory.mp4))
+## Long-term memory
 
-![Saving a project rule and an email, using the rule in a new session, and blocking the email from a file](docs/assets/tour-memory.gif)
+Wright keeps project conventions, past work and promises in three kinds of records.
 
-**Inspect every model call.** ([MP4](docs/assets/tour-context.mp4))
+| Type | Example |
+|---|---|
+| **Fact** | This project uses `uv` to manage dependencies. |
+| **Episode** | Last time, `pytest` failed on a missing dependency. The tests passed with `uv run pytest`. |
+| **Commitment** | Remind me to document the test setup before release. |
 
-![Stepping through the model requests of a session](docs/assets/tour-context.gif)
+Facts and commitments can belong to **global, project or personal spaces**. Episodes stay with the project where the work happened.
 
-**Run tasks in parallel**, each in its own worktree. ([MP4](docs/assets/tour-parallel.mp4))
+> *Figure placeholder · Three memory types across three spaces*
 
-![Two sessions working in parallel worktrees, then committing one](docs/assets/tour-parallel.gif)
+If tests fail again, Wright can recall the earlier attempt and check the current configuration before retrying that command. You can see which facts you supplied, which Wright inferred and which came from tools. Unconfirmed external facts stay out of recall.
 
-**Fork or rewind** from any message. ([MP4](docs/assets/tour-fork.mp4))
+[How memory works](docs/how-memory-works.md) · [Review, correct or forget a memory](docs/memory.md)
 
-![Forking a session and editing an earlier message](docs/assets/tour-fork.gif)
+## Wright in action
+
+**Inspect a model request.** Follow a failing test through the tool calls and see the results the model received. [Watch MP4](docs/assets/tour-context.mp4)
+
+![Stepping through the calls behind a bug fix, from the system prompt to tool results and the reply](docs/assets/tour-context.gif)
+
+**Fix two bugs and run the tests.** This DeepSeek V4 Pro run took 17 seconds and cost $0.006. [Watch MP4](docs/assets/demo.mp4)
+
+![Wright fixing two bugs and running the tests in the Web console](docs/assets/demo.gif)
+
+<details>
+<summary>More demos · Worktrees, forks, approvals, sub-agents, schedules and TUI</summary>
 
 <table>
+  <tr>
+    <td width="50%"><a href="docs/assets/tour-parallel.mp4"><img src="docs/assets/tour-parallel.png" alt="Parallel worktrees"></a></td>
+    <td width="50%"><a href="docs/assets/tour-fork.mp4"><img src="docs/assets/tour-fork.png" alt="Fork a conversation or edit an earlier message"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Parallel worktrees · <a href="docs/assets/tour-parallel.mp4">MP4</a></sub></td>
+    <td align="center"><sub>Fork a conversation or edit an earlier message · <a href="docs/assets/tour-fork.mp4">MP4</a></sub></td>
+  </tr>
   <tr>
     <td width="50%"><img src="docs/assets/web-approval.png" alt="Wright asking for approval before editing a file"></td>
     <td width="50%"><img src="docs/assets/subagents.png" alt="Two subagents reviewing code in parallel"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Approval before edits, commands and network calls</sub></td>
+    <td align="center"><sub>Review a proposed edit</sub></td>
     <td align="center"><sub>Sub-agents working in parallel</sub></td>
   </tr>
   <tr>
@@ -87,78 +103,16 @@ Models**, paste an API key and pick a model.
   </tr>
 </table>
 
-## How memory works
+</details>
 
-![Three kinds of memory (facts, episodes, commitments) across three spaces (global, project, personal topic), each entry tagged with where it came from](docs/assets/memory.svg)
+## Privacy and permissions
 
-Wright keeps three kinds of memory: **facts** (what is true), **episodes** (what
-happened in a turn) and **commitments** (what it promised to do or remind you of).
-Each lives in a space: **global** for things about you, **project** for this
-repository, or a **personal topic** you open yourself. Episodes always belong to a
-project.
+Wright stores sessions locally under `~/.wright` and keeps model requests for 14 days by default. Your provider receives the context for each call, which can include code, tool output and [recalled memories](docs/memory.md).
 
-- **Every entry knows its source.** Rules, not the model, decide whether you said it,
-  the agent inferred it, or a tool returned it. Facts from tools wait in quarantine
-  until you confirm them; credentials are never stored.
-- **Recall is budgeted.** Pinned and indexed facts are sent as a block built once per
-  session, so the prompt cache stays warm; each turn adds up to five more facts and
-  three past episodes.
-- **Nothing private leaks.** Personal details from memory need your OK before they go
-  into a file, a command or a network request.
-- **It tidies itself.** Facts are promoted or demoted by use, old episodes are
-  compressed, and every change can be undone. Forgetting really deletes.
+Shell commands run in a sandbox by default. Some read-only commands run automatically. Edits and network access normally require [approval](docs/permissions.md).
 
-Full design: [docs/memory.md](docs/memory.md).
+## Documentation
 
-## Usage
+[Getting started](docs/getting-started.md) · [User guide](docs/README.md) · [Configuration](docs/configuration.md) · [Troubleshooting](docs/troubleshooting.md)
 
-| Command | Interface |
-|---|---|
-| `wright` | Web console on `127.0.0.1` |
-| `wright --ui tui` | Terminal UI |
-| `wright --ui cli` | Plain REPL |
-| `wright --ui headless` | Runs scheduled jobs, no UI |
-
-Common flags: `--workspace DIR`, `-c` / `--resume [ID]`, `--model MODEL`,
-`--environment worktree`. See `wright --help`.
-
-## Configuration
-
-Everything is set in **Settings**: providers and keys, default models, web search,
-MCP servers and permissions. Provider keys can also come from environment variables
-such as `DEEPSEEK_API_KEY`.
-
-Wright keeps its state under `~/.wright` and never writes into your repository:
-
-| Path | Contents |
-|---|---|
-| `~/.wright/.env`, `settings.json` | Keys and settings |
-| `~/.wright/projects/<id>/` | Sessions, traces, scheduled jobs |
-| `~/.wright/worktrees/<id>/<session>/` | Session worktrees |
-| `~/.wright/mcp.json`, `skills/` | MCP servers and skills (also per project in `.wright/`) |
-
-Examples are in [`examples/`](examples/). More in [settings](docs/settings.md) and
-[models and providers](docs/models-and-providers.md).
-
-## Development
-
-```bash
-uv sync
-uv run pytest -q
-uv run ruff check src tests
-uv run lint-imports --no-cache
-```
-
-Browser end-to-end tests (opt-in):
-
-```bash
-uv sync --group e2e && uv run playwright install chromium
-WRIGHT_E2E_WEB=1 uv run pytest tests/e2e_web
-```
-
-The Web console source is in `web/` (`npm ci && npm run build`). Contributor notes are
-in [AGENTS.md](AGENTS.md).
-
-## License
-
-MIT
+[Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture/README.md) · [MIT License](LICENSE)

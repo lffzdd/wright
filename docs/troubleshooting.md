@@ -1,0 +1,23 @@
+# Troubleshooting
+
+[User guide](README.md) · [简体中文](zh-CN/troubleshooting.md)
+
+## Wright will not start
+
+- **Command not found.** Run `uv tool list`. If Wright is installed, run `uv tool update-shell` and open a new terminal. Otherwise repeat the [installation](getting-started.md) from the cloned repository.
+- **No browser window.** Run `wright --no-open` and open the printed address locally. Use a fresh address after restarting. Avoid sharing the URL.
+- **Directory already in use.** Check for an active session or headless process using the same checkout. Close it normally or choose a separate [worktree](worktrees.md). Leave lock files alone.
+
+## A task will not run
+
+- **No model or authentication failed.** Verify the provider is enabled, the endpoint is correct and the model belongs to it. Check [credential precedence](models.md) and any `--model` override.
+- **Shell unavailable.** Run `wright --sandbox-status` and follow the [setup instructions](permissions.md). On Windows 11 initial setup requires administrator approval.
+- **Schedule idle.** Check the switch, [host process](schedules.md) and history in the originating session.
+
+## Something is missing
+
+- **Local edits.** An isolated worktree starts from `HEAD`. Check the session directory before changing files.
+- **Model requests.** Check [logging.request_days](configuration.md). Increasing retention cannot recover expired requests.
+- **New skill or memory.** Verify its project and start a fresh session. For skills, check that the folder matches the name in [SKILL.md](skills.md).
+
+When reporting a problem, include your OS, interface, steps and redacted error. Remove keys, sign-in URLs, private prompts and source code from logs or screenshots.

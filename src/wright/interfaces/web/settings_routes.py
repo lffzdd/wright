@@ -1,4 +1,4 @@
-"""HTTP adapter for the Settings page (see docs/settings.md).
+"""HTTP adapter for the Settings page (see docs/architecture/settings.md).
 
 Every project-aware route exists twice: under ``/api/v1`` for the user layer
 only, and under ``/api/v1/workspaces/{id}`` with that project's files too.

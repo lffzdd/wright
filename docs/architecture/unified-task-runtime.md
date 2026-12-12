@@ -1,7 +1,6 @@
-# Unified Task Runtime（阶段 3.5）
+# Unified Task Runtime
 
-这次重构的目标不是把 Agent、Shell 和未来的持久化任务塞进一个巨型状态机，而是让
-它们拥有同一个控制入口，同时保留各自正确的执行语义。
+Agent、Shell 和持久化任务共用控制入口，各后端分别管理执行状态。
 
 ## 核心结构
 
@@ -48,7 +47,7 @@ Agent worker 和 Shell reader 仍向 REPL 投递内部 `TASK_DONE`。REPL 读取
 所属 Run 已经失败时（例如额度用完、Key 无效）不再唤醒 Agent，只给用户一条通知：
 唤醒只会把同样会失败的请求再发一次。用户下一条消息时，Agent 可以用任务工具查结果。
 
-## 第四阶段扩展（已实现）
+## 持久化调度
 
 定时规则、条件触发和外部事件监听由独立 Scheduler 管理；调度定义不是一次运行，
 不会伪装成当前的进程内任务。具体执行通过 `DurableTaskBackend` 接入 `TaskService`，

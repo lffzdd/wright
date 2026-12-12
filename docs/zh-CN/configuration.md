@@ -1,0 +1,38 @@
+# 配置参考
+
+[用户指南](README.md) · [English](../configuration.md)
+
+## 选择配置范围
+
+| 位置 | 用途 |
+|---|---|
+| `~/.wright/settings.json` | 新会话使用的个人默认值 |
+| 项目下的 `.wright/settings.json` | 允许由项目指定的选项，例如文档检索路径 |
+| `~/.wright/.env` | 厂商凭据 |
+| `~/.wright/providers.json` | [厂商地址](models.md)和模型 ID |
+| `~/.wright/mcp.json` | [MCP 服务器](mcp.md) |
+| `~/.wright/skills/` | 各项目共用的[技能](skills.md) |
+| `~/.wright/projects/<id>/` | 会话、追踪记录和定时任务 |
+| `~/.wright/worktrees/<id>/<session>/` | [会话工作树](worktrees.md) |
+
+普通设置的优先级从高到低依次为命令行参数、环境变量、允许生效的项目设置、用户设置和内置默认值。恢复会话时沿用会话中选定的模型，除非用 `--model` 指定。可以通过 `WRIGHT_HOME` 更改用户数据目录。
+
+## 修改默认值
+
+把需要的字段合并到用户设置文件。下例关闭自动标题，将模型请求保留三天，并开启项目文档检索。
+
+```json
+{
+  "session": { "auto_title": false },
+  "logging": { "request_days": 3 },
+  "knowledge": { "enabled": true, "paths": ["docs", "README.md"] }
+}
+```
+
+新建会话验证效果。将 `logging.request_days` 设为 `0` 可停止记录新请求。将 `memory.enabled` 设为 `false` 可关闭常规记忆召回和采集，仍可查看[已有记忆](memory.md)。
+
+字段类型和环境变量见[技术配置表（英文）](../architecture/settings.md#keys)。
+
+## 启用钩子
+
+[钩子示例](../../examples/lifecycle-hooks.example.json)演示如何在调用工具前或 Agent 停止时执行检查。脚本名是占位符，请换成自己审查过的脚本，去掉不用的条目。用 `wright --hooks-config /absolute/path/to/hooks.json` 显式加载配置。钩子在本机执行，不单独触发工具审批，启用前务必核对命令。

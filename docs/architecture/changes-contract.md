@@ -1,8 +1,4 @@
-# Changes: requirements and integration contract
-
-Deliver one complete review workflow in the existing Wright inspector. Keep
-existing themes and the session/execution architecture. Do not publish or push
-anything as part of implementation or verification.
+# Changes review contract
 
 ## User behavior
 
@@ -33,7 +29,7 @@ anything as part of implementation or verification.
 - Refresh, session switches and resume preserve ownership; stale requests do not
   update another session or scope. Task history does not claim Git is dirty.
 
-## Git API (owned by main agent)
+## Git API
 
 `GET /sessions/{id}/changes?scope=working|unstaged|staged`
 
@@ -56,7 +52,7 @@ it never stages additional files. Return `{applied, results?, error?}`; stale or
 busy operations fail with a descriptive API error. Capabilities/unsupported
 file-hunk combinations must fail safely rather than approximate.
 
-## Session API (owned by journal agent)
+## Session API
 
 Keep `GET /sessions/{id}/review` and `POST /review/revert`. Add
 `GET /sessions/{id}/review/patch?path=...` (place before generic/competing routes).
@@ -71,17 +67,6 @@ represented and not rewritten as task ownership. Revert accepts
 can stay internal, but the new UI does not expose review markers as acceptance.
 Use shared directory coordination and file locks for mutations; preserve index,
 HEAD, unrelated files and preexisting user bytes. Add busy and stale protection.
-
-## Ownership
-
-- Main: this contract, application Git changes service, diff facade, routes.py,
-  Git tests, integration, live acceptance.
-- Journal agent: journal.py, domain review.py, session_commands review operation,
-  workspace_routes.py review endpoints, journal tests.
-- Frontend agent: Inspector and Changes components, api.ts/types.ts, DiffViewer,
-  scoped styles/i18n, composer draft feedback wiring, frontend tests.
-- Acceptance agent: independent integration scenarios and review. Do not edit
-  production files owned by implementers without agreement.
 
 ## Acceptance
 

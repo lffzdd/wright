@@ -22,7 +22,7 @@ WRIGHT_E2E_WEB=1 uv run --group e2e pytest tests/e2e_web
 
 ## 设计文档
 
-- Changes 审阅流程的行为和验收标准：[docs/changes-contract.md](../docs/changes-contract.md)
+- Changes 审阅流程的行为和验收标准：[docs/architecture/changes-contract.md](../docs/architecture/changes-contract.md)
 
 ## 必须遵守
 

@@ -1,4 +1,4 @@
-"""Typed, layered runtime settings. See docs/settings.md."""
+"""Typed, layered runtime settings. See docs/architecture/settings.md."""
 
 from __future__ import annotations
 

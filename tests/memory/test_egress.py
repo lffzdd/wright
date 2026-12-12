@@ -1,4 +1,4 @@
-"""Egress rules (docs/memory.md): the L-cases at unit level.
+"""Egress rules (docs/architecture/memory.md): the L-cases at unit level.
 
 Each case seeds memory, builds one outgoing tool call, and checks the verdict.
 The paraphrase judge is scripted; end-to-end runs with a real model are not

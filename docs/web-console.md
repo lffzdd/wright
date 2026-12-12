@@ -1,53 +1,16 @@
-# Web 控制台
+# Web console and sessions
 
-`wright` 默认启动本地 Web 控制台。本文说明它的访问方式、会话的执行目录、产物和界面语言。
-前端开发约定见 [web/AGENTS.md](../web/AGENTS.md)，调度和后台 Run 见
-[long-running-autonomy.md](long-running-autonomy.md)。
+[User guide](README.md) · [简体中文](zh-CN/web-console.md)
 
-## 访问
+Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free port. With `wright --no-open`, open the printed URL yourself. It contains a one-time sign-in token. Keep it private.
 
-- 只绑定 `127.0.0.1`。`--web-port` 默认 0，即随机空闲端口；`--web-capacity` 限制同时活跃的会话数（默认 4）；`--no-open` 不自动打开浏览器。
-- 启动时在 URL fragment 里生成一次性 bootstrap token，浏览器用它换取 HttpOnly、SameSite 的 cookie，随后从地址栏移除 fragment。
+## Follow a task
 
-## 前端构建
+1. Choose **New session**, confirm the project and [working directory](worktrees.md), then send a request.
+2. For a large review, try *“Ask two sub-agents to review error handling and test coverage separately. Summarize the findings without editing files.”* Inspect the individual results before acting on the summary.
+3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
+4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
 
-源码在 `web/`（React + TypeScript）。改完后在 `web/` 下运行 `npm ci` 和 `npm run build`，
-Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 实际提供的目录。
-构建产物随 Python 包一起发布。
+## Switch interfaces
 
-## 执行目录：worktree 与当前检出
-
-- Git 项目里，新建的 Web 会话默认使用独立 worktree：
-  `~/.wright/worktrees/<project-id>/<session-id>`，分支名 `wright/<session-id>`。
-- worktree 从当前检出的 `HEAD` 创建，不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
-  同一时间只能有一个使用当前检出的活跃会话。
-- 非 Git 项目自动使用当前目录。
-- 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。
-- 历史预览中的文件引用、目录浏览、文件搜索和读取使用原会话执行目录，不启动 Agent，也不占用活跃会话名额。
-  展示的是该目录下文件的当前内容，不是消息生成时的快照。原 worktree 已删除或无法验证时，不回退到项目当前检出。
-- 归档时，只有 worktree 干净且在记录的基点之后没有新提交，才会删除它；否则保留分支和路径，留给人工检查。
-  仍有其他打开的会话在用这个 worktree 时，归档和删除都会被拒绝。
-  当前检出从不删除，所以使用当前检出的会话（包括分叉出来的会话）可以随时归档或删除，不受其他打开会话影响。
-- Changes 面板只读，只支持 Git 项目。
-- 共用同一执行目录的会话复用同一个 `ApplicationHost`，job 定义仍各自独立。
-
-## MCP 图片产物
-
-MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkpoint 只保存引用，不保存 base64。
-
-- 认证后的访问入口是 `/api/v1/sessions/<session>/artifacts/<artifact>`，只提供该会话工具历史里记录过的引用。
-- PNG/JPEG/WebP 会解码，并按声明的 MIME 类型校验，限制与上传附件相同。无效图片会明确报告，不会登记。
-- 发给模型时，图片引用在厂商接口边界、对应批次的工具结果之后才解析。产物缺失或损坏时，给模型一条明确的"图片不可用"说明。
-- 上下文估算会为这些引用预留图片预算。
-
-## 界面语言
-
-界面语言是应用级偏好，不属于项目或会话。它覆盖 Web、TUI 和 CLI 里的按钮、菜单、设置、
-帮助、状态和权限提示，但不控制助手回复的语言：回复跟随用户的语言，发给模型的内部指令保持英文。
-
-偏好保存在 `~/.wright/preferences.json` 的 `interface_language`。支持 `en`（默认）和
-`zh-CN`，无效值回退到英文。
-
-- CLI：`wright --interface-language zh-CN` 保存偏好并在本进程生效；`--help` 也使用已保存的语言。运行中的 CLI 不会切换。
-- TUI：`/language` 查看当前语言，`/language en` 或 `/language zh-CN` 立即更新界面并保存，不重建 Agent、不清空会话、不中断任务。
-- Web：顶栏的 Interface language 立即生效并保存同一个偏好，当前会话和运行中的任务不受影响。
+Use `wright --ui tui --resume` for a terminal session picker or `wright --ui cli --resume SESSION_ID` for a known checkpoint. In the TUI, `/language zh-CN` and `/language en` change the saved interface language. Ask for replies in your preferred language separately.

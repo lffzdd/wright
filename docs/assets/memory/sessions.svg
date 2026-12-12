@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="188" viewBox="0 0 640 188" lang="en" role="img" aria-labelledby="title">
+  <title id="title">Reusing a test command in a later session</title>
+  <style>
+    svg { color: #24292f }
+    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
+    .label { font-weight: 600 }
+    .code { font: 19px ui-monospace, Menlo, Consolas, monospace }
+    .note { fill: #57606a }
+    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
+    @media (prefers-color-scheme: dark) {
+      svg { color: #e6edf3 }
+      .note { fill: #b1bac4 }
+    }
+  </style>
+  <path d="M8 46H270 M370 46H632" opacity=".45"/>
+  <text class="label" x="8" y="30">First session</text>
+  <text class="label" x="370" y="30">Next session</text>
+  <text class="code" x="8" y="79">$ pytest</text>
+  <text class="note" x="8" y="106">Missing dependency</text>
+  <text class="code" x="8" y="146">$ uv run pytest</text>
+  <text class="note" x="8" y="173">Tests passed</text>
+  <path d="M278 108H362m-9 -8 9 8-9 8"/>
+  <text class="note" x="320" y="91" text-anchor="middle">Recall</text>
+  <text x="370" y="79">Check project settings</text>
+  <text class="code note" x="370" y="106">pyproject.toml</text>
+  <text class="code" x="370" y="146">$ uv run pytest</text>
+  <text class="note" x="370" y="173">Check the new result</text>
+</svg>

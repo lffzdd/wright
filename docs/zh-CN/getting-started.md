@@ -1,0 +1,29 @@
+# 快速开始
+
+[用户指南](README.md) · [English](../getting-started.md)
+
+先安装 Git 和 [uv](https://docs.astral.sh/uv/)。Wright 需要 Python 3.10 或更高版本。执行一次以下命令即可安装 `wright`。
+
+```bash
+git clone https://github.com/lffzdd/wright.git
+cd wright
+uv tool install .
+```
+
+## 完成第一个任务
+
+1. 在你要处理的项目目录打开终端，运行 `wright --interface-language zh-CN`。使用本地 Web 控制台期间保持终端运行。语言偏好会保存，以后直接运行 `wright` 即可。
+2. 进入 **设置 → 模型**，填写厂商的 API Key，选择模型。使用 ChatGPT 或自定义服务时，参阅[模型配置](models.md)。
+
+   ![在设置的模型页展开 DeepSeek，输入 API Key 后选择保存并验证](../assets/guides/getting-started.zh.png)
+
+3. 新建会话。如果希望 Wright 读到 Git 仓库里未提交的改动，选择 **当前检出**。也可以试试[隔离工作树](worktrees.md)。
+4. 发送「请读 README，告诉我怎么运行测试，注明文件出处，不要修改文件」。对照文件检查回答，再点击回复下方的 **查看模型请求**，检查模型收到的内容。
+
+接下来如果要运行测试，批准前核对命令和目录。Windows 11 用户请先[初始化沙箱](permissions.md)。
+
+## 换到终端继续
+
+先关闭活跃会话。在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
+
+用 `--workspace DIR` 指定项目，用 `--model MODEL` 覆盖默认模型。接下来可以试试[在新会话中验证一条记忆](memory.md)。
