@@ -19,7 +19,7 @@ function StepRow({ step, sessionId, enter, live, thinking }: {
   const callId = step.item ? step.item.call_id || step.item.id : step.tool?.call_id;
   if (step.name !== "spawn_agent" || !callId) return card;
   // A delegation's own work sits right under the call that started it.
-  return <>{card}<SubagentProgress callId={callId} sessionId={sessionId} /></>;
+  return <>{card}<SubagentProgress callId={callId} /></>;
 }
 
 /**

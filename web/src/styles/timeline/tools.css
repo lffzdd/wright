@@ -54,6 +54,8 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); }
 .tool-card-body .cv-body { padding: 6px 0; font: 12px/1.7 var(--font-mono); }
 .tool-card-body .cv-row:hover, .tool-card-body .cv-row:hover .cv-num { background: var(--hover); }
+/* Code without a line-number gutter (JSON results) lines up with the card's text, not its border. */
+.tool-card-body .cv-row > .cv-src:first-child { padding-left: 12px; }
 .tool-card-body:hover > .tool-toolbar, .tool-card-body > .tool-toolbar:focus-within { opacity: 1; }
 .tool-card-body > .tool-toolbar .text-button { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 2px 8px; }
 .tool-card-body .diff-body > div { display: grid; grid-template-columns: 40px 40px 18px auto; padding: 0 16px 0 0; border: 0; }
@@ -730,4 +732,10 @@ a.web-hit-title:hover { color: var(--accent); }
 .subagent-error { color: var(--danger); margin-top: 2px; }
 .subagent-body { display: grid; gap: 2px; padding: 6px 8px 0 24px; }
 .subagent-body .tl-indent { grid-column: auto; }
-.subagent-answer { padding: 4px 6px; }
+.subagent-section { display: grid; gap: 2px; padding: 4px 6px; }
+.subagent-section-label { color: var(--text-muted); font-size: var(--text-xs); }
+.subagent-task-text { margin: 0; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.subagent-answer { min-width: 0; }
+.agent-output-task { margin: 0; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-output-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
+.agent-output-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }

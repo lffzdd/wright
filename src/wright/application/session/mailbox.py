@@ -100,15 +100,22 @@ class InteractionMailbox:
                 raise
         return item
 
-    def wait(self, item: InteractionRequest, *, validator=None, resolve=None) -> Any:
-        if validator is None:
+    def wait(self, item: InteractionRequest, *, validator=None, resolve=None, cancelled=None, cancel=None) -> Any:
+        """Block until answered. ``cancelled`` says the asker stopped wanting an answer
+        (a stopped subagent); the request is then cancelled, which denies a permission."""
+        if validator is None and cancelled is None:
             item.done.wait()
-        else:
-            while not item.done.wait(timeout=0.1):
-                try:
-                    validator()
-                except Exception:
-                    (resolve or self.resolve)(item.request_id, "deny")
+            return item.answer
+        while not item.done.wait(timeout=0.1):
+            if cancelled is not None and cancelled():
+                (cancel or self.cancel)(item.request_id)
+                continue
+            if validator is None:
+                continue
+            try:
+                validator()
+            except Exception:
+                (resolve or self.resolve)(item.request_id, "deny")
         return item.answer
 
     def request(self, kind: InteractionKind, payload: dict[str, Any]) -> Any:
@@ -163,6 +170,22 @@ class InteractionMailbox:
                 if item.state in {"pending", "committing"}
             ]
 
+    def cancel(
+        self,
+        request_id: str,
+        *,
+        before_wake: Callable[[InteractionRequest], None] | None = None,
+    ) -> bool:
+        """Cancel one pending request; False if it was already answered or cancelled."""
+        with self._lock:
+            item = self._requests.get(request_id)
+            if item is None or item.state != "pending":
+                return False
+            self._pending = deque(pending for pending in self._pending if pending.request_id != request_id)
+            cancelled = self._take_cancelled_unlocked([item])
+        self._wake_cancelled(cancelled, before_wake)
+        return True
+
     def cancel_pending(
         self,
         *,
@@ -170,12 +193,21 @@ class InteractionMailbox:
     ) -> list[InteractionRequest]:
         with self._lock:
             pending = [item for item in self._requests.values() if item.state == "pending"]
-            for item in pending:
-                item.answer = "deny" if item.kind == "permission" else None
-                item.state = "cancelled"
-                self._requests.pop(item.request_id, None)
             self._pending.clear()
-            callback = self._on_resolved
+            cancelled = self._take_cancelled_unlocked(pending)
+        self._wake_cancelled(cancelled, before_wake)
+        return pending
+
+    def _take_cancelled_unlocked(self, items: list[InteractionRequest]):
+        for item in items:
+            item.answer = "deny" if item.kind == "permission" else None
+            item.state = "cancelled"
+            self._requests.pop(item.request_id, None)
+        return items, self._on_resolved
+
+    @staticmethod
+    def _wake_cancelled(cancelled, before_wake: Callable[[InteractionRequest], None] | None) -> None:
+        pending, callback = cancelled
         for item in pending:
             if callback is not None:
                 try:
@@ -187,7 +219,6 @@ class InteractionMailbox:
             if before_wake is not None:
                 before_wake(item)
             item.done.set()
-        return pending
 
     def close(self, *, before_wake: Callable[[InteractionRequest], None] | None = None) -> None:
         with self._lock:

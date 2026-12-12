@@ -6,6 +6,11 @@ import { createContext } from "react";
  * its outline id. When `contextId` is not on screen, `tocId` is the fallback.
  * `request` changes on every ask.
  */
-export type RevealCall = { callId?: string; contextId?: string; tocId?: string; request: number };
+export type RevealCall = {
+  callId?: string; contextId?: string; tocId?: string;
+  /** A subagent card to open instead of the tool card: `callId` is then the spawn call, to unfold its turn. */
+  agentTaskId?: string;
+  request: number;
+};
 
 export const RevealCallContext = createContext<RevealCall | null>(null);

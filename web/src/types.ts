@@ -107,6 +107,10 @@ export type AgentView = {
   step_budget?: number | null;
   total_tokens?: number | null;
   error?: string;
+  /** The child's final answer, once it has one. */
+  result?: string;
+  parent_id?: string;
+  cost_usd?: number | null;
   request_usage?: {
     prompt_tokens: number | null;
     completion_tokens: number | null;
@@ -442,7 +446,7 @@ export type Snapshot = {
   subagents?: Array<{
     task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string; task?: string;
     ended_at?: string | number | null; steps_used?: number; step_budget?: number; total_tokens?: number | null;
-    error?: string;
+    error?: string; result?: string; cost_usd?: number | null;
   }>;
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
@@ -774,7 +778,11 @@ export type ModelUsageView = {
 };
 
 /** Where the conversation should scroll: an exact row, else the turn's prompt. */
-export type MessageTarget = { contextId?: string; tocId?: string };
+/** What one subagent did, laid out like the session's timeline, and the ids of its model requests. */
+export type SubagentTimeline = { task_id: string; items: TimelineItem[]; requests: string[] };
+
+/** Something to show in the conversation; `agentTaskId` opens that subagent's card under its spawn call. */
+export type MessageTarget = { contextId?: string; tocId?: string; callId?: string; agentTaskId?: string };
 
 /** An interactive shell the person opened; it belongs to the project, not to a session. */
 export type UserTerminal = {

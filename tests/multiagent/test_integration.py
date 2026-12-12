@@ -237,6 +237,8 @@ def test_spawn_emits_structured_lifecycle_events(tmp_path):
     # The UI places the child under the spawn_agent call that started it.
     assert {event["tool_call_id"] for event in events} == {"call_1"}
     assert events[-1]["step_budget"] > 0 and events[-1]["error"] == ""
+    # The card shows the child's answer without waiting for a snapshot.
+    assert events[0]["result"] == "" and events[-1]["result"] == "done"
 
 
 def test_child_runtime_cannot_leave_background_processes(tmp_path):
@@ -306,3 +308,68 @@ def test_child_approval_names_the_child_and_stays_off_the_root_turn(tmp_path):
     # No event shows the child's call as the root agent's own.
     child_calls = [e for e in publisher.retained_events() if e.type.startswith("tool.") and e.payload.get("name") == "write"]
     assert child_calls and all(e.payload.get("agent_task_id") == child_id for e in child_calls)
+
+
+def test_stopping_a_child_withdraws_its_open_approval(tmp_path):
+    import threading
+
+    from wright.application.session_runtime.events import SessionEvents
+    from wright.application.session_runtime.interaction import RoutedPrompter
+    from wright.application.session_runtime.publisher import EventPublisher
+    from wright.application.tool_execution.approval import InteractiveApprovalHandler
+    from wright.infrastructure.tools.file import write_file_tool
+    from wright.interfaces.interaction import InteractionBroker
+
+    llm = ScriptLLM([
+        _tool("spawn_agent", task="write it"),
+        _tool("write", file="note.txt", content="hi"),
+        _final("child should not get here"),
+        _final("root done"),
+    ])
+    publisher = EventPublisher(project_id="project", session_id="root")
+    events = SessionEvents(publisher)
+    broker = InteractionBroker(publisher)
+    asked = threading.Event()
+
+    _, inbox = publisher.subscribe()
+
+    def answer_root_only():
+        while not asked.is_set():
+            event = inbox.get(timeout=5)
+            if event.type != "interaction.requested":
+                continue
+            if event.payload.get("agent_task_id"):
+                asked.set()  # The child's question is left open, as a person away would.
+            else:
+                broker.resolve(event.payload["request_id"], "allow_once")
+
+    threading.Thread(target=answer_root_only, daemon=True).start()
+    permission_workflow = AuthorizationWorkflow(
+        PermissionPolicy(PermissionSettings(mode="default")),
+        approval_handler=InteractiveApprovalHandler(RoutedPrompter(broker), notify_phase=events.on_tool_phase),
+    )
+    session = Session.create("root", tmp_path)
+    tools = build_agent_tools(
+        llm, [write_file_tool], max_depth=1, permission_workflow=permission_workflow, publisher=publisher,
+    )
+    agent = create_agent(llm, tools, session, permission_workflow=permission_workflow, events=events)
+    outcome: list[str] = []
+    runner = threading.Thread(target=lambda: outcome.append(agent.run("go")))
+    runner.start()
+    assert asked.wait(5)
+    child_id = session.control_plane.tree(session.agent_root_turn_id)[0]["id"]
+
+    session.control_plane.request_cancel(child_id, "Stopped by the user")
+    runner.join(10)
+
+    assert not runner.is_alive()
+    assert not (tmp_path / "note.txt").exists()
+    assert session.control_plane.get(child_id).status == "cancelled"
+    assert broker.snapshot() == []
+    withdrawn = [e for e in publisher.retained_events() if e.type == "interaction.resolved"]
+    assert withdrawn[-1].payload["status"] == "cancelled"
+    # The parent reads that the child was stopped, not that someone refused the call.
+    record = session.control_plane.get(child_id)
+    assert record.error == "Stopped by the user"
+    assert "write cancelled before it was approved" in record.result
+    assert "Permission denied" not in record.result

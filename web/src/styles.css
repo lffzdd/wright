@@ -5,6 +5,7 @@
 @import "./styles/timeline/frame.css";
 @import "./styles/timeline/messages.css";
 @import "./styles/timeline/tools.css";
+@import "./styles/timeline/subagents.css";
 @import "./styles/timeline/outline.css";
 @import "./styles/interactions.css";
 @import "./styles/composer.css";

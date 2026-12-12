@@ -28,6 +28,18 @@ TERMINAL_AGENT_TASK_STATUSES = frozenset({
 })
 
 
+# Delegations whose transcript is kept for display; older ones keep their record only.
+TRANSCRIPTS_KEPT = 32
+
+# How much of a subagent's final answer the page shows under its card.
+RESULT_PREVIEW_CHARS = 8000
+
+
+def result_preview(text: str) -> str:
+    """A subagent's answer for display, cut at RESULT_PREVIEW_CHARS."""
+    return text if len(text) <= RESULT_PREVIEW_CHARS else text[:RESULT_PREVIEW_CHARS] + "…"
+
+
 class AgentControlError(ValueError):
     pass
 
@@ -260,6 +272,8 @@ class AgentControlPlane:
         self.config = config or AgentControlConfig()
         self._tasks: dict[str, AgentTaskRecord] = {}
         self._cancel_events: dict[str, threading.Event] = {}
+        # Display only: the child's live session while it runs, then a copy of its records.
+        self._transcripts: dict[str, Any] = {}
         self._counter = 0
         self._lock = threading.RLock()
         self._on_change: Callable[[], None] | None = None
@@ -521,9 +535,41 @@ class AgentControlPlane:
             for record in records:
                 self._tasks.pop(record.id, None)
                 self._cancel_events.pop(record.id, None)
+                self._transcripts.pop(record.id, None)
                 removed += 1
             if removed >= overflow:
                 break
+
+    def attach_transcript(self, task_id: str, source: Any) -> None:
+        """Point a delegation at what it did: its live session, or a copy once it ends."""
+        with self._lock:
+            self._require(task_id)
+            self._transcripts[task_id] = source
+            self._trim_transcripts_unlocked()
+
+    def transcript(self, task_id: str) -> Any | None:
+        with self._lock:
+            return self._transcripts.get(task_id)
+
+    def transcripts(self) -> dict[str, Any]:
+        """Every kept transcript by task id, for saving."""
+        with self._lock:
+            return dict(self._transcripts)
+
+    def _trim_transcripts_unlocked(self) -> None:
+        overflow = len(self._transcripts) - TRANSCRIPTS_KEPT
+        if overflow <= 0:
+            return
+        finished = sorted(
+            (
+                task_id for task_id in self._transcripts
+                if task_id not in self._tasks
+                or self._tasks[task_id].status in TERMINAL_AGENT_TASK_STATUSES
+            ),
+            key=lambda task_id: self._tasks[task_id].created_at if task_id in self._tasks else 0.0,
+        )
+        for task_id in finished[:overflow]:
+            self._transcripts.pop(task_id, None)
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:

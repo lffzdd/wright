@@ -31,8 +31,10 @@ class FileRequestLog:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.Lock()
-        # What this process last wrote; a new process starts with a full request.
-        self._last_entries: list[str] = []
+        # What this process last wrote for each agent; a new process starts with a full request.
+        # Agents differ by ``agent_task_id`` ("" for the main one), so a subagent's requests
+        # between the main agent's do not make the next main request be written in full.
+        self._last_entries: dict[str, list[str]] = {}
         self._known_tools: set[str] = set()
 
     def record(self, request: dict[str, Any]) -> str:
@@ -41,9 +43,10 @@ class FileRequestLog:
         tools = list(request.get("tools") or ())
         keys = [_key(entry) for entry in entries]
         tools_hash = hashlib.sha256(_key(tools).encode("utf-8")).hexdigest()[:16]
+        lane = str(request.get("agent_task_id") or "")
         with self._lock:
             keep = 0
-            for old, new in zip(self._last_entries, keys, strict=False):
+            for old, new in zip(self._last_entries.get(lane, []), keys, strict=False):
                 if old != new:
                     break
                 keep += 1
@@ -59,7 +62,7 @@ class FileRequestLog:
             if tools_hash not in self._known_tools:
                 line["tools"] = tools
             self._append(line)
-            self._last_entries = keys
+            self._last_entries[lane] = keys
             self._known_tools.add(tools_hash)
         return request_id
 
@@ -70,7 +73,7 @@ class FileRequestLog:
     def read(self, request_id: str) -> dict[str, Any] | None:
         if not self.path.is_file():
             return None
-        entries: list[Any] = []
+        lanes: dict[str, list[Any]] = {}
         tools: dict[str, list[Any]] = {}
         found: dict[str, Any] | None = None
         with self._lock, self.path.open(encoding="utf-8") as handle:
@@ -79,7 +82,7 @@ class FileRequestLog:
                     line = json.loads(raw)
                 except json.JSONDecodeError:
                     # A crash can leave half a line; the requests after it still read.
-                    entries = []
+                    lanes = {}
                     continue
                 if line.get("kind") == "response":
                     if found is not None and line.get("id") == request_id:
@@ -88,7 +91,9 @@ class FileRequestLog:
                     continue
                 if line.get("kind") != "request":
                     continue
-                entries = entries[: int(line.get("keep") or 0)] + list(line.get("append") or ())
+                lane = str(line.get("agent_task_id") or "")
+                entries = lanes.get(lane, [])[: int(line.get("keep") or 0)] + list(line.get("append") or ())
+                lanes[lane] = entries
                 if "tools" in line:
                     tools[str(line.get("tools_hash"))] = list(line["tools"])
                 if line.get("id") == request_id:

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
@@ -6,6 +7,7 @@ import pytest
 
 from wright.application.composition.runtime import _price_book
 from wright.domain.model.llm import UsageEvent, UsageRecord
+from wright.domain.model.llm.catalog import ModelRoute
 from wright.domain.model.llm.pricing import (
     ModelPrice,
     PriceBook,
@@ -115,6 +117,24 @@ def test_client_prices_usage_with_the_model_of_the_request():
     client.price_book = PriceBook()
     assert client._priced(UsageEvent(usage), "gpt-5").cost_usd == pytest.approx(1.25)
     assert client._priced(UsageEvent(usage), "unknown-model").cost_usd is None
+
+
+def test_requests_on_a_plan_sign_in_cost_nothing():
+    # A ChatGPT plan is not billed per request: a list price would overstate spend
+    # and count against the monthly API budget.
+    route = ModelRoute(
+        ref="gpt-5", model="gpt-5", provider="openai", base_url="https://api.openai.com/v1",
+        api_key="token", protocol="responses", context_limit=272000, auth="chatgpt",
+    )
+    usage = {"prompt_tokens": 1_000_000, "completion_tokens": 0}
+    client = LLMClient.for_route(route)
+    assert client._priced(UsageEvent(usage), "gpt-5").cost_usd == 0.0
+    client.price_book = PriceBook()
+    assert client._priced(UsageEvent(usage), "gpt-5").cost_usd == 0.0
+    assert client._cost_bound("gpt-5", 4096) == 0.0  # a monthly API budget never blocks plan requests
+    keyed = LLMClient.for_route(replace(route, auth="api_key"))
+    keyed.price_book = PriceBook()
+    assert keyed._priced(UsageEvent(usage), "gpt-5").cost_usd == pytest.approx(1.25)
 
 
 def test_session_totals_keep_cost_unknown_once_any_request_was_unpriced(tmp_path):

@@ -24,13 +24,14 @@ function Reply({ response }: { response: NonNullable<RecordedRequest["response"]
 }
 
 /** A turn's logged request ids, which one is shown, and a loader for it. */
-function useTurnRequests(sessionId: string, turn: number) {
+function useTurnRequests(sessionId: string, turn: number, requestIds?: readonly string[]) {
   const [ids, setIds] = useState<string[] | null>(null);
   // Null until picked: the last request, the one that produced the reply on screen.
   const [picked, setPicked] = useState<number | null>(null);
   // Results by request id, so a slow earlier load cannot show under a later pick.
   const [results, setResults] = useState<Record<string, RecordedRequest>>({});
-  const idsLoad = useMemo(() => api.turnRequests(sessionId, turn).then((result) => result.requests), [sessionId, turn]);
+  const idsLoad = useMemo(() => (requestIds ? Promise.resolve([...requestIds])
+    : api.turnRequests(sessionId, turn).then((result) => result.requests)), [sessionId, turn, requestIds]);
   useEffect(() => {
     let current = true;
     idsLoad.then((list) => { if (current) setIds(list); }).catch(() => { if (current) setIds([]); });
@@ -50,15 +51,17 @@ function useTurnRequests(sessionId: string, turn: number) {
   return { total, index, setIndex: setPicked, load, shown: id ? results[id] ?? null : null };
 }
 
-/** Every model request of one turn, one at a time, in the full-request layout. */
-export function RequestHistoryDialog({ sessionId, turn, onClose }: {
+/** Every model request of one turn, or of one subagent, one at a time, in the full-request layout. */
+export function RequestHistoryDialog({ sessionId, turn = 0, requestIds, onClose }: {
   sessionId: string;
   /** Which user turn, counted from 0 in the order the timeline shows them. */
-  turn: number;
+  turn?: number;
+  /** These requests instead of a turn's, such as a subagent's. */
+  requestIds?: readonly string[];
   onClose: () => void;
 }) {
   const tr = useT();
-  const { total, index, setIndex, load, shown: reply } = useTurnRequests(sessionId, turn);
+  const { total, index, setIndex, load, shown: reply } = useTurnRequests(sessionId, turn, requestIds);
   const label = (id: string) => {
     const key = `web.context_category.${id}`;
     const translated = tr(key);

@@ -107,7 +107,8 @@ export const ToolCard = memo(function ToolCard({
     phaseRef.current = phase;
   }, [phase]);
   // `request` changes on every ask, so asking again re-opens a card the person folded.
-  const revealId = reveal?.callId;
+  // A reveal aimed at a subagent opens its card, not the spawn_agent call above it.
+  const revealId = reveal?.agentTaskId ? undefined : reveal?.callId;
   const revealRequest = reveal?.request;
   useEffect(() => {
     if (revealId && callId && revealId === callId) setToggled(true);

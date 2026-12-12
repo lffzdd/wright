@@ -18,6 +18,10 @@ from uuid import uuid4
 
 from ...core.git import head_branch
 from ...core.logger import get_logger
+from ...domain.model.agent.control import (
+    TERMINAL_AGENT_TASK_STATUSES,
+    AgentControlError,
+)
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.session import HistoryRewriteError
@@ -29,6 +33,7 @@ from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.references import capture_turn_references
+from ..workspace.timeline import project_subagent_timeline
 from .runner import RuntimeShutdown, SessionRunner
 from .title import first_user_request, generate_title, is_unlabeled
 
@@ -1109,6 +1114,25 @@ class SessionService:
         # Test doubles of the runtime may carry neither choices nor settings.
         settings = getattr(self.runtime, "settings", None)
         return available_models("", settings.llm.models if settings is not None else ())
+
+    def subagent_timeline(self, task_id: str) -> dict[str, Any]:
+        """What one subagent did, read live while it runs; for its card and side view."""
+        view = project_subagent_timeline(self.runtime.session_state, task_id)
+        if view is None:
+            raise SessionServiceError(f"no transcript kept for subagent {task_id}")
+        return view
+
+    def cancel_subagent(self, task_id: str) -> dict[str, Any]:
+        """Ask one subagent, and any it started, to stop; the parent hears it as a cancelled delegation."""
+        plane = self.runtime.session_state.control_plane
+        try:
+            record = plane.get(task_id)
+        except AgentControlError as exc:
+            raise SessionServiceError(f"no such subagent: {task_id}") from exc
+        if record.status not in TERMINAL_AGENT_TASK_STATUSES:
+            plane.request_cancel(task_id, "Stopped by the user")
+        record = plane.get(task_id)
+        return {"task_id": task_id, "status": record.status, "cancel_requested": record.cancel_requested}
 
     def activity(self) -> dict[str, Any]:
         """Canonical execution projection for every interface.

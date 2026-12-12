@@ -57,14 +57,14 @@ class InteractionHub:
     def closed(self) -> bool:
         return self._mailbox.closed
 
-    def request(self, kind: InteractionKind, payload: dict[str, Any], *, validator=None) -> Any:
+    def request(self, kind: InteractionKind, payload: dict[str, Any], *, validator=None, cancelled=None) -> Any:
         item = self._mailbox.begin(kind, payload)
         if item is None:
             return "deny" if kind == "permission" else None
         interrupt = self._interrupt
         if interrupt is not None:
             interrupt()
-        return self._mailbox.wait(item, validator=validator, resolve=self.resolve)
+        return self._mailbox.wait(item, validator=validator, resolve=self.resolve, cancelled=cancelled)
 
     def poll(self) -> InteractionRequest | None:
         return self._mailbox.poll()
@@ -101,15 +101,17 @@ class InteractionBroker:
     ) -> None:
         self._mailbox.set_persistence(on_requested, on_resolved)
 
-    def request(self, kind: InteractionKind, payload: dict[str, Any], *, validator=None) -> Any:
+    def request(self, kind: InteractionKind, payload: dict[str, Any], *, validator=None, cancelled=None) -> Any:
         item = self._mailbox.begin(kind, payload)
         if item is None:
             return "deny" if kind == "permission" else None
         event_payload = dict(payload)
         event_payload.update({"request_id": item.request_id, "kind": kind})
         self.publisher.publish("interaction.requested", event_payload)
-        answer = self._mailbox.wait(item, validator=validator, resolve=self.resolve)
-        return answer
+        return self._mailbox.wait(
+            item, validator=validator, resolve=self.resolve, cancelled=cancelled,
+            cancel=lambda request_id: self._mailbox.cancel(request_id, before_wake=self._publish_cancelled),
+        )
 
     def resolve(self, request_id: str, answer: Any) -> bool:
         pending = {

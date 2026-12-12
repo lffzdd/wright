@@ -59,7 +59,8 @@ Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调�
   可以在这一轮的多次调用之间切换，token 总数用服务商对这次调用的实际计数。
 - 保留天数由 `logging.request_days` 决定（默认 14，0 表示不记录）；运行时启动时删除超过期限未写入的文件。
   `--no-session-persistence` 时不记录。
-- 只记录主 Agent 的请求；子 Agent 还没有接入。
+- 子 Agent 的请求也写进父会话的文件，带 `agent_task_id`；增量按 Agent 分开计算，
+  子 Agent 的请求夹在中间不会让主 Agent 的下一次请求整份重写。
 - 记录失败只写日志，不影响这一轮。
 
 ## 配置命令 Hook

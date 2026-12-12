@@ -32,6 +32,10 @@ describe("context panel", () => {
     rerender(<ContextPanel breakdown={breakdown}
       usage={usage({ prompt_tokens: 400000, cache_read_tokens: 308000, cost_usd: 0.2849 })} historyOnly={false} />);
     expect(cards().slice(2)).toEqual([["Cache hits", "308K77%"], ["Cost", "$0.28"]]);
+    // A ChatGPT plan bills nothing per token: say so instead of "$0.00".
+    rerender(<ContextPanel breakdown={breakdown}
+      usage={usage({ prompt_tokens: 400000, cache_read_tokens: 0, cost_usd: 0 })} historyOnly={false} />);
+    expect(cards()[3]).toEqual(["Cost", "No charge"]);
     // Totals come from the provider, so they are not called an estimate.
     expect(document.querySelector(".ctx-usage .ctx-stats")?.getAttribute("title")).toBe("provider count");
   });

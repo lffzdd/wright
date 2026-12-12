@@ -5,7 +5,7 @@ import type {
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
-  SettingScope, SkillSwitchesView, Snapshot, UserTerminal, UserTerminalsView,
+  SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
@@ -214,6 +214,10 @@ export const api = {
   /** Only called for servers the snapshot marks `toggleable`. */
   contextRequest: (sessionId: string, raw = false) => json<ContextRequest>(`/api/v1/sessions/${sessionId}/context/request${raw ? "?raw=true" : ""}`),
   turnRequests: (sessionId: string, ordinal: number) => json<{ requests: string[] }>(`/api/v1/sessions/${sessionId}/turns/${ordinal}/requests`),
+  subagentTimeline: (sessionId: string, taskId: string, projectId?: string) => json<SubagentTimeline>(
+    sessionRead(sessionId, `agents/${encodeURIComponent(taskId)}/timeline`, projectId)),
+  cancelSubagent: (sessionId: string, taskId: string) => json<{ task_id: string; status: string }>(
+    `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),

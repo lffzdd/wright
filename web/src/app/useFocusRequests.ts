@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import type { InspectorTab } from "../components/inspector/Inspector";
 
-export type CallFocus = { sessionId: string; callId?: string; contextId?: string; tocId?: string; request: number };
+export type CallFocus = {
+  sessionId: string; callId?: string; contextId?: string; tocId?: string; agentTaskId?: string; request: number;
+};
 export type FileFocus = { sessionId: string; path: string; line?: number; request: number };
 export type TabRequest = { tab: InspectorTab; request: number };
 

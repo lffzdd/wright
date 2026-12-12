@@ -8,6 +8,7 @@ Output events stay on ``SessionEvents`` and are injected separately.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from ...domain.policy.permission.types import PermissionPrompt, PermissionResponse
@@ -59,12 +60,25 @@ class RoutedPrompter:
         self._interaction = interaction
         self._fallback: UserPrompter = fallback or DeniedPrompter()
         self._origin: dict[str, Any] = {}
+        self._cancelled: Callable[[], bool] | None = None
 
-    def with_origin(self, origin: dict[str, Any]) -> RoutedPrompter:
-        """The same router, labelling each question with who asks (a child agent)."""
+    def with_origin(self, origin: dict[str, Any], *, cancelled: Callable[[], bool] | None = None) -> RoutedPrompter:
+        """The same router, labelling each question with who asks (a child agent).
+
+        ``cancelled`` withdraws a waiting question once that asker is stopped.
+        """
         routed = RoutedPrompter(self._interaction, fallback=self._fallback)
         routed._origin = {**self._origin, **origin}
+        routed._cancelled = cancelled or self._cancelled
         return routed
+
+    def _wait_kwargs(self, validator=None) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {}
+        if validator is not None:
+            kwargs["validator"] = validator
+        if self._cancelled is not None:
+            kwargs["cancelled"] = self._cancelled
+        return kwargs
 
     def _on_collector_thread(self) -> bool:
         check = getattr(self._interaction, "is_collector_thread", None)
@@ -81,8 +95,7 @@ class RoutedPrompter:
         if validator is not None:
             validator()
         if interaction is not None and not self._on_collector_thread():
-            kwargs = {"validator": validator} if validator is not None else {}
-            answer = interaction.request("permission", payload, **kwargs)
+            answer = interaction.request("permission", payload, **self._wait_kwargs(validator))
             return answer if isinstance(answer, PermissionResponse) else str(answer)
         answer = self._fallback.prompt_permission(permission_prompt)
         if validator is not None:
@@ -98,6 +111,6 @@ class RoutedPrompter:
         payload = {"question": question, "context": context, "options": list(options)}
         interaction = self._interaction
         if interaction is not None and not self._on_collector_thread():
-            answer = interaction.request("ask_user", payload)
+            answer = interaction.request("ask_user", payload, **self._wait_kwargs())
             return str(answer) if answer is not None else None
         return self._fallback.prompt_user(question, context, options)

@@ -83,7 +83,6 @@ function scalar(value: unknown): string {
  * folded below. Anything else is shown as highlighted JSON.
  */
 export function StructuredOutput({ value }: { value: unknown }) {
-  const tr = useT();
   if (!value || typeof value !== "object" || Array.isArray(value)) return <Expandable><JsonView value={value} /></Expandable>;
   const record = value as Record<string, unknown>;
   const title = firstText(record, TITLE_KEYS);
@@ -110,13 +109,19 @@ export function StructuredOutput({ value }: { value: unknown }) {
       {(prose.length > 1 || fields.length > 0 || title) && <div className="so-label">{key}</div>}
       <Expandable>{markdown ? <div className="markdown-body"><MarkdownContent content={text} /></div> : <pre className="so-text">{text}</pre>}</Expandable>
     </section>)}
-    <details className="so-raw" onToggle={(event) => {
-      if (!event.currentTarget.open) return;
-      const panel = event.currentTarget.lastElementChild;
-      if (panel instanceof HTMLElement) panel.scrollIntoView({ block: "nearest" });
-    }}>
-      <summary><CaretDown size={11} aria-hidden="true" />{tr("web.output.raw")}</summary>
-      <JsonView value={record} />
-    </details>
+    <RawData value={record} />
   </div>;
+}
+
+/** The full JSON, folded under a "Raw data" toggle at the foot of a laid-out result. */
+export function RawData({ value }: { value: unknown }) {
+  const tr = useT();
+  return <details className="so-raw" onToggle={(event) => {
+    if (!event.currentTarget.open) return;
+    const panel = event.currentTarget.lastElementChild;
+    if (panel instanceof HTMLElement) panel.scrollIntoView({ block: "nearest" });
+  }}>
+    <summary><CaretDown size={11} aria-hidden="true" />{tr("web.output.raw")}</summary>
+    <JsonView value={value} />
+  </details>;
 }

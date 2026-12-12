@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...domain.model.agent.control import result_preview
 from ...domain.model.session import (
     COMPACT_SUMMARY_SOURCE,
     TERMINAL_RUN_STATUSES,
     USER_AUTHORED_SOURCES,
     USER_INTERJECTION_SOURCE,
+    DelegatedTranscript,
     compact_summary_text,
 )
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
@@ -294,9 +296,30 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "steps_used": item.get("steps_used") or 0,
             "step_budget": item.get("step_budget") or 0,
             "total_tokens": usage.get("total_tokens"),
+            "cost_usd": usage.get("cost_usd"),
             "error": str(item.get("error") or "")[:500],
+            "result": result_preview(str(item.get("result") or "")),
         })
     return projected
+
+
+def project_subagent_timeline(session: Any, task_id: str) -> dict[str, Any] | None:
+    """What one delegation did, laid out like the session's own timeline.
+
+    A child still running is read from a copy of its live session; a finished one
+    from the records kept when it ended. None when the delegation keeps none.
+    """
+    plane = getattr(session, "control_plane", None)
+    read = getattr(plane, "transcript", None)
+    source = read(task_id) if callable(read) else None
+    if source is None:
+        return None
+    copy = source if isinstance(source, DelegatedTranscript) else DelegatedTranscript.of(source)
+    requests = [
+        str(turn.parsed["request_id"]) for turn in copy.turns
+        if isinstance(getattr(turn, "parsed", None), dict) and turn.parsed.get("request_id")
+    ]
+    return {"task_id": task_id, "items": project_timeline(copy), "requests": requests}
 
 
 def _flatten(nodes: list[Any]) -> list[dict[str, Any]]:
@@ -373,7 +396,7 @@ def _text(message: dict[str, Any]) -> str:
     return content.strip() if isinstance(content, str) else ""
 
 
-__all__ = ["project_accessed_files", "project_subagents", "project_timeline", "run_result_fields"]
+__all__ = ["project_accessed_files", "project_subagent_timeline", "project_subagents", "project_timeline", "run_result_fields"]
 
 
 def turn_request_ids(session: Any, ordinal: int) -> list[str]:

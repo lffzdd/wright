@@ -9,11 +9,17 @@ from typing import Any
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
+from ...domain.gateway.request_log import RequestLog
 from ...domain.model.agent import AgentProfile
-from ...domain.model.agent.control import AgentControlError, AgentTaskRecord
+from ...domain.model.agent.control import (
+    AgentControlError,
+    AgentTaskRecord,
+    result_preview,
+)
 from ...domain.model.llm import UsageRecord
-from ...domain.model.session import Session
+from ...domain.model.session import DelegatedTranscript, Session
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_runtime import ToolRuntime
@@ -111,6 +117,20 @@ def _progress_note(messages: Sequence[dict[str, Any]]) -> str:
     return "Stopped before finishing. Work done so far:\n" + body
 
 
+logger = get_logger(__name__)
+
+
+def _keep_transcript(delegation: Any, task_id: str, source: Any) -> None:
+    """Record what the child did for display; never fails the delegation."""
+    attach = getattr(delegation, "attach_transcript", None)
+    if attach is None:
+        return
+    try:
+        attach(task_id, source)
+    except Exception:
+        logger.warning("could not keep the transcript of %s", task_id, exc_info=True)
+
+
 def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
     if runtime.emit_progress is not None:
         runtime.emit_progress({
@@ -124,7 +144,9 @@ def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
             "steps": record.steps_used,
             "step_budget": record.step_budget,
             "usage": record.total_tokens,
+            "cost_usd": record.cost_usd,
             "error": record.error[:500],
+            "result": result_preview(record.result),
         })
 
 
@@ -140,6 +162,7 @@ def make_spawn_agent_tool(
     permission_workflow: AuthorizationWorkflow | None = None,
     publisher: EventPublisher | None = None,
     permission_service=None,
+    request_log: RequestLog | None = None,
 ) -> Tool:
     if depth < 0 or max_depth < 1 or depth >= max_depth:
         raise ValueError("spawn_agent requires 0 <= depth < max_depth")
@@ -216,6 +239,7 @@ def make_spawn_agent_tool(
             permission_workflow=permission_workflow,
             publisher=publisher,
             permission_service=permission_service,
+            request_log=request_log,
         )
 
         workspace_dir = Path(access_scope.origin)
@@ -246,6 +270,7 @@ def make_spawn_agent_tool(
             _emit(runtime, finished)
             return ToolResult.fail(finished.error, data=agent_execution_view(finished))
         delegation.bind_child_session(record.id, child_session.session_id)
+        _keep_transcript(delegation, record.id, child_session)
 
         child_journal = None
         journal_factory = delegation.execution_journal_factory
@@ -310,6 +335,7 @@ def make_spawn_agent_tool(
             permission_workflow.for_agent(
                 notify_phase=child_events.on_tool_phase,
                 origin={"agent_task_id": record.id, "agent_depth": child_depth},
+                cancelled=cancelled,
             )
             if permission_workflow is not None and child_events is not None
             else permission_workflow
@@ -338,6 +364,8 @@ def make_spawn_agent_tool(
             services=None,
             execution_journal=child_journal,
             execution_journal_factory=journal_factory,
+            # The parent's log: each child request is kept beside the parent's, under its own id.
+            request_log=request_log,
         )
 
         def run_child() -> ToolResult:
@@ -369,6 +397,8 @@ def make_spawn_agent_tool(
 
             if task_status != "completed" and not final_answer:
                 final_answer = _progress_note(child_session.messages)
+            # Freeze what it did before anyone hears it ended, so a reader never sees half of it.
+            _keep_transcript(delegation, record.id, DelegatedTranscript.of(child_session))
             # Keep the task live until its process tree has been cleaned up.
             # Root execution-mode changes use this liveness boundary.
             child_commands.close()
@@ -492,6 +522,7 @@ def build_agent_tools(
     enable_scheduling: bool = False,
     publisher: EventPublisher | None = None,
     permission_service=None,
+    request_log: RequestLog | None = None,
 ) -> list[Tool]:
     if depth < 0 or max_depth < 1 or depth > max_depth:
         raise ValueError("requires 0 <= depth <= max_depth and max_depth >= 1")
@@ -509,6 +540,7 @@ def build_agent_tools(
                 permission_workflow=permission_workflow,
                 publisher=publisher,
                 permission_service=permission_service,
+                request_log=request_log,
             )
         )
     # 只有 root 读取全树；子 Agent 只通过自己的 spawn 结果观察直接孩子。

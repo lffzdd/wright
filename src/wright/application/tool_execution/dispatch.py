@@ -482,6 +482,11 @@ class ToolDispatchService:
             audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
         if permission.prompt is not None:
             audit["request_id"] = permission.prompt.request_id
+        if permission.decision != "allow" and permission.prompt is not None and runtime.is_cancelled():
+            # The question was withdrawn because this agent was stopped; nobody refused it.
+            stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")
+            stopped.permission_audit = audit
+            return stopped
         if permission.decision != "allow":
             denied = ToolResult.fail(
                 err=f"Permission denied: {permission.reason}",

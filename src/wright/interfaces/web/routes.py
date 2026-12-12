@@ -233,6 +233,26 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
 
+    @router.get("/sessions/{session_id}/agents/{task_id}/timeline")
+    def subagent_timeline(
+        session_id: str, task_id: str, request: Request, project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """What one subagent did: live while its session is open, else from the saved session."""
+        _require_auth(request, auth)
+        try:
+            return manager.subagent_timeline(session_id, task_id, registered_id=project_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+
+    @router.post("/sessions/{session_id}/agents/{task_id}/cancel")
+    def cancel_subagent(session_id: str, task_id: str, request: Request) -> dict[str, Any]:
+        """Stop one running subagent; the parent Agent carries on with what it reports."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).cancel_subagent(task_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+
     @router.get("/references")
     def references(request: Request, q: str = "") -> dict[str, Any]:
         """Project-file candidates. Does not create a session or read file bytes."""

@@ -4,6 +4,8 @@ import {
   DIFF_PREVIEW_ROWS, DiffBody, DirectoryTree, NumberedContent, PlainOutput, ReadToolbar, SandboxDenialHint,
   SearchResults, TestFailureOutput, WebResults, isNumbered, searchMatches, webHits, type SandboxDenial,
 } from "./ToolBodies";
+import { AGENT_TOOLS, AgentOutput, agentRecord } from "./AgentOutput";
+import { parseJsonOutput } from "./StructuredOutput";
 import { isDirectoryTool } from "./toolKinds";
 
 /** What a tool card's body draws from, worked out once by the card. */
@@ -84,6 +86,8 @@ function ResultView({ view }: { view: ToolView }) {
   if (hits && phase === "succeeded") return <WebResults hits={hits} />;
   if (content !== null && isNumbered(content)) return <NumberedContent text={content} path={path} />;
   if (!body) return null;
+  const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
+  if (agent) return <AgentOutput name={view.name} record={agent} />;
   if (view.family === "edit") return <DiffBody text={body} limit={DIFF_PREVIEW_ROWS} path={path} />;
   return <TextOutput view={view} structured />;
 }

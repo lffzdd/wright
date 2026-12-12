@@ -53,6 +53,9 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     step_budget: count(payload.step_budget),
     total_tokens: count(payload.usage),
     error: String(payload.error ?? ""),
+    result: String(payload.result ?? ""),
+    parent_id: typeof payload.parent_id === "string" ? payload.parent_id : "",
+    cost_usd: count(payload.cost_usd),
   };
   const agents = state.agents ?? [];
   const found = agents.some((agent) => agent.task_id === taskId);
@@ -61,9 +64,10 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     ? agents.map((agent) => (agent.task_id === taskId ? { ...agent, ...fields } : agent))
     : [...agents, { task_id: taskId, depth, content: "", tools: [], ...fields }];
   const summary = {
-    task_id: taskId, parent_id: (payload.parent_id as string | null) ?? null, tool_call_id: fields.tool_call_id,
+    task_id: taskId, parent_id: fields.parent_id || null, tool_call_id: fields.tool_call_id,
     depth, status: fields.status, task: fields.task, steps_used: fields.steps ?? 0,
     step_budget: fields.step_budget ?? 0, total_tokens: fields.total_tokens, error: fields.error,
+    result: fields.result, cost_usd: fields.cost_usd,
   };
   const subagents = state.subagents ?? [];
   const listed = subagents.some((item) => item.task_id === taskId);

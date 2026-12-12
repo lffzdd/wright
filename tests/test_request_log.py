@@ -41,6 +41,26 @@ def test_a_request_is_stored_as_a_change_on_the_previous_one(tmp_path):
     assert log.read("req_missing") is None
 
 
+def test_a_subagent_between_main_requests_keeps_both_stored_as_changes(tmp_path):
+    path = tmp_path / "s.jsonl"
+    log = FileRequestLog(path)
+    main = [_entry("system"), _entry("task")]
+    child = [_entry("child system"), _entry("child task")]
+    first = log.record({"entries": main, "tools": []})
+    sub = log.record({"entries": child, "tools": [], "agent_task_id": "a001"})
+    sub_next = log.record({"entries": [*child, _entry("child step")], "tools": [], "agent_task_id": "a001"})
+    second = log.record({"entries": [*main, _entry("step")], "tools": []})
+
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    # Each agent's request builds on that agent's previous one, not on the other's.
+    assert [line["keep"] for line in lines] == [0, 0, 2, 2]
+    assert [entry["message"]["content"] for entry in log.read(second)["entries"]] == ["system", "task", "step"]
+    assert [entry["message"]["content"] for entry in log.read(sub_next)["entries"]] == [
+        "child system", "child task", "child step",
+    ]
+    assert log.read(first)["entries"] == main and log.read(sub)["entries"] == child
+
+
 def test_a_changed_earlier_entry_is_stored_from_that_point(tmp_path):
     log = FileRequestLog(tmp_path / "s.jsonl")
     log.record({"entries": [_entry("a"), _entry("long tool result")], "tools": []})

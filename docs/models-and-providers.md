@@ -77,6 +77,13 @@ The ChatGPT sign-in (`ChatGPTSignIn`) only ever unlocks OpenAI, always speaks
 `responses`, and is refreshed when the stored token is near expiry. A sign-in that can no longer be refreshed
 fails the request with a message asking to sign in again.
 
+Requests to OpenAI's own API (an API key or the ChatGPT sign-in) carry the
+session id as `prompt_cache_key` and as the `session_id` header; a subagent
+has its own session id. OpenAI keeps prompt caches per machine and ChatGPT
+routes a request by that header, so without it almost every request lands on
+a cold machine and pays for its whole history again. Other hosts that speak
+`responses` get neither, since they may reject fields they do not know.
+
 A caller that is not chat, such as the knowledge embedder, asks
 `ModelDirectory.api_key(provider_id)`. It returns only that provider's own key
 (or nothing for a keyless provider) and refuses a sign-in, which stands in for
@@ -144,6 +151,9 @@ with it.
 Pricing follows the same precedence: `llm.prices`, then prices reported by the
 serving provider (such as OpenRouter), then cached `models.dev` metadata, then
 the built-in fallback price table.
+A sign-in (the ChatGPT plan) is not billed per request: its requests cost
+$0, so they never count against `llm.monthly_budget`, and the Context tab
+shows their cost as "No charge".
 
 ## Pickers
 

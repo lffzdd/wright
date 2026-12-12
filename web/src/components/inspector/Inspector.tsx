@@ -259,8 +259,10 @@ export function Inspector({
   };
   const fileMeta = (path: string) => recentFileMeta[projectRelative(path, state.session.execution_root) ?? path] ?? {};
   const contextLimit = breakdown?.limit ?? state.usage.context_limit ?? null;
+  // The same figure as the Context tab: anchored on the provider's count when there is one.
   // The reply reserve is room kept free, not context in use.
-  const contextTotal = breakdown?.used ?? breakdown?.total ?? state.usage.context_tokens ?? null;
+  const contextTotal = breakdown?.calibrated_used ?? breakdown?.used ?? breakdown?.total
+    ?? state.usage.context_tokens ?? null;
   const contextShare = contextLimit && typeof contextTotal === "number"
     ? Math.min(100, Math.round((contextTotal / contextLimit) * 100))
     : null;
@@ -315,7 +317,8 @@ export function Inspector({
     <InspectorTabs tab={tab} onTab={setTab} counts={{ changes: changeCount, files: tabCount("files") }}
       onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
       onSplit={() => setSplit(!split)} />
-    {tab === "task" && <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab} />}
+    {tab === "task" && <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab}
+      onShowSubagent={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))} />}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}

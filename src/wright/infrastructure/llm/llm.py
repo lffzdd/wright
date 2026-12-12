@@ -19,9 +19,11 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlparse
 
 from openai import APIConnectionError, APIStatusError, OpenAI, omit
 
+from ...domain.gateway.credentials import API_KEY, NO_CREDENTIAL
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.llm import ModelRequest
 from ...domain.model.llm.anthropic_adapter import MessagesAdapter
@@ -273,6 +275,8 @@ class LLMClient(ILLMProvider):
             ledger.settle(identity, cost, tokens, input_tokens=input_tokens, output_tokens=output_tokens)
 
     def _cost_bound(self, model: str, output_limit: int) -> float | None:
+        if self._plan_billed():
+            return 0.0
         price = self.price_book.price_for(model) if self.price_book else None
         model_spec = ModelCatalog().model(model)
         # A configured context window can be lower than the provider enforces.
@@ -293,7 +297,9 @@ class LLMClient(ILLMProvider):
     ) -> Iterator[LLMEvent]:
         self._refresh_credential()
         cache_prefix_messages: int | None = None
+        cache_key = ""
         if isinstance(request, ModelRequest):
+            cache_key = str(request.metadata.get("cache_key") or "")
             messages = request.copied_messages()
             tools = list(request.tools) if request.tools else tools
             response_format = request.response_format or response_format
@@ -325,6 +331,8 @@ class LLMClient(ILLMProvider):
             "_reasoning": reasoning,
             "_output_limit": output_limit or self.max_output_tokens,
         }
+        if transport == "responses" and cache_key and self._openai_host():
+            options["_cache_key"] = cache_key
         if transport == "responses":
             events = (
                 self._call_responses_stream(messages, options, model)
@@ -340,6 +348,18 @@ class LLMClient(ILLMProvider):
             )
         for event in events:
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
+
+    def _plan_billed(self) -> bool:
+        route = self._route
+        return route is not None and route.auth not in (API_KEY, NO_CREDENTIAL)
+
+    def _openai_host(self) -> bool:
+        """OpenAI's own API (keys and the ChatGPT sign-in), which routes a session to its cached prefix.
+
+        Other gateways that speak Responses may reject a field they do not know.
+        """
+        host = urlparse(self.base_url or "").hostname or ""
+        return host == "openai.com" or host.endswith(".openai.com")
 
     def _api_name(self, model: str) -> str:
         if model == self.model:
@@ -384,8 +404,15 @@ class LLMClient(ILLMProvider):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
 
     def _priced(self, event: UsageEvent, model: str) -> UsageEvent:
-        """Attach the request's list-price cost; None when the model has no known price."""
-        if event.cost_usd is not None or self.price_book is None:
+        """Attach the request's list-price cost; None when the model has no known price.
+
+        A sign-in (a ChatGPT plan) is not billed per request, so its requests cost nothing.
+        """
+        if event.cost_usd is not None:
+            return event
+        if self._plan_billed():
+            return UsageEvent(event.usage, cost_usd=0.0)
+        if self.price_book is None:
             return event
         usage = usage_from_provider(event.usage)
         cost = self.price_book.cost(
@@ -520,6 +547,12 @@ class LLMClient(ILLMProvider):
         payload = dict(options)
         budgeted = payload.pop("_budgeted", False)
         maximum = payload.pop("_output_limit", 0)
+        cache_key = payload.pop("_cache_key", "")
+        if cache_key:
+            # ChatGPT routes a request to the machine holding its cache by the session_id header;
+            # the key alone rarely lands there.
+            payload["prompt_cache_key"] = cache_key
+            payload["extra_headers"] = {"session_id": cache_key}
         reasoning = payload.pop("_reasoning", None)
         if reasoning:
             if name == "max_output_tokens":
@@ -540,7 +573,7 @@ class LLMClient(ILLMProvider):
         response_format = options["response_format"]
         if response_format is not omit:
             result["text"] = {"format": response_format}
-        for name in ("max_output_tokens", "reasoning"):
+        for name in ("max_output_tokens", "reasoning", "prompt_cache_key", "extra_headers"):
             if name in options:
                 result[name] = options[name]
         return result

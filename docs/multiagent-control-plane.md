@@ -34,7 +34,8 @@ Root Session
 ```
 
 Root 和所有后代共享同一个控制面，但每个子 Agent 仍拥有独立 `Session` 和消息
-历史。控制面保存任务摘要，不保存子 Agent transcript，因此不会破坏上下文隔离。
+历史。控制面另存一份子 Agent 的过程记录（消息、工具调用、回合，见“过程记录”），
+只给人看，不会进入任何 Agent 的上下文，因此不破坏上下文隔离。
 
 ## 生命周期
 
@@ -77,6 +78,23 @@ running ──成功──→ completed
 - Python 线程不能安全强杀，因此取消是协作式的：Agent 会在每轮开始、usage 入账后、
   工具调用前检查；长工具应通过 `ToolRuntime.raise_if_cancelled()` 定期检查。
 - 子 Agent 禁止启动或自动遗留后台 shell。否则子 Session 结束后父 Agent 无法管理进程。
+- 用户可以在 Web 上单独停止一个子 Agent（`POST /sessions/{id}/agents/{task_id}/cancel`），
+  效果等同 `cancel_agent`：取消它和它的后代，父 Agent 收到 cancelled 结果后继续。
+- 子 Agent 正在等的审批或提问会随取消撤回：等待时也观察取消，撤回的审批按拒绝处理
+  （不放行），工具结果写“cancelled before it was approved”，不写成用户拒绝，免得父 Agent
+  误以为是权限问题。
+
+## 过程记录
+
+- 子 Agent 运行时，控制面持有它的 live `Session`；结束时换成一份副本
+  （`DelegatedTranscript`：消息、工具调用、回合）。
+- Checkpoint 把它们存在 `agent_transcripts` 下，按 `agent_task_id` 索引；恢复时仍在运行的
+  工具调用标成 failed。只保留最近 `TRANSCRIPTS_KEPT`（32）个已结束子 Agent 的记录，
+  运行中的不删；更早的只剩控制面摘要和回答。
+- `GET /sessions/{id}/agents/{task_id}/timeline` 返回这个子 Agent 的时间线和它的模型请求 id；
+  打开的会话读内存，保存的会话读 checkpoint。
+- 子 Agent 的模型请求写进父会话的请求日志，带 `agent_task_id`，每个 Agent 各自按前缀增量
+  存储，互不打断。
 
 ## Checkpoint / crash recovery
 
@@ -93,7 +111,13 @@ running ──成功──→ completed
 
 - 同一模型回合内多个 `spawn_agent` 可并发运行，`ToolExecutor` 按原 tool-call 顺序聚合
   结果，不按完成顺序打乱。
-- Renderer 接收结构化 `agent_task` 事件，可观察 running/terminal 转换。
+- Renderer 接收结构化 `agent_task` 事件，可观察 running/terminal 转换。事件和会话快照的
+  `subagents` 都带子 Agent 的最终回答（`result`，最多 `RESULT_PREVIEW_CHARS` 字符），
+  所以历史会话里也能看到回答。
+- Web 上一次委派有四处展示，读同一份数据：`spawn_agent` 卡片显示派出了什么（任务、状态、
+  用量），其下的子 Agent 卡片显示过程（展开时按上面的接口加载，再并入实时事件）和回答；
+  侧栏视图单独看一个子 Agent，可停止、可看它的模型请求；Overview 的子 Agent 列表是目录，
+  点一行跳到对应卡片，嵌套的子 Agent 会先展开祖先卡片。
 - Root 可调用 `get_agent_tree` 查看当前 user turn 的 Agent 树。单次委派的读取、等待与
   协作取消走 `get_agent`、`wait_agent`、`cancel_agent`，标识是 `agent_task_id`。
 - 树视图是有硬截断的摘要，避免把整棵树的完整输出重新灌入上下文。

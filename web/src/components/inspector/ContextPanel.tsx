@@ -30,6 +30,11 @@ const signOf = (value: number) => {
 };
 const signed = (value: number) => `${signOf(value)}${Math.abs(Math.round(value * 100))}%`;
 const dollars = (value: number) => `$${value < 0.01 && value > 0 ? value.toFixed(4) : value.toFixed(2)}`;
+/** Tokens used with nothing billed: a plan sign-in or a free model, not a $0.00 bill. */
+function costText(cost: number | null | undefined, tokens: number | null | undefined, noCharge: string): string {
+  if (cost == null) return "—";
+  return cost === 0 && tokens ? noCharge : dollars(cost);
+}
 
 /** Share of the limit at which the gauge turns amber, then red. */
 const WARN_AT = 0.75;
@@ -234,7 +239,8 @@ export function ContextPanel({
         <div><dt>{tr("web.context.input")}</dt><dd title={usage.prompt_tokens == null ? undefined : exact.format(usage.prompt_tokens)}>{tokens(usage.prompt_tokens)}</dd></div>
         <div><dt>{tr("web.context.output")}</dt><dd title={usage.completion_tokens == null ? undefined : exact.format(usage.completion_tokens)}>{tokens(usage.completion_tokens)}</dd></div>
         <div><dt>{tr("web.context.cache_read")}</dt><dd>{tokens(usage.cache_read_tokens)}{usage.cache_read_tokens != null && usage.prompt_tokens ? <small className="ctx-rate">{percent(usage.cache_read_tokens / usage.prompt_tokens)}</small> : null}</dd></div>
-        <div><dt>{tr("web.context.cost")}</dt><dd>{usage.cost_usd == null ? "—" : dollars(usage.cost_usd)}</dd></div>
+        <div><dt>{tr("web.context.cost")}</dt><dd title={usage.cost_usd === 0 ? tr("web.context.no_charge_hint") : undefined}>
+          {costText(usage.cost_usd, usage.prompt_tokens, tr("web.context.no_charge"))}</dd></div>
       </dl>
     </section>}
     {servers.length > 0 && <McpSection servers={servers} onToggle={historyOnly ? undefined : onToggleMcp}

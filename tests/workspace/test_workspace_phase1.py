@@ -78,7 +78,7 @@ from wright.application.workspace.timeline import (
     project_timeline,
 )
 from wright.core.paths import project_id, task_db_path
-from wright.domain.model.agent.control import AgentControlPlane
+from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS, AgentControlPlane
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.session.conversation import MessageRecord
 from wright.domain.policy.permission.resolver import PermissionPolicy
@@ -657,6 +657,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
             "step_budget": 20,
             "steps_used": 17,
             "usage": {"total_tokens": 513207},
+            "result": "Stopped before finishing. Work done so far:\n- called read_file",
             "error": "budget exhausted",
             "children": [{
                 "id": "grandchild",
@@ -677,12 +678,24 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
     assert agents == [{
         "task_id": "child", "parent_id": None, "tool_call_id": "call_spawn", "depth": 1,
         "status": "cancelled", "task": "look around", "ended_at": 12.5,
-        "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "error": "budget exhausted",
+        "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "cost_usd": None,
+        "error": "budget exhausted",
+        "result": "Stopped before finishing. Work done so far:\n- called read_file",
     }, {
         "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
         "status": "running", "task": "dig deeper", "ended_at": None,
-        "steps_used": 0, "step_budget": 0, "total_tokens": None, "error": "",
+        "steps_used": 0, "step_budget": 0, "total_tokens": None, "cost_usd": None, "error": "", "result": "",
     }]
+
+
+def test_subagent_answer_is_capped_for_the_page():
+    long = "x" * (RESULT_PREVIEW_CHARS + 50)
+    session = SimpleNamespace(control_plane=SimpleNamespace(tree=lambda _root: [{
+        "id": "child", "status": "completed", "task": "t", "result": long, "children": [],
+    }]))
+    [agent] = project_subagents(session)
+    assert len(agent["result"]) == RESULT_PREVIEW_CHARS + 1
+    assert agent["result"].endswith("…")
 
 
 def test_timeline_projects_reasoning_apart_from_assistant_text():

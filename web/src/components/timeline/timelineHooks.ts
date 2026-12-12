@@ -112,7 +112,8 @@ const escapeAttr = (value: string) => value.replace(/["\\]/g, "\\$&");
 /** The element a reveal points at, then the turn's prompt as a fallback. */
 function revealSelectors(reveal: RevealCall) {
   let exact = "";
-  if (reveal.callId) exact = `[data-call-id="${escapeAttr(reveal.callId)}"]`;
+  if (reveal.agentTaskId) exact = `[data-agent-task-id="${escapeAttr(reveal.agentTaskId)}"]`;
+  else if (reveal.callId) exact = `[data-call-id="${escapeAttr(reveal.callId)}"]`;
   else if (reveal.contextId) exact = `[data-context-id="${escapeAttr(reveal.contextId)}"]`;
   const fallback = reveal.tocId ? `[data-toc-id="${escapeAttr(reveal.tocId)}"]` : "";
   return { exact, fallback };

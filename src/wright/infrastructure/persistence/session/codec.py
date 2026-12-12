@@ -17,6 +17,7 @@ from ....domain.model.agent.control import AgentControlError, AgentControlPlane
 from ....domain.model.llm import UsageRecord
 from ....domain.model.planning import PlanManager
 from ....domain.model.session import (
+    DelegatedTranscript,
     MessageRecord,
     Session,
     SessionAuthorization,
@@ -68,14 +69,7 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "branch_name": session.branch_name,
             # Display only: the branch checked out when the session was saved.
             "git_branch": head_branch(session.workspace_dir),
-            "message_records": [
-                {
-                    "id": record.id,
-                    "message": _json_safe(record.message),
-                    "source": record.source,
-                }
-                for record in session.message_records
-            ],
+            "message_records": _serialize_messages(session.message_records),
             "turns": [_serialize_turn(turn) for turn in session.turns],
             "runs": {
                 run_id: {
@@ -88,30 +82,14 @@ def _serialize_session(session: Session) -> dict[str, Any]:
                 } for run_id, run in session.runs.items()
             },
             "active_run_id": session.active_run_id,
-            "tool_executions": {
-                call_id: {
-                    "call": {
-                        "id": execution.call.id,
-                        "name": execution.call.name,
-                        "arguments": _json_safe(execution.call.arguments),
-                    },
-                    "result": (
-                        _json_safe(execution.result.to_dict())
-                        if execution.result is not None
-                        else None
-                    ),
-                    "step": execution.step,
-                    "status": execution.status,
-                    "started_at": execution.started_at,
-                    "ended_at": execution.ended_at,
-                    "run_id": execution.run_id,
-                    "step_id": execution.step_id,
-                }
-                for call_id, execution in session.tool_executions.items()
-            },
+            "tool_executions": _serialize_executions(session.tool_executions),
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
             "agent_control": session.control_plane.snapshot(),
+            "agent_transcripts": {
+                task_id: _serialize_transcript(source)
+                for task_id, source in session.control_plane.transcripts().items()
+            },
             "agent_task_id": session.agent_task_id,
             "agent_root_turn_id": session.agent_root_turn_id,
             "committed_turn_ids": list(session.committed_turn_ids),
@@ -142,6 +120,64 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "message_id_counter": session.message_id_counter,
         },
     }
+
+
+def _serialize_messages(records: list[MessageRecord]) -> list[dict[str, Any]]:
+    return [
+        {"id": record.id, "message": _json_safe(record.message), "source": record.source}
+        for record in records
+    ]
+
+
+def _serialize_executions(executions: dict[str, ToolExecutionRecord]) -> dict[str, Any]:
+    return {
+        call_id: {
+            "call": {
+                "id": execution.call.id,
+                "name": execution.call.name,
+                "arguments": _json_safe(execution.call.arguments),
+            },
+            "result": _json_safe(execution.result.to_dict()) if execution.result is not None else None,
+            "step": execution.step,
+            "status": execution.status,
+            "started_at": execution.started_at,
+            "ended_at": execution.ended_at,
+            "run_id": execution.run_id,
+            "step_id": execution.step_id,
+        }
+        for call_id, execution in executions.items()
+    }
+
+
+def _serialize_transcript(source: Any) -> dict[str, Any]:
+    """A delegation's records; a child still running is copied first so it cannot change mid-write."""
+    copy = source if isinstance(source, DelegatedTranscript) else DelegatedTranscript.of(source)
+    return {
+        "message_records": _serialize_messages(copy.message_records),
+        "tool_executions": _serialize_executions(copy.tool_executions),
+        "turns": [_serialize_turn(turn) for turn in copy.turns],
+    }
+
+
+def _restore_transcripts(control_plane: AgentControlPlane, value: Any) -> None:
+    """Attach saved delegation transcripts; a delegation the plane no longer lists is dropped."""
+    if value is None:
+        return
+    for task_id, raw in _object(value, "agent_transcripts").items():
+        item = _object(raw, f"agent_transcripts.{task_id}")
+        transcript = DelegatedTranscript(
+            message_records=_deserialize_messages(item.get("message_records", [])),
+            tool_executions=_deserialize_executions(item.get("tool_executions", {})),
+            turns=_deserialize_turns(item.get("turns", [])),
+        )
+        # A child cut off by a restart never finished its calls; they did not run on.
+        for execution in transcript.tool_executions.values():
+            if execution.status in {"pending", "running"}:
+                execution.status = "failed"
+        try:
+            control_plane.attach_transcript(task_id, transcript)
+        except AgentControlError:
+            continue
 
 
 def _serialize_turn(turn: TurnRecord) -> dict[str, Any]:
@@ -247,6 +283,7 @@ def _deserialize_session(payload: Any) -> Session:
         )
     except AgentControlError as exc:
         raise CheckpointError(f"invalid agent control snapshot: {exc}") from exc
+    _restore_transcripts(control_plane, data.get("agent_transcripts"))
     agent_task_id = data.get("agent_task_id")
     if agent_task_id is not None and not isinstance(agent_task_id, str):
         raise CheckpointError("agent_task_id must be a string or null")

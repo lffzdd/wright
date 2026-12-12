@@ -648,3 +648,22 @@ def test_mailbox_fail_closed_and_no_double_wake():
     assert waiting.done.is_set()
     assert closed.begin("permission", {"tool_name": "shell"}) is None
     assert closed.resolve(waiting.request_id, "allow_once") is False
+
+
+def test_a_withdrawn_request_is_cancelled_alone():
+    mailbox = InteractionMailbox()
+    stopped = mailbox.begin("permission", {"tool_name": "shell", "agent_task_id": "a1"})
+    other = mailbox.begin("permission", {"tool_name": "write"})
+    withdrawn = threading.Event()
+    answers: list = []
+    waiter = threading.Thread(target=lambda: answers.append(mailbox.wait(stopped, cancelled=withdrawn.is_set)))
+    waiter.start()
+
+    withdrawn.set()
+    waiter.join(2)
+
+    assert answers == ["deny"]
+    assert stopped.state == "cancelled"
+    assert [entry["tool_name"] for entry in mailbox.snapshot()] == ["write"]
+    assert mailbox.resolve(other.request_id, "allow_once")
+    assert not mailbox.cancel(stopped.request_id)

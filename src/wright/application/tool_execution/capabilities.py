@@ -209,6 +209,7 @@ def _delegation(session, services, journal_factory, permission_service) -> Deleg
         assemble_child=lambda child, resources, journal: assemble_tool_capabilities(child, None, resources,
             execution_journal_factory=journal, permissions=permission_service),
         share_control_plane=share_control_plane,
+        attach_transcript=lambda task_id, source: control.attach_transcript(task_id, source),
         limits=lambda: control.config.to_dict(),
         current_execution_mode=lambda: session.execution_mode,
         tree=lambda root_turn_id: control.tree_summary(root_turn_id),

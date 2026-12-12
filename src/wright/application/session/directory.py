@@ -47,6 +47,7 @@ from ..composition.stores import (
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
 from ..session_runtime.publisher import EventPublisher
+from ..workspace.timeline import project_subagent_timeline
 from .opening import OpenIntentError, load_resume_checkpoint, resolve_new_environment
 from .service import SessionService
 
@@ -398,6 +399,17 @@ class SessionDirectory:
                 lock = threading.Lock()
                 self._root_locks[root] = lock
             return lock
+
+    def subagent_timeline(self, session_id: str, task_id: str) -> dict[str, Any]:
+        """One subagent of a saved session, read from its checkpoint without starting anything."""
+        try:
+            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        view = project_subagent_timeline(saved, task_id)
+        if view is None:
+            raise SessionDirectoryError(f"no transcript kept for subagent {task_id}", kind="not_found")
+        return view
 
     def preview(self, session_id: str) -> dict[str, Any]:
         """Read a checkpoint without starting a runtime or a worktree."""

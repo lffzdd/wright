@@ -31,6 +31,7 @@ from .records import (
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 from .session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError, Session
+from .transcript import DelegatedTranscript
 
 __all__ = [
     "COMPACT_SUMMARY_HEADER",
@@ -43,6 +44,7 @@ __all__ = [
     "CallId",
     "ConversationMessage",
     "ConversationPart",
+    "DelegatedTranscript",
     "HistoryRewriteError",
     "ImagePart",
     "MessageId",

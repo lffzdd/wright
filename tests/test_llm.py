@@ -416,6 +416,62 @@ def test_responses_adapter_normalizes_input_tools_usage_and_provider_state():
         llm.client.close()
 
 
+def _completed(requests):
+    def handler(request):
+        requests.append({**json.loads(request.content), "_session_header": request.headers.get("session_id")})
+        return httpx.Response(200, json={
+            "id": "resp_1", "object": "response", "created_at": 0, "status": "completed", "model": "test-model",
+            "output": [{"id": "msg_1", "type": "message", "status": "completed", "role": "assistant",
+                        "content": [{"type": "output_text", "text": "done", "annotations": []}]}],
+            "usage": {"input_tokens": 11, "output_tokens": 4, "total_tokens": 15},
+        })
+    return handler
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_openai_responses_requests_carry_the_session_cache_key(stream):
+    # OpenAI keeps a cache per machine; ChatGPT routes by the session_id header, so a session
+    # without it lands on a cold machine almost every time.
+    requests = []
+    llm = _responses_client(_completed(requests), stream=False)
+    llm.stream = stream
+    if stream:
+        llm.client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs: (requests.append(
+            {**kwargs, "_session_header": (kwargs.get("extra_headers") or {}).get("session_id")}), iter(()))[1]))
+    message = {"role": "user", "content": "hi", "parts": [{"type": "text", "text": "hi"}]}
+
+    def send(request):
+        # The fake stream is empty; only the request that went out matters here.
+        try:
+            list(llm(request))
+        except RuntimeError:
+            assert stream
+
+    try:
+        send(ModelRequest(messages=(message,), metadata={"cache_key": "session-1"}))
+        send(ModelRequest(messages=(message,)))
+    finally:
+        if not stream:
+            llm.client.close()
+    assert requests[0]["prompt_cache_key"] == "session-1"
+    assert requests[0]["_session_header"] == "session-1"
+    assert "prompt_cache_key" not in requests[1]
+    assert requests[1]["_session_header"] is None
+
+
+def test_cache_key_is_only_sent_to_openai():
+    requests = []
+    llm = _responses_client(_completed(requests), stream=False)
+    llm.base_url = "https://gateway.example.com/v1"
+    message = {"role": "user", "content": "hi", "parts": [{"type": "text", "text": "hi"}]}
+    try:
+        list(llm(ModelRequest(messages=(message,), metadata={"cache_key": "session-1"})))
+    finally:
+        llm.client.close()
+    assert "prompt_cache_key" not in requests[0]
+    assert requests[0]["_session_header"] is None
+
+
 @pytest.mark.parametrize(
     ("status", "details", "expected"),
     [

@@ -55,6 +55,13 @@ describe("subagents in the transcript", () => {
     expect(card.querySelector('[data-call-id="child-read"]')).toBeTruthy();
   });
 
+  it("shows the answer from the lifecycle update as soon as the subagent finishes", () => {
+    const state = emit(running(), "task.updated", { ...spawn, status: "completed", steps: 2, result: "Routes are fine." });
+    const { container } = render(transcript(state));
+    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the backend routes/ }));
+    expect(container.querySelector(".subagent-answer")?.textContent).toContain("Routes are fine.");
+  });
+
   it("says why a subagent stopped", () => {
     const state = emit(running(), "task.updated", { ...spawn, status: "cancelled", steps: 17, usage: 513207,
       error: "This turn's shared child-Agent token budget is exhausted" });
@@ -66,19 +73,44 @@ describe("subagents in the transcript", () => {
     expect(card.textContent).toContain("token budget is exhausted");
   });
 
-  it("shows a saved session's subagent summary and says its tool calls were not kept", () => {
+  it("shows a saved session's subagent task and answer", () => {
     const state = fresh();
     state.session.active = false;
     state.timeline = [{ id: "call-spawn", call_id: "call-spawn", kind: "tool", name: "spawn_agent", phase: "succeeded",
       turn_id: "t1", arguments: { task: "Saved task" } }];
     state.subagents = [{ task_id: "task-9", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed",
-      task: "Saved task", steps_used: 3, step_budget: 20, total_tokens: 1200, error: "" }];
+      task: "Saved task", steps_used: 3, step_budget: 20, total_tokens: 1200, error: "",
+      result: "All **three** routes checked." }];
     const { container } = render(transcript(state));
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Saved task/ }));
     const card = container.querySelector(".subagent-card") as HTMLElement;
     expect(card.textContent).toContain("Completed");
-    expect(card.textContent).toContain("tool calls");
-    expect(card.textContent).toContain("Saved sessions keep a subagent's summary");
+    expect(card.querySelector(".subagent-task-text")?.textContent).toBe("Saved task");
+    expect(card.querySelector(".subagent-answer strong")?.textContent).toBe("three");
+    expect(card.querySelector(".empty-small")).toBeNull();
+  });
+});
+
+describe("revealing a subagent", () => {
+  it("opens and flashes the subagent card, leaving the spawn call folded", async () => {
+    const state = fresh();
+    state.session.active = false;
+    state.timeline = [
+      { id: "turn-1:user", kind: "text", role: "user", turn_id: "turn-1", text: "Delegate" },
+      { id: "call-spawn", call_id: "call-spawn", kind: "tool", name: "spawn_agent", phase: "succeeded",
+        turn_id: "turn-1", arguments: { task: "Saved task" } },
+      { id: "turn-1:reply", kind: "text", role: "assistant", turn_id: "turn-1", text: "Done" },
+    ];
+    state.subagents = [{ task_id: "task-9", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed",
+      task: "Saved task", steps_used: 3, step_budget: 20, total_tokens: 1200, error: "", result: "Fine." }];
+    const { container, rerender } = render(<Timeline state={state} revealCall={null} />);
+    rerender(<Timeline state={state} revealCall={{ callId: "call-spawn", agentTaskId: "task-9", request: 1 }} />);
+    const target = container.querySelector('[data-agent-task-id="task-9"]') as HTMLElement;
+    await waitFor(() => expect(target.classList.contains("reveal-flash")).toBe(true));
+    expect(target.querySelector(".subagent-card")?.classList.contains("open")).toBe(true);
+    expect(container.querySelector(".subagent-answer")?.textContent).toContain("Fine.");
+    const spawn = container.querySelector('[data-call-id="call-spawn"] [aria-expanded]');
+    expect(spawn?.getAttribute("aria-expanded")).toBe("false");
   });
 });
 

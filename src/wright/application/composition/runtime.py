@@ -822,6 +822,7 @@ def assemble_runtime(
     )
     # 注册与 schema 暴露分开：加载器常驻注册，有技能时才出现在当轮 schema 和目录里。
     skill_tools = resident_skill_tools(skill_registry)
+    request_log = _open_request_log(config, settings, project_root, session_state.session_id)
     tools = [
         *build_agent_tools(
             llm_client.fast_client or llm_client,
@@ -832,6 +833,7 @@ def assemble_runtime(
             enable_scheduling=True,
             publisher=publisher,
             permission_service=permissions,
+            request_log=request_log,
         ),
         ask_user_tool,
         manage_loop_tool,
@@ -915,7 +917,7 @@ def assemble_runtime(
         expose_scheduling=True,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
-        request_log=_open_request_log(config, settings, project_root, session_state.session_id),
+        request_log=request_log,
         summary_at=_summary_watermark(settings.llm),
     )
     bind_root_checkpoint(agent)

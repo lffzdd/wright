@@ -55,6 +55,39 @@ describe("Inspector task tab", () => {
   });
 });
 
+describe("Inspector subagent list", () => {
+  it("lists subagents with live progress and opens a subagent's card in the conversation", () => {
+    const state = view();
+    state.subagents = [{ task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "running",
+      task: "Read the backend routes", steps_used: 0, step_budget: 20, total_tokens: 0, error: "" }];
+    // Live progress wins over the snapshot, as in the conversation's card.
+    state.agents = [{ task_id: "task-1", depth: 1, content: "", tools: [], status: "completed", steps: 3,
+      step_budget: 20, total_tokens: 12000, tool_call_id: "call-spawn", task: "Read the backend routes" }];
+    const showMessage = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
+    const row = screen.getByRole("button", { name: /Read the backend routes/ });
+    expect(row.dataset.tone).toBe("ok");
+    expect(row.textContent).toContain("3/20 steps · 12k tokens");
+    expect(row.textContent).toContain("Completed");
+    fireEvent.click(row);
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
+  });
+});
+
+describe("Inspector nested subagent", () => {
+  it("jumps through the top subagent's call, so its turn unfolds, to the nested card", () => {
+    const state = view();
+    state.subagents = [
+      { task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed", task: "Top" },
+      { task_id: "task-2", parent_id: "task-1", tool_call_id: "child-spawn", depth: 2, status: "completed", task: "Nested" },
+    ];
+    const showMessage = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
+    fireEvent.click(screen.getByRole("button", { name: /Nested/ }));
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-2" });
+  });
+});
+
 describe("Inspector overview and tab layout", () => {
   it("opens each detail tab from its overview row", () => {
     const state = view(); state.accessed_files = [{ path: "a.ts", access: "read" }];
@@ -64,6 +97,13 @@ describe("Inspector overview and tab layout", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Permissions/ }));
     expect(screen.getByRole("tab", { name: "Permissions" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("gives the same context share as the Context tab, anchored on the provider's count", () => {
+    const state = view();
+    state.context_breakdown = { total: 98000, used: 66000, calibrated_used: 68000, limit: 272000, categories: [] };
+    render(inspector(state));
+    expect(screen.getByRole("button", { name: /^Context\s*25% used/ })).toBeTruthy();
   });
 
   it("shows an icon and label on every tab and flags waiting approvals", () => {

@@ -230,6 +230,8 @@ class ModelTurnRunner:
                 "transport": model_config.get("transport") or "",
                 "context_limit": self.context_limit,
                 "watermark": self.compactor.context_watermark,
+                # A subagent's requests keep their own baseline in the shared log.
+                "agent_task_id": getattr(self.session_state, "agent_task_id", None) or "",
                 "entries": [
                     {"record_id": entry.record_id, "source": entry.source, "message": entry.message}
                     for entry in view.entries
@@ -421,7 +423,11 @@ class ModelTurnRunner:
                 cache_prefix_messages=getattr(view, "durable_prefix_count", None),
                 model=run_config.get("model") or None,
                 transport=run_config.get("transport") or None,
-                metadata={"interaction_mode": self.session_state.authorization.interaction_mode},
+                metadata={
+                    "interaction_mode": self.session_state.authorization.interaction_mode,
+                    # One key per session (a subagent has its own) keeps its requests on its cached prefix.
+                    "cache_key": self.session_state.session_id,
+                },
             )
             stream = self.llm(request, tools=self.tool_schemas)
             for event in stream:

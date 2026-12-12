@@ -2,6 +2,8 @@ import { CaretRight, Check } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
+import { knownStatus, subagentProgress, tone } from "../timeline/SubagentProgress";
+import { ancestorsOf, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
 import type { InspectorTab } from "./InspectorTabs";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
@@ -124,18 +126,52 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
 }
 
 /** The Overview tab: the goal, the plan, where each detail tab stands, and spawned subagents. */
-export function TaskOverview({ state, live, rows, onTab }: {
+/**
+ * Every subagent of the session, from the same index as the cards in the conversation:
+ * status, task and progress, each opening its card there.
+ */
+function SubagentList({ index, onShow }: {
+  index: Map<string, SubagentInfo>; onShow?: (callId: string, agentTaskId: string) => void;
+}) {
+  const tr = useT();
+  const agents = [...index.values()];
+  return <section className="goal-card">
+    <div className="card-kicker"><span>{tr("web.subagents")}</span>
+      <span>{tr("web.spawned_count", { count: agents.length })}</span></div>
+    {agents.map((agent) => {
+      const status = knownStatus(agent.status);
+      const progress = subagentProgress(agent, tr);
+      // A nested subagent's own call is inside its parent's card; the turn unfolds for the top one.
+      const top = index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent;
+      const show = onShow && top.tool_call_id ? () => onShow(top.tool_call_id, agent.task_id) : undefined;
+      return <button type="button" className="subagent-row" key={agent.task_id} data-tone={tone(status)}
+        disabled={!show} onClick={show} title={agent.task}>
+        <span className="status-dot" aria-hidden="true" />
+        <span className="subagent-row-main">
+          <span className="subagent-row-task">{agent.task || agent.task_id}</span>
+          {progress && <span className="subagent-row-meta">{progress}</span>}
+        </span>
+        <span className="subagent-row-status">{tr(`web.subagent.status.${status}`)}</span>
+        {show && <CaretRight size={11} weight="bold" aria-hidden="true" />}
+      </button>;
+    })}
+  </section>;
+}
+
+export function TaskOverview({ state, live, rows, onTab, onShowSubagent }: {
   state: ViewState;
   /** The session is running now, so a running step's time counts up. */
   live: boolean;
   rows: OverviewRow[];
   onTab: (tab: InspectorTab) => void;
+  /** Scrolls the conversation to a subagent's card and opens it. */
+  onShowSubagent?: (callId: string, agentTaskId: string) => void;
 }) {
   const tr = useT();
   const waitText = useWaitText();
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
-  const subagents = state.subagents ?? [];
+  const subagents = subagentIndex(state.agents, state.subagents);
   const goal = state.plan.objective || state.session.user_goal;
   return <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task"
     aria-labelledby="inspector-tab-task">
@@ -161,15 +197,8 @@ export function TaskOverview({ state, live, rows, onTab }: {
         </button>)}
       </div>
     </section>
-    {subagents.length > 0 && <section className="goal-card">
-      <div className="card-kicker"><span>{tr("web.subagents")}</span>
-        <span>{tr("web.spawned_count", { count: subagents.length })}</span></div>
-      {subagents.map((agent) => <div className="subagent-row" key={agent.task_id}>
-        <span className="status-dot" /><span>{agent.task || agent.task_id}</span>
-        <span>{titleCase(agent.status || "unknown")}</span>
-      </div>)}
-    </section>}
-    {!steps.length && !subagents.length
+    {subagents.size > 0 && <SubagentList index={subagents} onShow={onShowSubagent} />}
+    {!steps.length && !subagents.size
       && <p className="in-empty inspector-task-empty">{tr("web.inspector_task_empty")}</p>}
   </div>;
 }

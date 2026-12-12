@@ -70,7 +70,9 @@ class AuthorizationWorkflow:
 
         self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
 
-    def for_agent(self, *, notify_phase: Any, origin: dict[str, Any]) -> AuthorizationWorkflow:
+    def for_agent(
+        self, *, notify_phase: Any, origin: dict[str, Any], cancelled: Any = None,
+    ) -> AuthorizationWorkflow:
         """This workflow as a child agent uses it.
 
         Policy, resolver and decisions are shared unchanged; only the approval
@@ -80,7 +82,7 @@ class AuthorizationWorkflow:
         if not callable(scoped):
             return self
         child = copy(self)
-        child.approval_handler = scoped(notify_phase=notify_phase, origin=origin)
+        child.approval_handler = scoped(notify_phase=notify_phase, origin=origin, cancelled=cancelled)
         return child
 
     def resolve(

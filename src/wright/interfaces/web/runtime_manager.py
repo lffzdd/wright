@@ -237,6 +237,18 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
 
+    def subagent_timeline(self, task_id: str) -> dict[str, Any]:
+        try:
+            return self.service.subagent_timeline(task_id)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404) from exc
+
+    def cancel_subagent(self, task_id: str) -> dict[str, Any]:
+        try:
+            return self.service.cancel_subagent(task_id)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404) from exc
+
     def snapshot(self) -> dict[str, Any]:
         """Project the view at one sequence watermark.
 
@@ -882,6 +894,23 @@ class RuntimeManager:
 
     def workspace_sessions(self, registered_id: str) -> list[dict[str, Any]]:
         return self._owned_sessions(self._directory_for(registered_id))
+
+    def subagent_timeline(
+        self, session_id: str, task_id: str, *, registered_id: str | None = None,
+    ) -> dict[str, Any]:
+        """A subagent's timeline: from the open session if there is one, else from its checkpoint."""
+        with self._lock:
+            handle = self._handles.get(session_id)
+        if handle is not None and not handle.closed:
+            return handle.subagent_timeline(task_id)
+        directories = [self._directory_for(registered_id)] if registered_id else [self._ui_directory(), self.directory]
+        error: SessionDirectoryError | None = None
+        for directory in directories:
+            try:
+                return directory.subagent_timeline(session_id, task_id)
+            except SessionDirectoryError as exc:
+                error = exc
+        raise RuntimeManagerError(str(error), status_code=404)
 
     def preview(self, session_id: str, *, registered_id: str | None = None) -> dict[str, Any]:
         if registered_id:
