@@ -12,7 +12,8 @@ from wright.infrastructure import runtime
 from wright.infrastructure.runtime.sandbox_profile import SandboxUnavailable
 
 
-def test_failed_windows_setup_keeps_child_cleanup_journal(tmp_path, monkeypatch):
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
     native = Mock()
     native.current_sid.return_value = "owner"
     native.protect.return_value = b"protected"
@@ -23,9 +24,28 @@ def test_failed_windows_setup_keeps_child_cleanup_journal(tmp_path, monkeypatch)
     sandbox = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sandbox)
     monkeypatch.setattr(sandbox, "runtime_dir", lambda: tmp_path)
-    monkeypatch.setattr(sandbox, "_safe_runtime_roots", list)
     monkeypatch.setattr(sys, "getwindowsversion", lambda: SimpleNamespace(build=22631), raising=False)
     monkeypatch.setattr(subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    return sandbox
+
+
+def test_runtime_acls_do_not_target_windows_or_program_files(sandbox, tmp_path, monkeypatch):
+    windows = tmp_path / "Windows"
+    programs = tmp_path / "Program Files"
+    git = programs / "Git" / "cmd"
+    python = tmp_path / "Python"
+    for directory in (windows, git, python):
+        directory.mkdir(parents=True)
+    monkeypatch.setenv("SystemRoot", str(windows))
+    monkeypatch.setenv("ProgramFiles", str(programs))
+    monkeypatch.setattr(sys, "_base_executable", str(python / "python.exe"), raising=False)
+    monkeypatch.setattr(sys, "base_prefix", str(python))
+    monkeypatch.setattr(sandbox.shutil, "which", lambda name: str(git / "git.exe") if name == "git" else None)
+    assert sandbox._safe_runtime_roots() == [str(python.resolve())]
+
+
+def test_failed_windows_setup_keeps_child_cleanup_journal(sandbox, monkeypatch):
+    monkeypatch.setattr(sandbox, "_safe_runtime_roots", list)
 
     def failed_setup(argv, **kwargs):
         state = sandbox._read()

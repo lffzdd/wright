@@ -32,6 +32,9 @@ _LOCK = threading.RLock()
 _READ = 0x1200A9
 _MODIFY = 0x1301BF
 _WRITE = 0xD0156
+# Existing ACLs on Windows libraries and registry keys grant this restricting SID
+# access without giving the worker an additional group in its normal token.
+_RESTRICTED_APP_PACKAGES = "S-1-15-2-2"
 
 
 def runtime_dir() -> Path:
@@ -77,15 +80,17 @@ def status() -> dict:
 
 def _safe_runtime_roots() -> list[str]:
     executable = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
-    roots = [Path(os.environ["SystemRoot"]), Path(os.environ.get("ProgramFiles", "C:/Program Files")),
-             executable.parent, Path(sys.base_prefix)]
+    system = [Path(os.environ[key]).resolve() for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")
+              if key in os.environ]
+    roots = [executable.parent, Path(sys.base_prefix)]
     home = Path.home().resolve()
     for name in ("git", "node", "pwsh"):
         path = shutil.which(name)
         if path:
             roots.append(Path(path).resolve().parent)
-    return list(dict.fromkeys(str(path.resolve()) for path in roots if path.is_dir() and path.resolve() != home
-                              and path.resolve() != Path(path.anchor)))
+    resolved = (path.resolve() for path in roots if path.is_dir())
+    return list(dict.fromkeys(str(path) for path in resolved if path != home and path != Path(path.anchor)
+                              and not any(path.is_relative_to(root) for root in system)))
 
 
 def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
@@ -107,13 +112,13 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
             suffix = hashlib.sha256(owner.encode()).hexdigest()[:8]
             state = {"version": 1, "owner": owner, "accounts": {"offline": f"WrightOff_{suffix}", "online": f"WrightOn_{suffix}"},
                      "runtime_sid": f"S-1-5-21-{secrets.randbits(30)}-{secrets.randbits(30)}-{secrets.randbits(30)}-1001",
-                     "runtime_roots": _safe_runtime_roots(),
                      "protected_runtime_paths": [str(Path(__file__).parent.parent / "config" / "permission_settings.json")]}
             passwords = {kind: secrets.token_urlsafe(36) + "aA1!" for kind in state["accounts"]}
             (root / "credentials.bin").write_bytes(native.protect(json.dumps(passwords).encode(), machine=True))
         if cleanup and not state.get("accounts"):
             return status()
-        state["runtime_roots"] = list(dict.fromkeys((*state.get("runtime_roots", []), *_safe_runtime_roots())))
+        # Cleanup uses acl_journal, never replay roots from an earlier setup.
+        state["runtime_roots"] = _safe_runtime_roots()
         state.pop("bootstrap_pid", None)
         state.pop("bootstrap_started", None)
         for name in ("windows_setup.py", "windows_runner.py", "windows_native.py", "windows_wfp.py"):
@@ -240,7 +245,7 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
         raise SandboxUnavailable("Native PowerShell is unavailable")
     request = {"command": command, "cwd": grant.cwd.value, "scratch": str(scratch), "cwd_file": str(cwd_file),
                "output": str(scratch / "output.log"), "shell": shell, "environment": env,
-               "identities": [state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
+               "identities": [_RESTRICTED_APP_PACKAGES, state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
     request_path = scratch / "request.json"
     request_path.write_text(json.dumps(request), encoding="utf-8")
     job = native.new_job()

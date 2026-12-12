@@ -122,8 +122,6 @@ def main(root: Path, action: str):
                 grant(path, sid, 0x1200A9)
         for path in state.get("protected_runtime_paths", []):
             grant(path, state["runtime_sid"], 0x1F01FF, deny=True)
-        for path in ("MACHINE\\SOFTWARE", "MACHINE\\SYSTEM"):
-            grant(path, state["runtime_sid"], 0x20019, registry=True)
         for file in ("windows_runner.py", "windows_native.py"):
             for sid in state["account_sids"].values():
                 grant(str(root / file), sid, 0x1200A9)
