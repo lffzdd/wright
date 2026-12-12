@@ -1,5 +1,4 @@
 import type { CatalogModelInfo, ModelOverview } from "../../../types";
-import { formatTokens, formatUsd } from "./fields";
 
 export const MODEL_ROLES = ["llm.model", "llm.fast_model", "llm.plan_model", "llm.fallback_model", "llm.memory_model"];
 
@@ -52,13 +51,4 @@ export function resolveCatalogModel(overview: ModelOverview | undefined, value: 
     providerName: provider?.name ?? hit.provider,
     providerState: provider?.status ?? "needs_key",
   };
-}
-
-export function modelMeta({ context_window, price }: {
-  context_window: number | null; price: { input: number; output: number } | null;
-}): string {
-  return [
-    context_window ? formatTokens(context_window) : "",
-    price ? `${formatUsd(price.input)} / ${formatUsd(price.output)}` : "",
-  ].filter(Boolean).join(" · ");
 }

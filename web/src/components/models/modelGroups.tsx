@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { ModelOverview } from "../../types";
 import { Icon } from "../ui/Icon";
-import { modelMeta, resolveCatalogModel } from "../panels/settings/modelCatalog";
+import { formatTokens, formatUsd } from "../panels/settings/fields";
+import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 import { providerBrand } from "../panels/settings/providerBrand";
 
 /** One model as every picker shows it: the composer menu, role pickers and the switcher list. */
@@ -16,8 +17,9 @@ export type ModelRow = {
   providerName: string;
   /** False only for a catalog model whose provider is not ready. */
   reachable: boolean;
-  /** Catalog models only: context window and price. */
-  meta: string;
+  /** Catalog models only. Shown through modelHint. */
+  contextWindow: number | null;
+  price: { input: number; output: number } | null;
   /** The catalog marks it off (enabled === false). */
   disabled: boolean;
 };
@@ -42,7 +44,8 @@ function rowFor(overview: ModelOverview | undefined, providers: Provider[], ref:
   if (catalog) {
     return {
       ref, catalogRef: catalog.ref, name: catalog.name, providerId: catalog.provider,
-      providerName: catalog.providerName, reachable: catalog.reachable, meta: modelMeta(catalog),
+      providerName: catalog.providerName, reachable: catalog.reachable,
+      contextWindow: catalog.context_window, price: catalog.price,
       disabled: catalog.enabled === false,
     };
   }
@@ -55,8 +58,16 @@ function rowFor(overview: ModelOverview | undefined, providers: Provider[], ref:
   return {
     ref, name: prefix ? ref.slice(slash + 1) : ref,
     providerId: provider?.id ?? prefix, providerName: provider?.name ?? prefix,
-    reachable: true, meta: "", disabled: false,
+    reachable: true, contextWindow: null, price: null, disabled: false,
   };
+}
+
+/** "1.05M context · $0.66 / $1.98", or "" when the catalog knows neither. */
+export function modelHint(row: Pick<ModelRow, "contextWindow" | "price">, tr: (key: string) => string): string {
+  return [
+    row.contextWindow ? `${formatTokens(row.contextWindow)} ${tr("web.model_menu.ctx")}` : "",
+    row.price ? `${formatUsd(row.price.input)} / ${formatUsd(row.price.output)}` : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /** Rows for these refs, deduplicated, in the order given. */

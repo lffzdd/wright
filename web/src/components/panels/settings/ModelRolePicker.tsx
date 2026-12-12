@@ -3,7 +3,7 @@ import { useT } from "../../../i18n";
 import type { ModelOverview } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
-import { groupModelRows, modelRows, rowMark } from "../../models/modelGroups";
+import { groupModelRows, modelHint, modelRows, rowMark } from "../../models/modelGroups";
 import { resolveCatalogModel } from "./modelCatalog";
 import { providerBrand } from "./providerBrand";
 
@@ -24,7 +24,7 @@ export function ModelRolePicker({ label, value, empty, detail, overview, disable
     const groups = groupModelRows(overview, modelRows(overview, overview?.role_choices ?? []), tr("web.models.other_choices"));
     for (const group of groups) {
       items.push({ section: group.name }, ...group.rows.map((row): MenuEntry => ({
-        label: row.name, hint: row.meta || undefined,
+        label: row.name, hint: modelHint(row, tr) || undefined,
         checked: row.ref === value || Boolean(row.catalogRef && row.catalogRef === current?.ref),
         icon: rowMark(row), onSelect: () => apply(row.ref),
       })));
@@ -44,7 +44,7 @@ export function ModelRolePicker({ label, value, empty, detail, overview, disable
     </span>
     <span className="mp-main">
       <span className="mp-name">{shown?.name ?? (empty || tr("web.runtime.empty"))}</span>
-      <span className="mp-sub">{shown?.providerId ? [shown.providerName, shown.meta].filter(Boolean).join(" · ") : detail}</span>
+      <span className="mp-sub">{shown?.providerId ? [shown.providerName, modelHint(shown, tr)].filter(Boolean).join(" · ") : detail}</span>
     </span>
     <Icon name="chevDown" size={14} className="mp-caret" />
   </>;

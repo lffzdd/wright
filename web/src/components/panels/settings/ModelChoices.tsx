@@ -7,12 +7,14 @@ import { MenuItem } from "../../ui/Menu";
 import { placeMenu } from "../../ui/menuPosition";
 import type { SectionContext } from "./entries";
 import { SettingRow } from "./fields";
-import { groupModelRows, modelRows, rowMark, type ModelRow } from "../../models/modelGroups";
+import { groupModelRows, modelHint, modelRows, rowMark, type ModelRow } from "../../models/modelGroups";
 
 type Choice = { ref: string; name: string; available: boolean; meta?: string; row: ModelRow };
 type ChoiceGroup = { id: string; name: string; models: Choice[] };
 
-function choiceGroups(overview: ModelOverview | undefined, initial: string[], other: string): ChoiceGroup[] {
+function choiceGroups(
+  overview: ModelOverview | undefined, initial: string[], other: string, tr: (key: string) => string,
+): ChoiceGroup[] {
   // Saved refs come first so a saved spelling wins over the catalog's for the same model.
   const ready = new Set(overview?.providers.filter(({ status }) => status === "ready").map(({ id }) => id));
   const offered = (overview?.models ?? []).filter((model) => ready.has(model.provider) && model.enabled !== false);
@@ -23,7 +25,7 @@ function choiceGroups(overview: ModelOverview | undefined, initial: string[], ot
     .map(({ id, name, rows: members }) => ({
       id, name,
       models: members.map((row) => ({
-        ref: row.ref, name: row.name, available: available(row), meta: row.meta || undefined, row,
+        ref: row.ref, name: row.name, available: available(row), meta: modelHint(row, tr) || undefined, row,
       })),
     }));
 }
@@ -132,7 +134,7 @@ function ModelChoiceEditor({ id, anchor, initial, overview, automatic, custom, p
 
   const selected = draft ?? automatic;
   const other = tr("web.models.other_choices");
-  const groups = useMemo(() => choiceGroups(overview, selected, other), [overview, selected, other]);
+  const groups = useMemo(() => choiceGroups(overview, selected, other, tr), [overview, selected, other, tr]);
   const options = new Map(groups.flatMap(({ models }) => models.map((model) => [model.ref, model] as const)));
   const checked = new Set(selected);
   const needle = query.trim().toLowerCase();

@@ -1,6 +1,6 @@
 import { SlidersHorizontal } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { groupModelRows, modelRows, ProviderMark, rowMark } from "../models/modelGroups";
+import { groupModelRows, modelHint, modelRows, ProviderMark, rowMark } from "../models/modelGroups";
 import { catalogForRefs } from "../panels/settings/modelCatalog";
 import type { MenuEntry } from "../ui/Menu";
 import type { ModelOverview } from "../../types";
@@ -29,7 +29,7 @@ export function buildComposerModelMenu(
         .some((id) => id && offered.has(id.toLowerCase()));
       entries.push({
         label: row.name,
-        hint: usable ? row.meta || undefined : unavailable,
+        hint: usable ? modelHint(row, tr) || undefined : unavailable,
         icon: rowMark(row),
         checked: [row.ref, row.catalogRef, row.name].includes(current),
         disabled: !usable,

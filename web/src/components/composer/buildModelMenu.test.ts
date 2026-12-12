@@ -27,7 +27,7 @@ describe("buildComposerModelMenu", () => {
     expect(items.some((row) => typeof row === "object" && "section" in row && row.section === "OpenAI")).toBe(true);
     const row = items.find((entry): entry is Extract<MenuEntry, { label: string }> => isRow(entry) && entry.label === "GPT-4o");
     expect(row).toBeDefined();
-    expect(row!.hint).toBe("128K · $2.5 / $10");
+    expect(row!.hint).toBe("128K web.model_menu.ctx · $2.5 / $10");
     const tail = items.at(-1);
     expect(tail && isRow(tail) && tail.label).toBe("web.settings.manage_models");
     expect(openSettings).not.toHaveBeenCalled();
