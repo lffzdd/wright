@@ -191,7 +191,8 @@ def test_staged_rename_requires_pair_and_preserves_index(workspace):
     assert git(root, "ls-files", "--stage") == index
 
 
-@pytest.mark.parametrize("payload, expected", [(b"a\x00b", "binary"), (b"\xffabc", "binary"), (b"x" * 1_000_001, "truncated")])
+@pytest.mark.parametrize("payload, expected", [(b"a\x00b", "binary"), (b"\xffabc", "binary"), (b"x" * 1_000_001, "truncated")],
+                         ids=["nul", "invalid-utf8", "large"])
 def test_binary_and_large_are_explicit_and_undo_is_disabled(workspace, payload, expected):
     root, _, journal = workspace
     before = journal.capture()
@@ -230,6 +231,7 @@ def test_symlink_replacement_is_blocked_even_when_bytes_match(workspace, tmp_pat
 
 def test_mode_only_task_change_is_visible_and_reverted(workspace):
     root, _, journal = workspace
+    (root / "a.txt").chmod(0o644)
     before = journal.capture()
     (root / "a.txt").chmod(0o755)
     journal.commit_capture(before, call_id="chmod", tool_name="shell")
