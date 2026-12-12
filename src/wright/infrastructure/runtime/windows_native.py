@@ -157,7 +157,20 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
         entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 0) for pointer in pointers))
         restrict = bind(security, "CreateRestrictedToken", [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD,
                        c.c_void_p, w.DWORD, c.POINTER(SID_ATTRIBUTES), c.POINTER(w.HANDLE)])
-        check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)), "CreateRestrictedToken")
+        if not restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)):
+            error = c.get_last_error()
+            # Diagnostic only. Close every probe token without ever using it.
+            results = {}
+            for name, subset in (("packages", entries[:1]), ("runtime", entries[1:2]),
+                                 ("capability", entries[2:]), ("private", entries[1:]), ("empty", [])):
+                probe = w.HANDLE()
+                items = (SID_ATTRIBUTES * len(subset))(*subset) if subset else None
+                if restrict(token, 1, 0, None, 0, None, len(subset), items, c.byref(probe)):
+                    close(probe)
+                    results[name] = 0
+                else:
+                    results[name] = c.get_last_error()
+            raise c.WinError(error, f"CreateRestrictedToken: {results}")
         # New files must be accessible in both access-check passes.
         sd = c.c_void_p()
         convert = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p])
