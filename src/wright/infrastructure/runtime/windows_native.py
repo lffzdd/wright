@@ -147,7 +147,7 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
     token = w.HANDLE()
     restricted = w.HANDLE()
     pointers = []
-    check(open_token(current(), 0xF01FF, c.byref(token)))
+    check(open_token(current(), 0xF01FF, c.byref(token)), "OpenProcessToken")
     try:
         for identity in identities:
             sid = c.c_void_p()
@@ -156,7 +156,7 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
         entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 4) for pointer in pointers))
         restrict = bind(security, "CreateRestrictedToken", [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD,
                        c.c_void_p, w.DWORD, c.POINTER(SID_ATTRIBUTES), c.POINTER(w.HANDLE)])
-        check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)))
+        check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)), "CreateRestrictedToken")
         # New files must be accessible in both access-check passes.
         sd = c.c_void_p()
         convert = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p])
@@ -168,7 +168,7 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
             get_dacl = bind(security, "GetSecurityDescriptorDacl", [c.c_void_p, c.POINTER(w.BOOL), c.POINTER(c.c_void_p), c.POINTER(w.BOOL)])
             check(get_dacl(sd, c.byref(present), c.byref(dacl), c.byref(defaulted)))
             set_token = bind(security, "SetTokenInformation", [w.HANDLE, c.c_int, c.c_void_p, w.DWORD])
-            check(set_token(restricted, 6, c.byref(dacl), c.sizeof(dacl)))
+            check(set_token(restricted, 6, c.byref(dacl), c.sizeof(dacl)), "SetTokenInformation")
         finally:
             local_free(sd)
         start = STARTUP()
@@ -182,7 +182,7 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
                       w.BOOL, w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(STARTUP), c.POINTER(PROCESS)])
         block = c.create_unicode_buffer("\0".join(f"{key}={value}" for key, value in sorted(environment.items())) + "\0\0")
         check(create(restricted, None, c.create_unicode_buffer(commandline), None, None, True,
-                     0x08000400, block, cwd, c.byref(start), c.byref(process)))
+                     0x08000400, block, cwd, c.byref(start), c.byref(process)), "CreateProcessAsUserW")
         return process
     finally:
         close(token)

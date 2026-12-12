@@ -7,10 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import windows_native as native
 
-
-def run(request_path):
+def run(request_path, native):
     request = json.loads(Path(request_path).read_text(encoding="utf-8"))
     script = Path(request["scratch"]) / "command.ps1"
     # Output capture belongs to the shell, so detached descendants inherit the
@@ -44,7 +42,9 @@ def run(request_path):
 
 if __name__ == "__main__":
     try:
-        sys.exit(run(sys.argv[1]))
+        import windows_native as native
+
+        sys.exit(run(sys.argv[1], native))
     except Exception as error:
         Path(sys.argv[1]).with_suffix(".error").write_text(f"{type(error).__name__}: {error}", encoding="utf-8")
         sys.exit(1)

@@ -61,3 +61,12 @@ def test_failed_windows_setup_keeps_child_cleanup_journal(sandbox, monkeypatch):
     state = sandbox._read()
     assert state["account_sids"] == {"offline": "worker"}
     assert state["acl_journal"] == [{"path": "runtime", "sid": "worker"}]
+
+
+def test_worker_modules_are_separate_from_private_setup_files(sandbox, tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox, "_safe_runtime_roots", list)
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kwargs: subprocess.CompletedProcess(argv, 1))
+    with pytest.raises(SandboxUnavailable):
+        sandbox.initialize(elevated=True)
+    assert (tmp_path / "credentials.bin").is_file()
+    assert {file.name for file in (tmp_path / "runner").iterdir()} == {"windows_runner.py", "windows_native.py"}

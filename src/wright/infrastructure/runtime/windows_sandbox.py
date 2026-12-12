@@ -121,8 +121,15 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
         state["runtime_roots"] = _safe_runtime_roots()
         state.pop("bootstrap_pid", None)
         state.pop("bootstrap_started", None)
-        for name in ("windows_setup.py", "windows_runner.py", "windows_native.py", "windows_wfp.py"):
+        for name in ("windows_setup.py", "windows_native.py", "windows_wfp.py"):
             shutil.copyfile(Path(__file__).with_name(name), root / name)
+        if not cleanup:
+            # Python must be able to list the module directory. Never grant
+            # workers access to the directory containing credentials and state.
+            runner = root / "runner"
+            runner.mkdir(exist_ok=True)
+            for name in ("windows_runner.py", "windows_native.py"):
+                shutil.copyfile(Path(__file__).with_name(name), runner / name)
         state["state"] = "initializing"
         state["started_at"] = time.time()
         _write_state(state)
@@ -265,7 +272,7 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
             for path, mask in denied.items():
                 native.acl(path, capability, mask, deny=True)
         interpreter = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
-        argv = [interpreter, "-E", "-s", "-S", str(runtime_dir() / "windows_runner.py"), str(request_path)]
+        argv = [interpreter, "-E", "-s", "-S", str(runtime_dir() / "runner" / "windows_runner.py"), str(request_path)]
         process = native.logon_process(state["accounts"][kind], passwords[kind], interpreter, subprocess.list2cmdline(argv), str(scratch))
         native.assign_job(job, process.process)
         native.check(native.resume(process.thread) != 0xFFFFFFFF)
