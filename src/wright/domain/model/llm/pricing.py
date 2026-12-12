@@ -12,8 +12,9 @@ pricing page on ``PRICES_CHECKED``:
   (international deployment, lowest input tier)
 
 A gateway or reseller may charge differently, and the surcharges this table
-leaves out (cache writes, long-context tiers other than Haiku 5.5's, batch and
-priority tiers) are not counted, so the result is an estimate. ``llm.prices``
+leaves out (long-context tiers other than Haiku 5.5's, batch and priority
+tiers) are not counted, so the result is an estimate. Anthropic bills prompt
+cache writes at 1.25x input (the five-minute cache); others bill them as input. ``llm.prices``
 in settings adds models or replaces these prices.
 """
 
@@ -35,6 +36,8 @@ class ModelPrice:
     input: float
     output: float
     cache_read: float | None = None
+    # None bills tokens written to the cache as input.
+    cache_write: float | None = None
     # Prompts longer than this many tokens are billed at ``long_context``.
     long_context_above: int | None = None
     long_context: ModelPrice | None = None
@@ -43,15 +46,21 @@ class ModelPrice:
     peak_hours_utc: tuple[tuple[frozenset[int], int, int], ...] = ()
     off_peak_factor: float = 1.0
 
-    def cost(self, prompt_tokens: int, completion_tokens: int, cache_read_tokens: int = 0, *, at: datetime | None = None) -> float:
+    def cost(
+        self, prompt_tokens: int, completion_tokens: int, cache_read_tokens: int = 0,
+        *, at: datetime | None = None, cache_write_tokens: int = 0,
+    ) -> float:
         price = self
         if self.long_context is not None and self.long_context_above is not None and prompt_tokens > self.long_context_above:
             price = self.long_context
         cached = min(max(0, cache_read_tokens), max(0, prompt_tokens))
+        written = min(max(0, cache_write_tokens), max(0, prompt_tokens) - cached)
         cache_rate = price.input if price.cache_read is None else price.cache_read
+        write_rate = price.input if price.cache_write is None else price.cache_write
         total = (
-            (prompt_tokens - cached) * price.input
+            (prompt_tokens - cached - written) * price.input
             + cached * cache_rate
+            + written * write_rate
             + max(0, completion_tokens) * price.output
         ) / 1_000_000
         return total * self._time_factor(at)
@@ -91,6 +100,11 @@ _WEEKDAYS = frozenset(range(5))
 _DEEPSEEK_PEAK = ((_WEEKDAYS, 1, 4), (_WEEKDAYS, 6, 10))
 
 
+def _claude(input: float, output: float, cache_read: float, **extra) -> ModelPrice:
+    """Anthropic: a five-minute cache write costs 1.25x input."""
+    return _p(input, output, cache_read, cache_write=input * 1.25, **extra)
+
+
 def _deepseek(input: float, output: float, cache_read: float) -> ModelPrice:
     return _p(input, output, cache_read, peak_hours_utc=_DEEPSEEK_PEAK, off_peak_factor=0.5)
 
@@ -101,16 +115,16 @@ def _same(price: ModelPrice, *names: str) -> dict[str, ModelPrice]:
 
 _CATALOG: dict[str, ModelPrice | PriceSchedule] = {
     # Anthropic
-    **_same(_p(8, 40, 0.20), "claude-fable-5-2", "claude-mythos-5-2"),
-    **_same(_p(10, 50, 0.25), "claude-fable-5-1", "claude-mythos-5-1"),
-    **_same(_p(10, 50, 1), "claude-fable-5", "claude-mythos-5"),
-    "claude-opus-5-5": _p(4, 20, 0.20),
-    **_same(_p(5, 25, 0.50), "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"),
-    "claude-sonnet-5-5": _p(2, 10, 0.10),
-    "claude-sonnet-5": _p(2, 10, 0.20),
-    **_same(_p(3, 15, 0.30), "claude-sonnet-4-6", "claude-sonnet-4-5"),
-    "claude-haiku-5-5": _p(0.10, 0.50, 0.01, long_context_above=100_000, long_context=_p(0.50, 2.50, 0.05)),
-    "claude-haiku-4-5": _p(1, 5, 0.10),
+    **_same(_claude(8, 40, 0.20), "claude-fable-5-2", "claude-mythos-5-2"),
+    **_same(_claude(10, 50, 0.25), "claude-fable-5-1", "claude-mythos-5-1"),
+    **_same(_claude(10, 50, 1), "claude-fable-5", "claude-mythos-5"),
+    "claude-opus-5-5": _claude(4, 20, 0.20),
+    **_same(_claude(5, 25, 0.50), "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"),
+    "claude-sonnet-5-5": _claude(2, 10, 0.10),
+    "claude-sonnet-5": _claude(2, 10, 0.20),
+    **_same(_claude(3, 15, 0.30), "claude-sonnet-4-6", "claude-sonnet-4-5"),
+    "claude-haiku-5-5": _claude(0.10, 0.50, 0.01, long_context_above=100_000, long_context=_claude(0.50, 2.50, 0.05)),
+    "claude-haiku-4-5": _claude(1, 5, 0.10),
     # OpenAI
     "gpt-6.2-astra": _p(8, 40, 0.40),
     "gpt-6.2-sol": _p(2, 10, 0.10),
@@ -268,12 +282,15 @@ class PriceBook:
         *,
         at: datetime | None = None,
         provider: str | None = None,
+        cache_write_tokens: int = 0,
     ) -> float | None:
         moment = at or datetime.now(timezone.utc)
         price = self.price_for(model, on=moment.date(), provider=provider)
         if price is None:
             return None
-        return price.cost(prompt_tokens, completion_tokens, cache_read_tokens, at=moment)
+        return price.cost(
+            prompt_tokens, completion_tokens, cache_read_tokens, at=moment, cache_write_tokens=cache_write_tokens,
+        )
 
 
 def _lookup_price(table: Mapping[str, ModelPrice], candidates: Iterable[str]) -> ModelPrice | None:

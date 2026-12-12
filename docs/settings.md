@@ -150,7 +150,8 @@ cache price, cached tokens are billed as input:
 {"llm": {"prices": ["kimi-k3=3/15/0.3", "my-gateway-model=0.5/2"]}}
 ```
 
-The estimate leaves out cache writes, batch and priority tiers, and most
+Cache writes cost 1.25x input on Claude models (the five-minute cache) and
+input elsewhere. The estimate leaves out batch and priority tiers and most
 long-context surcharges. While any request in a session used a model with no
 known price, the session cost shows as unknown rather than a partial sum. A
 malformed entry is skipped with a warning. Prices are user-only: a cloned

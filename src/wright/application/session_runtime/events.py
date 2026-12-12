@@ -338,11 +338,13 @@ class SessionEvents:
     def on_usage_summary(
         self, prompt_tokens: int, completion_tokens: int, total_tokens: int,
         *, cache_read_tokens: int | None = None, cost_usd: float | None = None,
+        cache_write_tokens: int | None = None, reasoning_tokens: int | None = None,
     ) -> None:
         """``cost_usd`` is None while any request in the total had no known price."""
         self.emit("usage.task", {
             "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
             "total_tokens": total_tokens, "cache_read_tokens": cache_read_tokens,
+            "cache_write_tokens": cache_write_tokens, "reasoning_tokens": reasoning_tokens,
             "cost_usd": cost_usd,
         })
 

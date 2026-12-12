@@ -283,6 +283,10 @@ button.mcp-row-show:hover .mcp-row-show-icon, button.mcp-row-show:focus-visible 
 .ctx-request-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); }
 .ctx-request-bar h2 { margin: 0 6px 0 4px; font-size: var(--text-md); font-weight: 600; color: var(--text-primary); }
 .ctx-request-source { font-size: var(--text-xs); color: var(--text-muted); }
+.req-usage {
+  display: inline-flex; flex-wrap: wrap; gap: 0 8px;
+  font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
 .ctx-request-search { flex: 1 1 200px; max-width: 360px; margin-left: auto; }
 .ctx-request-count { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .ctx-request-tool { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; }

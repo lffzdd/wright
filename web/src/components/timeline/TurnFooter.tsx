@@ -2,6 +2,7 @@ import { Sparkle } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { ReplyActions } from "../cards/Messages";
 import { useOpenFile } from "../code/openFile";
+import { CacheRate } from "../ui/CacheRate";
 import { useT } from "../../i18n";
 import type { TurnFileChange, TurnSummary } from "./turnSummary";
 
@@ -87,6 +88,9 @@ function TurnResult({ summary }: { summary: TurnSummary }) {
     <Outcome ended={summary.ended} />
     {typeof summary.elapsedMs === "number" && <><span className="sep">·</span><span>{fmtDur(summary.elapsedMs)}</span></>}
     {showTokens && <><span className="sep">·</span><span>{tr("web.turn.tokens", { count: fmtK(tokens) })}</span></>}
+    {summary.cacheReadTokens ? <Meta>
+      <CacheRate cached={summary.cacheReadTokens} input={summary.inputTokens ?? 0} requests={rounds ?? 2} />
+    </Meta> : null}
     {rounds != null && rounds > 1 && <Meta>{tr("web.turn.rounds", { count: rounds })}</Meta>}
     {typeof cost === "number" && cost > 0 && <Meta>{tr("web.turn.cost", { amount: fmtCost(cost) })}</Meta>}
   </>;

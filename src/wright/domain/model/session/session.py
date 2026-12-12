@@ -512,12 +512,7 @@ class Session:
 
     def add_usage(self, usage: UsageRecord) -> None:
         """累计消费；辅助请求不改变主对话的上下文估算。"""
-        self.total_usage.prompt_tokens += usage.prompt_tokens
-        self.total_usage.completion_tokens += usage.completion_tokens
-        self.total_usage.total_tokens += usage.total_tokens
-        self.total_usage.cache_read_tokens += usage.cache_read_tokens
-        self.total_usage.cost_usd += usage.cost_usd
-        self.total_usage.unpriced_requests += usage.unpriced_requests
+        self.total_usage.add(usage)
 
     def task_usage(self) -> UsageRecord:
         usage = UsageRecord(**{

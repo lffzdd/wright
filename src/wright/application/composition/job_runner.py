@@ -383,6 +383,8 @@ def launch_job_run(
             usage.completion_tokens,
             usage.total_tokens,
             cache_read_tokens=usage.cache_read_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
+            reasoning_tokens=usage.reasoning_tokens,
             cost_usd=usage.cost_usd,
             unpriced_requests=usage.unpriced_requests,
         )

@@ -354,6 +354,8 @@ class SessionHandle:
                     "completion_tokens": usage.completion_tokens,
                     "total_tokens": usage.total_tokens,
                     "cache_read_tokens": usage.cache_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
+                    "reasoning_tokens": usage.reasoning_tokens,
                     # Unknown, not zero, while any request had no known price.
                     "cost_usd": round(usage.cost_usd, 6) if usage.cost_known else None,
                     "request_prompt_tokens": None if request is None else request.get("prompt_tokens"),

@@ -36,6 +36,22 @@ def _cache_read_tokens(usage: Any) -> int:
     )
 
 
+def _cache_write_tokens(usage: Any) -> int:
+    for details in ("input_tokens_details", "prompt_tokens_details"):
+        written = _count(_field(_field(usage, details), "cache_write_tokens"))
+        if written:
+            return written
+    return _count(_field(usage, "cache_creation_input_tokens"))
+
+
+def _reasoning_tokens(usage: Any) -> int:
+    for details in ("output_tokens_details", "completion_tokens_details"):
+        reasoning = _count(_field(_field(usage, details), "reasoning_tokens"))
+        if reasoning:
+            return reasoning
+    return 0
+
+
 def usage_from_provider(usage: Any, *, cost_usd: float | None = None) -> UsageRecord:
     """Accept a dict or an SDK object. Missing totals fall back to the sum.
 
@@ -62,6 +78,8 @@ def usage_from_provider(usage: Any, *, cost_usd: float | None = None) -> UsageRe
         completion_tokens,
         _count(total_tokens),
         cache_read_tokens=min(cache_read, prompt_tokens),
+        cache_write_tokens=min(_cache_write_tokens(usage), max(0, prompt_tokens - cache_read)),
+        reasoning_tokens=min(_reasoning_tokens(usage), completion_tokens),
         cost_usd=cost_usd or 0.0,
         unpriced_requests=0 if cost_usd is not None else 1,
     )

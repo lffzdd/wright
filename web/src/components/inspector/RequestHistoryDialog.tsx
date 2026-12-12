@@ -3,7 +3,27 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { RecordedRequest } from "../../types";
+import { formatTokens } from "../composer/RunStatus";
+import { CacheRate } from "../ui/CacheRate";
 import { ContextRequestDialog } from "./ContextRequest";
+
+type Usage = NonNullable<NonNullable<RecordedRequest["response"]>["usage"]>;
+
+/** What one request used: input and how much of it was cached, output and its reasoning, and cost. */
+function RequestUsage({ usage }: { usage: Usage }) {
+  const tr = useT();
+  const input = usage.prompt_tokens ?? 0;
+  const output = usage.completion_tokens ?? 0;
+  const reasoning = usage.reasoning_tokens ?? 0;
+  const priced = !usage.unpriced_requests && typeof usage.cost_usd === "number";
+  return <span className="req-usage">
+    <span>{tr("web.requests.input", { count: formatTokens(input) })}</span>
+    <CacheRate cached={usage.cache_read_tokens ?? 0} input={input} requests={1} />
+    <span>{tr("web.requests.output", { count: formatTokens(output) })}</span>
+    {reasoning > 0 && <span>{tr("web.usage.reasoning", { count: formatTokens(reasoning) })}</span>}
+    {priced && <span>{usage.cost_usd ? `$${usage.cost_usd.toFixed(4)}` : tr("web.context.no_charge")}</span>}
+  </span>;
+}
 
 /** What the model sent back for one request: thinking, text and tool calls. */
 function Reply({ response }: { response: NonNullable<RecordedRequest["response"]> }) {
@@ -80,6 +100,7 @@ export function RequestHistoryDialog({ sessionId, turn = 0, requestIds, onClose 
       <CaretRight size={14} aria-hidden="true" />
     </button>
     {meta?.model ? <span className="ctx-request-source">{[meta.model, seconds].filter(Boolean).join(" · ")}</span> : null}
+    {reply?.response?.usage ? <RequestUsage usage={reply.response.usage} /> : null}
   </span> : null;
   return <ContextRequestDialog load={load} label={label} onClose={onClose} title={tr("web.requests.title")} extra={extra}
     failedText={tr("web.requests.none")}

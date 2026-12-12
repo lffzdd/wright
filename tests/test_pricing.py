@@ -102,6 +102,33 @@ def test_cache_hits_are_read_from_each_provider_shape(usage, prompt, cached):
     assert (record.prompt_tokens, record.cache_read_tokens, record.total_tokens) == (prompt, cached, prompt + 5)
 
 
+@pytest.mark.parametrize(
+    ("usage", "written", "reasoning"),
+    [
+        # OpenAI Responses.
+        ({"input_tokens": 100, "output_tokens": 40, "input_tokens_details": {"cached_tokens": 60, "cache_write_tokens": 30},
+          "output_tokens_details": {"reasoning_tokens": 25}}, 30, 25),
+        # OpenAI Chat Completions.
+        ({"prompt_tokens": 100, "completion_tokens": 40, "completion_tokens_details": {"reasoning_tokens": 12}}, 0, 12),
+        # Anthropic reports writes on their own; reasoning is not split out.
+        ({"input_tokens": 20, "output_tokens": 40, "cache_read_input_tokens": 70, "cache_creation_input_tokens": 10}, 10, 0),
+        ({"prompt_tokens": 100, "completion_tokens": 40}, 0, 0),
+    ],
+)
+def test_cache_writes_and_reasoning_are_read_from_each_provider_shape(usage, written, reasoning):
+    record = usage_from_provider(usage)
+    assert (record.cache_write_tokens, record.reasoning_tokens) == (written, reasoning)
+
+
+def test_claude_cache_writes_cost_a_quarter_more_than_input():
+    book = PriceBook()
+    # Claude Sonnet 5.5: $2 input, $0.10 cached, so a write is $2.50 per million.
+    cost = book.cost("claude-sonnet-5-5", 1_000_000, 0, 200_000, cache_write_tokens=300_000, at=PEAK)
+    assert cost == pytest.approx(0.5 * 2 + 0.2 * 0.10 + 0.3 * 2.5)
+    # Others bill a write as plain input.
+    assert book.cost("gpt-5", 1_000_000, 0, cache_write_tokens=500_000, at=PEAK) == book.cost("gpt-5", 1_000_000, 0, at=PEAK)
+
+
 def test_usage_without_a_cost_counts_as_unpriced():
     assert usage_from_provider({"prompt_tokens": 1}).unpriced_requests == 1
     priced = usage_from_provider({"prompt_tokens": 1}, cost_usd=0.5)
@@ -148,14 +175,15 @@ def test_session_totals_keep_cost_unknown_once_any_request_was_unpriced(tmp_path
 
 def test_checkpoints_keep_cost_and_read_ones_written_before_it(tmp_path):
     session = Session.create("cost", tmp_path)
-    session.add_usage(UsageRecord(10, 1, 11, cache_read_tokens=4, cost_usd=0.25, unpriced_requests=1))
+    session.add_usage(UsageRecord(10, 1, 11, cache_read_tokens=4, cost_usd=0.25, unpriced_requests=1,
+                                  cache_write_tokens=2, reasoning_tokens=1))
     store = FileSessionRepository(tmp_path / "checkpoints")
     path = store.save(session)
     assert store.load(session.session_id).total_usage == session.total_usage
 
     data = json.loads(path.read_text(encoding="utf-8"))
     saved = data["session"]
-    for name in ("cache_read_tokens", "cost_usd", "unpriced_requests"):
+    for name in ("cache_read_tokens", "cost_usd", "unpriced_requests", "cache_write_tokens", "reasoning_tokens"):
         saved["total_usage"].pop(name)
     saved.pop("disabled_mcp_servers")
     path.write_text(json.dumps(data), encoding="utf-8")

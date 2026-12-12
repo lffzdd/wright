@@ -628,3 +628,34 @@ def test_cancellation_after_model_response_closes_calls_for_resume(tmp_path):
     assert session.messages[-1]["role"] == "tool"
     assert session.messages[-1]["tool_call_id"] == "cancelled_call"
     assert session.tool_executions["cancelled_call"].result.ok is False
+
+
+def test_each_request_records_model_billing_and_cache_in_the_ledger(tmp_path):
+    from wright.domain.model.llm.catalog import ModelRoute
+    from wright.infrastructure.llm.usage_ledger import UsageLedger
+
+    def handler(request):
+        return httpx.Response(200, json={
+            "id": "resp_1", "object": "response", "created_at": 0, "status": "completed", "model": "gpt-6-luna",
+            "output": [{"id": "msg_1", "type": "message", "status": "completed", "role": "assistant",
+                        "content": [{"type": "output_text", "text": "done", "annotations": []}]}],
+            "usage": {"input_tokens": 1000, "output_tokens": 50, "total_tokens": 1050,
+                      "input_tokens_details": {"cached_tokens": 896},
+                      "output_tokens_details": {"reasoning_tokens": 20}},
+        })
+
+    route = ModelRoute(ref="gpt-6-luna", model="gpt-6-luna", provider="openai", base_url="https://api.openai.com/v1",
+                       api_key="token", protocol="responses", context_limit=272000, auth="chatgpt")
+    llm = LLMClient.for_route(route, stream=False)
+    llm.client.close()
+    llm.client = OpenAI(base_url="https://api.openai.com/v1", api_key="token",
+                        http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    llm.usage_ledger = UsageLedger(tmp_path / "usage.sqlite3")
+    llm.monthly_budget = lambda: 0
+    try:
+        list(llm([{"role": "user", "content": "hi", "parts": [{"type": "text", "text": "hi"}]}]))
+    finally:
+        llm.client.close()
+    [row] = llm.usage_ledger.month()["models"]
+    assert (row["model"], row["provider"], row["billing"]) == ("gpt-6-luna", "openai", "plan")
+    assert (row["input_tokens"], row["cache_read_tokens"], row["reasoning_tokens"], row["cost_usd"]) == (1000, 896, 20, 0.0)

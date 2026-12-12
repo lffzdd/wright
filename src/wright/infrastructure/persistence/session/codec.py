@@ -227,6 +227,8 @@ def _serialize_usage(usage: UsageRecord | None) -> dict[str, int | float] | None
         "completion_tokens": usage.completion_tokens,
         "total_tokens": usage.total_tokens,
         "cache_read_tokens": usage.cache_read_tokens,
+        "cache_write_tokens": usage.cache_write_tokens,
+        "reasoning_tokens": usage.reasoning_tokens,
         "cost_usd": usage.cost_usd,
         "unpriced_requests": usage.unpriced_requests,
     }
@@ -628,6 +630,12 @@ def _deserialize_usage(value: Any, field: str, *, baseline: bool = False) -> Usa
         # Checkpoints written before cache and cost accounting lack these.
         cache_read_tokens=_nonnegative_int(
             item.get("cache_read_tokens", 0), f"{field}.cache_read_tokens"
+        ),
+        cache_write_tokens=_nonnegative_int(
+            item.get("cache_write_tokens", 0), f"{field}.cache_write_tokens"
+        ),
+        reasoning_tokens=_nonnegative_int(
+            item.get("reasoning_tokens", 0), f"{field}.reasoning_tokens"
         ),
         cost_usd=_nonnegative_float(item.get("cost_usd", 0.0), f"{field}.cost_usd"),
         unpriced_requests=_nonnegative_int(

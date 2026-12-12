@@ -8,6 +8,8 @@ import { PanelNotice, noteOf, type Notice } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
 import { formatTokens, TextSetting } from "./fields";
+import { cacheShare } from "../../ui/CacheRate";
+import { UsageByModel } from "./UsageByModel";
 
 export function usageEntries(ctx: SectionContext): Entry[] {
   const budgetItem = ctx.runtime.item("llm.monthly_budget");
@@ -39,7 +41,7 @@ function formatTokenCount(count: number, integer: Intl.NumberFormat): string {
   return count >= 10_000 ? formatTokens(count) : integer.format(count);
 }
 
-function summarizeUsage(usage: ModelUsageView) {
+function summarizeUsage(usage: ModelUsageView): NonNullable<ModelUsageView["totals"]> {
   if (usage.totals) return usage.totals;
   return usage.days.reduce((total, day) => ({
     cost_usd: total.cost_usd + day.cost_usd,
@@ -154,6 +156,11 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
     input: formatTokenCount(totals.input_tokens, integer),
     output: formatTokenCount(totals.output_tokens, integer),
   }) : "";
+  const share = cacheShare(totals.cache_read_tokens ?? 0, totals.input_tokens);
+  const cacheLabel = [
+    share !== null && totals.cache_read_tokens ? tr("web.usage.cached", { percent: share }) : "",
+    totals.reasoning_tokens ? tr("web.usage.reasoning", { count: formatTokens(totals.reasoning_tokens) }) : "",
+  ].filter(Boolean).join(" · ");
   const showSessions = totals.sessions > 0 || totals.requests === 0;
   let durationLabel = "";
   if (showSessions && totals.avg_session_minutes !== null) {
@@ -177,6 +184,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
         <dt className="ustat-l">{tr("web.settings.usage_tokens")}</dt>
         <dd className="ustat-v">{formatTokenCount(totals.tokens, integer)}</dd>
         {splitLabel && <dd className="ustat-s">{splitLabel}</dd>}
+        {cacheLabel && <dd className="ustat-s">{cacheLabel}</dd>}
       </div>
       <div className="ustat">
         <dt className="ustat-l">{tr(showSessions ? "web.settings.usage_sessions" : "web.settings.usage_requests")}</dt>
@@ -185,6 +193,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
       </div>
     </dl>
     {series.length > 0 && <UsageChart days={series} title={chartTitle} currency={currency} />}
+    <UsageByModel rows={usage.models ?? []} currency={currency} />
     <BudgetMeter cost={totals.cost_usd} budget={budget} projected={projected} alert={alert} currency={currency} />
     <p className="hint">{tr("web.settings.usage_coverage")} {coverage}</p>
     {totals.pending > 0 && <p className="hint">{tr("web.settings.usage_pending", { count: totals.pending })}</p>}

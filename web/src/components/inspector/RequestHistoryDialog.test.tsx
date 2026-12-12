@@ -39,3 +39,21 @@ it("says so when the turn kept no requests", async () => {
   expect(await screen.findByText(/No model requests were kept/)).toBeTruthy();
   expect(read).not.toHaveBeenCalled();
 });
+
+it("shows what each call used: input and its cache share, output and its reasoning, cost", async () => {
+  vi.spyOn(api, "turnRequests").mockResolvedValue({ requests: ["req_a"] });
+  vi.spyOn(api, "recordedRequest").mockResolvedValue({
+    ...recorded("req_a", "reply"),
+    response: { content: "reply", duration_ms: 900, usage: {
+      prompt_tokens: 40_000, completion_tokens: 1_200, cache_read_tokens: 36_000, reasoning_tokens: 300,
+      cost_usd: 0.0123, unpriced_requests: 0,
+    } },
+  });
+  render(<RequestHistoryDialog sessionId="s1" turn={0} onClose={() => undefined} />);
+  expect(await screen.findByText("In 40k")).toBeTruthy();
+  // One call alone is never flagged: the first call has nothing cached yet.
+  expect(screen.getByText("90% cached").hasAttribute("data-low")).toBe(false);
+  expect(screen.getByText("Out 1.2k")).toBeTruthy();
+  expect(screen.getByText("300 reasoning")).toBeTruthy();
+  expect(screen.getByText("$0.0123")).toBeTruthy();
+});

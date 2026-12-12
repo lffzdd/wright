@@ -445,3 +445,6 @@ html[data-mono="system"] { --font-mono: ui-monospace, SFMono-Regular, Menlo, Con
 html[data-calm] *, html[data-calm] *::before, html[data-calm] *::after {
   animation-duration: .001ms !important; transition-duration: .001ms !important; animation-iteration-count: 1 !important;
 }
+
+/* Cache hit share next to token counts; amber when a large input was barely cached. */
+.cache-rate[data-low] { color: var(--amber); }

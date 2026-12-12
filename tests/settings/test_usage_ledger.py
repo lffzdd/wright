@@ -112,3 +112,30 @@ def test_migrates_legacy_six_column_schema_without_losing_rows(tmp_path):
     assert report["totals"]["output_tokens"] == 100
     assert report["totals"]["requests"] == 2
     assert report["totals"]["sessions"] == 1
+
+
+def test_month_breaks_usage_down_by_model_and_billing_with_cache_hits(tmp_path):
+    now = datetime(2026, 12, 3, 10, 0, tzinfo=timezone.utc)
+    ledger = UsageLedger(tmp_path / "usage.sqlite3", clock=lambda: now)
+    for _ in range(2):
+        plan = ledger.begin(0, None, session_id="s1", model="gpt-6-luna", provider="openai", billing="plan")
+        ledger.settle(plan, 0.0, 1100, input_tokens=1000, output_tokens=100,
+                      cache_read_tokens=900, reasoning_tokens=40)
+    keyed = ledger.begin(0, None, session_id="s1", model="deepseek-v4-flash", provider="deepseek", billing="key")
+    ledger.settle(keyed, 0.02, 600, input_tokens=500, output_tokens=100, cache_read_tokens=100)
+    # A row from before models were recorded still counts, under no model.
+    old = ledger.begin(0, None)
+    ledger.settle(old, None, 50, input_tokens=40, output_tokens=10)
+
+    month = ledger.month()
+    assert month["totals"]["cache_read_tokens"] == 1900
+    assert month["totals"]["reasoning_tokens"] == 80
+    rows = {(row["model"], row["billing"]): row for row in month["models"]}
+    assert rows[("gpt-6-luna", "plan")] == {
+        "model": "gpt-6-luna", "provider": "openai", "billing": "plan", "requests": 2,
+        "input_tokens": 2000, "output_tokens": 200, "cache_read_tokens": 1800, "cache_write_tokens": 0,
+        "reasoning_tokens": 80, "cost_usd": 0.0, "unknown": 0,
+    }
+    assert rows[("deepseek-v4-flash", "key")]["cost_usd"] == pytest.approx(0.02)
+    assert rows[("", "")]["unknown"] == 1
+    assert month["models"][0]["model"] == "gpt-6-luna"

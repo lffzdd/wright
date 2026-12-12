@@ -155,6 +155,16 @@ A sign-in (the ChatGPT plan) is not billed per request: its requests cost
 $0, so they never count against `llm.monthly_budget`, and the Context tab
 shows their cost as "No charge".
 
+Each request's usage keeps its cache reads, cache writes and reasoning tokens
+next to input and output. The user-wide ledger (`~/.wright/model-usage.sqlite3`)
+also records the model, provider and how it is billed (`plan` for a sign-in,
+`key` for an API key, `free` with no credential), so Settings → Usage breaks the
+month down by model, with each one's cache share. Requests recorded before
+these columns existed are listed under no model. The turn footer, subagent
+cards and request history show the cache share too; the footer and Settings
+mark it amber when a large input over several requests was under 30% cached,
+which usually means the start of the prompt changed between requests.
+
 ## Pickers
 
 Every picker (the Settings page's role assignment, the Web composer, TUI

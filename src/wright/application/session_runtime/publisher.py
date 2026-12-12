@@ -250,7 +250,10 @@ class DisplayFold:
 def _task_usage(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         name: payload.get(name)
-        for name in ("prompt_tokens", "completion_tokens", "total_tokens", "cache_read_tokens", "cost_usd")
+        for name in (
+            "prompt_tokens", "completion_tokens", "total_tokens", "cache_read_tokens",
+            "cache_write_tokens", "reasoning_tokens", "cost_usd",
+        )
     }
 
 

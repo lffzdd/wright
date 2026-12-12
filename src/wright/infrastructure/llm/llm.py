@@ -255,11 +255,13 @@ class LLMClient(ILLMProvider):
         # The Messages adapter has separate cache-write prices and cannot yet
         # prove a request's upper bound.
         bound = self._cost_bound(model, output_limit) if transport != "messages" else None
-        identity = ledger.begin(budget, bound if budget else None, session_id=self.session_id)
+        identity = ledger.begin(
+            budget, bound if budget else None, session_id=self.session_id,
+            model=model, provider=self._route.provider if self._route else None, billing=self._billing(),
+        )
         cost = None
         tokens = 0
-        input_tokens = 0
-        output_tokens = 0
+        usage = None
         try:
             for event in self._request(
                 request, tools=tools, response_format=response_format, budgeted=bool(budget), output_limit=output_limit,
@@ -267,12 +269,17 @@ class LLMClient(ILLMProvider):
                 if isinstance(event, UsageEvent):
                     cost = event.cost_usd
                     usage = usage_from_provider(event.usage)
-                    input_tokens = usage.prompt_tokens
-                    output_tokens = usage.completion_tokens
-                    tokens = input_tokens + output_tokens
+                    tokens = usage.prompt_tokens + usage.completion_tokens
                 yield event
         finally:
-            ledger.settle(identity, cost, tokens, input_tokens=input_tokens, output_tokens=output_tokens)
+            ledger.settle(
+                identity, cost, tokens,
+                input_tokens=usage.prompt_tokens if usage else 0,
+                output_tokens=usage.completion_tokens if usage else 0,
+                cache_read_tokens=usage.cache_read_tokens if usage else 0,
+                cache_write_tokens=usage.cache_write_tokens if usage else 0,
+                reasoning_tokens=usage.reasoning_tokens if usage else 0,
+            )
 
     def _cost_bound(self, model: str, output_limit: int) -> float | None:
         if self._plan_billed():
@@ -350,8 +357,16 @@ class LLMClient(ILLMProvider):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
 
     def _plan_billed(self) -> bool:
+        return self._billing() == "plan"
+
+    def _billing(self) -> str | None:
+        """How the route pays: "plan" for a sign-in, "key" for an API key, "free" with no credential."""
         route = self._route
-        return route is not None and route.auth not in (API_KEY, NO_CREDENTIAL)
+        if route is None:
+            return None
+        if route.auth == API_KEY:
+            return "key"
+        return "free" if route.auth == NO_CREDENTIAL else "plan"
 
     def _openai_host(self) -> bool:
         """OpenAI's own API (keys and the ChatGPT sign-in), which routes a session to its cached prefix.
@@ -416,7 +431,8 @@ class LLMClient(ILLMProvider):
             return event
         usage = usage_from_provider(event.usage)
         cost = self.price_book.cost(
-            model, usage.prompt_tokens, usage.completion_tokens, usage.cache_read_tokens
+            model, usage.prompt_tokens, usage.completion_tokens, usage.cache_read_tokens,
+            cache_write_tokens=usage.cache_write_tokens,
         )
         return UsageEvent(event.usage, cost_usd=cost)
 

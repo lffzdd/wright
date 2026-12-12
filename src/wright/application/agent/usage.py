@@ -48,6 +48,8 @@ class AgentUsageTracker:
             usage.total_tokens,
             cache_read_tokens=usage.cache_read_tokens,
             cost_usd=round(usage.cost_usd, 6) if usage.cost_known else None,
+            cache_write_tokens=usage.cache_write_tokens,
+            reasoning_tokens=usage.reasoning_tokens,
         )
 
     def record_usage_for_turn(

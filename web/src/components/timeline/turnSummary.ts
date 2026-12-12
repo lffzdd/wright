@@ -10,6 +10,8 @@ export type TurnSummary = {
   elapsedMs?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Part of `inputTokens` the provider served from its prompt cache. */
+  cacheReadTokens?: number;
   costUsd?: number;
   modelTurns?: number;
   suggestions?: string[];
@@ -72,6 +74,7 @@ export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): M
       const usage = item.turn_usage;
       if (usage.input_tokens != null) turn.inputTokens = usage.input_tokens;
       if (usage.output_tokens != null) turn.outputTokens = usage.output_tokens;
+      if (usage.cache_read_tokens != null) turn.cacheReadTokens = usage.cache_read_tokens;
       if (typeof usage.cost_usd === "number") turn.costUsd = usage.cost_usd;
     }
     if (item.suggestions?.length) turn.suggestions = item.suggestions;
