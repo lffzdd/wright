@@ -2,24 +2,38 @@
 
 [User guide](README.md) · [简体中文](zh-CN/permissions.md)
 
+Wright asks before it changes files, runs commands that could have side effects or goes online. This page explains what you are approving and how to change the defaults.
+
 ## Review a request
 
-Check the target file or command, directory and network access. Approve once for a single action. A session grant can still apply after resuming. A project grant can cover other sessions and worktrees. Granting an interpreter any arguments also allows it to run scripts.
+An approval card shows the file or command, the directory it runs in and whether it needs the network. Then choose how far the approval reaches.
+
+- **Allow once** covers only this action.
+- A **session** approval lets the same kind of action run again in this session, also after you resume it. For file edits you can pick a folder, such as all of `src/`.
+- A **project** approval, under **More options**, also covers the project's other sessions and worktrees.
+
+Approving a program such as `python` with any arguments lets it run any script. Approve the exact command when you can.
 
 ![Review the proposed edit to src/calc.py and choose between one edit and a session grant for src/](assets/guides/permissions.en.png)
 
-## Choose defaults
+## Choose what runs without asking
 
-Open **Settings → Permissions** for new sessions. Explicit restrictions still apply.
+In **Settings → Permissions**, choose the default for new sessions. The selector under the message box changes it for the current session.
 
-| Mode | What changes |
-|---|---|
-| `default` | In-scope reads and some offline read-only sandbox commands can run automatically. Edits normally ask. |
-| `acceptEdits` | In-scope file edits are automatic. Commands still follow command rules. |
-| `bypass` | Also approves eligible sandbox commands. Switching to this mode in a sandbox session enables session network access. Review the network switch separately. |
+| Setting | Runs without asking | Still asks |
+|---|---|---|
+| **Ask before changes** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
+| **Auto-approve file edits** (`acceptEdits`) | The above, plus file edits inside the project | Commands and network access |
+| **Auto-approve in-project edits and sandboxed commands** (`bypass`) | The above, plus sandbox commands | Commands on your own system, and `rm`, `sudo` and `git push` |
 
-The default shell runs in a sandbox. Host commands use your account's file and network access and still require approval under `bypass`. A [worktree](worktrees.md) separates edits only. Protected [memories](memory.md) have additional checks before tool calls. Review the preview before permitting a disclosure.
+Switching a sandbox session to the last setting also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 
-## Check shell availability
+## Where commands run
 
-Run `wright --sandbox-status`. On Windows 11, run `wright --sandbox-setup` once and follow the administrator prompt, then check again. Until initialization succeeds shell execution stays blocked. On Windows, approving sandbox network access can allow the whole network. For a failure, see [Troubleshooting](troubleshooting.md).
+Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs your approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
+
+If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
+
+## Check that the sandbox works
+
+Run `wright --sandbox-status`. On Windows 11, run `wright --sandbox-setup` once, accept the administrator prompt and check again. Commands stay blocked until setup succeeds. On Windows, allowing sandbox network access opens the whole network. For other problems, see [Troubleshooting](troubleshooting.md).

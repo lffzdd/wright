@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="318" viewBox="0 0 880 318" lang="zh" role="img" aria-labelledby="t">
+<title id="t">事实在常驻、索引和按需之间移动，也可能被新事实取代，或被遗忘</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
+.m { fill: #59636e; font-size: 12.5px }
+.h { font-size: 15px; font-weight: 600 }
+.b { font-weight: 600 }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: .06em }
+.box { fill: #f6f8fa; stroke: #d1d9e0 }
+.plain { fill: none; stroke: #d1d9e0 }
+.dash { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4 }
+.ln { fill: none; stroke: #818b98; stroke-width: 1.4 }
+.ah { fill: #818b98 }
+.fact { fill: #8250df } .fact-s { stroke: #8250df } .fact-bg { fill: #fbefff }
+.ep { fill: #1b7c83 } .ep-s { stroke: #1b7c83 } .ep-bg { fill: #d8f3f2 }
+.cm { fill: #bc4c00 } .cm-s { stroke: #bc4c00 } .cm-bg { fill: #fff1e5 }
+.ok { fill: #1a7f37 } .no { fill: #d1242f }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc } .m { fill: #9198a1 }
+  .box { fill: #151b23; stroke: #3d444d } .plain, .dash { stroke: #3d444d }
+  .ln { stroke: #656c76 } .ah { fill: #656c76 }
+  .fact { fill: #ab7df8 } .fact-s { stroke: #ab7df8 } .fact-bg { fill: #2a1e45 }
+  .ep { fill: #39c5cf } .ep-s { stroke: #39c5cf } .ep-bg { fill: #0f2e30 }
+  .cm { fill: #f0883e } .cm-s { stroke: #f0883e } .cm-bg { fill: #33200f }
+  .ok { fill: #3fb950 } .no { fill: #f85149 }
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<style>
+.big { font-size: 19px; font-weight: 600 }
+.lead { font-size: 14.5px; fill: #59636e }
+.ex { font-size: 13.5px; fill: #59636e; font-style: italic }
+.card { fill: #f7f7f5 }
+.ring { fill: #ffffff } .ic { fill: none; stroke: #59636e; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.fact-i { fill: none; stroke: #8250df } .ep-i { fill: none; stroke: #1b7c83 } .cm-i { fill: none; stroke: #bc4c00 }
+.dot-off { fill: none; stroke: #d1d9e0; stroke-width: 1.4 }
+.sep { stroke: #d1d9e0 }
+.arrow { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+.ahd { fill: #8c959f }
+.al { font-size: 13px; fill: #6e7781 }
+.dot-hollow { fill: none; stroke-width: 2 }
+.fact-o { stroke: #8250df } .ep-o { stroke: #1b7c83 }
+@media (prefers-color-scheme: dark) {
+  .card { fill: #16171a }
+  .lead, .ex { fill: #9198a1 } .ring { fill: #232428 } .ic { stroke: #9198a1 }
+  .fact-i { stroke: #ab7df8 } .ep-i { stroke: #39c5cf } .cm-i { stroke: #f0883e }
+  .dot-off { stroke: #3d444d } .sep { stroke: #3d444d }
+  .arrow { stroke: #6e7681 } .ahd { fill: #6e7681 } .al { fill: #8b949e }
+  .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
+}
+</style>
+<rect class="card" width="880" height="318" rx="14"/>
+<circle class="fact-bg" cx="150" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(129.0,41.0) scale(1.75)"><path d="M9 3.5h6M10 3.5v6L6.5 13v1.5h11V13L14 9.5v-6M12 14.5V21"/></g>
+<text x="150" y="134" class="big" text-anchor="middle">常驻</text>
+<text x="150" y="160" class="lead" text-anchor="middle">你设为常驻的事实</text>
+<circle class="fact-bg" cx="440" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(419.0,41.0) scale(1.75)"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.8" cy="6.5" r=".9"/><circle cx="4.8" cy="12" r=".9"/><circle cx="4.8" cy="17.5" r=".9"/></g>
+<text x="440" y="134" class="big" text-anchor="middle">索引</text>
+<text x="440" y="160" class="lead" text-anchor="middle">你说的事实从这里开始</text>
+<circle class="fact-bg" cx="730" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(709.0,41.0) scale(1.75)"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><path d="M5 8.5v9.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5M10 12.5h4"/></g>
+<text x="730" y="134" class="big" text-anchor="middle">按需</text>
+<text x="730" y="160" class="lead" text-anchor="middle">推断的事实从这里开始</text>
+<path class="arrow" d="M198 54H390" marker-end="url(#a)"/>
+<path class="arrow" d="M392 72H200" marker-end="url(#a)"/>
+<text x="295.0" y="44" class="al" text-anchor="middle">你取消常驻</text>
+<text x="295.0" y="92" class="al" text-anchor="middle">你设为常驻</text>
+<path class="arrow" d="M488 54H680" marker-end="url(#a)"/>
+<path class="arrow" d="M682 72H490" marker-end="url(#a)"/>
+<text x="585.0" y="44" class="al" text-anchor="middle">几个月没用</text>
+<text x="585.0" y="92" class="al" text-anchor="middle">经常被用到</text>
+<path class="sep" d="M40 190H840"/>
+<circle class="ring" cx="200" cy="252" r="26"/>
+<g class="ic" transform="translate(185,237) scale(1.25)"><path d="M4 9h12.5M13 5.5 16.5 9 13 12.5M20 15H7.5M11 11.5 7.5 15l3.5 3.5"/></g>
+<text x="244" y="236" class="b">被取代</text>
+<text x="244" y="258" class="lead">新事实替代旧的，</text>
+<text x="244" y="278" class="lead">旧的留作历史。</text>
+<circle class="ring" cx="530" cy="252" r="26"/>
+<g class="ic" transform="translate(515,237) scale(1.25)"><path d="M4.5 6.5h15M9.5 6.5V4.5h5v2M6.5 6.5l1 13a1.5 1.5 0 0 0 1.5 1.4h6a1.5 1.5 0 0 0 1.5-1.4l1-13M10 10.5v6.5M14 10.5v6.5"/></g>
+<text x="574" y="236" class="b">遗忘</text>
+<text x="574" y="258" class="lead">彻底删除，</text>
+<text x="574" y="278" class="lead">无法撤销。</text>
+</svg>

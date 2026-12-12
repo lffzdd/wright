@@ -12,9 +12,9 @@
 
 ## Correct a rule
 
-In **Memory → Facts**, check the source and scope. Keep project conventions in the project and personal preferences that apply everywhere in the global space. Edit the text or select on-demand recall for occasional details. A new session rebuilds the persistent context. Long lists of pinned facts may be shortened to fit.
+In **Memory → Facts**, check where each fact came from and which space it belongs to. Keep project conventions in **This project** and preferences that apply everywhere in **Global**. Edit the text, or choose **Only use on demand** for details you rarely need. Changes reach the model from the next session. If many facts are kept always on, some are shortened to a one-line summary.
 
-Review facts from tool output before keeping them. Unconfirmed items expire after seven days.
+Facts taken from tool output appear under **Facts · N to review**. Confirm the ones to keep. The rest are removed after seven days.
 
 Use **Forget** on the example when finished. This permanently removes the fact from memory. Earlier conversations, request logs and copies already sent to providers are separate. Recalled facts may reach your provider. [Tool checks](permissions.md) can miss paraphrases, so keep secrets out of memory.
 
@@ -22,4 +22,8 @@ Use **Forget** on the example when finished. This permanently removes the fact f
 
 Facts record lasting information. A fact can apply globally, to one project or to a personal topic you open. Episodes belong to the project where the work happened. Commitments track follow-up actions and reminders. To run a recurring task, create a [schedule](schedules.md).
 
-> *Figure placeholder · Three memory types across three spaces*
+| | Global | Project | Personal topic |
+|---|:---:|:---:|:---:|
+| Fact | ✓ | ✓ | ✓ |
+| Episode | | ✓ | |
+| Commitment | ✓ | ✓ | ✓ |

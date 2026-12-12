@@ -2,7 +2,7 @@
 
 [简体中文](zh-CN/README.md) · [Wright](../README.md)
 
-Start with [your first task](getting-started.md). If you already have a session, try [checking what the model received](memory.md).
+Start with [your first task](getting-started.md). Then [check that a saved rule carries into a new session](memory.md).
 
 ## Set up Wright
 

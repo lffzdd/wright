@@ -1,24 +1,90 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="176" viewBox="0 0 640 176" lang="zh-CN" role="img" aria-labelledby="title">
-  <title id="title">本地记忆库中的三类记录</title>
-  <style>
-    svg { color: #24292f }
-    text { fill: currentColor; font: 20px -apple-system, "Segoe UI", Arial, "PingFang SC", sans-serif }
-    .label { font-weight: 600 }
-    .note { fill: #57606a }
-    path { fill: none; stroke: currentColor; stroke-width: 1.5 }
-    @media (prefers-color-scheme: dark) {
-      svg { color: #e6edf3 }
-      .note { fill: #b1bac4 }
-    }
-  </style>
-  <text class="label" x="8" y="94">本地记忆库</text>
-  <path d="M158 87H206 M206 25V149 M206 25H236 M206 87H236 M206 149H236"/>
-  <text class="label" x="252" y="32">事实</text>
-  <text class="label" x="252" y="94">情景</text>
-  <text class="label" x="252" y="156">承诺</text>
-  <g text-anchor="end">
-    <text class="note" x="632" y="32">用 uv 运行测试</text>
-    <text class="note" x="632" y="94">上次用 uv 测试通过</text>
-    <text class="note" x="632" y="156">周五再检查一次</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="400" viewBox="0 0 880 400" lang="zh" role="img" aria-labelledby="t">
+<title id="t">全貌：记忆被召回到任务里，执行经过检查并被记录，经验再流回记忆</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
+.m { fill: #59636e; font-size: 12.5px }
+.h { font-size: 15px; font-weight: 600 }
+.b { font-weight: 600 }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: .06em }
+.box { fill: #f6f8fa; stroke: #d1d9e0 }
+.plain { fill: none; stroke: #d1d9e0 }
+.dash { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4 }
+.ln { fill: none; stroke: #818b98; stroke-width: 1.4 }
+.ah { fill: #818b98 }
+.fact { fill: #8250df } .fact-s { stroke: #8250df } .fact-bg { fill: #fbefff }
+.ep { fill: #1b7c83 } .ep-s { stroke: #1b7c83 } .ep-bg { fill: #d8f3f2 }
+.cm { fill: #bc4c00 } .cm-s { stroke: #bc4c00 } .cm-bg { fill: #fff1e5 }
+.ok { fill: #1a7f37 } .no { fill: #d1242f }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc } .m { fill: #9198a1 }
+  .box { fill: #151b23; stroke: #3d444d } .plain, .dash { stroke: #3d444d }
+  .ln { stroke: #656c76 } .ah { fill: #656c76 }
+  .fact { fill: #ab7df8 } .fact-s { stroke: #ab7df8 } .fact-bg { fill: #2a1e45 }
+  .ep { fill: #39c5cf } .ep-s { stroke: #39c5cf } .ep-bg { fill: #0f2e30 }
+  .cm { fill: #f0883e } .cm-s { stroke: #f0883e } .cm-bg { fill: #33200f }
+  .ok { fill: #3fb950 } .no { fill: #f85149 }
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<style>
+.big { font-size: 19px; font-weight: 600 }
+.lead { font-size: 14.5px; fill: #59636e }
+.ex { font-size: 13.5px; fill: #59636e; font-style: italic }
+.card { fill: #f7f7f5 }
+.ring { fill: #ffffff } .ic { fill: none; stroke: #59636e; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.fact-i { fill: none; stroke: #8250df } .ep-i { fill: none; stroke: #1b7c83 } .cm-i { fill: none; stroke: #bc4c00 }
+.dot-off { fill: none; stroke: #d1d9e0; stroke-width: 1.4 }
+.sep { stroke: #d1d9e0 }
+.arrow { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+.ahd { fill: #8c959f }
+.al { font-size: 13px; fill: #6e7781 }
+.dot-hollow { fill: none; stroke-width: 2 }
+.fact-o { stroke: #8250df } .ep-o { stroke: #1b7c83 }
+@media (prefers-color-scheme: dark) {
+  .card { fill: #16171a }
+  .lead, .ex { fill: #9198a1 } .ring { fill: #232428 } .ic { stroke: #9198a1 }
+  .fact-i { stroke: #ab7df8 } .ep-i { stroke: #39c5cf } .cm-i { stroke: #f0883e }
+  .dot-off { stroke: #3d444d } .sep { stroke: #3d444d }
+  .arrow { stroke: #6e7681 } .ahd { fill: #6e7681 } .al { fill: #8b949e }
+  .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
+}
+</style>
+<rect class="card" width="880" height="400" rx="14"/>
+<circle class="ring" cx="300" cy="72" r="32"/>
+<g class="ic " transform="translate(280.8,52.8) scale(1.6)"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></g>
+<text x="248" y="66" class="big" text-anchor="end">召回</text>
+<text x="248" y="90" class="lead" text-anchor="end">相关记忆进入</text>
+<text x="248" y="110" class="lead" text-anchor="end">模型请求</text>
+<circle class="ring" cx="600" cy="72" r="32"/>
+<g class="ic " transform="translate(580.8,52.8) scale(1.6)"><path d="M4.5 6.5 9.5 11.5 4.5 16.5M12 17.5h7.5"/></g>
+<text x="652" y="66" class="big">执行</text>
+<text x="652" y="90" class="lead">每次工具调用先过</text>
+<text x="652" y="110" class="lead">出口检查和权限审批</text>
+<circle class="ep-bg" cx="600" cy="328" r="32"/>
+<g class="ic ep-i" transform="translate(580.8,308.8) scale(1.6)"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 10 1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h1.5M14.5 16.5h1.5"/></g>
+<text x="652" y="322" class="big">记录</text>
+<text x="652" y="346" class="lead">这个回合保存</text>
+<text x="652" y="366" class="lead">为一段情景</text>
+<circle class="ring" cx="300" cy="328" r="32"/>
+<g class="ic " transform="translate(280.8,308.8) scale(1.6)"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></g>
+<text x="248" y="322" class="big" text-anchor="end">提炼</text>
+<text x="248" y="346" class="lead" text-anchor="end">先失败后成功，</text>
+<text x="248" y="366" class="lead" text-anchor="end">可能沉淀为新事实</text>
+<circle class="fact-bg" cx="300" cy="200" r="32"/>
+<g class="ic fact-i" transform="translate(280.8,180.8) scale(1.6)"><ellipse cx="12" cy="6" rx="7.5" ry="2.8"/><path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g>
+<text x="248" y="194" class="big" text-anchor="end">长期记忆</text>
+<text x="248" y="218" class="lead" text-anchor="end">事实、情景</text>
+<text x="248" y="238" class="lead" text-anchor="end">和承诺</text>
+<circle class="ring" cx="470.0" cy="200" r="32"/>
+<g class="ic " transform="translate(450.8,180.8) scale(1.6)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>
+<text x="470.0" y="258" class="big" text-anchor="middle">你</text>
+<text x="470.0" y="282" class="lead" text-anchor="middle">查看、纠正</text>
+<text x="470.0" y="302" class="lead" text-anchor="middle">或遗忘</text>
+<path class="arrow" d="M340 72H558" marker-end="url(#a)"/>
+<path class="arrow" d="M600 112V286" marker-end="url(#a)"/>
+<path class="arrow" d="M560 328H342" marker-end="url(#a)"/>
+<path class="arrow" d="M300 288V242" marker-end="url(#a)"/>
+<path class="arrow" d="M300 160V114" marker-end="url(#a)"/>
+<path class="arrow" d="M430.0 200H342" marker-end="url(#a)"/>
 </svg>

@@ -15,7 +15,7 @@ The interval counts elapsed time. A 24-hour interval does not select a particula
 
 ## Run without a browser
 
-Saving a schedule persists its definition. A running Wright process must host it. To use a dedicated foreground process, close the original host and substitute the original workspace and source session ID below.
+Saving a schedule persists its definition. A running Wright process must host it. To use a dedicated foreground process, close the original host. Replace `DIR` with the project folder and `SESSION_ID` with the session that created the schedule. To get the ID, open the session's menu in the sidebar and choose **Copy session ID**.
 
 ```bash
 wright --ui headless --workspace DIR --automation-session SESSION_ID

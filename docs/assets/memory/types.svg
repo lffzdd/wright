@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="240" viewBox="0 0 880 240" lang="en" role="img" aria-labelledby="t">
+<title id="t">Wright keeps three kinds of memory: facts, episodes and commitments</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
+.m { fill: #59636e; font-size: 12.5px }
+.h { font-size: 15px; font-weight: 600 }
+.b { font-weight: 600 }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: .06em }
+.box { fill: #f6f8fa; stroke: #d1d9e0 }
+.plain { fill: none; stroke: #d1d9e0 }
+.dash { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4 }
+.ln { fill: none; stroke: #818b98; stroke-width: 1.4 }
+.ah { fill: #818b98 }
+.fact { fill: #8250df } .fact-s { stroke: #8250df } .fact-bg { fill: #fbefff }
+.ep { fill: #1b7c83 } .ep-s { stroke: #1b7c83 } .ep-bg { fill: #d8f3f2 }
+.cm { fill: #bc4c00 } .cm-s { stroke: #bc4c00 } .cm-bg { fill: #fff1e5 }
+.ok { fill: #1a7f37 } .no { fill: #d1242f }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc } .m { fill: #9198a1 }
+  .box { fill: #151b23; stroke: #3d444d } .plain, .dash { stroke: #3d444d }
+  .ln { stroke: #656c76 } .ah { fill: #656c76 }
+  .fact { fill: #ab7df8 } .fact-s { stroke: #ab7df8 } .fact-bg { fill: #2a1e45 }
+  .ep { fill: #39c5cf } .ep-s { stroke: #39c5cf } .ep-bg { fill: #0f2e30 }
+  .cm { fill: #f0883e } .cm-s { stroke: #f0883e } .cm-bg { fill: #33200f }
+  .ok { fill: #3fb950 } .no { fill: #f85149 }
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<style>
+.big { font-size: 19px; font-weight: 600 }
+.lead { font-size: 14.5px; fill: #59636e }
+.ex { font-size: 13.5px; fill: #59636e; font-style: italic }
+.card { fill: #f7f7f5 }
+.ring { fill: #ffffff } .ic { fill: none; stroke: #59636e; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.fact-i { fill: none; stroke: #8250df } .ep-i { fill: none; stroke: #1b7c83 } .cm-i { fill: none; stroke: #bc4c00 }
+.dot-off { fill: none; stroke: #d1d9e0; stroke-width: 1.4 }
+.sep { stroke: #d1d9e0 }
+.arrow { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+.ahd { fill: #8c959f }
+.al { font-size: 13px; fill: #6e7781 }
+.dot-hollow { fill: none; stroke-width: 2 }
+.fact-o { stroke: #8250df } .ep-o { stroke: #1b7c83 }
+@media (prefers-color-scheme: dark) {
+  .card { fill: #16171a }
+  .lead, .ex { fill: #9198a1 } .ring { fill: #232428 } .ic { stroke: #9198a1 }
+  .fact-i { stroke: #ab7df8 } .ep-i { stroke: #39c5cf } .cm-i { stroke: #f0883e }
+  .dot-off { stroke: #3d444d } .sep { stroke: #3d444d }
+  .arrow { stroke: #6e7681 } .ahd { fill: #6e7681 } .al { fill: #8b949e }
+  .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
+}
+</style>
+<rect class="card" width="880" height="240" rx="14"/>
+<circle class="fact-bg" cx="146.66666666666666" cy="62" r="34"/>
+<g class="ic fact-i" transform="translate(125.66666666666666,41.0) scale(1.75)"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></g>
+<text x="146.66666666666666" y="134" class="big fact" text-anchor="middle">Fact</text>
+<text x="146.66666666666666" y="162" class="lead" text-anchor="middle">What is true</text>
+<text x="146.66666666666666" y="204" class="ex" text-anchor="middle">“Money uses Decimal.”</text>
+<circle class="ep-bg" cx="440.0" cy="62" r="34"/>
+<g class="ic ep-i" transform="translate(419.0,41.0) scale(1.75)"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5v4h4"/><path d="M12 7.5V12l3 2"/></g>
+<text x="440.0" y="134" class="big ep" text-anchor="middle">Episode</text>
+<text x="440.0" y="162" class="lead" text-anchor="middle">What happened</text>
+<text x="440.0" y="204" class="ex" text-anchor="middle">“pytest failed, uv run pytest passed.”</text>
+<path class="sep" d="M293.3333333333333 46V206"/>
+<circle class="cm-bg" cx="733.3333333333333" cy="62" r="34"/>
+<g class="ic cm-i" transform="translate(712.3333333333333,41.0) scale(1.75)"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></g>
+<text x="733.3333333333333" y="134" class="big cm" text-anchor="middle">Commitment</text>
+<text x="733.3333333333333" y="162" class="lead" text-anchor="middle">What comes next</text>
+<text x="733.3333333333333" y="204" class="ex" text-anchor="middle">“Document the tests before release.”</text>
+<path class="sep" d="M586.6666666666666 46V206"/>
+</svg>

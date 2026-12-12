@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="262" viewBox="0 0 880 262" lang="zh" role="img" aria-labelledby="t">
+<title id="t">记忆分在三个空间里，情景只留在项目里</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
+.m { fill: #59636e; font-size: 12.5px }
+.h { font-size: 15px; font-weight: 600 }
+.b { font-weight: 600 }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: .06em }
+.box { fill: #f6f8fa; stroke: #d1d9e0 }
+.plain { fill: none; stroke: #d1d9e0 }
+.dash { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4 }
+.ln { fill: none; stroke: #818b98; stroke-width: 1.4 }
+.ah { fill: #818b98 }
+.fact { fill: #8250df } .fact-s { stroke: #8250df } .fact-bg { fill: #fbefff }
+.ep { fill: #1b7c83 } .ep-s { stroke: #1b7c83 } .ep-bg { fill: #d8f3f2 }
+.cm { fill: #bc4c00 } .cm-s { stroke: #bc4c00 } .cm-bg { fill: #fff1e5 }
+.ok { fill: #1a7f37 } .no { fill: #d1242f }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc } .m { fill: #9198a1 }
+  .box { fill: #151b23; stroke: #3d444d } .plain, .dash { stroke: #3d444d }
+  .ln { stroke: #656c76 } .ah { fill: #656c76 }
+  .fact { fill: #ab7df8 } .fact-s { stroke: #ab7df8 } .fact-bg { fill: #2a1e45 }
+  .ep { fill: #39c5cf } .ep-s { stroke: #39c5cf } .ep-bg { fill: #0f2e30 }
+  .cm { fill: #f0883e } .cm-s { stroke: #f0883e } .cm-bg { fill: #33200f }
+  .ok { fill: #3fb950 } .no { fill: #f85149 }
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<style>
+.big { font-size: 19px; font-weight: 600 }
+.lead { font-size: 14.5px; fill: #59636e }
+.ex { font-size: 13.5px; fill: #59636e; font-style: italic }
+.card { fill: #f7f7f5 }
+.ring { fill: #ffffff } .ic { fill: none; stroke: #59636e; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.fact-i { fill: none; stroke: #8250df } .ep-i { fill: none; stroke: #1b7c83 } .cm-i { fill: none; stroke: #bc4c00 }
+.dot-off { fill: none; stroke: #d1d9e0; stroke-width: 1.4 }
+.sep { stroke: #d1d9e0 }
+.arrow { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+.ahd { fill: #8c959f }
+.al { font-size: 13px; fill: #6e7781 }
+.dot-hollow { fill: none; stroke-width: 2 }
+.fact-o { stroke: #8250df } .ep-o { stroke: #1b7c83 }
+@media (prefers-color-scheme: dark) {
+  .card { fill: #16171a }
+  .lead, .ex { fill: #9198a1 } .ring { fill: #232428 } .ic { stroke: #9198a1 }
+  .fact-i { stroke: #ab7df8 } .ep-i { stroke: #39c5cf } .cm-i { stroke: #f0883e }
+  .dot-off { stroke: #3d444d } .sep { stroke: #3d444d }
+  .arrow { stroke: #6e7681 } .ahd { fill: #6e7681 } .al { fill: #8b949e }
+  .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
+}
+</style>
+<rect class="card" width="880" height="262" rx="14"/>
+<circle class="ring" cx="146.66666666666666" cy="62" r="34"/>
+<g class="ic " transform="translate(125.66666666666666,41.0) scale(1.75)"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5M12 3.5C9.4 5.9 8.2 8.7 8.2 12s1.2 6.1 3.8 8.5"/></g>
+<text x="146.66666666666666" y="134" class="big" text-anchor="middle">全局</text>
+<text x="146.66666666666666" y="162" class="lead" text-anchor="middle">所有项目都能用</text>
+<circle class="fact" cx="120.66666666666666" cy="200" r="7"/>
+<circle class="dot-off" cx="146.66666666666666" cy="200" r="6.3"/>
+<circle class="cm" cx="172.66666666666666" cy="200" r="7"/>
+<text x="146.66666666666666" y="234" class="m" text-anchor="middle">事实 · 承诺</text>
+<circle class="ring" cx="440.0" cy="62" r="34"/>
+<g class="ic " transform="translate(419.0,41.0) scale(1.75)"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="m10 12-2 2 2 2M14 12l2 2-2 2"/></g>
+<text x="440.0" y="134" class="big" text-anchor="middle">项目</text>
+<text x="440.0" y="162" class="lead" text-anchor="middle">只在这个仓库</text>
+<circle class="fact" cx="414.0" cy="200" r="7"/>
+<circle class="ep" cx="440.0" cy="200" r="7"/>
+<circle class="cm" cx="466.0" cy="200" r="7"/>
+<text x="440.0" y="234" class="m" text-anchor="middle">事实 · 情景 · 承诺</text>
+<path class="sep" d="M293.3333333333333 46V226"/>
+<circle class="ring" cx="733.3333333333333" cy="62" r="34"/>
+<g class="ic " transform="translate(712.3333333333333,41.0) scale(1.75)"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.6-4 3.6-6.3 7.5-6.3s6.9 2.3 7.5 6.3"/></g>
+<text x="733.3333333333333" y="134" class="big" text-anchor="middle">个人话题</text>
+<text x="733.3333333333333" y="162" class="lead" text-anchor="middle">打开话题后才用</text>
+<circle class="fact" cx="707.3333333333333" cy="200" r="7"/>
+<circle class="dot-off" cx="733.3333333333333" cy="200" r="6.3"/>
+<circle class="cm" cx="759.3333333333333" cy="200" r="7"/>
+<text x="733.3333333333333" y="234" class="m" text-anchor="middle">事实 · 承诺</text>
+<path class="sep" d="M586.6666666666666 46V226"/>
+</svg>

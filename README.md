@@ -6,23 +6,23 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**An open-source coding agent that remembers your preferences and draws on past work.**
+**An open-source coding agent that remembers your project and shows its work.**
 
-Wright writes code in your terminal or local Web console. Inspect the project rules and past experiences it brings into each model request.
+Write code in your terminal or the local Web console. Wright carries project conventions across sessions. You can inspect the instructions, memories and tool results behind each reply.
 
 [Quick start](#quick-start) · [Memory](#long-term-memory) · [Demos](#wright-in-action) · [Privacy and permissions](#privacy-and-permissions) · [User guide](docs/README.md)
 
 ![Wright uses Decimal in a new session and asks before writing a remembered email address to a file](docs/assets/tour-memory.gif)
 
-<sub>In a new session, Wright uses <code>Decimal</code> for money and asks before putting a saved email address in <code>AUTHORS</code>. <a href="docs/assets/tour-memory.mp4">Watch MP4</a></sub>
+<sub>Wright remembers to use <code>Decimal</code> for money. When asked to add a saved email address to <code>AUTHORS</code>, it pauses for approval. <a href="docs/assets/tour-memory.mp4">Watch the full demo (42s)</a></sub>
 
 > Wright is in early development. Expect breaking changes.
 
 ## Why Wright
 
-- **Reuse past work.** Wright can extract a lesson from a failed attempt followed by a successful one.
-- **Control memory.** Check where a fact came from, correct it or forget it.
-- **Inspect a reply.** Step through the prompts, tools, responses and token counts behind it.
+- **Reuse past fixes.** When one approach fails and another works, Wright can learn from the difference.
+- **Choose what Wright remembers.** Trace a saved rule back to its source, correct it or ask Wright to forget it.
+- **Check a reply.** Follow each model call from the prompt to the tool results and see how many tokens it used.
 - **Choose your model.** Use OpenAI, Anthropic, Google, DeepSeek, Zhipu, Qwen or a [compatible endpoint](docs/models.md).
 - **Work in parallel.** Give each Web session its own Git worktree and review changes before committing.
 
@@ -31,12 +31,18 @@ Wright writes code in your terminal or local Web console. Inspect the project ru
 Requires Git, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/lffzdd/wright.git
-cd wright
-uv tool install .
+uv tool install git+https://github.com/lffzdd/wright
 ```
 
-Run `wright` in your project. Open **Settings → Models**, add an API key and pick a model. For ChatGPT sign-in, see [Models](docs/models.md).
+To upgrade later, run `uv tool upgrade wright`. See [Getting started](docs/getting-started.md#update-or-remove-wright) to remove it.
+
+Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md).
+
+In a new session, ask Wright to find the test command.
+
+> How do I run the tests in this project? Cite the files you used. Don’t change anything.
+
+Open **View model requests** under the reply to check which files the model saw. Then [try a project rule in a new session](docs/memory.md).
 
 | Command | Interface |
 |---|---|
@@ -47,19 +53,15 @@ Run `wright` in your project. Open **Settings → Models**, add an API key and p
 
 ## Long-term memory
 
-Wright keeps project conventions, past work and promises in three kinds of records.
+Ask a new session *“How did we get the tests to pass last time?”* and Wright can look up what it tried. It remembers three kinds of things.
 
-| Type | Example |
-|---|---|
-| **Fact** | This project uses `uv` to manage dependencies. |
-| **Episode** | Last time, `pytest` failed on a missing dependency. The tests passed with `uv run pytest`. |
-| **Commitment** | Remind me to document the test setup before release. |
+![Three kinds of memory. A fact is what is true, an episode is what happened and a commitment is what comes next.](docs/assets/memory/types.svg)
 
-Facts and commitments can belong to **global, project or personal spaces**. Episodes stay with the project where the work happened.
+Each memory belongs to a space. Episodes stay with the project where the work happened.
 
-> *Figure placeholder · Three memory types across three spaces*
+![Three spaces. Global and personal topics hold facts and commitments. A project also holds episodes.](docs/assets/memory/spaces.svg)
 
-If tests fail again, Wright can recall the earlier attempt and check the current configuration before retrying that command. You can see which facts you supplied, which Wright inferred and which came from tools. Unconfirmed external facts stay out of recall.
+Each fact shows whether you said it or Wright inferred it. Facts taken from tool output wait for your confirmation.
 
 [How memory works](docs/how-memory-works.md) · [Review, correct or forget a memory](docs/memory.md)
 
@@ -107,7 +109,7 @@ If tests fail again, Wright can recall the earlier attempt and check the current
 
 ## Privacy and permissions
 
-Wright stores sessions locally under `~/.wright` and keeps model requests for 14 days by default. Your provider receives the context for each call, which can include code, tool output and [recalled memories](docs/memory.md).
+Wright stores sessions locally under `~/.wright` and keeps model requests for 14 days by default. Your provider receives the context for each call, which can include code, tool output and [recalled memories](docs/how-memory-works.md#what-can-leave-the-machine).
 
 Shell commands run in a sandbox by default. Some read-only commands run automatically. Edits and network access normally require [approval](docs/permissions.md).
 

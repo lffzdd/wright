@@ -4,76 +4,77 @@
 
 ## What does Wright remember?
 
-Imagine you're preparing a release. One convention will matter again, a test result describes what happened today, and a follow-up belongs on tomorrow's list.
+![Three kinds of memory. A fact is what is true, an episode is what happened and a commitment is what comes next.](assets/memory/types.svg)
 
-- A **fact** records a preference, convention or correction. For example, *“This project uses `uv` to manage dependencies.”* Pin it to give it priority in future sessions.
-- An **episode** records a task's goal, actions, outcome and verification evidence. For example, *“Running `pytest` failed on a missing dependency. The tests passed with `uv run pytest`.”* A completed task alone tells you nothing about whether tests passed.
-- A **commitment** tracks a promise such as *“Remind me to document the test setup before release.”* Open commitments with a due date can appear in session context starting seven days before they are due. For automatic execution, use [scheduled tasks](schedules.md).
+- A **fact** stays true over time: a preference, a project convention or a correction. *“This project uses `uv` to manage dependencies.”*
+- An **episode** records one task: its goal, steps, result and the evidence that it worked. *“`pytest` failed on a missing dependency. `uv run pytest` passed.”*
+- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* If it has a due date, Wright brings it up during the week before. To run something automatically, create a [scheduled task](schedules.md).
 
 ## Where does each memory belong?
 
-| Space | Example | When available |
+![Three spaces. Global and personal topics hold facts and commitments. A project also holds episodes.](assets/memory/spaces.svg)
+
+| Space | Example | Available |
 |---|---|---|
-| Global | I prefer replies in Chinese. | Across projects |
-| Project | This repository uses `uv`. | While working on this project |
-| Personal topic | I'm learning Japanese. | After opening the Japanese study topic |
+| Global | I prefer replies in Chinese. | In every project |
+| Project | This repository uses `uv`. | While you work in this project |
+| Personal topic | I'm learning Japanese. | After you open the topic |
 
-Facts and commitments can belong to any of these spaces. Episodes stay with their original project. Opening a personal topic makes it the default destination for new facts. An explicit memory search can target other spaces.
+Facts and commitments can go in any space. Episodes stay with the project where the work happened. While a personal topic is open, new facts go there.
 
-> *Figure placeholder · Three memory types across three spaces*
+A project is the folder the session started in. Changing directories in the shell doesn't change it, and every [worktree](worktrees.md) of a project shares its memory. A fix remembered from another branch may not be in yours yet, so check the files before relying on it.
 
-The session's project root determines which project memories are available. Changing directories in a shell keeps the same space. Different [worktrees](worktrees.md) of a project share it. A fix from another branch may still be missing in yours. Check the files and run the relevant tests.
+## Where do memories come from?
 
-## How can a past attempt help next time?
+![Memories come from what you tell Wright, your corrections on the Memory page, the work it records and lessons it infers when a failure turns into a success.](assets/memory/sources.svg)
 
-You can say *“Remember to run tests with `uv run pytest` in this project.”* You can also save or correct the convention in **Memory**. Wright records the source so you can review it later.
+- **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
+- **You correct it.** On the **Memory** page, edit a fact, keep it always on or forget it.
+- **It records the work.** When a turn reads, edits or runs something, Wright saves it as an episode.
+- **It learns a lesson.** When a turn fails and then succeeds, or you ask Wright to remember something for later, it can turn what happened into a fact. The fact must cite evidence from that turn, and a preference needs your own words.
 
-Even without an explicit rule, Wright may extract a lesson from the earlier test failure. When automatic extraction is on, a lasting instruction or a failure followed by success in the same turn can trigger extraction. The model must cite evidence from that turn. Its own claims alone are insufficient. Preferences and feedback require user statements.
-
-Accepted inferences start in the project's on-demand tier with a link to the original episode. A later session can use *“This command worked last time”* as a clue while keeping it distinct from *“The user asked me to run this command every time.”*
+An inferred fact starts on demand and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
 
 ## How does a memory reach the model?
 
-Facts have three tiers. **Pinned** facts get priority for full text, **indexed** facts have a short summary, and **archived** facts remain available for relevant tasks or explicit searches.
+![Always-on facts send full text in every request, indexed facts send a one-line summary and on-demand facts arrive only when a search or recall picks them.](assets/memory/tiers.svg)
 
-**At session start**, Wright builds a stable block in the system prompt. Pinned facts get about 1,200 tokens and index entries about 800. Overflowing pinned facts can be shortened to index entries. The block also includes due commitments. Keeping it stable helps prompt caching. Changing readable spaces rebuilds it. Editing a fact normally leaves the block unchanged until a new session.
+- **Always on** puts the full text in every request.
+- **Indexed** puts a one-line summary in every request. The agent reads the rest when it needs to.
+- **On demand** adds a fact only when a search or the current message's recall picks it.
 
-**For each turn**, BM25 ranks candidates by keyword relevance. Wright can consider up to 60 facts and 40 matching episodes from earlier sessions, plus up to 10 recent episodes on the first turn. A model selects up to five facts and three episodes from the candidate IDs. The selection is reused across calls in the turn. If selection fails, the stable block remains available.
+Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. They stay the same for the whole session so the provider's prompt cache keeps working. Edits you make during a session take effect in the next one.
 
-> *Figure placeholder · From candidates to the current turn*
+For each message, Wright also picks a few facts and earlier episodes that match what you asked. The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 
-**On demand**, the agent can use `memory_search` and `memory_read` to look up a record and its evidence. Try asking *“Which test command worked last time, and what evidence do you have?”* To check what was actually sent, open **View model requests** under the reply and search for `uv run pytest`.
-
-### Cost and controls
-
-Selection, extraction and some privacy checks can add model calls. The memory model defaults to the main model. In [user settings](configuration.md), use `llm.memory_model` to choose another one. Set `memory.recall` or `memory.auto_extract` to `false` to disable those steps independently.
+Picking memories and learning lessons can add model calls. To use a smaller model for them or turn them off, see `llm.memory_model`, `memory.recall` and `memory.auto_extract` in [Configuration](configuration.md). Exact limits are in the [technical design (Chinese)](architecture/memory.md).
 
 ## What changes over time?
 
-| Source | How Wright handles the fact |
-|---|---|
-| You | Usually indexed. You can correct or pin it in **Memory**. |
-| Automatic extraction | Starts on demand. Two supporting episodes or three uses can move it into the index. |
-| Unconfirmed external content | Excluded from recall. Housekeeping removes it after seven days without confirmation. |
+![Facts move between always on, indexed and on demand. Your facts start indexed and inferred facts start on demand. A newer fact can supersede one, and forgetting removes it for good.](assets/memory/lifecycle.svg)
 
-Inactive indexed facts can return to on-demand recall without changing their source. Older episodes may lose detailed traces during compression.
+- Your facts start **indexed**. Inferred facts start **on demand** and move up once two episodes support them or they have been used three times.
+- An indexed fact that goes unused for a few months moves to on demand.
+- When a convention changes, a new fact can **supersede** the old one. The old version stays as history.
+- Facts taken from tool output wait for your confirmation and aren't recalled until then. Unconfirmed ones are removed after seven days.
+- Older episodes are compressed, so their detailed steps may not be kept.
 
-> *Figure placeholder · Confirmation, promotion, demotion, replacement and forgetting*
-
-When a convention changes, a new fact can supersede the old one while retaining the link between versions. Most changes can be undone. **Forget** is irreversible. It permanently removes the record, clears its change snapshots and removes inferences supported only by it. Mentions in earlier chats, other episodes and provider records can remain.
+You can undo most changes on the **Memory** page. **Forget** can't be undone. It removes the record, its change history and any facts inferred only from it. Earlier conversations and anything already sent to a provider are not affected.
 
 ## What can leave the machine?
 
-Wright stores memories locally in `~/.wright/memory/memory.db` by default. Model requests can include recalled information. A configured memory model can also receive candidate text or evidence for selection and extraction.
+![Every fact shows its source, tool output waits in quarantine, private memories are checked before they leave, and you can review, correct or forget any memory.](assets/memory/trust.svg)
 
-Wright checks tool arguments for protected information before applying ordinary tool permissions. Suppose Wright remembers your private email address and proposes adding it to a project file. If the check matches, Wright can ask for one-time approval even if the file is already writable. Detected credentials are blocked on checked outputs. The check still runs when `memory.enabled` is off because restored conversations may contain earlier memories.
+Memories are stored on your machine in `~/.wright/memory/memory.db`. Recalled memories are part of each request sent to your model provider. The memory model also sees candidate memories when it picks them or learns a lesson.
 
-These checks cover particular tool arguments. They can miss paraphrases, writes outside the project and network activity inside scripts. Review sensitive actions and keep secrets out of memory.
+Before a tool call runs, Wright checks whether its arguments contain private memories, then applies the usual [permissions](permissions.md). Suppose Wright remembers your email address and tries to write it into a project file. It asks you first, even if file edits are already approved. Credentials are blocked. The check stays on when `memory.enabled` is `false`, because a resumed conversation can still contain earlier memories.
+
+The check reads tool arguments only. It can miss reworded text, writes outside the project and network calls made inside scripts. Review sensitive actions yourself and keep secrets out of memory.
 
 ## From one task to the next
 
-Back to the release example. Wright records the test result and may extract a project-specific lesson. A later request can bring that lesson into context. Running the command still goes through the applicable tool checks and approvals. The new test result can become evidence in another episode.
+![The loop: long-term memory is recalled into a request, each tool call is checked, the turn is recorded as an episode and a lesson can flow back. You can review and correct memory at any time.](assets/memory/overview.svg)
 
-> *Figure placeholder · Memory architecture, task feedback and tool checks*
+A request brings in the memories that matter. Every tool call is checked before it runs. The turn is saved as an episode, and a lesson from it can become a fact for next time. You can review and correct any of it on the **Memory** page.
 
-[Try the memory walkthrough](memory.md) · [Review permissions](permissions.md) · [Technical design (Chinese)](architecture/memory.md)
+[Try it on a real fact](memory.md) · [Review permissions](permissions.md) · [Technical design (Chinese)](architecture/memory.md)

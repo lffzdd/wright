@@ -6,23 +6,23 @@
 
 [English](README.md) · 简体中文
 
-**一个记住你的偏好、从工作中积累经验的开源编程 Agent。**
+**一个能记住项目约定，也能展示工作过程的开源编程 Agent。**
 
-在终端或本地 Web 控制台里用 Wright 写代码。你可以查看每次模型请求，核对其中的项目约定和过往经验。
+在终端或本地 Web 控制台里用 Wright 写代码。新开会话也能沿用之前的约定。想知道某条回复是怎么来的，可以查看模型收到的指令、记忆和工具结果。
 
 [快速开始](#快速开始) · [长期记忆](#长期记忆) · [功能演示](#功能演示) · [隐私与权限](#隐私与权限) · [用户指南](docs/zh-CN/README.md)
 
 ![Wright 在新会话中用 Decimal 处理金额，写入记住的邮箱地址前先请求批准](docs/assets/tour-memory.gif)
 
-<sub>跨会话沿用项目约定，用 <code>Decimal</code> 处理金额。要把记住的邮箱写进 <code>AUTHORS</code> 时，Wright 会先请你确认。<a href="docs/assets/tour-memory.mp4">观看 MP4</a></sub>
+<sub>新会话里，Wright 记得用 <code>Decimal</code> 处理金额。要把保存的邮箱地址写进 <code>AUTHORS</code> 时，它会先请你确认。<a href="docs/assets/tour-memory.mp4">观看完整演示（42 秒）</a></sub>
 
 > Wright 仍处于早期开发阶段，版本之间可能有不兼容的改动。
 
 ## 为什么用 Wright
 
-- **复用经验。** 同一回合里先失败再成功时，Wright 可以从排查过程中提炼可复用的做法。
-- **管理记忆。** 查看每条事实的来源，纠正它或让 Wright 遗忘它。
-- **追溯回复。** 逐次查看模型调用中的提示词、工具、回复和 token 用量。
+- **复用排查经验。** 解决问题后，Wright 可以记下哪些方法失败了、最后哪一步奏效了。
+- **决定记住什么。** 查看一条约定的来源，纠正它，或让 Wright 忘掉它。
+- **核对回复。** 查看每次模型调用的提示词、工具结果和 token 用量。
 - **选择模型。** 支持 OpenAI、Anthropic、Google、DeepSeek、智谱、通义千问和[兼容接口](docs/zh-CN/models.md)。
 - **并行开发。** 每个 Web 会话都可以使用独立的 Git 工作树，提交前可审阅差异。
 
@@ -31,12 +31,18 @@
 需要 Git、Python 3.10+ 和 [uv](https://docs.astral.sh/uv/)。
 
 ```bash
-git clone https://github.com/lffzdd/wright.git
-cd wright
-uv tool install .
+uv tool install git+https://github.com/lffzdd/wright
 ```
 
-进入自己的项目目录，运行 `wright`。在 **设置 → 模型** 中填写 API Key 并选择模型。也可以[登录 ChatGPT](docs/zh-CN/models.md)。中文界面用 `wright --interface-language zh-CN` 启动。
+以后升级运行 `uv tool upgrade wright`。卸载方法见[快速开始](docs/zh-CN/getting-started.md#更新或卸载-wright)。
+
+进入自己的项目目录，运行 `wright --interface-language zh-CN` 打开中文 Web 控制台。在 **设置 → 模型** 中填写 API Key 并选择模型，也可以[登录 ChatGPT](docs/zh-CN/models.md)。
+
+新建会话，让 Wright 找出项目的测试命令。
+
+> 这个项目怎么跑测试？请列出你参考的文件，不要修改任何内容。
+
+点击回复下方的 **查看模型请求**，核对模型实际看到了哪些文件。接着可以试试[在新会话里验证一条项目约定](docs/zh-CN/memory.md)。
 
 | 命令 | 界面 |
 |---|---|
@@ -47,19 +53,15 @@ uv tool install .
 
 ## 长期记忆
 
-Wright 把一条项目约定、一次排查经历和一件答应要做的事分开记录。
+新开会话问一句「上次怎么跑通测试的？」，Wright 能查到当时试过什么。它会记住三种东西。
 
-| 类型 | 例子 |
-|---|---|
-| **事实**（Fact） | 这个项目用 `uv` 管理依赖。 |
-| **情景**（Episode） | 上次直接运行 `pytest` 缺少依赖，改用 `uv run pytest` 后测试通过。 |
-| **承诺**（Commitment） | 发布前提醒我补齐测试说明。 |
+![三种记忆：事实是什么是对的，情景是发生过什么，承诺是接下来要做什么。](docs/assets/memory/types.zh-CN.svg)
 
-事实和承诺可以放在**全局、项目或个人话题**中。情景只保存在产生它的项目里。
+每条记忆都属于一个空间。情景只留在产生它的项目里。
 
-> *插图占位 · 三类记忆与三种空间*
+![三个空间：全局和个人话题里有事实和承诺，项目里还有情景。](docs/assets/memory/spaces.zh-CN.svg)
 
-下次测试失败时，Wright 可以召回上次的排查经历，核对当前配置，再尝试那条命令。你可以查看一条事实是自己说的、Wright 推断的，还是来自工具。未经确认的外部事实不参与召回。
+每条事实都标明是你说的还是 Wright 推断的。从工具输出里记下的事实，要等你确认后才会使用。
 
 [记忆如何工作](docs/zh-CN/how-memory-works.md) · [查看、纠正或删除记忆](docs/zh-CN/memory.md)
 
@@ -113,7 +115,7 @@ Wright 把一条项目约定、一次排查经历和一件答应要做的事分�
 
 ## 隐私与权限
 
-会话保存在本机 `~/.wright` 下，模型请求默认保留 14 天。每次调用的上下文会发给你选择的模型厂商，可能包含代码、工具输出和[召回的记忆](docs/zh-CN/memory.md)。
+会话保存在本机 `~/.wright` 下，模型请求默认保留 14 天。每次调用的上下文会发给你选择的模型厂商，可能包含代码、工具输出和[召回的记忆](docs/zh-CN/how-memory-works.md#哪些信息可能离开本机)。
 
 Shell 命令默认在沙箱里运行。部分只读命令会自动执行，修改文件和联网通常需要[批准](docs/zh-CN/permissions.md)。
 

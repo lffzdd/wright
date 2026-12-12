@@ -5,9 +5,7 @@
 先安装 Git 和 [uv](https://docs.astral.sh/uv/)。Wright 需要 Python 3.10 或更高版本。执行一次以下命令即可安装 `wright`。
 
 ```bash
-git clone https://github.com/lffzdd/wright.git
-cd wright
-uv tool install .
+uv tool install git+https://github.com/lffzdd/wright
 ```
 
 ## 完成第一个任务
@@ -24,6 +22,10 @@ uv tool install .
 
 ## 换到终端继续
 
-先关闭活跃会话。在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
+同一个会话同一时间只能在一个地方打开，所以先在 Web 控制台里关闭它。然后在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
 
 用 `--workspace DIR` 指定项目，用 `--model MODEL` 覆盖默认模型。接下来可以试试[在新会话中验证一条记忆](memory.md)。
+
+## 更新或卸载 Wright
+
+运行 `uv tool upgrade wright` 升级到最新版本，运行 `uv tool uninstall wright` 卸载命令。会话、记忆和设置保存在 `~/.wright`，要一并清除就删掉这个目录。

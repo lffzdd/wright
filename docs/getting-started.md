@@ -2,12 +2,10 @@
 
 [User guide](README.md) · [简体中文](zh-CN/getting-started.md)
 
-Install [uv](https://docs.astral.sh/uv/) and Git. Wright requires Python 3.10 or later. Run these commands once to install the `wright` command.
+Install [uv](https://docs.astral.sh/uv/) and Git. Wright requires Python 3.10 or later. Run this once to install the `wright` command.
 
 ```bash
-git clone https://github.com/lffzdd/wright.git
-cd wright
-uv tool install .
+uv tool install git+https://github.com/lffzdd/wright
 ```
 
 ## Run your first task
@@ -24,6 +22,10 @@ If you later ask Wright to run tests, check the command and directory before app
 
 ## Continue in a terminal
 
-Close the active session first. From the same project run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.
+A session can be open in only one place at a time, so close it in the Web console first. From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.
 
 Use `--workspace DIR` to select a project and `--model MODEL` to override the default model. Try [checking a saved rule in a new session](memory.md).
+
+## Update or remove Wright
+
+Run `uv tool upgrade wright` to install the latest version, and `uv tool uninstall wright` to remove the command. Sessions, memories and settings stay in `~/.wright`. Delete that folder as well to remove them.

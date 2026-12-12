@@ -2,7 +2,7 @@
 
 [English](../README.md) · [Wright](../../README.zh-CN.md)
 
-第一次使用，先[完成第一个任务](getting-started.md)。已有会话的话，可以试试[核对模型收到的记忆](memory.md)。
+第一次使用，先[完成第一个任务](getting-started.md)。接着可以[验证一条约定能否带到新会话](memory.md)。
 
 ## 安装与设置
 

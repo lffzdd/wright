@@ -87,3 +87,17 @@
 - 为什么没做：当时在做 README 和演示，不在范围内；要决定是给 episode 和推断事实记分支/提交并在召回时过滤或降权，还是只在召回提示里标注"来自分支 X"，需要单独设计
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
+
+## 文档与界面用词
+
+### 记忆层级在界面里有两套叫法
+- 现状：记忆页面用 Always on / Indexed / On demand（中文 常驻 / 索引 / 按需），会话侧栏的记忆面板用 pinned / indexed / archived（中文 置顶 / 索引 / 归档）。用户文档和 `docs/assets/memory/` 的示意图已按记忆页面的叫法统一
+- 为什么没做：整理文档时发现，改界面文案不在那次范围内
+- 什么时候做：下次改记忆面板时，把 `web.panel.tier_*` 和 `web.panel.facts_hint` 改成和 `web.memory.tier.*` 一致
+- 相关：`web/src/i18n.ts`
+
+### README 和演示截图有几张过时
+- 现状：`docs/assets/subagents.png` 截在回复写到一半，且是旧版子 Agent 卡片；`docs/assets/web-zh.png` 界面是中文，对话内容是英文；`docs/assets/tour-memory.gif` 第一帧邮箱后缀有一块异常高亮；演示截图有 1280 和 1600 两种宽度
+- 为什么没做：需要真实运行 Web 控制台和模型重新录制，和文字修改分开做
+- 什么时候做：下次重录演示时一起做，统一 1600×1000；录制脚本在被忽略的 `scripts/local/readme-assets/`
+- 相关：`README.md`、`README.zh-CN.md`

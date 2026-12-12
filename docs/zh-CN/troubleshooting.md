@@ -4,7 +4,7 @@
 
 ## 启动失败
 
-- **找不到命令。** 运行 `uv tool list`。如果已安装 Wright，运行 `uv tool update-shell` 并重新打开终端。否则在克隆下来的仓库中重新[安装](getting-started.md)。
+- **找不到命令。** 运行 `uv tool list`。如果已安装 Wright，运行 `uv tool update-shell` 并重新打开终端。否则重新[安装](getting-started.md)。
 - **没有弹出浏览器。** 运行 `wright --no-open`，在本机打开打印的网址。重启后使用新地址，请勿分享该链接。
 - **目录被占用。** 检查是否已有活跃会话或无界面进程使用同一检出。正常关闭原进程，或选择独立[工作树](worktrees.md)。保留锁文件。
 

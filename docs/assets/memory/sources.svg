@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="286" viewBox="0 0 880 286" lang="en" role="img" aria-labelledby="t">
+<title id="t">Where memories come from: what you say, your corrections, the work itself and lessons drawn from it</title>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; fill: #1f2328 }
+.m { fill: #59636e; font-size: 12.5px }
+.h { font-size: 15px; font-weight: 600 }
+.b { font-weight: 600 }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 13px }
+.tag { font-size: 11px; font-weight: 600; letter-spacing: .06em }
+.box { fill: #f6f8fa; stroke: #d1d9e0 }
+.plain { fill: none; stroke: #d1d9e0 }
+.dash { fill: none; stroke: #d1d9e0; stroke-dasharray: 4 4 }
+.ln { fill: none; stroke: #818b98; stroke-width: 1.4 }
+.ah { fill: #818b98 }
+.fact { fill: #8250df } .fact-s { stroke: #8250df } .fact-bg { fill: #fbefff }
+.ep { fill: #1b7c83 } .ep-s { stroke: #1b7c83 } .ep-bg { fill: #d8f3f2 }
+.cm { fill: #bc4c00 } .cm-s { stroke: #bc4c00 } .cm-bg { fill: #fff1e5 }
+.ok { fill: #1a7f37 } .no { fill: #d1242f }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc } .m { fill: #9198a1 }
+  .box { fill: #151b23; stroke: #3d444d } .plain, .dash { stroke: #3d444d }
+  .ln { stroke: #656c76 } .ah { fill: #656c76 }
+  .fact { fill: #ab7df8 } .fact-s { stroke: #ab7df8 } .fact-bg { fill: #2a1e45 }
+  .ep { fill: #39c5cf } .ep-s { stroke: #39c5cf } .ep-bg { fill: #0f2e30 }
+  .cm { fill: #f0883e } .cm-s { stroke: #f0883e } .cm-bg { fill: #33200f }
+  .ok { fill: #3fb950 } .no { fill: #f85149 }
+}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10z"/></marker></defs>
+<style>
+.big { font-size: 19px; font-weight: 600 }
+.lead { font-size: 14.5px; fill: #59636e }
+.ex { font-size: 13.5px; fill: #59636e; font-style: italic }
+.card { fill: #f7f7f5 }
+.ring { fill: #ffffff } .ic { fill: none; stroke: #59636e; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.fact-i { fill: none; stroke: #8250df } .ep-i { fill: none; stroke: #1b7c83 } .cm-i { fill: none; stroke: #bc4c00 }
+.dot-off { fill: none; stroke: #d1d9e0; stroke-width: 1.4 }
+.sep { stroke: #d1d9e0 }
+.arrow { fill: none; stroke: #8c959f; stroke-width: 1.5 }
+.ahd { fill: #8c959f }
+.al { font-size: 13px; fill: #6e7781 }
+.dot-hollow { fill: none; stroke-width: 2 }
+.fact-o { stroke: #8250df } .ep-o { stroke: #1b7c83 }
+@media (prefers-color-scheme: dark) {
+  .card { fill: #16171a }
+  .lead, .ex { fill: #9198a1 } .ring { fill: #232428 } .ic { stroke: #9198a1 }
+  .fact-i { stroke: #ab7df8 } .ep-i { stroke: #39c5cf } .cm-i { stroke: #f0883e }
+  .dot-off { stroke: #3d444d } .sep { stroke: #3d444d }
+  .arrow { stroke: #6e7681 } .ahd { fill: #6e7681 } .al { fill: #8b949e }
+  .fact-o { stroke: #ab7df8 } .ep-o { stroke: #39c5cf }
+}
+</style>
+<rect class="card" width="880" height="286" rx="14"/>
+<circle class="ring" cx="110.0" cy="62" r="34"/>
+<g class="ic " transform="translate(89.0,41.0) scale(1.75)"><path d="M4 6.5a2.5 2.5 0 0 1 2.5-2.5h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 9h7M8.5 12h4.5"/></g>
+<text x="110.0" y="134" class="big" text-anchor="middle">You tell it</text>
+<text x="110.0" y="162" class="lead" text-anchor="middle">“Remember: tests</text>
+<text x="110.0" y="182" class="lead" text-anchor="middle">run with uv.”</text>
+<circle class="fact" cx="110.0" cy="226" r="7"/>
+<text x="110.0" y="258" class="m" text-anchor="middle">Fact · from you</text>
+<circle class="ring" cx="330.0" cy="62" r="34"/>
+<g class="ic " transform="translate(309.0,41.0) scale(1.75)"><path d="M14.5 5.5 18.5 9.5M4 20l1-4.5L15.8 4.7a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/></g>
+<text x="330.0" y="134" class="big" text-anchor="middle">You correct it</text>
+<text x="330.0" y="162" class="lead" text-anchor="middle">Edit it, keep it always</text>
+<text x="330.0" y="182" class="lead" text-anchor="middle">on or forget it</text>
+<circle class="fact" cx="330.0" cy="226" r="7"/>
+<text x="330.0" y="258" class="m" text-anchor="middle">Fact · from you</text>
+<circle class="ring" cx="550.0" cy="62" r="34"/>
+<g class="ic " transform="translate(529.0,41.0) scale(1.75)"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="m8.5 10 1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M14.5 10.5h1.5M14.5 16.5h1.5"/></g>
+<text x="550.0" y="134" class="big" text-anchor="middle">It records the work</text>
+<text x="550.0" y="162" class="lead" text-anchor="middle">Goal, steps, result</text>
+<text x="550.0" y="182" class="lead" text-anchor="middle">and evidence</text>
+<circle class="ep" cx="550.0" cy="226" r="7"/>
+<text x="550.0" y="258" class="m" text-anchor="middle">Episode</text>
+<circle class="ring" cx="770.0" cy="62" r="34"/>
+<g class="ic " transform="translate(749.0,41.0) scale(1.75)"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></g>
+<text x="770.0" y="134" class="big" text-anchor="middle">It learns a lesson</text>
+<text x="770.0" y="162" class="lead" text-anchor="middle">When a failure turns</text>
+<text x="770.0" y="182" class="lead" text-anchor="middle">into a success</text>
+<circle class="dot-hollow fact-o" cx="770.0" cy="226" r="6"/>
+<text x="770.0" y="258" class="m" text-anchor="middle">Fact · inferred</text>
+<path class="sep" d="M220.0 46V250"/>
+<path class="sep" d="M440.0 46V250"/>
+<path class="sep" d="M660.0 46V250"/>
+</svg>

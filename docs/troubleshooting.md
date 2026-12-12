@@ -4,7 +4,7 @@
 
 ## Wright will not start
 
-- **Command not found.** Run `uv tool list`. If Wright is installed, run `uv tool update-shell` and open a new terminal. Otherwise repeat the [installation](getting-started.md) from the cloned repository.
+- **Command not found.** Run `uv tool list`. If Wright is installed, run `uv tool update-shell` and open a new terminal. Otherwise repeat the [installation](getting-started.md).
 - **No browser window.** Run `wright --no-open` and open the printed address locally. Use a fresh address after restarting. Avoid sharing the URL.
 - **Directory already in use.** Check for an active session or headless process using the same checkout. Close it normally or choose a separate [worktree](worktrees.md). Leave lock files alone.
 
