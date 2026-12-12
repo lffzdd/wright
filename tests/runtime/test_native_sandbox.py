@@ -229,7 +229,9 @@ def test_cancel_kills_derived_background_processes(sandbox):
     deadline = time.monotonic() + 15
     output = b""
     while b"started" not in output:
-        output += handle.read_output(65536) or b""
+        chunk = handle.read_output(65536)
+        assert chunk is not None, output
+        output += chunk
         assert time.monotonic() < deadline, output
         time.sleep(0.01)
     handle.terminate(grace_seconds=0)

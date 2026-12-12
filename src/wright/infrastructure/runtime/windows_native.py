@@ -153,7 +153,8 @@ def restricted_process(commandline, cwd, environment, identities, owners, output
             sid = c.c_void_p()
             check(convert_sid(identity, c.byref(sid)))
             pointers.append(sid)
-        entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 4) for pointer in pointers))
+        # CreateRestrictedToken requires zero attributes for SidsToRestrict.
+        entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 0) for pointer in pointers))
         restrict = bind(security, "CreateRestrictedToken", [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD,
                        c.c_void_p, w.DWORD, c.POINTER(SID_ATTRIBUTES), c.POINTER(w.HANDLE)])
         check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)), "CreateRestrictedToken")
