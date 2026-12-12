@@ -736,3 +736,32 @@ async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
         app.action_scroll_end()
         await pilot.pause()
         assert transcript.scroll_y == transcript.max_scroll_y
+
+
+def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
+    from wright.domain.model.session import Session
+
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("go")
+    run_id = session.active_run_id
+    session.mark_failed(error="APIError: usage limit")
+    woken, notices = [], []
+    notice = {"task": {"run_id": run_id, "command_id": "cmd_1", "status": "completed"}}
+    rt = SimpleNamespace(
+        session_state=session,
+        services=SimpleNamespace(loop_registry=None, job_scheduler=None, agent_background=None),
+        agent_idle=threading.Event(),
+        runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
+        agent=SimpleNamespace(run_runtime_event=woken.append),
+        event_renderer=SimpleNamespace(on_system_notice=lambda text, **_kw: notices.append(text)),
+    )
+
+    process_session_event(rt, "TASK_DONE", "cmd_1")
+
+    # Waking it would only repeat the failed request (a usage limit, a bad key).
+    assert woken == []
+    assert notices and "cmd_1" in notices[0]
+    session.begin_user_turn("again")
+    notice["task"]["run_id"] = session.active_run_id
+    process_session_event(rt, "TASK_DONE", "cmd_1")
+    assert woken == [notice]

@@ -494,6 +494,10 @@ def process_session_event(
                         rt,
                         f"background task {identifier} for run {task_run} finished: {task.get('status')}",
                     )
+                elif rt.session_state.current_run_status() == "failed":
+                    # The turn already failed (a usage limit, a bad key); waking it
+                    # would send the same request again. The next message picks it up.
+                    _notice(rt, f"background task {identifier} finished: {task.get('status')}")
                 else:
                     rt.agent.run_runtime_event(notice)
         finally:

@@ -45,6 +45,8 @@ Model
 
 Agent worker 和 Shell reader 仍向 REPL 投递内部 `TASK_DONE`。REPL 读取真实 owner 后，
 交给模型的事件带有 `agent_task_id` 或 `command_id`，以及对应的后续工具名。
+所属 Run 已经失败时（例如额度用完、Key 无效）不再唤醒 Agent，只给用户一条通知：
+唤醒只会把同样会失败的请求再发一次。用户下一条消息时，Agent 可以用任务工具查结果。
 
 ## 第四阶段扩展（已实现）
 
