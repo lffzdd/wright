@@ -389,8 +389,10 @@ class AgentControlPlane:
             record.cache_read_tokens += max(0, int(cache_read_tokens))
             record.cost_usd += max(0.0, float(cost_usd))
             record.unpriced_requests += max(0, int(unpriced_requests))
+            # Cache reads are the same context sent again each step; counting them
+            # would end a long read-only task after a handful of cheap calls.
             turn_total = sum(
-                item.total_tokens for item in self._tasks.values()
+                max(0, item.total_tokens - item.cache_read_tokens) for item in self._tasks.values()
                 if item.root_turn_id == record.root_turn_id
             )
             if turn_total >= self.config.max_tokens_per_turn:

@@ -72,6 +72,19 @@ def test_token_budget_cancels_the_whole_turn_and_propagates_to_descendants():
     assert "token" in plane.cancellation_reason(child.id)
 
 
+def test_token_budget_does_not_count_cache_reads_again():
+    # Each step resends the conversation; reading it back from the cache is not new work.
+    plane = AgentControlPlane(AgentControlConfig(max_tokens_per_turn=100))
+    task = _begin(plane, task="reader")
+
+    for _ in range(10):
+        plane.add_usage(task.id, 50, 2, 52, cache_read_tokens=45)
+
+    assert not plane.is_cancelled(task.id)
+    plane.add_usage(task.id, 50, 2, 52)
+    assert plane.is_cancelled(task.id)
+
+
 def test_explicit_parent_cancel_marks_entire_subtree():
     plane = AgentControlPlane()
     parent = _begin(plane, task="parent")

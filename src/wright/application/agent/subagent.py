@@ -85,6 +85,32 @@ SPAWN_AGENT_DESCRIPTION = (
 )
 
 
+_PROGRESS_CHARS = 6_000
+
+
+def _progress_note(messages: Sequence[dict[str, Any]]) -> str:
+    """What a child that stopped early had done, so the parent need not redo it."""
+    lines: list[str] = []
+    for message in messages:
+        role = message.get("role")
+        content = message.get("content")
+        text = content.strip() if isinstance(content, str) else ""
+        if role == "assistant":
+            if text:
+                lines.append(text)
+            for call in message.get("tool_calls") or []:
+                function = call.get("function") or {}
+                lines.append(f"- called {function.get('name', '?')} {str(function.get('arguments', ''))[:200]}")
+        elif role == "tool" and text:
+            lines.append(f"  -> {text[:300]}")
+    if not lines:
+        return ""
+    body = "\n".join(lines)
+    if len(body) > _PROGRESS_CHARS:
+        body = "...\n" + body[-_PROGRESS_CHARS:]
+    return "Stopped before finishing. Work done so far:\n" + body
+
+
 def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
     if runtime.emit_progress is not None:
         runtime.emit_progress({
@@ -341,6 +367,8 @@ def make_spawn_agent_tool(
                 final_answer = None
                 task_status, error = "failed", f"Child Agent error: {type(exc).__name__}: {exc}"
 
+            if task_status != "completed" and not final_answer:
+                final_answer = _progress_note(child_session.messages)
             # Keep the task live until its process tree has been cleaned up.
             # Root execution-mode changes use this liveness boundary.
             child_commands.close()

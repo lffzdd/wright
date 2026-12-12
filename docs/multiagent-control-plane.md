@@ -60,13 +60,17 @@ running ──成功──→ completed
 
 ### Token
 
-每个子 Agent 的真实 `UsageEvent` 会立即累计进控制面。当全树达到 token 上限时，
+每个子 Agent 的真实 `UsageEvent` 会立即累计进控制面。预算只计新消耗的 token：
+每一步都会把对话重新发一遍，命中缓存读取的部分（`cache_read_tokens`）不计入，
+否则只读的长任务几步就会把预算耗光。当全树达到 token 上限时，
 当前 root turn 的所有运行任务都会收到取消信号。单次 LLM 请求可能略微越过边界，
 因为服务端只有在请求完成后才返回准确 usage；下一项工具副作用或下一轮 LLM 调用不会
 再开始。
 
 ## 取消与超时
 
+- 子 Agent 没有正常给出答案就停下（取消、超时、失败）时，`result` 里放它已经做过的事：
+  它说过的话、调用过的工具和结果摘要，父 Agent 不用从头再做。
 - 控制面对父任务发出的取消会递归设置所有后代的 cancellation event。
 - `ToolRuntime` 同时观察 executor deadline、父 Agent 取消和控制面取消。
 - `spawn_agent` 使用独立的 300 秒 deadline，不再错误复用普通工具的 30 秒期限。

@@ -112,6 +112,42 @@ def test_shared_token_budget_stops_child_before_accepting_final(tmp_path):
     assert "token" in task.cancel_reason
 
 
+class ReadThenSpendLLM:
+    """Reads one file, then a step spends past the shared budget."""
+    context_limit = 128_000
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, messages, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            yield event(response(content="Checking calc.py first.", calls=[{"name": "read", "arguments": {"file": "calc.py"}}]))
+            return
+        yield UsageEvent(_Usage())
+        yield event(_final("would finish"))
+
+
+def test_cut_off_child_reports_what_it_already_did(tmp_path):
+    from wright.infrastructure.tools.file import read_file_tool
+
+    (tmp_path / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    session = Session.create("root", tmp_path)
+    session.control_plane = AgentControlPlane(AgentControlConfig(max_tokens_per_turn=10))
+    session.begin_user_turn("root")
+    spawn = make_spawn_agent_tool(ReadThenSpendLLM(), [read_file_tool], max_depth=1, render_subagents=False)
+    runtime = tool_runtime_for_session(
+        session, tool_name="spawn_agent", tool_call_id="call_1", workspace_dir=tmp_path, cwd_provider=session.get_cwd,
+    )
+
+    result = spawn.call({"task": "explain add"}, runtime)
+
+    assert result.data["status"] == "cancelled"
+    progress = result.data["result"]
+    assert "read" in progress and "calc.py" in progress
+    assert "Checking calc.py first." in progress
+
+
 class SlowFinalLLM:
     context_limit = 128_000
 
