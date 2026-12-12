@@ -1,10 +1,12 @@
 """Exercise the setup journal without creating accounts or changing ACLs."""
 
 import importlib.util
+import runpy
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -78,3 +80,17 @@ def test_previous_setup_without_worker_modules_requires_reinitialization(sandbox
     status = sandbox.status()
     assert not status["available"]
     assert status["state"] == "setup_required"
+
+
+def test_policy_access_is_limited_to_existing_powershell_keys(monkeypatch):
+    registry = MagicMock()
+    registry.OpenKey.side_effect = [MagicMock(), FileNotFoundError(), FileNotFoundError(), MagicMock()]
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    monkeypatch.setitem(sys.modules, "windows_native", Mock())
+    monkeypatch.setitem(sys.modules, "windows_wfp", Mock())
+    setup = runpy.run_path(str(Path(runtime.__file__).with_name("windows_setup.py")))
+    assert list(setup["powershell_policy_keys"]()) == [
+        r"MACHINE\Software\Policies\Microsoft\PowerShellCore",
+        r"USERS\.DEFAULT\Software\Policies\Microsoft\Windows\PowerShell",
+    ]
+    registry.CreateKey.assert_not_called()

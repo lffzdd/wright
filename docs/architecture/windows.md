@@ -27,7 +27,7 @@ Job Object，初始化前明确拒绝执行。首次运行 `uv run wright --sand
 或在权限页初始化；`--sandbox-status` 查看状态，`--sandbox-cleanup` 清理。
 日常命令不会自动请求管理员权限，也不会降级到无隔离进程。
 
-初始化不改 Windows 目录、Program Files 根目录或系统注册表的 ACL。
+初始化不改 Windows 目录或 Program Files 根目录的 ACL。注册表只对已有的计算机和默认用户 PowerShell 策略项授予运行时 SID 读取权限，清理时撤销，不写入策略值。
 只为 Python、Git、Node 和 PowerShell 的安装目录配置运行时读执行权限。
 受限令牌额外识别系统向 Restricted Code（`S-1-5-12`）开放的资源，仍需通过低权限账户的访问检查。
 低权限账户只需读取专用 `runner/`
