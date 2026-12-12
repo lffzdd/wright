@@ -303,6 +303,9 @@ class SessionDirectory:
                     context = ProjectContext.local(self.project_root)
             assert context is not None
             root = context.execution_root.resolve()
+            if saved is None and not model:
+                # Start on the model the project offers as its default (the --model flag), as the composer shows.
+                model = (getattr(self.base_args, "model", None) or "").strip() or None
             config = self._runtime_config(
                 context=context,
                 model=model,

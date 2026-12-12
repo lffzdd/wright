@@ -999,3 +999,22 @@ def test_saved_session_with_an_unmanaged_execution_root_is_refused(offline_manag
     assert refused.status_code == 409
     assert "outside secret" not in refused.text
     assert client.get("/api/v1/sessions/unknown/file?path=secret.txt").status_code == 404
+
+
+def test_new_session_without_a_choice_starts_on_the_cli_model(tmp_path):
+    from wright.application.composition.runtime import RuntimeAssemblyError
+
+    manager = RuntimeManager(tmp_path, capacity=1, base_args=argparse.Namespace(model="cli-model"))
+    seen = []
+
+    def assemble(config, **_kwargs):
+        seen.append(config.model)
+        raise RuntimeAssemblyError("stop")
+
+    manager.directory._assemble = assemble
+    for chosen in (None, "picked"):
+        with pytest.raises(RuntimeManagerError):
+            manager.create(environment="local", model=chosen)
+
+    # The composer shows project()["default_model"]; an unpicked session must start on it.
+    assert seen == [manager.project()["default_model"], "picked"]
