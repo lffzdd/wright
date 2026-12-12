@@ -48,10 +48,13 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
   const fields = {
     status: String(payload.status ?? "running"),
     task: String(payload.task ?? ""),
+    title: String(payload.title ?? ""),
     tool_call_id: String(payload.tool_call_id ?? ""),
     steps: count(payload.steps),
     step_budget: count(payload.step_budget),
     total_tokens: count(payload.usage),
+    prompt_tokens: count(payload.prompt_tokens),
+    cache_read_tokens: count(payload.cache_read_tokens),
     error: String(payload.error ?? ""),
     result: String(payload.result ?? ""),
     parent_id: typeof payload.parent_id === "string" ? payload.parent_id : "",
@@ -65,8 +68,9 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     : [...agents, { task_id: taskId, depth, content: "", tools: [], ...fields }];
   const summary = {
     task_id: taskId, parent_id: fields.parent_id || null, tool_call_id: fields.tool_call_id,
-    depth, status: fields.status, task: fields.task, steps_used: fields.steps ?? 0,
+    depth, status: fields.status, task: fields.task, title: fields.title, steps_used: fields.steps ?? 0,
     step_budget: fields.step_budget ?? 0, total_tokens: fields.total_tokens, error: fields.error,
+    prompt_tokens: fields.prompt_tokens, cache_read_tokens: fields.cache_read_tokens,
     result: fields.result, cost_usd: fields.cost_usd,
   };
   const subagents = state.subagents ?? [];

@@ -153,6 +153,9 @@ def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
             turn_usage: dict[str, Any] = {"input_tokens": prompt, "output_tokens": completion}
             if cache_read:
                 turn_usage["cache_read_tokens"] = cache_read
+            for name in ("cache_write_tokens", "reasoning_tokens"):
+                if int(usage.get(name) or 0):
+                    turn_usage[name] = int(usage[name])
             unpriced = int(usage.get("unpriced_requests") or 0)
             cost = usage.get("cost_usd")
             if unpriced == 0 and isinstance(cost, (int, float)) and cost:
@@ -292,10 +295,13 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "depth": item.get("depth") or 1,
             "status": item.get("status"),
             "task": item.get("task"),
+            "title": item.get("title") or "",
             "ended_at": item.get("ended_at"),
             "steps_used": item.get("steps_used") or 0,
             "step_budget": item.get("step_budget") or 0,
             "total_tokens": usage.get("total_tokens"),
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "cache_read_tokens": usage.get("cache_read_tokens"),
             "cost_usd": usage.get("cost_usd"),
             "error": str(item.get("error") or "")[:500],
             "result": result_preview(str(item.get("result") or "")),

@@ -106,6 +106,8 @@ export function segmentTimeline(items: TimelineItem[]): Segment[] {
   const segments: Segment[] = [];
   for (const item of items) {
     if (item.kind === "approval" && item.phase !== "approved" && item.phase !== "cancelled") continue;
+    // A subagent's own approvals show as its steps inside its card, not in the parent's transcript.
+    if (item.kind === "approval" && item.interaction?.agent_task_id) continue;
     if (!isStepItem(item)) {
       segments.push({ type: "item", item });
       continue;

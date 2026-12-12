@@ -40,8 +40,7 @@ const OUTCOME_LABELS: Record<string, string> = { cancelled: "web.turn_cancelled"
 function TurnOutcome({ status, detail, enter }: { status?: string; detail?: string; enter?: boolean }) {
   const tr = useT();
   const label = tr(OUTCOME_LABELS[status ?? ""] ?? "web.turn_failed");
-  const tone = status === "cancelled" ? "cancelled" : "failed";
-  return <div className={`turn-outcome ${tone}${enter ? " enter" : ""}`} role="status">
+  return <div className={`turn-outcome ${status === "cancelled" ? status : "failed"}${enter ? " enter" : ""}`} role="status">
     <strong>{label}</strong>
     {detail && <span className="turn-outcome-detail">{detail}</span>}
   </div>;
@@ -260,6 +259,7 @@ export function Timeline({
     if (isUserText(item)) return renderUser(item);
     if (item.kind === "text") return renderReply(item);
     if (item.kind === "status") {
+      if (!item.text && turnSummaries.get(segmentKey(segment) ?? "")?.ended === item.status) return null;
       return <TurnOutcome key={item.id} status={item.status} detail={item.text} enter={entering(item.id)} />;
     }
     if (item.kind === "compaction") return <CompactionDivider key={item.id} text={item.text || ""} />;

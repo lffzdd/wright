@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import type { SubagentTimeline, TimelineItem, ViewState } from "../../types";
@@ -56,7 +56,7 @@ describe("a subagent's own steps", () => {
     const body = container.querySelector(".subagent-body") as HTMLElement;
     expect(body.querySelector(".subagent-step-text")?.textContent).toContain("Checking the routes file.");
     expect(body.textContent?.match(/Routes are fine\./g)).toHaveLength(1);
-    expect(container.querySelector(".subagent-meta")?.textContent).toBe("3/20 steps · 12k tokens");
+    expect(container.querySelector(".subagent-meta")?.textContent).toBe("3 steps · 12k tokens");
   });
 
   it("adds calls streamed after the load without showing one twice", async () => {
@@ -79,42 +79,84 @@ describe("a subagent's own steps", () => {
   });
 });
 
-describe("stopping a subagent", () => {
-  it("offers stop only while it runs in an open session, and asks once", async () => {
-    const cancel = vi.spyOn(api, "cancelSubagent").mockResolvedValue({ task_id: "task-1", status: "running" });
-    const { rerender } = render(<Timeline state={view(true, [agent({ status: "running" })], turn([spawnCall("call-spawn")]))} />);
-    const stop = screen.getByRole("button", { name: "Stop this subagent" });
-    fireEvent.click(stop);
-    expect(cancel).toHaveBeenCalledWith("session", "task-1");
-    expect(stop).toHaveProperty("disabled", true);
-    rerender(<Timeline state={view(true, [agent({ status: "cancelled" })], turn([spawnCall("call-spawn")]))} />);
-    expect(screen.queryByRole("button", { name: "Stop this subagent" })).toBeNull();
-    rerender(<Timeline state={view(false, [agent({ status: "running" })], turn([spawnCall("call-spawn")]))} />);
-    expect(screen.queryByRole("button", { name: "Stop this subagent" })).toBeNull();
+describe("naming a subagent", () => {
+  it("uses the title the model gave it", () => {
+    render(<Timeline state={view(false, [agent({ title: "Map the routes" })], turn([spawnCall("call-spawn")]))} />);
+    expect(document.querySelector(".subagent-task")?.textContent).toBe("Map the routes");
+  });
+
+  it("falls back to the task's first sentence without paths", () => {
+    const task = "In the current working directory (/private/tmp/ws/subagent-ds), run `python3 main.py` "
+      + "and report the output. Be concise.";
+    render(<Timeline state={view(false, [agent({ task })], turn([spawnCall("call-spawn")]))} />);
+    expect(document.querySelector(".subagent-task")?.textContent).toBe("Run `python3 main.py` and report the output");
+    cleanup();
+    const inside = "Read the file named calc.py in the current working directory (/tmp/ws). List its functions.";
+    render(<Timeline state={view(false, [agent({ task: inside })], turn([spawnCall("call-spawn")]))} />);
+    expect(document.querySelector(".subagent-task")?.textContent).toBe("Read the file named calc.py");
   });
 });
 
-describe("the side view", () => {
-  it("shows one subagent beside the conversation and opens its model requests", async () => {
+describe("a subagent that did not finish", () => {
+  const cancelledSpawn: TimelineItem = {
+    ...spawnCall("call-spawn"), phase: "failed",
+    result: { ok: false, err: "cancelled", data: { agent_task_id: "task-1", status: "cancelled" } },
+  };
+  const stopped = () => view(false, [agent({ status: "cancelled", error: "parent_cancelled",
+    result: "Stopped before finishing. Work done so far: called shell" })], turn([cancelledSpawn]));
+
+  it("shows why it stopped, in words, and no answer", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([]));
+    const { container } = render(<Timeline state={stopped()} />);
+    const card = container.querySelector(".subagent-card") as HTMLElement;
+    expect(card.dataset.status).toBe("stopped");
+    expect(card.querySelector(".subagent-meta")?.textContent).toContain("Stopped along with its parent");
+    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
+    await waitFor(() => expect(container.querySelector(".subagent-body")).toBeTruthy());
+    expect(container.querySelector(".subagent-body")?.textContent).not.toContain("Work done so far");
+    expect(container.querySelector(".subagent-answer")).toBeNull();
+  });
+
+  it("does not mark the spawn_agent call that started it as failed", () => {
+    const { container } = render(<Timeline state={stopped()} />);
+    const spawn = container.querySelector('[data-call-id="call-spawn"] .tool-card') as HTMLElement;
+    expect(spawn.dataset.status).toBe("cancelled");
+    expect(spawn.querySelector(".fail-pill")).toBeNull();
+  });
+
+  it("keeps its own approvals out of the parent's transcript", () => {
+    const state = view(false, [agent({})], turn([spawnCall("call-spawn")]));
+    state.timeline?.splice(2, 0, {
+      id: "ap-1", kind: "approval", phase: "cancelled", turn_id: "t", decision: "abort",
+      interaction: { request_id: "r", kind: "permission", tool_name: "shell", command: "python3 main.py",
+        agent_task_id: "task-1" },
+    } as TimelineItem);
+    const { container } = render(<Timeline state={state} />);
+    expect(container.querySelector(".perm-done")).toBeNull();
+  });
+});
+
+describe("controls on the card", () => {
+  it("offers Stop only while it runs in an open session, and asks once", () => {
+    const cancel = vi.spyOn(api, "cancelSubagent").mockResolvedValue({ task_id: "task-1", status: "running" });
+    const running = (active: boolean, status = "running") => view(active, [agent({ status })], turn([spawnCall("call-spawn")]));
+    const { rerender } = render(<Timeline state={running(true)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(cancel).toHaveBeenCalledWith("session", "task-1");
+    expect(screen.getByRole("button", { name: "Stopping…" })).toHaveProperty("disabled", true);
+    rerender(<Timeline state={running(true, "cancelled")} />);
+    expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+    rerender(<Timeline state={running(false)} />);
+    expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  });
+
+  it("opens the subagent's model requests from its card in an open session", async () => {
     vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([readItem], ["req-1", "req-2"]));
     const recorded = vi.spyOn(api, "recordedRequest").mockRejectedValue(new Error("not needed here"));
     render(<Timeline state={view(true, [agent({})], turn([spawnCall("call-spawn")]))} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open in side view" }));
-    const sheet = await screen.findByRole("dialog");
-    await waitFor(() => expect(sheet.querySelector('[data-call-id="child-read"]')).toBeTruthy());
-    expect(within(sheet).getByText("Routes are fine.")).toBeTruthy();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Model requests" }));
+    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Model requests (2)" }));
     await waitFor(() => expect(recorded).toHaveBeenCalledWith("session", "req-2"));
-    fireEvent.keyDown(sheet, { key: "Escape" });
-    expect(screen.queryByText("Routes are fine.", { selector: ".subagent-sheet *" })).toBeTruthy();
-  });
-
-  it("closes on Escape", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([]));
-    render(<Timeline state={view(false, [agent({})], turn([spawnCall("call-spawn")]))} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open in side view" }));
-    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

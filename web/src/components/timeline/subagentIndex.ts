@@ -10,9 +10,14 @@ export type SubagentInfo = {
   depth: number;
   status: string;
   task: string;
+  /** A few words naming the job, when the model gave them; see `subagentTitle`. */
+  title: string;
   steps: number | null;
   step_budget: number | null;
   total_tokens: number | null;
+  /** Input tokens, and how many of them the provider's cache served. */
+  prompt_tokens: number | null;
+  cache_read_tokens: number | null;
   cost_usd: number | null;
   error: string;
   /** The final answer: kept with the session, so saved sessions have it too. */
@@ -39,9 +44,10 @@ export function subagentIndex(
     index.set(item.task_id, {
       task_id: item.task_id, parent_id: item.parent_id ?? "", tool_call_id: item.tool_call_id ?? "",
       depth: item.depth ?? 1, cost_usd: numberOr(item.cost_usd, null),
-      status: item.status ?? "running", task: item.task ?? "",
+      status: item.status ?? "running", task: item.task ?? "", title: item.title ?? "",
       steps: numberOr(item.steps_used, null), step_budget: numberOr(item.step_budget, null),
       total_tokens: numberOr(item.total_tokens, null), error: item.error ?? "", result: item.result ?? "",
+      prompt_tokens: numberOr(item.prompt_tokens, null), cache_read_tokens: numberOr(item.cache_read_tokens, null),
       content: "", tools: [], live: false,
     });
   }
@@ -57,9 +63,12 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     depth: agent.depth || base?.depth || 1,
     status: agent.status || base?.status || "running",
     task: agent.task || base?.task || "",
+    title: agent.title || base?.title || "",
     steps: numberOr(agent.steps, base?.steps ?? null),
     step_budget: numberOr(agent.step_budget, base?.step_budget ?? null),
     total_tokens: numberOr(agent.total_tokens, base?.total_tokens ?? null),
+    prompt_tokens: numberOr(agent.prompt_tokens, base?.prompt_tokens ?? null),
+    cache_read_tokens: numberOr(agent.cache_read_tokens, base?.cache_read_tokens ?? null),
     cost_usd: numberOr(agent.cost_usd, base?.cost_usd ?? null),
     error: agent.error || base?.error || "",
     result: agent.result || base?.result || "",
@@ -67,6 +76,27 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     tools: agent.tools ?? [],
     live: true,
   };
+}
+
+const TITLE_CHARS = 72;
+
+/**
+ * What to call a subagent: the title the model gave it, or else the task's first
+ * sentence without the paths that make prompts long and alike.
+ */
+export function subagentTitle(agent: Pick<SubagentInfo, "title" | "task" | "task_id">): string {
+  if (agent.title.trim()) return agent.title.trim();
+  const plain = agent.task
+    .replace(/\s*\([^()]*\/[^()]*\)/g, "")
+    .replace(/(^|\s)(?:\/[\w.-]+){2,}\/?/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/,?\s*\bin the current (?:working )?directory\b[,:]?/gi, "")
+    .trim();
+  const sentence = plain.split(/(?<=[.!?。！？])\s/)[0] ?? "";
+  const words = sentence.replace(/[.。]$/, "");
+  if (!words) return agent.task_id;
+  const titled = words.charAt(0).toUpperCase() + words.slice(1);
+  return titled.length > TITLE_CHARS ? `${titled.slice(0, TITLE_CHARS - 1).trimEnd()}…` : titled;
 }
 
 /** Where the subagents live: their session, the saved session's project, and whether it is open. */

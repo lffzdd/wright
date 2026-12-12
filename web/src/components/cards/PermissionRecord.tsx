@@ -28,7 +28,8 @@ export function PermissionDoneLine({ command, decision, rule, enter, callId }: {
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId}>
     <div className={`perm-done${denied ? " deny" : ""}`}>
       {denied ? <X size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
-      {tr(LABEL[decision])} · <code className="mono">{command}</code>
+      <span className="perm-done-label">{tr(LABEL[decision])} ·</span>
+      <code className="mono perm-done-target" title={command}>{command}</code>
       {rule && <> · {tr("web.perm_done.rule_added")} <code className="mono">{rule}</code></>}
     </div>
   </div>;

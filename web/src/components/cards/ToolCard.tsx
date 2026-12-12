@@ -142,7 +142,9 @@ export const ToolCard = memo(function ToolCard({
   const content = showsContent && typeof metricSource?.content === "string" ? metricSource.content : null;
   // A plan rule turning an update down is not a tool failure: the plan is unchanged and the model retries.
   const rejection = phase === "failed" && category === "plans" ? planRejection(display) : null;
-  const failed = !rejection && (phase === "failed" || (code !== null && code !== 0));
+  // A delegation someone stopped is not a failed call; its subagent card says why.
+  const stopped = name === "spawn_agent" && phase === "failed" && metricSource?.status === "cancelled";
+  const failed = !rejection && !stopped && (phase === "failed" || (code !== null && code !== 0));
   const refKind = referenceToolKind(name, kind);
   const failedCommand = family === "shell" && phase !== "running" && failed;
   const open = toggled ?? (!rejection && defaultToolExpanded(phase, family, live, failedCommand));
@@ -152,7 +154,7 @@ export const ToolCard = memo(function ToolCard({
   const readRange = category === "reads" && phase !== "failed" && metricSource?.unchanged !== true
     ? lineRange(metricSource) : null;
   const compact = referenceToolCompact(refKind) || (refKind === "tool" && (category === "web" || category === "directories"));
-  const status = cardStatus(phase, failed);
+  const status = stopped ? "cancelled" : cardStatus(phase, failed);
   const metaParts: ReactNode[] = [];
   if (family === "edit") {
     const { added, deleted } = editCounts(diffSource, bodyLines);
@@ -192,7 +194,8 @@ export const ToolCard = memo(function ToolCard({
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           {audit?.reason_code === "permission.read_only_command"
             && <span className="auto-pill">{tr("web.tool.read_only_auto")}</span>}
-          {phase === "failed" && code === null && !rejection
+          {stopped && <span className="denied-pill">{tr("web.subagent.status.cancelled")}</span>}
+          {phase === "failed" && code === null && !rejection && !stopped
             && <span className="fail-pill">{tr("web.status.failed")}</span>}
           {metaParts.map((part, index) => <span key={index} className="tool-meta-part">{part}</span>)}
         </span>

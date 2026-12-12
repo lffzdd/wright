@@ -48,7 +48,8 @@ describe("subagents in the transcript", () => {
     expect(spawnCard.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(card.textContent).toContain("Read the backend routes");
     expect(card.textContent).toContain("Running");
-    expect(card.textContent).toContain("0/20 steps");
+    // No steps yet, and the budget is not shown: the card says what it is doing instead.
+    expect(card.textContent).not.toContain("/20");
     expect(card.textContent).toContain("Now: read");
     expect(container.querySelectorAll(".subagent-card")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the backend routes/ }));
@@ -66,9 +67,10 @@ describe("subagents in the transcript", () => {
     const state = emit(running(), "task.updated", { ...spawn, status: "cancelled", steps: 17, usage: 513207,
       error: "This turn's shared child-Agent token budget is exhausted" });
     const card = render(transcript(state)).container.querySelector(".subagent-card") as HTMLElement;
-    expect(card.dataset.status).toBe("failed");
+    // Stopped is not failed: no red, but the reason is still given.
+    expect(card.dataset.status).toBe("stopped");
     expect(card.textContent).toContain("Cancelled");
-    expect(card.textContent).toContain("17/20 steps");
+    expect(card.textContent).toContain("17 steps");
     expect(card.textContent).toContain("513k tokens");
     expect(card.textContent).toContain("token budget is exhausted");
   });
@@ -805,6 +807,24 @@ describe("message actions", () => {
     expect(screen.getByText("Modified 1 file")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "View changes" }));
     expect(onViewChanges).toHaveBeenCalled();
+  });
+
+  it("shows how much of a turn's input was cached, and flags a large input the cache barely served", () => {
+    const state = settled();
+    state.timeline = [
+      { id: "msg_1", kind: "text", role: "user", text: "first", order: 0 },
+      { id: "msg_2", kind: "text", role: "assistant", text: "one", order: 1, model_turns: 4,
+        turn_usage: { input_tokens: 40000, output_tokens: 900, cache_read_tokens: 35600 } },
+      { id: "msg_3", kind: "text", role: "user", text: "second", order: 2 },
+      { id: "msg_4", kind: "text", role: "assistant", text: "two", order: 3, model_turns: 9,
+        turn_usage: { input_tokens: 200000, output_tokens: 3000, cache_read_tokens: 8000 } },
+    ];
+    render(<Timeline state={state} messageActions={actions()} />);
+    const [good, bad] = [...document.querySelectorAll(".turn-foot .cache-rate")];
+    expect(good.textContent).toBe("89% cached");
+    expect(good.hasAttribute("data-low")).toBe(false);
+    expect(bad.textContent).toBe("4% cached");
+    expect(bad.hasAttribute("data-low")).toBe(true);
   });
 
   it("names the outcome in the footer only when a turn did not finish", () => {

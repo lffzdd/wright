@@ -55,6 +55,11 @@ DEFAULT_CHILD_TIMEOUT = 300.0
 SPAWN_AGENT_PARAMETERS = {
     "type": "object",
     "properties": {
+        "title": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "A few words naming the subtask for the user, e.g. \"Map the web routes\".",
+        },
         "task": {
             "type": "string",
             "minLength": 1,
@@ -140,10 +145,13 @@ def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
             "tool_call_id": record.tool_call_id,
             "depth": record.depth,
             "task": record.task,
+            "title": record.title,
             "status": record.status,
             "steps": record.steps_used,
             "step_budget": record.step_budget,
             "usage": record.total_tokens,
+            "prompt_tokens": record.prompt_tokens,
+            "cache_read_tokens": record.cache_read_tokens,
             "cost_usd": record.cost_usd,
             "error": record.error[:500],
             "result": result_preview(record.result),
@@ -214,6 +222,7 @@ def make_spawn_agent_tool(
                 tool_call_id=runtime.tool_call_id,
                 depth=child_depth,
                 task=task,
+                title=str(arguments.get("title") or ""),
                 requested_steps=child_max_steps,
                 max_depth=effective_max_depth,
             )
@@ -310,6 +319,8 @@ def make_spawn_agent_tool(
                 usage.completion_tokens,
                 usage.total_tokens,
                 cache_read_tokens=usage.cache_read_tokens,
+                cache_write_tokens=usage.cache_write_tokens,
+                reasoning_tokens=usage.reasoning_tokens,
                 cost_usd=usage.cost_usd,
                 unpriced_requests=usage.unpriced_requests,
             )

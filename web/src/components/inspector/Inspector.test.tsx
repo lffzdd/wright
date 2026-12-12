@@ -67,10 +67,23 @@ describe("Inspector subagent list", () => {
     render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
     const row = screen.getByRole("button", { name: /Read the backend routes/ });
     expect(row.dataset.tone).toBe("ok");
-    expect(row.textContent).toContain("3/20 steps · 12k tokens");
+    expect(row.textContent).toContain("3 steps · 12k tokens");
     expect(row.textContent).toContain("Completed");
     fireEvent.click(row);
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
+  });
+});
+
+describe("Inspector subagent cache share", () => {
+  it("shows how much of a subagent's input was cached, live and from a saved session", () => {
+    const state = view();
+    state.subagents = [{ task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed",
+      task: "Saved", total_tokens: 52000, prompt_tokens: 50000, cache_read_tokens: 45000, error: "" }];
+    state.agents = [{ task_id: "task-2", depth: 1, content: "", tools: [], status: "running", total_tokens: 21000,
+      prompt_tokens: 20000, cache_read_tokens: 2000, tool_call_id: "call-live", task: "Live" }];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /Saved/ }).textContent).toContain("90% cached");
+    expect(screen.getByRole("button", { name: /Live/ }).textContent).toContain("10% cached");
   });
 });
 

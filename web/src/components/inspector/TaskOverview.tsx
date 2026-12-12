@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { knownStatus, subagentProgress, tone } from "../timeline/SubagentProgress";
-import { ancestorsOf, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
+import { ancestorsOf, subagentIndex, subagentTitle, type SubagentInfo } from "../timeline/subagentIndex";
 import type { InspectorTab } from "./InspectorTabs";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
@@ -140,7 +140,7 @@ function SubagentList({ index, onShow }: {
       <span>{tr("web.spawned_count", { count: agents.length })}</span></div>
     {agents.map((agent) => {
       const status = knownStatus(agent.status);
-      const progress = subagentProgress(agent, tr);
+      const progress = subagentProgress(agent, tr, { cost: false });
       // A nested subagent's own call is inside its parent's card; the turn unfolds for the top one.
       const top = index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent;
       const show = onShow && top.tool_call_id ? () => onShow(top.tool_call_id, agent.task_id) : undefined;
@@ -148,7 +148,7 @@ function SubagentList({ index, onShow }: {
         disabled={!show} onClick={show} title={agent.task}>
         <span className="status-dot" aria-hidden="true" />
         <span className="subagent-row-main">
-          <span className="subagent-row-task">{agent.task || agent.task_id}</span>
+          <span className="subagent-row-task">{subagentTitle(agent)}</span>
           {progress && <span className="subagent-row-meta">{progress}</span>}
         </span>
         <span className="subagent-row-status">{tr(`web.subagent.status.${status}`)}</span>

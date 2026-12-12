@@ -241,6 +241,25 @@ def test_spawn_emits_structured_lifecycle_events(tmp_path):
     assert events[0]["result"] == "" and events[-1]["result"] == "done"
 
 
+def test_a_spawn_title_names_the_child_for_people(tmp_path):
+    events = []
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("root")
+    spawn = make_spawn_agent_tool(ScriptLLM([_final("done")]), [], max_depth=1, render_subagents=False)
+    runtime = tool_runtime_for_session(
+        session, tool_name="spawn_agent", tool_call_id="call_1", workspace_dir=tmp_path,
+        cwd_provider=session.get_cwd, emit_progress=events.append,
+    )
+
+    result = spawn.call({"task": "Read every route file and list them", "title": "  Map the\nroutes  "}, runtime)
+
+    record = session.control_plane.get(result.data["agent_task_id"])
+    assert record.title == "Map the routes"
+    assert {event["title"] for event in events} == {"Map the routes"}
+    restored = AgentControlPlane.from_snapshot(session.control_plane.snapshot())
+    assert restored.get(record.id).title == "Map the routes"
+
+
 def test_child_runtime_cannot_leave_background_processes(tmp_path):
     session = Session.create("child", tmp_path)
     runtime = tool_runtime_for_session(

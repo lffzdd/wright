@@ -30,6 +30,8 @@ TERMINAL_AGENT_TASK_STATUSES = frozenset({
 
 # Delegations whose transcript is kept for display; older ones keep their record only.
 TRANSCRIPTS_KEPT = 32
+# Longest short name a delegation may carry.
+TITLE_CHARS = 80
 
 # How much of a subagent's final answer the page shows under its card.
 RESULT_PREVIEW_CHARS = 8000
@@ -108,6 +110,8 @@ class AgentTaskRecord:
     task: str
     status: AgentTaskStatus
     created_at: float
+    # A few words naming the job, for people; the task itself is the child's prompt.
+    title: str = ""
     started_at: float | None = None
     ended_at: float | None = None
     child_session_id: str | None = None
@@ -117,6 +121,8 @@ class AgentTaskRecord:
     completion_tokens: int = 0
     total_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
     cost_usd: float = 0.0
     unpriced_requests: int = 0
     result: str = ""
@@ -133,6 +139,7 @@ class AgentTaskRecord:
             "tool_call_id": self.tool_call_id,
             "depth": self.depth,
             "task": self.task,
+            "title": self.title,
             "status": self.status,
             "created_at": self.created_at,
             "started_at": self.started_at,
@@ -145,6 +152,8 @@ class AgentTaskRecord:
                 "completion_tokens": self.completion_tokens,
                 "total_tokens": self.total_tokens,
                 "cache_read_tokens": self.cache_read_tokens,
+                "cache_write_tokens": self.cache_write_tokens,
+                "reasoning_tokens": self.reasoning_tokens,
                 "cost_usd": self.cost_usd,
                 "unpriced_requests": self.unpriced_requests,
             },
@@ -208,6 +217,7 @@ class AgentTaskRecord:
             ),
             depth=_nonnegative_int(value.get("depth"), "depth"),
             task=_bounded_string(value.get("task"), "task", 4_000),
+            title=_bounded_string(value.get("title", ""), "title", TITLE_CHARS, allow_empty=True),
             status=status,
             created_at=_number(value.get("created_at"), "created_at"),
             started_at=_optional_number(value.get("started_at"), "started_at"),
@@ -229,6 +239,12 @@ class AgentTaskRecord:
             # Older checkpoints predate cache and cost accounting.
             cache_read_tokens=_nonnegative_int(
                 usage.get("cache_read_tokens", 0), "usage.cache_read_tokens"
+            ),
+            cache_write_tokens=_nonnegative_int(
+                usage.get("cache_write_tokens", 0), "usage.cache_write_tokens"
+            ),
+            reasoning_tokens=_nonnegative_int(
+                usage.get("reasoning_tokens", 0), "usage.reasoning_tokens"
             ),
             cost_usd=_nonnegative_cost(usage.get("cost_usd", 0.0)),
             # Older usage was never priced: its cost is unknown, not zero.
@@ -297,8 +313,10 @@ class AgentControlPlane:
         task: str,
         requested_steps: int,
         max_depth: int | None = None,
+        title: str = "",
     ) -> AgentTaskRecord:
         task = _bounded_string(task, "task", 4_000)
+        title = " ".join(str(title or "").split())[:TITLE_CHARS]
         root_turn_id = _bounded_string(root_turn_id, "root_turn_id", 180)
         if requested_steps < 1:
             raise AgentControlError("requested_steps must be > 0")
@@ -361,6 +379,7 @@ class AgentControlPlane:
                 tool_call_id=str(tool_call_id or "")[:180],
                 depth=depth,
                 task=task,
+                title=title,
                 status=status,
                 created_at=now,
                 started_at=now if status == "running" else None,
@@ -392,11 +411,15 @@ class AgentControlPlane:
         total_tokens: int,
         *,
         cache_read_tokens: int = 0,
+        cache_write_tokens: int = 0,
+        reasoning_tokens: int = 0,
         cost_usd: float = 0.0,
         unpriced_requests: int = 0,
     ) -> None:
         with self._lock:
             record = self._require(task_id)
+            record.cache_write_tokens += max(0, int(cache_write_tokens))
+            record.reasoning_tokens += max(0, int(reasoning_tokens))
             record.prompt_tokens += max(0, int(prompt_tokens))
             record.completion_tokens += max(0, int(completion_tokens))
             record.total_tokens += max(0, int(total_tokens))

@@ -114,10 +114,15 @@ running ──成功──→ completed
 - Renderer 接收结构化 `agent_task` 事件，可观察 running/terminal 转换。事件和会话快照的
   `subagents` 都带子 Agent 的最终回答（`result`，最多 `RESULT_PREVIEW_CHARS` 字符），
   所以历史会话里也能看到回答。
-- Web 上一次委派有四处展示，读同一份数据：`spawn_agent` 卡片显示派出了什么（任务、状态、
-  用量），其下的子 Agent 卡片显示过程（展开时按上面的接口加载，再并入实时事件）和回答；
-  侧栏视图单独看一个子 Agent，可停止、可看它的模型请求；Overview 的子 Agent 列表是目录，
-  点一行跳到对应卡片，嵌套的子 Agent 会先展开祖先卡片。
+- `spawn_agent` 可带一个短 `title`（几个词，最多 80 字符），只给人看；没有时界面取任务第一句，
+  去掉路径。
+- Web 上一次委派有三处展示，读同一份数据：`spawn_agent` 卡片显示派出了什么（任务、状态、
+  用量），其下的子 Agent 卡片显示过程（展开时按上面的接口加载，再并入实时事件）、回答、
+  停止按钮和它的模型请求；Overview 的子 Agent 列表是目录，点一行跳到对应卡片，嵌套的子
+  Agent 会先展开祖先卡片。
+- 没有正常完成的子 Agent 不显示“回答”：`result` 里的进度摘要是给父 Agent 的，卡片只写停下的
+  原因。被停止的委派不算失败，`spawn_agent` 卡片和子 Agent 卡片都不标红。子 Agent 自己的
+  审批记录只在它的卡片里（作为对应步骤），不进父对话。
 - Root 可调用 `get_agent_tree` 查看当前 user turn 的 Agent 树。单次委派的读取、等待与
   协作取消走 `get_agent`、`wait_agent`、`cancel_agent`，标识是 `agent_task_id`。
 - 树视图是有硬截断的摘要，避免把整棵树的完整输出重新灌入上下文。

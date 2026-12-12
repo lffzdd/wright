@@ -102,10 +102,14 @@ export type AgentView = {
   status: string;
   /** From the parent's lifecycle updates (task.updated `agent_task`). */
   task?: string;
+  /** A few words naming the job, when the model gave them. */
+  title?: string;
   tool_call_id?: string;
   steps?: number | null;
   step_budget?: number | null;
   total_tokens?: number | null;
+  prompt_tokens?: number | null;
+  cache_read_tokens?: number | null;
   error?: string;
   /** The child's final answer, once it has one. */
   result?: string;
@@ -201,7 +205,7 @@ export type TimelineItem = {
   turn_elapsed_ms?: number | null;
   turn_usage?: {
     input_tokens?: number | null; output_tokens?: number | null; cache_read_tokens?: number | null;
-    cost_usd?: number | null;
+    cache_write_tokens?: number | null; reasoning_tokens?: number | null; cost_usd?: number | null;
   } | null;
   model_turns?: number | null;
   /** Follow-up prompts the agent suggests after a turn; not sent by the server yet. */
@@ -263,7 +267,10 @@ export type RecordedRequest = ContextRequest & {
   response?: {
     content?: string; reasoning?: string; tool_calls?: unknown[]; finish_reason?: string | null;
     duration_ms?: number;
-    usage?: { prompt_tokens?: number; completion_tokens?: number; cache_read_tokens?: number } | null;
+    usage?: {
+      prompt_tokens?: number; completion_tokens?: number; cache_read_tokens?: number;
+      cache_write_tokens?: number; reasoning_tokens?: number; cost_usd?: number; unpriced_requests?: number;
+    } | null;
   };
 };
 
@@ -444,8 +451,10 @@ export type Snapshot = {
   queue_depth: number;
   timeline?: TimelineItem[];
   subagents?: Array<{
-    task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string; task?: string;
+    task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string;
+    task?: string; title?: string;
     ended_at?: string | number | null; steps_used?: number; step_budget?: number; total_tokens?: number | null;
+    prompt_tokens?: number | null; cache_read_tokens?: number | null;
     error?: string; result?: string; cost_usd?: number | null;
   }>;
   accessed_files?: Array<{
@@ -748,15 +757,37 @@ export type ModelUsageDay = {
   pending?: number;
 };
 
+/** One model's usage this month, for one way of paying for it. */
+export type ModelUsageRow = {
+  /** "" for requests recorded before models were. */
+  model: string;
+  provider: string;
+  /** "plan" (a sign-in such as ChatGPT), "key" (an API key), "free" (no credential) or "". */
+  billing: string;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+  cost_usd: number;
+  /** Requests with no known price. */
+  unknown: number;
+};
+
 export type ModelUsageView = {
   month: string;
   days: ModelUsageDay[];
+  models?: ModelUsageRow[];
   recent_days?: Array<{ day: string; cost_usd: number; tokens: number; requests: number }>;
   totals?: {
     cost_usd: number;
     tokens: number;
     input_tokens: number;
     output_tokens: number;
+    cache_read_tokens?: number;
+    cache_write_tokens?: number;
+    reasoning_tokens?: number;
     requests: number;
     sessions: number;
     avg_session_minutes: number | null;
