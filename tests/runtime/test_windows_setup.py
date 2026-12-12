@@ -29,7 +29,7 @@ def sandbox(tmp_path, monkeypatch):
     return sandbox
 
 
-def test_runtime_acls_do_not_target_windows_or_program_files(sandbox, tmp_path, monkeypatch):
+def test_runtime_acls_only_target_tool_installations(sandbox, tmp_path, monkeypatch):
     windows = tmp_path / "Windows"
     programs = tmp_path / "Program Files"
     git = programs / "Git" / "cmd"
@@ -41,7 +41,7 @@ def test_runtime_acls_do_not_target_windows_or_program_files(sandbox, tmp_path, 
     monkeypatch.setattr(sys, "_base_executable", str(python / "python.exe"), raising=False)
     monkeypatch.setattr(sys, "base_prefix", str(python))
     monkeypatch.setattr(sandbox.shutil, "which", lambda name: str(git / "git.exe") if name == "git" else None)
-    assert sandbox._safe_runtime_roots() == [str(python.resolve())]
+    assert sandbox._safe_runtime_roots() == [str(python.resolve()), str(git.parent.resolve())]
 
 
 def test_failed_windows_setup_keeps_child_cleanup_journal(sandbox, monkeypatch):
@@ -70,3 +70,11 @@ def test_worker_modules_are_separate_from_private_setup_files(sandbox, tmp_path,
         sandbox.initialize(elevated=True)
     assert (tmp_path / "credentials.bin").is_file()
     assert {file.name for file in (tmp_path / "runner").iterdir()} == {"windows_runner.py", "windows_native.py"}
+
+
+def test_previous_setup_without_worker_modules_requires_reinitialization(sandbox, tmp_path):
+    (tmp_path / "credentials.bin").write_bytes(b"protected")
+    sandbox._write_state({"state": "ready", "network": {}, "account_sids": {"offline": "worker"}})
+    status = sandbox.status()
+    assert not status["available"]
+    assert status["state"] == "setup_required"
