@@ -27,7 +27,7 @@ describe("buildComposerModelMenu", () => {
     expect(items.some((row) => typeof row === "object" && "section" in row && row.section === "OpenAI")).toBe(true);
     const row = items.find((entry): entry is Extract<MenuEntry, { label: string }> => isRow(entry) && entry.label === "GPT-4o");
     expect(row).toBeDefined();
-    expect(row!.hint?.includes("web.model_menu.ctx")).toBe(true);
+    expect(row!.hint).toBe("128K · $2.5 / $10");
     const tail = items.at(-1);
     expect(tail && isRow(tail) && tail.label).toBe("web.settings.manage_models");
     expect(openSettings).not.toHaveBeenCalled();
@@ -45,6 +45,21 @@ describe("buildComposerModelMenu", () => {
     expect(qwen && isRow(qwen) && qwen.checked).toBe(true);
     if (qwen && isRow(qwen)) qwen.onSelect?.();
     expect(pick).toHaveBeenCalledWith("local/qwen-4");
+  });
+
+  it("marks each model with its provider, inferring it for models the catalog does not list", () => {
+    const items = buildComposerModelMenu(["gpt-4o", "local/llama-4", "openai-mini", "odd-model"], "gpt-4o", overview, tr, vi.fn());
+    const provider = (label: string) => {
+      const row = items.find((entry) => isRow(entry) && entry.label === label);
+      const icon = row && isRow(row) ? row.icon as { props?: { providerId?: string } } : undefined;
+      return icon?.props?.providerId;
+    };
+    expect(provider("GPT-4o")).toBe("openai");
+    expect(provider("llama-4")).toBe("local");
+    expect(provider("openai-mini")).toBe("openai");
+    expect(provider("odd-model")).toBe("");
+    const sections = items.filter((entry) => typeof entry === "object" && "section" in entry).map((entry) => (entry as { section: string }).section);
+    expect(sections).toEqual(["OpenAI", "local", "web.model_menu.other"]);
   });
 
   it("shows a current model that is no longer offered, but not as a choice", () => {

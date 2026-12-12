@@ -7,36 +7,25 @@ import { MenuItem } from "../../ui/Menu";
 import { placeMenu } from "../../ui/menuPosition";
 import type { SectionContext } from "./entries";
 import { SettingRow } from "./fields";
-import { modelMeta, resolveCatalogModel } from "./modelCatalog";
+import { groupModelRows, modelRows, rowMark, type ModelRow } from "../../models/modelGroups";
 
-type Choice = { ref: string; name: string; available: boolean; meta?: string };
+type Choice = { ref: string; name: string; available: boolean; meta?: string; row: ModelRow };
 type ChoiceGroup = { id: string; name: string; models: Choice[] };
 
 function choiceGroups(overview: ModelOverview | undefined, initial: string[], other: string): ChoiceGroup[] {
-  const listed = new Map<string, ChoiceGroup>();
-  const initialRefs = new Map(initial.map((ref) => [resolveCatalogModel(overview, ref)?.ref ?? ref, ref]));
-  const represented = new Set<string>();
+  // Saved refs come first so a saved spelling wins over the catalog's for the same model.
   const ready = new Set(overview?.providers.filter(({ status }) => status === "ready").map(({ id }) => id));
-  for (const provider of overview?.providers ?? []) {
-    listed.set(provider.id, { id: provider.id, name: provider.name, models: [] });
-  }
-  for (const model of overview?.models ?? []) {
-    const group = listed.get(model.provider);
-    if (!group) continue;
-    const available = ready.has(model.provider) && model.enabled !== false;
-    const savedRef = initialRefs.get(model.ref);
-    if (!available && !savedRef) continue;
-    const ref = savedRef ?? model.ref;
-    if (represented.has(ref)) continue;
-    group.models.push({ ref, name: model.name, available, meta: modelMeta(model) });
-    represented.add(ref);
-  }
-  const unknown = initial.filter((ref) => !represented.has(ref));
-  const groups = [...listed.values()].filter(({ models }) => models.length > 0);
-  if (unknown.length) groups.push({
-    id: "", name: other, models: unknown.map((ref) => ({ ref, name: ref, available: false })),
-  });
-  return groups;
+  const offered = (overview?.models ?? []).filter((model) => ready.has(model.provider) && model.enabled !== false);
+  const saved = new Set(initial);
+  const rows = modelRows(overview, [...initial, ...offered.map(({ ref }) => ref)]);
+  const available = (row: ModelRow) => row.catalogRef !== undefined && row.reachable && !row.disabled;
+  return groupModelRows(overview, rows.filter((row) => available(row) || saved.has(row.ref)), other)
+    .map(({ id, name, rows: members }) => ({
+      id, name,
+      models: members.map((row) => ({
+        ref: row.ref, name: row.name, available: available(row), meta: row.meta || undefined, row,
+      })),
+    }));
 }
 
 export function ModelChoices({ item, ctx }: { item: RuntimeSetting; ctx: SectionContext }) {
@@ -196,7 +185,8 @@ function ModelChoiceEditor({ id, anchor, initial, overview, automatic, custom, p
           const model = options.get(ref);
           const hint = model?.available ? model.meta : tr("web.models.choice_unavailable");
           const label = model?.name ?? ref;
-          return <MenuItem key={ref} item={{ label, hint, icon: <Icon name="cpu" size={15} /> }} end={
+          const icon = rowMark(model?.row ?? modelRows(overview, [ref])[0]);
+          return <MenuItem key={ref} item={{ label, hint, icon }} end={
             <button type="button" className="icon-button model-choice-remove" disabled={pending}
               aria-label={tr("web.models.remove", { name: label })} onClick={() => remove(ref)}>
               <Icon name="x" size={14} />
@@ -219,7 +209,7 @@ function ModelChoiceEditor({ id, anchor, initial, overview, automatic, custom, p
         {results.map(({ id, name, models }) => <div key={id} role="group" aria-label={name}>
           <div className="menu-h">{name}</div>
           {models.map((model) => <MenuItem key={model.ref} item={{
-            label: model.name, hint: model.meta, icon: <Icon name="cpu" size={15} />, disabled: pending,
+            label: model.name, hint: model.meta, icon: rowMark(model.row), disabled: pending,
           }} end={<span className="menu-check"><Icon name="plus" size={14} /></span>} onClick={() => add(model.ref)} />)}
         </div>)}
         {results.length === 0 && <p className="menu-h">

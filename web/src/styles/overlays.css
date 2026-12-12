@@ -67,6 +67,7 @@
 }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .menu-icon, .menu-item > .ic { flex: 0 0 15px; width: 15px; display: grid; place-items: center; color: var(--text-3); }
+.menu-icon > .pmark.sm { width: 15px; height: 15px; }
 .menu-item.danger, .menu-item.danger .menu-label, .menu-item.danger > .ic, .menu-item.danger .menu-icon {
   color: var(--danger);
 }

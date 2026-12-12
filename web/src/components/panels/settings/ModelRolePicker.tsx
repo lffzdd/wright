@@ -3,7 +3,8 @@ import { useT } from "../../../i18n";
 import type { ModelOverview } from "../../../types";
 import { Icon } from "../../ui/Icon";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
-import { modelMeta, resolveCatalogModel } from "./modelCatalog";
+import { groupModelRows, modelRows, rowMark } from "../../models/modelGroups";
+import { resolveCatalogModel } from "./modelCatalog";
 import { providerBrand } from "./providerBrand";
 
 export function ModelRolePicker({ label, value, empty, detail, overview, disabled, apply, actions }: {
@@ -12,28 +13,23 @@ export function ModelRolePicker({ label, value, empty, detail, overview, disable
 }) {
   const tr = useT();
   const current = resolveCatalogModel(overview, value);
-  const brand = current ? providerBrand(current.provider, current.providerName) : null;
+  const shown = value ? modelRows(overview, [value])[0] : undefined;
+  const brand = shown?.providerId ? providerBrand(shown.providerId, shown.providerName) : null;
   const menuItems = (): MenuEntry[] => {
     const items: MenuEntry[] = [];
     if (empty) items.push({
       label: empty, checked: !value, icon: <Icon name="undo" size={15} />, onSelect: () => apply(null),
     }, "separator");
 
-    const groups = new Map<string, MenuEntry[]>();
-    for (const ref of overview?.role_choices ?? []) {
-      const model = resolveCatalogModel(overview, ref);
-      const provider = model?.providerName ?? overview?.providers.find(({ id }) => ref.startsWith(`${id}/`))?.name;
-      const group = provider ?? tr("web.models.other_choices");
-      const entries = groups.get(group) ?? [];
-      entries.push({
-        label: model?.name ?? ref, hint: model && modelMeta(model),
-        checked: ref === value || Boolean(model && model.ref === current?.ref),
-        icon: <Icon name="cpu" size={15} />, onSelect: () => apply(ref),
-      });
-      groups.set(group, entries);
+    const groups = groupModelRows(overview, modelRows(overview, overview?.role_choices ?? []), tr("web.models.other_choices"));
+    for (const group of groups) {
+      items.push({ section: group.name }, ...group.rows.map((row): MenuEntry => ({
+        label: row.name, hint: row.meta || undefined,
+        checked: row.ref === value || Boolean(row.catalogRef && row.catalogRef === current?.ref),
+        icon: rowMark(row), onSelect: () => apply(row.ref),
+      })));
     }
-    for (const [section, entries] of groups) items.push({ section }, ...entries);
-    if (!groups.size) items.push({ section: tr("web.models.no_available") });
+    if (!groups.length) items.push({ section: tr("web.models.no_available") });
     if (overview) items.push("separator", {
       label: tr("web.settings.manage_models"), icon: <Icon name="sliders" size={15} />,
       onSelect: () => document.getElementById("settings-providers")?.scrollIntoView?.({ block: "start" }),
@@ -47,8 +43,8 @@ export function ModelRolePicker({ label, value, empty, detail, overview, disable
       {brand?.mark ?? <Icon name={value ? "cpu" : "undo"} size={12} />}
     </span>
     <span className="mp-main">
-      <span className="mp-name">{current?.name ?? (value || empty || tr("web.runtime.empty"))}</span>
-      <span className="mp-sub">{current ? [current.providerName, modelMeta(current)].filter(Boolean).join(" · ") : detail}</span>
+      <span className="mp-name">{shown?.name ?? (empty || tr("web.runtime.empty"))}</span>
+      <span className="mp-sub">{shown?.providerId ? [shown.providerName, shown.meta].filter(Boolean).join(" · ") : detail}</span>
     </span>
     <Icon name="chevDown" size={14} className="mp-caret" />
   </>;
