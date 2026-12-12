@@ -139,7 +139,7 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
       dirty_checkout: false,
     },
   }));
-  await page.route("**/api/v1/sessions", async (route) => {
+  await page.route(/\/api\/v1\/sessions(?:\?all_projects=true)?$/, async (route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({ json: sessions });
       return;
@@ -212,19 +212,19 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await expect(page.getByRole("heading", { name: "First isolated task" })).toBeVisible();
   expect(sessions[0]?.environment).toBe("local");
 
-  await page.getByRole("button", { name: /New session \((?:⌘|Ctrl\+)N\)/ }).click();
+  await page.getByRole("button", { name: /^New session \((?:⌥|Alt\+)N\)$/ }).click();
   await page.getByLabel("Message Wright").fill("Second isolated task");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Second isolated task" })).toBeVisible();
-  await expect(page.getByText("2/4 open")).toBeVisible();
+  expect(sessions.filter((session) => session.active)).toHaveLength(2);
   await expect(page.getByRole("button", { name: /First isolated task/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Second isolated task/ })).toBeVisible();
 
   await page.getByLabel("Message Wright").fill("Run deterministic smoke");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("button", { name: /Allow once/i })).toBeVisible();
-  await page.getByRole("button", { name: "Remember authorization" }).click();
-  await expect(page.getByText("/tmp/outside/result.txt · Read, Write · This project long term", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("radio", { name: /Edits to \/tmp\/outside\/result\.txt in this project/ }).check();
   await page.getByRole("button", { name: "Save and allow" }).click();
   await expect(page.getByText("Web smoke passed.", { exact: true })).toHaveCount(1);
   const permissionsTab = page.getByRole("tab", { name: "Permissions" });
@@ -239,12 +239,14 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: /Open inspector \((?:⌘|Ctrl\+)J\)/ }).click();
   await permissionsTab.click();
+  await page.getByText("Add file or folder rule", { exact: true }).click();
   await expect(page.getByRole("textbox", { name: "Resource path", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-en.png", fullPage: true });
   await page.route("**/api/v1/preferences", (route) => route.fulfill({ json: { theme: "dark", interface_language: "zh-CN", inspector_open: true } }));
   await page.reload();
   await page.getByRole("button", { name: /打开检查器（(?:⌘|Ctrl\+)J）/ }).click();
   await page.getByRole("tab", { name: "权限", exact: true }).click();
+  await page.getByText("添加文件或目录规则", { exact: true }).click();
   await expect(page.getByRole("textbox", { name: "资源路径", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-zh.png", fullPage: true });
 });
@@ -302,7 +304,7 @@ test("switching sessions only changes the view subscription", async ({ page }) =
       dirty_checkout: false,
     },
   }));
-  await page.route("**/api/v1/sessions", async (route) => {
+  await page.route(/\/api\/v1\/sessions(?:\?all_projects=true)?$/, async (route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({ json: sessions });
       return;
@@ -359,7 +361,7 @@ test("switching sessions only changes the view subscription", async ({ page }) =
   await expect(page.getByText("still running", { exact: true })).toBeVisible();
   await page.getByLabel("Message Wright").fill("draft for alpha");
 
-  await page.getByRole("button", { name: /New session \((?:⌘|Ctrl\+)N\)/ }).click();
+  await page.getByRole("button", { name: /^New session \((?:⌥|Alt\+)N\)$/ }).click();
   await page.getByLabel("Message Wright").fill("Beta task");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Beta task" })).toBeVisible();

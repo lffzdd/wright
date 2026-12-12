@@ -137,6 +137,8 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
                 if result <= 32:
                     raise SandboxUnavailable("Administrator initialization was not completed; retry setup")
         except Exception as error:
+            # The child may already have journaled accounts, ACLs or WFP filters.
+            state = _read()
             state.update(state="failed", error=str(error))
             _write_state(state)
             raise
