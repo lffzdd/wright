@@ -88,12 +88,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          foreach ($path in @("$env:windir\System32", (Get-Command pwsh).Source, (Get-Command git).Source, (Get-Command node).Source)) {
-            icacls $path
-          }
+          @'
+          import ctypes as c
+          from ctypes import wintypes as w
+          from wright.infrastructure.runtime import windows_native as n
+          token = w.HANDLE()
+          n.check(n.bind(n.security, "OpenProcessToken", [w.HANDLE, w.DWORD, c.POINTER(w.HANDLE)])(n.bind(n.kernel, "GetCurrentProcess", [], w.HANDLE)(), 0xF01FF, c.byref(token)))
+          restrict = n.bind(n.security, "CreateRestrictedToken", [w.HANDLE,w.DWORD,w.DWORD,c.c_void_p,w.DWORD,c.c_void_p,w.DWORD,c.POINTER(n.SID_ATTRIBUTES),c.POINTER(w.HANDLE)])
+          for identity in ("S-1-15-2-1","S-1-15-2-2","S-1-5-12"):
+              sid = c.c_void_p()
+              n.check(n.convert_sid(identity, c.byref(sid)))
+              restricted = w.HANDLE()
+              ok = restrict(token,1,0,None,0,None,1,c.byref(n.SID_ATTRIBUTES(sid,0)),c.byref(restricted))
+              print(identity, "allowed" if ok else c.get_last_error())
+              if ok:
+                  n.close(restricted)
+              n.local_free(sid)
+          n.close(token)
+          '@ | uv run python -
           uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(elevated=True); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
+      - name: Windows startup events
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-4); Level=2} -ErrorAction SilentlyContinue | Select-Object -First 6 -Property ProviderName,Id,@{N='Summary';E={($_.Message -split [Environment]::NewLine)[0]}}
+          Get-ChildItem "$env:TEMP/wright-command-*" -Directory | ForEach-Object { (Get-ChildItem $_.FullName).Name -join ',' }
       - name: Clean up Windows accounts and owned ACLs
         if: always() && runner.os == 'Windows'
         shell: pwsh
