@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import threading
 
 from jsonschema import validators
@@ -152,7 +154,19 @@ def test_a_rerank_model_alone_also_makes_search_ask_first(tmp_path):
     assert status["search"] == "keyword" and status["rerank"]["active"] is True
 
 
-def test_the_real_watcher_reports_a_new_file(tmp_path):
+def test_real_watcher_reports_changes_and_exits_cleanly(tmp_path):
+    # Interpreter shutdown with a live native watcher must not abort the worker.
+    script = """
+import sys
+from pathlib import Path
+from tests.knowledge.test_tools import _watch_new_file
+
+_watch_new_file(Path(sys.argv[1]))
+"""
+    subprocess.run([sys.executable, "-c", script, str(tmp_path)], check=True, timeout=30)
+
+
+def _watch_new_file(tmp_path):
     folder = tmp_path / "docs"
     folder.mkdir()
     seen = threading.Event()

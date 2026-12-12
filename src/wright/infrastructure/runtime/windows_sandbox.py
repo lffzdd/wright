@@ -32,6 +32,8 @@ _LOCK = threading.RLock()
 _READ = 0x1200A9
 _MODIFY = 0x1301BF
 _WRITE = 0xD0156
+_RESTRICTED_CODE = "S-1-5-12"
+_RUNNER_FILES = ("windows_runner.py", "windows_native.py")
 
 
 def runtime_dir() -> Path:
@@ -65,7 +67,10 @@ def status() -> dict:
         state = _read()
         if state.get("state") == "initializing" and not _setup_running(state):
             state.update(state="failed", error="Administrator setup did not finish; retry or clean up the journaled changes")
-        available = state.get("state") == "ready" and (runtime_dir() / "credentials.bin").is_file()
+        root = runtime_dir()
+        if state.get("state") == "ready" and not all((root / "runner" / name).is_file() for name in _RUNNER_FILES):
+            state.update(state="setup_required", error="Run administrator setup to install the Windows sandbox runner")
+        available = state.get("state") == "ready" and (root / "credentials.bin").is_file()
         if available:
             wfp.verify(state["network"], state["account_sids"]["offline"])
         return {"platform": "win32", "provider": "Windows restricted token", "available": available,
@@ -77,15 +82,22 @@ def status() -> dict:
 
 def _safe_runtime_roots() -> list[str]:
     executable = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
-    roots = [Path(os.environ["SystemRoot"]), Path(os.environ.get("ProgramFiles", "C:/Program Files")),
-             executable.parent, Path(sys.base_prefix)]
+    windows = Path(os.environ["SystemRoot"]).resolve()
+    programs = [Path(os.environ[key]).resolve() for key in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")
+              if key in os.environ]
+    roots = [executable.parent, Path(sys.base_prefix)]
     home = Path.home().resolve()
     for name in ("git", "node", "pwsh"):
         path = shutil.which(name)
         if path:
-            roots.append(Path(path).resolve().parent)
-    return list(dict.fromkeys(str(path.resolve()) for path in roots if path.is_dir() and path.resolve() != home
-                              and path.resolve() != Path(path.anchor)))
+            directory = Path(path).resolve().parent
+            # Git for Windows also loads helpers from mingw64 and usr.
+            if name == "git" and directory.name.lower() in {"cmd", "bin"} and directory.parent.name.lower() == "git":
+                directory = directory.parent
+            roots.append(directory)
+    resolved = (path.resolve() for path in roots if path.is_dir())
+    return list(dict.fromkeys(str(path) for path in resolved if path != home and path != Path(path.anchor)
+                              and path not in programs and not path.is_relative_to(windows)))
 
 
 def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
@@ -107,17 +119,24 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
             suffix = hashlib.sha256(owner.encode()).hexdigest()[:8]
             state = {"version": 1, "owner": owner, "accounts": {"offline": f"WrightOff_{suffix}", "online": f"WrightOn_{suffix}"},
                      "runtime_sid": f"S-1-5-21-{secrets.randbits(30)}-{secrets.randbits(30)}-{secrets.randbits(30)}-1001",
-                     "runtime_roots": _safe_runtime_roots(),
                      "protected_runtime_paths": [str(Path(__file__).parent.parent / "config" / "permission_settings.json")]}
             passwords = {kind: secrets.token_urlsafe(36) + "aA1!" for kind in state["accounts"]}
             (root / "credentials.bin").write_bytes(native.protect(json.dumps(passwords).encode(), machine=True))
         if cleanup and not state.get("accounts"):
             return status()
-        state["runtime_roots"] = list(dict.fromkeys((*state.get("runtime_roots", []), *_safe_runtime_roots())))
+        # Cleanup uses acl_journal, never replay roots from an earlier setup.
+        state["runtime_roots"] = _safe_runtime_roots()
         state.pop("bootstrap_pid", None)
         state.pop("bootstrap_started", None)
-        for name in ("windows_setup.py", "windows_runner.py", "windows_native.py", "windows_wfp.py"):
+        for name in ("windows_setup.py", "windows_native.py", "windows_wfp.py"):
             shutil.copyfile(Path(__file__).with_name(name), root / name)
+        if not cleanup:
+            # Python must be able to list the module directory. Never grant
+            # workers access to the directory containing credentials and state.
+            runner = root / "runner"
+            runner.mkdir(exist_ok=True)
+            for name in _RUNNER_FILES:
+                shutil.copyfile(Path(__file__).with_name(name), runner / name)
         state["state"] = "initializing"
         state["started_at"] = time.time()
         _write_state(state)
@@ -137,6 +156,8 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
                 if result <= 32:
                     raise SandboxUnavailable("Administrator initialization was not completed; retry setup")
         except Exception as error:
+            # The child may already have journaled accounts, ACLs or WFP filters.
+            state = _read()
             state.update(state="failed", error=str(error))
             _write_state(state)
             raise
@@ -238,7 +259,7 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
         raise SandboxUnavailable("Native PowerShell is unavailable")
     request = {"command": command, "cwd": grant.cwd.value, "scratch": str(scratch), "cwd_file": str(cwd_file),
                "output": str(scratch / "output.log"), "shell": shell, "environment": env,
-               "identities": [state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
+               "identities": [_RESTRICTED_CODE, state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
     request_path = scratch / "request.json"
     request_path.write_text(json.dumps(request), encoding="utf-8")
     job = native.new_job()
@@ -258,7 +279,7 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
             for path, mask in denied.items():
                 native.acl(path, capability, mask, deny=True)
         interpreter = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
-        argv = [interpreter, "-E", "-s", "-S", str(runtime_dir() / "windows_runner.py"), str(request_path)]
+        argv = [interpreter, "-E", "-s", "-S", str(runtime_dir() / "runner" / "windows_runner.py"), str(request_path)]
         process = native.logon_process(state["accounts"][kind], passwords[kind], interpreter, subprocess.list2cmdline(argv), str(scratch))
         native.assign_job(job, process.process)
         native.check(native.resume(process.thread) != 0xFFFFFFFF)

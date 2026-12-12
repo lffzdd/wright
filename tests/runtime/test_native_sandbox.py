@@ -229,7 +229,9 @@ def test_cancel_kills_derived_background_processes(sandbox):
     deadline = time.monotonic() + 15
     output = b""
     while b"started" not in output:
-        output += handle.read_output(65536) or b""
+        chunk = handle.read_output(65536)
+        assert chunk is not None, output
+        output += chunk
         assert time.monotonic() < deadline, output
         time.sleep(0.01)
     handle.terminate(grace_seconds=0)
@@ -364,8 +366,18 @@ for name, family in (("unix", socket.AF_UNIX), ("netlink", 16)):
         print(name, "allowed")
     except OSError:
         print(name, "blocked")
-forwarders = [pid for pid in os.listdir("/proc") if pid.isdigit() and pid != str(os.getpid())
-              and b"launcher.py" in open(f"/proc/{pid}/cmdline", "rb").read()]
+forwarders = []
+for pid in os.listdir("/proc"):
+    if not pid.isdigit() or pid == str(os.getpid()):
+        continue
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            argv = handle.read().split(b"\\0")
+    except FileNotFoundError:
+        continue
+    # Bubblewrap's init also has the child command in its arguments.
+    if len(argv) >= 4 and argv[1:3] == [b"-I", b"-S"] and os.path.basename(argv[3]) == b"launcher.py":
+        forwarders.append(pid)
 print("forwarders", len(forwarders))
 libc = ctypes.CDLL(None, use_errno=True)
 for pid in forwarders:
@@ -379,4 +391,4 @@ for pid in forwarders:
     code, output, _ = run_script(sandbox, body, egress=AllowHosts())
     assert code == 0, output
     assert "unix blocked" in output and "netlink blocked" in output, output
-    assert "forwarders 1" in output and "ptrace -1" in output and "mem blocked" in output, output
+    assert "forwarders 1" in output.splitlines() and "ptrace -1" in output and "mem blocked" in output, output

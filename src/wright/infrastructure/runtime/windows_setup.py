@@ -4,6 +4,7 @@ import ctypes as c
 import json
 import os
 import sys
+import winreg
 from pathlib import Path
 
 import windows_native as native
@@ -61,6 +62,19 @@ def save(path, state):
     os.replace(temporary, path)
 
 
+def powershell_policy_keys():
+    """Only journal existing PowerShell policies. Never create a policy key."""
+    for hive, prefix, base in ((winreg.HKEY_LOCAL_MACHINE, "MACHINE", ""),
+                               (winreg.HKEY_USERS, "USERS", ".DEFAULT\\")):
+        for name in ("PowerShellCore", r"Windows\PowerShell"):
+            path = base + "Software\\Policies\\Microsoft\\" + name
+            try:
+                with winreg.OpenKey(hive, path):
+                    yield prefix + "\\" + path
+            except FileNotFoundError:
+                continue
+
+
 def main(root: Path, action: str):
     config_path = root / "state.json"
     state = json.loads(config_path.read_text(encoding="utf-8"))
@@ -112,18 +126,20 @@ def main(root: Path, action: str):
             if entry not in state.setdefault("acl_journal", []):
                 state["acl_journal"].append(entry)
                 save(config_path, state)
-            native.acl(path, sid, mask, registry=registry, deny=deny)
+            try:
+                native.acl(path, sid, mask, registry=registry, deny=deny)
+            except OSError as error:
+                raise RuntimeError(f"Cannot set sandbox ACL on {path}: {error}") from error
         for path in state["runtime_roots"]:
             grant(path, state["runtime_sid"], 0xD0156, deny=True)
             for sid in (state["runtime_sid"], *state["account_sids"].values()):
                 grant(path, sid, 0x1200A9)
         for path in state.get("protected_runtime_paths", []):
             grant(path, state["runtime_sid"], 0x1F01FF, deny=True)
-        for path in ("MACHINE\\SOFTWARE", "MACHINE\\SYSTEM"):
-            grant(path, state["runtime_sid"], 0x20019, registry=True)
-        for file in ("windows_runner.py", "windows_native.py"):
-            for sid in state["account_sids"].values():
-                grant(str(root / file), sid, 0x1200A9)
+        for key in powershell_policy_keys():
+            grant(key, state["runtime_sid"], 0x20019, registry=True)
+        for sid in state["account_sids"].values():
+            grant(str(root / "runner"), sid, 0x1200A9)
         if not state.get("network"):
             state["network"] = wfp.identities()
             save(config_path, state)
@@ -147,4 +163,4 @@ if __name__ == "__main__":
         state = json.loads(path.read_text(encoding="utf-8"))
         state.update(state="failed", error=f"{type(error).__name__}: {error}")
         save(path, state)
-        sys.exit(1)
+        raise

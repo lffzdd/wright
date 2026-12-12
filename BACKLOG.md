@@ -13,6 +13,12 @@
 
 ## 验证
 
+### Windows 沙箱中的 PowerShell 仍无法启动
+- 现状：Windows Server 2025 上管理员初始化、受限令牌创建和清理都能完成。PowerShell 在运行用户命令前遇到组策略读取被拒，或无法加载 BCrypt.dll 及其依赖，原生隔离验收仍失败。
+- 为什么没做：仅授权工具安装目录和已有 PowerShell 策略项仍不足以加载运行时。扩大到整个系统目录、注册表或普通用户组会改变隔离范围。
+- 什么时候做：在具备 Windows 跟踪能力的环境中核对受限进程实际访问的注册表项、DLL 及依赖，再验证最小授权和清理。全部原生用例通过前保持失败拒绝。
+- 相关：`src/wright/infrastructure/runtime/windows_sandbox.py`、`tests/runtime/test_native_sandbox.py`
+
 ### 有的模型直接按名字调用延迟工具，不走 `call_tool`
 - 现状：`scripts/live_models.py` 在 SiliconFlow 上跑 4 个模型 × 2 种协议 × 6 个场景 × 3 次，除限流外只有 GLM-5.3（chat）的 deferred 场景失败 1 次：它反复直接调用 `mcp__vault__vault_lookup`，每次都收到"请用 call_tool(name, arguments)"的提示，仍然不改，14 次调用后放弃
 - 为什么没做：提示已经写明用法，其余模型和 GLM 的另外 5 次都按提示走了；直接调用自动改走 `call_tool` 会改变工具协议（直接名不在本次请求的 schema 里），需要单独设计

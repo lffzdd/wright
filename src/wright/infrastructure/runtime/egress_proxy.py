@@ -107,10 +107,8 @@ class EgressLease:
         if self._closed.is_set():
             return
         self._closed.set()
-        try:
-            self._listener.close()
-        except OSError:
-            pass
+        # A blocking accept can keep the listener alive after close on Linux.
+        _close(self._listener)
         with self._lock:
             sockets = list(self._open)
             self._open.clear()
@@ -166,7 +164,6 @@ class EgressLease:
 
     def _serve(self, client: socket.socket) -> None:
         upstream = None
-        target = None
         try:
             client.settimeout(_HANDSHAKE_TIMEOUT)
             first = client.recv(1, socket.MSG_PEEK)
@@ -177,10 +174,11 @@ class EgressLease:
             else:
                 target, upstream, pending = self._http(client)
             client.settimeout(None)
-            self._relay(client, upstream, target, pending)
-        except EgressRefused as refusal:
-            self._deny(refusal.target or target, refusal.reason)
-        except (OSError, ValueError):
+            try:
+                self._relay(client, upstream, target, pending)
+            except EgressRefused as refusal:
+                self._deny(target, refusal.reason)
+        except (EgressRefused, OSError, ValueError):
             pass
         finally:
             self._release(client, upstream)
@@ -284,6 +282,7 @@ class EgressLease:
         try:
             return self._open_upstream(target)
         except EgressRefused as refusal:
+            self._deny(target, refusal.reason)
             reason = "Wright blocked this host" if refusal.status == 403 else "Wright could not reach this host"
             _respond(client, refusal.status, reason, body=f"{reason}: {format_authority(target.host, target.port)} ({refusal.reason})\n")
             raise
@@ -318,6 +317,7 @@ class EgressLease:
         try:
             upstream = self._open_upstream(target)
         except EgressRefused as refusal:
+            self._deny(target, refusal.reason)
             _socks_reply(client, refusal.socks)
             raise
         _socks_reply(client, 0x00)

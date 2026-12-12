@@ -7,10 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import windows_native as native
 
-
-def run(request_path):
+def run(request_path, native):
     request = json.loads(Path(request_path).read_text(encoding="utf-8"))
     script = Path(request["scratch"]) / "command.ps1"
     # Output capture belongs to the shell, so detached descendants inherit the
@@ -31,12 +29,16 @@ def run(request_path):
     with open(request["output"], "wb", buffering=0) as output, open("NUL", "rb", buffering=0) as stdin:
         os.set_inheritable(output.fileno(), True)
         os.set_inheritable(stdin.fileno(), True)
+        # Non-interactive workers cannot dismiss loader or crash dialogs.
+        native.bind(native.kernel, "SetErrorMode", [native.w.UINT], native.w.UINT)(0x0001 | 0x0002)
         process = native.restricted_process(subprocess.list2cmdline(argv), request["cwd"], request["environment"], request["identities"], request["owners"], msvcrt.get_osfhandle(output.fileno()), msvcrt.get_osfhandle(stdin.fileno()))
     native.close(process.thread)
     try:
         native.wait(process.process, 0xFFFFFFFF)
         code = native.w.DWORD()
         native.check(native.exit_code(process.process, native.c.byref(code)))
+        if code.value >= 0xC0000000:
+            raise RuntimeError(f"PowerShell terminated with NTSTATUS 0x{code.value:08X}")
         return code.value
     finally:
         native.close(process.process)
@@ -44,7 +46,9 @@ def run(request_path):
 
 if __name__ == "__main__":
     try:
-        sys.exit(run(sys.argv[1]))
+        import windows_native as native
+
+        sys.exit(run(sys.argv[1], native))
     except Exception as error:
         Path(sys.argv[1]).with_suffix(".error").write_text(f"{type(error).__name__}: {error}", encoding="utf-8")
         sys.exit(1)
