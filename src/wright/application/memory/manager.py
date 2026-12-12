@@ -257,7 +257,9 @@ class MemoryManager:
     def extract(self, session_state: Any) -> int:
         """Extract from the active turn snapshot. Does not read a later turn."""
         try:
-            snapshot = snapshot_from_session(session_state, None)
+            snapshot = snapshot_from_session(session_state, None, in_personal_space=bool(self._personal_space))
+            if snapshot is None:
+                return 0
         except Exception as exc:
             logger.info("memory_extract failure_type=%s", type(exc).__name__)
             return 0
@@ -504,7 +506,8 @@ class MemoryManager:
         termination_reason: str | None,
     ) -> tuple[dict[str, Any] | None, bool, bool]:
         try:
-            prior = self._pending_for_root(session_state, _root_run_id(session_state))
+            root_run_id = _root_run_id(session_state)
+            prior = self._pending_for_root(session_state, root_run_id)
             prior_outcome = ""
             if prior is not None:
                 prior_outcome = str(prior.get("episode", {}).get("outcome") or "")
@@ -513,7 +516,13 @@ class MemoryManager:
                 final_answer,
                 termination_reason=termination_reason,
                 prior_outcome=prior_outcome,
+                in_personal_space=bool(self._personal_space),
             )
+            if snapshot is None:
+                self._drop_pending(session_state, root_run_id)
+                return None, False, False
+            if prior and prior.get("memory_activity"):
+                snapshot["memory_activity"] = prior["memory_activity"]
         except Exception as exc:
             logger.info("episode_capture failure_type=%s", type(exc).__name__)
             return None, False, False

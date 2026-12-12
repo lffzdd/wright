@@ -63,12 +63,15 @@ def _spaces_for(manager: MemoryManager, value: Any) -> list[str]:
 
 
 def build_memory_tools(manager: MemoryManager) -> list[Tool]:
+    def write_space(args: dict[str, Any]) -> str:
+        value = str(args.get("space") or "").strip()
+        current = manager.repo_space_id if value in ("repo", "project") else manager.current_space_id
+        return manager.service.resolve_space(value, current=current, allow_create=True)
+
     def write(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = manager.service.resolve_space(
-                str(args.get("space") or ""), current=manager.current_space_id, allow_create=True,
-            )
+            space_id = write_space(args)
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
         user_texts, tool_texts = manager.turn_sources()
@@ -194,9 +197,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = manager.service.resolve_space(
-                str(args.get("space") or ""), current=manager.current_space_id, allow_create=True,
-            )
+            space_id = write_space(args)
             item = manager.service.create_commitment(
                 str(args.get("content") or ""), space_id=space_id, due=str(args.get("due") or ""),
             )

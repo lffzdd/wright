@@ -193,3 +193,27 @@ def test_consolidation_merges_exact_duplicates(tmp_path):
     second = write(service, "use  UV", force_new=True).fact
     service.consolidate()
     assert service.get_fact(second.id).superseded_by == first.id
+
+
+@pytest.mark.parametrize("origin,pin", [("user_stated", False), ("user_stated", True), ("user_confirmed", False)])
+def test_extractor_cannot_replace_user_facts(tmp_path, origin, pin):
+    service = make_service(tmp_path)
+    if origin == "user_confirmed":
+        old = write(service, "Ship on Wednesdays", actor="agent", external_texts=("Ship on Wednesdays",)).fact
+        old = service.confirm_fact(old.id)
+    else:
+        old = write(service, "Ship on Wednesdays", pin=pin).fact
+    changes = service.changes()
+    result = write(service, "Ship on Fridays", actor="extractor", supersedes=old.id, sources=("ep-new",))
+    assert result.status == "rejected"
+    assert service.list_facts(statuses=None) == [old]
+    assert service.changes() == changes
+
+
+def test_extractor_can_only_replace_inferences_in_the_same_repo(tmp_path):
+    service = make_service(tmp_path)
+    old = write(service, "Use staging", actor="extractor", sources=("ep-old",)).fact
+    other = service.ensure_repo_space("proj-b")
+    assert write(service, "Use production", space=other.id, actor="extractor", supersedes=old.id).status == "rejected"
+    assert write(service, "Use production", actor="extractor", supersedes=old.id, sources=("ep-new",)).ok
+    assert service.get_fact(old.id).status == "superseded"

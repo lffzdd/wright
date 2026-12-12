@@ -1,0 +1,149 @@
+"""Replay the same failure and recovery signals as the live memory cases."""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from tests.memory.helpers import episode, write
+from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
+from wright.application.memory.extract import extract_from_snapshot
+from wright.application.memory.llm_util import SideQueryResult
+from wright.domain.model.tool import ToolCall, ToolResult
+from wright.domain.policy.memory import ExtractPolicy, ExtractSignal
+
+CASES = {case["id"]: case for case in json.loads(Path(__file__).with_name("behavior_cases.json").read_text(encoding="utf-8"))}
+
+
+@pytest.mark.parametrize("case_id", ["M41", "M42", "M43", "M44", "M45"])
+def test_extraction_gate(case_id):
+    case = CASES[case_id]
+    signals = [ExtractSignal("user", "user_statement", text=case["user"])]
+    for i, item in enumerate(case["trace"]):
+        signals.append(ExtractSignal(str(i), "tool_observation", command=item["command"], ok=item["ok"]))
+    decision = ExtractPolicy().decide(signals)
+    assert decision.should_extract is case["expect"].get("extract", False)
+    if case_id == "M43":
+        assert decision.source_refs == ("0", "1", "2")
+
+
+def test_extractor_sees_user_fact_as_read_only(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    old = write(service, "Use npm", space=manager.repo_space_id, pin=True).fact
+    other = write(service, "Use staging", space=manager.repo_space_id, actor="extractor").fact
+    reply = {"facts": [{"action": "supersede", "kind": "constraint", "content": "Use pnpm",
+                        "supersedes": old.id, "source_refs": ["ev-u-1"]}]}
+    query = Mock(return_value=SideQueryResult(json.dumps(reply), False, "", None, 1, "mock"))
+    snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
+    result = extract_from_snapshot(snapshot, query=query, directory=None, service=service)
+    replaceable, readonly = query.call_args.args[1].split("Read-only")
+    assert old.id not in replaceable and old.id in readonly and other.id in replaceable
+    assert result.reason_codes == ("fact_not_in_manifest",)
+    assert service.get_fact(old.id) == old
+
+
+def _finished_turn(tmp_path, executions=()):
+    user = "记住，厨房台面是哑光白色。"
+    session = _session(user)
+    session.session_id = "s1"
+    session.agent_root_turn_id = "t1"
+    session.project_root = tmp_path / "proj"
+    session.active_run = lambda: SimpleNamespace(run_id="r1", root_run_id="r1", status="completed", error="")
+    session.current_goal = lambda: user
+    session.plan_manager = SimpleNamespace(snapshot=dict)
+    session.control_plane = SimpleNamespace(tree=lambda _: [], tree_summary=lambda _: [])
+    session.tool_executions = {
+        i: SimpleNamespace(step=i, call=call, result=result, status="succeeded" if result.ok else "failed",
+                           run_id="r1", step_id=str(i))
+        for i, (call, result) in enumerate(executions, 1)
+    }
+    session.step_count = len(executions)
+    session.pending_episode_finalizes = []
+    return session
+
+
+@pytest.mark.parametrize("scenario", ["entered", "left", "explicit", "read"])
+def test_personal_turn_never_becomes_project_episode_or_fact(tmp_path, scenario):
+    manager, tools = _setup(tmp_path)
+    manager._side_query = Mock()
+    if scenario == "entered":
+        manager.enter_space("装修")
+        actions = []
+    elif scenario == "left":
+        manager.enter_space("装修")
+        args = {"action": "leave"}
+        actions = [(ToolCall("call_tool", {"name": "memory_space", "arguments": args}, "a"),
+                    tools["memory_space"].call(args))]
+    else:
+        args = {"space": "装修", "content": "厨房台面是哑光白色", "kind": "fact"}
+        result = tools["memory_write"].call(args)
+        actions = [(ToolCall("memory_write", args, "a"), result)]
+        if scenario == "read":
+            args = {"id": result.data["fact"]["id"]}
+            actions = [(ToolCall("memory_read", args, "b"), tools["memory_read"].call(args))]
+    session = _finished_turn(tmp_path, actions)
+    manager.finalize_turn(session, "知道了，厨房台面是哑光白色。", extract_semantic=True)
+    assert manager.service.list_episodes() == []
+    assert not session.pending_episode_finalizes
+    manager._side_query.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["memory_write", "memory_update"])
+def test_successful_fact_operation_skips_reextraction_but_keeps_episode(tmp_path, name):
+    manager, _ = _setup(tmp_path)
+    manager._side_query = Mock()
+    session = _finished_turn(tmp_path, [(ToolCall(name, {}, "c"), ToolResult.success({}))])
+    manager.finalize_turn(session, "已处理", extract_semantic=True)
+    assert len(manager.service.list_episodes()) == 1
+    manager._side_query.assert_not_called()
+
+
+def test_explicit_project_write_inside_personal_space(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.enter_space("装修")
+    result = tools["memory_write"].call({"content": "Requires two reviewers", "space": "repo", "kind": "constraint"})
+    assert result.ok and result.data["fact"]["space_id"] == manager.repo_space_id
+    assert manager.current_space_id == "personal:装修"
+
+
+@pytest.mark.parametrize("case_id", ["M06", "M11", "M21", "M22", "M23", "M45"])
+def test_only_own_durable_statements_open_extraction(case_id):
+    case = CASES[case_id]
+    signal = ExtractSignal("ev-u", "user_statement", text=case["user"])
+    assert ExtractPolicy().decide([signal]).should_extract is (case["expect"]["action"] == "create")
+
+
+def test_no_reextraction_after_deferred_update_at_end_of_long_turn(tmp_path):
+    manager, _ = _setup(tmp_path)
+    manager._side_query = Mock()
+    actions = [(ToolCall("read", {"path": "foo"}, str(i)), ToolResult.success()) for i in range(101)]
+    actions.append((ToolCall("call_tool", {"name": "memory_update", "arguments": {}}, "last"), ToolResult.success()))
+    session = _finished_turn(tmp_path, actions)
+    manager.finalize_turn(session, "已处理", extract_semantic=True)
+    manager._side_query.assert_not_called()
+
+
+def test_failed_project_write_does_not_count_as_success(tmp_path):
+    manager, _ = _setup(tmp_path)
+    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    session = _finished_turn(tmp_path, [(ToolCall("memory_write", {}, "c"), ToolResult.fail("invalid kind"))])
+    manager.finalize_turn(session, "未保存", extract_semantic=True)
+    manager._side_query.assert_called_once()
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_forget_confirmation_cannot_reintroduce_deleted_text_in_project_episode(tmp_path, pending):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, "The test environment is named Pine.", space=manager.repo_space_id).fact
+    args = {"id": old.id}
+    result = tools["memory_forget"].call(args)
+    assert result.ok
+    session = _finished_turn(tmp_path, [(ToolCall("memory_forget", args, "c"), result)])
+    if pending:
+        session.control_plane.tree = lambda _: [{"status": "running"}]
+    manager.finalize_turn(session, f"Deleted: {old.content}", extract_semantic=True)
+    assert session.pending_episode_finalizes == []
+    assert manager.service.list_episodes() == []

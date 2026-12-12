@@ -63,6 +63,7 @@ from ...domain.policy.memory import (
     similarity,
     tokenize,
 )
+from ...domain.policy.memory.extract import can_extractor_supersede
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
 logger = get_logger(__name__)
@@ -202,6 +203,9 @@ class MemoryService:
         if self.store.get_space(space_id) is None:
             return WriteOutcome("rejected", message=f"unknown space: {space_id}")
 
+        if request.actor == "extractor" and space_type != "repo":
+            return WriteOutcome("rejected", message="automatic extraction requires a project space")
+
         # 3. where it came from
         if request.actor == "user":
             origin = "user_stated"
@@ -240,6 +244,8 @@ class MemoryService:
             superseded = self.store.get_fact(request.supersedes)
             if superseded is None or superseded.status != "active":
                 return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
+            if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
+                return WriteOutcome("rejected", message="automatic extraction cannot replace this fact")
         candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
         scored = sorted(
             ((similarity(content, item.content), item) for item in candidates if item.id != request.supersedes),
@@ -315,6 +321,8 @@ class MemoryService:
         user_texts: Sequence[str] = (),
         external_texts: Sequence[str] = (),
     ) -> Fact:
+        if actor == "extractor":
+            raise MemoryServiceError("automatic extraction must use write_fact with supersedes")
         current = self.store.get_fact(fact_id)
         if current is None or current.status == "deleted":
             raise MemoryServiceError(f"no such fact: {fact_id}")

@@ -25,6 +25,7 @@ from .turn_snapshot import (
     terminal_status,
     turn_evidence,
     turn_links,
+    turn_memory_activity,
     turn_tools,
     turn_usage,
     turn_verification,
@@ -99,8 +100,13 @@ def snapshot_from_session(
     *,
     termination_reason: str | None = None,
     prior_outcome: str = "",
-) -> dict[str, Any]:
-    """Frozen facts for this turn, including the user texts used for admission."""
+    in_personal_space: bool = False,
+) -> dict[str, Any] | None:
+    """Freeze project-only turns before deferral, including memory tool outcomes."""
+    activity = turn_memory_activity(session_state)
+    if in_personal_space or activity in ("personal_space", "forgotten"):
+        # Both the goal and the answer would be visible to project recall.
+        return None
     episode = episode_from_session(
         session_state,
         final_answer,
@@ -110,6 +116,7 @@ def snapshot_from_session(
     return {
         "root_turn_id": str(getattr(session_state, "agent_root_turn_id", "") or ""),
         "user_texts": real_user_texts(session_state),
+        "memory_activity": activity,
         "episode": episode.to_dict(),
     }
 

@@ -20,6 +20,7 @@ from ...domain.model.memory import (
 from ...domain.model.session import USER_AUTHORED_SOURCES
 from ...domain.policy.memory import bounded_safe_text
 
+FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 _SUBJECT_KEYS = ("path", "file_path", "directory")
 
 _RECALL_OR_HOOK_PREFIXES = (
@@ -342,6 +343,43 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
     return tuple(refs)
 
 
+def _tool_invocation(call: Any) -> tuple[str, dict]:
+    args = call.arguments if isinstance(call.arguments, dict) else {}
+    if call.name == "call_tool":
+        inner = args.get("arguments")
+        return str(args.get("name") or "").strip(), inner if isinstance(inner, dict) else {}
+    return call.name, args
+
+
+def turn_memory_activity(session_state: Any) -> str:
+    """Freeze memory operations independently of the bounded episode tool list."""
+    reason = ""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start:
+            continue
+        name, args = _tool_invocation(execution.call)
+        if not name.startswith(("memory_", "commitment_")):
+            continue
+        if name == "memory_space" and args.get("action") in ("enter", "leave"):
+            return "personal_space"
+        if name in ("memory_write", "commitment_create"):
+            space = str(args.get("space") or "").strip()
+            if space not in ("", "current", "default", "repo", "project", "global") and not space.startswith("repo:"):
+                return "personal_space"
+        if name in FACT_OPERATIONS and execution.result is not None and execution.result.ok:
+            if name == "memory_forget":
+                return "forgotten"
+            reason = "fact_already_handled"
+        data = getattr(execution.result, "data", None)
+        if not isinstance(data, dict):
+            continue
+        items = [data.get("fact"), data.get("commitment"), *(data.get("results") or [])]
+        if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
+            return "personal_space"
+    return reason
+
+
 def turn_tools(session_state: Any) -> tuple[dict[str, Any], ...]:
     start = int(getattr(session_state, "active_turn_start_step", 0))
     executions = sorted(
@@ -514,6 +552,7 @@ def apply_task_update(snapshot: dict[str, Any], task: dict[str, Any]) -> None:
 
 
 __all__ = [
+    "FACT_OPERATIONS",
     "apply_task_update",
     "bounded_outcome",
     "current_goal",

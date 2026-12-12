@@ -30,8 +30,8 @@ A project is the folder the session started in. Changing directories in the shel
 
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
 - **You correct it.** On the **Memory** page, edit a fact, keep it always on or forget it.
-- **It records the work.** When a turn reads, edits or runs something, Wright saves it as an episode.
-- **It learns a lesson.** When a turn fails and then succeeds, or you ask Wright to remember something for later, it can turn what happened into a fact. The fact must cite evidence from that turn, and a preference needs your own words.
+- **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Turns that use a personal space or successfully forget a memory are excluded from project episodes and automatic extraction.
+- **It learns a lesson.** Wright can infer a project fact when the same command succeeds after another action or you express a lasting project requirement. It skips extraction if the agent already saved, updated or forgot a fact that turn. Extraction cannot replace facts you stated, confirmed or pinned. The fact must cite evidence from that turn, and a preference needs your own words.
 
 An inferred fact starts on demand and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
 
@@ -75,6 +75,6 @@ The check reads tool arguments only. It can miss reworded text, writes outside t
 
 ![The loop: long-term memory is recalled into a request, each tool call is checked, the turn is recorded as an episode and a lesson can flow back. You can review and correct memory at any time.](assets/memory/overview.svg)
 
-A request brings in the memories that matter. Every tool call is checked before it runs. The turn is saved as an episode, and a lesson from it can become a fact for next time. You can review and correct any of it on the **Memory** page.
+A request brings in the memories that matter. Every tool call is checked before it runs. An eligible project turn is saved as an episode, and a lesson from it can become a fact for next time. You can review and correct any of it on the **Memory** page.
 
 [Try it on a real fact](memory.md) · [Review permissions](permissions.md) · [Technical design (Chinese)](architecture/memory.md)

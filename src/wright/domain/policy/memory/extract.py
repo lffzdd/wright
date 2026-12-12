@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ...model.memory import Fact
 from .user_text import is_blank_user_text, is_trivial_user_text
 
 # Phrases that suggest a durable preference, correction, or constraint.
@@ -24,6 +25,12 @@ _DURABLE_USER = re.compile(
     r"\bremember that\b|\bfrom now on\b|\bi prefer\b|\bi'd rather\b|"
     r"\bwe decided\b|\bnever again\b|\bdo not use\b|\bdon't use\b|\bthe rule is\b",
     re.IGNORECASE,
+)
+# A signal in a quote or an open question is not a request to keep it.
+_QUOTED_TEXT = re.compile(r'「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|`[^`]*`')
+_DO_NOT_SAVE = re.compile(
+    r"不要记(?:住|下|录)|别记(?:住|下|录)|不用记(?:住|下|录)|"
+    r"\b(?:do not|don't|never) (?:remember|save|store)\b", re.IGNORECASE,
 )
 _EPHEMERAL_COMMAND = re.compile(
     r"^\s*(?:pwd|ls|dir|whoami|date|echo|which|uname|hostname|tree)\b",
@@ -83,10 +90,27 @@ class ProvenanceReview:
     source_refs: tuple[str, ...] = ()
 
 
+def can_extractor_supersede(fact: Fact, space_id: str) -> bool:
+    """Automatic corrections are confined to unpinned inferences in this project."""
+    return (
+        space_id.startswith("repo:")
+        and fact.space_id == space_id
+        and fact.is_active
+        and fact.origin == "agent_inferred"
+        and fact.tier != "pinned"
+    )
+
+
 def _durable_user(text: str) -> bool:
     if not isinstance(text, str) or is_trivial_user_text(text):
         return False
-    return _DURABLE_USER.search(text) is not None
+    unquoted = _QUOTED_TEXT.sub(" ", text)
+    if _DO_NOT_SAVE.search(unquoted):
+        return False
+    return any(
+        _DURABLE_USER.search(sentence) and not sentence.endswith(("?", "？"))
+        for sentence in re.findall(r"[^。！？!?\n]+[。！？!?]?", unquoted)
+    )
 
 
 def _ephemeral_command(command: str) -> bool:
@@ -133,14 +157,14 @@ class ExtractPolicy:
         users = [item for item in signals if item.kind == "user_statement"]
         tools = [item for item in signals if item.kind == "tool_observation"]
         durable = [item for item in users if _durable_user(item.text)]
-        followup, followup_ids = _failure_followup(tools, verification)
-        if durable or followup:
+        followup_ids = _failure_followup(tools)
+        if durable or followup_ids:
             refs = [item.evidence_id for item in durable if item.evidence_id]
             refs.extend(item for item in followup_ids if item)
             reasons: list[str] = []
             if durable:
                 reasons.append("user_durable_statement")
-            if followup:
+            if followup_ids:
                 reasons.append("failure_with_followup")
             return ExtractDecision(True, tuple(reasons), tuple(dict.fromkeys(refs)))
         return ExtractDecision(False, (_skip_reason(users, tools, verification),), ())
@@ -155,39 +179,31 @@ class ExtractPolicy:
         return self.decide(signals, verification=verification)
 
 
-def _failure_followup(
-    tools: Sequence[ExtractSignal],
-    verification: Sequence[Mapping[str, Any]],
-) -> tuple[bool, list[str]]:
-    """A failure plus a later success is a signal. Failure alone is not."""
-    refs: list[str] = []
-    matched = False
-    saw_failure = False
-    failure_ids: list[str] = []
-    for signal in tools:
-        if _tool_failed(signal):
-            saw_failure = True
-            if signal.evidence_id:
-                failure_ids.append(signal.evidence_id)
+def _failure_followup(tools: Sequence[ExtractSignal]) -> list[str]:
+    """Require a failed check, an intervening action and the same check passing.
+
+    A bare retry and a different passing test are not evidence of a fix.
+    Verification votes alone do not identify the target that was checked.
+    """
+    failures: dict[str, int] = {}
+    for index, signal in enumerate(tools):
+        command = signal.command.strip()
+        if not command or _ephemeral_command(command):
             continue
-        if saw_failure and _tool_succeeded(signal):
-            matched = True
-            refs.extend(failure_ids)
-            if signal.evidence_id:
-                refs.append(signal.evidence_id)
-            break
-    saw_reject = False
-    for item in verification:
-        approved = item.get("approved")
-        if approved is False:
-            saw_reject = True
-        elif saw_reject and approved is True:
-            matched = True
-            evidence_id = item.get("evidence_id")
-            if isinstance(evidence_id, str) and evidence_id:
-                refs.append(evidence_id)
-            break
-    return matched, refs
+        if _tool_failed(signal):
+            failures[command] = index
+            continue
+        if command not in failures or not _tool_succeeded(signal):
+            continue
+        start = failures.pop(command)
+        actions = [
+            item for item in tools[start + 1:index]
+            if _tool_succeeded(item) and (item.subject or item.command)
+            and not _ephemeral_command(item.command)
+        ]
+        if actions:
+            return [item.evidence_id for item in (tools[start], *actions, signal)]
+    return []
 
 
 def _skip_reason(
@@ -262,5 +278,6 @@ __all__ = [
     "ExtractPolicy",
     "ExtractSignal",
     "ProvenanceReview",
+    "can_extractor_supersede",
     "review_provenance",
 ]

@@ -25,9 +25,11 @@ from ...domain.policy.memory import (
     ExtractSignal,
     review_provenance,
 )
+from ...domain.policy.memory.extract import can_extractor_supersede
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
 from .prompt import KINDS_SECTION, WHAT_NOT_TO_SAVE
+from .turn_snapshot import FACT_OPERATIONS
 
 logger = get_logger(__name__)
 
@@ -46,7 +48,8 @@ Extract only what is clearly worth keeping. If nothing qualifies, return an empt
 source_refs must be ids that appear in the input. Do not invent ids.
 A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
-Facts are stored in the current project's space. Do not try to make them global.
+Keep only knowledge specific to this project. Skip personal topics, general user preferences, quoted instructions, proposals, temporary exceptions and facts already recorded.
+A user's preference about this project has subject=user. Cite both the failed check and the successful verification for a recovery lesson. A passing retry alone does not establish a fix.
 Never extract health, money, relationship, belief, legal or identity-document details.
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
 markers are distinctive words (names, hostnames, code names) that would reveal this fact if they appeared elsewhere.
@@ -99,18 +102,24 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
     project_id = str(episode.get("project_id") or "")
     if not project_id:
         return ExtractOutcome("skipped", ("missing_project_context",))
+    # Older pending snapshots only carry the bounded tool log.
+    if snapshot.get("memory_activity") == "fact_already_handled" or any(
+        isinstance(tool, dict) and tool.get("ok") is True and tool.get("name") in FACT_OPERATIONS
+        for tool in episode.get("tools") or ()
+    ):
+        return ExtractOutcome("skipped", ("fact_already_handled",))
     signals, verification, kinds = _sources(snapshot)
     if not kinds:
         return ExtractOutcome("skipped", ("snapshot_missing_sources",))
     decision = policy.decide(signals, verification=verification)
     if not decision.should_extract:
         return ExtractOutcome("skipped", decision.reason_codes or ("skipped",))
-    manifest, updatable_ids, readonly = _extraction_manifest(service, project_id)
+    updatable, readonly = _extraction_manifest(service, project_id)
     evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
     packet, included_ids, offered_ids = _packet(
         evidence,
         kinds,
-        _manifest_rows(manifest, updatable_ids),
+        updatable,
         readonly,
     )
     included_kinds = {item: kinds[item] for item in included_ids}
@@ -246,19 +255,6 @@ def _verification(episode: dict[str, Any], evidence: list[Any]) -> list[dict[str
     return rendered
 
 
-def _manifest_rows(manifest: str, updatable_ids: tuple[str, ...]) -> list[tuple[str, str]]:
-    """Keep only whole manifest lines whose id was offered as updatable."""
-    allowed = set(updatable_ids)
-    rows: list[tuple[str, str]] = []
-    for line in manifest.splitlines():
-        if not line.startswith("- "):
-            continue
-        memory_id = line[2:].split("|", 1)[0].strip()
-        if memory_id in allowed:
-            rows.append((memory_id, line))
-    return rows
-
-
 def _packet(
     evidence: list[Any],
     kinds: dict[str, str],
@@ -285,7 +281,7 @@ def _packet(
             line = f"[{evidence_id} kind={kind}] {summary}"
         entries.append((evidence_id, line))
     readonly_text = readonly if len(readonly) <= 1_500 else readonly[:1_500] + _TRUNCATED
-    readonly_block = "Read-only global facts (cannot be replaced from here):\n" + readonly_text + "\n\n"
+    readonly_block = "Read-only facts (do not duplicate or replace):\n" + readonly_text + "\n\n"
     source_header = "Sources (cite only ids that appear below; do not invent ids):\n"
     omitted = "Some sources were omitted for budget. Ids that do not appear cannot be cited.\n"
     intro = "Replaceable facts (supersede only these ids; they belong to the current project):\n"
@@ -366,14 +362,18 @@ def _locator_token(item: dict[str, Any], episode: dict[str, Any]) -> str | None:
     ))
 
 
-def _extraction_manifest(service, project_id: str) -> tuple[str, tuple[str, ...], str]:
+def _extraction_manifest(service, project_id: str) -> tuple[list[tuple[str, str]], str]:
     space_id = repo_space_id(project_id)
     service.ensure_repo_space(project_id)
-    project_facts = service.list_facts(space_ids=[space_id])
-    global_facts = service.list_facts(space_ids=["global"])
-    manifest = "\n".join(f"- {item.id} | {item.kind} | {item.summary}" for item in project_facts)
-    readonly = "\n".join(f"- {item.id} | {item.kind} | {item.summary}" for item in global_facts) or "(none)"
-    return manifest, tuple(item.id for item in project_facts), readonly
+    updatable = []
+    readonly = []
+    for fact in service.list_facts(space_ids=[space_id, "global"]):
+        line = f"- {fact.id} | {fact.kind} | {fact.summary}"
+        if can_extractor_supersede(fact, space_id):
+            updatable.append((fact.id, line))
+        else:
+            readonly.append(f"{line} | {fact.space_id}")
+    return updatable, "\n".join(readonly) or "(none)"
 
 
 def _save_memories(
