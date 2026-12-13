@@ -73,12 +73,12 @@ test("Shell setup is required before approval; network can be once or a sandbox 
   await expect(card.getByRole("button", { name: /Allow once/i })).toBeDisabled();
   await expect(card.getByRole("button", { name: /Deny/ })).toBeEnabled();
   await page.screenshot({ path: "test-results/permission-shell-setup.png", fullPage: true });
-  await card.getByRole("button", { name: "Initialize / retry (administrator)" }).click();
+  await card.getByRole("button", { name: "Set up Microsoft MXC" }).click();
   await expect(card.getByRole("button", { name: /Allow once/i })).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as { decisions: unknown[] }).decisions.length)).toBe(0);
+  await card.getByRole("button", { name: "More options" }).click();
   await card.getByRole("checkbox").check();
   await expect(card.getByRole("button", { name: /Allow sandbox network for this session/ })).toBeEnabled();
-  await card.getByRole("button", { name: "More options" }).click();
   await expect(card.getByRole("button", { name: "Save and allow" })).toBeEnabled();
   await card.getByRole("button", { name: /Allow once with network/i }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/permission-shell-network.png", fullPage: true });
@@ -90,7 +90,7 @@ test("policy shows localized permission modes on a narrow screen", async ({ page
   await permissionPage(page, "policy", "zh-CN", 390);
   await page.getByRole("button", { name: /打开检查器/ }).click();
   await page.getByRole("tab", { name: "权限", exact: true }).click();
-  await expect(page.getByRole("radiogroup")).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Shell 执行方式" })).toBeVisible();
   await expect(page.locator(".inspector-body").getByText("default", { exact: true })).toHaveCount(0);
   await expect(page.locator(".inspector-body").getByText("agent", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: "test-results/permission-policy-narrow-zh.png", fullPage: true });

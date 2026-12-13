@@ -37,7 +37,7 @@ it("approves host Shell without sandbox setup or network toggle", async () => {
   ] };
   render(<PermissionApproval sessionId="s" interaction={interaction} respond={respond} />);
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.queryByText("Initialize / retry (administrator)")).toBeNull();
+  expect(screen.queryByText("Set up Microsoft MXC")).toBeNull();
   expect(screen.getByText(/without OS file or network isolation/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Allow once/i }));
   await waitFor(() => expect(respond).toHaveBeenCalledWith("host", "allow_once"));

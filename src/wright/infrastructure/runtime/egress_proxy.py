@@ -107,10 +107,9 @@ class EgressLease:
         if self._closed.is_set():
             return
         self._closed.set()
-        try:
-            self._listener.close()
-        except OSError:
-            pass
+        # On Linux close alone leaves a blocking accept holding the listener.
+        _close(self._listener)
+        self._thread.join(timeout=1)
         with self._lock:
             sockets = list(self._open)
             self._open.clear()
@@ -284,6 +283,7 @@ class EgressLease:
         try:
             return self._open_upstream(target)
         except EgressRefused as refusal:
+            self._deny(target, refusal.reason)
             reason = "Wright blocked this host" if refusal.status == 403 else "Wright could not reach this host"
             _respond(client, refusal.status, reason, body=f"{reason}: {format_authority(target.host, target.port)} ({refusal.reason})\n")
             raise
@@ -318,6 +318,7 @@ class EgressLease:
         try:
             upstream = self._open_upstream(target)
         except EgressRefused as refusal:
+            self._deny(target, refusal.reason)
             _socks_reply(client, refusal.socks)
             raise
         _socks_reply(client, 0x00)

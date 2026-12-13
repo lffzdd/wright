@@ -7,6 +7,7 @@ are held weakly; a knowledge base that is gone stops being called.
 
 from __future__ import annotations
 
+import atexit
 import threading
 import weakref
 from collections.abc import Callable, Sequence
@@ -19,6 +20,7 @@ from ...core.logger import get_logger
 logger = get_logger(__name__)
 
 _DEBOUNCE_MS = 400
+_STOP = threading.Event()
 
 
 class _SharedWatcher:
@@ -46,16 +48,27 @@ class _SharedWatcher:
 
     def _run(self) -> None:
         try:
-            for _changes in watch(*self.paths, debounce=_DEBOUNCE_MS, raise_interrupt=False):
+            for _changes in watch(*self.paths, debounce=_DEBOUNCE_MS, raise_interrupt=False, stop_event=_STOP):
                 self._notify(False)
         except Exception as exc:  # a vanished folder or an OS watch limit ends watching, not the process
             logger.warning("knowledge watch stopped for %s: %s", ", ".join(map(str, self.paths)), exc)
         self.alive = False
-        self._notify(True)
+        if not _STOP.is_set():
+            self._notify(True)
 
 
 _WATCHERS: dict[tuple[Path, ...], _SharedWatcher] = {}
 _LOCK = threading.Lock()
+
+
+@atexit.register
+def _stop_watchers() -> None:
+    # Finalizing Python inside watchfiles' native wait can abort the process.
+    with _LOCK:
+        _STOP.set()
+        watchers = list(_WATCHERS.values())
+    for watcher in watchers:
+        watcher._thread.join(timeout=2)
 
 
 def watch_paths(paths: Sequence[Path], on_change: Callable[[bool], None]) -> bool:
@@ -64,6 +77,8 @@ def watch_paths(paths: Sequence[Path], on_change: Callable[[bool], None]) -> boo
     if not key:
         return False
     with _LOCK:
+        if _STOP.is_set():
+            return False
         watcher = _WATCHERS.get(key)
         if watcher is None or not watcher.alive:
             watcher = _SharedWatcher(key)

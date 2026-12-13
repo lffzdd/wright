@@ -45,9 +45,9 @@ def test_runs_commands_in_the_project_and_ctrl_c_stops_the_foreground_job(tmp_pa
         time.sleep(0.5)
         interrupted = time.monotonic()
         terminal.write(b"\x03")
-        terminal.write(b"echo after-interrupt\r")
+        terminal.write(b"echo after-$((6*7))\r")
         # The echo only runs once sleep has ended, so seeing it early means Ctrl+C stopped sleep.
-        _read_until(terminal, b"\nafter-interrupt", timeout=10)
+        _read_until(terminal, b"after-42", timeout=10)
         assert time.monotonic() - interrupted < 10
         assert terminal.exit_code() is None
     finally:

@@ -206,7 +206,7 @@ it("blocks Shell click and keyboard approval until setup is ready, then requires
   render(<InteractionCard sessionId="s" interaction={shellInteraction} respond={respond} />);
   const allow = screen.getByRole("button", { name: /Allow once/i }) as HTMLButtonElement;
   expect(allow.disabled).toBe(true);
-  const initialize = await screen.findByRole("button", { name: "Initialize / retry (administrator)" });
+  const initialize = await screen.findByRole("button", { name: "Set up Microsoft MXC" });
   fireEvent.keyDown(screen.getByRole("alert"), { key: "Enter", altKey: true });
   fireEvent.click(allow);
   expect(respond).not.toHaveBeenCalled();
@@ -292,7 +292,7 @@ it("ignores a previous session's delayed readiness when switching sessions", asy
   const respond = vi.fn();
   const { rerender } = render(<InteractionCard sessionId="old" interaction={shellInteraction} respond={respond} />);
   rerender(<InteractionCard sessionId="new" interaction={shellInteraction} respond={respond} />);
-  await screen.findByRole("button", { name: "Initialize / retry (administrator)" });
+  await screen.findByRole("button", { name: "Set up Microsoft MXC" });
   finish(readyGrants);
   await waitFor(() => expect((screen.getByRole("button", { name: /Allow once/i }) as HTMLButtonElement).disabled).toBe(true));
   fireEvent.keyDown(screen.getByRole("alert"), { key: "Enter", altKey: true });
@@ -555,7 +555,7 @@ it("hides ready macOS sandbox cards, shows unready sandbox cards, and collapses 
   const winFailed: Grants = { ...readyGrants, grants: [], sandbox: { available: false, state: "failed", provider: "Windows", platform: "win32" } };
   rerender(<PermissionsPanel sessionId="s" grants={winFailed} update={vi.fn()} interactionMode="agent" permissionMode="default" />);
   expect(document.querySelector(".pm-notices .sandbox-card")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Initialize / retry (administrator)" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Set up Microsoft MXC" })).toBeTruthy();
 });
 
 it("labels every risk flag the runtime sends instead of showing raw keys", () => {

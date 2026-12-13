@@ -381,7 +381,7 @@ def test_run_turn_records_dict_usage():
     content, usage = agent._run_turn()
     assert content.content == "ok"
     assert usage == UsageRecord(
-        prompt_tokens=11, completion_tokens=1541, unpriced_requests=1, total_tokens=1552
+        prompt_tokens=11, completion_tokens=1541, reasoning_tokens=1426, unpriced_requests=1, total_tokens=1552
     )
 
 

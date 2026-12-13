@@ -36,4 +36,4 @@ If a tool call would put a private [memory](how-memory-works.md#what-can-leave-t
 
 ## Check that the sandbox works
 
-Run `wright --sandbox-status`. On Windows 11, run `wright --sandbox-setup` once, accept the administrator prompt and check again. Commands stay blocked until setup succeeds. On Windows, allowing sandbox network access opens the whole network. For other problems, see [Troubleshooting](troubleshooting.md).
+Run `wright --sandbox-status`. On Windows 11 with [MXC ProcessContainer support](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md), use PowerShell 7 (required on ARM64, with Windows PowerShell 5.1 as a fallback on x64 if it passes setup). Install Node.js 24.21 or later in the 24.x line, or Node.js 26.8 or later, with npm. Run `wright --sandbox-setup` to install the Microsoft SDK and check PowerShell. If you have legacy sandbox accounts, run `wright --sandbox-cleanup` first. Commands stay blocked until setup succeeds. On Windows, allowing sandbox network access opens the whole network. For other problems, see [Troubleshooting](troubleshooting.md).

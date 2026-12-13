@@ -4,10 +4,10 @@ import socket
 import ssl
 import struct
 import threading
-import time
 
 import pytest
 
+from wright.infrastructure.runtime import egress_proxy
 from wright.infrastructure.runtime.egress_proxy import _tls_server_name, open_tcp_lease
 
 PUBLIC = "93.184.215.14"
@@ -188,7 +188,16 @@ def socks(lease, host, port):
     return sock, sock.recv(10)
 
 
-def test_socks5_uses_the_same_host_policy(proxy):
+def test_socks5_uses_the_same_host_policy(proxy, monkeypatch):
+    replies = []
+    original = egress_proxy._socks_reply
+
+    def record_reply(sock, code):
+        if code:
+            replies.append(lease.denials())
+        original(sock, code)
+
+    monkeypatch.setattr(egress_proxy, "_socks_reply", record_reply)
     lease = proxy(Decider({"github.com"}))
     sock, reply = socks(lease, "github.com", 22)
     assert reply[1] == 0
@@ -196,6 +205,7 @@ def test_socks5_uses_the_same_host_policy(proxy):
     assert sock.recv(4) == b"ping"
     _, reply = socks(lease, "gitlab.com", 22)
     assert reply[1] == 0x02
+    assert replies == [lease.denials()] and replies[0]
     assert {"host": "gitlab.com", "port": 22, "reason": "not allowed"} in lease.denials()
 
 
@@ -250,7 +260,7 @@ def test_closing_the_lease_ends_tunnels_and_refuses_new_connections(proxy):
     sock, _ = connect(lease, "pypi.org:443")
     lease.close()
     assert closed(sock)
-    time.sleep(0.05)
+    assert not lease._thread.is_alive()
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", lease.port), timeout=1)
 
