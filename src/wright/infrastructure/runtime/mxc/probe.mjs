@@ -49,6 +49,11 @@ async function verify(name, fn) {
     await fn();
     console.log("PASS", name);
   } catch (error) {
+    // Keep the legacy diagnostic visible on ARM, where Wright requires pwsh.
+    if (name === "powershell.exe" && os.machine().toLowerCase() === "arm64") {
+      console.warn("WARN Windows PowerShell 5.1 is unsupported on ARM64", error.message);
+      return;
+    }
     process.exitCode = 1;
     console.error("FAIL", name, error.message);
   }

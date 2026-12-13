@@ -63,9 +63,24 @@ def _find_tool(name):
     return next((p / name for p in paths if (p / name).is_file()), None)
 
 
+def _native_x64() -> bool:
+    # CI can run x64 Python under emulation on an ARM64 host.
+    process = ctypes.c_ushort()
+    machine = ctypes.c_ushort()
+    query = native.bind(native.kernel, "IsWow64Process2", [
+        native.w.HANDLE, ctypes.POINTER(ctypes.c_ushort), ctypes.POINTER(ctypes.c_ushort),
+    ])
+    native.check(query(-1, ctypes.byref(process), ctypes.byref(machine)))
+    return machine.value == 0x8664  # IMAGE_FILE_MACHINE_AMD64
+
+
 def _tools():
     node = _find_tool("node.exe")
-    shell = _find_tool("pwsh.exe") or _find_tool("powershell.exe")
+    shell = _find_tool("pwsh.exe")
+    if not shell:
+        if not _native_x64():
+            raise SandboxUnavailable("Microsoft MXC requires PowerShell 7 on Windows ARM64")
+        shell = _find_tool("powershell.exe")
     if not node or not shell:
         raise SandboxUnavailable("Microsoft MXC requires Node.js and PowerShell")
     return node.resolve(), shell.resolve()
@@ -123,7 +138,10 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
                        check=True, timeout=180, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL)
         with TemporaryDirectory() as tmp:
             scratch = Path(tmp).resolve()
-            request = _request(node, shell, "Write-Output WRIGHT_MXC_OK", scratch, scratch, scratch / "cwd", [], [], [], False)
+            probe = "Write-Output WRIGHT_MXC_OK"
+            if shell.name.lower() == "pwsh.exe":
+                probe = "if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'PowerShell 7 required' }\n" + probe
+            request = _request(node, shell, probe, scratch, scratch, scratch / "cwd", [], [], [], False)
             process = _start(node, request, scratch)
             try:
                 code = process.wait(timeout=25)

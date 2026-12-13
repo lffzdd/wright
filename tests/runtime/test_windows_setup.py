@@ -75,3 +75,17 @@ def test_mxc_drained_output_releases_scratch_and_keeps_cwd(tmp_path):
     assert not scratch.exists()
     assert handle.cwd_result().value == str(tmp_path)
     assert handle.terminate()
+
+
+@pytest.mark.parametrize("x64", [False, True])
+def test_legacy_powershell_only_on_native_x64(tmp_path, monkeypatch, x64):
+    tools = {name: tmp_path / name for name in ("node.exe", "powershell.exe")}
+    monkeypatch.setattr(sandbox, "_find_tool", tools.get)
+    monkeypatch.setattr(sandbox, "_native_x64", lambda: x64)
+    if x64:
+        assert sandbox._tools()[1] == tools["powershell.exe"]
+    else:
+        with pytest.raises(sandbox.SandboxUnavailable, match="PowerShell 7"):
+            sandbox._tools()
+    tools["pwsh.exe"] = tmp_path / "pwsh.exe"
+    assert sandbox._tools()[1] == tools["pwsh.exe"]

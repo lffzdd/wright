@@ -25,7 +25,9 @@ Windows 不导入 iTerm 专用的 POSIX 终端驱动；macOS 的 `libproc`
 Windows 11 的沙箱命令使用 Microsoft MXC ProcessContainer。执行前用
 `wright --sandbox-setup` 安装锁定版本的 SDK 并实际启动 PowerShell。需要支持
 ProcessContainer 的 Windows 11、npm、Node.js 24.21+（24 系列）或 26.8+
-以及 PowerShell，优先使用 PowerShell 7。初始化按用户安装在
+以及 PowerShell。ARM64 需要 PowerShell 7，即使 Python 通过 x64 模拟运行也一样。
+x64 优先使用 PowerShell 7，未安装时可以使用通过初始化检查的 Windows PowerShell 5.1。
+ARM64 兼容性检查仍运行 5.1 探测，仅作诊断。初始化按用户安装在
 `WRIGHT_HOME/sandbox/windows/mxc`，不改系统目录 ACL、不创建本地账户。
 旧安装需先运行 `wright --sandbox-cleanup`，仅清理旧账户、WFP 和 ACL 时需要管理员权限。
 
