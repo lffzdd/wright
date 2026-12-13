@@ -93,23 +93,23 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install Microsoft MXC SDK
         if: runner.os == 'Windows'
-        working-directory: scripts/mxc
+        working-directory: src/wright/infrastructure/runtime/mxc
         run: npm ci
       - name: Verify Windows MXC compatibility and isolation
         if: runner.os == 'Windows'
-        run: node scripts/mxc/probe.mjs
+        run: node src/wright/infrastructure/runtime/mxc/probe.mjs
       - name: Use x64 Python for dependencies without Windows ARM wheels
         if: runner.os == 'Windows'
         run: echo "UV_PYTHON=cpython-3.12-windows-x86_64-none" >> $env:GITHUB_ENV
       - run: uv sync
-      - name: Windows administrator initialization
+      - name: Initialize Microsoft MXC
         id: windows_setup
         if: runner.os == 'Windows'
         shell: pwsh
-        run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(elevated=True); assert result['available'], result"
+        run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
-      - name: Clean up Windows accounts and owned ACLs
+      - name: Clean up Microsoft MXC
         if: always() && runner.os == 'Windows' && steps.windows_setup.outcome != 'skipped'
         shell: pwsh
-        run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; initialize(cleanup=True, elevated=True)"
+        run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; initialize(cleanup=True)"

@@ -13,8 +13,7 @@ def test_failed_setup_preserves_child_cleanup_journal(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "runtime_dir", lambda: tmp_path)
     monkeypatch.setattr(sandbox.native, "current_sid", lambda: "owner")
     monkeypatch.setattr(sandbox.native, "private_directory", lambda *args: None)
-    monkeypatch.setattr(sandbox.native, "protect", lambda *args, **kwargs: b"test")
-    monkeypatch.setattr(sandbox, "_safe_runtime_roots", list)
+    sandbox._write_state({"accounts": {"offline": "old"}})
 
     def fail_setup(argv, **kwargs):
         state = sandbox._read()
@@ -24,7 +23,7 @@ def test_failed_setup_preserves_child_cleanup_journal(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fail_setup)
     with pytest.raises(sandbox.SandboxUnavailable, match="ACL denied"):
-        sandbox.initialize(elevated=True)
+        sandbox.initialize(cleanup=True, elevated=True)
     assert sandbox._read()["account_sids"] == {"offline": "test-sid"}
 
 
@@ -52,3 +51,12 @@ def test_cleanup_removes_owned_entry(tmp_path, monkeypatch, deny):
     assert writes == [str(tmp_path)]
     sandbox.native.acl(str(tmp_path), identity, 0, remove=True)
     assert writes == [str(tmp_path)]
+
+
+def test_mxc_without_setup_refuses_launch(tmp_path, monkeypatch):
+    monkeypatch.setattr(sandbox, "runtime_dir", lambda: tmp_path)
+    assert sandbox.status()["provider"] == "Microsoft MXC"
+    assert not sandbox.status()["available"]
+    with pytest.raises(sandbox.SandboxUnavailable, match="MXC"):
+        sandbox.launch("echo hello", None, tmp_path, tmp_path / "cwd")
+    assert not list(tmp_path.iterdir())

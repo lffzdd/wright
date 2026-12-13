@@ -1,3 +1,4 @@
+import { desktop } from "./policy.mjs";
 // Exercise actual tools and isolation. Platform discovery alone is insufficient.
 import { getPlatformSupport, run, spawn } from "@microsoft/mxc-sdk/v1";
 import assert from "node:assert/strict";
@@ -18,19 +19,14 @@ assert.equal(support.isolationTier, "base-container");
 const python = execFileSync("uv", ["run", "--no-project", "python", "-c", "import sys;print(sys._base_executable)"],
   { encoding: "utf8" }).trim();
 const where = name => execFileSync("where.exe", [name], { encoding: "utf8" }).split(/\r?\n/)[0];
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "wright-mxc-"));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "wright-mxc-")));
 const dir = name => path.join(root, name);
 const server = net.createServer(socket => socket.end());
 const request = (exe, args, online = false) => {
   const mode = online ? "allow" : "deny";
   return {
     command: `"${exe}" ${args}`,
-    // Console tools importing USER32 need initialization on the isolated desktop.
-    containment: {
-      type: "processcontainer",
-      config: { ui: { isolation: "container", desktopSystemControl: false, systemSettings: "none", ime: false } },
-    },
-    ui: { disable: false, clipboard: "none", allowInputInjection: false },
+    ...desktop,
     workingDirectory: dir("work"),
     filesystem: {
       readwritePaths: [dir("work")],
