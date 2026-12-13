@@ -15,7 +15,7 @@ assert(process.platform === "win32" && support.availableMethods.includes("proces
   support.reason || "Windows ProcessContainer unavailable");
 assert.equal(support.isolationTier, "base-container");
 
-const python = execFileSync("uv", ["run", "python", "-c", "import sys;print(sys._base_executable)"],
+const python = execFileSync("uv", ["run", "--no-project", "python", "-c", "import sys;print(sys._base_executable)"],
   { encoding: "utf8" }).trim();
 const where = name => execFileSync("where.exe", [name], { encoding: "utf8" }).split(/\r?\n/)[0];
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "wright-mxc-"));

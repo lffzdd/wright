@@ -86,7 +86,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ runner.os == 'Windows' && '24.24.0' || '22' }}
-      - run: uv sync
       - name: Linux sandbox dependencies
         if: runner.os == 'Linux'
         run: |
@@ -99,6 +98,10 @@ jobs:
       - name: Verify Windows MXC compatibility and isolation
         if: runner.os == 'Windows'
         run: node scripts/mxc/probe.mjs
+      - name: Use x64 Python for dependencies without Windows ARM wheels
+        if: runner.os == 'Windows'
+        run: echo "UV_PYTHON=cpython-3.12-windows-x86_64-none" >> $env:GITHUB_ENV
+      - run: uv sync
       - name: Windows administrator initialization
         id: windows_setup
         if: runner.os == 'Windows'
