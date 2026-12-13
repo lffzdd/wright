@@ -36,3 +36,21 @@ Windows 尚未接入 Shell 出口代理：沙箱命令要么离线，要么经�
 `tests/test_file_lock.py` 验证真实进程互斥、等待释放、崩溃释放和异常清理。
 `tests/test_startup.py` 在独立解释器中验证 CLI 帮助命令及 Web 首页响应，
 使用临时 `WRIGHT_HOME`，不发起模型请求。
+
+## Microsoft MXC 兼容性检查
+
+在项目根目录使用 Node.js 24.24.0、uv 和 Git 运行以下命令。
+
+```powershell
+npm ci --prefix scripts/mxc
+node scripts/mxc/probe.mjs
+```
+
+检查使用微软 SDK 的 ProcessContainer，在临时目录中验证读写、只读、禁止访问、
+目录联接、回环网络开关、工具启动和进程树取消。它不会创建系统账户或调整系统目录权限。
+回环测试只能验证本机通信，不能单独证明公网出口已隔离。SDK 报告可用也不能保证
+PowerShell、Git 和 Node 能启动。检查失败时应保留具体失败项。
+
+兼容性检查独立于 Wright 的执行后端。迁移前仍需运行原生隔离验收。
+Windows Server 上的清理回归测试不能替代 Windows 11 的原生测试。
+参考 [MXC 支持的系统版本](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md)。

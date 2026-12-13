@@ -58,11 +58,20 @@ jobs:
       - name: Verify committed assets are up to date
         run: git diff --exit-code -- src/wright/interfaces/web/static
 
+  windows-recovery:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv run pytest -q -n0 tests/runtime/test_windows_setup.py
+
   native-sandbox:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-15, windows-11-arm]
     runs-on: ${{ matrix.os }}
     env:
       WRIGHT_SANDBOX_INTEGRATION: "1"
@@ -83,9 +92,6 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y bubblewrap ripgrep
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Windows bootstrap recovery tests
-        if: runner.os == 'Windows'
-        run: uv run pytest -q -n0 tests/runtime/test_windows_setup.py
       - name: Install Microsoft MXC SDK
         if: runner.os == 'Windows'
         working-directory: scripts/mxc
