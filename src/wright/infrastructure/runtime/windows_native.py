@@ -1,8 +1,4 @@
-"""Small Win32 binding shared with the trusted Windows command runner.
-
-This file deliberately has no Wright or third-party imports. The runner is
-copied to protected runtime storage and executed with the base interpreter.
-"""
+"""Win32 bindings for host process ownership and legacy sandbox cleanup."""
 
 from __future__ import annotations
 
@@ -157,86 +153,6 @@ def assign_job(job, process):
 def terminate_job(job):
     terminate = bind(kernel, "TerminateJobObject", [w.HANDLE, w.UINT])
     check(terminate(job, 1))
-
-
-def logon_process(username, password, executable, commandline, cwd):
-    start = STARTUP()
-    start.cb = c.sizeof(start)
-    process = PROCESS()
-    create = bind(security, "CreateProcessWithLogonW", [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, w.DWORD, w.LPCWSTR,
-                 w.LPWSTR, w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(STARTUP), c.POINTER(PROCESS)])
-    check(create(username, ".", password, 0, executable, c.create_unicode_buffer(commandline),
-                 0x08000004, None, cwd, c.byref(start), c.byref(process)))
-    return process
-
-
-def restricted_process(commandline, cwd, environment, identities, owners, output_handle, input_handle):
-    open_token = bind(security, "OpenProcessToken", [w.HANDLE, w.DWORD, c.POINTER(w.HANDLE)])
-    current = bind(kernel, "GetCurrentProcess", [], w.HANDLE)
-    token = w.HANDLE()
-    restricted = w.HANDLE()
-    pointers = []
-    check(open_token(current(), 0xF01FF, c.byref(token)))
-    try:
-        for identity in identities:
-            sid = c.c_void_p()
-            check(convert_sid(identity, c.byref(sid)))
-            pointers.append(sid)
-        entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 4) for pointer in pointers))
-        restrict = bind(security, "CreateRestrictedToken", [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD,
-                       c.c_void_p, w.DWORD, c.POINTER(SID_ATTRIBUTES), c.POINTER(w.HANDLE)])
-        check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)))
-        # New files must be accessible in both access-check passes.
-        sd = c.c_void_p()
-        convert = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p])
-        check(convert("D:" + "".join(f"(A;;FA;;;{identity})" for identity in (identities[-1], *owners)), 1, c.byref(sd), None))
-        try:
-            present = w.BOOL()
-            defaulted = w.BOOL()
-            dacl = c.c_void_p()
-            get_dacl = bind(security, "GetSecurityDescriptorDacl", [c.c_void_p, c.POINTER(w.BOOL), c.POINTER(c.c_void_p), c.POINTER(w.BOOL)])
-            check(get_dacl(sd, c.byref(present), c.byref(dacl), c.byref(defaulted)))
-            set_token = bind(security, "SetTokenInformation", [w.HANDLE, c.c_int, c.c_void_p, w.DWORD])
-            check(set_token(restricted, 6, c.byref(dacl), c.sizeof(dacl)))
-        finally:
-            local_free(sd)
-        start = STARTUP()
-        start.cb = c.sizeof(start)
-        start.flags = 0x100
-        start.stdin = input_handle
-        start.stdout = output_handle
-        start.stderr = output_handle
-        process = PROCESS()
-        create = bind(security, "CreateProcessAsUserW", [w.HANDLE, w.LPCWSTR, w.LPWSTR, c.c_void_p, c.c_void_p,
-                      w.BOOL, w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(STARTUP), c.POINTER(PROCESS)])
-        block = c.create_unicode_buffer("\0".join(f"{key}={value}" for key, value in sorted(environment.items())) + "\0\0")
-        check(create(restricted, None, c.create_unicode_buffer(commandline), None, None, True,
-                     0x08000400, block, cwd, c.byref(start), c.byref(process)))
-        return process
-    finally:
-        close(token)
-        if restricted:
-            close(restricted)
-        for pointer in pointers:
-            local_free(pointer)
-
-
-class BLOB(c.Structure):
-    _fields_ = [("size", w.DWORD), ("data", c.POINTER(c.c_ubyte))]
-
-
-def protect(data: bytes, decrypt=False, machine=False) -> bytes:
-    crypt = c.WinDLL("crypt32", use_last_error=True)
-    source_data = (c.c_ubyte * len(data)).from_buffer_copy(data)
-    source = BLOB(len(data), source_data)
-    target = BLOB()
-    function = bind(crypt, "CryptUnprotectData" if decrypt else "CryptProtectData",
-                    [c.POINTER(BLOB), c.c_void_p, c.c_void_p, c.c_void_p, c.c_void_p, w.DWORD, c.POINTER(BLOB)])
-    check(function(c.byref(source), None, None, None, None, 5 if machine and not decrypt else 1, c.byref(target)))
-    try:
-        return c.string_at(target.data, target.size)
-    finally:
-        local_free(target.data)
 
 
 def current_sid() -> str:

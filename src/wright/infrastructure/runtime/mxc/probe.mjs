@@ -34,7 +34,7 @@ const request = (exe, args, online = false) => {
       deniedPaths: [dir("work/secret")],
     },
     network: { egress: { default: mode }, ingress: { hostLoopback: mode } },
-    timeoutMs: 12000,
+    timeoutMs: 45000,
   };
 };
 async function verify(name, fn) {
@@ -48,7 +48,7 @@ async function verify(name, fn) {
 }
 async function execute(config) {
   const result = await run(config);
-  assert(!result.timedOut);
+  assert(!result.timedOut, "launch timed out after 45 seconds");
   assert.equal(result.exitCode, 0, `0x${(result.exitCode >>> 0).toString(16)} ${result.stderr.slice(0, 500)}`);
   return result.stdout.trim();
 }
