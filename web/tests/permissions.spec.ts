@@ -73,7 +73,7 @@ test("Shell setup is required before approval; network can be once or a sandbox 
   await expect(card.getByRole("button", { name: /Allow once/i })).toBeDisabled();
   await expect(card.getByRole("button", { name: /Deny/ })).toBeEnabled();
   await page.screenshot({ path: "test-results/permission-shell-setup.png", fullPage: true });
-  await card.getByRole("button", { name: "Initialize / retry (administrator)" }).click();
+  await card.getByRole("button", { name: "Set up Microsoft MXC" }).click();
   await expect(card.getByRole("button", { name: /Allow once/i })).toBeEnabled();
   expect(await page.evaluate(() => (window as unknown as { decisions: unknown[] }).decisions.length)).toBe(0);
   await card.getByRole("button", { name: "More options" }).click();
