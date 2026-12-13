@@ -21,8 +21,6 @@ def run(request_path):
         return "'" + str(value).replace("'", "''") + "'"
     script.write_text(
         "$ErrorActionPreference = 'Continue'\n[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n$OutputEncoding = [Console]::OutputEncoding\n$global:LASTEXITCODE = 0\n"
-        f"New-PSDrive -Name Wright -PSProvider FileSystem -Root {quote(request['cwd'])} -ErrorAction Stop | Out-Null\n"
-        "Set-Location Wright:/ -ErrorAction Stop\n"
         f"& {quote(command_file)}\n"
         "$wright_ok = $?\n$wright_exit = $global:LASTEXITCODE\n"
         f"[IO.File]::WriteAllText({quote(request['cwd_file'])}, (Get-Location).ProviderPath)\n"
@@ -30,19 +28,18 @@ def run(request_path):
         encoding="utf-8-sig",
     )
     argv = [request["shell"], "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
-    with native.package_profile(request["package"], request["sid"]):
-        with open(request["output"], "wb", buffering=0) as output, open("NUL", "rb", buffering=0) as stdin:
-            os.set_inheritable(output.fileno(), True)
-            os.set_inheritable(stdin.fileno(), True)
-            process = native.appcontainer_process(subprocess.list2cmdline(argv), request["cwd"], request["environment"], request["sid"], request["capabilities"], msvcrt.get_osfhandle(output.fileno()), msvcrt.get_osfhandle(stdin.fileno()))
-        native.close(process.thread)
-        try:
-            native.wait(process.process, 0xFFFFFFFF)
-            code = native.w.DWORD()
-            native.check(native.exit_code(process.process, native.c.byref(code)))
-            return code.value
-        finally:
-            native.close(process.process)
+    with open(request["output"], "wb", buffering=0) as output, open("NUL", "rb", buffering=0) as stdin:
+        os.set_inheritable(output.fileno(), True)
+        os.set_inheritable(stdin.fileno(), True)
+        process = native.restricted_process(subprocess.list2cmdline(argv), request["cwd"], request["environment"], request["identities"], request["owners"], msvcrt.get_osfhandle(output.fileno()), msvcrt.get_osfhandle(stdin.fileno()))
+    native.close(process.thread)
+    try:
+        native.wait(process.process, 0xFFFFFFFF)
+        code = native.w.DWORD()
+        native.check(native.exit_code(process.process, native.c.byref(code)))
+        return code.value
+    finally:
+        native.close(process.process)
 
 
 if __name__ == "__main__":

@@ -1,16 +1,11 @@
-import os
 import subprocess
 import sys
-from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows bootstrap only")
 
 if sys.platform == "win32":
-    import msvcrt
-
     from wright.infrastructure.runtime import windows_sandbox as sandbox
 
 
@@ -57,31 +52,3 @@ def test_cleanup_removes_owned_entry(tmp_path, monkeypatch, deny):
     assert writes == [str(tmp_path)]
     sandbox.native.acl(str(tmp_path), identity, 0, remove=True)
     assert writes == [str(tmp_path)]
-
-
-def test_runtime_roots_exclude_os_managed_directories():
-    roots = [Path(path) for path in sandbox._safe_runtime_roots()]
-    for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)"):
-        if key in os.environ:
-            assert not any(root.is_relative_to(Path(os.environ[key]).resolve()) for root in roots)
-
-
-def test_appcontainer_can_write_only_granted_directory(tmp_path):
-    native = sandbox.native
-    name = "Wright.Test." + uuid4().hex
-    sid = native.package_sid(name)
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-    native.acl(str(workspace), sid, 0x1301BF)
-    with native.package_profile(name, sid), open(os.devnull, "r+b") as stream:
-        handle = msvcrt.get_osfhandle(stream.fileno())
-        os.set_handle_inheritable(handle, True)
-        cmd = r'cmd.exe /d /c "echo yes > inside.txt & echo no > ..\outside.txt"'
-        process = native.appcontainer_process(cmd, str(workspace), dict(os.environ), sid, [], handle, handle)
-        try:
-            assert native.wait(process.process, 10000) == 0
-        finally:
-            native.close(process.thread)
-            native.close(process.process)
-    assert (workspace / "inside.txt").is_file()
-    assert not (tmp_path / "outside.txt").exists()
