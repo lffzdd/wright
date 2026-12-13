@@ -1,4 +1,9 @@
 name: CI
+run-name: CI - ${{ github.event.pull_request.number || 'main' }} - ${{ github.event.pull_request.base.sha || github.sha }}
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 on:
   push:
@@ -6,7 +11,58 @@ on:
   pull_request:
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      python: ${{ steps.scope.outputs.python }}
+      web: ${{ steps.scope.outputs.web }}
+      native: ${{ steps.scope.outputs.native }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python=true web=true native=true
+          # The run title records the base at dispatch, even after main advances.
+          if [[ -n "$PR" ]] && runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=100" \
+              --jq '.workflow_runs[] | [.display_title, .head_sha] | @tsv'); then
+            while IFS=$'\t' read -r title sha; do
+              [[ "$title" == "CI - $PR - $BASE" && "$sha" != "$HEAD_SHA" ]] || continue
+              git merge-base --is-ancestor "$sha" "$HEAD_SHA" || continue
+              [[ "$(git merge-base "$sha" "$BASE")" == "$(git merge-base "$HEAD_SHA" "$BASE")" ]] || continue
+              git diff --no-renames --name-only -z "$sha" "$HEAD_SHA" > "$RUNNER_TEMP/paths"
+              echo "Comparing with successful commit $sha on base $BASE"
+              python=false web=false native=false
+              while IFS= read -r -d '' path; do
+                case "$path" in
+                  docs/*.md|CONTRIBUTING*.md|README*.md) ;;
+                  web/*.json|src/wright/interfaces/web/static/*) web=true python=true ;;
+                  web/*) web=true ;;
+                  tests/runtime/*|tests/conftest.py|tests/*helpers.py|src/*) python=true native=true ;;
+                  tests/*|scripts/smoke_*.py) python=true ;;
+                  *) python=true web=true native=true ;;
+                esac
+              done < "$RUNNER_TEMP/paths"
+              break
+            done <<< "$runs"
+          fi
+          printf 'python=%s\nweb=%s\nnative=%s\n' "$python" "$web" "$native" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,12 +87,16 @@ jobs:
           uv run python scripts/smoke_subagent.py
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci
         working-directory: web
@@ -50,7 +110,7 @@ jobs:
         run: npm run build
         working-directory: web
       - name: Browser dependencies
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --only-shell chromium
         working-directory: web
       - name: Browser interaction tests
         run: npm run test:e2e
@@ -59,6 +119,8 @@ jobs:
         run: git diff --exit-code -- src/wright/interfaces/web/static
 
   windows-recovery:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +130,8 @@ jobs:
       - run: uv run pytest -q -n0 tests/runtime/test_windows_setup.py
 
   windows-mxc-compatibility:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: windows-11-arm
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +141,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.24.0"
+          cache: npm
+          cache-dependency-path: src/wright/infrastructure/runtime/mxc/package-lock.json
       - name: Install Microsoft MXC SDK
         working-directory: src/wright/infrastructure/runtime/mxc
         run: npm ci
@@ -84,6 +150,8 @@ jobs:
         run: node src/wright/infrastructure/runtime/mxc/probe.mjs
 
   native-sandbox:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -102,6 +170,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ runner.os == 'Windows' && '24.24.0' || '22' }}
+          cache: ${{ runner.os == 'Windows' && 'npm' || '' }}
+          cache-dependency-path: src/wright/infrastructure/runtime/mxc/package-lock.json
       - name: Linux sandbox dependencies
         if: runner.os == 'Linux'
         run: |
