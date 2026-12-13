@@ -26,3 +26,29 @@ def test_failed_setup_preserves_child_cleanup_journal(tmp_path, monkeypatch):
     with pytest.raises(sandbox.SandboxUnavailable, match="ACL denied"):
         sandbox.initialize(elevated=True)
     assert sandbox._read()["account_sids"] == {"offline": "test-sid"}
+
+
+def test_cleanup_does_not_rewrite_unchanged_acl(tmp_path, monkeypatch):
+    # Setup journals before applying an ACL, so a failed grant can be absent.
+    writes = []
+    monkeypatch.setattr(sandbox.native, "set_acl", lambda *args: writes.append(args) or 5)
+    sandbox.native.acl(str(tmp_path), "S-1-5-21-123456-234567-345678-1001", 0, remove=True)
+    assert not writes
+
+
+@pytest.mark.parametrize("deny", [False, True])
+def test_cleanup_removes_owned_entry(tmp_path, monkeypatch, deny):
+    identity = "S-1-5-21-123456-234567-345678-1001"
+    sandbox.native.acl(str(tmp_path), identity, 0x1200A9, deny=deny)
+    writes = []
+    original = sandbox.native.set_acl
+
+    def record_write(*args):
+        writes.append(args[0])
+        return original(*args)
+
+    monkeypatch.setattr(sandbox.native, "set_acl", record_write)
+    sandbox.native.acl(str(tmp_path), identity, 0, remove=True)
+    assert writes == [str(tmp_path)]
+    sandbox.native.acl(str(tmp_path), identity, 0, remove=True)
+    assert writes == [str(tmp_path)]

@@ -77,6 +77,28 @@ def check(value, message="Windows sandbox operation failed"):
     return value
 
 
+def _remove_explicit_entries(dacl, sid):
+    """REVOKE_ACCESS leaves deny ACEs behind. Edit only this SID in the local copy."""
+    if not dacl:
+        return False
+    size_info = (w.DWORD * 3)()
+    info = bind(security, "GetAclInformation", [c.c_void_p, c.c_void_p, w.DWORD, c.c_int])
+    check(info(dacl, size_info, c.sizeof(size_info), 2))  # AclSizeInformation
+    get_ace = bind(security, "GetAce", [c.c_void_p, w.DWORD, c.POINTER(c.c_void_p)])
+    equal = bind(security, "EqualSid", [c.c_void_p, c.c_void_p])
+    delete = bind(security, "DeleteAce", [c.c_void_p, w.DWORD])
+    changed = False
+    for index in reversed(range(size_info[0])):
+        ace = c.c_void_p()
+        check(get_ace(dacl, index, c.byref(ace)))
+        kind, flags = c.string_at(ace, 2)
+        # ACCESS_ALLOWED_ACE and ACCESS_DENIED_ACE have a header and mask before SidStart.
+        if kind in (0, 1) and not flags & 0x10 and equal(ace.value + 8, sid):
+            check(delete(dacl, index))
+            changed = True
+    return changed
+
+
 def acl(path: str, identity: str, mask: int, *, deny=False, remove=False, registry=False):
     """Change only this capability's ACE; never restore a stale whole DACL."""
     sid = c.c_void_p()
@@ -89,12 +111,19 @@ def acl(path: str, identity: str, mask: int, *, deny=False, remove=False, regist
         error = get_acl(path, object_type, 4, None, None, c.byref(old), None, c.byref(descriptor))
         if error:
             raise c.WinError(error)
-        entry = ACCESS(mask, 4 if remove else (3 if deny else 1), 3 if not registry else 2,
-                       TRUSTEE(None, 0, 0, 1, sid))
-        error = merge_acl(1, c.byref(entry), old, c.byref(new))
-        if error:
-            raise c.WinError(error)
-        error = set_acl(path, object_type, 4, None, None, new, None)
+        if remove:
+            # The setup journal is written before the grant, which may have failed.
+            if not _remove_explicit_entries(old, sid):
+                return
+            updated = old
+        else:
+            entry = ACCESS(mask, 3 if deny else 1, 3 if not registry else 2,
+                           TRUSTEE(None, 0, 0, 1, sid))
+            error = merge_acl(1, c.byref(entry), old, c.byref(new))
+            if error:
+                raise c.WinError(error)
+            updated = new
+        error = set_acl(path, object_type, 4, None, None, updated, None)
         if error:
             raise c.WinError(error)
     finally:
