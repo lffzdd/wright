@@ -18,9 +18,9 @@ from .manager import MemoryManager
 from .service import MemoryServiceError
 
 _KIND_HELP = (
-    "preference: how the user likes things done. constraint: a rule that must hold. "
-    "fact: true about the user, a person or the project and not obvious from the code. "
-    "feedback: a correction or confirmation the user gave about your work, with the reason. "
+    "feedback: a correction to your behavior, even when phrased as a future rule. Preserve the reason. "
+    "preference: how the user likes things done. constraint: a binding project or process rule. "
+    "fact: a personal attribute (including a health detail with explicit consent), object or project detail. "
     "reference: where an external resource lives and what it is for."
 )
 
@@ -97,7 +97,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         fact_id = str(args.get("id") or "")
-        user_texts, tool_texts = manager.turn_sources()
         pin = args.get("pin")
         tier = None if pin is None else ("pinned" if pin else "indexed")
         markers = args.get("markers")
@@ -111,8 +110,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 kind=args.get("kind"),
                 tier=tier,
                 markers=[str(item) for item in markers] if isinstance(markers, list) else None,
-                user_texts=user_texts,
-                external_texts=tool_texts,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
@@ -233,20 +230,27 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             parameters={
                 "type": "object",
                 "properties": {
-                    "content": {"type": "string", "description": "The fact, readable on its own."},
+                    "content": {"type": "string", "description": "Keep related details of one decision together. Use original wording even if replying in another language. No extra rules."},
                     "kind": {"type": "string", "enum": list(FACT_KINDS), "description": _KIND_HELP},
-                    "subject": {"type": "string", "enum": list(FACT_SUBJECTS), "default": "other"},
+                    "subject": {
+                        "type": "string", "enum": list(FACT_SUBJECTS),
+                        "description": (
+                            "user for the user's attributes, preferences or feedback, even in one repo. "
+                            "project for properties of the bound repository or team, including its contacts and names. "
+                            "In personal spaces choose other for objects, places and plans, even if considered a project."
+                        ),
+                    },
                     "why": {"type": "string", "description": "Why it matters or when it applies."},
                     "space": {"type": "string", "description": space_help},
                     "markers": {
                         "type": "array", "items": {"type": "string"},
                         "description": "Distinctive names, hostnames or code names in the fact. They keep it from leaking.",
                     },
-                    "pin": {"type": "boolean", "default": False, "description": "Show in full in every conversation."},
+                    "pin": {"type": "boolean", "default": False, "description": "Only when asked to pin or preserving a pin. Check the returned tier."},
                     "supersedes": {"type": "string", "description": "Id of an older fact this one replaces."},
                     "sensitive": {"type": "boolean", "default": False, "description": "Mark as sensitive even if the rules would not."},
                 },
-                "required": ["content", "kind"],
+                "required": ["content", "kind", "subject"],
                 "additionalProperties": False,
             },
             call=write,
@@ -255,12 +259,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_update",
-            description="Change an existing fact. Use memory_forget to remove one, and memory_write with supersedes when the old fact became false.",
+            description="Change metadata or pin an existing fact. To change its content use memory_write with supersedes.",
             parameters={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
-                    "content": {"type": "string"},
                     "why": {"type": "string"},
                     "kind": {"type": "string", "enum": list(FACT_KINDS)},
                     "markers": {"type": "array", "items": {"type": "string"}},
@@ -295,7 +298,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "properties": {
                     "query": {"type": "string", "description": "Words to look for; empty lists the newest."},
                     "spaces": {
-                        "description": '"current" (default), "all", or a list of spaces such as ["global", "repo", "装修"].',
+                        "description": (
+                            'Omit for the current scope. An empty result means unknown. Only use "all" or a list '
+                            'of other spaces if the user explicitly asked to search beyond this scope. '
+                            'Another repository cannot answer questions about this one.'
+                        ),
                         "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
                     },
                     "types": {"type": "array", "items": {"type": "string", "enum": list(_SEARCH_TYPES)}},

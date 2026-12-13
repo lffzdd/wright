@@ -57,6 +57,7 @@ from ...domain.policy.memory import (
     extract_markers,
     fact_lifecycle,
     find_secrets,
+    has_remember_intent,
     infer_origin,
     normalize_for_match,
     normalize_markers,
@@ -64,6 +65,11 @@ from ...domain.policy.memory import (
     tokenize,
 )
 from ...domain.policy.memory.extract import can_extractor_supersede
+from ...domain.policy.memory.write import (
+    can_agent_supersede,
+    looks_sensitive,
+    review_sensitive_write,
+)
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
 logger = get_logger(__name__)
@@ -190,7 +196,8 @@ class MemoryService:
             return WriteOutcome("rejected", message="invalid sensitivity")
 
         # 1. credentials never enter memory
-        secrets = find_secrets("\n".join([content, why, *request.markers]))
+        fields = (content, why, *request.markers)
+        secrets = find_secrets("\n".join(fields))
         if secrets:
             return WriteOutcome("rejected", message=f"looks like a credential ({secrets[0][0]}); credentials are never stored")
 
@@ -216,19 +223,29 @@ class MemoryService:
 
         # 4. how private it is
         sensitivity = classify_sensitivity(
-            content,
+            "\n".join(fields),
             subject=subject,  # type: ignore[arg-type]
             space_type=space_type,
             hint=request.sensitivity_hint or None,  # type: ignore[arg-type]
         )
-        if sensitivity == "sensitive" and origin not in USER_ORIGINS:
-            return WriteOutcome(
-                "needs_user",
-                message=(
-                    "this looks like sensitive personal information (health, money, relationships, beliefs, "
-                    "legal or identity documents). It is only stored when the user explicitly asks; ask them first"
-                ),
+        omitted_reason = False
+        if sensitivity == "sensitive":
+            decision = review_sensitive_write(
+                content, why=why, markers=request.markers, origin=origin,
+                actor=request.actor, user_texts=request.user_texts,
             )
+            if decision == "omit_reason":
+                why = ""
+                omitted_reason = True
+            if decision == "needs_user":
+                message = "This sensitive information was not saved. Ask the user before saving this detail."
+                if request.actor == "agent" and has_remember_intent(request.user_texts, sensitive_only=True):
+                    message = (
+                        "This sensitive information was not saved. If the user explicitly asked to keep this exact detail, "
+                        "retry once using only their verbatim statement, without additions, examples, why or markers. "
+                        "Keep sensitive=true. Otherwise or if that fails, ask the user."
+                    )
+                return WriteOutcome("needs_user", message=message)
         moved_to = ""
         if sensitivity == "sensitive" and space_type == "repo":
             space_id, moved_to = GLOBAL_SPACE_ID, GLOBAL_SPACE_ID
@@ -246,6 +263,10 @@ class MemoryService:
                 return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
             if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
                 return WriteOutcome("rejected", message="automatic extraction cannot replace this fact")
+            if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
+                return WriteOutcome(
+                    "rejected", message="cannot verify this correction; use the same space and the user's own wording",
+                )
         candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
         scored = sorted(
             ((similarity(content, item.content), item) for item in candidates if item.id != request.supersedes),
@@ -257,7 +278,7 @@ class MemoryService:
             return WriteOutcome(
                 "duplicate",
                 fact=existing,
-                message=f"{existing.id} already says this; update it with memory_update instead of writing again",
+                message=f"{existing.id} already says this; no write needed. For changes use memory_write with supersedes",
             )
         related = tuple(item for score, item in scored[:3] if score >= RELATED_SIMILARITY)
 
@@ -297,6 +318,10 @@ class MemoryService:
             )
             return WriteOutcome("quarantined", fact=fact, message=message, related=related)
         notes = [f"saved {fact.id} ({fact.tier}, {fact.origin}, sensitivity={fact.sensitivity})"]
+        if omitted_reason:
+            notes.append("omitted the optional sensitive reason because it was not verified against the request")
+        if request.pin and tier != "pinned":
+            notes.append("not pinned: could not verify the user's wording; do not claim it was pinned or create a duplicate")
         if moved_to:
             notes.append("sensitive personal information is kept in the global space, not in a project")
         if related:
@@ -318,8 +343,6 @@ class MemoryService:
         tier: str | None = None,
         markers: Sequence[str] | None = None,
         shareable: bool | None = None,
-        user_texts: Sequence[str] = (),
-        external_texts: Sequence[str] = (),
     ) -> Fact:
         if actor == "extractor":
             raise MemoryServiceError("automatic extraction must use write_fact with supersedes")
@@ -331,6 +354,8 @@ class MemoryService:
         changes: dict[str, Any] = {}
         if content is not None:
             text = str(content).strip()
+            if actor != "user":
+                raise MemoryServiceError(f"to change content use memory_write with supersedes={fact_id} in the same space")
             if not text:
                 raise MemoryServiceError("content is empty; use memory_forget to remove a fact")
             if len(text) > MAX_FACT_CHARS:
@@ -338,29 +363,22 @@ class MemoryService:
             if find_secrets(text):
                 raise MemoryServiceError("looks like a credential; credentials are never stored")
             changes["content"] = text
-            origin = current.origin
-            if actor == "user":
-                origin = "user_stated"
-            elif actor == "agent":
-                inferred = infer_origin(text, user_texts=user_texts, external_texts=external_texts)
-                if inferred == "external":
-                    raise MemoryServiceError(
-                        "the new text comes from tool output, not from the user; write it as a new fact so it is quarantined"
-                    )
-                if inferred == "agent_inferred" and current.origin in USER_ORIGINS:
-                    origin = current.origin
-                else:
-                    origin = inferred
-            sensitivity = classify_sensitivity(
-                text, subject=current.subject, space_type=space_type_of(current.space_id), hint=current.sensitivity,
-            )
-            if sensitivity == "sensitive" and origin not in USER_ORIGINS:
-                raise MemoryServiceError("sensitive personal information is only stored when the user asks; ask them first")
-            changes["origin"] = origin
-            changes["sensitivity"] = sensitivity
+            changes["origin"] = "user_stated"
             changes["markers"] = tuple(normalize_markers([*current.markers, *extract_markers(text)]))
         if why is not None:
             changes["why"] = str(why).strip()[:MAX_WHY_CHARS]
+        if why is not None or markers is not None:
+            metadata = "\n".join([changes.get("why", ""), *(markers or ())])
+            if find_secrets(metadata):
+                raise MemoryServiceError("looks like a credential; credentials are never stored")
+            if actor != "user" and looks_sensitive(metadata):
+                raise MemoryServiceError("use memory_write with supersedes for sensitive details")
+        if actor == "user" and (content is not None or why is not None or markers is not None):
+            changes["sensitivity"] = classify_sensitivity(
+                "\n".join([changes.get("content", current.content), changes.get("why", current.why),
+                           *(markers if markers is not None else current.markers)]),
+                subject=current.subject, space_type=space_type_of(current.space_id), hint=current.sensitivity,
+            )
         if kind is not None:
             if kind not in FACT_KINDS:
                 raise MemoryServiceError(f"kind must be one of {', '.join(FACT_KINDS)}")

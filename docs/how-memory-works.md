@@ -29,7 +29,8 @@ A project is the folder the session started in. Changing directories in the shel
 ![Memories come from what you tell Wright, your corrections on the Memory page, the work it records and lessons it infers when a failure turns into a success.](assets/memory/sources.svg)
 
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
-- **You correct it.** On the **Memory** page, edit a fact, keep it always on or forget it.
+- **You express a lasting preference or make a decision.** Wright may save a clear preference, feedback on its work or a settled project rule even if you don’t say “remember.” Specify “only in this repository” or “just this time” when appropriate. Saving a sensitive fact, such as a health detail, requires an explicit request to remember that detail.
+- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. On the **Memory** page, you can edit a fact directly, keep it always on or forget it.
 - **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Turns that use a personal space or successfully forget a memory are excluded from project episodes and automatic extraction.
 - **It learns a lesson.** Wright can infer a project fact when the same command succeeds after another action or you express a lasting project requirement. It skips extraction if the agent already saved, updated or forgot a fact that turn. Extraction cannot replace facts you stated, confirmed or pinned. The fact must cite evidence from that turn, and a preference needs your own words.
 
@@ -45,7 +46,7 @@ An inferred fact starts on demand and links back to its episode. Wright can then
 
 Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. They stay the same for the whole session so the provider's prompt cache keeps working. Edits you make during a session take effect in the next one.
 
-For each message, Wright also picks a few facts and earlier episodes that match what you asked. The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
+Wright usually picks a few facts and earlier episodes that match what you asked. Standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 
 Picking memories and learning lessons can add model calls. To use a smaller model for them or turn them off, see `llm.memory_model`, `memory.recall` and `memory.auto_extract` in [Configuration](configuration.md). Exact limits are in the [technical design (Chinese)](architecture/memory.md).
 

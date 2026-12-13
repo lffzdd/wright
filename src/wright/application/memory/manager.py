@@ -374,16 +374,12 @@ class MemoryManager:
             self.meter.record_model_call("selection", status="skipped", reason_codes=("disabled",), attempts=0)
             return MemoryContextDTO(
                 space_ids=self.readable_space_ids, project_id=project_id, generation=self.service.generation,
+                selector_skip_reason="disabled",
             )
         try:
-            resident = build_resident(
-                self.service, space_ids=self.readable_space_ids,
-                current_space=self.current_space_id, now=self.service.clock(),
-            )
             context = prepare_turn_context(
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
-                exclude_fact_ids=resident.pinned_ids, include_recent=include_recent,
-                session_id=session_id, policy=self.episode_policy,
+                include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
             )
         except Exception as exc:
             logger.info("episode_recall failure_type=%s", type(exc).__name__)
@@ -406,7 +402,7 @@ class MemoryManager:
             self.meter.record_model_call(
                 "selection",
                 status="skipped",
-                reason_codes=("no_selector_call",),
+                reason_codes=(context.selector_skip_reason or "no_selector_call",),
                 attempts=0,
             )
             return

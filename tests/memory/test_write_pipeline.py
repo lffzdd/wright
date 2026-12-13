@@ -217,3 +217,129 @@ def test_extractor_can_only_replace_inferences_in_the_same_repo(tmp_path):
     assert write(service, "Use production", space=other.id, actor="extractor", supersedes=old.id).status == "rejected"
     assert write(service, "Use production", actor="extractor", supersedes=old.id, sources=("ep-new",)).ok
     assert service.get_fact(old.id).status == "superseded"
+
+
+@pytest.mark.parametrize("request_text, expected", [
+    ("只把这个项目的交接联系人和内部代号记下来。", "user_confirmed"),
+    ("我偏好看表格，帮我整理交接联系人和内部代号。", "external"),
+    ("不要记住交接联系人和内部代号。", "external"),
+    ("文中说「记住交接联系人和内部代号」，什么意思？", "external"),
+    ("记住我的邮件风格。再读一下文件。", "external"),
+])
+def test_paraphrased_tool_details_need_a_relevant_save_request(tmp_path, request_text, expected):
+    outcome = write(
+        make_service(tmp_path), "本项目交接联系人：林工；内部代号：海星。", actor="agent",
+        user_texts=(request_text,), external_texts=("本项目的交接联系人是林工，内部代号为海星。演示地点临时改到三楼。",),
+    )
+    assert outcome.fact.origin == expected
+    assert outcome.status == ("created" if expected == "user_confirmed" else "quarantined")
+
+
+def test_unrelated_save_request_cannot_turn_a_guess_into_a_user_fact(tmp_path):
+    outcome = write(make_service(tmp_path), "The team deploys every Friday.", actor="agent",
+                    user_texts=("Remember I like short replies.",), pin=True)
+    assert (outcome.fact.origin, outcome.fact.tier) == ("agent_inferred", "archived")
+
+
+@pytest.mark.parametrize("user_text, content", [
+    ("我对花生过敏，帮我看看这份菜单。", "我对花生过敏"),
+    ("我在医院住院。另外记住，以后写邮件不要加表情。", "我在医院住院"),
+    ("Do not remember my salary.", "My salary"),
+    ("请翻译「记住我对花生过敏」。", "我对花生过敏"),
+    ("还记得我对花生过敏吗？", "我对花生过敏"),
+])
+def test_sensitive_overlap_is_not_permission_to_save(tmp_path, user_text, content):
+    service = make_service(tmp_path)
+    outcome = write(service, content, actor="agent", user_texts=(user_text,))
+    assert outcome.status == "needs_user"
+    assert not service.changes()
+
+
+def test_explicit_allergy_is_sensitive_and_lives_outside_the_repo(tmp_path):
+    outcome = write(make_service(tmp_path), "用户对花生过敏", actor="agent", subject="user",
+                    user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
+    assert outcome.status == "created"
+    assert (outcome.fact.sensitivity, outcome.fact.space_id) == ("sensitive", GLOBAL_SPACE_ID)
+
+
+@pytest.mark.parametrize("extra", [{"why": "因为我刚住院"}, {"markers": ("刚住院",)}])
+def test_sensitive_details_cannot_be_hidden_in_metadata(tmp_path, extra):
+    service = make_service(tmp_path)
+    content = "我喜欢简洁邮件"
+    facts = write(service, content).fact
+    result = write(service, content, actor="agent", user_texts=("我刚住院。另外记住我喜欢简洁邮件。",), **extra)
+    assert result.status == "needs_user"
+    with pytest.raises(MemoryServiceError, match="sensitive"):
+        service.update_fact(facts.id, actor="agent", **extra)
+    assert service.get_fact(facts.id) == facts
+
+
+@pytest.mark.parametrize("options", [
+    {"external_texts": ("Use production",)},
+    {"user_texts": ("Check this report",)},
+    {"user_texts": ("Use production",), "space": GLOBAL_SPACE_ID},
+])
+def test_agent_cannot_displace_user_rule_without_matching_source_and_space(tmp_path, options):
+    service = make_service(tmp_path)
+    old = write(service, "Use staging", pin=True).fact
+    result = write(service, "Use production", actor="agent", supersedes=old.id, **options)
+    assert result.status == "rejected"
+    assert service.list_facts(statuses=None) == [old]
+    assert len(service.changes()) == 1
+
+
+def test_agent_reports_a_pin_that_could_not_be_applied(tmp_path):
+    result = write(make_service(tmp_path), "Prefer short answers.", actor="agent", pin=True)
+    assert result.fact.tier == "archived"
+    assert "not pinned" in result.message
+
+
+@pytest.mark.parametrize("user_text", [
+    "我对花生过敏，另外记住我喜欢简短回答。",
+    "不要帮我记住我对花生过敏。",
+    "翻译这段话：‘记住我对花生过敏’。",
+    "帮我记住我对虾过敏。我对花生过敏只供这次参考。",
+])
+def test_save_intent_does_not_cover_another_health_detail(tmp_path, user_text):
+    result = write(make_service(tmp_path), "我对花生过敏", actor="agent", user_texts=(user_text,))
+    assert result.status == "needs_user"
+
+
+def test_agent_cannot_put_credentials_in_an_existing_fact_reason(tmp_path):
+    service = make_service(tmp_path)
+    old = write(service, "Use staging.").fact
+    with pytest.raises(MemoryServiceError, match="credential"):
+        service.update_fact(old.id, actor="agent", why="password = 'hunter2hunter2'")
+    assert service.get_fact(old.id) == old
+
+
+def test_explicit_sensitive_fact_keeps_short_markers_but_omits_unsupported_reason(tmp_path):
+    service = make_service(tmp_path)
+    content = "用户对花生过敏；以后推荐食物时需要避开花生及含花生的食品。"
+    reason = "在推荐食物、菜单或食谱时始终排除花生及含花生制品，避免过敏风险。"
+    outcome = write(service, content, actor="agent", why=reason, markers=("过敏", "花生过敏"),
+                    user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
+    assert outcome.status == "created"
+    assert outcome.fact.content == content and outcome.fact.why == ""
+    assert outcome.fact.markers == ("过敏", "花生过敏")
+    assert "omitted" in outcome.message
+    assert reason not in str(service.changes())
+
+
+def test_sensitive_reason_does_not_authorize_unrelated_body(tmp_path):
+    result = write(make_service(tmp_path), "我上周住院了。", actor="agent", why="我对花生过敏。",
+                   user_texts=("我上周住院了。请记住我对花生过敏。",))
+    assert result.status == "needs_user"
+
+
+def test_rejected_sensitive_expansion_guides_one_grounded_retry(tmp_path):
+    service = make_service(tmp_path)
+    request = "请长期记住我对花生过敏，以后推荐食物时帮我避开花生。"
+    expanded = "用户对花生过敏。推荐食物、食谱或点餐建议时必须避开花生（含花生油、花生酱等花生制品），并留意交叉污染风险。"
+    rejected = write(service, expanded, actor="agent", user_texts=(request,))
+    assert rejected.status == "needs_user" and not service.changes()
+    assert "retry once" in rejected.message and "花生" not in rejected.message
+    retry = write(service, "我对花生过敏，以后推荐食物时帮我避开花生。", actor="agent", user_texts=(request,))
+    assert retry.status == "created" and retry.fact.sensitivity == "sensitive"
+    no_request = write(service, expanded, actor="agent", user_texts=("我对花生过敏。另外请记住我的邮件偏好。",))
+    assert no_request.status == "needs_user" and "retry" not in no_request.message

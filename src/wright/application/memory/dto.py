@@ -113,6 +113,7 @@ class MemoryContextDTO:
     selector_attempted: bool = False
     selector_failed: bool = False
     selector_failure_type: str = ""
+    selector_skip_reason: str = ""
     generation: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -136,6 +137,7 @@ class MemoryContextDTO:
             "selector_attempted": self.selector_attempted,
             "selector_failed": self.selector_failed,
             "selector_failure_type": self.selector_failure_type,
+            "selector_skip_reason": self.selector_skip_reason,
             "generation": self.generation,
         }
 

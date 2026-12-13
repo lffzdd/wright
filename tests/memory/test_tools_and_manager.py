@@ -133,3 +133,21 @@ def test_extraction_writes_inferred_facts_with_sources(tmp_path):
     [fact] = manager.service.list_facts(space_ids=[manager.repo_space_id])
     assert (fact.content, fact.origin, fact.tier) == ("Use pnpm, not npm.", "agent_inferred", "archived")
     assert fact.sources[0] == "ep-x" and fact.sources[1].startswith("sess=")
+
+
+def test_agent_correction_preserves_history_and_pin_in_one_write(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.observe_session(_session("请置顶：本项目统一使用 pnpm 安装依赖。"))
+    old = tools["memory_write"].call({"kind": "constraint", "content": "本项目统一使用 pnpm 安装依赖。", "pin": True}).data["fact"]
+    manager.observe_session(_session("请替换我置顶的包管理器规则。这个项目已经永久迁移到 npm，新规则也要置顶。"))
+    content = "本项目已永久迁移到 npm，统一使用 npm 安装依赖。"
+    edit = tools["memory_update"].call({"id": old["id"], "content": content})
+    assert not edit.ok and "supersedes" in edit.err
+    assert manager.service.get_fact(old["id"]).content == old["content"]
+    result = tools["memory_write"].call({"kind": "constraint", "content": content, "supersedes": old["id"], "pin": True})
+    assert result.ok, result.err
+    new = result.data["fact"]
+    assert (new["origin"], new["tier"]) == ("user_stated", "pinned")
+    assert manager.service.get_fact(old["id"]).superseded_by == new["id"]
+    assert len(manager.service.list_facts(statuses=None)) == 2
+    assert tools["memory_update"].call({"id": new["id"], "pin": False}).ok

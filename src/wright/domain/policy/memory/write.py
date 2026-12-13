@@ -10,11 +10,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
+from typing import Literal
 
 from ...model.memory import (
     MAX_MARKER_CHARS,
     MAX_MARKERS,
     SENSITIVITY_RANK,
+    USER_ORIGINS,
+    Fact,
     FactSubject,
     Origin,
     Sensitivity,
@@ -22,20 +25,24 @@ from ...model.memory import (
     Tier,
 )
 from .lexical import tokenize
+from .user_text import user_statements
 
-# "Remember this" in the user's own words. Opening a write is all it does.
+# A preference or decision can support a fact, but only a request to keep
+# something can authorize adoption of external or sensitive details.
 REMEMBER_INTENT = re.compile(
-    r"记住|记一下|记下来|帮我记|别忘了|以后(?:都|不要|别|必须|只用|不再)|别再|不要再|"
-    r"我习惯|我更喜欢|我偏好|我们决定|必须用|不要用|改成用|"
-    r"\bremember\b|\bfrom now on\b|\bi prefer\b|\bi'd rather\b|\bkeep in mind\b|"
-    r"\bwe decided\b|\bnever again\b|\bdo not use\b|\bdon't use\b|\bthe rule is\b|\bnote that\b",
+    r"记住|记一下|记下来|帮我记|记到|记在|保存到记忆|别忘了|"
+    r"\bremember\b|\bkeep in mind\b|\b(?:save|store)\b.{0,80}\b(?:memory|for later)\b",
+    re.IGNORECASE,
+)
+_REFERENCE = re.compile(
+    r"(?:(?:请)?(?:帮我)?记住(?:这个|这个位置|这条|这段|它)|(?:please )?remember (?:this|that|it))[。.!！]?",
     re.IGNORECASE,
 )
 
 _SENSITIVE_GROUPS = (
     # health
     (
-        r"生病|病情|病史|医院|诊断|确诊|手术|住院|抑郁|焦虑|心理(?:医生|咨询|治疗)|精神科|吃药|服药|"
+        r"过敏|\ballerg(?:y|ies|ic|en)\b|生病|病情|病史|医院|诊断|确诊|手术|住院|抑郁|焦虑|心理(?:医生|咨询|治疗)|精神科|吃药|服药|"
         r"怀孕|流产|癌|肿瘤|糖尿病|高血压|艾滋|hiv|残疾|"
         r"\btherap(?:y|ist)\b|\bdiagnos|\bdepress(?:ion|ed)\b|\banxiety\b|\bpsychiatr|\bpregnan|"
         r"\bcancer\b|\bdiabet|\bmedication\b|\bdisorder\b|\bdisabilit"
@@ -77,11 +84,24 @@ DUPLICATE_SIMILARITY = 0.85
 RELATED_SIMILARITY = 0.45
 _SHINGLE = 4
 USER_COVERAGE = 0.35
+TERM_COVERAGE = 1 / 3
 EXTERNAL_COVERAGE = 0.5
 
 
-def has_remember_intent(texts: Iterable[str]) -> bool:
-    return any(isinstance(text, str) and REMEMBER_INTENT.search(text) for text in texts)
+def has_remember_intent(texts: Iterable[str], *, sensitive_only: bool = False) -> bool:
+    return any(not sensitive_only or looks_sensitive(request) for request in _save_requests(texts))
+
+
+def _save_requests(texts: Iterable[str]) -> Iterable[str]:
+    for text in texts:
+        if not isinstance(text, str):
+            continue
+        for sentence in user_statements(text):
+            match = REMEMBER_INTENT.search(sentence)
+            if match:
+                # A preceding clause can mention unrelated private information.
+                start = max(sentence.rfind(sep, 0, match.start()) for sep in "，,") + 1
+                yield sentence[start:]
 
 
 def looks_sensitive(text: str) -> bool:
@@ -135,25 +155,87 @@ def coverage(content: str, texts: Sequence[str]) -> float:
     return len(mine & theirs) / len(mine)
 
 
+def _terms(texts: Iterable[str]) -> set[str]:
+    """Keep whole words and CJK pairs so short names survive rephrasing."""
+    return {token for text in texts for token in tokenize(text) if len(token) >= 2}
+
+
+def review_sensitive_write(
+    content: str,
+    *,
+    why: str,
+    markers: Sequence[str],
+    origin: Origin,
+    actor: str,
+    user_texts: Sequence[str],
+) -> Literal["save", "omit_reason", "needs_user"]:
+    """Never relax the checks on the body and markers to keep a generated explanation."""
+    if actor == "user":
+        return "save"
+    if actor != "agent" or origin not in USER_ORIGINS:
+        return "needs_user"
+    required = [content, *(marker for marker in markers if looks_sensitive(marker))]
+    decision: Literal["omit_reason", "needs_user"] = "needs_user"
+    for request in _save_requests(user_texts):
+        if not all(_sensitive_detail_matches(detail, request) for detail in required):
+            continue
+        if not looks_sensitive(why) or _sensitive_detail_matches(why, request):
+            return "save"
+        if looks_sensitive(content):
+            decision = "omit_reason"
+    return decision
+
+
+def _sensitive_detail_matches(detail: str, request: str) -> bool:
+    # A short marker can be smaller than a shingle.
+    if normalize_for_match(detail) in normalize_for_match(request):
+        return True
+    if any(hit.group().casefold() not in request.casefold() for hit in _SENSITIVE.finditer(detail)):
+        return False
+    overlap = coverage(detail, (request,))
+    return overlap > 0 and (overlap >= USER_COVERAGE or _terms_supported(_terms([detail]), _terms([request])))
+
+
+def _terms_supported(terms: set[str], evidence: set[str]) -> bool:
+    shared = terms & evidence
+    return len(shared) >= 2 and len(shared) >= TERM_COVERAGE * len(terms)
+
+
 def infer_origin(
     content: str,
     *,
     user_texts: Sequence[str],
     external_texts: Sequence[str],
 ) -> Origin:
-    """Where an agent-written fact came from, judged by text overlap.
-
-    Content mostly copied from a tool result is ``external`` unless the user's
-    own words this turn ask to remember it, which makes it ``user_confirmed``.
-    """
-    user = coverage(content, user_texts)
+    """Compare the user's wording with evidence found only in tool results."""
+    statements = tuple(sentence for text in user_texts for sentence in user_statements(text))
+    terms = _terms([content])
+    user_terms = terms & _terms(statements)
+    tool_terms = terms & _terms(external_texts)
+    user = coverage(content, statements)
     external = coverage(content, external_texts)
-    remember = has_remember_intent(user_texts)
-    if external >= EXTERNAL_COVERAGE and external > user:
-        return "user_confirmed" if remember else "external"
-    if remember or user >= USER_COVERAGE:
+    if (
+        (external >= EXTERNAL_COVERAGE and external > user)
+        or (len(tool_terms) >= EXTERNAL_COVERAGE * len(terms) and len(tool_terms) > len(user_terms))
+    ):
+        for request in _save_requests(user_texts):
+            if (
+                _REFERENCE.fullmatch(request.strip())
+                or coverage(content, (request,)) >= USER_COVERAGE
+                or _terms_supported(terms, _terms([request]))
+            ):
+                return "user_confirmed"
+        return "external"
+    if user >= USER_COVERAGE or _terms_supported(terms, user_terms):
         return "user_stated"
     return "agent_inferred"
+
+
+def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
+    """An unconfirmed source cannot displace a user's own fact."""
+    if current.space_id != space_id or origin == "external":
+        return False
+    return current.origin not in USER_ORIGINS or origin in USER_ORIGINS
 
 
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
@@ -226,6 +308,7 @@ __all__ = [
     "RELATED_SIMILARITY",
     "REMEMBER_INTENT",
     "USER_COVERAGE",
+    "can_agent_supersede",
     "classify_sensitivity",
     "coverage",
     "default_tier",
@@ -236,6 +319,7 @@ __all__ = [
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
+    "review_sensitive_write",
     "shingles",
     "similarity",
 ]

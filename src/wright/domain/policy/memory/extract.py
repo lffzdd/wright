@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...model.memory import Fact
-from .user_text import is_blank_user_text, is_trivial_user_text
+from .user_text import is_blank_user_text, is_trivial_user_text, user_statements
 
 # Phrases that suggest a durable preference, correction, or constraint.
 # They only open the extraction call. They do not prove a memory should be saved.
@@ -25,12 +25,6 @@ _DURABLE_USER = re.compile(
     r"\bremember that\b|\bfrom now on\b|\bi prefer\b|\bi'd rather\b|"
     r"\bwe decided\b|\bnever again\b|\bdo not use\b|\bdon't use\b|\bthe rule is\b",
     re.IGNORECASE,
-)
-# A signal in a quote or an open question is not a request to keep it.
-_QUOTED_TEXT = re.compile(r'「[^」]*」|『[^』]*』|“[^”]*”|"[^"]*"|`[^`]*`')
-_DO_NOT_SAVE = re.compile(
-    r"不要记(?:住|下|录)|别记(?:住|下|录)|不用记(?:住|下|录)|"
-    r"\b(?:do not|don't|never) (?:remember|save|store)\b", re.IGNORECASE,
 )
 _EPHEMERAL_COMMAND = re.compile(
     r"^\s*(?:pwd|ls|dir|whoami|date|echo|which|uname|hostname|tree)\b",
@@ -104,13 +98,7 @@ def can_extractor_supersede(fact: Fact, space_id: str) -> bool:
 def _durable_user(text: str) -> bool:
     if not isinstance(text, str) or is_trivial_user_text(text):
         return False
-    unquoted = _QUOTED_TEXT.sub(" ", text)
-    if _DO_NOT_SAVE.search(unquoted):
-        return False
-    return any(
-        _DURABLE_USER.search(sentence) and not sentence.endswith(("?", "？"))
-        for sentence in re.findall(r"[^。！？!?\n]+[。！？!?]?", unquoted)
-    )
+    return any(_DURABLE_USER.search(sentence) for sentence in user_statements(text))
 
 
 def _ephemeral_command(command: str) -> bool:
