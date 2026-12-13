@@ -66,26 +66,30 @@ def status() -> dict:
         if state.get("state") == "initializing" and not _setup_running(state):
             state.update(state="failed", error="Administrator setup did not finish; retry or clean up the journaled changes")
         available = state.get("state") == "ready" and (runtime_dir() / "credentials.bin").is_file()
+        if available and state.get("version") != 2:
+            raise SandboxUnavailable("Clean up the previous Windows sandbox and run setup again")
         if available:
             wfp.verify(state["network"], state["account_sids"]["offline"])
-        return {"platform": "win32", "provider": "Windows restricted token", "available": available,
+        return {"platform": "win32", "provider": "Windows AppContainer", "available": available,
                 "state": state["state"], "detail": state.get("error", ""), "requires_admin": True}
     except Exception as error:
-        return {"platform": "win32", "provider": "Windows restricted token", "available": False,
+        return {"platform": "win32", "provider": "Windows AppContainer", "available": False,
                 "state": "failed", "detail": str(error), "requires_admin": True}
 
 
 def _safe_runtime_roots() -> list[str]:
     executable = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
-    roots = [Path(os.environ["SystemRoot"]), Path(os.environ.get("ProgramFiles", "C:/Program Files")),
-             executable.parent, Path(sys.base_prefix)]
+    system = [Path(os.environ[key]).resolve() for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")
+              if key in os.environ]
+    roots = [executable.parent, Path(sys.base_prefix)]
     home = Path.home().resolve()
     for name in ("git", "node", "pwsh"):
         path = shutil.which(name)
         if path:
             roots.append(Path(path).resolve().parent)
     return list(dict.fromkeys(str(path.resolve()) for path in roots if path.is_dir() and path.resolve() != home
-                              and path.resolve() != Path(path.anchor)))
+                              and path.resolve() != Path(path.anchor)
+                              and not any(path.resolve().is_relative_to(root) for root in system)))
 
 
 def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
@@ -103,10 +107,12 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
         recover_leases()
         if _leases():
             raise SandboxUnavailable("Stop active Shell commands before changing sandbox accounts or network rules")
+        if not cleanup and state.get("accounts") and state.get("version") != 2:
+            raise SandboxUnavailable("Clean up the previous Windows sandbox and run setup again")
         if not cleanup and not state.get("accounts"):
             suffix = hashlib.sha256(owner.encode()).hexdigest()[:8]
-            state = {"version": 1, "owner": owner, "accounts": {"offline": f"WrightOff_{suffix}", "online": f"WrightOn_{suffix}"},
-                     "runtime_sid": f"S-1-5-21-{secrets.randbits(30)}-{secrets.randbits(30)}-{secrets.randbits(30)}-1001",
+            state = {"version": 2, "owner": owner, "accounts": {"offline": f"WrightOff_{suffix}", "online": f"WrightOn_{suffix}"},
+                     "runtime_sid": "S-1-15-3-1024" + "".join(f"-{secrets.randbits(32)}" for _ in range(8)),
                      "runtime_roots": _safe_runtime_roots(),
                      "protected_runtime_paths": [str(Path(__file__).parent.parent / "config" / "permission_settings.json")]}
             passwords = {kind: secrets.token_urlsafe(36) + "aA1!" for kind in state["accounts"]}
@@ -218,7 +224,8 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
     kind = "online" if grant.network_enabled else "offline"
     worker = state["account_sids"][kind]
     passwords = json.loads(native.protect((runtime_dir() / "credentials.bin").read_bytes(), decrypt=True))
-    capability = f"S-1-5-21-{secrets.randbits(30)}-{secrets.randbits(30)}-{secrets.randbits(30)}-1002"
+    package = "Wright.Command." + uuid4().hex
+    capability = native.package_sid(package)
     readable, writable = profile_paths(grant)
     permissions = {str(path.resolve()): _READ for path in readable}
     permissions.update({str(path.resolve()): _MODIFY for path in (*writable, scratch)})
@@ -240,7 +247,8 @@ def _launch(command, grant, scratch: Path, cwd_file: Path):
         raise SandboxUnavailable("Native PowerShell is unavailable")
     request = {"command": command, "cwd": grant.cwd.value, "scratch": str(scratch), "cwd_file": str(cwd_file),
                "output": str(scratch / "output.log"), "shell": shell, "environment": env,
-               "identities": [state["runtime_sid"], capability], "owners": [worker, state["owner"]]}
+               "package": package, "sid": capability, "capabilities": [state["runtime_sid"]] +
+               (["S-1-15-3-1", "S-1-15-3-3"] if grant.network_enabled else [])}
     request_path = scratch / "request.json"
     request_path.write_text(json.dumps(request), encoding="utf-8")
     job = native.new_job()

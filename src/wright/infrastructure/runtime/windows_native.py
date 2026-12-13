@@ -7,6 +7,7 @@ copied to protected runtime storage and executed with the base interpreter.
 from __future__ import annotations
 
 import ctypes as c
+from contextlib import contextmanager
 from ctypes import wintypes as w
 
 kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -165,58 +166,91 @@ def logon_process(username, password, executable, commandline, cwd):
     process = PROCESS()
     create = bind(security, "CreateProcessWithLogonW", [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, w.DWORD, w.LPCWSTR,
                  w.LPWSTR, w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(STARTUP), c.POINTER(PROCESS)])
-    check(create(username, ".", password, 0, executable, c.create_unicode_buffer(commandline),
+    check(create(username, ".", password, 1, executable, c.create_unicode_buffer(commandline),
                  0x08000004, None, cwd, c.byref(start), c.byref(process)))
     return process
 
 
-def restricted_process(commandline, cwd, environment, identities, owners, output_handle, input_handle):
-    open_token = bind(security, "OpenProcessToken", [w.HANDLE, w.DWORD, c.POINTER(w.HANDLE)])
-    current = bind(kernel, "GetCurrentProcess", [], w.HANDLE)
-    token = w.HANDLE()
-    restricted = w.HANDLE()
-    pointers = []
-    check(open_token(current(), 0xF01FF, c.byref(token)))
+def package_sid(name: str) -> str:
+    api = c.WinDLL("userenv", use_last_error=True)
+    derive = bind(api, "DeriveAppContainerSidFromAppContainerName", [w.LPCWSTR, c.POINTER(c.c_void_p)], c.c_long)
+    sid = c.c_void_p()
+    result = derive(name, c.byref(sid))
+    if result:
+        raise c.WinError(result)
+    output = w.LPWSTR()
+    convert = bind(security, "ConvertSidToStringSidW", [c.c_void_p, c.POINTER(w.LPWSTR)])
     try:
-        for identity in identities:
+        check(convert(sid, c.byref(output)))
+        return output.value
+    finally:
+        if output:
+            local_free(output)
+        bind(security, "FreeSid", [c.c_void_p], c.c_void_p)(sid)
+
+
+@contextmanager
+def package_profile(name, expected_sid):
+    api = c.WinDLL("userenv", use_last_error=True)
+    create = bind(api, "CreateAppContainerProfile", [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, c.c_void_p,
+                                                     w.DWORD, c.POINTER(c.c_void_p)], c.c_long)
+    delete = bind(api, "DeleteAppContainerProfile", [w.LPCWSTR], c.c_long)
+    if package_sid(name) != expected_sid:
+        raise ValueError("AppContainer identity mismatch")
+    sid = c.c_void_p()
+    result = create(name, name, name, None, 0, c.byref(sid))
+    if result:
+        raise c.WinError(result)
+    bind(security, "FreeSid", [c.c_void_p], c.c_void_p)(sid)
+    try:
+        yield
+    finally:
+        result = delete(name)
+        if result:
+            raise c.WinError(result)
+
+
+def appcontainer_process(commandline, cwd, environment, package, capabilities, output_handle, input_handle):
+    class EXTENDED(c.Structure):
+        _fields_ = [("startup", STARTUP), ("attributes", c.c_void_p)]
+
+    class CAPABILITIES(c.Structure):
+        _fields_ = [("package", c.c_void_p), ("sids", c.POINTER(SID_ATTRIBUTES)),
+                    ("count", w.DWORD), ("reserved", w.DWORD)]
+
+    init = bind(kernel, "InitializeProcThreadAttributeList", [c.c_void_p, w.DWORD, w.DWORD, c.POINTER(c.c_size_t)])
+    update = bind(kernel, "UpdateProcThreadAttribute", [c.c_void_p, w.DWORD, c.c_size_t, c.c_void_p,
+                                                        c.c_size_t, c.c_void_p, c.c_void_p])
+    delete = bind(kernel, "DeleteProcThreadAttributeList", [c.c_void_p], None)
+    size = c.c_size_t()
+    init(None, 1, 0, c.byref(size))
+    storage = c.create_string_buffer(size.value)
+    check(init(storage, 1, 0, c.byref(size)))
+    pointers = []
+    try:
+        for identity in [package, *capabilities]:
             sid = c.c_void_p()
             check(convert_sid(identity, c.byref(sid)))
             pointers.append(sid)
-        entries = (SID_ATTRIBUTES * len(pointers))(*(SID_ATTRIBUTES(pointer, 4) for pointer in pointers))
-        restrict = bind(security, "CreateRestrictedToken", [w.HANDLE, w.DWORD, w.DWORD, c.c_void_p, w.DWORD,
-                       c.c_void_p, w.DWORD, c.POINTER(SID_ATTRIBUTES), c.POINTER(w.HANDLE)])
-        check(restrict(token, 1, 0, None, 0, None, len(entries), entries, c.byref(restricted)))
-        # New files must be accessible in both access-check passes.
-        sd = c.c_void_p()
-        convert = bind(security, "ConvertStringSecurityDescriptorToSecurityDescriptorW", [w.LPCWSTR, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p])
-        check(convert("D:" + "".join(f"(A;;FA;;;{identity})" for identity in (identities[-1], *owners)), 1, c.byref(sd), None))
-        try:
-            present = w.BOOL()
-            defaulted = w.BOOL()
-            dacl = c.c_void_p()
-            get_dacl = bind(security, "GetSecurityDescriptorDacl", [c.c_void_p, c.POINTER(w.BOOL), c.POINTER(c.c_void_p), c.POINTER(w.BOOL)])
-            check(get_dacl(sd, c.byref(present), c.byref(dacl), c.byref(defaulted)))
-            set_token = bind(security, "SetTokenInformation", [w.HANDLE, c.c_int, c.c_void_p, w.DWORD])
-            check(set_token(restricted, 6, c.byref(dacl), c.sizeof(dacl)))
-        finally:
-            local_free(sd)
-        start = STARTUP()
-        start.cb = c.sizeof(start)
-        start.flags = 0x100
-        start.stdin = input_handle
-        start.stdout = output_handle
-        start.stderr = output_handle
+        entries = (SID_ATTRIBUTES * len(capabilities))(*(SID_ATTRIBUTES(p, 4) for p in pointers[1:]))
+        caps = CAPABILITIES(pointers[0], entries if capabilities else None, len(entries), 0)
+        check(update(storage, 0, 0x20009, c.byref(caps), c.sizeof(caps), None, None))
+        start = EXTENDED()
+        start.attributes = c.addressof(storage)
+        start.startup.cb = c.sizeof(start)
+        start.startup.flags = 0x100
+        start.startup.stdin = input_handle
+        start.startup.stdout = output_handle
+        start.startup.stderr = output_handle
         process = PROCESS()
-        create = bind(security, "CreateProcessAsUserW", [w.HANDLE, w.LPCWSTR, w.LPWSTR, c.c_void_p, c.c_void_p,
-                      w.BOOL, w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(STARTUP), c.POINTER(PROCESS)])
+        create = bind(kernel, "CreateProcessW", [w.LPCWSTR, w.LPWSTR, c.c_void_p, c.c_void_p, w.BOOL,
+                      w.DWORD, c.c_void_p, w.LPCWSTR, c.POINTER(EXTENDED), c.POINTER(PROCESS)])
         block = c.create_unicode_buffer("\0".join(f"{key}={value}" for key, value in sorted(environment.items())) + "\0\0")
-        check(create(restricted, None, c.create_unicode_buffer(commandline), None, None, True,
-                     0x08000400, block, cwd, c.byref(start), c.byref(process)))
+        check(create(None, c.create_unicode_buffer(commandline), None, None, True,
+                     0x08080400, block, cwd, c.byref(start), c.byref(process)), "AppContainer launch failed")
         return process
     finally:
-        close(token)
-        if restricted:
-            close(restricted)
+        delete(storage)
         for pointer in pointers:
             local_free(pointer)
 
