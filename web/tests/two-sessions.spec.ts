@@ -139,9 +139,9 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
       dirty_checkout: false,
     },
   }));
-  await page.route("**/api/v1/sessions", async (route) => {
+  await page.route(/\/api\/v1\/sessions(?:\?.*)?$/, async (route) => {
     if (route.request().method() === "GET") {
-      await route.fulfill({ json: sessions });
+      await route.fulfill({ json: route.request().url().includes("archived=true") ? [] : sessions });
       return;
     }
     const body = route.request().postDataJSON() as { prompt?: string; environment?: "local" | "worktree" };
@@ -212,23 +212,23 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await expect(page.getByRole("heading", { name: "First isolated task" })).toBeVisible();
   expect(sessions[0]?.environment).toBe("local");
 
-  await page.getByRole("button", { name: /New session \((?:⌘|Ctrl\+)N\)/ }).click();
+  await page.getByRole("button", { name: /^New session \(/ }).click();
   await page.getByLabel("Message Wright").fill("Second isolated task");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Second isolated task" })).toBeVisible();
-  await expect(page.getByText("2/4 open")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Recent sessions" }).getByRole("button", { name: /isolated task/ })).toHaveCount(2);
   await expect(page.getByRole("button", { name: /First isolated task/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /Second isolated task/ })).toBeVisible();
 
   await page.getByLabel("Message Wright").fill("Run deterministic smoke");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("button", { name: /Allow once/i })).toBeVisible();
-  await page.getByRole("button", { name: "Remember authorization" }).click();
-  await expect(page.getByText("/tmp/outside/result.txt · Read, Write · This project long term", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("radio", { name: /result\.txt/i }).check();
   await page.getByRole("button", { name: "Save and allow" }).click();
   await expect(page.getByText("Web smoke passed.", { exact: true })).toHaveCount(1);
   const permissionsTab = page.getByRole("tab", { name: "Permissions" });
-  if (!(await permissionsTab.isVisible())) await page.getByRole("button", { name: /Open inspector \((?:⌘|Ctrl\+)J\)/ }).click();
+  if (!(await permissionsTab.isVisible())) await page.getByRole("button", { name: /^Open inspector/ }).click();
   await permissionsTab.click();
   await expect(page.getByRole("button", { name: /^Revoke authorization for / })).toBeVisible();
   await page.getByRole("button", { name: /^Revoke authorization for / }).click();
@@ -237,14 +237,16 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await expect(page.getByRole("button", { name: /^Revoke authorization for / })).toHaveCount(0);
   expect(revokeAttempts).toBe(2);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: /Open inspector \((?:⌘|Ctrl\+)J\)/ }).click();
+  await page.getByRole("button", { name: /^Open inspector/ }).click();
   await permissionsTab.click();
+  await page.getByRole("tabpanel").locator("summary.grant-add-summary").click();
   await expect(page.getByRole("textbox", { name: "Resource path", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-en.png", fullPage: true });
   await page.route("**/api/v1/preferences", (route) => route.fulfill({ json: { theme: "dark", interface_language: "zh-CN", inspector_open: true } }));
   await page.reload();
-  await page.getByRole("button", { name: /打开检查器（(?:⌘|Ctrl\+)J）/ }).click();
+  await page.getByRole("button", { name: /^打开检查器/ }).click();
   await page.getByRole("tab", { name: "权限", exact: true }).click();
+  await page.getByRole("tabpanel").locator("summary.grant-add-summary").click();
   await expect(page.getByRole("textbox", { name: "资源路径", exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/permissions-narrow-zh.png", fullPage: true });
 });
@@ -302,9 +304,9 @@ test("switching sessions only changes the view subscription", async ({ page }) =
       dirty_checkout: false,
     },
   }));
-  await page.route("**/api/v1/sessions", async (route) => {
+  await page.route(/\/api\/v1\/sessions(?:\?.*)?$/, async (route) => {
     if (route.request().method() === "GET") {
-      await route.fulfill({ json: sessions });
+      await route.fulfill({ json: route.request().url().includes("archived=true") ? [] : sessions });
       return;
     }
     const body = route.request().postDataJSON() as { prompt?: string; environment?: "local" | "worktree" };
@@ -359,7 +361,7 @@ test("switching sessions only changes the view subscription", async ({ page }) =
   await expect(page.getByText("still running", { exact: true })).toBeVisible();
   await page.getByLabel("Message Wright").fill("draft for alpha");
 
-  await page.getByRole("button", { name: /New session \((?:⌘|Ctrl\+)N\)/ }).click();
+  await page.getByRole("button", { name: /^New session \(/ }).click();
   await page.getByLabel("Message Wright").fill("Beta task");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Beta task" })).toBeVisible();

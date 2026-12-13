@@ -191,7 +191,8 @@ def test_staged_rename_requires_pair_and_preserves_index(workspace):
     assert git(root, "ls-files", "--stage") == index
 
 
-@pytest.mark.parametrize("payload, expected", [(b"a\x00b", "binary"), (b"\xffabc", "binary"), (b"x" * 1_000_001, "truncated")])
+@pytest.mark.parametrize("payload, expected", [(b"a\x00b", "binary"), (b"\xffabc", "binary"), (b"x" * 1_000_001, "truncated")],
+                         ids=["nul", "invalid-utf8", "large"])
 def test_binary_and_large_are_explicit_and_undo_is_disabled(workspace, payload, expected):
     root, _, journal = workspace
     before = journal.capture()

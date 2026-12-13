@@ -112,7 +112,10 @@ def main(root: Path, action: str):
             if entry not in state.setdefault("acl_journal", []):
                 state["acl_journal"].append(entry)
                 save(config_path, state)
-            native.acl(path, sid, mask, registry=registry, deny=deny)
+            try:
+                native.acl(path, sid, mask, registry=registry, deny=deny)
+            except OSError as error:
+                raise RuntimeError(f"Cannot set sandbox ACL on {path}: {error}") from error
         for path in state["runtime_roots"]:
             grant(path, state["runtime_sid"], 0xD0156, deny=True)
             for sid in (state["runtime_sid"], *state["account_sids"].values()):
@@ -147,4 +150,4 @@ if __name__ == "__main__":
         state = json.loads(path.read_text(encoding="utf-8"))
         state.update(state="failed", error=f"{type(error).__name__}: {error}")
         save(path, state)
-        sys.exit(1)
+        raise

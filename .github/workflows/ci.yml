@@ -83,6 +83,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y bubblewrap ripgrep
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Windows bootstrap recovery tests
+        if: runner.os == 'Windows'
+        run: uv run pytest -q -n0 tests/runtime/test_windows_setup.py
       - name: Windows administrator initialization
         if: runner.os == 'Windows'
         shell: pwsh
