@@ -25,7 +25,12 @@ const request = (exe, args, online = false) => {
   const mode = online ? "allow" : "deny";
   return {
     command: `"${exe}" ${args}`,
-    containment: { type: "processcontainer" },
+    // Console tools importing USER32 need initialization on the isolated desktop.
+    containment: {
+      type: "processcontainer",
+      config: { ui: { isolation: "container", desktopSystemControl: false, systemSettings: "none", ime: false } },
+    },
+    ui: { disable: false, clipboard: "none", allowInputInjection: false },
     workingDirectory: dir("work"),
     filesystem: {
       readwritePaths: [dir("work")],
