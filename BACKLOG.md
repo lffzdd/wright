@@ -104,10 +104,10 @@
 
 ## 跨平台 CI
 
-### Windows 沙箱管理员初始化被拒绝
-- 现状：windows-2025 在初始化子进程中报 WinError 5。已补充调用栈、ACL 路径和失败后的清理记录保护。系统目录由 TrustedInstaller 持有，管理员未必能修改其 ACL。
-- 为什么没做：旧日志缺少具体失败调用，本地没有隔离的管理员测试环境。不能通过跳过 ACL 或放宽限制令初始化成功。
-- 什么时候做：下次运行 Windows 原生 CI 时核对失败调用和清理结果，再针对具体资源修复，并验证隔离与撤销。
+### 原生 Windows 沙箱迁移到 Microsoft MXC
+- 现状：旧后端在 windows-2025 上修改 C:\Windows 的 ACL 时被拒绝。MXC 的独立兼容性检查覆盖文件、回环网络、开发工具启动和取消，尚未接管 Wright 的 Shell。
+- 为什么没做：ProcessContainer 能启动 Python，但本机 PowerShell、Git 和 Node 在初始化时返回 0xC0000142。仅凭 SDK 报告支持就切换会导致命令无法执行。
+- 什么时候做：在受支持的 Windows 环境运行 `npm ci --prefix scripts/mxc` 和 `node scripts/mxc/probe.mjs`。各项通过后接入命令执行和生命周期管理，保留旧安装清理入口，运行完整原生隔离测试。不要恢复对系统目录的 ACL 写入或静默降级到 host。
 
 ### 扩展 Python 全量测试平台
 - 现状：完整 Python 测试只在 Ubuntu 上运行，其余平台主要验证原生隔离。

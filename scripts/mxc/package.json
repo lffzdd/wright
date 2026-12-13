@@ -1,0 +1,11 @@
+{
+  "name": "wright-mxc-probe",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.21.0 <25 || >=26.8.0"
+  },
+  "dependencies": {
+    "@microsoft/mxc-sdk": "1.2.0"
+  }
+}

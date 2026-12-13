@@ -76,7 +76,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: ${{ runner.os == 'Windows' && '24.24.0' || '22' }}
       - run: uv sync
       - name: Linux sandbox dependencies
         if: runner.os == 'Linux'
@@ -86,13 +86,21 @@ jobs:
       - name: Windows bootstrap recovery tests
         if: runner.os == 'Windows'
         run: uv run pytest -q -n0 tests/runtime/test_windows_setup.py
+      - name: Install Microsoft MXC SDK
+        if: runner.os == 'Windows'
+        working-directory: scripts/mxc
+        run: npm ci
+      - name: Verify Windows MXC compatibility and isolation
+        if: runner.os == 'Windows'
+        run: node scripts/mxc/probe.mjs
       - name: Windows administrator initialization
+        id: windows_setup
         if: runner.os == 'Windows'
         shell: pwsh
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(elevated=True); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
       - name: Clean up Windows accounts and owned ACLs
-        if: always() && runner.os == 'Windows'
+        if: always() && runner.os == 'Windows' && steps.windows_setup.outcome != 'skipped'
         shell: pwsh
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; initialize(cleanup=True, elevated=True)"
