@@ -104,12 +104,7 @@
 
 ## 跨平台 CI
 
-### 原生 Windows 沙箱迁移到 Microsoft MXC
-- 现状：旧后端在 windows-2025 上修改 C:\Windows 的 ACL 时被拒绝。MXC 的独立兼容性检查覆盖文件、回环网络、开发工具启动和取消，尚未接管 Wright 的 Shell。
-- 为什么没做：ProcessContainer 能启动 Python，但本机 PowerShell、Git 和 Node 在初始化时返回 0xC0000142。仅凭 SDK 报告支持就切换会导致命令无法执行。
-- 什么时候做：在受支持的 Windows 环境运行 `npm ci --prefix scripts/mxc` 和 `node scripts/mxc/probe.mjs`。各项通过后接入命令执行和生命周期管理，保留旧安装清理入口，运行完整原生隔离测试。不要恢复对系统目录的 ACL 写入或静默降级到 host。
-
 ### 扩展 Python 全量测试平台
 - 现状：完整 Python 测试只在 Ubuntu 上运行，其余平台主要验证原生隔离。
 - 为什么没做：本次先处理已有失败，尚未建立 macOS 和 Windows 全量测试基线。
-- 什么时候做：Windows 初始化问题解决后，在独立任务中验证各平台依赖与测试假设，再扩展矩阵。
+- 什么时候做：准备好各平台工具链后，在独立任务中验证各平台依赖与测试假设，再扩展矩阵。

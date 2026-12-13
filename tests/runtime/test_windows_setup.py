@@ -60,3 +60,18 @@ def test_mxc_without_setup_refuses_launch(tmp_path, monkeypatch):
     with pytest.raises(sandbox.SandboxUnavailable, match="MXC"):
         sandbox.launch("echo hello", None, tmp_path, tmp_path / "cwd")
     assert not list(tmp_path.iterdir())
+
+
+def test_mxc_drained_output_releases_scratch_and_keeps_cwd(tmp_path):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "output.log").write_bytes(b"finished")
+    (scratch / "cwd").write_text(str(tmp_path), encoding="utf-8")
+    process = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.PIPE)
+    handle = sandbox.WindowsProcessHandle(process, scratch, scratch / "cwd")
+    assert handle.wait(timeout=10) == 0
+    assert handle.read_output(20) == b"finished"
+    assert handle.read_output(20) is None
+    assert not scratch.exists()
+    assert handle.cwd_result().value == str(tmp_path)
+    assert handle.terminate()

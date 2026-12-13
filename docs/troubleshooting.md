@@ -11,7 +11,7 @@
 ## A task will not run
 
 - **No model or authentication failed.** Verify the provider is enabled, the endpoint is correct and the model belongs to it. Check [credential precedence](models.md) and any `--model` override.
-- **Shell unavailable.** Run `wright --sandbox-status` and follow the [setup instructions](permissions.md). On Windows 11 initial setup requires administrator approval.
+- **Shell unavailable.** Run `wright --sandbox-status` and follow the [setup instructions](permissions.md). On Windows 11 check MXC support, Node.js and PowerShell. Only legacy account cleanup needs administrator approval.
 - **Schedule idle.** Check the switch, [host process](schedules.md) and history in the originating session.
 
 ## Something is missing

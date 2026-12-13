@@ -57,13 +57,15 @@ def _setup_running(state):
     return time.time() - state.get("started_at", 0) < 300
 
 
-def _tools():
+def _find_tool(name):
     # Do not let the Windows executable search implicitly select a project-local broker.
     paths = [Path(item) for item in os.get_exec_path() if item and Path(item).is_absolute()]
-    def find(name):
-        return next((p / name for p in paths if (p / name).is_file()), None)
-    node = find("node.exe")
-    shell = find("pwsh.exe") or find("powershell.exe")
+    return next((p / name for p in paths if (p / name).is_file()), None)
+
+
+def _tools():
+    node = _find_tool("node.exe")
+    shell = _find_tool("pwsh.exe") or _find_tool("powershell.exe")
     if not node or not shell:
         raise SandboxUnavailable("Microsoft MXC requires Node.js and PowerShell")
     return node.resolve(), shell.resolve()
@@ -114,7 +116,7 @@ def initialize(*, cleanup: bool = False, elevated: bool = False) -> dict:
         ready.unlink(missing_ok=True)
         for name in ("package.json", "package-lock.json", "runner.mjs", "policy.mjs"):
             shutil.copyfile(_SOURCE / name, install / name)
-        npm = shutil.which("npm.cmd")
+        npm = _find_tool("npm.cmd")
         if not npm:
             raise SandboxUnavailable("Microsoft MXC setup requires npm")
         subprocess.run([npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=install,
@@ -219,13 +221,13 @@ def recover_leases() -> None:
 def _request(node, shell, command, cwd, scratch, cwd_file, readable, writable, denied, online):
     env = clean_environment()
     env.update(HOME=str(scratch), USERPROFILE=str(scratch), LOCALAPPDATA=str(scratch), APPDATA=str(scratch),
-               TEMP=str(scratch), TMP=str(scratch), GIT_CONFIG_NOSYSTEM="1")
+               TEMP=str(scratch), TMP=str(scratch), GIT_CONFIG_NOSYSTEM="1", PSModulePath=str(shell.parent / "Modules"))
     script = powershell_launch_script(command, scratch, cwd_file)
     wrapper = scratch / "launch.ps1"
     wrapper.write_text("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n" + script, encoding="utf-8-sig")
     args = [str(shell), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)]
     tools = [node.parent, shell.parent, Path(sys.base_prefix), Path(sys._base_executable).resolve().parent]
-    git = shutil.which("git.exe")
+    git = _find_tool("git.exe")
     if git:
         tools.append(Path(git).resolve().parent)
     tools = [path for path in tools if path != Path.home() and path != Path(path.anchor)]
@@ -273,13 +275,25 @@ class WindowsProcessHandle:
         self.offset = 0
         self._cwd = None
 
+        self._lock = threading.Lock()
+        self._released = False
+
     def read_output(self, max_bytes):
+        with self._lock:
+            if self._released:
+                return None
+            return self._read(max_bytes)
+
+    def _read(self, max_bytes):
         done = self.poll() is not None
         with (self.scratch / "output.log").open("rb") as output:
             output.seek(self.offset)
             chunk = output.read(max_bytes)
         self.offset += len(chunk)
-        return chunk if chunk or not done else None
+        if done and not chunk:
+            self._release()
+            return None
+        return chunk
 
     def poll(self):
         return self.process.poll()
@@ -300,11 +314,24 @@ class WindowsProcessHandle:
             self.wait(timeout=max(grace_seconds, 5))
         except subprocess.TimeoutExpired:
             return False
-        self.cwd_result()
-        shutil.rmtree(self.scratch, ignore_errors=True)
+        with self._lock:
+            self._release()
         return True
 
+    def _release(self):
+        if self._released:
+            return
+        self._released = True
+        self.process.stdin.close()
+        self.cwd_result()
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
     def cwd_result(self):
-        if not self._cwd and self.cwd_file.is_file():
-            self._cwd = ExecutionPath("local", str(Path(self.cwd_file.read_text(encoding="utf-8")).resolve()))
+        if self._cwd is None and self.poll() is not None:
+            try:
+                raw = self.cwd_file.read_text(encoding="utf-8")
+                if Path(raw).is_absolute():
+                    self._cwd = ExecutionPath("local", str(Path(raw).resolve()))
+            except (OSError, ValueError):
+                pass
         return self._cwd

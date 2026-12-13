@@ -28,6 +28,13 @@ const request = (exe, args, online = false) => {
     command: `"${exe}" ${args}`,
     ...desktop,
     workingDirectory: dir("work"),
+    environment: {
+      SYSTEMROOT: process.env.SYSTEMROOT, WINDIR: process.env.WINDIR,
+      PATH: process.env.PATH, PATHEXT: process.env.PATHEXT, COMSPEC: process.env.COMSPEC,
+      TEMP: dir("work"), TMP: dir("work"), USERPROFILE: dir("work"), HOME: dir("work"),
+      APPDATA: dir("work"), LOCALAPPDATA: dir("work"),
+      PSModulePath: path.join(path.dirname(exe), "Modules"),
+    },
     filesystem: {
       readwritePaths: [dir("work")],
       readonlyPaths: [dir("readonly"), path.dirname(exe)],
