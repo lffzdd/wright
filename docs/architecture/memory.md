@@ -93,11 +93,12 @@
 
 规则匹配完整表达，不按消息长度截断。「出差安排」「继续上次的部署」「按之前的约定跑测试」等带有主题或历史指代的输入仍走以下流程。
 
-1. 候选事实：可读空间里非 `pinned` 的 active 事实，BM25 排序取前 60 条，不足时用最近更新的补齐，清单约 2048 估算 token。
+1. 可读空间里非 `pinned` 的 active 事实按 BM25 排序，最多取 60 条。有空位时再补最近更新的至多 10 条，清单约 2048 估算 token。
 2. 候选 episode：当前仓库的 episode，排除本会话自己产生的；BM25 前 40 条，会话首个回合再补最近 10 条，清单约 4096 估算 token。
-3. 一次 selector 调用，最多选 5 条事实和 3 条 episode，只接受本次清单里出现的 id。
-4. 选中的事实以 `wright-fact-recall` 提醒注入（约 1200 估算 token），并记录使用次数；episode 以 `wright-episode-recall` 注入（总计 800、单条 400 估算 token），上下文不足时可被丢弃。
-5. selector 失败时本回合不注入召回内容，常驻块不受影响。
+3. selector 根据原问题挑选记录。如果还有未展示的可读记录，允许同时建议最多 6 个替代检索词（`search_terms`）。首轮清单为空时直接跳过，不为生成检索词单独调用模型。
+4. 首轮没选中记录或只选中用户偏好时，用建议词对同一批可读记录中尚未展示的部分再做一次 BM25 排序。去掉原查询词和单字，补充简单英文单复数变体，最多用 32 个词元。只取有匹配的至多 12 条事实和 6 条情景，两类清单各约 1024 估算 token，仍受情景预算限制。仅在有新候选时再调用一次 selector，用原问题核对新清单。每轮只接受各自清单里的 id。建议词不会直接进入主模型上下文，手动 `memory_search` 不走扩词。
+5. 两轮合计最多选 5 条事实和 3 条 episode。事实以 `wright-fact-recall` 提醒注入（约 1200 估算 token），并记录使用次数；episode 以 `wright-episode-recall` 注入（总计 800、单条 400 估算 token），上下文不足时可被丢弃。
+6. 首次选择失败时不注入召回内容，复核失败时保留首轮已选的偏好。常驻块不受影响。同一回合的选择计量合并实际调用次数、耗时和用量。任一请求缺少用量时，总用量标为未知。
 
 同一回合内记忆有改动时，按当前状态重新渲染已选事实，不再调用 selector。
 
@@ -250,6 +251,7 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 - `tests/memory/test_store.py`：存储、事务、revision 冲突。
 - `tests/memory/test_write_pipeline.py`：来源、敏感度、隔离区、查重、取代、遗忘、撤销、整理。
 - `tests/memory/test_recall.py`：常驻块、回合召回、selector 失败。
+- `tests/memory/test_semantic_recall.py` 覆盖检索词扩展、候选隔离、复核失败、计量和缓存。
 - `tests/memory/test_egress.py`：出口检查的 L 系列用例。
 - `tests/memory/test_dispatch_egress.py`：分发层执行判定，包括无人值守和检查器异常。
 - `tests/memory/test_tools_and_manager.py`：工具、个人空间、承诺、自动提炼。
@@ -267,7 +269,7 @@ episode 记录目标、状态、交付回答、工具与子 Agent 轨迹、验�
 | 设置 | 默认 | 关闭后 |
 | --- | --- | --- |
 | `memory.enabled`（`WRIGHT_MEMORY_ENABLED`） | 开 | 主 Agent 不带记忆：没有常驻块、回合召回、记忆工具，也不记录 episode 和自动提炼。出口检查照常运行，因为恢复的会话里可能已有召回过的内容。控制台的记忆页仍可查看和编辑 |
-| `memory.recall`（`WRIGHT_MEMORY_RECALL`） | 开 | 不做回合召回，省掉每个用户回合一次 selector 调用；常驻块、工具和 episode 不变 |
+| `memory.recall`（`WRIGHT_MEMORY_RECALL`） | 开 | 跳过回合召回及其 selector 调用，常驻块、工具和 episode 不变 |
 | `memory.auto_extract`（`WRIGHT_MEMORY_AUTO_EXTRACT`） | 开 | 不做自动提炼；episode 照常记录，事实只来自显式写入 |
 
 设置在组装会话运行时读取，恢复的旧会话也按当前设置运行：系统提示每次请求重新渲染（见 [native-tool-calling.md](native-tool-calling.md#system-prompt-每次请求重新渲染)），关掉 `memory.enabled` 后旧会话里不再出现记忆说明和记忆工具。

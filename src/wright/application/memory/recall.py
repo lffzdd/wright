@@ -4,16 +4,18 @@ Two pieces:
 
 - The resident block, prefixed to the system prompt of every request:
   pinned facts in full, an index line per indexed fact, due commitments.
-- Turn recall, computed once per user turn: one selector call picks facts
+- Turn recall, computed once per user turn: a selector picks facts
   (full text) and past episodes that matter for this task.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 
 from ...core.logger import get_logger
+from ...domain.gateway.memory import SelectorChoice
 from ...domain.model.memory import (
     EpisodeRecord,
     EpisodeSearchHit,
@@ -28,6 +30,7 @@ from ...domain.policy.memory import (
     is_due_soon,
     tokenize,
 )
+from ...domain.policy.memory.lexical import expansion_tokens
 from ...domain.policy.memory.user_text import (
     defers_details_until_asked,
     should_skip_turn_recall,
@@ -58,6 +61,9 @@ FACT_CANDIDATE_LIMIT = 60
 FACT_MANIFEST_TOKENS = 2_048
 FACT_RECALL_TOKENS = 1_200
 MAX_SELECTED_FACTS = 5
+EXPANSION_FACT_LIMIT = 12
+EXPANSION_EPISODE_LIMIT = 6
+EXPANSION_MANIFEST_TOKENS = 1_024
 
 
 def project_resident(system_prompt: str, block: str) -> str:
@@ -194,14 +200,13 @@ def build_resident(
     )
 
 
-def _rank_facts(task: str, facts: list[Fact], limit: int) -> list[Fact]:
-    terms = tokenize(task)
+def _rank_facts(terms: list[str], facts: list[Fact], limit: int, *, include_recent: bool) -> list[Fact]:
     if not terms:
         return sorted(facts, key=lambda item: item.updated_at, reverse=True)[:limit]
     scores = bm25_scores([tokenize(" ".join([item.content, item.why, *item.markers])) for item in facts], terms)
     ranked = sorted(zip(scores, facts, strict=True), key=lambda pair: (pair[0], pair[1].updated_at), reverse=True)
     hits = [fact for score, fact in ranked if score > 0][:limit]
-    if len(hits) < limit:
+    if include_recent and len(hits) < limit:
         recent = [item for item in sorted(facts, key=lambda item: item.updated_at, reverse=True) if item not in hits]
         hits.extend(recent[: min(10, limit - len(hits))])
     return hits
@@ -219,8 +224,7 @@ def _fact_manifest(facts: list[Fact], budget: int) -> tuple[str, list[Fact]]:
     return "\n".join(lines), kept
 
 
-def _rank_episodes(task: str, episodes: list[EpisodeRecord]) -> list[EpisodeSearchHit]:
-    terms = tokenize(task)
+def _rank_episodes(terms: list[str], episodes: list[EpisodeRecord]) -> list[EpisodeSearchHit]:
     if not episodes:
         return []
     documents = []
@@ -231,6 +235,40 @@ def _rank_episodes(task: str, episodes: list[EpisodeRecord]) -> list[EpisodeSear
     scores = bm25_scores(documents, terms) if terms else [0.0] * len(episodes)
     hits = [EpisodeSearchHit(episode, score) for episode, score in zip(episodes, scores, strict=True)]
     return sorted(hits, key=lambda hit: (hit.lexical_score, hit.episode.created_at), reverse=True)
+
+
+@dataclass(frozen=True)
+class _Candidates:
+    fact_manifest: str
+    episode_manifest: str
+    facts: dict[str, Fact]
+    episodes: dict[str, EpisodeRecord]
+
+    def validate(self, choice: SelectorChoice) -> tuple[list[Fact], dict[str, EpisodeRecord]]:
+        facts = [self.facts[key] for key in dict.fromkeys(choice.fact_ids) if key in self.facts]
+        ids = choice.episode_ids if choice.episodes_usable else ()
+        episodes = {key: self.episodes[key] for key in ids if key in self.episodes}
+        return facts, episodes
+
+
+def _candidates(
+    terms: list[str], facts: list[Fact], episodes: list[EpisodeRecord], policy: EpisodePolicy,
+    *, include_recent: bool = False, expansion: bool = False,
+) -> _Candidates:
+    limit = EXPANSION_FACT_LIMIT if expansion else FACT_CANDIDATE_LIMIT
+    ranked = _rank_facts(terms, facts, limit, include_recent=not expansion)
+    fact_manifest, kept = _fact_manifest(ranked, EXPANSION_MANIFEST_TOKENS if expansion else FACT_MANIFEST_TOKENS)
+    recent = episodes[:policy.recent_candidate_limit] if include_recent else []
+    merged = policy.merge_candidates(_rank_episodes(terms, episodes), recent)
+    budget = policy.selector_input_token_budget
+    if expansion:
+        merged = merged[:EXPANSION_EPISODE_LIMIT]
+        budget = min(budget, EXPANSION_MANIFEST_TOKENS)
+    episode_manifest, dropped = budget_episode_manifest([hit.episode for hit in merged], token_budget=budget)
+    return _Candidates(
+        fact_manifest, episode_manifest, {fact.id: fact for fact in kept},
+        {hit.episode.id: hit.episode for hit in merged if hit.episode.id not in dropped},
+    )
 
 
 def prepare_turn_context(
@@ -257,41 +295,55 @@ def prepare_turn_context(
         item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
         if item.tier != "pinned" and item.id not in excluded
     ]
-    candidates = _rank_facts(task, facts, FACT_CANDIDATE_LIMIT)
-    fact_manifest, offered_facts = _fact_manifest(candidates, FACT_MANIFEST_TOKENS)
-
     # Episodes of this same conversation are already in its transcript.
     episodes = [
         item for item in (service.list_episodes(project_ids=[project_id]) if project_id else [])
         if not (session_id and item.session_id == session_id)
     ]
-    recent = episodes[: policy.recent_candidate_limit] if include_recent else []
-    merged = policy.merge_candidates(_rank_episodes(task, episodes), recent)
-    episode_manifest, _dropped = budget_episode_manifest(
-        [hit.episode for hit in merged], token_budget=policy.selector_input_token_budget,
+    terms = tokenize(task)
+    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent)
+    can_expand = len(facts) > len(offered.facts) or (
+        policy.selector_input_token_budget > 0 and len(episodes) > len(offered.episodes)
     )
-    offered_episodes = {hit.episode.id: hit.episode for hit in merged if f"- {hit.episode.id} " in episode_manifest + " "}
-    if not (fact_manifest or episode_manifest):
+    if not (offered.facts or offered.episodes):
         return MemoryContextDTO(space_ids=tuple(space_ids), project_id=project_id, generation=service.generation)
-    choice = selector.select(task=task, fact_manifest=fact_manifest, episode_manifest=episode_manifest)
-    if choice.failed:
-        return MemoryContextDTO(
-            space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
-            selector_attempted=True, selector_failed=True, selector_failure_type=choice.failure_type,
+    chosen_facts: list[Fact] = []
+    chosen_episodes: dict[str, EpisodeRecord] = {}
+    # Only the first pass may suggest terms. Validate ids against each pass
+    # separately, always using the original task to judge the candidates.
+    for allow_expansion in (can_expand, False):
+        choice = selector.select(
+            task=task, fact_manifest=offered.fact_manifest, episode_manifest=offered.episode_manifest,
+            allow_expansion=allow_expansion,
         )
-    by_id = {item.id: item for item in offered_facts}
-    chosen_facts = [by_id[item] for item in dict.fromkeys(choice.fact_ids) if item in by_id][:MAX_SELECTED_FACTS]
+        if choice.failed:
+            break
+        selected, chosen_episodes = offered.validate(choice)
+        chosen_facts.extend(selected)
+        if not allow_expansion or chosen_episodes or any(not item.is_user_preference for item in selected):
+            break
+        extra_terms = expansion_tokens(terms, choice.search_terms)
+        if not extra_terms:
+            break
+        offered = _candidates(
+            extra_terms, [item for item in facts if item.id not in offered.facts],
+            [item for item in episodes if item.id not in offered.episodes], policy, expansion=True,
+        )
+        if not (offered.facts or offered.episodes):
+            break
+
+    chosen_facts = chosen_facts[:MAX_SELECTED_FACTS]
     fact_text, fact_tokens, rendered_facts = render_facts(chosen_facts)
     if rendered_facts:
         service.touch([item.id for item in rendered_facts])
 
-    episode_ids = policy.limit_ids([item for item in choice.episode_ids if item in offered_episodes]) if choice.episodes_usable else []
+    episode_ids = policy.limit_ids(list(chosen_episodes))
     episode_text, rendered_ids, skipped_ids, episode_tokens = render_episodes(
-        [offered_episodes[item] for item in episode_ids], policy,
+        [chosen_episodes[item] for item in episode_ids], policy,
     )
     return MemoryContextDTO(
         facts=tuple(rendered_facts),
-        episodes=tuple(offered_episodes[item] for item in rendered_ids),
+        episodes=tuple(chosen_episodes[item] for item in rendered_ids),
         fact_text=fact_text,
         episode_text=episode_text,
         selected_fact_ids=tuple(item.id for item in chosen_facts),
@@ -303,7 +355,7 @@ def prepare_turn_context(
         space_ids=tuple(space_ids),
         project_id=project_id,
         selector_attempted=True,
-        selector_failed=False,
+        selector_failed=choice.failed and not chosen_facts,
         selector_failure_type=choice.failure_type,
         generation=service.generation,
     )

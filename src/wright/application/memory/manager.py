@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.llm import UsageRecord
 from ...domain.model.memory import (
     GLOBAL_SPACE_ID,
     Commitment,
@@ -264,20 +265,29 @@ class MemoryManager:
 
     def _query(self, messages, **kwargs):
         started = time.monotonic()
-        box: dict[str, Any] = {
-            "usage": None,
+        box = self._side_call or {
+            "attempts": 0,
+            "duration_ms": 0.0,
+            "usage": UsageRecord(),
             "model": str(getattr(self.selector_llm, "model", "") or ""),
         }
         self._side_call = box
+        box["attempts"] += 1
+        seen = False
 
         def observe(usage):
-            box["usage"] = usage
+            nonlocal seen
+            seen = True
+            if box["usage"] is not None:
+                box["usage"].add(usage)
             self._forward_usage(usage)
 
         try:
             yield from metered_events(self.selector_llm(messages, **kwargs), observe)
         finally:
-            box["duration_ms"] = (time.monotonic() - started) * 1000
+            box["duration_ms"] += (time.monotonic() - started) * 1000
+            if not seen:
+                box["usage"] = None
 
     def _forward_usage(self, usage) -> None:
         observer = self.usage_observer
@@ -487,15 +497,15 @@ class MemoryManager:
             )
         except Exception as exc:
             logger.info("episode_recall failure_type=%s", type(exc).__name__)
-            usage = (self._side_call or {}).get("usage")
+            call = self._side_call or {}
             self.meter.record_model_call(
                 "selection",
                 status="failed",
                 reason_codes=(type(exc).__name__,),
-                attempts=1,
-                duration_ms=(self._side_call or {}).get("duration_ms"),
-                model=(self._side_call or {}).get("model", ""),
-                usage=usage,
+                attempts=call.get("attempts", 1),
+                duration_ms=call.get("duration_ms"),
+                model=call.get("model", ""),
+                usage=call.get("usage"),
             )
             return MemoryContextDTO()
         self._record_selection(context)
@@ -511,12 +521,12 @@ class MemoryManager:
             )
             return
         call = self._side_call or {}
-        reason = context.selector_failure_type if context.selector_failed else ""
+        reason = context.selector_failure_type
         self.meter.record_model_call(
             "selection",
             status="failed" if context.selector_failed else "succeeded",
             reason_codes=(reason,) if reason else (),
-            attempts=1,
+            attempts=call.get("attempts", 1),
             duration_ms=call.get("duration_ms"),
             model=str(call.get("model") or ""),
             usage=call.get("usage"),

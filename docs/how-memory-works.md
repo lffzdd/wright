@@ -61,6 +61,8 @@ You can say “I prefer a short answer in English. Save the details for follow-u
 
 Wright usually picks a few facts and earlier episodes that match what you asked. Standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 
+If you ask about a business trip, a saved note might only mention flights and hotels. When the first selection misses the topic, Wright can try related words in the same readable spaces. If that finds new candidates, one extra model call checks them against your original question.
+
 Picking memories and learning lessons can add model calls. To use a smaller model for them or turn them off, see `llm.memory_model`, `memory.recall` and `memory.auto_extract` in [Configuration](configuration.md). Exact limits are in the [technical design (Chinese)](architecture/memory.md).
 
 ## What changes over time?

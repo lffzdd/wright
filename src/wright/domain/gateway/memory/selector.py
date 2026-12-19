@@ -20,6 +20,7 @@ class SelectorChoice:
     failed: bool = False
     episodes_usable: bool = True
     failure_type: str = ""
+    search_terms: tuple[str, ...] = ()
 
 
 class IContextSelector(ABC):
@@ -32,8 +33,9 @@ class IContextSelector(ABC):
         task: str,
         fact_manifest: str,
         episode_manifest: str,
+        allow_expansion: bool = False,
     ) -> SelectorChoice:
-        """Return candidate ids. Invalid responses set ``failed``."""
+        """Propose candidate ids and, if requested, alternative local search terms."""
         ...
 
 

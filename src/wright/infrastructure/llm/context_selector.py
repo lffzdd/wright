@@ -29,6 +29,16 @@ A fact is cross-session knowledge about the user or the project. An episode is o
 Output strict JSON only:
 {"selected_facts": ["f-..."], "selected_episodes": ["ep-..."]}"""
 
+_EXPANSION_PROMPT = """
+
+There are more records outside this list. If the task could need prior user or project
+context and the candidates do not cover its topic, also include "search_terms" in the JSON.
+This applies even to a short topic or when only a style preference was selected.
+Suggest up to six distinct, short keywords likely to occur in a saved answer. Include
+concrete examples of likely answers (objects, methods, tools) even if the question only
+names a category. Avoid repeating the question. Use the task's language where possible.
+Derive keywords from the task only. Omit this field for self-contained tasks or direct hits."""
+
 
 class LlmContextSelector(IContextSelector):
     """Calls a metered LLM callable and validates the JSON shape."""
@@ -42,6 +52,7 @@ class LlmContextSelector(IContextSelector):
         task: str,
         fact_manifest: str,
         episode_manifest: str,
+        allow_expansion: bool = False,
     ) -> SelectorChoice:
         user_message = (
             "<recall-data>\n"
@@ -51,7 +62,8 @@ class LlmContextSelector(IContextSelector):
             "</recall-data>"
         )
         try:
-            raw = _final_content(self._llm, SELECT_SYSTEM_PROMPT, user_message)
+            system = SELECT_SYSTEM_PROMPT + (_EXPANSION_PROMPT if allow_expansion else "")
+            raw = _final_content(self._llm, system, user_message)
             selected = json.loads(raw)
         except Exception as exc:
             return SelectorChoice(
@@ -73,9 +85,13 @@ class LlmContextSelector(IContextSelector):
                 episodes_usable=False,
                 failure_type="invalid_shape",
             )
+        terms = selected.get("search_terms")
+        expand = allow_expansion and memories is not None and episodes is not None
         return SelectorChoice(
             fact_ids=memories or (),
             episode_ids=episodes or (),
+            search_terms=tuple(term for term in terms[:6] if isinstance(term, str))
+            if expand and isinstance(terms, list) else (),
             episodes_usable=episodes is not None,
             failure_type="" if episodes is not None else "invalid_episode_field",
         )
