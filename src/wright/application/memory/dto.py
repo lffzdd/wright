@@ -30,6 +30,8 @@ class WriteRequest:
     force_new: bool = False
     # One-off saves to a closed topic may neither replace nor return prior records.
     create_only: bool = False
+    # Session scope for resolving ambiguous corrections. Never supplied by the model.
+    readable_space_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

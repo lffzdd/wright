@@ -238,6 +238,53 @@ def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
     return current.origin not in USER_ORIGINS or origin in USER_ORIGINS
 
 
+_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+_OLD_FIRST = re.compile(
+    rf"(?:(?:更正|纠正)(?:一下)?[, :]*)?(?:不是|not\s+)\s*({_NUMBER.pattern})"
+    rf"\s*,?\s*(?:是|it['’]s\s+|it is\s+)\s*({_NUMBER.pattern})[。.!]?",
+    re.IGNORECASE,
+)
+_NEW_FIRST = re.compile(
+    rf"(?:correction:\s*)?(?:it['’]s\s+|it is\s+)?({_NUMBER.pattern})\s*,?\s*not\s+({_NUMBER.pattern})[.!]?",
+    re.IGNORECASE,
+)
+
+
+def numeric_correction(texts: Sequence[str]) -> tuple[str, str] | None:
+    """Only a complete, unqualified user message can supply a bare value change."""
+    if len(texts) != 1:
+        return None
+    text = unicodedata.normalize("NFKC", texts[0]).strip()
+    if match := _OLD_FIRST.fullmatch(text):
+        return match[1], match[2]
+    if match := _NEW_FIRST.fullmatch(text):
+        return match[2], match[1]
+    return None
+
+
+def same_correction_text(left: str, right: str) -> bool:
+    """Allow spacing and final punctuation, but keep signs, decimal points and units."""
+    return "".join(left.split()).rstrip("。.") == "".join(right.split()).rstrip("。.")
+
+
+def correction_target(facts: Sequence[Fact], old: str, new: str) -> tuple[Fact, str] | None:
+    """Count potential conflicts before checking whether the target is editable."""
+    matches = [fact for fact in facts if old in _NUMBER.findall(fact.content)]
+    if len(matches) != 1 or old == new:
+        return None
+    fact = matches[0]
+    if (
+        fact.origin not in USER_ORIGINS or fact.sensitivity == "sensitive"
+        or _NUMBER.findall(fact.content) != [old]
+        or re.search(rf"[a-zA-Z_+.-]{re.escape(old)}|{re.escape(old)}[a-zA-Z_]", fact.content)
+    ):
+        return None
+    content = fact.content.replace(old, new)
+    if any(item.space_id == fact.space_id and same_correction_text(item.content, content) for item in facts):
+        return None
+    return fact, content
+
+
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
     if origin == "agent_inferred":
         return "archived"
@@ -310,6 +357,7 @@ __all__ = [
     "USER_COVERAGE",
     "can_agent_supersede",
     "classify_sensitivity",
+    "correction_target",
     "coverage",
     "default_tier",
     "extract_markers",
@@ -319,7 +367,9 @@ __all__ = [
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
+    "numeric_correction",
     "review_sensitive_write",
+    "same_correction_text",
     "shingles",
     "similarity",
 ]

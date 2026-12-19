@@ -453,7 +453,7 @@ class SqliteMemoryStore(IMemoryStore):
         return [_change(row) for row in self._execute(sql, params).fetchall()]
 
     def scrub_changes(self, target_id: str) -> None:
-        self._execute("UPDATE changes SET before = NULL, after = NULL WHERE target_id = ?", (target_id,))
+        self._execute("UPDATE changes SET before = NULL, after = NULL, note = '' WHERE target_id = ?", (target_id,))
 
     def get_change(self, change_id: int) -> ChangeRecord | None:
         row = self._execute("SELECT * FROM changes WHERE id = ?", (change_id,)).fetchone()

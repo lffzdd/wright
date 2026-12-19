@@ -177,9 +177,11 @@ def run_case(case, model):
                 raise RuntimeError("Memory directory outside isolated workspace")
             if data.get("personal"):
                 manager.enter_space(data["personal"])
-            for name in ("seed", "written"):
-                if name in data:
-                    seed(manager, data[name])
+            initial = data.get("seed", [])
+            for item in initial if isinstance(initial, list) else [initial]:
+                seed(manager, item)
+            if "written" in data:
+                seed(manager, data["written"])
             before = facts(manager)
             row = replay(manager, data) if "trace" in data else turn(runtime, data)
             row.update(before=before, final=facts(manager), session=runtime.session_state.session_id,

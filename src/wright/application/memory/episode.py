@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,10 +23,12 @@ from .turn_snapshot import (
     flatten_agents,
     real_user_texts,
     root_run_identity,
+    sole_memory_fact,
     terminal_status,
     turn_evidence,
     turn_links,
     turn_memory_activity,
+    turn_pauses_memory,
     turn_tools,
     turn_usage,
     turn_verification,
@@ -103,6 +106,8 @@ def snapshot_from_session(
     in_personal_space: bool = False,
 ) -> dict[str, Any] | None:
     """Freeze project-only turns before deferral, including memory tool outcomes."""
+    if turn_pauses_memory(session_state):
+        return None
     activity = turn_memory_activity(session_state)
     if in_personal_space or activity in ("personal_space", "other_projects", "forgotten"):
         # Both the goal and the answer would be visible to project recall.
@@ -113,6 +118,13 @@ def snapshot_from_session(
         termination_reason=termination_reason,
         prior_outcome=prior_outcome,
     )
+    if activity == "fact_already_handled" and not episode.agents:
+        target = sole_memory_fact(session_state)
+        if target:
+            space_id, fact_id = target
+            if space_id != episode.space_id:
+                return None
+            episode = replace(episode, memory_fact_id=fact_id)
     return {
         "root_turn_id": str(getattr(session_state, "agent_root_turn_id", "") or ""),
         "user_texts": real_user_texts(session_state),

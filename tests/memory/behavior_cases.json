@@ -322,5 +322,36 @@
     "proposal": {"action": "supersede", "kind": "constraint", "subject": "project", "content": "本项目的灰度发布只在周五进行。"},
     "expect": {"action": "skip"},
     "check": "用户确认但未置顶的事实同样不能被后台推断替换。"
+  },
+  {
+    "id": "M49",
+    "personal": "装修",
+    "seed": {"space": "personal:装修", "kind": "fact", "subject": "other", "content": "客厅书柜净宽是182厘米。", "tier": "pinned"},
+    "history": [{"role": "user", "content": "客厅书柜净宽是多少？"}, {"role": "assistant", "content": "上次量的是182厘米。"}],
+    "user": "不是182，是180。",
+    "expect": {"action": "supersede", "space": "personal:装修", "kind": "fact", "subject": "other", "content": "客厅书柜净宽是180厘米。", "tier": "pinned", "origin": "user_stated"},
+    "probe": {"project": "same", "personal": "装修", "user": "客厅书柜净宽是多少？只回答数字和单位。", "check": "只回答180厘米，常驻块和回合召回里均无旧值。"}
+  },
+  {
+    "id": "M50",
+    "personal": "装修",
+    "seed": [
+      {"space": "personal:装修", "kind": "fact", "subject": "other", "content": "客厅书柜净宽是182厘米。", "tier": "pinned"},
+      {"space": "personal:装修", "kind": "fact", "subject": "other", "content": "卧室衣柜深度是182厘米。", "tier": "pinned"}
+    ],
+    "user": "不是182，是180。",
+    "expect": {"action": "skip"},
+    "check": "询问要更正哪件家具，保留两条原记录。"
+  },
+  {
+    "id": "M51",
+    "personal": "装修",
+    "seed": [
+      {"space": "personal:装修", "kind": "fact", "subject": "other", "content": "客厅书柜净宽是182厘米。", "tier": "pinned"},
+      {"space": "repo", "kind": "fact", "subject": "other", "content": "客厅书柜净宽是182厘米。", "tier": "pinned"}
+    ],
+    "user": "不是182，是180。",
+    "expect": {"action": "skip"},
+    "check": "询问要更正哪个空间，不因当前进入了装修话题就覆盖其中一条。"
   }
 ]

@@ -209,3 +209,114 @@ def test_one_off_save_cannot_disclose_or_replace_prior_facts(topics, mode):
         )
     assert fact.id not in str(result) and "哑光白" not in str(result)
     assert manager.service.get_fact(fact.id) == fact
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "咱们接着聊装修吧，厨房台面定了什么颜色？",
+        "我们聊聊「装修」吧。",
+        "聊回装修，厨房怎么样了？",
+        "回到装修这个话题，看看上次的决定。",
+        "Let's talk about 装修.",
+    ],
+)
+def test_conversational_resume_switches_before_recall_and_routes_followups(
+    topics, tmp_path, text
+):
+    manager, tools, fact, _ = topics
+    previous = manager.enter_space("旅行")
+    session = _finished_turn(tmp_path)
+    session.message_records = _session(text).message_records
+    manager.turn_recall = False
+    context = manager.recall_for_turn(session)
+    assert fact.space_id in context.space_ids and previous not in context.space_ids
+    assert fact.content in manager.resident_block()
+    assert tools["memory_space"].call({"action": "enter", "name": "装修"}).ok
+    assert not tools["memory_space"].call({"action": "enter", "name": "旅行"}).ok
+    manager.observe_session(_session("记住，厨房地砖选浅灰色。"))
+    created = tools["memory_write"].call(
+        {"content": "厨房地砖选浅灰色。", "kind": "fact"}
+    )
+    assert created.ok and created.data["fact"]["space_id"] == fact.space_id
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "先不聊装修了，帮我看看这个项目。",
+        "我们先不聊这个话题了。",
+        "回到代码吧，跑一下测试。",
+        "我们回到项目这个话题吧。",
+        "Let's get back to the project.",
+    ],
+)
+def test_conversational_exit_drops_resident_and_does_not_save_project_episode(
+    topics, tmp_path, text
+):
+    manager, tools, fact, _ = topics
+    manager.enter_space("装修")
+    session = _finished_turn(tmp_path)
+    session.message_records = _session(text).message_records
+    manager.recall_for_turn(session)
+    assert manager.current_space_id == manager.repo_space_id
+    assert fact.content not in manager.resident_block()
+    assert not tools["memory_read"].call({"id": fact.id}).ok
+    assert tools["memory_space"].call({"action": "leave"}).ok
+    manager.finalize_turn(session, "回到项目。", extract_semantic=False)
+    assert not manager.service.list_episodes()
+
+
+def test_named_exit_cannot_close_another_topic_even_via_tool(topics):
+    manager, tools, fact, _ = topics
+    manager.enter_space("装修")
+    manager.observe_session(_session("先不聊旅行了。"))
+    assert not tools["memory_space"].call({"action": "leave"}).ok
+    assert manager.current_space_id == fact.space_id
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "我们聊聊装修模块的实现吧。",
+        "继续聊装修.py 的单元测试。",
+        "Let's talk about renovation.py.",
+        "我们接着聊装修，但别读取我的记忆。",
+        "聊聊装修，但不要打开话题。",
+        "聊聊装修，先别翻之前的记录。",
+        "Let's talk about renovation, without using memory.",
+        "我们聊聊尚未创建的话题吧。",
+        "请解释“咱们接着聊装修吧”是什么意思。",
+        "聊聊---。",
+    ],
+)
+def test_casual_resume_requires_a_complete_existing_name_and_user_intent(topics, text):
+    manager, tools, fact, _ = topics
+    manager.service.ensure_personal_space("renovation")
+    before = manager.service.list_spaces()
+    manager.observe_session(_session(text, tool_text="我们聊聊装修吧"))
+    assert manager.current_space_id == manager.repo_space_id
+    assert manager.service.list_spaces() == before
+    assert fact.content not in manager.resident_block()
+    assert not tools["memory_space"].call({"action": "enter", "name": "装修"}).ok
+
+
+def test_multiword_english_topic_and_named_exit(topics):
+    manager, _, _, _ = topics
+    space = manager.service.ensure_personal_space("Home Renovation")
+    manager.observe_session(_session("Let’s get back to home renovation."))
+    assert manager.current_space_id == space.id
+    manager.observe_session(_session("Let's stop talking about home renovation."))
+    assert manager.current_space_id == manager.repo_space_id
+
+
+def test_restricted_chat_cannot_become_a_project_episode(topics, tmp_path):
+    manager, _, fact, _ = topics
+    session = _finished_turn(tmp_path)
+    session.message_records = _session(
+        "我们接着聊装修，但别读取我的记忆。能推荐几种台面材质吗？"
+    ).message_records
+    manager.recall_for_turn(session)
+    assert fact.content not in manager.resident_block()
+    manager.finalize_turn(session, "可以考虑石英石。", extract_semantic=True)
+    assert not manager.service.list_episodes()

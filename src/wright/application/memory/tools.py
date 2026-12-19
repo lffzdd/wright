@@ -13,7 +13,7 @@ from typing import Any
 from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS, EpisodeRecord, Fact
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from .dto import WriteRequest
+from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .service import MemoryServiceError
 
@@ -48,7 +48,58 @@ def _fail(message: str) -> ToolResult:
     return ToolResult.fail(message)
 
 
+def _write_result(outcome: WriteOutcome, requested_space: str) -> ToolResult:
+    """Report the actual change without turning a write into a read of older facts."""
+    if outcome.status in {"rejected", "needs_user"}:
+        return ToolResult.fail(outcome.message, outcome.to_dict(), summary="Not saved.")
+
+    fact = outcome.fact
+    # A duplicate in a closed topic deliberately carries no prior record.
+    space = fact.space_id if fact else requested_space
+    if space.startswith("personal:"):
+        destination = f"personal topic {space.removeprefix('personal:')}"
+    elif space.startswith("repo:"):
+        destination = "this project"
+    else:
+        destination = "global memory"
+
+    data: dict[str, Any] = {"status": outcome.status, "message": outcome.message}
+    if fact is not None:
+        record = {
+            "id": fact.id, "space_id": fact.space_id, "kind": fact.kind, "subject": fact.subject,
+            "tier": fact.tier, "status": fact.status, "origin": fact.origin,
+            "sensitivity": fact.sensitivity, "revision": fact.revision,
+        }
+        if outcome.status == "created" and fact.sensitivity != "sensitive":
+            record["content"] = fact.content
+        data["fact"] = record
+    if outcome.related:
+        data["related_ids"] = [item.id for item in outcome.related]
+    if outcome.superseded:
+        data["superseded"] = outcome.superseded
+    if outcome.moved_to:
+        data["moved_to"] = outcome.moved_to
+
+    if fact is not None and fact.status == "quarantined":
+        summary = f"Awaiting user confirmation in {destination}. Not available for recall."
+    elif outcome.status == "duplicate":
+        summary = f"Duplicate in {destination}. Existing record unchanged."
+    elif outcome.superseded:
+        summary = f"Replaced the previous entry in {destination}."
+    else:
+        summary = f"Saved in {destination}."
+    return ToolResult.success(data, summary=summary)
+
+
 def build_memory_tools(manager: MemoryManager) -> list[Tool]:
+    def guarded(call):
+        def invoke(args: dict[str, Any], runtime: Any = None) -> ToolResult:
+            if manager.memory_paused:
+                return _fail("Long-term memory is paused for this turn. Do not retry.")
+            return call(args, runtime)
+
+        return invoke
+
     def read_result(data: dict[str, Any], space_ids: list[str]) -> ToolResult:
         bound = manager.repo_space_id
         other = {sid for sid in space_ids if sid.startswith("repo:") and sid != bound}
@@ -61,7 +112,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         try:
             space_id = manager.tool_write_space(str(args.get("space") or "").strip())
         except (MemoryServiceError, ValueError) as exc:
-            return _fail(str(exc))
+            return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         markers = args.get("markers")
         outcome = manager.service.write_fact(WriteRequest(
@@ -69,6 +120,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             kind=str(args.get("kind") or ""),
             space_id=space_id,
             create_only=space_id not in manager.readable_space_ids,
+            readable_space_ids=manager.readable_space_ids,
             subject=str(args.get("subject") or "other"),
             why=str(args.get("why") or ""),
             markers=tuple(str(item) for item in markers) if isinstance(markers, list) else (),
@@ -79,9 +131,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             user_texts=user_texts,
             external_texts=tool_texts,
         ))
-        if outcome.status in {"rejected", "needs_user"}:
-            return ToolResult.fail(outcome.message, outcome.to_dict())
-        return ToolResult.success(outcome.to_dict())
+        return _write_result(outcome, space_id)
 
     def update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
@@ -111,7 +161,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         del runtime
         try:
             item = manager.tool_item(str(args.get("id") or ""), write=True)
-            removed = manager.service.forget(item.id, actor="agent", reason=str(args.get("reason") or ""))
+            removed = manager.service.forget(item.id, actor="agent")
         except MemoryServiceError as exc:
             return _fail(str(exc))
         return ToolResult.success({"removed": removed})
@@ -201,7 +251,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         'Where it applies: "current" (default: the entered personal space, else this project), '
         '"global" (about the user, everywhere), "repo" (this project), or the personal topic explicitly named for this save.'
     )
-    return [
+    tools = [
         Tool(
             name="memory_write",
             description=(
@@ -261,10 +311,14 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_forget",
-            description="Permanently remove a fact (f-), episode (ep-) or commitment (c-), and facts inferred only from it.",
+            description=(
+                "Permanently remove a fact (f-), episode (ep-) or commitment (c-) and dependent inferences. "
+                "For a fact this includes its earlier versions and linked memory-only episodes. "
+                "Independent work episodes and chat history remain. Pass only the target ID."
+            ),
             parameters={
                 "type": "object",
-                "properties": {"id": {"type": "string"}, "reason": {"type": "string"}},
+                "properties": {"id": {"type": "string"}},
                 "required": ["id"],
                 "additionalProperties": False,
             },
@@ -368,6 +422,9 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             defer_to_model=True,
         ),
     ]
+    for tool in tools:
+        tool.call = guarded(tool.call)
+    return tools
 
 
 MEMORY_READ_TOOLS = frozenset({"memory_search", "memory_read", "memory_space"})

@@ -20,6 +20,7 @@ from ...domain.model.memory import (
 from ...domain.model.session import USER_AUTHORED_SOURCES
 from ...domain.policy.memory import bounded_safe_text
 from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
+from ...domain.policy.memory.user_text import requests_memory_pause
 
 FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 _SUBJECT_KEYS = ("path", "file_path", "directory")
@@ -48,6 +49,11 @@ def real_user_texts(session_state: Any) -> list[str]:
             continue
         texts.append(content)
     return texts
+
+
+def turn_pauses_memory(session_state: Any) -> bool:
+    """An interjection can pause the rest of a turn, but cannot silently re-enable it."""
+    return any(requests_memory_pause(text) for text in real_user_texts(session_state))
 
 
 def turn_topic_request(session_state: Any) -> TopicRequest | None:
@@ -357,11 +363,46 @@ def _tool_invocation(call: Any) -> tuple[str, dict]:
     return call.name, args
 
 
+def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
+    """Successful fact write results for this turn, including deferred calls."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    results = []
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start or _tool_invocation(execution.call)[0] != "memory_write":
+            continue
+        result = execution.result
+        if result is not None and result.ok and isinstance(result.data, dict):
+            results.append(result.data)
+    return results
+
+
+def sole_memory_fact(session_state: Any) -> tuple[str, str] | None:
+    """A memory-only turn about a single fact. Never infer a link from text."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    targets = set()
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start:
+            continue
+        name, _ = _tool_invocation(execution.call)
+        if name in {"memory_read", "memory_search", "memory_space"}:
+            continue
+        if name not in {"memory_write", "memory_update"}:
+            return None
+        result = execution.result
+        if result is None or not result.ok:
+            continue
+        fact = result.data.get("fact") if isinstance(result.data, dict) else None
+        if not isinstance(fact, dict) or not fact.get("id") or not fact.get("space_id"):
+            return None
+        targets.add((fact["space_id"], fact["id"]))
+    return targets.pop() if len(targets) == 1 else None
+
+
 def turn_memory_activity(session_state: Any) -> str:
     """Freeze memory operations independently of the bounded episode tool list."""
     # A direct switch or lookup may need no tool call, including on exit.
     request = turn_topic_request(session_state)
-    if request and request.action in ("enter", "leave", "save"):
+    if request and request.action in ("enter", "leave", "save", "restricted"):
         return "personal_space"
     reason = ""
     start = int(getattr(session_state, "active_turn_start_step", 0))
@@ -577,7 +618,9 @@ __all__ = [
     "sync_snapshot_agents",
     "terminal_status",
     "turn_evidence",
+    "turn_pauses_memory",
     "turn_tools",
     "turn_usage",
     "turn_verification",
+    "turn_write_results",
 ]

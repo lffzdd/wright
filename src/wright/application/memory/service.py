@@ -38,9 +38,7 @@ from ...domain.model.memory import (
     Space,
     SpaceError,
     episode_fact_pieces,
-    is_locator,
     normalize_due,
-    parse_locator,
     personal_space_id,
     repo_space_id,
     space_type_of,
@@ -66,11 +64,15 @@ from ...domain.policy.memory import (
     tokenize,
 )
 from ...domain.policy.memory.extract import can_extractor_supersede
+from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import reminder_due
 from ...domain.policy.memory.write import (
     can_agent_supersede,
+    correction_target,
     looks_sensitive,
+    numeric_correction,
     review_sensitive_write,
+    same_correction_text,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
@@ -108,6 +110,8 @@ class MemoryService:
         self.episode_policy = episode_policy or EpisodePolicy()
         self.clock = clock
         self._generation = 0
+        self._resident_generation = 0
+        self._last_forget = self.store.get_meta("last_forget")
         self._lock = threading.Lock()
         self.store.upsert_space(Space(GLOBAL_SPACE_ID, "global", "global", self._stamp()))
 
@@ -117,9 +121,15 @@ class MemoryService:
     def generation(self) -> int:
         return self._generation
 
-    def _bump(self) -> None:
+    @property
+    def resident_generation(self) -> int:
+        return self._resident_generation
+
+    def _bump(self, *, invalidate_resident: bool = False) -> None:
         with self._lock:
             self._generation += 1
+            if invalidate_resident:
+                self._resident_generation = self._generation
 
     def _stamp(self) -> str:
         return _iso(self.clock())
@@ -182,6 +192,42 @@ class MemoryService:
     # facts: write pipeline --------------------------------------------
 
     def write_fact(self, request: WriteRequest) -> WriteOutcome:
+        change = numeric_correction(request.user_texts) if request.actor == "agent" else None
+        if change:
+            # Keep the uniqueness check and the replacement in the same snapshot.
+            with self.store.transaction():
+                result = self._correct_number(request, *change)
+        else:
+            result = self._write_fact(request)
+        if result.ok:
+            self._bump(invalidate_resident=bool(result.superseded))
+        return result
+
+    def _correct_number(self, request: WriteRequest, old: str, new: str) -> WriteOutcome:
+        spaces = request.readable_space_ids or (request.space_id,)
+        if request.create_only or request.space_id not in spaces:
+            return WriteOutcome("rejected", message="Open the topic before correcting a fact.")
+        facts = self.store.list_facts(space_ids=spaces, statuses=["active"])
+        target = correction_target(facts, old, new)
+        if target is None or target[0].space_id != request.space_id or target[0].id != request.supersedes:
+            return WriteOutcome(
+                "needs_user",
+                message="Nothing saved. Ask which item and space to correct. Do not retry, add a fact or delete one.",
+            )
+        prior, content = target
+        if not same_correction_text(request.content, content):
+            return WriteOutcome(
+                "rejected",
+                message="Retry once copying the original fact with only the number changed. Keep the object and unit.",
+            )
+        corrected = replace(
+            request, content=content, kind=prior.kind, subject=prior.subject,
+            pin=prior.tier == "pinned", markers=prior.markers, why="" if old in prior.why else prior.why,
+            sensitivity_hint=request.sensitivity_hint or prior.sensitivity,
+        )
+        return self._write_fact(corrected, verified=prior)
+
+    def _write_fact(self, request: WriteRequest, *, verified: Fact | None = None) -> WriteOutcome:
         content = " ".join(str(request.content or "").split()) if "\n" not in str(request.content or "") else str(request.content).strip()
         why = str(request.why or "").strip()
         if not content:
@@ -215,7 +261,9 @@ class MemoryService:
             return WriteOutcome("rejected", message="automatic extraction requires a project space")
 
         # 3. where it came from
-        if request.actor == "user":
+        if verified is not None:
+            origin = verified.origin
+        elif request.actor == "user":
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -269,6 +317,8 @@ class MemoryService:
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
         tier = "archived" if origin == "external" else default_tier(origin, pin=request.pin)  # type: ignore[arg-type]
+        if verified is not None:
+            tier = verified.tier
         markers = normalize_markers([*request.markers, *extract_markers(content)])
 
         # 6. duplicates and replacement
@@ -276,7 +326,7 @@ class MemoryService:
         if request.supersedes:
             if request.create_only:
                 return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
-            superseded = self.store.get_fact(request.supersedes)
+            superseded = verified or self.store.get_fact(request.supersedes)
             if superseded is None or superseded.status != "active":
                 return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
             if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
@@ -293,8 +343,13 @@ class MemoryService:
         )
         if scored and not request.force_new and not superseded and scored[0][0] >= DUPLICATE_SIMILARITY:
             if request.create_only:
-                return WriteOutcome("duplicate", message="Already saved in the requested topic.")
+                return WriteOutcome("duplicate", message="No new record was added to the requested topic.")
             existing = scored[0][1]
+            if existing.status == "quarantined":
+                return WriteOutcome(
+                    "duplicate", fact=existing,
+                    message="The match is still awaiting user confirmation in the memory console. It cannot be recalled.",
+                )
             return WriteOutcome(
                 "duplicate",
                 fact=existing,
@@ -323,6 +378,10 @@ class MemoryService:
             valid_from=now,
         )
         with self.store.transaction():
+            if request.actor == "extractor" and any(
+                self.was_forgotten(item) for item in {source_id(source) for source in fact.sources} if item
+            ):
+                return WriteOutcome("rejected", message="The source was forgotten during extraction.")
             self.store.insert_fact(fact)
             self._log(request.actor, "create", fact.id, None, fact.to_dict())
             if superseded is not None:
@@ -332,7 +391,6 @@ class MemoryService:
                 )
                 self.store.replace_fact(old, expected_revision=superseded.revision)
                 self._log(request.actor, "supersede", old.id, superseded.to_dict(), old.to_dict(), f"by {fact.id}")
-        self._bump()
         if status == "quarantined":
             message = (
                 f"{fact.id} came from tool output, not from the user, so it is quarantined: it is not recalled until "
@@ -460,58 +518,73 @@ class MemoryService:
     # forgetting --------------------------------------------------------
 
     def forget(self, target_id: str, *, actor: str = "agent", reason: str = "") -> list[str]:
-        """Remove a fact, episode or commitment, plus inferred facts that only came from it.
-
-        Forgetting is real: the content is not kept in the change log.
-        """
-        removed: list[str] = []
+        """Erase the target and its linked history in one transaction."""
+        # A caller-supplied reason can repeat precisely what is being erased.
+        del reason
         with self.store.transaction():
             if target_id.startswith("f-"):
                 fact = self.store.get_fact(target_id)
                 if fact is None or fact.status == "deleted":
                     raise MemoryServiceError(f"no such fact: {target_id}")
                 scope = fact.space_id
-                self.store.purge_fact(target_id)
             elif target_id.startswith("ep-"):
                 episode = self.store.get_episode(target_id)
-                if episode is None or not self.store.delete_episode(target_id):
+                if episode is None:
                     raise MemoryServiceError(f"no such episode: {target_id}")
-                scope = repo_space_id(episode.project_id) if episode.project_id else ""
+                scope = episode.space_id
             elif target_id.startswith("c-"):
                 commitment = self.store.get_commitment(target_id)
-                if commitment is None or not self.store.delete_commitment(target_id):
+                if commitment is None:
                     raise MemoryServiceError(f"no such commitment: {target_id}")
                 scope = commitment.space_id
             else:
                 raise MemoryServiceError(f"unknown memory id: {target_id}")
-            removed.append(target_id)
-            # Earlier snapshots hold the content too; the rows stay, the content goes.
-            self.store.scrub_changes(target_id)
-            self._log(actor, "forget", target_id, None, None, reason[:200], scope=scope)
-            for dependent in self._dependents(target_id):
-                self.store.purge_fact(dependent.id)
-                self.store.scrub_changes(dependent.id)
-                removed.append(dependent.id)
-                self._log(actor, "forget", dependent.id, None, None, f"derived from {target_id}", scope=dependent.space_id)
-        self._bump()
+
+            facts = self.store.list_facts(space_ids=[scope], statuses=["active", "superseded", "quarantined"])
+            episodes = (
+                self.store.list_episodes(project_ids=[scope.removeprefix("repo:")])
+                if scope.startswith("repo:") else []
+            )
+            removed = forget_targets(target_id, facts, episodes)
+            for item in removed:
+                if item.startswith("ep-"):
+                    if not self.store.delete_episode(item):
+                        raise MemoryServiceError(f"no such episode: {item}")
+                elif item.startswith("c-"):
+                    if not self.store.delete_commitment(item):
+                        raise MemoryServiceError(f"no such commitment: {item}")
+                else:
+                    self.store.purge_fact(item)
+                self.store.scrub_changes(item)
+                self._log(actor, "forget", item, None, None, scope=scope)
+            revision = uuid.uuid4().hex
+            self.store.set_meta("last_forget", revision)
+        self._last_forget = revision
+        self._bump(invalidate_resident=True)
         return removed
 
-    def _dependents(self, target_id: str) -> list[Fact]:
-        """Inferred facts whose every source points at ``target_id``."""
-        found: list[Fact] = []
-        for fact in self.store.list_facts(statuses=["active", "superseded", "quarantined"]):
-            if fact.origin != "agent_inferred" or not fact.sources:
-                continue
-            if all(_source_points_at(source, target_id) for source in fact.sources):
-                found.append(fact)
-        return found
+    def refresh_forgets(self) -> None:
+        """A console or another session may use a separate connection to this store."""
+        latest = self.store.get_meta("last_forget")
+        if latest != self._last_forget:
+            self._last_forget = latest
+            self._bump(invalidate_resident=True)
+
+    def was_forgotten(self, item_id: str) -> bool:
+        if not item_id:
+            return False
+        changes = self.store.list_changes(target_id=item_id, limit=1)
+        return bool(changes and changes[0].action == "forget")
 
     # episodes ----------------------------------------------------------
 
     def save_episode(self, episode: EpisodeRecord) -> EpisodeRecord:
         if episode.project_id:
             self.ensure_repo_space(episode.project_id, episode.project_root)
-        saved = self.store.save_episode(episode)
+        with self.store.transaction():
+            if self.was_forgotten(episode.id) or self.was_forgotten(episode.memory_fact_id):
+                raise MemoryServiceError("Cannot restore a forgotten memory from a delayed turn.")
+            saved = self.store.save_episode(episode)
         self._bump()
         return saved
 
@@ -666,17 +739,17 @@ class MemoryService:
         return self.store.get_change(change_id)
 
     def revert(self, change_id: int, *, actor: str = "user") -> ChangeRecord:
-        change = self.store.get_change(change_id)
-        if change is None:
-            raise MemoryServiceError(f"no such change: {change_id}")
-        if change.reverted:
-            raise MemoryServiceError(f"change {change_id} was already reverted")
-        if change.action == "forget":
-            raise MemoryServiceError("a forget cannot be undone; the content was not kept")
-        if change.before is None and change.after is None:
-            raise MemoryServiceError("this record was forgotten; its content was not kept")
-        target = change.target_id
         with self.store.transaction():
+            change = self.store.get_change(change_id)
+            if change is None:
+                raise MemoryServiceError(f"no such change: {change_id}")
+            if change.reverted:
+                raise MemoryServiceError(f"change {change_id} was already reverted")
+            if change.action == "forget":
+                raise MemoryServiceError("a forget cannot be undone; the content was not kept")
+            if change.before is None and change.after is None:
+                raise MemoryServiceError("this record was forgotten; its content was not kept")
+            target = change.target_id
             if target.startswith("f-"):
                 current = self.store.get_fact(target)
                 if change.before is None:
@@ -690,6 +763,8 @@ class MemoryService:
                         self.store.replace_fact(restored.evolve(revision=current.revision + 1))
             elif target.startswith("ep-") and change.before is not None:
                 restored_episode = EpisodeRecord.from_dict(change.before)
+                if self.was_forgotten(restored_episode.memory_fact_id):
+                    raise MemoryServiceError("this episode belongs to a forgotten fact")
                 if self.store.get_episode(target) is None:
                     self.store.save_episode(restored_episode)
                 else:
@@ -776,17 +851,6 @@ class MemoryService:
             self.store.replace_fact(merged)
             changes.append(self._log("consolidation", "merge", fact.id, fact.to_dict(), merged.to_dict(), f"same as {keeper.id}"))
         return changes
-
-
-def _source_points_at(source: str, target_id: str) -> bool:
-    if source == target_id:
-        return True
-    if is_locator(source):
-        try:
-            return parse_locator(source).episode_id == target_id
-        except Exception:
-            return False
-    return False
 
 
 def _scope_of(snapshot: dict[str, Any] | None) -> str:

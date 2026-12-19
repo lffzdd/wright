@@ -127,7 +127,7 @@ class IMemoryStore(ABC):
 
     @abstractmethod
     def scrub_changes(self, target_id: str) -> None:
-        """Drop the before/after snapshots of every change to ``target_id``; keep the rows."""
+        """Clear the snapshots and notes for ``target_id``, preserving audit rows and scope."""
 
     @abstractmethod
     def get_change(self, change_id: int) -> ChangeRecord | None: ...

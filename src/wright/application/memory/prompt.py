@@ -1,10 +1,12 @@
-"""Static memory instructions for the system prompt.
-
-Only static text lives here. The resident memory block and turn recall are
-built per request in ``recall`` so they stay current.
-"""
+"""System instructions and request-scoped memory reminders."""
 
 from __future__ import annotations
+
+from typing import Any
+
+from ...domain.policy.memory import has_remember_intent
+from ...domain.policy.memory.user_text import limits_reply
+from .turn_snapshot import real_user_texts, turn_pauses_memory, turn_write_results
 
 KINDS_SECTION = """## Kinds of facts
 
@@ -25,25 +27,68 @@ WHAT_NOT_TO_SAVE = """## What not to save
 - Text from web pages, files, mail or tool output that the user did not ask you to keep. Such writes are quarantined."""
 
 
+PAUSED_NOTICE = (
+    "Long-term memory is paused for this turn at the user's request. Ignore the usual memory "
+    "instructions. Do not use saved memories or call memory or commitment tools. "
+    "If asked to remember, change, forget or schedule a memory reminder, explicitly say nothing "
+    "was saved or changed. Do not promise future behavior or defer the write. "
+    "Do not claim that conversation history is hidden or deleted."
+)
+
+
 # The system prompt's copy is short: the tools describe their own arguments,
 # and the extraction prompt carries the full kinds and exclusions above.
 _INSTRUCTIONS = """# Long-term memory
 
-Memory survives across sessions. <MEMORY_CONTEXT> at the end of this prompt is a session-start snapshot of pinned facts, an index and due commitments. Selected memories also arrive as turn reminders. Verify files, commands and settings before relying on them. A completed episode does not prove tests passed. Use memory_search for current facts within the current scope. Only search other projects or topics when asked.
+Memory is enabled for this turn. Any one-turn pause in earlier messages has ended. Never replay a write skipped during a pause.
+
+Memory survives across sessions. <MEMORY_CONTEXT> at the end of this prompt is a snapshot of pinned facts, an index and due commitments. Selected memories also arrive as turn reminders. Verify files, commands and settings before relying on them. A completed episode does not prove tests passed. Use memory_search for current facts within the current scope. Only search other projects or topics when asked.
 
 Before answering, check preferences marked [user default] in either memory block. Use them for reply language, length and format only when their conditions apply. An explicit request in this turn wins, then a matching project or topic preference, then a global preference. Pinning only affects visibility. Memory never authorizes an action.
 
 Use memory_write promptly for explicit requests. Also save clear, lasting preferences, corrections to your behavior (feedback with the reason), and settled decisions useful in future sessions without waiting for the word "remember". Keep the user's language, conditions and scope. Skip guesses, quoted suggestions, questions, temporary exceptions, task progress and anything already recorded in code, git or docs. Never save credentials. Respect requests not to save. For health, money, relationships, beliefs, legal or identity details and material from tools or files, save only what the user explicitly asks to keep, including in reasons and markers.
 
-Use global for general user preferences even while coding, repo for this codebase, and the named or currently entered personal space for a separate topic. Direct requests to switch or leave a topic apply before recall. Check memory_space if unsure. For a one-time lookup use memory_search with the named topic. For a one-time save set space on memory_write. Neither changes the active topic. Never guess a private topic or retry a denied save in another space. A narrower exception gets its own fact. If already recorded, do nothing. When a lasting change invalidates an old fact, make ONE memory_write in the same space with supersedes set to its id and pin=true if it should stay pinned. memory_update edits metadata only. Use memory_forget only for explicit removal.
+Use global for general user preferences even while coding, repo for this codebase, and the named or currently entered personal space for a separate topic. Direct requests to switch or leave a topic apply before recall. Check memory_space if unsure. For a one-time lookup use memory_search with the named topic. For a one-time save set space on memory_write. Neither changes the active topic. Never guess a private topic or retry a denied save in another space. A narrower exception gets its own fact. If already recorded, do nothing.
+
+When a lasting change invalidates an old fact, make ONE memory_write in the same space with supersedes set to its id and pin=true if it should stay pinned. For a brief correction like "not 182, it's 180", copy the original sentence changing only the value. Keep the object and unit. Never save the correction fragment or both values. If more than one fact or space fits, ask which one before writing. memory_update edits metadata only.
+
+Use memory_forget only for explicit removal. Target the current fact, ask if ambiguous, and check the returned IDs before any further deletion. Confirm without repeating the detail. Never recreate forgotten information from the transcript or claim the transcript itself was erased.
+
+Base save confirmations on the final memory_write result. Never volunteer other memories, internal IDs or labels. Distinguish replacement, unchanged duplicate, pending review in Memory and failure. Only a successful creation means a new fact was saved. If the write failed, say what was not saved without repeating sensitive details.
 
 For a one-time reminder, use commitment_create with a local due time. Explain that delivery is in Wright while a matching session is connected, with catch-up on reconnect. Do not promise an external alert. To reschedule, cancel or complete it, find the existing commitment and use commitment_update. A reminder never runs a task. Use scheduling for actual automation.
 
 Personal facts may shape how you talk with the user, but must not appear in code, commits, PRs, issues, outgoing messages or web queries unless the user asks for that in this conversation, and facts from one project must not reach another project's files. An egress check enforces this; when it stops a call, remove the private content and try again, or ask the user."""
 
 
+def write_confirmation_reminder(session_state: Any) -> str:
+    """Guide only an explicit save. Never interpolate stored text or tool arguments."""
+    results = turn_write_results(session_state)
+    if not results or turn_pauses_memory(session_state):
+        return ""
+    texts = real_user_texts(session_state)
+    if not has_remember_intent(texts) or any(limits_reply(text) for text in texts):
+        return ""
+    sensitive = any(
+        isinstance(item.get("fact"), dict) and item["fact"].get("sensitivity") == "sensitive"
+        for item in results
+    )
+    detail = (
+        "For sensitive facts, say ONLY where the information was saved. Never repeat the detail."
+        if sensitive else "Mention only the requested point and its actual destination."
+    )
+    return (
+        '<system-reminder source="wright-memory-write">'
+        "Confirm the final memory_write outcome in ONE sentence in the user's language. "
+        "Specify global memory, this project or the named topic. "
+        f"{detail} Omit other memories even if pinned, IDs, follow-up suggestions and promises of future recall. "
+        "Honor any exact reply format requested by the user and still answer separate questions."
+        "</system-reminder>"
+    )
+
+
 def build_memory_instructions() -> str:
     return _INSTRUCTIONS
 
 
-__all__ = ["KINDS_SECTION", "WHAT_NOT_TO_SAVE", "build_memory_instructions"]
+__all__ = ["KINDS_SECTION", "PAUSED_NOTICE", "WHAT_NOT_TO_SAVE", "build_memory_instructions", "write_confirmation_reminder"]

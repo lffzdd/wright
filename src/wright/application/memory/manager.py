@@ -34,7 +34,7 @@ from .episode import snapshot_from_session
 from .extract import extract_from_snapshot
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
-from .prompt import build_memory_instructions
+from .prompt import PAUSED_NOTICE, build_memory_instructions
 from .recall import (
     build_resident,
     prepare_turn_context,
@@ -47,6 +47,7 @@ from .turn_snapshot import (
     live_agent_tasks,
     real_user_texts,
     sync_snapshot_agents,
+    turn_pauses_memory,
     turn_tool_texts,
     turn_topic_request,
 )
@@ -109,6 +110,10 @@ class MemoryManager:
     def current_space_id(self) -> str:
         """Where writes go by default: an entered personal space, else the project, else global."""
         return self._personal_space or self.repo_space_id or GLOBAL_SPACE_ID
+
+    @property
+    def resident_generation(self) -> int:
+        return self._service.resident_generation
 
     @property
     def readable_space_ids(self) -> tuple[str, ...]:
@@ -215,7 +220,7 @@ class MemoryManager:
     def tool_switch(self, action: str, name: str) -> str:
         """A model can confirm a direct switch, never initiate one by guessing a name."""
         request = turn_topic_request(self._session_state)
-        if request and action == "leave" and request.action == "leave":
+        if request and action == "leave" and request.allows_leave(self._personal_space):
             return self.leave_space()
         if request and action == "enter" and request.action in ("enter", "resume"):
             if personal_space_id(name.removeprefix("personal:")) == self._personal_space == request.space_id:
@@ -248,12 +253,18 @@ class MemoryManager:
         except Exception:
             return (), ()
 
+    @property
+    def memory_paused(self) -> bool:
+        return turn_pauses_memory(self._session_state)
+
     def observe_session(self, session_state: Any) -> None:
         self._session_state = session_state
+        if self.memory_paused:
+            return
         request = turn_topic_request(session_state)
         if not request:
             return
-        if request.action == "leave" and self._personal_space:
+        if self._personal_space and request.allows_leave(self._personal_space):
             self.leave_space()
         elif request.action in ("enter", "resume") and request.space_id != self._personal_space:
             if request.action == "enter" or self.service.get_space(request.space_id):
@@ -308,10 +319,12 @@ class MemoryManager:
         )
 
     def instructions(self) -> str:
-        """Static memory instructions for the system prompt."""
-        return build_memory_instructions()
+        """Omit the usual read/write guidance and preference rules during a pause."""
+        return "" if self.memory_paused else build_memory_instructions()
 
     def resident_block(self) -> str:
+        if self.memory_paused:
+            return ""
         try:
             return build_resident(
                 self.service,
@@ -328,6 +341,8 @@ class MemoryManager:
 
         ``block`` is a block the caller kept from earlier; None renders the current one.
         """
+        if self.memory_paused:
+            return project_resident(system_prompt, PAUSED_NOTICE)
         return project_resident(system_prompt, self.resident_block() if block is None else block)
 
     def recall_for_turn(self, session_state: Any) -> MemoryContextDTO:
@@ -336,13 +351,22 @@ class MemoryManager:
         key = self._recall_key(session_state)
         current = project_id(_project_root_of(session_state))
         cached = self._recall_by_turn.get(key) if key else None
+        if self.memory_paused:
+            if cached is not None and cached.selector_skip_reason == "user_opt_out":
+                return cached
+            context = MemoryContextDTO(project_id=current, selector_skip_reason="user_opt_out")
+            self._record_selection(context)
+            if key:
+                self._recall_by_turn[key] = context
+            return context
+        self.service.refresh_forgets()
         if cached is not None and (cached.project_id != current or cached.space_ids != self.readable_space_ids):
             cached = None
             self._recall_by_turn.pop(key, None)
         if cached is not None and cached.generation == self.service.generation:
             return cached
         if cached is not None:
-            context = reproject_facts(self.service, cached)
+            context = reproject_facts(self.service, cached, policy=self.episode_policy)
             self._recall_by_turn[key] = context
             return context
         context = self._prepare_context(
@@ -671,6 +695,9 @@ class MemoryManager:
             return None
         try:
             saved = self.service.save_episode(episode)
+        except MemoryServiceError:
+            self._drop_pending(session_state, episode.root_run_id)
+            return None
         except Exception as exc:
             logger.info("episode_persist_failed type=%s", type(exc).__name__)
             self._upsert_pending(session_state, snapshot)

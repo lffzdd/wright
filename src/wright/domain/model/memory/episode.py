@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .fact import FACT_ID_RE
+
 EpisodeStatus = Literal["completed", "failed", "cancelled"]
 EPISODE_STATUSES = frozenset({"completed", "failed", "cancelled"})
 EPISODE_ID_RE = re.compile(r"ep-[A-Za-z0-9_-]{1,180}")
@@ -252,6 +254,8 @@ class EpisodeRecord:
     evidence: tuple[EvidenceRef, ...] = ()
     links: dict[str, tuple[str, ...]] = field(default_factory=dict)
     compacted: bool = False
+    # Set only for a turn dedicated to writing one project fact.
+    memory_fact_id: str = ""
 
     @property
     def space_id(self) -> str:
@@ -280,6 +284,7 @@ class EpisodeRecord:
             "usage": dict(self.usage),
             "links": {key: list(value) for key, value in self.links.items()},
             "compacted": self.compacted,
+            **({"memory_fact_id": self.memory_fact_id} if self.memory_fact_id else {}),
         }
 
     @classmethod
@@ -327,7 +332,11 @@ class EpisodeRecord:
             raise EpisodeStoreError("invalid episode project_id")
         if "evidence" not in value:
             raise EpisodeStoreError("episode evidence is missing")
+        memory_fact_id = value.get("memory_fact_id", "")
+        if not isinstance(memory_fact_id, str) or (memory_fact_id and not FACT_ID_RE.fullmatch(memory_fact_id)):
+            raise EpisodeStoreError("invalid episode memory_fact_id")
         return cls(
+            memory_fact_id=memory_fact_id,
             id=episode_id,
             session_id=_bounded_string(value.get("session_id"), "session_id", 128),
             version=version,

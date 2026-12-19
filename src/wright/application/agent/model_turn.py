@@ -20,6 +20,7 @@ from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import Session
 from ...domain.protocol import encode_tools
 from ..memory import MemoryManager
+from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
 from .compaction import CompactionError, append_summary, summarize
 from .context import (
@@ -67,8 +68,7 @@ class ModelTurnRunner:
         self._is_cancelled = is_cancelled
         self._record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
-        # The resident memory block, kept for the session so a memory write
-        # does not change the prompt prefix; entering another space renders it again.
+        # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
         self.request_log = request_log
@@ -344,10 +344,14 @@ class ModelTurnRunner:
         return self.memory.project_system_prompt(base_prompt, self._resident_block())
 
     def _resident_block(self) -> str:
+        # A paused turn neither consumes nor replaces the session's cached block.
+        if turn_pauses_memory(self.session_state):
+            return ""
         memory = self.memory
         key = (
             tuple(getattr(memory, "readable_space_ids", ()) or ()),
             getattr(memory, "current_space_id", ""),
+            getattr(memory, "resident_generation", 0),
         )
         if self._resident is None or self._resident[0] != key:
             self._resident = (key, memory.resident_block())

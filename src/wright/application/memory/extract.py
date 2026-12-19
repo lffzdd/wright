@@ -102,6 +102,8 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
     project_id = str(episode.get("project_id") or "")
     if not project_id:
         return ExtractOutcome("skipped", ("missing_project_context",))
+    if service.was_forgotten(str(episode.get("id") or "")):
+        return ExtractOutcome("skipped", ("source_forgotten",))
     # Older pending snapshots only carry the bounded tool log.
     if snapshot.get("memory_activity") == "fact_already_handled" or any(
         isinstance(tool, dict) and tool.get("ok") is True and tool.get("name") in FACT_OPERATIONS

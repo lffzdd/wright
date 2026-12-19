@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ...domain.model.mcp import mcp_server_of
+from ..memory.prompt import write_confirmation_reminder
 from ..planning.prompt import plan_prompt_block
 from ..skills import SKILL_LOADER_NAME, catalog_section
 from ..workspace.modes import mode_notice
@@ -106,6 +107,10 @@ class AgentPromptManager:
         plan = self.plan_reminder()
         if plan is not None:
             reminders.append(plan)
+        if any(tool.name == "memory_write" for tool in self.schema_tools):
+            confirmation = write_confirmation_reminder(self.session_state)
+            if confirmation:
+                reminders.append({"role": "user", "content": confirmation})
         # Last, so the newest constraints sit right before the model's reply.
         mcp = self.mcp_reminder()
         if mcp is not None:

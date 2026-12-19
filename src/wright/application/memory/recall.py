@@ -11,7 +11,7 @@ Two pieces:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from ...core.logger import get_logger
@@ -290,6 +290,7 @@ def prepare_turn_context(
             selector_skip_reason="routine_turn" if skip else "no_selector_call",
         )
     policy = policy or service.episode_policy
+    before_selection = service.resident_generation
     excluded = set(exclude_fact_ids)
     facts = [
         item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
@@ -316,6 +317,12 @@ def prepare_turn_context(
             task=task, fact_manifest=offered.fact_manifest, episode_manifest=offered.episode_manifest,
             allow_expansion=allow_expansion,
         )
+        # A long selector call may overlap a forget in the console. Discard
+        # stale candidates before either expansion or the main model request.
+        service.refresh_forgets()
+        if before_selection != service.resident_generation:
+            chosen_facts.clear()
+            break
         if choice.failed:
             break
         selected, chosen_episodes = offered.validate(choice)
@@ -405,28 +412,30 @@ def render_episodes(
     return text, rendered, skipped, estimate_tokens(text)
 
 
-def reproject_facts(service: MemoryService, previous: MemoryContextDTO) -> MemoryContextDTO:
-    """After a write in the same turn, re-render the chosen facts without a new selector call."""
+def reproject_facts(
+    service: MemoryService, previous: MemoryContextDTO, *, policy: EpisodePolicy | None = None,
+) -> MemoryContextDTO:
+    """Refresh the original selection without another selector call."""
     current = [service.get_fact(item) for item in previous.selected_fact_ids]
     alive = [item for item in current if item is not None and item.status == "active"]
     text, tokens, kept = render_facts(alive)
-    return MemoryContextDTO(
+    episodes = [
+        episode for item in previous.selected_episode_ids
+        if (episode := service.get_episode(item)) is not None
+    ]
+    episode_text, rendered, skipped, episode_tokens = render_episodes(episodes, policy or service.episode_policy)
+    return replace(
+        previous,
         facts=tuple(kept),
-        episodes=previous.episodes,
+        episodes=tuple(item for item in episodes if item.id in rendered),
         fact_text=text,
-        episode_text=previous.episode_text,
-        selected_fact_ids=previous.selected_fact_ids,
-        selected_episode_ids=previous.selected_episode_ids,
-        rendered_episode_ids=previous.rendered_episode_ids,
-        budget_skipped_episode_ids=previous.budget_skipped_episode_ids,
+        episode_text=episode_text,
+        selected_fact_ids=tuple(item.id for item in alive),
+        selected_episode_ids=tuple(item.id for item in episodes),
+        rendered_episode_ids=tuple(rendered),
+        budget_skipped_episode_ids=tuple(skipped),
         fact_estimated_tokens=tokens,
-        episode_estimated_tokens=previous.episode_estimated_tokens,
-        space_ids=previous.space_ids,
-        project_id=previous.project_id,
-        selector_attempted=previous.selector_attempted,
-        selector_failed=previous.selector_failed,
-        selector_failure_type=previous.selector_failure_type,
-        selector_skip_reason=previous.selector_skip_reason,
+        episode_estimated_tokens=episode_tokens,
         generation=service.generation,
     )
 

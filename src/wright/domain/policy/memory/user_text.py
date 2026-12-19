@@ -48,6 +48,41 @@ _ROUTINE_COMMAND = re.compile(
     r"(?:continue|go ahead|proceed|next step|run (?:the )?tests)"
 )
 
+# Require a complete directive, not "memory mapping" or "记忆化搜索".
+_PAUSE_MEMORY = re.compile(
+    r"(?:^|[，,。.!！;；\n])\s*(?:"
+    r"(?:但(?:是)?)?(?:请)?(?:(?:这|本)(?:一)?(?:次|轮|回合|条消息|次回答)[，,]?\s*)?"
+    r"(?:请)?(?:先|暂时|临时)?(?:(?:别|不要|不)(?:使用|用|读取|参考|调用|查阅)|暂停|停用|禁用|关闭)"
+    r"(?:我的|之前的|已有的|已保存的|任何)?(?:长期)?记忆(?:功能)?"
+    r"|(?:but\s+)?(?:please\s+)?(?:for this (?:turn|reply|answer),?\s+)?"
+    r"(?:(?:do not|don['’]t) (?:use|read|access|consult)|without (?:using|reading|accessing)"
+    r"|disable|pause|turn off) (?:my |your |any )?(?:saved |long-term )?memor(?:y|ies)"
+    r"(?: for this (?:turn|reply|answer))?"
+    r")\s*(?=$|[，,。!！:：;；\n]|\.(?![\w./\\-]))",
+    re.IGNORECASE,
+)
+
+
+def requests_memory_pause(text: str) -> bool:
+    """Only direct user instructions can opt the current turn out of long-term memory."""
+    if "记忆" not in text and "memor" not in text.lower():
+        return False
+    return bool(_PAUSE_MEMORY.search(_QUOTED_TEXT.sub(" ", text)))
+
+
+_LIMITED_REPLY = re.compile(
+    r"(?:只(?:需|要)?|仅|不用|无需|不要)(?:回答|回复|输出|说|确认)"
+    r"|\b(?:(?:only|just|do not|don['’]t) (?:reply|respond|answer|output|say|confirm)"
+    r"|(?:reply|respond|answer|output|say) (?:with )?(?:only|exactly)"
+    r"|no (?:reply|response|confirmation)(?: needed|required)?)\b",
+    re.IGNORECASE,
+)
+
+
+def limits_reply(text: str) -> bool:
+    """An extra save confirmation can conflict with an explicit output constraint."""
+    return bool(_LIMITED_REPLY.search(_QUOTED_TEXT.sub(" ", text)))
+
 
 # A request for a conclusion first can still require a detailed explanation.
 # Look for an explicit condition on *when* to expand the answer.
@@ -114,7 +149,9 @@ __all__ = [
     "is_blank_user_text",
     "is_substantive_user_text",
     "is_trivial_user_text",
+    "limits_reply",
     "normalize_user_text",
+    "requests_memory_pause",
     "should_skip_turn_recall",
     "user_statements",
 ]
