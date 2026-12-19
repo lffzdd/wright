@@ -517,6 +517,7 @@ class MemoryManager:
         try:
             context = prepare_turn_context(
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
+                current_space=self.current_space_id,
                 include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
             )
         except Exception as exc:

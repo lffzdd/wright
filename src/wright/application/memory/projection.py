@@ -31,7 +31,8 @@ FACT_RECALL_PREFIX = (
 REPLY_STYLE_GUIDANCE = (
     "Reply style: follow the current explicit request first. Otherwise a matching project or topic preference "
     "overrides a global one, even if the global one is pinned. Use the applicable reply language "
-    "even for general questions. A question in another language does not request a switch."
+    "even for general questions. A question in another language does not request a switch. "
+    "Apply each setting separately. An exception for a previous reply has expired."
 )
 BRIEF_REPLY_GUIDANCE = (
     "If this preference applies and details are reserved for follow-ups, the entire answer to a general question "

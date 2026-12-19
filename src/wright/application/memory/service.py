@@ -66,6 +66,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import reminder_due
+from ...domain.policy.memory.preferences import preference_sources, uses_user_wording
 from ...domain.policy.memory.write import (
     can_agent_supersede,
     correction_target,
@@ -261,6 +262,7 @@ class MemoryService:
             return WriteOutcome("rejected", message="automatic extraction requires a project space")
 
         # 3. where it came from
+        texts = request.user_texts
         if verified is not None:
             origin = verified.origin
         elif request.actor == "user":
@@ -268,7 +270,15 @@ class MemoryService:
         elif request.actor == "extractor":
             origin = "agent_inferred"
         else:
-            origin = infer_origin(content, user_texts=request.user_texts, external_texts=request.external_texts)
+            if request.kind == "preference" and texts:
+                texts = preference_sources(content, texts)
+                if not texts:
+                    return WriteOutcome(
+                        "rejected",
+                        message="Do not save temporary reply instructions. Only save a separate lasting "
+                        "preference in the user's exact words, if present.",
+                    )
+            origin = infer_origin(content, user_texts=texts, external_texts=request.external_texts)
 
         # 4. how private it is
         sensitivity = classify_sensitivity(
@@ -277,7 +287,7 @@ class MemoryService:
             space_type=space_type,
             hint=request.sensitivity_hint or None,  # type: ignore[arg-type]
         )
-        omitted_reason = False
+        omitted_reason = ""
         if sensitivity == "sensitive":
             decision = review_sensitive_write(
                 content, why=why, markers=request.markers, origin=origin,
@@ -285,7 +295,7 @@ class MemoryService:
             )
             if decision == "omit_reason":
                 why = ""
-                omitted_reason = True
+                omitted_reason = "omitted the optional sensitive reason because it was not verified against the request"
             if decision == "needs_user":
                 message = "This sensitive information was not saved. Ask the user before saving this detail."
                 if request.actor == "agent" and has_remember_intent(request.user_texts, sensitive_only=True):
@@ -299,20 +309,29 @@ class MemoryService:
         if sensitivity == "sensitive" and space_type == "repo":
             space_id, moved_to = GLOBAL_SPACE_ID, GLOBAL_SPACE_ID
 
-        # An inferred preference cannot serve as a user default. Let the
-        # agent correct a translation before it leaves an archived duplicate.
+        # A local exception must not freeze an inherited global value into
+        # either its body or a model-generated explanation.
+        local_default = (
+            request.actor == "agent" and request.kind == "preference" and subject == "user"
+            and space_id != GLOBAL_SPACE_ID and origin == "user_stated" and verified is None
+        )
         if (
-            request.actor == "agent" and request.user_texts and origin == "agent_inferred"
-            and request.kind == "preference" and subject == "user"
+            request.actor == "agent" and request.kind == "preference" and request.user_texts
+            and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
         ):
             return WriteOutcome(
                 "rejected",
                 message=(
                     "Preference not saved: no matching user statement. If the user expressed this preference, "
                     "retry once with just that statement in the original language, preserving scope and conditions. "
+                    "Use subject=user for how the user wants replies, even within one project. "
                     "Do not translate it or add details. Otherwise skip the write."
                 ),
             )
+
+        if local_default and why and not uses_user_wording(why, texts):
+            why = ""
+            omitted_reason = "omitted a reason outside the user's statement of this preference"
 
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
@@ -399,7 +418,7 @@ class MemoryService:
             return WriteOutcome("quarantined", fact=fact, message=message, related=related)
         notes = [f"saved {fact.id} ({fact.tier}, {fact.origin}, sensitivity={fact.sensitivity})"]
         if omitted_reason:
-            notes.append("omitted the optional sensitive reason because it was not verified against the request")
+            notes.append(omitted_reason)
         if request.pin and tier != "pinned":
             notes.append("not pinned: could not verify the user's wording; do not claim it was pinned or create a duplicate")
         if moved_to:

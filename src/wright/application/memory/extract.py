@@ -26,6 +26,7 @@ from ...domain.policy.memory import (
     review_provenance,
 )
 from ...domain.policy.memory.extract import can_extractor_supersede
+from ...domain.policy.memory.preferences import preference_evidence
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
 from .prompt import KINDS_SECTION, WHAT_NOT_TO_SAVE
@@ -110,14 +111,15 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
         for tool in episode.get("tools") or ()
     ):
         return ExtractOutcome("skipped", ("fact_already_handled",))
-    signals, verification, kinds = _sources(snapshot)
+    evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
+    evidence = _durable_evidence(evidence)
+    signals, verification, kinds = _sources(episode, evidence)
     if not kinds:
         return ExtractOutcome("skipped", ("snapshot_missing_sources",))
     decision = policy.decide(signals, verification=verification)
     if not decision.should_extract:
         return ExtractOutcome("skipped", decision.reason_codes or ("skipped",))
     updatable, readonly = _extraction_manifest(service, project_id)
-    evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
     packet, included_ids, offered_ids = _packet(
         evidence,
         kinds,
@@ -194,18 +196,25 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
     )
 
 
-def _sources(snapshot: dict[str, Any]):
-    episode = snapshot.get("episode") if isinstance(snapshot, dict) else None
-    if not isinstance(episode, dict):
-        return [], [], {}
-    evidence = episode.get("evidence") or []
-    if not isinstance(evidence, list):
-        return [], [], {}
-    signals: list[ExtractSignal] = []
-    kinds: dict[str, str] = {}
+def _durable_evidence(evidence: list[Any]) -> list[dict[str, Any]]:
+    """Use the same evidence for the gate, the model packet and citation checks."""
+    retained = []
     for item in evidence:
         if not isinstance(item, dict):
             continue
+        if item.get("kind") == "user_statement":
+            summary = preference_evidence(str(item.get("summary") or ""))
+            if not summary:
+                continue
+            item = {**item, "summary": summary}
+        retained.append(item)
+    return retained
+
+
+def _sources(episode: dict[str, Any], evidence: list[dict[str, Any]]):
+    signals: list[ExtractSignal] = []
+    kinds: dict[str, str] = {}
+    for item in evidence:
         evidence_id = item.get("id")
         kind = item.get("kind")
         if not isinstance(evidence_id, str) or not isinstance(kind, str):

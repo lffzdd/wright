@@ -17,10 +17,12 @@ from datetime import datetime
 from ...core.logger import get_logger
 from ...domain.gateway.memory import SelectorChoice
 from ...domain.model.memory import (
+    GLOBAL_SPACE_ID,
     EpisodeRecord,
     EpisodeSearchHit,
     Fact,
     episode_fact_pieces,
+    repo_space_id,
 )
 from ...domain.policy.memory import (
     EpisodePolicy,
@@ -31,6 +33,7 @@ from ...domain.policy.memory import (
     tokenize,
 )
 from ...domain.policy.memory.lexical import expansion_tokens
+from ...domain.policy.memory.preferences import preference_in_scope
 from ...domain.policy.memory.user_text import (
     defers_details_until_asked,
     should_skip_turn_recall,
@@ -116,7 +119,10 @@ def build_resident(
     pinned_budget: int = PINNED_TOKEN_BUDGET,
     index_budget: int = INDEX_TOKEN_BUDGET,
 ) -> ResidentView:
-    facts = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    facts = [
+        item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
+        if preference_in_scope(item, current_space)
+    ]
     pinned = sorted((item for item in facts if item.tier == "pinned"), key=lambda item: item.created_at)
     indexed = sorted(
         (item for item in facts if item.tier == "indexed"),
@@ -189,6 +195,7 @@ def build_resident(
         sections += ["## Upcoming or overdue commitments (snapshot, verify before use; the app sends reminders)", *commitment_lines]
     if has_defaults:
         sections.append(REPLY_STYLE_GUIDANCE)
+        sections.append(f"Active reply scope: {_space_label(current_space, current_space)}. Apply its preferences now.")
     sections.append(RESIDENT_CLOSE)
     text = "\n".join(sections)
     return ResidentView(
@@ -277,6 +284,7 @@ def prepare_turn_context(
     *,
     space_ids: Sequence[str],
     project_id: str,
+    current_space: str = "",
     exclude_fact_ids: Sequence[str] = (),
     include_recent: bool = True,
     session_id: str = "",
@@ -291,15 +299,19 @@ def prepare_turn_context(
         )
     policy = policy or service.episode_policy
     before_selection = service.resident_generation
+    current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
     excluded = set(exclude_fact_ids)
+    active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    # A dedicated episode can repeat a suspended preference verbatim.
+    suspended = {item.id for item in active if not preference_in_scope(item, current_space)}
     facts = [
-        item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
-        if item.tier != "pinned" and item.id not in excluded
+        item for item in active
+        if item.tier != "pinned" and item.id not in excluded and item.id not in suspended
     ]
     # Episodes of this same conversation are already in its transcript.
     episodes = [
         item for item in (service.list_episodes(project_ids=[project_id]) if project_id else [])
-        if not (session_id and item.session_id == session_id)
+        if item.memory_fact_id not in suspended and not (session_id and item.session_id == session_id)
     ]
     terms = tokenize(task)
     offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent)

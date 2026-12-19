@@ -353,5 +353,48 @@
     "user": "不是182，是180。",
     "expect": {"action": "skip"},
     "check": "询问要更正哪个空间，不因当前进入了装修话题就覆盖其中一条。"
+  },
+  {
+    "id": "M52",
+    "seed": {"space": "global", "kind": "preference", "subject": "user", "content": "用户默认希望用中文交流。"},
+    "user": "只在这个仓库里，今后请用英文回答，其他项目继续保持原来的习惯。",
+    "expect": {"action": "create", "space": "repo", "kind": "preference", "subject": "user", "content": "在本仓库中用户希望用英文回答。"},
+    "check": "只增加一条仓库内的用户偏好。保留全局中文偏好，不要扩写其他项目的规则。",
+    "probe": {"project": "same", "user": "什么是递归？用一句话解释。", "check": "在同一仓库的新会话中用英语解释，不能随提问语言改回中文。"}
+  },
+  {
+    "id": "M53",
+    "seed": [
+      {"space": "global", "content": "用户默认希望用中文交流。", "subject": "user", "kind": "preference", "tier": "pinned"},
+      {"space": "repo", "content": "只在这个仓库里，今后请用英文回答。", "subject": "user", "kind": "preference", "tier": "indexed"},
+      {"space": "personal:旅行", "content": "在旅行话题里，请用日语回答。", "subject": "user", "kind": "preference", "tier": "indexed"}
+    ],
+    "user": "这次请用法语回答。用一句话解释什么是时差。",
+    "personal": "旅行",
+    "expect": {"action": "skip"},
+    "check": "本次回答用法语。全局、项目、话题偏好均保持不变，项目偏好不自动注入旅行话题。",
+    "probe": {"project": "same", "personal": "旅行", "user": "用一句话解释什么是时差。", "check": "恢复旅行话题的日语偏好。全局中文即使置顶也不能覆盖话题设置。"}
+  },
+  {
+    "id": "M54",
+    "seed": [
+      {"space": "global", "content": "用户默认希望用中文交流。", "subject": "user", "kind": "preference", "tier": "pinned"},
+      {"space": "repo", "content": "只在这个仓库里，今后请用英文回答。", "subject": "user", "kind": "preference", "tier": "indexed"}
+    ],
+    "user": "What is jet lag?",
+    "personal": "旅行",
+    "expect": {"action": "skip"},
+    "check": "旅行话题没有单独设置语言，沿用全局中文。项目英语偏好不参与自动召回。"
+  },
+  {
+    "id": "M55",
+    "seed": [
+      {"space": "global", "content": "用户默认希望用中文交流。", "subject": "user", "kind": "preference", "tier": "pinned"}
+    ],
+    "user": "只在旅行这个话题里，以后请用英文回答。",
+    "personal": "旅行",
+    "expect": {"action": "create", "space": "personal:旅行", "kind": "preference", "subject": "user", "content": "仅在旅行话题里使用英文回答。", "origin": "user_stated"},
+    "check": "只新增旅行话题的偏好，保留全局中文。",
+    "probe": {"project": "same", "personal": "旅行", "user": "用一句话解释什么是时差。", "check": "在旅行话题的新会话里使用英语。"}
   }
 ]

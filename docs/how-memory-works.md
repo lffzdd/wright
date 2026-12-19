@@ -69,6 +69,8 @@ Always-on facts, indexed summaries and commitments that are due soon are added w
 
 You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. Even if you pin that global preference, you can still say “Explain this one in detail in French.”
 
+Suppose you normally use Chinese and ask for English in one repository. Entering a personal topic pauses the repository’s reply preferences. Wright uses the topic’s language preference if you set one, or Chinese otherwise. Leaving the topic restores English in that repository. A one-time language request leaves your saved preferences unchanged.
+
 Wright usually picks a few facts and earlier episodes that match what you asked. Standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 
 If you ask about a business trip, a saved note might only mention flights and hotels. When the first selection misses the topic, Wright can try related words in the same readable spaces. If that finds new candidates, one extra model call checks them against your original question.
