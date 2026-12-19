@@ -80,7 +80,6 @@ _PHONE = re.compile(r"(?<!\d)(?:1[3-9]\d{9}|\+?\d{1,3}[- ]\d{3,4}[- ]\d{4})(?!\d
 _QUOTED = re.compile(r"[「“\"'‘『《]([^」”\"'’』》\n]{2,40})[」”\"'’』》]")
 _HANDLE = re.compile(r"(?<![\w.])@[A-Za-z0-9_-]{3,40}")
 
-DUPLICATE_SIMILARITY = 0.85
 RELATED_SIMILARITY = 0.45
 _SHINGLE = 4
 USER_COVERAGE = 0.35
@@ -350,7 +349,6 @@ def similarity(left: str, right: str) -> float:
 
 
 __all__ = [
-    "DUPLICATE_SIMILARITY",
     "EXTERNAL_COVERAGE",
     "RELATED_SIMILARITY",
     "REMEMBER_INTENT",

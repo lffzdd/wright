@@ -200,3 +200,20 @@ def test_no_extra_acknowledgement_for_a_constrained_reply_or_implicit_save(
     session.tool_executions[call.id] = ToolExecutionRecord(call, result, 1, "succeeded")
     prompt = AgentPromptManager(session, schema_tools=list(tools.values()))
     assert "wright-memory-write" not in str(prompt.ephemeral_reminders())
+
+
+@pytest.mark.parametrize("markers", [[], ["默认交流语言", "中文"]])
+def test_generated_metadata_does_not_turn_restatement_into_a_new_preference(tmp_path, markers):
+    manager, tools = _setup(tmp_path)
+    prior = write(
+        manager.service, "用户默认希望用中文交流。", kind="preference", subject="user", space="global",
+    ).fact
+    manager.observe_session(_session("记住，我的默认交流语言是中文。"))
+    wire = _model_result(tools["memory_write"].call({
+        "kind": "preference", "subject": "user", "space": "global",
+        "content": "我的默认交流语言是中文。", "why": "用户默认交流语言的全局偏好", "markers": markers,
+    }))
+    assert wire["data"]["status"] == "duplicate"
+    assert wire["data"]["fact"]["id"] == prior.id
+    assert "content" not in wire["data"]["fact"]
+    assert manager.service.list_facts(statuses=None) == [prior]

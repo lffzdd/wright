@@ -46,7 +46,6 @@ from .user_text import (
     normalize_user_text,
 )
 from .write import (
-    DUPLICATE_SIMILARITY,
     RELATED_SIMILARITY,
     classify_sensitivity,
     coverage,
@@ -61,7 +60,6 @@ from .write import (
 )
 
 __all__ = [
-    "DUPLICATE_SIMILARITY",
     "RELATED_SIMILARITY",
     "SHARED_RULE_FILES",
     "EpisodeAdmission",

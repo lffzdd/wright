@@ -44,7 +44,6 @@ from ...domain.model.memory import (
     space_type_of,
 )
 from ...domain.policy.memory import (
-    DUPLICATE_SIMILARITY,
     RELATED_SIMILARITY,
     EpisodePolicy,
     bm25_scores,
@@ -58,11 +57,11 @@ from ...domain.policy.memory import (
     find_secrets,
     has_remember_intent,
     infer_origin,
-    normalize_for_match,
     normalize_markers,
     similarity,
     tokenize,
 )
+from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import reminder_due
@@ -311,10 +310,11 @@ class MemoryService:
 
         # A local exception must not freeze an inherited global value into
         # either its body or a model-generated explanation.
-        local_default = (
+        stated_preference = (
             request.actor == "agent" and request.kind == "preference" and subject == "user"
-            and space_id != GLOBAL_SPACE_ID and origin == "user_stated" and verified is None
+            and origin == "user_stated" and verified is None
         )
+        local_default = stated_preference and space_id != GLOBAL_SPACE_ID
         if (
             request.actor == "agent" and request.kind == "preference" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))
@@ -329,7 +329,7 @@ class MemoryService:
                 ),
             )
 
-        if local_default and why and not uses_user_wording(why, texts):
+        if stated_preference and why and not uses_user_wording(why, texts):
             why = ""
             omitted_reason = "omitted a reason outside the user's statement of this preference"
 
@@ -341,43 +341,6 @@ class MemoryService:
         markers = normalize_markers([*request.markers, *extract_markers(content)])
 
         # 6. duplicates and replacement
-        superseded: Fact | None = None
-        if request.supersedes:
-            if request.create_only:
-                return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
-            superseded = verified or self.store.get_fact(request.supersedes)
-            if superseded is None or superseded.status != "active":
-                return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
-            if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
-                return WriteOutcome("rejected", message="automatic extraction cannot replace this fact")
-            if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
-                return WriteOutcome(
-                    "rejected", message="cannot verify this correction; use the same space and the user's own wording",
-                )
-        candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
-        scored = sorted(
-            ((similarity(content, item.content), item) for item in candidates if item.id != request.supersedes),
-            key=lambda pair: pair[0],
-            reverse=True,
-        )
-        if scored and not request.force_new and not superseded and scored[0][0] >= DUPLICATE_SIMILARITY:
-            if request.create_only:
-                return WriteOutcome("duplicate", message="No new record was added to the requested topic.")
-            existing = scored[0][1]
-            if existing.status == "quarantined":
-                return WriteOutcome(
-                    "duplicate", fact=existing,
-                    message="The match is still awaiting user confirmation in the memory console. It cannot be recalled.",
-                )
-            return WriteOutcome(
-                "duplicate",
-                fact=existing,
-                message=f"{existing.id} already says this; no write needed. For changes use memory_write with supersedes",
-            )
-        related = () if request.create_only else tuple(
-            item for score, item in scored[:3] if score >= RELATED_SIMILARITY
-        )
-
         now = self._stamp()
         fact = Fact(
             id=f"f-{uuid.uuid4().hex[:16]}",
@@ -397,6 +360,38 @@ class MemoryService:
             valid_from=now,
         )
         with self.store.transaction():
+            superseded: Fact | None = None
+            if request.supersedes:
+                if request.create_only:
+                    return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
+                superseded = verified or self.store.get_fact(request.supersedes)
+                if superseded is None or superseded.status != "active":
+                    return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
+                if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
+                    return WriteOutcome("rejected", message="automatic extraction cannot replace this fact")
+                if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
+                    return WriteOutcome(
+                        "rejected", message="cannot verify this correction; use the same space and the user's own wording",
+                    )
+
+            candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
+            # A replacement can be a restatement of its target. A different
+            # record must never silently cancel a requested correction.
+            matches = (superseded,) if superseded else candidates
+            existing = None if request.force_new else find_duplicate(fact, matches, from_agent=request.actor == "agent")
+            if existing is not None:
+                if request.create_only:
+                    return WriteOutcome("duplicate", message="No new record was added to the requested topic.")
+                if existing.status == "quarantined":
+                    return WriteOutcome(
+                        "duplicate", fact=existing,
+                        message="The match is still awaiting user confirmation in the memory console. It cannot be recalled.",
+                    )
+                return WriteOutcome(
+                    "duplicate",
+                    fact=existing,
+                    message=f"{existing.id} already says this; no write needed. For changes use memory_write with supersedes",
+                )
             if request.actor == "extractor" and any(
                 self.was_forgotten(item) for item in {source_id(source) for source in fact.sources} if item
             ):
@@ -410,6 +405,15 @@ class MemoryService:
                 )
                 self.store.replace_fact(old, expected_revision=superseded.revision)
                 self._log(request.actor, "supersede", old.id, superseded.to_dict(), old.to_dict(), f"by {fact.id}")
+        scored = sorted(
+            ((similarity(content, item.content), item) for item in candidates if item.id != request.supersedes),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        related = () if request.create_only else tuple(
+            item for score, item in scored[:3] if score >= RELATED_SIMILARITY
+        )
+
         if status == "quarantined":
             message = (
                 f"{fact.id} came from tool output, not from the user, so it is quarantined: it is not recalled until "
@@ -815,7 +819,7 @@ class MemoryService:
         return self.consolidate()
 
     def consolidate(self) -> list[ChangeRecord]:
-        """Tier changes, expiry, exact-duplicate merges, episode compaction, commitment expiry."""
+        """Tier changes, expiry, duplicate merges, episode compaction, commitment expiry."""
         now = self.clock()
         stamp = _iso(now)
         changes: list[ChangeRecord] = []
@@ -833,7 +837,7 @@ class MemoryService:
                 updated = fact.evolve(tier=tier, updated_at=stamp, revision=fact.revision + 1)
                 self.store.replace_fact(updated)
                 changes.append(self._log("consolidation", action.action, fact.id, fact.to_dict(), updated.to_dict(), action.reason))
-            changes.extend(self._merge_exact_duplicates(stamp))
+            changes.extend(self._merge_duplicates(stamp))
             for episode in self.store.list_episodes():
                 if not episode_should_compact(episode, now):
                     continue
@@ -854,18 +858,12 @@ class MemoryService:
                     changes.append(self._log("consolidation", "delete", item.id, item.to_dict(), None, "closed long ago"))
             self.store.set_meta("last_consolidated_at", stamp)
         if changes:
-            self._bump()
+            self._bump(invalidate_resident=any(change.action == "merge" for change in changes))
         return changes
 
-    def _merge_exact_duplicates(self, stamp: str) -> list[ChangeRecord]:
+    def _merge_duplicates(self, stamp: str) -> list[ChangeRecord]:
         changes: list[ChangeRecord] = []
-        seen: dict[tuple[str, str], Fact] = {}
-        for fact in sorted(self.store.list_facts(statuses=["active"]), key=lambda item: item.created_at):
-            key = (fact.space_id, normalize_for_match(fact.content))
-            keeper = seen.get(key)
-            if keeper is None:
-                seen[key] = fact
-                continue
+        for keeper, fact in duplicate_pairs(self.store.list_facts(statuses=["active"])):
             merged = fact.evolve(status="superseded", superseded_by=keeper.id, valid_to=stamp, updated_at=stamp, revision=fact.revision + 1)
             self.store.replace_fact(merged)
             changes.append(self._log("consolidation", "merge", fact.id, fact.to_dict(), merged.to_dict(), f"same as {keeper.id}"))

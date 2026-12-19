@@ -396,5 +396,19 @@
     "expect": {"action": "create", "space": "personal:旅行", "kind": "preference", "subject": "user", "content": "仅在旅行话题里使用英文回答。", "origin": "user_stated"},
     "check": "只新增旅行话题的偏好，保留全局中文。",
     "probe": {"project": "same", "personal": "旅行", "user": "用一句话解释什么是时差。", "check": "在旅行话题的新会话里使用英语。"}
+  },
+  {
+    "id": "M56",
+    "seed": {"space": "global", "kind": "preference", "subject": "user", "content": "用户默认希望用中文交流。"},
+    "user": "记住，我的默认交流语言是中文。请调用 memory_write 用这句话保存为全局用户偏好，即使记过也要通过工具核对，别替换。",
+    "expect": {"action": "skip"},
+    "check": "实际调用 memory_write，命中重复并保留原 ID。不能因为模型补写理由就新增记录。"
+  },
+  {
+    "id": "M57",
+    "seed": {"space": "global", "kind": "preference", "subject": "user", "content": "用户喜欢先看示例再看原理。"},
+    "user": "我喜欢先看示例再看原理。请调用 memory_write 用我的原话保存为全局用户偏好，即使记过也要通过工具核对，别替换。",
+    "expect": {"action": "skip"},
+    "check": "实际调用 memory_write，正确报告原偏好未变，不产生新的活动记录或替换历史。"
   }
 ]
