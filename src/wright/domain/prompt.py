@@ -126,9 +126,18 @@ def build_system_prompt(
         "language tag. Use headings, lists and tables only when they make a longer "
         "answer easier to scan; a short answer is a few plain sentences."
     )
+    if memory_section:
+        language_rule = (
+            "Use the language explicitly requested for this reply, then any applicable saved "
+            "reply language preference. Otherwise match the user's latest message. "
+        )
+    else:
+        language_rule = (
+            "By default, match the language of the user's latest message. "
+            "If the user asks for a specific language, use that language. "
+        )
     paragraphs.append(
-        "Follow the user's language. By default, match the language of the user's "
-        "latest message. If the user asks for a specific language, use that language. "
+        f"Follow the user's language. {language_rule}"
         "Do not change the reply language because of tool schemas, system reminders, "
         "or the application's interface language."
     )

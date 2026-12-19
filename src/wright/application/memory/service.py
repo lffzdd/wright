@@ -153,8 +153,9 @@ class MemoryService:
     def list_spaces(self) -> list[Space]:
         return self.store.list_spaces()
 
-    def resolve_space(self, value: str, *, current: str, allow_create: bool = False) -> str:
-        """Turn a tool argument into a space id: "current", "global", "repo", an id, or a personal name."""
+    @staticmethod
+    def space_target(value: str, *, current: str) -> str:
+        """Resolve aliases before checking access, without probing or creating a space."""
         text = str(value or "").strip()
         if not text or text in {"current", "default"}:
             return current
@@ -165,17 +166,14 @@ class MemoryService:
             if not repo:
                 raise MemoryServiceError("no project is bound to this session")
             return repo
-        if text.startswith(("repo:", "personal:")):
-            if self.store.get_space(text) is None:
-                if text.startswith("personal:") and allow_create:
-                    return self.ensure_personal_space(text.split(":", 1)[1]).id
-                raise MemoryServiceError(f"unknown space: {text}")
-            return text
-        space_id = personal_space_id(text)
+        return text if text.startswith(("repo:", "personal:")) else personal_space_id(text)
+
+    def resolve_space(self, value: str, *, current: str, allow_create: bool = False) -> str:
+        space_id = self.space_target(value, current=current)
         if self.store.get_space(space_id) is None:
-            if not allow_create:
-                raise MemoryServiceError(f"unknown space: {text}")
-            self.ensure_personal_space(text)
+            if allow_create and space_id.startswith("personal:"):
+                return self.ensure_personal_space(value.strip().removeprefix("personal:")).id
+            raise MemoryServiceError(f"unknown space: {value}")
         return space_id
 
     # facts: write pipeline --------------------------------------------
@@ -250,6 +248,21 @@ class MemoryService:
         if sensitivity == "sensitive" and space_type == "repo":
             space_id, moved_to = GLOBAL_SPACE_ID, GLOBAL_SPACE_ID
 
+        # An inferred preference cannot serve as a user default. Let the
+        # agent correct a translation before it leaves an archived duplicate.
+        if (
+            request.actor == "agent" and request.user_texts and origin == "agent_inferred"
+            and request.kind == "preference" and subject == "user"
+        ):
+            return WriteOutcome(
+                "rejected",
+                message=(
+                    "Preference not saved: no matching user statement. If the user expressed this preference, "
+                    "retry once with just that statement in the original language, preserving scope and conditions. "
+                    "Do not translate it or add details. Otherwise skip the write."
+                ),
+            )
+
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
         tier = "archived" if origin == "external" else default_tier(origin, pin=request.pin)  # type: ignore[arg-type]
@@ -258,6 +271,8 @@ class MemoryService:
         # 6. duplicates and replacement
         superseded: Fact | None = None
         if request.supersedes:
+            if request.create_only:
+                return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
             superseded = self.store.get_fact(request.supersedes)
             if superseded is None or superseded.status != "active":
                 return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
@@ -274,13 +289,17 @@ class MemoryService:
             reverse=True,
         )
         if scored and not request.force_new and not superseded and scored[0][0] >= DUPLICATE_SIMILARITY:
+            if request.create_only:
+                return WriteOutcome("duplicate", message="Already saved in the requested topic.")
             existing = scored[0][1]
             return WriteOutcome(
                 "duplicate",
                 fact=existing,
                 message=f"{existing.id} already says this; no write needed. For changes use memory_write with supersedes",
             )
-        related = tuple(item for score, item in scored[:3] if score >= RELATED_SIMILARITY)
+        related = () if request.create_only else tuple(
+            item for score, item in scored[:3] if score >= RELATED_SIMILARITY
+        )
 
         now = self._stamp()
         fact = Fact(
@@ -559,6 +578,9 @@ class MemoryService:
             self._log(actor, "update", commitment_id, current.to_dict(), updated.to_dict())
         self._bump()
         return updated
+
+    def get_commitment(self, commitment_id: str) -> Commitment | None:
+        return self.store.get_commitment(commitment_id)
 
     def list_commitments(self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = None) -> list[Commitment]:
         return self.store.list_commitments(space_ids=space_ids, statuses=statuses)

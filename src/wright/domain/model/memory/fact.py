@@ -95,6 +95,14 @@ class Fact:
     def is_active(self) -> bool:
         return self.status == "active"
 
+    @property
+    def is_user_preference(self) -> bool:
+        """An active preference stated or confirmed by the user about themselves."""
+        return (
+            self.is_active and self.kind == "preference"
+            and self.subject == "user" and self.origin in USER_ORIGINS
+        )
+
     def evolve(self, **changes: Any) -> Fact:
         return replace(self, **changes)
 

@@ -355,7 +355,6 @@ class ModelTurnRunner:
 
     def _build_turn_view(self, reminders: Sequence[dict]):
         """Project the transcript and this turn's reminders into one request view."""
-        system_prompt = self._system_prompt(self.session_state.message_records)
         optional_reminders: list[dict] = []
         recall = None
         recall_for_turn = getattr(self.memory, "recall_for_turn", None) if self.memory is not None else None
@@ -366,6 +365,8 @@ class ModelTurnRunner:
                 reminders.append({"role": "user", "content": recall.fact_text})
             if recall.episode_text:
                 optional_reminders.append({"role": "user", "content": recall.episode_text})
+        # Recall applies a user-requested topic change before the resident block is projected.
+        system_prompt = self._system_prompt(self.session_state.message_records)
         view = self.context_builder.build(
             self.session_state.message_records,
             tools=self.tool_schemas,

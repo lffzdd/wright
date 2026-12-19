@@ -22,7 +22,18 @@
 
 Facts and commitments can go in any space. Episodes stay with the project where the work happened. While a personal topic is open, new facts go there.
 
+| Start your message with | What happens |
+| --- | --- |
+| “Open the renovation topic.” | Opens the topic or creates it. New facts go there by default. |
+| “Search memory in the renovation topic for the countertop color.” | Looks in that topic for this turn and keeps your current topic open. |
+| “Save this in the travel topic. I prefer a window seat on long train trips.” | Saves the preference to travel and leaves your default destination unchanged. |
+| “Leave the current topic.” | Returns to the project and stops bringing in memories from the topic. |
+
+Asking about a countertop alone won’t open the renovation topic. Leaving a topic keeps earlier messages in the conversation.
+
 A project is the folder the session started in. Changing directories in the shell doesn't change it, and every [worktree](worktrees.md) of a project shares its memory. A fix remembered from another branch may not be in yours yet, so check the files before relying on it.
+
+An empty search in this project won’t open other repositories. To look in another project, try *“Search memory in the alpha project for the staging nickname.”* To search more broadly, try *“Search memory across all projects for the nickname Blue Whale.”* This gives read access for one turn. The results remain in your conversation.
 
 ## Where do memories come from?
 
@@ -31,7 +42,7 @@ A project is the folder the session started in. Changing directories in the shel
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
 - **You express a lasting preference or make a decision.** Wright may save a clear preference, feedback on its work or a settled project rule even if you don’t say “remember.” Specify “only in this repository” or “just this time” when appropriate. Saving a sensitive fact, such as a health detail, requires an explicit request to remember that detail.
 - **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. On the **Memory** page, you can edit a fact directly, keep it always on or forget it.
-- **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Turns that use a personal space or successfully forget a memory are excluded from project episodes and automatic extraction.
+- **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Turns that use a personal space, look up another project’s memory or successfully forget a memory are excluded from project episodes and automatic extraction.
 - **It learns a lesson.** Wright can infer a project fact when the same command succeeds after another action or you express a lasting project requirement. It skips extraction if the agent already saved, updated or forgot a fact that turn. Extraction cannot replace facts you stated, confirmed or pinned. The fact must cite evidence from that turn, and a preference needs your own words.
 
 An inferred fact starts on demand and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
@@ -45,6 +56,8 @@ An inferred fact starts on demand and links back to its episode. Wright can then
 - **On demand** adds a fact only when a search or the current message's recall picks it.
 
 Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. They stay the same for the whole session so the provider's prompt cache keeps working. Edits you make during a session take effect in the next one.
+
+You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. Even if you pin that global preference, you can still say “Explain this one in detail in French.”
 
 Wright usually picks a few facts and earlier episodes that match what you asked. Standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
 

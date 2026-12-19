@@ -49,6 +49,23 @@ _ROUTINE_COMMAND = re.compile(
 )
 
 
+# A request for a conclusion first can still require a detailed explanation.
+# Look for an explicit condition on *when* to expand the answer.
+_DEFER_DETAILS = re.compile(
+    r"追问.{0,8}(?:再|才)(?:展开|详述|补充|给.{0,2}细节)|"
+    r"\b(?:details?|elaborat\w*|expand)\b.{0,28}\b(?:on request|(?:only |unless |if )(?:I |the user )?ask\w*|"
+    r"(?:for |on )?(?:a )?follow[- ]?ups?)\b",
+    re.IGNORECASE,
+)
+
+
+def defers_details_until_asked(text: str) -> bool:
+    """Recognize a user preference that reserves details for a follow-up."""
+    if re.search(r"除非.{0,6}追问", text) and re.search(r"简洁|简短|精简|结论|展开|细节", text):
+        return True
+    return _DEFER_DETAILS.search(text) is not None
+
+
 def should_skip_turn_recall(text: str) -> bool:
     """Skip selection for acknowledgements and a few standalone commands."""
     if is_trivial_user_text(text):
@@ -93,6 +110,7 @@ def is_substantive_user_text(text: str) -> bool:
 
 
 __all__ = [
+    "defers_details_until_asked",
     "is_blank_user_text",
     "is_substantive_user_text",
     "is_trivial_user_text",

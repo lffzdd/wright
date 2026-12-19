@@ -74,14 +74,16 @@ def test_resident_block_reaches_the_system_prompt(tmp_path):
 
 def test_personal_space_isolates_reads_and_takes_writes(tmp_path):
     manager, tools = _setup(tmp_path)
-    manager.observe_session(_session("记住：装修预算 20 万"))
+    manager.observe_session(_session("进入装修话题。记住：装修预算 20 万"))
     entered = tools["memory_space"].call({"action": "enter", "name": "装修"}, None)
     assert entered.data["entered"] == "personal:装修"
     note = tools["memory_write"].call({"content": "装修预算 20 万", "kind": "fact"}, None).data["fact"]
     assert note["space_id"] == "personal:装修"
-    tools["memory_space"].call({"action": "leave"}, None)
+    manager.observe_session(_session("退出当前话题。"))
+    assert tools["memory_space"].call({"action": "leave"}, None).ok
     assert "装修预算" not in manager.resident_block()
     assert tools["memory_search"].call({"query": "装修 预算"}, None).data["results"] == []
+    manager.observe_session(_session("查一下装修记录，预算是多少？"))
     assert tools["memory_search"].call({"query": "装修 预算", "spaces": ["装修"]}, None).data["results"]
 
 
@@ -151,3 +153,18 @@ def test_agent_correction_preserves_history_and_pin_in_one_write(tmp_path):
     assert manager.service.get_fact(old["id"]).superseded_by == new["id"]
     assert len(manager.service.list_facts(statuses=None)) == 2
     assert tools["memory_update"].call({"id": new["id"], "pin": False}).ok
+
+
+def test_reworded_preference_can_retry_in_the_users_language_without_an_archived_copy(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.observe_session(_session("记住，我喜欢简洁的回答，除非我追问，否则先给结论就好。"))
+    settings = {"kind": "preference", "space": "global", "subject": "user"}
+    write = tools["memory_write"].call
+    translated = write({**settings, "content": "I prefer concise replies with details on request."})
+    assert not translated.ok and "original language" in translated.err
+    assert not manager.service.changes()
+    grounded = write({**settings, "content": "我喜欢简洁的回答，除非我追问，否则先给结论就好。"})
+    assert grounded.ok
+    [fact] = manager.service.list_facts(statuses=None)
+    assert fact.origin == "user_stated" and fact.is_user_preference
+    assert "[user default]" in manager.resident_block()

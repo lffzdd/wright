@@ -28,6 +28,8 @@ class WriteRequest:
     user_texts: tuple[str, ...] = ()
     external_texts: tuple[str, ...] = ()
     force_new: bool = False
+    # One-off saves to a closed topic may neither replace nor return prior records.
+    create_only: bool = False
 
 
 @dataclass(frozen=True)

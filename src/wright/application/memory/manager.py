@@ -14,8 +14,12 @@ from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.memory import (
     GLOBAL_SPACE_ID,
+    Commitment,
     EpisodeRecord,
     EpisodeStoreError,
+    Fact,
+    Space,
+    personal_space_id,
     repo_space_id,
 )
 from ...domain.policy.memory import (
@@ -23,6 +27,7 @@ from ...domain.policy.memory import (
     ExtractPolicy,
     is_delivered_answer,
 )
+from ...domain.policy.memory.project_scope import requested_repo_spaces
 from .dto import MemoryContextDTO
 from .episode import snapshot_from_session
 from .extract import extract_from_snapshot
@@ -35,13 +40,14 @@ from .recall import (
     project_resident,
     reproject_facts,
 )
-from .service import MemoryService
+from .service import MemoryService, MemoryServiceError
 from .turn_snapshot import (
     apply_task_update,
     live_agent_tasks,
     real_user_texts,
     sync_snapshot_agents,
     turn_tool_texts,
+    turn_topic_request,
 )
 
 if TYPE_CHECKING:
@@ -141,6 +147,78 @@ class MemoryManager:
         self._recall_by_turn.clear()
         return left
 
+    def tool_spaces(self) -> list[Space]:
+        """Do not reveal the names or paths of unrelated spaces."""
+        spaces = self.service.list_spaces()
+        texts = real_user_texts(self._session_state)
+        allowed = set(self.readable_space_ids)
+        if texts:
+            allowed.update(requested_repo_spaces(texts[-1], spaces))
+        request = turn_topic_request(self._session_state)
+        if request and request.action == "lookup":
+            allowed.add(request.space_id)
+        return [s for s in spaces if s.id in allowed]
+
+    def require_space_access(self, space_id: str, *, write: bool) -> None:
+        if space_id in self.readable_space_ids:
+            return
+        if not write and any(space.id == space_id for space in self.tool_spaces()):
+            return
+        raise MemoryServiceError("Memory unavailable in this scope.")
+
+    def search_spaces(self, value: Any) -> list[str]:
+        request = turn_topic_request(self._session_state)
+        if value in (None, "", "current", "all"):
+            if request and request.action == "lookup" and self.service.get_space(request.space_id):
+                return [request.space_id]
+            if value == "all":
+                return [s.id for s in self.tool_spaces()]
+            return list(self.readable_space_ids)
+        current = self.repo_space_id or self.current_space_id
+        items = value if isinstance(value, list) else [value]
+        spaces = [self.service.space_target(str(item), current=current) for item in items]
+        for space_id in spaces:
+            self.require_space_access(space_id, write=False)
+        return spaces
+
+    def tool_write_space(self, value: str) -> str:
+        request = turn_topic_request(self._session_state)
+        current = self.repo_space_id if value in ("repo", "project") else self.current_space_id
+        if request and request.action == "save":
+            target = self.service.space_target(value, current=request.space_id)
+            if target != request.space_id:
+                raise MemoryServiceError("Use the personal topic the user named for this save.")
+            return self.service.ensure_personal_space(request.name).id
+        target = self.service.space_target(value, current=current)
+        self.require_space_access(target, write=True)
+        return target
+
+    def tool_switch(self, action: str, name: str) -> str:
+        """A model can confirm a direct switch, never initiate one by guessing a name."""
+        request = turn_topic_request(self._session_state)
+        if request and action == "leave" and request.action == "leave":
+            return self.leave_space()
+        if request and action == "enter" and request.action in ("enter", "resume"):
+            if personal_space_id(name.removeprefix("personal:")) == self._personal_space == request.space_id:
+                return self._personal_space
+        raise MemoryServiceError("Only switch topics on a direct user request. Ask the user to name the topic.")
+
+    def tool_item(self, item_id: str, *, write: bool) -> Fact | EpisodeRecord | Commitment:
+        """Check the owning space before exposing content, loading evidence or touching usage."""
+        item: Fact | EpisodeRecord | Commitment | None
+        if item_id.startswith("f-"):
+            item = self.service.get_fact(item_id)
+        elif item_id.startswith("ep-"):
+            item = self.service.get_episode(item_id)
+        elif item_id.startswith("c-"):
+            item = self.service.get_commitment(item_id)
+        else:
+            raise MemoryServiceError("id must start with f-, ep- or c-")
+        if item is None:
+            raise MemoryServiceError("Memory unavailable in this scope.")
+        self.require_space_access(item.space_id, write=write)
+        return item
+
     def turn_sources(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """(user texts, tool output texts) of the current turn, for origin checks."""
         session = self._session_state
@@ -153,6 +231,14 @@ class MemoryManager:
 
     def observe_session(self, session_state: Any) -> None:
         self._session_state = session_state
+        request = turn_topic_request(session_state)
+        if not request:
+            return
+        if request.action == "leave" and self._personal_space:
+            self.leave_space()
+        elif request.action in ("enter", "resume") and request.space_id != self._personal_space:
+            if request.action == "enter" or self.service.get_space(request.space_id):
+                self.enter_space(request.name)
 
     @property
     def service(self) -> MemoryService:
@@ -218,7 +304,7 @@ class MemoryManager:
 
     def recall_for_turn(self, session_state: Any) -> MemoryContextDTO:
         """Recall once per user turn. A memory write refreshes the chosen facts without a new selector call."""
-        self._session_state = session_state
+        self.observe_session(session_state)
         key = self._recall_key(session_state)
         current = project_id(_project_root_of(session_state))
         cached = self._recall_by_turn.get(key) if key else None

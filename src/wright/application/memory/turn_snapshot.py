@@ -19,6 +19,7 @@ from ...domain.model.memory import (
 )
 from ...domain.model.session import USER_AUTHORED_SOURCES
 from ...domain.policy.memory import bounded_safe_text
+from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
 
 FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 _SUBJECT_KEYS = ("path", "file_path", "directory")
@@ -47,6 +48,11 @@ def real_user_texts(session_state: Any) -> list[str]:
             continue
         texts.append(content)
     return texts
+
+
+def turn_topic_request(session_state: Any) -> TopicRequest | None:
+    texts = real_user_texts(session_state)
+    return topic_request(texts[-1]) if texts else None
 
 
 _COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \(root-commit\))? ([0-9a-f]{7,40})\]", re.MULTILINE)
@@ -353,6 +359,10 @@ def _tool_invocation(call: Any) -> tuple[str, dict]:
 
 def turn_memory_activity(session_state: Any) -> str:
     """Freeze memory operations independently of the bounded episode tool list."""
+    # A direct switch or lookup may need no tool call, including on exit.
+    request = turn_topic_request(session_state)
+    if request and request.action in ("enter", "leave", "save"):
+        return "personal_space"
     reason = ""
     start = int(getattr(session_state, "active_turn_start_step", 0))
     for execution in getattr(session_state, "tool_executions", {}).values():
@@ -374,6 +384,10 @@ def turn_memory_activity(session_state: Any) -> str:
         data = getattr(execution.result, "data", None)
         if not isinstance(data, dict):
             continue
+        if name == "memory_search" and any(str(s).startswith("personal:") for s in data.get("spaces", ())):
+            return "personal_space"
+        if data.get("other_projects"):
+            return "other_projects"
         items = [data.get("fact"), data.get("commitment"), *(data.get("results") or [])]
         if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
             return "personal_space"

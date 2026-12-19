@@ -104,7 +104,7 @@ def snapshot_from_session(
 ) -> dict[str, Any] | None:
     """Freeze project-only turns before deferral, including memory tool outcomes."""
     activity = turn_memory_activity(session_state)
-    if in_personal_space or activity in ("personal_space", "forgotten"):
+    if in_personal_space or activity in ("personal_space", "other_projects", "forgotten"):
         # Both the goal and the answer would be visible to project recall.
         return None
     episode = episode_from_session(

@@ -74,16 +74,20 @@ def test_personal_turn_never_becomes_project_episode_or_fact(tmp_path, scenario)
         actions = []
     elif scenario == "left":
         manager.enter_space("装修")
+        manager.observe_session(_session("退出当前话题。"))
         args = {"action": "leave"}
         actions = [(ToolCall("call_tool", {"name": "memory_space", "arguments": args}, "a"),
                     tools["memory_space"].call(args))]
     else:
+        manager.observe_session(_session("记到装修话题，厨房台面是哑光白色。"))
         args = {"space": "装修", "content": "厨房台面是哑光白色", "kind": "fact"}
         result = tools["memory_write"].call(args)
         actions = [(ToolCall("memory_write", args, "a"), result)]
         if scenario == "read":
+            manager.observe_session(_session("查一下装修记录，台面什么颜色？"))
             args = {"id": result.data["fact"]["id"]}
             actions = [(ToolCall("memory_read", args, "b"), tools["memory_read"].call(args))]
+    assert all(result.ok for _, result in actions)
     session = _finished_turn(tmp_path, actions)
     manager.finalize_turn(session, "知道了，厨房台面是哑光白色。", extract_semantic=True)
     assert manager.service.list_episodes() == []

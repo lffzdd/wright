@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS
+from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS, EpisodeRecord, Fact
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from .dto import WriteRequest
@@ -48,30 +48,18 @@ def _fail(message: str) -> ToolResult:
     return ToolResult.fail(message)
 
 
-def _spaces_for(manager: MemoryManager, value: Any) -> list[str]:
-    service = manager.service
-    readable = list(manager.readable_space_ids)
-    if value in (None, "", "current"):
-        return readable
-    if value == "all":
-        return [space.id for space in service.list_spaces()]
-    items = value if isinstance(value, list) else [value]
-    resolved: list[str] = []
-    for item in items:
-        resolved.append(service.resolve_space(str(item), current=manager.repo_space_id or manager.current_space_id))
-    return resolved
-
-
 def build_memory_tools(manager: MemoryManager) -> list[Tool]:
-    def write_space(args: dict[str, Any]) -> str:
-        value = str(args.get("space") or "").strip()
-        current = manager.repo_space_id if value in ("repo", "project") else manager.current_space_id
-        return manager.service.resolve_space(value, current=current, allow_create=True)
+    def read_result(data: dict[str, Any], space_ids: list[str]) -> ToolResult:
+        bound = manager.repo_space_id
+        other = {sid for sid in space_ids if sid.startswith("repo:") and sid != bound}
+        if other:
+            data["other_projects"] = {s.id: s.name for s in manager.service.list_spaces() if s.id in other}
+        return ToolResult.success(data)
 
     def write(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = write_space(args)
+            space_id = manager.tool_write_space(str(args.get("space") or "").strip())
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
         user_texts, tool_texts = manager.turn_sources()
@@ -80,6 +68,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
             space_id=space_id,
+            create_only=space_id not in manager.readable_space_ids,
             subject=str(args.get("subject") or "other"),
             why=str(args.get("why") or ""),
             markers=tuple(str(item) for item in markers) if isinstance(markers, list) else (),
@@ -101,6 +90,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         tier = None if pin is None else ("pinned" if pin else "indexed")
         markers = args.get("markers")
         try:
+            manager.tool_item(fact_id, write=True)
             fact = manager.service.update_fact(
                 fact_id,
                 actor="agent",
@@ -120,7 +110,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def forget(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            removed = manager.service.forget(str(args.get("id") or ""), actor="agent", reason=str(args.get("reason") or ""))
+            item = manager.tool_item(str(args.get("id") or ""), write=True)
+            removed = manager.service.forget(item.id, actor="agent", reason=str(args.get("reason") or ""))
         except MemoryServiceError as exc:
             return _fail(str(exc))
         return ToolResult.success({"removed": removed})
@@ -128,7 +119,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def search(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            spaces = _spaces_for(manager, args.get("spaces"))
+            spaces = manager.search_spaces(args.get("spaces"))
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
         types = args.get("types")
@@ -141,60 +132,50 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             limit=limit,
             include_inactive=bool(args.get("include_inactive", False)),
         )
-        return ToolResult.success({"spaces": spaces, "results": [hit.to_dict() for hit in hits]})
+        return read_result({"spaces": spaces, "results": [hit.to_dict() for hit in hits]}, spaces)
 
     def read(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         item_id = str(args.get("id") or "")
         service = manager.service
-        if item_id.startswith("f-"):
-            fact = service.get_fact(item_id)
-            if fact is None:
-                return _fail(f"no such fact: {item_id}")
+        try:
+            item = manager.tool_item(item_id, write=False)
+        except MemoryServiceError as exc:
+            return _fail(str(exc))
+        if isinstance(item, Fact):
             service.touch([item_id])
-            payload: dict[str, Any] = {"fact": fact.to_dict()}
+            payload: dict[str, Any] = {"fact": item.to_dict()}
             if args.get("include_changes"):
                 payload["changes"] = [change.to_dict() for change in service.changes(target_id=item_id, limit=20)]
-            return ToolResult.success(payload)
-        if item_id.startswith("ep-"):
-            episode = service.get_episode(item_id)
-            if episode is None:
-                return _fail(f"no such episode: {item_id}")
-            payload = {"episode": episode.to_dict()}
+        elif isinstance(item, EpisodeRecord):
+            payload = {"episode": item.to_dict()}
             if args.get("include_evidence"):
-                payload["evidence"] = [read.to_dict() for read in service.read_evidence(episode)]
-            return ToolResult.success(payload)
-        if item_id.startswith("c-"):
-            items = [item for item in service.list_commitments() if item.id == item_id]
-            if not items:
-                return _fail(f"no such commitment: {item_id}")
-            return ToolResult.success({"commitment": items[0].to_dict()})
-        return _fail("id must start with f-, ep- or c-")
+                payload["evidence"] = [read.to_dict() for read in service.read_evidence(item)]
+        else:
+            payload = {"commitment": item.to_dict()}
+        return read_result(payload, [item.space_id])
 
     def space(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         action = str(args.get("action") or "list")
-        if action == "enter":
-            name = str(args.get("name") or "").strip()
-            if not name:
-                return _fail("name is required")
+        if action in ("enter", "leave"):
             try:
-                entered = manager.enter_space(name)
+                changed = manager.tool_switch(action, str(args.get("name") or "").strip())
             except (MemoryServiceError, ValueError) as exc:
                 return _fail(str(exc))
-            return ToolResult.success({"entered": entered, "readable": list(manager.readable_space_ids)})
-        if action == "leave":
-            return ToolResult.success({"left": manager.leave_space(), "readable": list(manager.readable_space_ids)})
-        return ToolResult.success({
+            key = "entered" if action == "enter" else "left"
+            return ToolResult.success({key: changed, "readable": list(manager.readable_space_ids)})
+        spaces = manager.tool_spaces()
+        return read_result({
             "current": manager.current_space_id,
             "readable": list(manager.readable_space_ids),
-            "spaces": [item.to_dict() for item in manager.service.list_spaces()],
-        })
+            "spaces": [item.to_dict() for item in spaces],
+        }, [item.id for item in spaces])
 
     def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = write_space(args)
+            space_id = manager.tool_write_space(str(args.get("space") or "").strip())
             item = manager.service.create_commitment(
                 str(args.get("content") or ""), space_id=space_id, due=str(args.get("due") or ""),
             )
@@ -205,8 +186,9 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def commitment_update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
+            current = manager.tool_item(str(args.get("id") or ""), write=True)
             item = manager.service.update_commitment(
-                str(args.get("id") or ""),
+                current.id,
                 status=args.get("status"),
                 due=args.get("due"),
                 content=args.get("content"),
@@ -217,7 +199,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
 
     space_help = (
         'Where it applies: "current" (default: the entered personal space, else this project), '
-        '"global" (about the user, everywhere), "repo" (this project), or a personal space name.'
+        '"global" (about the user, everywhere), "repo" (this project), or the personal topic explicitly named for this save.'
     )
     return [
         Tool(
@@ -299,9 +281,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "query": {"type": "string", "description": "Words to look for; empty lists the newest."},
                     "spaces": {
                         "description": (
-                            'Omit for the current scope. An empty result means unknown. Only use "all" or a list '
-                            'of other spaces if the user explicitly asked to search beyond this scope. '
-                            'Another repository cannot answer questions about this one.'
+                            'Omit for the current scope. An empty result means unknown. Use "all" only for an '
+                            'explicit cross-project memory lookup. It includes only projects requested by the '
+                            'user this turn. Attribute other_projects results to their source, never to this repo. '
+                            'Use a list for specific space IDs or personal topics the user asked about.'
                         ),
                         "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
                     },
@@ -335,7 +318,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_space",
-            description="List memory spaces, or enter / leave a personal space (a topic the user keeps apart).",
+            description="List visible spaces or confirm a topic switch explicitly requested by the user this turn.",
             parameters={
                 "type": "object",
                 "properties": {
