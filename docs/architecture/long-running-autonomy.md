@@ -40,8 +40,9 @@ queued → dispatched → running → completed
 
 ## Scheduler 与单写者边界
 
-Scheduler 线程只做四件事：检查触发条件、写 durable run、原子 claim、投递已领取的
-`run_id`。它从不调用 `Agent.run`，也不修改 root transcript。
+Scheduler 线程检查触发条件、写 durable run、原子 claim、投递已领取的 `run_id`。它从不调用 `Agent.run`，也不修改 root transcript。
+
+订阅[承诺提醒](memory.md#承诺)的来源会话还复用 Scheduler 的轮询。每 5 秒最多排入一次 `SCHEDULE_NOTICES_DUE`，等待中的通知检查合并。宿主事件线程执行检查并向在线界面发布通知，调度线程不等待界面。会话关闭时解除订阅，即使 Web 继续保留宿主也不会继续占用该会话。提醒不创建 job 或 run，不使用运行名额，不把个人内容复制到任务库。Headless 宿主没有界面，不消费提醒。
 
 `ApplicationHost` 是一个执行目录的应用级 owner：拥有 `JobScheduler`、后台 worker、SQLite 连接、
 独立 MCP 连接和控制面。CLI、TUI、Web runtime 在装配时创建或复用它，不借用来源聊天的

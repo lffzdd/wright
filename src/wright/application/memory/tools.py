@@ -334,12 +334,12 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="commitment_create",
-            description="Record something you promised to do or to remind the user about. It shows up again when due.",
+            description="Create a commitment or one-time in-app reminder. A due time triggers a notice in an open matching session.",
             parameters={
                 "type": "object",
                 "properties": {
                     "content": {"type": "string"},
-                    "due": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM-DDTHH:MM, local time."},
+                    "due": {"type": "string", "description": "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD for end of day. Omit for no alert."},
                     "space": {"type": "string", "description": space_help},
                 },
                 "required": ["content"],
@@ -351,13 +351,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="commitment_update",
-            description="Mark a commitment done or dismissed, or change its text or due date.",
+            description="Reschedule an existing reminder, dismiss it to cancel, mark it done or edit the text.",
             parameters={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
                     "status": {"type": "string", "enum": ["open", "done", "dismissed"]},
-                    "due": {"type": "string"},
+                    "due": {"type": "string", "description": "Local date or datetime. Empty clears the alert."},
                     "content": {"type": "string"},
                 },
                 "required": ["id"],

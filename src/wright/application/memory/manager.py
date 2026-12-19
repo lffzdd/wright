@@ -52,6 +52,7 @@ from .turn_snapshot import (
 
 if TYPE_CHECKING:
     from ...domain.gateway.llm_gateway import ILLMProvider
+    from ..session_runtime.publisher import EventPublisher
 
 logger = get_logger(__name__)
 
@@ -146,6 +147,23 @@ class MemoryManager:
         self._personal_space = ""
         self._recall_by_turn.clear()
         return left
+
+    def poll_reminders(self, publisher: EventPublisher) -> None:
+        """Notify an attached UI without appending anything to model history."""
+        if not publisher.has_notice_viewer:
+            return
+
+        def notify(item: Commitment) -> bool:
+            if item.space_id not in self.readable_space_ids or not publisher.has_notice_viewer:
+                return False
+            content = "".join(c for c in item.content if c.isprintable())
+            publisher.publish("system.notice", {
+                "kind": "commitment_due",
+                "text": f"⏰ {item.due.replace('T', ' ')} · {content}",
+            }, require_viewer=True)
+            return True
+
+        self.service.deliver_reminders(self.readable_space_ids, notify)
 
     def tool_spaces(self) -> list[Space]:
         """Do not reveal the names or paths of unrelated spaces."""

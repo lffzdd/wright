@@ -335,6 +335,9 @@ class ApplicationHost:
             event, payload = self.event_queue.get()
             if event == "__HOST_EXIT__":
                 return
+            if event == "SCHEDULE_NOTICES_DUE" and isinstance(payload, JobScheduler):
+                payload.poll_notices()
+                continue
             self._publish(event, payload)
 
     def snapshot(self) -> ApplicationHostSnapshot:

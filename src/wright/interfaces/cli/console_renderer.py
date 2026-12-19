@@ -484,10 +484,10 @@ class ConsoleRenderer(Renderer):
             self._commit(settled=True)
 
     def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
-        del code, params
+        del params
         with self._prompt_lock:
             self._suspend_live()
-            self._console.print(text)
+            self._console.print(text, markup=False if code == "commitment_due" else None)
             self._ensure_live()
 
     def pause_display(self) -> None:

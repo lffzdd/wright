@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -55,6 +56,9 @@ class JobScheduler:
         self._web_executor: ThreadPoolExecutor | None = None
         self._web_inflight: set[str] = set()
         self._closed = False
+        self._notice_polls: dict[str, Callable[[], None]] = {}
+        self._next_notice_poll = 0.0
+        self._notice_pending = False
 
     @property
     def session_id(self) -> str:
@@ -82,6 +86,7 @@ class JobScheduler:
             if self._closed:
                 return
             self._closed = True
+            self._notice_polls.clear()
             thread = self._thread
             executor = self._web_executor
             self._web_executor = None
@@ -90,6 +95,40 @@ class JobScheduler:
             executor.shutdown(wait=False, cancel_futures=True)
         if thread is not None:
             thread.join(timeout=timeout)
+
+    def subscribe_notices(self, poll: Callable[[], None]) -> Callable[[], None]:
+        """Schedule lightweight UI notices independently of durable Agent jobs."""
+        key = uuid4().hex
+        with self._lock:
+            self._notice_polls[key] = poll
+            self._next_notice_poll = 0.0
+        self._wake.set()
+
+        def unsubscribe() -> None:
+            with self._lock:
+                self._notice_polls.pop(key, None)
+
+        return unsubscribe
+
+    def _queue_notices(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if not self._notice_polls or self._notice_pending or now < self._next_notice_poll:
+                return
+            self._next_notice_poll = now + 5
+            self._notice_pending = True
+            self.event_queue.put(("SCHEDULE_NOTICES_DUE", self))
+
+    def poll_notices(self) -> None:
+        """Run on the host event thread, never blocking job dispatch on a UI."""
+        with self._lock:
+            polls = tuple(self._notice_polls.values())
+            self._notice_pending = False
+        for poll in polls:
+            try:
+                poll()
+            except Exception as exc:
+                self.event_queue.put(("AUTONOMY_ERROR", f"notice poll failed: {type(exc).__name__}"))
 
     def notify_changed(self) -> None:
         self._wake.set()
@@ -162,6 +201,7 @@ class JobScheduler:
             try:
                 if self._dispatch.closed:
                     return
+                self._queue_notices()
                 self._dispatch.materialize_due()
                 self._poll_web_changes()
                 if self._claim_run is not None:

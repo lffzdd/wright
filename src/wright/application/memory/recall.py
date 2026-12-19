@@ -180,7 +180,7 @@ def build_resident(
     if hidden:
         sections.append(f"({hidden} more facts are reachable with memory_search.)")
     if commitment_lines:
-        sections += ["## Commitments due (bring these up with the user)", *commitment_lines]
+        sections += ["## Upcoming or overdue commitments (snapshot, verify before use; the app sends reminders)", *commitment_lines]
     if has_defaults:
         sections.append(REPLY_STYLE_GUIDANCE)
     sections.append(RESIDENT_CLOSE)

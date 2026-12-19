@@ -23,6 +23,8 @@ class RendererEventSubscriber:
     transcript and become delegation progress lines.
     """
 
+    receives_notices = True
+
     def __init__(
         self,
         renderer: Renderer,
@@ -88,7 +90,9 @@ class RendererEventSubscriber:
             )
         elif event.type == "system.notice":
             kind = payload.get("kind")
-            if kind == "completion_rejected":
+            if kind == "commitment_due":
+                self.renderer.on_system_notice(_notice_text(payload), code="commitment_due")
+            elif kind == "completion_rejected":
                 self.renderer.on_completion_rejected(payload.get("issues", ()))
             elif kind == "context_compact":
                 self.renderer.on_context_compact(

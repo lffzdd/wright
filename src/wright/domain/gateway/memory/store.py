@@ -93,6 +93,18 @@ class IMemoryStore(ABC):
     @abstractmethod
     def delete_commitment(self, commitment_id: str) -> bool: ...
 
+    @abstractmethod
+    def pending_reminders(self, space_ids: Sequence[str], now: float) -> list[Commitment]:
+        """Open, dated commitments without a delivery or an unexpired claim."""
+
+    @abstractmethod
+    def claim_reminder(self, item: Commitment, token: str, now: float, until: float) -> bool:
+        """Atomically claim the same still-open occurrence, across processes."""
+
+    @abstractmethod
+    def finish_reminder(self, token: str, *, delivered: bool) -> None:
+        """Acknowledge a delivery or release a failed attempt."""
+
     # change log
     @abstractmethod
     def append_change(

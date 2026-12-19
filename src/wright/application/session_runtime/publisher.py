@@ -297,12 +297,22 @@ class EventPublisher:
         with self._lock:
             return self._seq
 
+    @property
+    def has_notice_viewer(self) -> bool:
+        """Internal projections and headless hosts cannot receive a user reminder."""
+        with self._lock:
+            return not self._closed and (
+                any(key not in self._stale and not inbox.full() for key, inbox in self._subscribers.items())
+                or any(getattr(listener, "receives_notices", False) is True for listener in self._listeners.values())
+            )
+
     def publish(
         self,
         event_type: str,
         payload: dict[str, Any] | None = None,
         *,
         turn_id: str | None = None,
+        require_viewer: bool = False,
     ) -> UiEventEnvelope:
         if event_type not in UI_EVENT_TYPES:
             raise ValueError(f"unknown UI event type: {event_type}")
@@ -311,6 +321,8 @@ class EventPublisher:
         with self._lock:
             if self._closed:
                 raise RuntimeError("event publisher is closed")
+            if require_viewer and not self.has_notice_viewer:
+                raise RuntimeError("no connected notice viewer")
             self._seq += 1
             event = UiEventEnvelope(
                 version=UI_EVENT_VERSION,

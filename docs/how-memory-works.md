@@ -8,7 +8,7 @@
 
 - A **fact** stays true over time: a preference, a project convention or a correction. *“This project uses `uv` to manage dependencies.”*
 - An **episode** records one task: its goal, steps, result and the evidence that it worked. *“`pytest` failed on a missing dependency. `uv run pytest` passed.”*
-- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* If it has a due date, Wright brings it up during the week before. To run something automatically, create a [scheduled task](schedules.md).
+- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* A dated commitment appears in session context a week ahead. When it comes due, Wright [shows a reminder](memory.md#due-reminders) in a connected session that can see it. To run something automatically, create a [scheduled task](schedules.md).
 
 ## Where does each memory belong?
 

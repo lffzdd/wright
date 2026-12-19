@@ -110,8 +110,21 @@ def commitment_lifecycle(item: Commitment, now: datetime) -> str | None:
 def due_time(due: str) -> datetime | None:
     if not due:
         return None
-    moment = parse_time(due if "T" in due else f"{due}T23:59:59")
-    return moment
+    # Naive due dates are local wall time. Resolve the offset on the due
+    # date itself, which can differ from today's offset across a DST change.
+    try:
+        moment = datetime.fromisoformat(due if "T" in due else f"{due}T23:59:59")
+        return moment.astimezone(timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def reminder_due(item: Commitment, now: datetime) -> bool:
+    due = due_time(item.due)
+    return (
+        item.status == "open" and due is not None
+        and timedelta(0) <= now - due <= timedelta(days=COMMITMENT_EXPIRE_DAYS)
+    )
 
 
 def is_due_soon(item: Commitment, now: datetime, *, horizon_days: int = COMMITMENT_HORIZON_DAYS) -> bool:
@@ -137,4 +150,5 @@ __all__ = [
     "is_due_soon",
     "last_touch",
     "parse_time",
+    "reminder_due",
 ]

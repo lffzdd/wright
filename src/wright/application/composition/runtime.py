@@ -150,6 +150,7 @@ class WrightRuntime:
     application_host: ApplicationHost | None = None
     directory_coordinator: DirectoryExecutionCoordinator | None = None
     owns_application_host: bool = True
+    unsubscribe_reminders: Callable[[], None] | None = None
     shutdown_lock: threading.Lock = field(default_factory=threading.Lock)
     shutdown_complete: threading.Event = field(default_factory=threading.Event)
 
@@ -932,7 +933,7 @@ def assemble_runtime(
 
     from ...infrastructure.runtime.sandbox import LocalSandboxControl
 
-    return WrightRuntime(
+    runtime = WrightRuntime(
         agent=agent,
         session_state=session_state,
         event_renderer=event_renderer,
@@ -963,6 +964,11 @@ def assemble_runtime(
         settings=settings,
         model_choices=lambda: live_model_choices(project_root, settings.llm),
     )
+    if memory_manager is not None:
+        runtime.unsubscribe_reminders = services.job_scheduler.subscribe_notices(
+            lambda: memory_manager.poll_reminders(publisher)
+        )
+    return runtime
 
 
 def shutdown_runtime(rt: WrightRuntime) -> None:
@@ -972,6 +978,9 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         if rt.shutdown_complete.is_set():
             return
         rt.shutdown_complete.set()
+    if rt.unsubscribe_reminders is not None:
+        rt.unsubscribe_reminders()
+        rt.unsubscribe_reminders = None
     rt.cancellation_event.set()
     if rt.interaction_broker is not None:
         rt.interaction_broker.close()

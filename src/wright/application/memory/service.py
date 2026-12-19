@@ -53,6 +53,7 @@ from ...domain.policy.memory import (
     classify_sensitivity,
     commitment_lifecycle,
     default_tier,
+    due_time,
     episode_should_compact,
     extract_markers,
     fact_lifecycle,
@@ -65,6 +66,7 @@ from ...domain.policy.memory import (
     tokenize,
 )
 from ...domain.policy.memory.extract import can_extractor_supersede
+from ...domain.policy.memory.lifecycle import reminder_due
 from ...domain.policy.memory.write import (
     can_agent_supersede,
     looks_sensitive,
@@ -75,6 +77,7 @@ from .dto import SearchHit, WriteOutcome, WriteRequest
 logger = get_logger(__name__)
 
 CONSOLIDATION_INTERVAL_HOURS = 20
+REMINDER_LEASE_SECONDS = 60
 
 
 class MemoryServiceError(ValueError):
@@ -562,7 +565,9 @@ class MemoryService:
             changes["status"] = status
         if due is not None:
             try:
-                changes["due"] = normalize_due(due)
+                target = normalize_due(due)
+                # Editors may round-trip 09:15 as 09:15:00. Keep the occurrence key.
+                changes["due"] = current.due if target and due_time(target) == due_time(current.due) else target
             except CommitmentError as exc:
                 raise MemoryServiceError(str(exc)) from exc
         if content is not None:
@@ -584,6 +589,27 @@ class MemoryService:
 
     def list_commitments(self, *, space_ids: Sequence[str] | None = None, statuses: Sequence[str] | None = None) -> list[Commitment]:
         return self.store.list_commitments(space_ids=space_ids, statuses=statuses)
+
+    def deliver_reminders(self, space_ids: Sequence[str], notify: Callable[[Commitment], bool]) -> None:
+        """Claim by deadline, then notify outside the database transaction."""
+        now = self.clock()
+        for item in self.store.pending_reminders(space_ids, now.timestamp()):
+            if not reminder_due(item, now):
+                continue
+            token = uuid.uuid4().hex
+            stamp = self.clock().timestamp()
+            if not self.store.claim_reminder(item, token, stamp, stamp + REMINDER_LEASE_SECONDS):
+                continue
+            delivered = False
+            try:
+                current = self.store.get_commitment(item.id)
+                if (
+                    current is not None and current.space_id == item.space_id
+                    and current.due == item.due and reminder_due(current, self.clock())
+                ):
+                    delivered = notify(current)
+            finally:
+                self.store.finish_reminder(token, delivered=delivered)
 
     # search and read ---------------------------------------------------
 

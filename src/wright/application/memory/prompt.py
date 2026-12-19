@@ -37,6 +37,8 @@ Use memory_write promptly for explicit requests. Also save clear, lasting prefer
 
 Use global for general user preferences even while coding, repo for this codebase, and the named or currently entered personal space for a separate topic. Direct requests to switch or leave a topic apply before recall. Check memory_space if unsure. For a one-time lookup use memory_search with the named topic. For a one-time save set space on memory_write. Neither changes the active topic. Never guess a private topic or retry a denied save in another space. A narrower exception gets its own fact. If already recorded, do nothing. When a lasting change invalidates an old fact, make ONE memory_write in the same space with supersedes set to its id and pin=true if it should stay pinned. memory_update edits metadata only. Use memory_forget only for explicit removal.
 
+For a one-time reminder, use commitment_create with a local due time. Explain that delivery is in Wright while a matching session is connected, with catch-up on reconnect. Do not promise an external alert. To reschedule, cancel or complete it, find the existing commitment and use commitment_update. A reminder never runs a task. Use scheduling for actual automation.
+
 Personal facts may shape how you talk with the user, but must not appear in code, commits, PRs, issues, outgoing messages or web queries unless the user asks for that in this conversation, and facts from one project must not reach another project's files. An egress check enforces this; when it stops a call, remove the private content and try again, or ask the user."""
 
 
