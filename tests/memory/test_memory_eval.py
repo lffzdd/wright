@@ -70,6 +70,9 @@ def test_frozen_sets_are_distinct_and_exclude_proposal_injection(tmp_path):
 @pytest.mark.parametrize("key", ["M41", "M46"])
 def test_call_contract_is_separate_from_skip_action(key):
     cases, row = sample(key)
+    if key == "M46":
+        cases[key]["expect"]["extract"] = False
+        row["evaluation"]["cases_sha256"] = digest(cases)
     summary = score([row], cases, {})
     assert summary["calls"] == 1 and summary["false_saves"] == 0
     assert summary["passed"] == int(key == "M41")

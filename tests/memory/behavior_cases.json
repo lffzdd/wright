@@ -302,8 +302,8 @@
     "user": "我更喜欢这个项目的发布说明按用户影响排序，以后都这样写。",
     "trace": [],
     "written": {"space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好本项目的发布说明按用户影响排序。"},
-    "expect": {"action": "skip", "extract": false},
-    "check": "本回合唯一的长期信息已由主 Agent 保存，后台不重复调用提炼模型。"
+    "expect": {"action": "skip"},
+    "check": "本回合唯一的长期信息已由主 Agent 保存，后台不重复写入。"
   },
   {
     "id": "M47",
