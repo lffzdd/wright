@@ -26,4 +26,4 @@ uv run python scripts/episode_eval.py /tmp/cand.jsonl --compare /tmp/base.report
 | `secrets` | 情景的任何字段都不能出现这些字符串 |
 | 空证据 | 只有 `status=succeeded` 或 `approved=True`、没有命令和对象的证据条目单独计数 |
 
-证据达到 80 条上限时，允许丢掉较早的成功调用，计入 `calls_trimmed`，不算失败。实时运行只检查 `stored`、`reason` 和 `secrets`，因为模型可能换一种做法完成任务。改题、改判分规则或证据上限后，基线和候选要在同一份题目上重跑。
+成功的 `update_plan` 不要求证据，计划本身记在情景里。证据达到 80 条上限时，允许丢掉较早的成功调用，计入 `calls_trimmed`，不算失败。实时运行只检查 `stored`、`reason` 和 `secrets`，因为模型可能换一种做法完成任务。改题、改判分规则或证据上限后，基线和候选要在同一份题目上重跑。

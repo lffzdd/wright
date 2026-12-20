@@ -19,7 +19,7 @@ from pathlib import Path
 
 from live_episodes import CASES_FILE, digest, load_cases
 
-RUBRIC = "episode-v1"
+RUBRIC = "episode-v2"  # v2: successful plan updates need no evidence
 MAX_EVIDENCE = 80
 TARGET_KEYS = ("command", "file", "path", "directory", "pattern", "url", "query", "task")
 EMPTY_SUMMARIES = {"", "status=succeeded", "approved=True"}
@@ -60,6 +60,8 @@ def score_turn(turn: dict, expect: dict, episode: dict | None) -> tuple[dict, li
     counts["stored"] += 1
     evidence = {item.get("tool_call_id"): item for item in episode["evidence"] if item.get("tool_call_id")}
     for call in turn["calls"]:
+        if call["name"] == "update_plan" and call["ok"]:
+            continue  # the episode keeps the plan itself
         counts["calls"] += 1
         item = evidence.get(call["id"])
         if item is None and call["ok"] and len(episode["evidence"]) >= MAX_EVIDENCE:
