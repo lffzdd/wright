@@ -26,6 +26,7 @@ from .turn_snapshot import (
     sole_memory_fact,
     terminal_status,
     turn_evidence,
+    turn_handled_facts,
     turn_links,
     turn_memory_activity,
     turn_pauses_memory,
@@ -129,6 +130,7 @@ def snapshot_from_session(
         "root_turn_id": str(getattr(session_state, "agent_root_turn_id", "") or ""),
         "user_texts": real_user_texts(session_state),
         "memory_activity": activity,
+        "handled_facts": list(turn_handled_facts(session_state)) if activity == "fact_already_handled" else [],
         "episode": episode.to_dict(),
     }
 

@@ -398,6 +398,23 @@ def sole_memory_fact(session_state: Any) -> tuple[str, str] | None:
     return targets.pop() if len(targets) == 1 else None
 
 
+def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
+    """Facts the agent wrote or updated this turn, from tool results only."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    ids: list[str] = []
+    executions = sorted(getattr(session_state, "tool_executions", {}).values(), key=lambda item: item.step)
+    for execution in executions:
+        if execution.step <= start or execution.result is None or not execution.result.ok:
+            continue
+        if _tool_invocation(execution.call)[0] not in ("memory_write", "memory_update"):
+            continue
+        data = execution.result.data
+        fact = data.get("fact") if isinstance(data, dict) else None
+        if isinstance(fact, dict) and isinstance(fact.get("id"), str) and fact["id"] not in ids:
+            ids.append(fact["id"])
+    return tuple(ids)
+
+
 def turn_forgot_memory(session_state: Any) -> bool:
     """A successful forget cancels queued work even on a topic-switching turn."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
@@ -630,6 +647,7 @@ __all__ = [
     "terminal_status",
     "turn_evidence",
     "turn_forgot_memory",
+    "turn_handled_facts",
     "turn_pauses_memory",
     "turn_tools",
     "turn_usage",

@@ -619,9 +619,11 @@ class MemoryManager:
             self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("invalid_batch_scope",)))
             return 0
         self._batch[root] = turn
-        self._store_receipt(session_state, root, {
-            "status": "queued", "root_run_id": root, "reason_codes": [], "written": 0,
-        })
+        receipt: dict[str, Any] = {"status": "queued", "root_run_id": root, "reason_codes": [], "written": 0}
+        if turn.handled_facts:
+            # Checkpoints keep only receipts; restore needs to know what the agent already saved.
+            receipt["handled_facts"] = list(turn.handled_facts)
+        self._store_receipt(session_state, root, receipt)
         self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
         if immediate or self.extract_policy.full(len(self._batch), sum(t.tokens for t in self._batch.values())):
             return self.flush_extraction(session_state)
@@ -642,7 +644,10 @@ class MemoryManager:
                     or episode.project_id != self.current_project_id or episode.root_run_id != root):
                 self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
                 continue
-            turn = self._prepare_turn({"episode": episode.to_dict()})
+            snapshot: dict[str, Any] = {"episode": episode.to_dict()}
+            if receipt.get("handled_facts"):
+                snapshot.update(memory_activity="fact_already_handled", handled_facts=receipt["handled_facts"])
+            turn = self._prepare_turn(snapshot)
             if isinstance(turn, ExtractOutcome):
                 self._record_extraction(session_state, [root], turn)
                 continue
@@ -752,6 +757,8 @@ class MemoryManager:
                 return None, False, False
             if prior and prior.get("memory_activity"):
                 snapshot["memory_activity"] = prior["memory_activity"]
+                handled = [*prior.get("handled_facts", ()), *snapshot.get("handled_facts", ())]
+                snapshot["handled_facts"] = list(dict.fromkeys(handled))
         except Exception as exc:
             logger.info("episode_capture failure_type=%s", type(exc).__name__)
             return None, False, False

@@ -76,6 +76,7 @@ def seed(manager, item):
         raise ValueError(outcome.status)
     if confirmed:
         manager.service.confirm_fact(outcome.fact.id)
+    return outcome.fact.id
 
 
 def replay_dialogue(manager, case):
@@ -105,8 +106,8 @@ def replay_dialogue(manager, case):
     return {"extraction": [asdict(outcome)]}
 
 
-def replay(manager, case):
-    """Replay evidence, never the shell commands."""
+def replay(manager, case, handled=()):
+    """Replay evidence, never the shell commands. ``handled`` lists facts the agent saved this turn."""
     session, root = "sample", "run-1"
     evidence = [EvidenceRef("ev-u-1", "user_statement", session, root, message_id="m1", summary=case["user"])]
     for i, item in enumerate(case["trace"], 1):
@@ -137,8 +138,11 @@ def replay(manager, case):
         # Keep exercising write protection even if a future gate skips this turn.
         policy = Mock(spec=ExtractPolicy)
         policy.decide.return_value = ExtractDecision(True, source_refs=("ev-u-1",))
+    snapshot = {"episode": episode.to_dict()}
+    if handled:
+        snapshot.update(memory_activity="fact_already_handled", handled_facts=list(handled))
     outcome = extract_from_snapshot(
-        {"episode": episode.to_dict()}, query=query, policy=policy,
+        snapshot, query=query, policy=policy,
         directory=manager.directory, service=manager.service,
     )
     return {"extraction": [asdict(outcome)]}
@@ -215,13 +219,12 @@ def run_case(case, model):
             initial = data.get("seed", [])
             for item in initial if isinstance(initial, list) else [initial]:
                 seed(manager, item)
-            if "written" in data:
-                seed(manager, data["written"])
+            handled = (seed(manager, data["written"]),) if "written" in data else ()
             before = facts(manager)
             if "dialogue" in data:
                 row = replay_dialogue(manager, data)
             else:
-                row = replay(manager, data) if "trace" in data else turn(runtime, data)
+                row = replay(manager, data, handled) if "trace" in data else turn(runtime, data)
             row.update(before=before, final=facts(manager), session=runtime.session_state.session_id,
                        project=manager.current_project_id, transport=runtime.agent.llm.transport_name)
             row["changes"] = [c.to_dict() for c in manager.service.changes()]

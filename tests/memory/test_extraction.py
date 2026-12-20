@@ -154,3 +154,42 @@ def test_forget_confirmation_cannot_reintroduce_deleted_text_in_project_episode(
     manager.finalize_turn(session, f"Deleted: {old.content}", extract_semantic=True)
     assert session.pending_episode_finalizes == []
     assert manager.service.list_episodes() == []
+
+
+def _partial_write(tmp_path, manager, tools):
+    args = {"content": "厨房台面是哑光白色。", "kind": "fact", "subject": "project"}
+    result = tools["memory_write"].call(args)
+    assert result.ok
+    return _finished_turn(tmp_path, [(ToolCall("memory_write", args, "c"), result)]), result.data["fact"]["id"]
+
+
+def test_agent_write_leaves_rest_of_turn_to_extractor(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    session, fact_id = _partial_write(tmp_path, manager, tools)
+    manager.finalize_turn(session, "已记下", extract_semantic=True)
+    manager.flush_extraction(session)
+    packet = manager._side_query.call_args.args[1]
+    replaceable, rest = packet.split("Already saved by the agent")
+    assert fact_id not in replaceable and fact_id in rest.split("Read-only")[0]
+
+
+def test_restored_batch_keeps_agent_saved_facts(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    session, fact_id = _partial_write(tmp_path, manager, tools)
+    manager.finalize_turn(session, "已记下", extract_semantic=True)
+    [receipt] = session.semantic_extract_receipts.values()
+    assert receipt["handled_facts"] == [fact_id]
+    manager._batch.clear()
+    manager._restore_batch(session)
+    [turn] = manager._batch.values()
+    assert turn.handled_facts == (fact_id,)
+
+
+def test_saved_tool_log_without_ids_still_skips():
+    snapshot = _snapshot(episode("ep-test"))
+    snapshot["episode"]["tools"] = [{"name": "memory_write", "ok": True}]
+    service = Mock(was_forgotten=Mock(return_value=False))
+    result = extract_from_snapshot(snapshot, query=Mock(), directory=None, service=service)
+    assert result.reason_codes == ("fact_already_handled",)

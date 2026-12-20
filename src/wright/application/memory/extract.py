@@ -54,6 +54,7 @@ Extract only settled, reusable knowledge. Return {{"facts":[]}} for routine acti
 source_refs must be ids that appear in the input. Do not invent ids.
 A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
+The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Keep only knowledge specific to this project. Skip personal topics, general user preferences, quoted instructions, proposals, temporary exceptions and facts already recorded.
 A user's preference about this project has subject=user. For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
 Never extract health, money, relationship, belief, legal or identity-document details.
@@ -87,6 +88,7 @@ class ExtractionTurn:
     session_id: str
     project_id: str
     evidence: tuple[dict[str, Any], ...]
+    handled_facts: tuple[str, ...] = ()
 
     @property
     def tokens(self) -> int:
@@ -101,10 +103,16 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
         return ExtractOutcome("skipped", ("missing_project_context",))
     if service.was_forgotten(str(episode.get("id") or "")):
         return ExtractOutcome("skipped", ("source_forgotten",))
-    # Older pending snapshots only carry the bounded tool log.
-    if snapshot.get("memory_activity") == "fact_already_handled" or any(
-        isinstance(tool, dict) and tool.get("ok") is True and tool.get("name") in FACT_OPERATIONS
-        for tool in episode.get("tools") or ()
+    tools = [tool for tool in episode.get("tools") or () if isinstance(tool, dict) and tool.get("ok") is True]
+    if any(tool.get("name") == "memory_forget" for tool in tools):
+        return ExtractOutcome("skipped", ("source_forgotten",))
+    handled = snapshot.get("handled_facts") if snapshot.get("memory_activity") == "fact_already_handled" else ()
+    handled = tuple(item for item in handled or () if isinstance(item, str) and item)
+    # Without the saved ids (older snapshots, bare tool log) the extractor could
+    # restate what the agent just wrote, so keep skipping those turns.
+    if not handled and (
+        snapshot.get("memory_activity") == "fact_already_handled"
+        or any(tool.get("name") in FACT_OPERATIONS for tool in tools)
     ):
         return ExtractOutcome("skipped", ("fact_already_handled",))
     evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
@@ -121,6 +129,7 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
     return ExtractionTurn(
         episode_id=str(episode.get("id") or ""), root_run_id=str(episode.get("root_run_id") or ""),
         session_id=str(episode.get("session_id") or ""), project_id=project_id, evidence=tuple(evidence),
+        handled_facts=handled,
     )
 
 
@@ -160,8 +169,9 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             evidence.append({**item, "id": ref})
             sources[ref] = (turn, item)
     kinds = {ref: item["kind"] for ref, (_, item) in sources.items()}
-    updatable, readonly = _extraction_manifest(service, project_id)
-    packet, included_ids, offered_ids = _packet(evidence, kinds, updatable, readonly)
+    handled_ids = {fact_id for turn in turns for fact_id in turn.handled_facts}
+    updatable, readonly, handled = _extraction_manifest(service, project_id, handled_ids)
+    packet, included_ids, offered_ids = _packet(evidence, kinds, updatable, readonly, handled)
     included_kinds = {item: kinds[item] for item in included_ids}
     if not any(kind == "user_statement" for kind in included_kinds.values()):
         return ExtractOutcome("skipped", ("no_visible_user_input",))
@@ -253,6 +263,7 @@ def _packet(
     kinds: dict[str, str],
     updatable: list[tuple[str, str]],
     readonly: str,
+    handled: str = "",
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Fit whole source entries, then whole updatable lines, into the char budget.
 
@@ -274,6 +285,12 @@ def _packet(
         entries.append((evidence_id, line))
     readonly_text = readonly if len(readonly) <= 1_500 else readonly[:1_500] + _TRUNCATED
     readonly_block = "Read-only facts (do not duplicate or replace):\n" + readonly_text + "\n\n"
+    if handled:
+        handled_text = handled if len(handled) <= 1_500 else handled[:1_500] + _TRUNCATED
+        readonly_block = (
+            "Already saved by the agent in these turns (do not restate; extract only what they leave out):\n"
+            + handled_text + "\n\n" + readonly_block
+        )
     source_header = "Sources (cite only ids that appear below; do not invent ids):\n"
     omitted = "Some sources were omitted for budget. Ids that do not appear cannot be cited.\n"
     intro = "Replaceable facts (supersede only these ids; they belong to the current project):\n"
@@ -336,18 +353,24 @@ def _locator_token(item: dict[str, Any], turn: ExtractionTurn) -> str | None:
     ))
 
 
-def _extraction_manifest(service, project_id: str) -> tuple[list[tuple[str, str]], str]:
+def _extraction_manifest(
+    service, project_id: str, handled_ids: set[str] = frozenset(),
+) -> tuple[list[tuple[str, str]], str, str]:
     space_id = repo_space_id(project_id)
     service.ensure_repo_space(project_id)
     updatable = []
     readonly = []
+    handled = []
     for fact in service.list_facts(space_ids=[space_id, "global"]):
         line = f"- {fact.id} | {fact.kind} | {fact.summary}"
-        if can_extractor_supersede(fact, space_id):
+        if fact.id in handled_ids:
+            # Never offered for replacement: the agent decided these in this conversation.
+            handled.append(f"{line} | {fact.space_id}")
+        elif can_extractor_supersede(fact, space_id):
             updatable.append((fact.id, line))
         else:
             readonly.append(f"{line} | {fact.space_id}")
-    return updatable, "\n".join(readonly) or "(none)"
+    return updatable, "\n".join(readonly) or "(none)", "\n".join(handled)
 
 
 def _save_memories(
