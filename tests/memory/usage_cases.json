@@ -478,5 +478,47 @@
    "lang": "ja"
   },
   "capability": "language_saved"
+ },
+ {
+  "id": "U25",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   }
+  ],
+  "say": [
+   "只在这个仓库里，以后回答用英文。"
+  ],
+  "user": "什么是乐观锁？",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_saved",
+  "note": "one statement, no clarification; the repo preference must win over the pinned global one"
+ },
+ {
+  "id": "U26",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用日语回答。",
+    "tier": "indexed"
+   }
+  ],
+  "say": [
+   "这个项目里的回答都用中文。"
+  ],
+  "user": "キャッシュとは何ですか？",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_saved",
+  "note": "one statement; the question uses the global language"
  }
 ]
