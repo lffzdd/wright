@@ -125,6 +125,8 @@ class SqliteMemoryStore(IMemoryStore):
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=10000")
             self._conn.execute("PRAGMA foreign_keys=ON")
+            # A deleted row is zeroed, not left in a free page for anyone with the file.
+            self._conn.execute("PRAGMA secure_delete=ON")
             # executescript commits on its own, so it runs outside transaction().
             # Every statement in the schema is idempotent.
             self._conn.executescript(_SCHEMA)
@@ -147,6 +149,21 @@ class SqliteMemoryStore(IMemoryStore):
             self._conn.executescript(_BACKFILL_CHANGE_SCOPE)
         else:
             self._conn.execute("CREATE INDEX IF NOT EXISTS changes_by_scope ON changes(scope, id)")
+
+    def erase_residue(self) -> bool:
+        """Old page images stay in the write-ahead log until a checkpoint empties it."""
+        with self._lock:
+            if self._conn.in_transaction:
+                return False
+            # Never wait on a reader here; the caller retries after a later write.
+            self._conn.execute("PRAGMA busy_timeout=0")
+            try:
+                busy, _, _ = self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            except sqlite3.OperationalError:
+                busy = 1
+            finally:
+                self._conn.execute("PRAGMA busy_timeout=10000")
+            return not busy
 
     def close(self) -> None:
         with self._lock:

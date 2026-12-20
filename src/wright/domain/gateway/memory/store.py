@@ -142,5 +142,13 @@ class IMemoryStore(ABC):
     @abstractmethod
     def set_meta(self, key: str, value: str) -> None: ...
 
+    @abstractmethod
+    def erase_residue(self) -> bool:
+        """Overwrite what deleted records left in the files, after the transaction commits.
+
+        Returns False when a transaction is open or another connection kept
+        some of it for now; the next call finishes the job.
+        """
+
 
 __all__ = ["IMemoryStore"]

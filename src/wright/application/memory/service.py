@@ -119,6 +119,7 @@ class MemoryService:
         self._resident_generation = 0
         self._last_forget = self.store.get_meta("last_forget")
         self._lock = threading.Lock()
+        self._residue_pending = False
         self.store.upsert_space(Space(GLOBAL_SPACE_ID, "global", "global", self._stamp()))
 
     # bookkeeping -------------------------------------------------------
@@ -132,6 +133,8 @@ class MemoryService:
         return self._resident_generation
 
     def _bump(self, *, invalidate_resident: bool = False) -> None:
+        if self._residue_pending:
+            self._erase_residue()
         with self._lock:
             self._generation += 1
             if invalidate_resident:
@@ -624,8 +627,19 @@ class MemoryService:
             revision = uuid.uuid4().hex
             self.store.set_meta("last_forget", revision)
         self._last_forget = revision
+        self._erase_residue()
         self._bump(invalidate_resident=True)
         return removed
+
+    def _erase_residue(self) -> None:
+        """Retried after later writes until the files no longer hold erased content."""
+        try:
+            self._residue_pending = not self.store.erase_residue()
+        except Exception as exc:
+            self._residue_pending = True
+            logger.warning("memory_erase_failed type=%s", type(exc).__name__)
+        if self._residue_pending:
+            logger.info("memory_erase_deferred")
 
     def refresh_forgets(self) -> None:
         """A console or another session may use a separate connection to this store."""
@@ -663,12 +677,15 @@ class MemoryService:
             for episode_id in dict.fromkeys(episode_ids):
                 episode = self.store.get_episode(episode_id)
                 if episode is not None and episode.session_id == session_id and self.store.delete_episode(episode_id):
+                    # Compaction logged a full snapshot that a revert could restore.
+                    self.store.scrub_changes(episode_id)
                     removed.append(episode_id)
             if removed:
                 revision = uuid.uuid4().hex
                 self.store.set_meta("last_forget", revision)
         if removed:
             self._last_forget = revision
+            self._erase_residue()
             self._bump(invalidate_resident=True)
         return removed
 
