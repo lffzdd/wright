@@ -43,7 +43,7 @@ _SENSITIVE_GROUPS = (
     # health
     (
         r"过敏|\ballerg(?:y|ies|ic|en)\b|生病|病情|病史|医院|诊断|确诊|手术|住院|抑郁|焦虑|心理(?:医生|咨询|治疗)|精神科|吃药|服药|"
-        r"怀孕|流产|癌|肿瘤|糖尿病|高血压|艾滋|hiv|残疾|"
+        r"怀孕|流产|癌|肿瘤|糖尿病|高血压|艾滋|(?<![a-z])hiv(?![a-z])|残疾|"
         r"\btherap(?:y|ist)\b|\bdiagnos|\bdepress(?:ion|ed)\b|\banxiety\b|\bpsychiatr|\bpregnan|"
         r"\bcancer\b|\bdiabet|\bmedication\b|\bdisorder\b|\bdisabilit"
     ),

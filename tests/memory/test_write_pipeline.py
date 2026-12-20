@@ -7,6 +7,7 @@ import pytest
 from tests.memory.helpers import Clock, episode, make_service, write
 from wright.application.memory.service import MemoryServiceError
 from wright.domain.model.memory import GLOBAL_SPACE_ID, SourceLocator, encode_locator
+from wright.domain.policy.memory.write import looks_sensitive
 
 
 def test_user_written_fact_is_indexed_and_logged(tmp_path):
@@ -343,3 +344,13 @@ def test_rejected_sensitive_expansion_guides_one_grounded_retry(tmp_path):
     assert retry.status == "created" and retry.fact.sensitivity == "sensitive"
     no_request = write(service, expanded, actor="agent", user_texts=("我对花生过敏。另外请记住我的邮件偏好。",))
     assert no_request.status == "needs_user" and "retry" not in no_request.message
+
+
+@pytest.mark.parametrize("text", ["Retain each archive scan for 18 months.", "Use the chive icon set.", "Archived logs stay in S3."])
+def test_sensitive_terms_do_not_match_inside_ordinary_words(text):
+    assert not looks_sensitive(text)
+
+
+@pytest.mark.parametrize("text", ["My HIV test is next week.", "我的HIV检测在下周。", "hiv-positive"])
+def test_sensitive_abbreviation_still_matches_as_a_word(text):
+    assert looks_sensitive(text)
