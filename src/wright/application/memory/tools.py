@@ -116,15 +116,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             data["other_projects"] = {s.id: s.name for s in manager.service.list_spaces() if s.id in other}
         return ToolResult.success(data)
 
-    # Supersede targets this turn already got an ambiguity reply for, keyed by
-    # the turn's user messages. Only then does target_confirmed count.
-    shown: dict[str, Any] = {"turn": None, "targets": set()}
-
-    def confirmable(target: str, user_texts: tuple[str, ...]) -> bool:
-        if shown["turn"] != user_texts:
-            shown.update(turn=user_texts, targets=set())
-        return bool(target) and target in shown["targets"]
-
     def write(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
@@ -133,8 +124,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         markers = args.get("markers")
-        target = str(args.get("supersedes") or "")
-        confirmed = bool(args.get("target_confirmed", False)) and confirmable(target, user_texts)
         outcome = manager.service.write_fact(WriteRequest(
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
@@ -149,14 +138,10 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             supersedes=str(args.get("supersedes") or ""),
             duplicate_of=str(args.get("duplicate_of") or ""),
             separate=bool(args.get("separate", False)),
-            target_confirmed=confirmed,
             actor="agent",
             user_texts=user_texts,
             external_texts=tool_texts,
         ))
-        if outcome.status == "needs_decision" and target:
-            confirmable(target, user_texts)
-            shown["targets"].add(target)
         return _write_result(outcome, space_id)
 
     def update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
@@ -316,11 +301,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "fact still holds everywhere else, so use separate and keep it.",
                     },
                     "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
-                    "target_confirmed": {
-                        "type": "boolean", "default": False,
-                        "description": "Only after a reply listed other facts with the same old value: the user's "
-                        "words or the conversation clearly mean the fact in supersedes.",
-                    },
                     "separate": {
                         "type": "boolean", "default": False,
                         "description": "Both this and the related facts hold, for example an exception next to its default.",

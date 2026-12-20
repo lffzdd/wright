@@ -287,6 +287,13 @@ def states_value(content: str, values: Sequence[str]) -> bool:
     return any(value in pieces for value in values)
 
 
+def names_target(target: str, others: Sequence[str], statements: Iterable[str]) -> bool:
+    """The user's words hold something of ``target`` that none of ``others`` has."""
+    rest = {piece for other in others for piece in _pieces(other)}
+    own = {piece for piece in _pieces(target) if piece.isalnum() and piece not in rest}
+    return any(own & set(_pieces(statement)) for statement in statements)
+
+
 def replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> Origin:
     """Require direct evidence for each edit before displacing a user's fact."""
     if content.rstrip("。.!！") == replaced.content.rstrip("。.!！"):
@@ -413,6 +420,7 @@ __all__ = [
     "infer_origin",
     "looks_sensitive",
     "marker_is_distinctive",
+    "names_target",
     "normalize_for_match",
     "normalize_markers",
     "removed_values",

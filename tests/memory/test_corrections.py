@@ -278,21 +278,30 @@ def test_replacement_that_drops_text_may_quote_one_whole_clause(tmp_path, statem
 
 
 @pytest.mark.parametrize("other_space", ["same", "repo"])
-def test_correction_shows_other_facts_holding_the_old_value(tmp_path, other_space):
+def test_correction_that_does_not_name_its_target_asks_first(tmp_path, other_space):
     manager, tools = _setup(tmp_path)
     topic = manager.enter_space("装修")
     shelf = write(manager.service, OLD, space=topic, pin=True).fact
     other = write(manager.service, "卧室衣柜深度是182厘米。" if other_space == "same" else OLD,
                   space=topic if other_space == "same" else manager.repo_space_id, pin=True, force_new=True).fact
-    manager.observe_session(_session(CHANGE))
+    manager.observe_session(_session("不是182，是180。"))
     args = {"kind": "fact", "content": NEW, "supersedes": shelf.id, "space": topic}
-    asked = tools["memory_write"].call(args, None)
-    assert not asked.ok and asked.data["status"] == "needs_decision"
-    assert [item["id"] for item in asked.data["related"]] == [other.id]
+    for _ in range(2):  # Retrying does not settle it: only the user's words do.
+        asked = tools["memory_write"].call(args, None)
+        assert not asked.ok and asked.data["status"] == "needs_decision"
+        assert [item["id"] for item in asked.data["related"]] == [other.id]
     assert manager.service.get_fact(shelf.id).is_active and manager.service.get_fact(other.id).is_active
-    confirmed = tools["memory_write"].call({**args, "target_confirmed": True}, None)
-    assert confirmed.ok and confirmed.data["superseded"] == shelf.id
-    assert manager.service.get_fact(other.id).is_active
+
+
+def test_correction_that_names_its_target_replaces_only_that_fact(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("装修")
+    shelf = write(manager.service, OLD, space=topic, pin=True).fact
+    wardrobe = write(manager.service, "卧室衣柜深度是182厘米。", space=topic, pin=True).fact
+    manager.observe_session(_session("客厅书柜不是182，是180。"))
+    result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": shelf.id, "space": topic}, None)
+    assert result.ok and result.data["superseded"] == shelf.id
+    assert manager.service.get_fact(wardrobe.id).is_active
 
 
 def test_unique_old_value_is_replaced_without_a_second_call(tmp_path):
@@ -302,22 +311,3 @@ def test_unique_old_value_is_replaced_without_a_second_call(tmp_path):
     manager.observe_session(_session(CHANGE))
     result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": old.id}, None)
     assert result.ok and result.data["superseded"] == old.id
-
-
-def test_target_confirmation_counts_only_after_the_ambiguity_was_shown(tmp_path):
-    manager, tools = _setup(tmp_path)
-    topic = manager.enter_space("装修")
-    shelf = write(manager.service, OLD, space=topic, pin=True).fact
-    write(manager.service, OLD, space=manager.repo_space_id, pin=True, force_new=True)
-    manager.observe_session(_session(CHANGE))
-    args = {"kind": "fact", "content": NEW, "supersedes": shelf.id, "space": topic, "target_confirmed": True}
-    early = tools["memory_write"].call(args, None)
-    assert not early.ok and early.data["status"] == "needs_decision"
-    assert manager.service.get_fact(shelf.id).is_active
-    assert tools["memory_write"].call(args, None).ok
-    # A later turn starts over.
-    write(manager.service, NEW, space=manager.repo_space_id, force_new=True)
-    manager.observe_session(_session("不是 180，是 181。"))
-    current = manager.service.get_fact(shelf.id).superseded_by
-    again = {**args, "content": "客厅书柜净宽是181厘米。", "supersedes": current}
-    assert tools["memory_write"].call(again, None).data["status"] == "needs_decision"

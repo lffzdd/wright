@@ -25,8 +25,6 @@ class WriteRequest:
     # The main agent's answer when related facts exist: the same fact, or a separate one.
     duplicate_of: str = ""
     separate: bool = False
-    # The model checked other facts holding the replaced value and kept its target.
-    target_confirmed: bool = False
     sources: tuple[str, ...] = ()
     actor: str = "agent"
     # Real user text and tool results of the current turn, for origin inference.
