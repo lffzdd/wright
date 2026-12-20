@@ -34,8 +34,12 @@ class IContextSelector(ABC):
         fact_manifest: str,
         episode_manifest: str,
         allow_expansion: bool = False,
+        chosen: str = "",
     ) -> SelectorChoice:
-        """Propose candidate ids and, if requested, alternative local search terms."""
+        """Propose candidate ids and, if requested, alternative local search terms.
+
+        ``chosen`` lists what an earlier pass already selected, as context only.
+        """
         ...
 
 

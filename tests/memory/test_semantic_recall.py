@@ -225,7 +225,8 @@ def test_terms_after_a_hit_search_the_rest_and_keep_the_hit(archive):
     )
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
     assert len(requests) == 2 and target.id not in requests[0] and target.id in requests[1]
-    assert direct.id not in requests[1]
+    # The second look sees what was already chosen, as context it cannot pick again.
+    assert direct.id not in requests[1] and "Already selected" in requests[1] and direct.content in requests[1]
     assert result.selected_fact_ids == (direct.id, target.id)
     assert result.rendered_episode_ids == ("ep-trip",)
 

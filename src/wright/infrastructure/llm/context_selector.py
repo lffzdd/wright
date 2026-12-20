@@ -56,11 +56,13 @@ class LlmContextSelector(IContextSelector):
         fact_manifest: str,
         episode_manifest: str,
         allow_expansion: bool = False,
+        chosen: str = "",
     ) -> SelectorChoice:
         user_message = (
             "<recall-data>\n"
             f"Current task:\n{task}\n\n"
-            f"Fact candidates:\n{fact_manifest or '(none)'}\n\n"
+            + (f"Already selected (context only; not candidates):\n{chosen}\n\n" if chosen else "")
+            + f"Fact candidates:\n{fact_manifest or '(none)'}\n\n"
             f"Historical episode candidates:\n{episode_manifest or '(none)'}\n"
             "</recall-data>"
         )

@@ -325,9 +325,14 @@ def prepare_turn_context(
     # Only the first pass may suggest terms. Validate ids against each pass
     # separately, always using the original task to judge the candidates.
     for allow_expansion in (can_expand, False):
+        # A second look judges new candidates knowing what the first one chose.
+        chosen = "\n".join(
+            [f"- {item.summary}" for item in chosen_facts]
+            + [f"- {item.goal}: {item.outcome}"[:300] for item in chosen_episodes.values()]
+        )
         choice = selector.select(
             task=task, fact_manifest=offered.fact_manifest, episode_manifest=offered.episode_manifest,
-            allow_expansion=allow_expansion,
+            allow_expansion=allow_expansion, **({"chosen": chosen} if chosen else {}),
         )
         # A long selector call may overlap a forget in the console. Discard
         # stale candidates before either expansion or the main model request.
