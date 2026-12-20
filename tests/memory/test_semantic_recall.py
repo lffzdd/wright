@@ -122,11 +122,9 @@ def test_empty_or_invalid_expansion_never_retries(archive, terms):
     assert manager.service.get_fact(target.id).use_count == 0
 
 
-def test_first_pass_preference_survives_second_pass_failure(archive):
+def test_first_pass_pick_survives_second_pass_failure(archive):
     manager, target = archive
-    preference = write(
-        manager.service, "用中文回答", kind="preference", subject="user", space="global"
-    ).fact
+    preference = write(manager.service, "出差住宿标准每晚不超过 600 元", space="global").fact
     requests = _answers(
         manager,
         {"selected_facts": [preference.id], "search_terms": ["酒店"]},

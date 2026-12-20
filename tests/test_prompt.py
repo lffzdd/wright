@@ -151,5 +151,7 @@ def test_saved_reply_language_outranks_the_language_of_the_question():
     # Mirroring the question must come last, after a saved preference that applies.
     assert rule.index("saved") < rule.index("latest message")
     assert "even when the user writes in another language" in rule
+    # The reminder that carries those instructions is not one of the ignored system reminders.
+    assert rule.index("system reminders") < rule.index("the one exception")
     assert "Follow the user's language." not in with_memory
     assert "Follow the user's language." in build_system_prompt([_tool("read")])

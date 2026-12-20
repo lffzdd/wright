@@ -30,16 +30,16 @@ def test_topic_suspends_project_preferences_but_keeps_project_facts_readable(tmp
     topic = manager.enter_space("旅行")
     local_pref = preference(manager, topic, "在旅行话题里，请用日语回答。")
 
-    resident = manager.resident_block()
-    assert project_pref.id not in resident
+    resident, instructions = manager.resident_block(), manager.reply_instructions()
+    assert project_pref.content not in resident + instructions
     assert project_fact.id in resident
-    assert global_pref.id in resident and local_pref.id in resident
-    assert "personal:旅行" in resident
+    assert global_pref.content in instructions and local_pref.content in instructions
+    assert "personal:旅行" in resident and "personal:旅行" in instructions
     assert tools["memory_read"].call({"id": project_pref.id}).ok
     manager.leave_space()
-    resident = manager.resident_block()
-    assert project_pref.id in resident and global_pref.id in resident
-    assert local_pref.id not in resident
+    instructions = manager.reply_instructions()
+    assert project_pref.content in instructions and global_pref.content in instructions
+    assert local_pref.content not in instructions
 
 
 def test_selector_cannot_reintroduce_project_default_during_personal_conversation(
@@ -59,13 +59,13 @@ def test_selector_cannot_reintroduce_project_default_during_personal_conversatio
     session.agent_root_turn_id = "turn"
     session.current_goal = lambda: "旅行时如何把距离换算成公制单位？"
     result = manager.recall_for_turn(session)
-    assert len(selector.calls) == 1
-    assert project.id not in selector.calls[0]["facts"]
-    assert project.id not in result.fact_text
-    assert local.id in result.fact_text and common.id in result.fact_text
-    write(manager.service, "Other project fact", space=repo)
-    assert manager.recall_for_turn(session).fact_text == result.fact_text
-    assert len(selector.calls) == 1
+    # Defaults in scope are standing instructions; none of them goes through the selector.
+    for call in selector.calls:
+        assert not {project.id, local.id, common.id} & set(call["facts"])
+    assert not result.fact_text
+    instructions = manager.reply_instructions()
+    assert project.content not in instructions
+    assert local.content in instructions and common.content in instructions
 
 
 def test_unverified_project_preference_cannot_bypass_the_user_wording_check(tmp_path):
@@ -219,7 +219,7 @@ def test_local_default_does_not_freeze_the_current_global_fallback(tmp_path, spa
         subject="user",
         supersedes=common.id,
     )
-    block = manager.resident_block()
+    block = manager.reply_instructions()
     assert "中文" not in block and "日语" in block and "英文" in block
 
 

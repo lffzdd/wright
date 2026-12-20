@@ -372,6 +372,8 @@ def _classify(message: dict[str, Any], source: str, walk: _Pass) -> None:
         walk.add("recalled_memory", tokens, "Recalled facts", key="recalled_facts", content=text)
     elif "wright-episode-recall" in content:
         walk.add("recalled_memory", tokens, "Recalled episodes", key="recalled_episodes", content=text)
+    elif "wright-user-instructions" in content:
+        walk.add("recalled_memory", tokens, "Reply defaults", key="reply_defaults", content=text)
     elif "<skill-catalog>" in content:
         walk.add("skills", tokens, "Skill catalog", key="skill_catalog", count=content.count("\n- "), content=text)
     elif "<plan-state>" in content:

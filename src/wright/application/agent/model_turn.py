@@ -369,6 +369,12 @@ class ModelTurnRunner:
                 reminders.append({"role": "user", "content": recall.fact_text})
             if recall.episode_text:
                 optional_reminders.append({"role": "user", "content": recall.episode_text})
+        reply_instructions = getattr(self.memory, "reply_instructions", None) if self.memory is not None else None
+        if callable(reply_instructions):
+            # Last, right after the user's message, where it outweighs the question's language.
+            text = reply_instructions()
+            if text:
+                reminders = [*reminders, {"role": "user", "content": text}]
         # Recall applies a user-requested topic change before the resident block is projected.
         system_prompt = self._system_prompt(self.session_state.message_records)
         view = self.context_builder.build(

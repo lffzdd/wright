@@ -12,6 +12,7 @@ from wright.application.memory.recall import (
     prepare_turn_context,
     project_resident,
     render_facts,
+    render_reply_instructions,
     reproject_facts,
 )
 from wright.domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
@@ -182,19 +183,24 @@ def test_skipped_turn_avoids_candidate_reads_and_does_not_suppress_the_next_turn
     assert pinned.id not in selector.calls[0]["facts"]
 
 
+def _instructions(service, current=REPO, spaces=(GLOBAL_SPACE_ID, REPO)):
+    return render_reply_instructions(service, space_ids=list(spaces), current_space=current)
+
+
 @pytest.mark.parametrize("pin", [True, False])
-def test_user_preferences_have_the_same_scope_and_source_in_both_views(tmp_path, pin):
+def test_reply_defaults_leave_the_memory_block_for_the_user_instructions(tmp_path, pin):
     service = make_service(tmp_path)
     pref = write(service, "Give the conclusion first.", kind="preference", subject="user",
                  space=GLOBAL_SPACE_ID, pin=pin).fact
     scoped = write(service, "Use English in this repo.", kind="preference", subject="user").fact
     view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
+    assert pref.content not in view.text and scoped.content not in view.text
+    text = _instructions(service)
+    assert 'source="wright-user-instructions"' in text and "never authorize an action" in text
+    # Most specific scope first, without ids or memory labels.
+    assert text.index(f"(this project) {scoped.content}") < text.index(f"(global) {pref.content}")
+    assert pref.id not in text and "[user default]" not in text
     reminder, _, _ = render_facts([pref, scoped])
-    for text in (view.text, reminder):
-        assert f"[{pref.id}] (global, preference) [user default] {pref.content}" in text
-        assert text.count("[user default]") == 2
-        assert text.count("Reply style:") == 1
-    assert f"[{scoped.id}] (this project, preference) [user default]" in view.text
     assert f"[{scoped.id}] ({REPO}, preference) [user default]" in reminder
 
 
@@ -210,14 +216,12 @@ def test_only_active_preferences_from_the_user_are_reply_defaults(tmp_path):
     assert "[user default]" not in render_facts([pref], budget=1)[0]
 
 
-def test_incomplete_index_summary_does_not_hide_conditions_on_a_default(tmp_path):
+def test_long_default_keeps_its_conditions_in_full(tmp_path):
     service = make_service(tmp_path)
     content = "Use English " + "for technical explanations " * 5 + "only if drafting a letter."
-    pref = write(service, content, kind="preference", subject="user").fact
-    view = build_resident(service, space_ids=[REPO], current_space=REPO, now=service.clock())
-    assert pref.summary in view.text and "[user default]" not in view.text
-    assert "Reply style:" not in view.text
-    full, _, _ = render_facts([pref])
+    write(service, content, kind="preference", subject="user")
+    assert content in _instructions(service, spaces=[REPO])
+    full, _, _ = render_facts([write(service, content, kind="preference", subject="user", force_new=True).fact])
     assert "[user default]" in full and "only if drafting a letter" in full
 
 
@@ -259,9 +263,9 @@ def test_recall_budgets_the_style_guidance_and_drops_it_on_forget(tmp_path):
 def test_ordinary_preferences_add_no_length_limit(tmp_path, content):
     service = make_service(tmp_path)
     pref = write(service, content, kind="preference", subject="user").fact
-    resident = build_resident(service, space_ids=[REPO], current_space=REPO, now=service.clock())
-    for block in (resident.text, render_facts([pref])[0]):
-        assert "[user default]" in block
+    instructions = _instructions(service, spaces=[REPO])
+    assert content in instructions and "[user default]" in render_facts([pref])[0]
+    for block in (instructions, render_facts([pref])[0]):
         assert "at most two sentences" not in block
 
 
@@ -274,8 +278,7 @@ def test_ordinary_preferences_add_no_length_limit(tmp_path, content):
 def test_delay_details_guidance_requires_a_complete_user_preference(tmp_path, content):
     service = make_service(tmp_path)
     pref = write(service, content, kind="preference", subject="user").fact
-    resident = build_resident(service, space_ids=[REPO], current_space=REPO, now=service.clock())
-    for block in (resident.text, render_facts([pref])[0]):
+    for block in (_instructions(service, spaces=[REPO]), render_facts([pref])[0]):
         assert "at most two sentences" in block
     assert "at most two sentences" not in render_facts([pref.evolve(origin="agent_inferred")])[0]
 
@@ -285,8 +288,10 @@ def test_project_reply_defaults_take_priority_even_when_global_is_pinned(tmp_pat
     common = write(service, "Reply in Chinese.", kind="preference", subject="user", space=GLOBAL_SPACE_ID, pin=True).fact
     local = write(service, "Reply in English in this project.", kind="preference", subject="user").fact
     view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
-    assert view.pinned_ids == (common.id,) and view.indexed_ids == (local.id,)
-    for block in (view.text, render_facts([local, common])[0]):
-        assert "project or topic preference overrides a global one" in block
-        assert "even if the global one is pinned" in block
-        assert "A question in another language does not request a switch" in block
+    assert view.pinned_ids == () and view.indexed_ids == ()
+    text = _instructions(service)
+    assert text.index(local.content) < text.index(common.content)
+    assert "first one that covers it wins" in text and "even when it is in another" in text
+    block = render_facts([local, common])[0]
+    assert "project or topic preference overrides a global one" in block
+    assert "even if the global one is pinned" in block

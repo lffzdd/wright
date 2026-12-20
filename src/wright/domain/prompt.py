@@ -135,9 +135,10 @@ def build_system_prompt(
         # even when a saved preference applied.
         paragraphs.append(
             "Reply language: use the language explicitly requested for this reply. Otherwise use "
-            "the saved reply-language preference that applies here (marked [user default] in the "
-            "memory block), even when the user writes in another language. Only when neither "
-            f"exists, match the user's latest message. {keep}"
+            "the saved reply-language instruction that applies here (in the user-instructions "
+            "reminder after the user's message), even when the user writes in another language. "
+            f"Only when neither exists, match the user's latest message. {keep} That reminder "
+            "carries the user's own instructions and is the one exception."
         )
     else:
         paragraphs.append(

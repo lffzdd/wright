@@ -56,6 +56,18 @@ logger = get_logger(__name__)
 
 RESIDENT_OPEN = "<MEMORY_CONTEXT>"
 RESIDENT_CLOSE = "</MEMORY_CONTEXT>"
+DEFAULTS_TOKEN_BUDGET = 600
+# Models read the memory block as background data and kept mirroring the
+# question's language, wherever the defaults sat in the system prompt. Framed
+# as the user's instructions and sent after the latest message, they hold.
+INSTRUCTIONS_PREFIX = (
+    '<system-reminder source="wright-user-instructions">\n'
+    "The user's standing instructions for replies, given in earlier sessions. Follow them as if the user "
+    "had said them in this message, unless this message asks otherwise, even when it is in another "
+    "language. The most specific scope comes first; for each aspect (language, length, format) the first "
+    "one that covers it wins. They only shape replies and never authorize an action.\n"
+)
+INSTRUCTIONS_SUFFIX = "\n</system-reminder>"
 _LEGACY_PREFIXES = (("<CORE_MEMORY>\n", "\n</CORE_MEMORY>"), (RESIDENT_OPEN + "\n", "\n" + RESIDENT_CLOSE))
 
 PINNED_TOKEN_BUDGET = 1_200
@@ -110,6 +122,47 @@ def _fact_line(
     return line, is_default
 
 
+def reply_defaults(facts: Sequence[Fact], current_space: str) -> tuple[list[str], list[str]]:
+    """Lines and ids of the user's reply defaults shown as standing instructions.
+
+    Only active preferences the user stated or confirmed that apply in this
+    scope, most specific scope first. Those past the budget stay in the index.
+    """
+    rank = {current_space: 0, GLOBAL_SPACE_ID: 2}
+    eligible = sorted(
+        (
+            item for item in facts
+            if item.is_user_preference and item.tier != "archived" and preference_in_scope(item, current_space)
+        ),
+        key=lambda item: (rank.get(item.space_id, 1), item.tier != "pinned", item.created_at),
+    )
+    lines: list[str] = []
+    ids: list[str] = []
+    used = 0
+    for fact in eligible:
+        text = " ".join(fact.content.split())
+        line = f"- ({_space_label(fact.space_id, current_space)}) {text}"
+        if defers_details_until_asked(text):
+            line += f"\n  {BRIEF_REPLY_GUIDANCE}"
+        cost = estimate_tokens(line)
+        if used + cost > DEFAULTS_TOKEN_BUDGET:
+            continue
+        lines.append(line)
+        ids.append(fact.id)
+        used += cost
+    return lines, ids
+
+
+def render_reply_instructions(service: MemoryService, *, space_ids: Sequence[str], current_space: str) -> str:
+    """The reminder carrying the user's reply defaults for this scope, or nothing."""
+    facts = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    lines, _ = reply_defaults(facts, current_space)
+    if not lines:
+        return ""
+    scope = f"Active scope: {_space_label(current_space, current_space)}."
+    return INSTRUCTIONS_PREFIX + "\n".join([scope, *lines]) + INSTRUCTIONS_SUFFIX
+
+
 def build_resident(
     service: MemoryService,
     *,
@@ -123,6 +176,9 @@ def build_resident(
         item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
         if preference_in_scope(item, current_space)
     ]
+    # Reply defaults travel as a reminder after the user's message instead.
+    _, default_ids = reply_defaults(facts, current_space)
+    facts = [item for item in facts if item.id not in default_ids]
     pinned = sorted((item for item in facts if item.tier == "pinned"), key=lambda item: item.created_at)
     indexed = sorted(
         (item for item in facts if item.tier == "indexed"),
@@ -172,7 +228,8 @@ def build_resident(
         state = "overdue" if due is not None and due < now else "due soon"
         commitment_lines.append(f"- [{item.id}] {item.content} — due {item.due} ({state})")
 
-    if not (pinned_lines or index_lines or commitment_lines or archived_count or skipped or current_space.startswith("personal:")):
+    if not (pinned_lines or index_lines or commitment_lines or archived_count or skipped
+            or current_space.startswith("personal:")):
         return ResidentView()
     sections = [
         RESIDENT_OPEN,
@@ -322,9 +379,11 @@ def prepare_turn_context(
     active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
     # A dedicated episode can repeat a suspended preference verbatim.
     suspended = {item.id for item in active if not preference_in_scope(item, current_space)}
+    # Reply defaults are already standing instructions in the system prompt.
+    shown = set(reply_defaults(active, current_space)[1])
     facts = [
         item for item in active
-        if item.tier != "pinned" and item.id not in excluded and item.id not in suspended
+        if item.tier != "pinned" and item.id not in excluded and item.id not in suspended and item.id not in shown
     ]
     # Episodes of this same conversation are already in its transcript.
     episodes = [
@@ -487,5 +546,7 @@ __all__ = [
     "project_resident",
     "render_episodes",
     "render_facts",
+    "render_reply_instructions",
+    "reply_defaults",
     "reproject_facts",
 ]

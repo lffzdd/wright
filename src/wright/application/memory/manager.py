@@ -40,6 +40,7 @@ from .recall import (
     build_resident,
     prepare_turn_context,
     project_resident,
+    render_reply_instructions,
     reproject_facts,
 )
 from .service import MemoryService, MemoryServiceError
@@ -345,6 +346,18 @@ class MemoryManager:
             ).text
         except Exception as exc:
             logger.info("memory_resident failure_type=%s", type(exc).__name__)
+            return ""
+
+    def reply_instructions(self) -> str:
+        """The user's reply defaults as a reminder for after their message; empty during a pause."""
+        if self.memory_paused:
+            return ""
+        try:
+            return render_reply_instructions(
+                self.service, space_ids=self.readable_space_ids, current_space=self.current_space_id,
+            )
+        except Exception as exc:
+            logger.info("memory_instructions failure_type=%s", type(exc).__name__)
             return ""
 
     def project_system_prompt(self, system_prompt: str, block: str | None = None) -> str:

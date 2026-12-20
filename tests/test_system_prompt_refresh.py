@@ -103,12 +103,14 @@ def test_memory_written_mid_session_leaves_the_prompt_prefix_alone(tmp_path):
     assert written.ok, written.err
     agent.run("again")
     assert _sent_system(llm) == before
-    # A new session starts with it, at the end of the prompt.
+    # A reply default follows the user's message as a reminder, from the next turn on.
+    last = llm.requests[-1][-1]
+    assert last["role"] == "user" and "回答一律用中文" in last["content"]
+    assert "wright-user-instructions" in last["content"]
     fresh = _Model()
     create_agent(fresh, [_tool("read"), *tools.values()], Session.create("n", tmp_path), memory=manager).run("hi")
-    sent = _sent_system(fresh)
-    assert "回答一律用中文" in sent
-    assert sent.rstrip().endswith("</MEMORY_CONTEXT>")
+    assert "回答一律用中文" not in _sent_system(fresh)
+    assert "回答一律用中文" in fresh.requests[-1][-1]["content"]
 
 
 def test_the_prompt_names_the_environment_and_only_tools_that_exist(tmp_path):
@@ -140,3 +142,17 @@ def test_branch_is_read_from_head_in_a_checkout_and_a_linked_worktree(tmp_path):
     (linked / ".git").write_text("gitdir: ../meta\n", encoding="utf-8")
     assert current_branch(linked) == "HEAD"
     assert current_branch(tmp_path / "elsewhere") is None
+
+
+def test_a_turn_that_pauses_memory_sends_no_reply_defaults(tmp_path):
+    from tests.memory.helpers import write
+
+    manager = assemble_memory_manager(None, directory=tmp_path / "memory")
+    manager.bind_project(tmp_path)
+    write(manager.service, "回答一律用中文", kind="preference", subject="user", space="global")
+    llm = _Model()
+    agent = create_agent(llm, [_tool("read")], Session.create("p", tmp_path), memory=manager)
+    agent.run("这一轮不要使用记忆，直接回答：什么是 mutex？")
+    assert all("回答一律用中文" not in str(message.get("content")) for message in llm.requests[-1])
+    agent.run("什么是 mutex？")
+    assert "回答一律用中文" in llm.requests[-1][-1]["content"]

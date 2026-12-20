@@ -66,6 +66,8 @@ def test_resident_block_reaches_the_system_prompt(tmp_path):
     manager, tools = _setup(tmp_path)
     manager.observe_session(_session("记住：回答一律用中文"))
     tools["memory_write"].call({"content": "回答一律用中文", "kind": "preference", "subject": "user", "space": "global", "pin": True}, None)
+    # Reply defaults travel as a reminder; other pinned facts stay in the block.
+    write(manager.service, "The team writes docs in Chinese: 回答一律用中文 is their rule.", space="global", pin=True)
     prompt = manager.project_system_prompt("BASE PROMPT")
     # Last, so a change to memory leaves the instructions above it cached.
     assert prompt.startswith("BASE PROMPT\n\n<MEMORY_CONTEXT>")
@@ -169,7 +171,7 @@ def test_reworded_preference_can_retry_in_the_users_language_without_an_archived
     assert grounded.ok
     [fact] = manager.service.list_facts(statuses=None)
     assert fact.origin == "user_stated" and fact.is_user_preference
-    assert "[user default]" in manager.resident_block()
+    assert "我喜欢简洁的回答" in manager.reply_instructions()
 
 
 @pytest.mark.parametrize("alias", ["this project", "This Repo", "current_project", "本项目"])

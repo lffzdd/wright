@@ -114,6 +114,7 @@ def test_context_categories_are_exclusive_estimates():
             _Message("user", "<skill-catalog>\n- review: check\n</skill-catalog>", "transient"),
             _Message("user", "wright-fact-recall: note"),
             _Message("user", "fix the bug"),
+            _Message("user", "wright-user-instructions: reply in English"),
             _Message("assistant", "hello"),
             _Message("tool", "file contents"),
         ),
@@ -137,7 +138,7 @@ def test_context_categories_are_exclusive_estimates():
     # recall changes every turn, so it counts with the conversation.
     assert [item["key"] for item in by_id["memory"]["items"]] == ["resident_memory"]
     assert by_id["recalled_memory"]["group"] == "conversation"
-    assert [item["key"] for item in by_id["recalled_memory"]["items"]] == ["recalled_facts"]
+    assert [item["key"] for item in by_id["recalled_memory"]["items"]] == ["reply_defaults", "recalled_facts"]
     assert by_id["system_prompt"]["tokens"] > 0
     assert by_id["system_prompt"]["group"] == "fixed"
     assert by_id["system_prompt"]["items"][0]["label"] == "You are helpful."
