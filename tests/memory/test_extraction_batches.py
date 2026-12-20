@@ -44,7 +44,7 @@ def test_window_carries_short_confirmation_and_resolves_each_original_source(tmp
     manager, _ = _setup(tmp_path)
     session = _finished_turn(tmp_path)
     manager._side_query = Mock(return_value=reply({
-        "action": "create", "kind": "constraint", "subject": "project", "content": "这个仓库统一使用 pnpm。",
+        "action": "create", "scope": "project", "kind": "constraint", "subject": "project", "content": "这个仓库统一使用 pnpm。",
         "source_refs": ["t1:ev-a-a", "t2:ev-u-same", "t3:ev-u-same"],
     }))
     finish(manager, session, 1, "npm 在这里老是出错。", "那统一用 pnpm？")
@@ -142,7 +142,7 @@ def test_unverified_retry_cannot_be_written_as_a_recovery(tmp_path, intervention
     session = _finished_turn(tmp_path, actions)
     session.message_records[0].id = "m1"
     manager._side_query = Mock(return_value=reply({
-        "action": "create", "kind": "fact", "subject": "project", "content": "Start the DB for order tests.",
+        "action": "create", "scope": "project", "kind": "fact", "subject": "project", "content": "Start the DB for order tests.",
         "source_refs": ["ev-u-m1", *[f"ev-t-{call.id}" for call, _ in actions]],
     }))
     manager.finalize_turn(session, "done", extract_semantic=True)

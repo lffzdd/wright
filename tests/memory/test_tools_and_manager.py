@@ -120,9 +120,9 @@ def test_extraction_writes_inferred_facts_with_sources(tmp_path):
     record = episode("ep-x", project=manager.current_project_id)
     manager.service.save_episode(record)
     reply = json.dumps({"facts": [
-        {"action": "create", "kind": "preference", "subject": "user", "content": "Use pnpm, not npm.", "source_refs": ["ev-u-1"]},
-        {"action": "create", "kind": "fact", "subject": "project", "content": "Deploys happen on Fridays.", "source_refs": ["ev-a-1"]},
-        {"action": "create", "kind": "fact", "subject": "project", "content": "Invented.", "source_refs": ["ev-nope"]},
+        {"action": "create", "scope": "project", "kind": "preference", "subject": "user", "content": "Use pnpm, not npm.", "source_refs": ["ev-u-1"]},
+        {"action": "create", "scope": "project", "kind": "fact", "subject": "project", "content": "Deploys happen on Fridays.", "source_refs": ["ev-a-1"]},
+        {"action": "create", "scope": "project", "kind": "fact", "subject": "project", "content": "Invented.", "source_refs": ["ev-nope"]},
     ]})
 
     def query(system, user):

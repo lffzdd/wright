@@ -33,7 +33,7 @@ def test_extractor_sees_user_fact_as_read_only(tmp_path):
     service = manager.service
     old = write(service, "Use npm", space=manager.repo_space_id, pin=True).fact
     other = write(service, "Use staging", space=manager.repo_space_id, actor="extractor").fact
-    reply = {"facts": [{"action": "supersede", "kind": "constraint", "content": "Use pnpm",
+    reply = {"facts": [{"action": "supersede", "scope": "project", "kind": "constraint", "content": "Use pnpm",
                         "supersedes": old.id, "source_refs": ["ev-u-1"]}]}
     query = Mock(return_value=SideQueryResult(json.dumps(reply), False, "", None, 1, "mock"))
     snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
@@ -193,3 +193,40 @@ def test_saved_tool_log_without_ids_still_skips():
     service = Mock(was_forgotten=Mock(return_value=False))
     result = extract_from_snapshot(snapshot, query=Mock(), directory=None, service=service)
     assert result.reason_codes == ("fact_already_handled",)
+
+
+def _reply(*facts):
+    return Mock(return_value=SideQueryResult(json.dumps({"facts": list(facts)}), False, "", None, 1, "mock"))
+
+
+def _candidate(scope, content="Use Ninja for builds."):
+    item = {"action": "create", "kind": "constraint", "subject": "project", "content": content, "source_refs": ["ev-u-1"]}
+    return item if scope is None else {**item, "scope": scope}
+
+
+@pytest.mark.parametrize("scope", ["user_global", "personal", "other_party"])
+def test_out_of_scope_candidates_are_declined_without_failing(tmp_path, scope):
+    manager, _ = _setup(tmp_path)
+    snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
+    result = extract_from_snapshot(snapshot, query=_reply(_candidate(scope)), directory=None, service=manager.service)
+    assert (result.status, result.written) == ("empty", 0)
+    assert result.reason_codes == (f"out_of_scope:{scope}",)
+    assert manager.service.list_facts(space_ids=[manager.repo_space_id]) == []
+
+
+@pytest.mark.parametrize("scope", [None, "global", ""])
+def test_missing_or_unknown_scope_is_rejected(tmp_path, scope):
+    manager, _ = _setup(tmp_path)
+    snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
+    result = extract_from_snapshot(snapshot, query=_reply(_candidate(scope)), directory=None, service=manager.service)
+    assert (result.status, result.reason_codes) == ("invalid", ("invalid_scope",))
+
+
+def test_project_candidate_is_kept_beside_a_declined_one(tmp_path):
+    manager, _ = _setup(tmp_path)
+    snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
+    query = _reply(_candidate("user_global", "The user uses Make."), _candidate("project"))
+    result = extract_from_snapshot(snapshot, query=query, directory=None, service=manager.service)
+    assert (result.status, result.written) == ("succeeded", 1)
+    [fact] = manager.service.list_facts(space_ids=[manager.repo_space_id])
+    assert fact.content == "Use Ninja for builds."

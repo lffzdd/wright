@@ -25,7 +25,12 @@ from ...domain.policy.memory import (
     ExtractSignal,
     review_provenance,
 )
-from ...domain.policy.memory.extract import can_extractor_supersede, verified_recovery
+from ...domain.policy.memory.extract import (
+    EXTRACT_SCOPES,
+    can_extractor_supersede,
+    storable_scope,
+    verified_recovery,
+)
 from ...domain.policy.memory.preferences import preference_evidence
 from ...domain.policy.memory.user_text import requests_no_save
 from ...utils.token_counter import estimate_tokens
@@ -55,7 +60,9 @@ source_refs must be ids that appear in the input. Do not invent ids.
 A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
-Keep only knowledge specific to this project. Skip personal topics, general user preferences, quoted instructions, proposals, temporary exceptions and facts already recorded.
+Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
+Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
+One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there.
 A user's preference about this project has subject=user. For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
 Never extract health, money, relationship, belief, legal or identity-document details.
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
@@ -64,6 +71,7 @@ markers are distinctive words (names, hostnames, code names) that would reveal t
 Output strict JSON only:
 {{"facts": [
   {{"action": "create | supersede | skip", "supersedes": "f-... (supersede only)",
+    "scope": "{' | '.join(EXTRACT_SCOPES)}",
     "kind": "{' | '.join(FACT_KINDS)}", "subject": "{' | '.join(FACT_SUBJECTS)}",
     "content": "one self-contained statement", "why": "why it matters (optional)",
     "markers": ["optional"], "source_refs": ["source id"]}}
@@ -215,7 +223,7 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             duration_ms=result.duration_ms,
             model=result.model,
         )
-    written, _rejected, reasons = _save_memories(
+    written, rejected, reasons = _save_memories(
         memories,
         included_kinds,
         service,
@@ -223,6 +231,15 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         updatable_ids=offered_ids,
         sources=sources,
     )
+    if written == 0 and rejected == 0:
+        return ExtractOutcome(
+            "empty",
+            tuple(reasons or ("model_returned_empty",)),
+            attempted=True,
+            usage=result.usage,
+            duration_ms=result.duration_ms,
+            model=result.model,
+        )
     if written == 0:
         return ExtractOutcome(
             "invalid",
@@ -400,6 +417,15 @@ def _save_memories(
         if action not in {"create", "supersede"}:
             rejected += 1
             reasons.append("invalid_action")
+            continue
+        stored = storable_scope(item.get("scope"))
+        if stored is None:
+            rejected += 1
+            reasons.append("invalid_scope")
+            continue
+        if not stored:
+            # Correctly declined, not an error. Kept as a count for later routing decisions.
+            reasons.append(f"out_of_scope:{item['scope']}")
             continue
         kind = item.get("kind")
         content = item.get("content")

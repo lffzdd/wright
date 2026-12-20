@@ -26,6 +26,18 @@ _JUSTIFYING_ORIGINS = frozenset({
 })
 
 
+# Where a candidate belongs, as labelled by the extractor. Only ``project``
+# may be stored: background extraction never writes outside the repository.
+EXTRACT_SCOPES = ("project", "user_global", "personal", "other_party")
+
+
+def storable_scope(scope: object) -> bool | None:
+    """True to store, False to drop as out of scope, None for a malformed label."""
+    if scope not in EXTRACT_SCOPES:
+        return None
+    return scope == "project"
+
+
 @dataclass(frozen=True)
 class ExtractSignal:
     """One real user statement or tool observation already captured for the turn.
@@ -172,11 +184,13 @@ def review_provenance(
 
 
 __all__ = [
+    "EXTRACT_SCOPES",
     "ExtractDecision",
     "ExtractPolicy",
     "ExtractSignal",
     "ProvenanceReview",
     "can_extractor_supersede",
     "review_provenance",
+    "storable_scope",
     "verified_recovery",
 ]
