@@ -219,15 +219,25 @@ def _rank_facts(terms: list[str], facts: list[Fact], limit: int, *, include_rece
     return hits
 
 
-def _fact_manifest(facts: list[Fact], budget: int) -> tuple[str, list[Fact]]:
-    lines: list[str] = []
+_FOLLOW_UP_NOTE = (
+    "These records came from a keyword search for context the first look may have missed. "
+    "Select one only if it answers or directly constrains the task; selecting none is normal."
+)
+
+
+def _fact_manifest(
+    facts: list[Fact], budget: int, *, current: str = "", header: str = "",
+) -> tuple[str, list[Fact]]:
+    lines: list[str] = [header] if header else []
     kept: list[Fact] = []
     for fact in facts:
-        line = f"- {fact.id} | {fact.kind} | {fact.space_id} | {fact.summary}"
+        line = f"- {fact.id} | {fact.kind} | {_space_label(fact.space_id, current)} | {fact.summary}"
         if estimate_tokens("\n".join([*lines, line])) > budget and lines:
             break
         lines.append(line)
         kept.append(fact)
+    if not kept:
+        return "", kept
     return "\n".join(lines), kept
 
 
@@ -260,11 +270,18 @@ class _Candidates:
 
 def _candidates(
     terms: list[str], facts: list[Fact], episodes: list[EpisodeRecord], policy: EpisodePolicy,
-    *, include_recent: bool = False, expansion: bool = False,
+    *, include_recent: bool = False, expansion: bool = False, current: str = "", project_name: str = "",
 ) -> _Candidates:
     limit = EXPANSION_FACT_LIMIT if expansion else FACT_CANDIDATE_LIMIT
     ranked = _rank_facts(terms, facts, limit, include_recent=not expansion)
-    fact_manifest, kept = _fact_manifest(ranked, EXPANSION_MANIFEST_TOKENS if expansion else FACT_MANIFEST_TOKENS)
+    # The selector must know which project "this project" is, or a question about
+    # another project looks answerable by this one's facts.
+    header = f"Facts labeled `this project` belong to the project `{project_name}`." if project_name else ""
+    if expansion:
+        header = " ".join(part for part in (header, _FOLLOW_UP_NOTE) if part)
+    fact_manifest, kept = _fact_manifest(
+        ranked, EXPANSION_MANIFEST_TOKENS if expansion else FACT_MANIFEST_TOKENS, current=current, header=header,
+    )
     recent = episodes[:policy.recent_candidate_limit] if include_recent else []
     merged = policy.merge_candidates(_rank_episodes(terms, episodes), recent)
     budget = policy.selector_input_token_budget
@@ -289,6 +306,7 @@ def prepare_turn_context(
     include_recent: bool = True,
     session_id: str = "",
     policy: EpisodePolicy | None = None,
+    project_name: str = "",
 ) -> MemoryContextDTO:
     selector = service.selector
     skip = should_skip_turn_recall(task)
@@ -314,7 +332,8 @@ def prepare_turn_context(
         if item.memory_fact_id not in suspended and not (session_id and item.session_id == session_id)
     ]
     terms = tokenize(task)
-    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent)
+    labels = {"current": repo_space_id(project_id) if project_id else current_space, "project_name": project_name}
+    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent, **labels)
     can_expand = len(facts) > len(offered.facts) or (
         policy.selector_input_token_budget > 0 and len(episodes) > len(offered.episodes)
     )
@@ -354,7 +373,7 @@ def prepare_turn_context(
             break
         offered = _candidates(
             extra_terms, [item for item in facts if item.id not in offered.facts],
-            [item for item in episodes if item.id not in offered.episodes], policy, expansion=True,
+            [item for item in episodes if item.id not in offered.episodes], policy, expansion=True, **labels,
         )
         if not (offered.facts or offered.episodes):
             break

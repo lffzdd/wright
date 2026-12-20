@@ -286,3 +286,15 @@ def test_expansion_asks_for_terms_in_the_records_language():
     from wright.infrastructure.llm.context_selector import _EXPANSION_PROMPT
 
     assert "language the candidate\nrecords use" in _EXPANSION_PROMPT
+
+
+def test_selector_knows_which_project_the_facts_belong_to(archive):
+    manager, _ = archive
+    requests = _answers(manager, {"search_terms": ["酒店"]}, {})
+    manager._prepare_context("Which port does alpha use?", project_id=manager.current_project_id)
+    first, follow_up = requests
+    assert manager.repo_space_id not in first and "| this project |" in first
+    assert f"`{manager._project_root.name}`" in first
+    # A follow-up list says how it was found and that choosing none is normal.
+    assert "keyword search" in follow_up and "none" in follow_up
+    assert "keyword search" not in first

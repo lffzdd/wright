@@ -553,6 +553,7 @@ class MemoryManager:
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
                 current_space=self.current_space_id,
                 include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
+                project_name=self._project_root.name if self._project_root else "",
             )
         except Exception as exc:
             logger.info("episode_recall failure_type=%s", type(exc).__name__)
