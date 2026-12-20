@@ -231,3 +231,18 @@ def test_project_candidate_is_kept_beside_a_declined_one(tmp_path):
     assert (result.status, result.written) == ("succeeded", 1)
     [fact] = manager.service.list_facts(space_ids=[manager.repo_space_id])
     assert fact.content == "Use Ninja for builds."
+
+
+def test_extractor_sees_what_an_agent_replacement_retired(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager._side_query = Mock(return_value=SideQueryResult('{"declined":[],"facts":[]}', False, "", None, 1, "mock"))
+    old = write(manager.service, "生产部署使用旧版发布脚本。", space=manager.repo_space_id, kind="constraint").fact
+    manager.observe_session(_session("纠正一下，之前的部署方式已经废弃了，今后生产发布只走流水线。"))
+    args = {"content": "今后生产发布只走流水线。", "kind": "constraint", "subject": "project", "supersedes": old.id}
+    result = tools["memory_write"].call(args)
+    assert result.ok, result.err
+    session = _finished_turn(tmp_path, [(ToolCall("memory_write", args, "c"), result)])
+    manager.finalize_turn(session, "已更新", extract_semantic=True)
+    manager.flush_extraction(session)
+    handled = manager._side_query.call_args.args[1].split("Already saved by the agent")[1].split("Read-only")[0]
+    assert "生产发布只走流水线" in handled and "replaces: 生产部署使用旧版发布脚本" in handled

@@ -339,7 +339,8 @@ def _packet(
     if handled:
         handled_text = handled if len(handled) <= 1_500 else handled[:1_500] + _TRUNCATED
         readonly_block = (
-            "Already saved by the agent in these turns (do not restate; extract only what they leave out):\n"
+            "Already saved by the agent in these turns (do not restate; extract only what they leave out; "
+            "a replaced fact is kept as history, so its retirement needs no new fact):\n"
             + handled_text + "\n\n" + readonly_block
         )
     source_header = "Sources (cite only ids that appear below; do not invent ids):\n"
@@ -412,11 +413,18 @@ def _extraction_manifest(
     updatable = []
     readonly = []
     handled = []
+    # What the agent's own replacements retired is already recorded as history.
+    retired = {
+        fact.superseded_by: fact.summary
+        for fact in service.list_facts(space_ids=[space_id, "global"], statuses=["superseded"])
+        if fact.superseded_by in handled_ids
+    } if handled_ids else {}
     for fact in service.list_facts(space_ids=[space_id, "global"]):
         line = f"- {fact.id} | {fact.kind} | {fact.summary}"
         if fact.id in handled_ids:
             # Never offered for replacement: the agent decided these in this conversation.
-            handled.append(f"{line} | {fact.space_id}")
+            replaces = f" | replaces: {retired[fact.id]}" if fact.id in retired else ""
+            handled.append(f"{line} | {fact.space_id}{replaces}")
         elif can_extractor_supersede(fact, space_id):
             updatable.append((fact.id, line))
         else:
