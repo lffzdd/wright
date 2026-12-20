@@ -235,42 +235,59 @@ def infer_origin(
 
 
 def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
-    """An unconfirmed source cannot displace a user's own fact."""
-    if current.space_id != space_id or origin == "external":
-        return False
-    return current.origin not in USER_ORIGINS or origin in USER_ORIGINS
+    """Main-agent corrections need evidence even when the old record was inferred."""
+    return current.space_id == space_id and origin in USER_ORIGINS
 
 
-_PIECE = re.compile(r"[A-Za-z0-9_.+-]+|[\u4e00-\u9fff]|[^\sA-Za-z0-9_.+\u4e00-\u9fff]")
+# Keep values like 18.0, -25, AB180, 32GB and Fly.io whole on both sides
+# of the evidence check. A sentence-final period is not part of the value.
+_PIECE = re.compile(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*|[^\s]")
 
 
-def changed_text(old: str, new: str) -> tuple[str, ...]:
-    """The spans of ``new`` that ``old`` does not already say, in order.
-
-    Words and numbers are compared whole, so 182 -> 180 yields "180", not "0".
-    A replacement keeps whatever it repeats from the fact it replaces; only
-    these spans need the user's words behind them.
-    """
-    def pieces(text: str) -> list[re.Match[str]]:
-        return list(_PIECE.finditer(unicodedata.normalize("NFKC", text)))
-
-    before, after = pieces(old), pieces(new)
-    text = unicodedata.normalize("NFKC", new)
-    matcher = SequenceMatcher(None, [item[0].lower() for item in before], [item[0].lower() for item in after], autojunk=False)
-    spans = (
-        text[after[j1].start():after[j2 - 1].end()].strip(" ,.;:，。；：、")
-        for tag, _, _, j1, j2 in matcher.get_opcodes() if tag in ("replace", "insert")
-    )
-    return tuple(span for span in spans if span)
+def _pieces(text: str) -> list[str]:
+    return _PIECE.findall(unicodedata.normalize("NFKC", text).lower().rstrip(" 。.!"))
 
 
-def says_user_words(spans: Sequence[str], texts: Sequence[str]) -> bool:
-    """Each span appears in what the user wrote, ignoring spacing, width and case."""
-    def flat(value: str) -> str:
-        return "".join(unicodedata.normalize("NFKC", value).lower().split())
+def _supports_edit(statement: list[str], span: list[str], *, insertion: bool) -> bool:
+    if insertion:
+        # An added explanation may condense the statement (已经迁移 -> 已迁移).
+        # Each whole token must still appear in order in that statement.
+        remaining = iter(statement)
+        return all(token in remaining for token in span)
+    return any(statement[i:i + len(span)] == span for i, token in enumerate(statement) if token == span[0])
 
-    statements = [flat(text) for text in texts]
-    return bool(spans) and all(any(flat(span) in statement for statement in statements) for span in spans)
+
+def replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> Origin:
+    """Require direct evidence for each edit before displacing a user's fact."""
+    if content.rstrip("。.!！") == replaced.content.rstrip("。.!！"):
+        return replaced.origin
+    before, after = _pieces(replaced.content), _pieces(content)
+    edits = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+    spans = [(tag, after[start:end]) for tag, _, _, start, end in edits if tag in ("replace", "insert")]
+    if not spans:
+        return "agent_inferred"
+    drops_text = any(tag == "delete" for tag, *_ in edits)
+
+    def supported_by(sources: Iterable[str]) -> bool:
+        statements = [_pieces(source) for source in sources]
+        # A substring can omit a leading qualifier or negation. A deletion
+        # alongside another edit needs a full statement of the new rule.
+        if drops_text:
+            return after in statements
+        return all(
+            any(_supports_edit(statement, span, insertion=tag == "insert") for statement in statements)
+            for tag, span in spans
+        )
+
+    if supported_by(sentence for text in texts for sentence in user_statements(text)):
+        return "user_stated"
+    if supported_by(external):
+        if any(_REFERENCE.fullmatch(request.strip()) for request in _save_requests(texts)):
+            return "user_confirmed"
+        return "external"
+    # Fuzzy overlap could give a partial number or a single supported edit
+    # authority over all changes in the proposal.
+    return "agent_inferred"
 
 
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
@@ -357,7 +374,6 @@ __all__ = [
     "REMEMBER_INTENT",
     "USER_COVERAGE",
     "can_agent_supersede",
-    "changed_text",
     "classify_sensitivity",
     "coverage",
     "decision_similarity",
@@ -369,8 +385,8 @@ __all__ = [
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
+    "replacement_origin",
     "review_sensitive_write",
-    "says_user_words",
     "shingles",
     "similarity",
 ]

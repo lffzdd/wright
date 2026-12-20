@@ -75,11 +75,10 @@ from ...domain.policy.memory.write import (
     DECISION_SIMILARITY,
     MAX_DECISION_CANDIDATES,
     can_agent_supersede,
-    changed_text,
     decision_similarity,
     looks_sensitive,
+    replacement_origin,
     review_sensitive_write,
-    says_user_words,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
@@ -274,7 +273,7 @@ class MemoryService:
                         "preference in the user's exact words, if present.",
                     )
             origin = (
-                _replacement_origin(replaced, content, texts, request.external_texts) if replaced is not None
+                replacement_origin(replaced, content, texts, request.external_texts) if replaced is not None
                 else infer_origin(content, user_texts=texts, external_texts=request.external_texts)
             )
 
@@ -389,9 +388,10 @@ class MemoryService:
                     )
                 if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
                     return WriteOutcome(
-                        "rejected", message="Not replaced: what changed is not in the user's words this turn, and only "
-                        "the user can change a fact they stated. Keep everything else from the old fact and take the "
-                        "new value from the user's message, or ask the user.",
+                        "rejected", message="Not replaced: the user's words do not support every change. If the user "
+                        "clearly corrected the fact, retry once with only the exact new value substituted into the "
+                        "old text. Keep all other conditions and omit added explanations. For an exception, a quote, "
+                        "a question or a request not to save, do not retry the replacement.",
                     )
                 if request.actor == "agent" and not can_replace_preference(superseded, fact):
                     return WriteOutcome(
@@ -960,19 +960,6 @@ class MemoryService:
             self.store.replace_fact(merged)
             changes.append(self._log("consolidation", "merge", fact.id, fact.to_dict(), merged.to_dict(), f"same as {keeper.id}"))
         return changes
-
-
-def _replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> str:
-    """Judge only what changed: the rest is already in the fact being replaced."""
-    if "".join(content.split()).rstrip("。.!！") == "".join(replaced.content.split()).rstrip("。.!！"):
-        return replaced.origin
-    spans = changed_text(replaced.content, content)
-    if not spans:
-        # Dropping details is not something the user's words can be checked for.
-        return "agent_inferred"
-    if says_user_words(spans, texts):
-        return "user_stated"
-    return infer_origin(" ".join(spans), user_texts=texts, external_texts=external)
 
 
 def _decision_candidates(proposal: Fact, candidates: Sequence[Fact]) -> tuple[Fact, ...]:

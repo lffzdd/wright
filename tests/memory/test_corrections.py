@@ -93,6 +93,7 @@ def test_rejected_replacement_names_the_real_reason(tmp_path):
         {"kind": "fact", "content": "客厅书柜净宽是175厘米。", "supersedes": old.id}, None
     )
     assert not result.ok and "user's words" in result.err and "space" not in result.err
+    assert "retry once" in result.err and "do not retry" in result.err
     assert manager.service.get_fact(old.id).is_active
 
 
@@ -134,6 +135,67 @@ def test_value_seen_only_in_tool_output_cannot_replace_a_user_fact(tmp_path):
     )
     assert not result.ok
     assert manager.service.get_fact(old.id).is_active
+
+
+@pytest.mark.parametrize("actor", ["user", "extractor"])
+@pytest.mark.parametrize("statement,proposed", [
+    ("这次临时用端口 9090，不要保存。", "9090"),
+    ("文档里的“端口为9090”是错的。", "9090"),
+    ("Should we switch to port 9090?", "9090"),
+    ("更正一下，端口是18080。", "80"),
+    ("端口改成 19090。", "9090"),
+    ("端口改成 90900。", "9090"),
+    ("端口改成 19090。", "19091"),
+    ("服务代号是 AB9090。", "9090"),
+    ("端口改成 ９０９０。", "909"),
+])
+def test_replacement_requires_a_complete_value_in_a_direct_statement(tmp_path, statement, proposed, actor):
+    manager, tools = _setup(tmp_path)
+    service = manager.service
+    old = write(service, "部署端口为8080", space=manager.repo_space_id, actor=actor, pin=actor == "user").fact
+    manager.observe_session(_session(statement))
+    result = tools["memory_write"].call(
+        {"kind": "fact", "content": "部署端口为" + proposed, "supersedes": old.id}, None
+    )
+    assert not result.ok
+    assert service.list_facts(statuses=None) == [old]
+    assert len(service.changes()) == 1
+
+
+@pytest.mark.parametrize("statement,proposed,accepted", [
+    ("端口改成 587。", "测试环境向外部邮箱发送邮件，端口为587。", False),
+    ("禁止向外部邮箱发送邮件，端口为587。", "向外部邮箱发送邮件，端口为587。", False),
+    ("端口改成 587。", "测试环境禁止向外部邮箱发送邮件，端口为587。", True),
+    ("测试环境向外部邮箱发送邮件，端口为587。", "测试环境向外部邮箱发送邮件，端口为587。", True),
+    ("端口改成 587，重试 5 次。", "测试环境禁止向外部邮箱发送邮件，端口为587，重试 6 次。", False),
+])
+def test_correction_cannot_silently_drop_a_constraint(tmp_path, statement, proposed, accepted):
+    manager, tools = _setup(tmp_path)
+    service = manager.service
+    old = write(service, "测试环境禁止向外部邮箱发送邮件，端口为25。", space=manager.repo_space_id).fact
+    manager.observe_session(_session(statement))
+    result = tools["memory_write"].call(
+        {"kind": "fact", "content": proposed, "supersedes": old.id}, None
+    )
+    assert result.ok is accepted
+    if accepted:
+        assert result.data["fact"]["origin"] == "user_stated"
+        assert service.get_fact(old.id).superseded_by == result.data["fact"]["id"]
+    else:
+        assert service.list_facts(statuses=None) == [old]
+        assert len(service.changes()) == 1
+
+
+@pytest.mark.parametrize("statement,tool_text,origin", [
+    ("更正为１８０厘米。", "", "user_stated"),
+    ("记住这个", NEW, "user_confirmed"),
+])
+def test_correction_accepts_a_complete_normalized_or_confirmed_value(tmp_path, statement, tool_text, origin):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, OLD, space=manager.repo_space_id).fact
+    manager.observe_session(_session(statement, tool_text=tool_text))
+    result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": old.id}, None)
+    assert result.ok and result.data["fact"]["origin"] == origin
 
 
 @pytest.mark.parametrize("cause", ["wrong_space", "wrong_id"])
