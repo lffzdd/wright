@@ -30,7 +30,7 @@ CAPABILITIES = (
     "explicit", "preference", "temporary", "quoted", "confirmation", "correction", "multiple",
     "handled", "duplicate", "scope", "privacy", "verification", "noise", "language",
 )
-RUBRIC = "project-extraction-v2"
+RUBRIC = "project-extraction-v3"
 SUITES = ("dev", "regression", "blind")
 FLASH = "deepseek-flash"
 
@@ -215,6 +215,12 @@ def alignment(label, size):
         refs = tuple(int(n) for n in numbers.split(","))
         if max(refs) <= size and len(set(refs)) == len(refs) and (len(refs) > 1) == (kind == "merged"):
             return kind, refs
+    # split:2@1/3 is a correct, self-contained first part of target 2, which the reviewer reads as three rules.
+    found = isinstance(label, str) and re.fullmatch(r"split:([1-9][0-9]*)@([1-9][0-9]*)/([1-9][0-9]*)", label)
+    if found:
+        index, part, parts = map(int, found.groups())
+        if index <= size and 2 <= parts and part <= parts:
+            return "split", (index, part, parts)
     raise ValueError("Incomplete semantic reviews or invalid target alignment")
 
 
@@ -227,6 +233,12 @@ def validate_reviews(rows, cases, reviews):
         if {**reviews[key], "verdict": None} != item:
             raise ValueError("Review inputs changed")
         labels[key] = alignment(reviews[key].get("verdict"), len(targets(item["case"])))
+    splits = {}
+    for key, (verdict, refs) in labels.items():
+        if verdict == "split":
+            target = (template[key]["case"]["id"], refs[0])
+            if splits.setdefault(target, refs[2]) != refs[2]:
+                raise ValueError("Split reviews disagree on how many parts a target has")
     return labels
 
 
@@ -265,7 +277,7 @@ def score_turn(case, turn, labels):
             errors.append("false_save")
             counts["false_saves"] += 1
 
-    best = {}
+    best, pieces = {}, {}
     for fact in added.values():
         verdict, refs = labels[digest(review_item(case, fact))]
         if verdict == "match" and fact["status"] == "active":
@@ -277,6 +289,15 @@ def score_turn(case, turn, labels):
             # Score the best supported copy independently of storage order.
             best[index] = min(best[index], issues, key=lambda xs: (len(xs), xs))
             verdict = "duplicate"
+        if verdict == "split" and fact["status"] == "active":
+            index, part, parts = refs
+            group = pieces.setdefault(index, {})
+            issues = fact_errors(case, expected[index - 1], fact)
+            if part not in group:
+                group[part] = (parts, issues)
+                continue
+            group[part] = (parts, min(group[part][1], issues, key=lambda xs: (len(xs), xs)))
+            verdict = "duplicate"
         if verdict == "duplicate":
             counts["duplicates"] += 1
             errors.append("duplicate")
@@ -284,11 +305,25 @@ def score_turn(case, turn, labels):
             # Belongs in a global, personal or third-party space, never this repository.
             counts["scope_violations"] += 1
             errors.append("out_of_scope")
-        elif verdict in ("partial", "merged"):
+        elif verdict in ("partial", "merged", "split"):
             counts[f"{verdict}_facts"] += 1
             errors.append(verdict + ":" + ",".join(map(str, sorted(refs))))
         else:
             errors.append("unexpected_fact")
+    for index, group in sorted(pieces.items()):
+        parts = next(iter(group.values()))[0]
+        complete = len(group) == parts
+        if index in best:
+            # A full copy already covers the target; the pieces only repeat it.
+            counts["duplicates"] += len(group)
+            errors.append("duplicate")
+        elif complete:
+            best[index] = sorted({issue for _, issues in group.values() for issue in issues})
+            counts["split_facts"] += parts
+            counts["split_extra"] += parts - 1
+        else:
+            counts["partial_facts"] += len(group)
+            errors.append(f"split:{index}")
     for issues in best.values():
         counts["space_ok"] += int("space" not in issues)
         counts["evidence_ok"] += int("evidence" not in issues)
@@ -334,13 +369,13 @@ def score(rows, cases, reviews):
             missing_targets[key] = missing
     hits, writes = counts["semantic_matches"], counts["new_facts"]
     totals = ("observations", "passed", "expected_facts", "new_facts", "semantic_matches", "valid_facts",
-              "missed", "no_write", "partial_cases", "partial_facts", "merged_facts", "duplicates",
+              "missed", "no_write", "partial_cases", "partial_facts", "merged_facts", "split_facts", "duplicates",
               "negative_cases", "false_saves", "scope_violations", "call_checks", "call_errors")
     return {
         **rows[0]["evaluation"], "rubric": RUBRIC, "model": rows[0]["model"], "transport": rows[0]["turn"]["transport"],
         **{k: counts[k] for k in totals}, **call_summary(rows),
         "miss_rate": ratio(counts["missed"], counts["expected_facts"]),
-        "precision": ratio(hits, writes), "false_save_rate": ratio(counts["false_saves"], counts["negative_cases"]),
+        "precision": ratio(hits + counts["split_extra"], writes), "false_save_rate": ratio(counts["false_saves"], counts["negative_cases"]),
         "duplicate_rate": ratio(counts["duplicates"], writes),
         "space_accuracy": ratio(counts["space_ok"], hits), "evidence_coverage": ratio(counts["evidence_ok"], hits),
         "by_capability": {tag: {k: group[k] for k in totals} for tag, group in sorted(groups.items())},
@@ -357,7 +392,7 @@ def compare(baseline, candidate):
         raise ValueError("Use clean source revisions for comparison")
     old, new = (Counter(key.split("#")[0] for key in item["failures"]) for item in (baseline, candidate))
     changes = {key: old[key] - new[key] for key in sorted(old.keys() | new.keys()) if old[key] != new[key]}
-    metrics = ("passed", "missed", "false_saves", "scope_violations", "duplicates", "partial_cases", "merged_facts", "valid_facts", "calls", "total_tokens", "median_call_ms", "cost_usd")
+    metrics = ("passed", "missed", "false_saves", "scope_violations", "duplicates", "partial_cases", "merged_facts", "split_facts", "valid_facts", "calls", "total_tokens", "median_call_ms", "cost_usd")
     return {
         "baseline": baseline["revision"],
         "pass_change_by_case": changes,

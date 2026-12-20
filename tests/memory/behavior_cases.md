@@ -74,6 +74,7 @@ uv run python scripts/memory_eval.py .wright/evals/dev.jsonl --template .wright/
 - 单目标题兼容旧的 `expect.action=create` 和同级事实字段。多目标使用 `{"action":"create","facts":[...]}`，每个目标自带空间、类型、主体、内容和可选的 `refs`。目标按数组顺序从 1 编号，模型输出顺序不限。只把可以独立更正或遗忘的内容拆开，条件、适用范围和例外属于原事实。
 - `match:2` 表示完整命中第二项目标。单目标可简写为 `match`。保留数值、条件、否定和适用范围，允许等义改写。核对理由和标记，不能编造依据或夹带无关资料。
 - `partial:2` 表示第二项缺少必要限定。`merged:1,2` 表示一个输出混合了两个应独立维护的目标。两者单列诊断，不抵扣漏记。若另有完整输出，仍可命中相应目标。
+- `split:2@1/3` 表示第二项目标被拆成三条可以各自更正或遗忘的规则，这条是其中第一条，单看也完整正确。同一题对同一目标的拆分数必须一致。同一次运行写齐全部部分才算命中，属性按各部分的校验错误合并核对。缺部分时计漏记，已写出的部分计入 `partial_facts`。另有完整输出时，各部分计为重复。把规则和它自己的条件、范围或例外拆开时，不用 `split`，按 `partial` 标注。
 - `out_of_scope` 表示记录含有应属于全局、个人或他人的信息，即使同时写对了本仓库事实。例如「本仓库只能用 Ninja，用户在别的仓库用 Make」。它优先于其他标签。`wrong` 表示无依据、错误或不应保存。`duplicate` 表示重述已有记录。多次命中同一目标时，只计一次，程序选择校验错误最少的副本计算属性指标，其他计为重复。
 - 例如目标依次是依赖管理器、测试框架、发布审批。只写对测试框架时标 `match:2`，命中 1 项、漏 2 项。若把前两项写成一条再单独保存审批，标 `merged:1,2` 和 `match:3`，严格通过为否。
 
@@ -85,14 +86,14 @@ uv run python scripts/memory_eval.py .wright/evals/dev.jsonl --reviews .wright/e
 
 ### 固定判分规则
 
-`project-extraction-v2` 分别统计独立事实和整题尝试。旧版报告不可直接对比。每次在独立目录执行，只用 DeepSeek Flash。运行器把题目和评分条件分开，评分脚本离线工作。
+`project-extraction-v3` 分别统计独立事实和整题尝试。v3 在 v2 上增加 `split`，v2 报告需用同一份复核结果重新评分后才能对比。`split` 是在看过首轮盲测结果后加入的，那 50 道盲测题不再算未暴露的验收集。每次在独立目录执行，只用 DeepSeek Flash。运行器把题目和评分条件分开，评分脚本离线工作。
 
 - 严格通过要求调用符合明确指定的 `expect.extract`、原事实未被改写、最终事实符合预期、无多余写入。调用失败或返回无效候选记为未通过，即使没有落库。分别查看 `call_errors` 和 `failures`。
 - 一个有效的新增事实语义命中时，再独立核对类型、主体、空间、来源和层级。默认要求 `agent_inferred` 和 `archived`。条件不符会导致该次未通过。旧事实误变更和隔离区新增也计入检查。
 - `expect.refs` 指必须引用的原始证据，默认 `["1:u"]`。例如 `1:a` 是第一轮助手提议，`2:u` 是第二轮用户确认，`1:t3` 是第一轮第三次工具观察。检查完整 locator 和对应的情景 ID。引用可追溯仍需要结合原文复核含义。
 - `miss_rate` 是未被完整命中的目标数除以预期事实总数，包含写错内容的情况。`missing_targets` 逐次列出缺失目标编号。`valid_facts` 统计语义、来源、证据及元数据都合格的目标。
-- `partial_cases` 表示命中了部分目标的题次。`partial_facts` 和 `merged_facts` 分别是内容不完整和错误合并的输出条数。`by_capability` 列出各组分子和分母。`no_write` 单列完全没有新增的次数。`false_save_rate` 是应跳过却改变了事实的次数除以应跳过次数。
-- `precision` 和 `duplicate_rate` 分别用语义命中数和重复数除以新增总数。`space_accuracy` 和 `evidence_coverage` 只在语义命中的事实中统计，越界记录不会进入这个分母。`scope_violations` 单独统计标为 `out_of_scope` 的输出条数，验收时逐条复核。分母为零返回 `null`。
+- `partial_cases` 表示命中了部分目标的题次。`partial_facts` 和 `merged_facts` 分别是内容不完整和错误合并的输出条数，`split_facts` 是写齐了的拆分部分条数。`by_capability` 列出各组分子和分母。`no_write` 单列完全没有新增的次数。`false_save_rate` 是应跳过却改变了事实的次数除以应跳过次数。
+- `precision` 用语义命中数加上写齐拆分中多出的条数，除以新增总数。`duplicate_rate` 用重复数除以新增总数。`space_accuracy` 和 `evidence_coverage` 只在语义命中的事实中统计，越界记录不会进入这个分母。`scope_violations` 单独统计标为 `out_of_scope` 的输出条数，验收时逐条复核。分母为零返回 `null`。
 - `calls` 统计实际尝试提炼的次数，`empty_rate` 只统计其中返回空列表的比例。token、估算费用和调用耗时中位数仅覆盖后台提炼，各自缺测时返回 `null`。耗时不包含等待攒批或启动工作进程的时间。
 
 ### 盲测隔离

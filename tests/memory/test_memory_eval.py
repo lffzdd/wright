@@ -273,3 +273,42 @@ def test_out_of_scope_writes_are_visible_even_with_perfect_matched_space_accurac
     assert result["space_accuracy"] == 1
     assert result["scope_violations"] == 1 and result["passed"] == 0
     assert result["failures"] == {"M45#1": ["out_of_scope"]}
+
+
+def split_pair():
+    cases, row = sample()
+    row["turn"]["final"] = {"x": {**output(cases), "content": "part a"}, "y": {**output(cases), "content": "part b"}}
+    return cases, row
+
+
+def test_complete_split_covers_the_target_without_hurting_precision():
+    cases, row = split_pair()
+    result = score([row], cases, reviews(cases, row, "split:1@1/2", "split:1@2/2"))
+    assert result["passed"] == 1 and result["missed"] == 0
+    assert result["split_facts"] == 2 and result["precision"] == 1.0 and result["valid_facts"] == 1
+
+
+def test_incomplete_or_redundant_split_does_not_pass():
+    cases, row = split_pair()
+    del row["turn"]["final"]["y"]
+    result = score([row], cases, reviews(cases, row, "split:1@1/2"))
+    assert result["missed"] == 1 and result["partial_facts"] == 1 and result["split_facts"] == 0
+    assert result["failures"] == {"M45#1": ["miss", "split:1"]}
+    cases, row = split_pair()
+    result = score([row], cases, reviews(cases, row, "split:1@1/2", "match"))
+    assert result["duplicates"] == 1 and result["passed"] == 0 and result["missed"] == 0
+
+
+def test_split_part_keeps_metadata_checks():
+    cases, row = split_pair()
+    row["turn"]["final"]["y"]["space_id"] = "global"
+    result = score([row], cases, reviews(cases, row, "split:1@1/2", "split:1@2/2"))
+    assert result["passed"] == 0 and result["valid_facts"] == 0 and result["space_accuracy"] == 0.0
+
+
+@pytest.mark.parametrize("labels", [("split:1@3/2", "split:1@1/2"), ("split:1@1/1", "match"),
+                                    ("split:2@1/2", "split:2@2/2"), ("split:1@1/2", "split:1@2/3")])
+def test_invalid_or_inconsistent_split_is_rejected(labels):
+    cases, row = split_pair()
+    with pytest.raises(ValueError):
+        score([row], cases, reviews(cases, row, *labels))
