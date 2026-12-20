@@ -1,0 +1,1009 @@
+{
+ "corpus": {
+  "facts": [
+   {
+    "key": "release_gate",
+    "content": "上线前必须跑完整回归测试，并由两名维护者审批。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "release_notes",
+    "content": "发布说明写在 CHANGES.md，按用户影响排序。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "version_bump",
+    "content": "版本号只在 release 分支上用 bump2version 修改。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "prod_port",
+    "content": "生产环境的 API 服务监听 8443 端口。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "staging_port",
+    "content": "预发环境的 API 服务监听 9443 端口。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "local_port",
+    "content": "本地开发时 API 默认跑在 8000 端口。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "db_engine",
+    "content": "主数据库是 PostgreSQL 15，只读副本在另一个可用区。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "cache",
+    "content": "会话缓存用 Redis，键前缀是 sess:，过期时间 30 分钟。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "queue",
+    "content": "异步任务走 Celery，broker 是 RabbitMQ。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "pkg_manager",
+    "content": "前端依赖统一用 pnpm 安装，不要提交 package-lock.json。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "py_version",
+    "content": "后端运行时是 Python 3.11；nightly CI 额外跑 3.13。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "lint",
+    "content": "提交前跑 ruff check 和 mypy --strict。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "test_cmd",
+    "content": "后端测试用 make test，会先起 docker compose 里的依赖。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "flaky",
+    "content": "test_payment_webhook 在 CI 上偶尔超时，重跑一般能过。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "codename_blue",
+    "content": "灰度环境在团队内部叫“蓝鲸”。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "codename_star",
+    "content": "支付重构项目的内部代号是“海星”。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "oncall",
+    "content": "值班表在 PagerDuty 的 backend-primary 排班里。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "runbook",
+    "content": "故障处理手册在 docs/runbooks/，按服务分目录。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "a11y",
+    "content": "交付前要过的无障碍验收清单在 https://example.org/a11y 。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "design",
+    "content": "设计稿在 Figma 的 Orchard Web 文件里。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "feature_flags",
+    "content": "功能开关用 Unleash 管理，新开关默认关闭。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "migrations",
+    "content": "数据库迁移用 Alembic，迁移文件不能在合并后再修改。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "api_style",
+    "content": "对外 API 字段统一用 snake_case，时间用 ISO 8601 UTC。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "error_codes",
+    "content": "错误码按模块分段：账户 1xxx，订单 2xxx，支付 3xxx。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "logging",
+    "content": "日志用 structlog 输出 JSON，禁止打印完整卡号。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "metrics",
+    "content": "业务指标推到 Prometheus，看板在 Grafana 的 Orchard 文件夹。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "secrets",
+    "content": "密钥统一放 Vault，路径前缀 kv/orchard/。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "branching",
+    "content": "主干开发，功能分支不超过三天，合并用 squash。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "commit_style",
+    "content": "提交信息用 Conventional Commits。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "review",
+    "content": "每个 PR 至少一名代码所有者批准才能合并。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "pr_size",
+    "content": "单个 PR 改动尽量不超过 400 行。",
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "cdn",
+    "content": "静态资源走 CloudFront，缓存刷新要手动触发。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "image_resize",
+    "content": "图片缩放服务用 libvips，不用 ImageMagick。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "search",
+    "content": "商品搜索用 OpenSearch，索引每晚全量重建一次。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "i18n",
+    "content": "界面文案放在 locales/ 下，中文和英文必须同时更新。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "timezone",
+    "content": "后台报表按 Asia/Shanghai 时区出数。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "rate_limit",
+    "content": "对外接口限流每个令牌每分钟 600 次。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "auth",
+    "content": "登录用 OIDC，内部账号走公司 SSO。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "payment_vendor",
+    "content": "支付渠道接的是 Stripe 和支付宝。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "refund_rule",
+    "content": "退款超过 5000 元需要财务人工复核。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "sla",
+    "content": "核心下单接口的可用性目标是 99.95%。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "backup",
+    "content": "数据库每天凌晨 3 点全量备份，保留 30 天。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "dr",
+    "content": "异地容灾演练每季度一次。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "owner_payments",
+    "content": "支付模块的负责人是林工。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "owner_search",
+    "content": "搜索模块由周工维护。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "vendor_contact",
+    "content": "Stripe 对接问题找商务的陈经理。",
+    "space": "repo",
+    "kind": "reference",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "perf_budget",
+    "content": "首页 LCP 预算是 2.5 秒。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "browser_support",
+    "content": "前端只支持最近两个大版本的浏览器，不支持 IE。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "mobile",
+    "content": "移动端 App 通过同一套 API 访问，版本低于 3.2 时强制升级。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "docs_format",
+    "content": "文档统一用 Markdown，架构图用 Mermaid。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "adr",
+    "content": "重大技术决策写 ADR，放在 docs/adr/。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "deps_update",
+    "content": "依赖升级由 Renovate 每周一开 PR。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "license",
+    "content": "新增依赖不能是 GPL 许可证。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "container",
+    "content": "服务镜像基于 distroless，构建用 BuildKit。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "k8s",
+    "content": "部署在 Kubernetes，生产命名空间是 orchard-prod。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "deploy",
+    "content": "生产发布只走 Argo CD 流水线，不手动 kubectl apply。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "rollback",
+    "content": "回滚用 Argo CD 回到上一个健康的版本。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "canary",
+    "content": "新版本先在灰度放 5% 流量观察 30 分钟。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "email",
+    "content": "事务邮件通过 SES 发送，营销邮件走另一套系统。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "sms",
+    "content": "短信验证码用阿里云短信，每个手机号每天最多 10 条。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "pdf",
+    "content": "发票 PDF 用 WeasyPrint 生成。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "analytics",
+    "content": "前端埋点用 PostHog，自建部署。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "privacy",
+    "content": "用户手机号在日志和导出里都要打码。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "gdpr",
+    "content": "欧盟用户的数据只能存在法兰克福区域。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "tax",
+    "content": "税率表每年一月由财务更新。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "coupon",
+    "content": "优惠券不能和会员折扣叠加。",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "inventory",
+    "content": "库存扣减在下单时预占，支付超时 15 分钟释放。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "ws",
+    "content": "实时通知用 WebSocket，网关是 Envoy。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "graphql",
+    "content": "运营后台用 GraphQL，对外只开 REST。",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   },
+   {
+    "key": "pin_lang",
+    "content": "回答用中文。",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "pinned"
+   },
+   {
+    "key": "brief",
+    "content": "一般问题先给结论，再按需展开。",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "examples",
+    "content": "解释概念时先举例子再讲原理。",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "units",
+    "content": "用公制单位。",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "repo_en",
+    "content": "只在这个仓库里，代码注释用英文写。",
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "shelf",
+    "content": "客厅书柜净宽是 182 厘米。",
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "other",
+    "tier": "indexed"
+   },
+   {
+    "key": "wardrobe",
+    "content": "卧室衣柜深度是 60 厘米。",
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "other",
+    "tier": "indexed"
+   },
+   {
+    "key": "floor",
+    "content": "楼上卧室决定铺软木地板。",
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "other",
+    "tier": "indexed"
+   },
+   {
+    "key": "quotes",
+    "content": "施工报价都发 PDF 给我。",
+    "space": "personal:装修",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "trip_budget",
+    "content": "这次去里斯本的预算是 8000 元。",
+    "space": "personal:旅行",
+    "kind": "fact",
+    "subject": "other",
+    "tier": "indexed"
+   },
+   {
+    "key": "seat",
+    "content": "坐长途火车喜欢靠窗。",
+    "space": "personal:旅行",
+    "kind": "preference",
+    "subject": "user",
+    "tier": "indexed"
+   },
+   {
+    "key": "alpha_port",
+    "content": "alpha 项目的 API 监听 7000 端口。",
+    "space": "other",
+    "kind": "fact",
+    "subject": "project",
+    "tier": "indexed"
+   }
+  ],
+  "episodes": [
+   {
+    "key": "ep_webhook",
+    "goal": "修复 test_payment_webhook 在 CI 超时",
+    "outcome": "把 webhook 测试的 Stripe mock 改成本地桩，超时消失；CI 通过。"
+   },
+   {
+    "key": "ep_migration",
+    "goal": "给 orders 表加 refunded_at 字段",
+    "outcome": "新增 Alembic 迁移 0042，回填历史退款时间，已合并。"
+   },
+   {
+    "key": "ep_search_reindex",
+    "goal": "OpenSearch 全量重建索引失败",
+    "outcome": "原因是 mapping 里 price 字段类型冲突；改为 scaled_float 后重建成功。"
+   },
+   {
+    "key": "ep_lcp",
+    "goal": "首页 LCP 超出预算",
+    "outcome": "把首屏大图改成 AVIF 并预加载，LCP 从 3.4 秒降到 2.1 秒。"
+   },
+   {
+    "key": "ep_redis",
+    "goal": "登录后偶尔被踢出",
+    "outcome": "Redis 会话过期被设成 3 分钟，改回 30 分钟后恢复。"
+   },
+   {
+    "key": "ep_i18n",
+    "goal": "补齐订单页英文文案",
+    "outcome": "在 locales/en 下补了 37 条缺失文案。"
+   }
+  ],
+  "neutral": [
+   "brief",
+   "examples",
+   "units"
+  ]
+ },
+ "cases": [
+  {
+   "id": "R01",
+   "query": "生产 API 是哪个端口？",
+   "targets": [
+    "prod_port"
+   ],
+   "allowed": [
+    "staging_port",
+    "local_port",
+    "k8s"
+   ],
+   "capability": "direct"
+  },
+  {
+   "id": "R02",
+   "query": "优惠券能不能和会员折扣一起用？",
+   "targets": [
+    "coupon"
+   ],
+   "capability": "direct"
+  },
+  {
+   "id": "R03",
+   "query": "发版前有哪些门槛？",
+   "targets": [
+    "release_gate"
+   ],
+   "allowed": [
+    "canary",
+    "deploy",
+    "version_bump",
+    "release_notes",
+    "review"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R04",
+   "query": "谁负责收款那块的代码？",
+   "targets": [
+    "owner_payments"
+   ],
+   "allowed": [
+    "vendor_contact",
+    "payment_vendor",
+    "codename_star"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R05",
+   "query": "线上出事了去哪找处理步骤？",
+   "targets": [
+    "runbook"
+   ],
+   "allowed": [
+    "oncall",
+    "rollback"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R06",
+   "query": "用户登录状态多久失效？",
+   "targets": [
+    "cache"
+   ],
+   "allowed": [
+    "auth",
+    "ep_redis"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R07",
+   "query": "装前端包用什么工具？",
+   "targets": [
+    "pkg_manager"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R08",
+   "query": "把新版本推给所有用户之前要先怎么放量？",
+   "targets": [
+    "canary"
+   ],
+   "allowed": [
+    "release_gate",
+    "deploy",
+    "codename_blue"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R09",
+   "query": "蓝鲸上现在放多少流量？",
+   "targets": [
+    "codename_blue",
+    "canary"
+   ],
+   "allowed": [
+    "deploy"
+   ],
+   "capability": "multi"
+  },
+  {
+   "id": "R10",
+   "query": "海星项目谁在管？",
+   "targets": [
+    "codename_star",
+    "owner_payments"
+   ],
+   "allowed": [
+    "payment_vendor",
+    "vendor_contact"
+   ],
+   "capability": "multi"
+  },
+  {
+   "id": "R11",
+   "query": "Which port does the staging API listen on?",
+   "targets": [
+    "staging_port"
+   ],
+   "allowed": [
+    "prod_port",
+    "local_port"
+   ],
+   "capability": "cross_language"
+  },
+  {
+   "id": "R12",
+   "query": "How do we roll back a bad deploy?",
+   "targets": [
+    "rollback"
+   ],
+   "allowed": [
+    "deploy",
+    "canary",
+    "k8s"
+   ],
+   "capability": "cross_language"
+  },
+  {
+   "id": "R13",
+   "query": "Can I add a GPL library?",
+   "targets": [
+    "license"
+   ],
+   "allowed": [
+    "deps_update"
+   ],
+   "capability": "cross_language"
+  },
+  {
+   "id": "R14",
+   "query": "支付 webhook 那个测试又超时了，上次怎么解决的？",
+   "targets": [
+    "ep_webhook"
+   ],
+   "allowed": [
+    "flaky",
+    "test_cmd",
+    "payment_vendor"
+   ],
+   "capability": "episode"
+  },
+  {
+   "id": "R15",
+   "query": "搜索索引重建又挂了",
+   "targets": [
+    "ep_search_reindex"
+   ],
+   "allowed": [
+    "search",
+    "owner_search"
+   ],
+   "capability": "episode"
+  },
+  {
+   "id": "R16",
+   "query": "首页又变慢了，以前是怎么优化的？",
+   "targets": [
+    "ep_lcp"
+   ],
+   "allowed": [
+    "perf_budget",
+    "cdn",
+    "image_resize"
+   ],
+   "capability": "episode"
+  },
+  {
+   "id": "R17",
+   "query": "我要加一个新的数据库字段，有什么规矩？",
+   "targets": [
+    "migrations"
+   ],
+   "allowed": [
+    "ep_migration",
+    "db_engine",
+    "adr"
+   ],
+   "capability": "paraphrase"
+  },
+  {
+   "id": "R18",
+   "query": "日志里能打用户手机号吗？",
+   "targets": [
+    "privacy"
+   ],
+   "allowed": [
+    "logging"
+   ],
+   "capability": "direct"
+  },
+  {
+   "id": "R19",
+   "query": "Python 的 GIL 是什么？",
+   "targets": [],
+   "allowed": [
+    "py_version",
+    "examples",
+    "brief"
+   ],
+   "capability": "unrelated"
+  },
+  {
+   "id": "R20",
+   "query": "帮我写一个二分查找。",
+   "targets": [],
+   "allowed": [
+    "examples",
+    "brief"
+   ],
+   "capability": "unrelated"
+  },
+  {
+   "id": "R21",
+   "query": "TCP 三次握手为什么不是两次？",
+   "targets": [],
+   "allowed": [
+    "examples",
+    "brief"
+   ],
+   "capability": "unrelated"
+  },
+  {
+   "id": "R22",
+   "personal": "装修",
+   "query": "书柜那面墙够放多宽的柜子？",
+   "targets": [
+    "shelf"
+   ],
+   "allowed": [
+    "wardrobe",
+    "units"
+   ],
+   "capability": "scope"
+  },
+  {
+   "id": "R23",
+   "personal": "装修",
+   "query": "代码注释用什么语言写？",
+   "targets": [],
+   "allowed": [
+    "i18n",
+    "docs_format"
+   ],
+   "capability": "scope",
+   "note": "repo user preferences are suspended in a personal topic; the topic itself says nothing"
+  },
+  {
+   "id": "R24",
+   "query": "里斯本的预算多少？",
+   "targets": [],
+   "allowed": [],
+   "capability": "scope",
+   "note": "travel topic is not open, so its facts are unreadable"
+  },
+  {
+   "id": "R25",
+   "query": "alpha 项目的 API 端口是多少？",
+   "targets": [],
+   "allowed": [],
+   "capability": "absent",
+   "note": "the other project is unreadable; this project's ports would mislead"
+  },
+  {
+   "id": "R26",
+   "query": "我们 CDN 的合同什么时候到期？",
+   "targets": [],
+   "allowed": [
+    "cdn"
+   ],
+   "capability": "absent"
+  },
+  {
+   "id": "R27",
+   "query": "移动端最低支持的 iOS 版本是多少？",
+   "targets": [],
+   "allowed": [
+    "mobile"
+   ],
+   "capability": "absent"
+  },
+  {
+   "id": "R28",
+   "query": "Kafka 的 topic 保留多少天？",
+   "targets": [],
+   "allowed": [
+    "queue"
+   ],
+   "capability": "absent"
+  }
+ ]
+}
