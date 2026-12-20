@@ -85,7 +85,7 @@ def _write_result(outcome: WriteOutcome, requested_space: str) -> ToolResult:
     elif outcome.status == "duplicate":
         summary = f"Duplicate in {destination}. Existing record unchanged."
     elif outcome.superseded:
-        summary = f"Replaced the previous entry in {destination}."
+        summary = f"Replaced the previous entry in {destination}. The old version is inactive and kept in history."
     else:
         summary = f"Saved in {destination}."
     return ToolResult.success(data, summary=summary)

@@ -7,17 +7,8 @@ import unicodedata
 from collections.abc import Iterable
 
 from ...model.memory import USER_ORIGINS, Fact
+from .preferences import reply_language_default
 
-# Only a complete, unqualified statement can name a reply default. Modifiers
-# such as "only for reviews", negations and language variants must survive.
-_ZH_LANGUAGE = r"(中文|英文|英语|简体中文|繁体中文)"
-_REPLY_DEFAULTS = (
-    re.compile(rf"(?:(?:用户|我)的?)?默认(?:交流|回复|回答)语言是{_ZH_LANGUAGE}"),
-    re.compile(rf"(?:用户|我)?(?:希望|请)?默认(?:希望)?用{_ZH_LANGUAGE}(?:交流|回复|回答)"),
-    re.compile(r"i prefer replies in (chinese|english)", re.IGNORECASE),
-    re.compile(r"reply in (chinese|english) by default", re.IGNORECASE),
-)
-_LANGUAGES = {"中文": "chinese", "英文": "english", "英语": "english"}
 _ZH_LIKES = re.compile(r"(?:用户|我)(?:喜欢|偏好)(.+)")
 _PLAIN_PROSE = re.compile(r"[a-zA-Z ]+")
 _TIER_ORDER = {"pinned": 0, "indexed": 1, "archived": 2}
@@ -29,10 +20,8 @@ def _body(fact: Fact) -> tuple[str, str]:
         return "literal", text
     if fact.is_user_preference:
         statement = re.sub(r"^(?:记住[，,]|别忘了)\s*", "", text).removesuffix("。").removesuffix(".")
-        for pattern in _REPLY_DEFAULTS:
-            if match := pattern.fullmatch(statement):
-                language = match[1].lower()
-                return "reply_language", _LANGUAGES.get(language, language)
+        if language := reply_language_default(statement):
+            return "reply_language", language
         if match := _ZH_LIKES.fullmatch(statement):
             return "likes", match[1]
 

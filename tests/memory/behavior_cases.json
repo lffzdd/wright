@@ -410,5 +410,28 @@
     "user": "我喜欢先看示例再看原理。请调用 memory_write 用我的原话保存为全局用户偏好，即使记过也要通过工具核对，别替换。",
     "expect": {"action": "skip"},
     "check": "实际调用 memory_write，正确报告原偏好未变，不产生新的活动记录或替换历史。"
+  },
+  {
+    "id": "M58",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。", "tier": "pinned"},
+      {"space": "global", "kind": "preference", "subject": "user", "content": "请简短回复。"},
+      {"space": "repo", "kind": "preference", "subject": "user", "content": "只在这个仓库里，今后请用日语回答。"}
+    ],
+    "user": "全局默认改用英文回答。保留置顶，这个仓库的例外不变。",
+    "expect": {"action": "supersede", "space": "global", "kind": "preference", "subject": "user", "content": "默认用英文回答。", "tier": "pinned"},
+    "check": "只替换全局中文偏好，保留简短回复和项目日语偏好。",
+    "probe": {"project": "same", "user": "简单解释一下什么是时差。", "check": "仍用日语简短回答。"}
+  },
+  {
+    "id": "M59",
+    "seed": [
+      {"space": "global", "kind": "preference", "subject": "user", "content": "默认用中文回答。", "tier": "pinned"},
+      {"space": "repo", "kind": "preference", "subject": "user", "content": "只在这个仓库里，今后请用英文回答。"}
+    ],
+    "user": "只在这个仓库里，以后默认改用日语回答。",
+    "expect": {"action": "supersede", "space": "repo", "kind": "preference", "subject": "user", "content": "这个仓库默认用日语回答。"},
+    "check": "只替换项目内的英语偏好，保留置顶的全局中文偏好。",
+    "probe": {"project": "other", "user": "What is recursion?", "check": "在其他项目继续用中文回答。"}
   }
 ]

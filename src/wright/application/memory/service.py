@@ -65,7 +65,13 @@ from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import reminder_due
-from ...domain.policy.memory.preferences import preference_sources, uses_user_wording
+from ...domain.policy.memory.preferences import (
+    can_replace_preference,
+    conflicting_reply_defaults,
+    preference_matches_statement,
+    preference_sources,
+    uses_user_wording,
+)
 from ...domain.policy.memory.write import (
     can_agent_supersede,
     correction_target,
@@ -359,6 +365,13 @@ class MemoryService:
             updated_at=now,
             valid_from=now,
         )
+        if stated_preference and not preference_matches_statement(fact, texts):
+            return WriteOutcome(
+                "rejected",
+                message="Preference not saved. Retry once in the requested scope using the user's exact words, "
+                "including conditions and language. Never replace a broader default with an exception.",
+            )
+
         with self.store.transaction():
             superseded: Fact | None = None
             if request.supersedes:
@@ -373,8 +386,36 @@ class MemoryService:
                     return WriteOutcome(
                         "rejected", message="cannot verify this correction; use the same space and the user's own wording",
                     )
+                if request.actor == "agent" and not can_replace_preference(superseded, fact):
+                    return WriteOutcome(
+                        "rejected", message="Keep the existing user preference. Save a lasting exception separately "
+                        "with kind=preference, subject=user and the original condition.",
+                    )
 
             candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
+            if stated_preference:
+                conflicts = conflicting_reply_defaults(fact, candidates)
+                if conflicts and request.create_only:
+                    return WriteOutcome(
+                        "needs_user", message="Nothing saved. Ask the user to open the requested topic before "
+                        "changing its reply language. Do not retry elsewhere.",
+                    )
+                if len(conflicts) > 1:
+                    return WriteOutcome(
+                        "needs_user",
+                        message="Nothing saved. Multiple reply language defaults exist here. "
+                        "Ask which one to change. Do not retry or delete anything.",
+                    )
+                if conflicts and conflicts[0].id != request.supersedes:
+                    prior = conflicts[0]
+                    pin = " and pin=true" if prior.tier == "pinned" else ""
+                    return WriteOutcome(
+                        "rejected",
+                        message="Nothing saved. A different reply language default exists in this space. "
+                        f"If the user changed it, retry once with supersedes={prior.id}{pin}. "
+                        "For an exception keep the exact condition and scope. If unclear, ask the user.",
+                    )
+
             # A replacement can be a restatement of its target. A different
             # record must never silently cancel a requested correction.
             matches = (superseded,) if superseded else candidates

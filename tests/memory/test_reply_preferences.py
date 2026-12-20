@@ -221,3 +221,162 @@ def test_local_default_does_not_freeze_the_current_global_fallback(tmp_path, spa
     )
     block = manager.resident_block()
     assert "中文" not in block and "日语" in block and "英文" in block
+
+
+def _save_reply(tools, content, *, space="global", **options):
+    return tools["memory_write"].call({
+        "kind": "preference", "subject": "user", "space": space,
+        "content": content, **options,
+    })
+
+
+@pytest.mark.parametrize(("target", "said", "shortened"), [
+    ("repo", "只在这个仓库里，今后请用英文回答。", "今后请用英文回答。"),
+    ("repo", "Only in this project, reply in English by default.", "reply in English by default."),
+    ("personal:旅行", "只在旅行这个话题里，以后请用英文回答。", "以后请用英文回答。"),
+])
+def test_local_exception_cannot_be_saved_over_global_even_if_model_drops_scope(
+    tmp_path, target, said, shortened
+):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    if target.startswith("personal:"):
+        manager.enter_space("旅行")
+    manager.observe_session(_session(said))
+    for content in (said, shortened):
+        for replace_id in ("", old.id):
+            result = _save_reply(tools, content, supersedes=replace_id)
+            assert not result.ok and "scope" in result.err
+    assert manager.service.list_facts(statuses=None) == [old]
+    saved = _save_reply(tools, said, space=target)
+    assert saved.ok and not saved.data.get("superseded")
+    assert manager.service.get_fact(old.id) == old
+
+
+def test_conflicting_default_requires_one_matching_target(tmp_path):
+    manager, tools = _setup(tmp_path)
+    prior = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    length = preference(manager, "global", "请简短回复。")
+    local = preference(manager, manager.repo_space_id, "默认用日语回答。")
+    manager.resident_block()
+    said = "以后默认用英文回答。"
+    manager.observe_session(_session(said))
+    for wrong in ("", length.id):
+        result = _save_reply(tools, said, supersedes=wrong)
+        assert not result.ok and result.data["status"] == "rejected"
+        assert prior.id in result.err and "supersedes" in result.err and "pin=true" in result.err
+        assert prior.content not in result.err and local.id not in result.err
+        assert len(manager.service.list_facts(statuses=None)) == 3
+    saved = _save_reply(tools, said, supersedes=prior.id, pin=True)
+    assert saved.ok and saved.data["superseded"] == prior.id
+    assert saved.data["fact"]["tier"] == "pinned"
+    assert manager.service.get_fact(prior.id).superseded_by == saved.data["fact"]["id"]
+    assert manager.service.get_fact(length.id) == length
+    assert manager.service.get_fact(local.id) == local
+    assert prior.id not in manager.resident_block()
+
+
+def test_ambiguous_language_defaults_require_clarification(tmp_path):
+    manager, tools = _setup(tmp_path)
+    a = preference(manager, "global", "默认用中文回复。")
+    b = preference(manager, "global", "默认用英文回复。")
+    said = "默认用日语回复。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, supersedes=a.id)
+    assert not result.ok and result.data["status"] == "needs_user"
+    assert {f.id for f in manager.service.list_facts(statuses=None)} == {a.id, b.id}
+
+
+def test_changing_project_language_leaves_global_and_conditional_records_alone(tmp_path):
+    manager, tools = _setup(tmp_path)
+    common = preference(manager, "global", "默认用中文回复。")
+    repo = manager.repo_space_id
+    prior = preference(manager, repo, "只在这个仓库里，今后请用英文回答。")
+    conditional = preference(manager, repo, "只在写文档时默认用英文回答。")
+    said = "只在这个仓库里，以后默认用日语回答。"
+    manager.observe_session(_session(said))
+    missing = _save_reply(tools, said, space="repo")
+    assert not missing.ok and prior.id in missing.err
+    assert common.id not in missing.err and conditional.id not in missing.err
+    saved = _save_reply(tools, said, space="repo", supersedes=prior.id)
+    assert saved.ok and saved.data["superseded"] == prior.id
+    assert manager.service.get_fact(common.id) == common
+    assert manager.service.get_fact(conditional.id) == conditional
+
+
+def test_scope_check_does_not_mix_independent_statements(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回答。")
+    manager.observe_session(_session("只在这个仓库里，请简短回答。以后默认用英文回答。"))
+    saved = _save_reply(tools, "以后默认用英文回答。", supersedes=old.id)
+    assert saved.ok and saved.data["superseded"] == old.id
+
+
+def test_conditional_language_exception_cannot_remove_the_unconditional_default(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回复。")
+    said = "只在练习英语时，默认用英文回复。"
+    manager.observe_session(_session(said))
+    for content in ("默认用英文回复。", said):
+        result = _save_reply(tools, content, supersedes=old.id)
+        assert not result.ok
+    assert manager.service.list_facts() == [old]
+    saved = _save_reply(tools, said)
+    assert saved.ok and len(manager.service.list_facts()) == 2
+
+
+@pytest.mark.parametrize("wrong", [{"subject": "project"}, {"kind": "fact"}])
+def test_misclassified_exception_cannot_displace_a_user_default(tmp_path, wrong):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回复。")
+    said = "只在这个项目里，以后默认用英文回答。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, supersedes=old.id, **wrong)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_global_language_change_cannot_overwrite_a_project_exception(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, manager.repo_space_id, "默认用中文回复。")
+    manager.observe_session(_session("全局默认改用英文回答。"))
+    result = _save_reply(tools, "默认改用英文回答。", space="repo", supersedes=old.id)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_wrong_language_cannot_use_word_overlap_to_replace_the_original(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回答。")
+    manager.observe_session(_session("以后默认用日语回答。"))
+    result = _save_reply(tools, "以后默认用英文回答。", supersedes=old.id)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_closed_topic_never_returns_an_id_in_a_conflict_hint(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.service.ensure_personal_space("旅行")
+    prior = preference(manager, topic.id, "默认用中文回答。")
+    manager.observe_session(_session("记到旅行话题，默认用英文回答。"))
+    result = _save_reply(tools, "默认用英文回答。", space=topic.id)
+    assert prior.id not in str(result) and prior.content not in str(result)
+    assert manager.service.list_facts(statuses=None) == [prior]
+    assert not result.ok and "supersedes" not in result.err
+
+
+def test_current_topic_scope_is_not_a_literal_topic_name(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("旅行")
+    prior = preference(manager, "global", "默认用中文回答。")
+    said = "只在这个话题里，以后默认用日语回答。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, space=topic)
+    assert result.ok and result.data["fact"]["space_id"] == topic
+    assert manager.service.get_fact(prior.id) == prior
+
+
+def test_named_topic_must_match_the_actual_destination(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("装修")
+    manager.observe_session(_session("只在旅行这个话题里，以后默认用日语回答。"))
+    result = _save_reply(tools, "以后默认用日语回答。", space=topic)
+    assert not result.ok and not manager.service.list_facts()
+    assert manager.service.get_space("personal:旅行") is None

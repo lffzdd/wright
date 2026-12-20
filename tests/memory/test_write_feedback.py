@@ -122,7 +122,10 @@ def test_replacement_feedback_only_confirms_the_new_fact(tmp_path):
     )
     assert result.ok and result.data["superseded"] == original.id
     assert "replaced" in result.summary.lower() and "project" in result.summary
-    assert "olive" not in str(_model_result(result))
+    wire = _model_result(result)
+    assert "inactive" in wire["summary"] and "history" in wire["summary"]
+    assert manager.service.get_fact(original.id).status == "superseded"
+    assert "olive" not in str(wire)
 
 
 @pytest.mark.parametrize(
