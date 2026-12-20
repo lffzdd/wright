@@ -337,9 +337,12 @@ def prepare_turn_context(
             break
         if choice.failed:
             break
-        selected, chosen_episodes = offered.validate(choice)
+        selected, episodes_chosen = offered.validate(choice)
         chosen_facts.extend(selected)
-        if not allow_expansion or chosen_episodes or any(not item.is_user_preference for item in selected):
+        chosen_episodes.update(episodes_chosen)
+        # The selector asks for a second look when what it saw does not cover
+        # the task, even after a hit (a codename can point to another fact).
+        if not allow_expansion:
             break
         extra_terms = expansion_tokens(terms, choice.search_terms)
         if not extra_terms:

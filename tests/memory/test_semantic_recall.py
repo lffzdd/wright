@@ -143,9 +143,7 @@ def test_first_pass_preference_survives_second_pass_failure(archive):
 
 def test_no_repeat_for_a_direct_hit_or_routine_turn(archive):
     manager, target = archive
-    requests = _answers(
-        manager, {"selected_facts": [target.id], "search_terms": ["logo"]}
-    )
+    requests = _answers(manager, {"selected_facts": [target.id]})
     manager._prepare_context("继续", project_id=manager.current_project_id)
     assert requests == []
     result = manager._prepare_context("机票", project_id=manager.current_project_id)
@@ -211,17 +209,35 @@ def test_second_pass_cannot_resurrect_first_pass_ids_or_inject_suggestions(archi
     assert manager.service.get_fact(target.id).use_count == 0
 
 
-def test_no_expansion_for_direct_hit_even_if_other_terms_match_unseen_records(archive):
+def test_terms_after_a_hit_search_the_rest_and_keep_the_hit(archive):
+    # A codename hit can still need the fact it points to: the selector asks.
     manager, target = archive
     direct = write(
         manager.service, "出差安排已经取消", space=manager.repo_space_id
     ).fact
+    manager.service.save_episode(
+        episode("ep-trip", project=manager.current_project_id, goal="出差安排", session_id="then")
+    )
     requests = _answers(
-        manager, {"selected_facts": [direct.id], "search_terms": ["酒店"]}
+        manager,
+        {"selected_facts": [direct.id], "selected_episodes": ["ep-trip"], "search_terms": ["酒店"]},
+        {"selected_facts": [target.id]},
     )
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
+    assert len(requests) == 2 and target.id not in requests[0] and target.id in requests[1]
+    assert direct.id not in requests[1]
+    assert result.selected_fact_ids == (direct.id, target.id)
+    assert result.rendered_episode_ids == ("ep-trip",)
+
+
+def test_a_hit_without_terms_needs_one_call(archive):
+    manager, _ = archive
+    direct = write(
+        manager.service, "出差安排已经取消", space=manager.repo_space_id
+    ).fact
+    requests = _answers(manager, {"selected_facts": [direct.id]})
+    result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
     assert result.selected_fact_ids == (direct.id,) and len(requests) == 1
-    assert target.id not in requests[0]
 
 
 def test_failed_confirmation_without_usage_does_not_hide_cost_or_touch_target(archive):
@@ -263,3 +279,9 @@ def test_selector_only_requests_terms_when_records_remain(tmp_path):
     manager._prepare_context("出差安排", project_id=manager.current_project_id)
     tools["memory_search"].call({"query": "出差安排"}, None)
     assert len(prompts) == 1 and "search_terms" not in prompts[0]
+
+
+def test_expansion_asks_for_terms_in_the_records_language():
+    from wright.infrastructure.llm.context_selector import _EXPANSION_PROMPT
+
+    assert "language the candidate\nrecords use" in _EXPANSION_PROMPT

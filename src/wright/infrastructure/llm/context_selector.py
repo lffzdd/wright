@@ -32,12 +32,15 @@ Output strict JSON only:
 _EXPANSION_PROMPT = """
 
 There are more records outside this list. If the task could need prior user or project
-context and the candidates do not cover its topic, also include "search_terms" in the JSON.
-This applies even to a short topic or when only a style preference was selected.
+context and the candidates do not fully cover it, also include "search_terms" in the JSON.
+This applies even to a short topic, when only a style preference was selected, or when a
+selected record points to something not shown (a codename whose owner or schedule is missing).
 Suggest up to six distinct, short keywords likely to occur in a saved answer. Include
 concrete examples of likely answers (objects, methods, tools) even if the question only
-names a category. Avoid repeating the question. Use the task's language where possible.
-Derive keywords from the task only. Omit this field for self-contained tasks or direct hits."""
+names a category. Avoid repeating the question. Write keywords in the language the candidate
+records use; when it differs from the task's language, give keywords in both languages.
+Derive keywords from the task only. Omit this field for self-contained tasks or when the
+selected records already answer the task."""
 
 
 class LlmContextSelector(IContextSelector):
