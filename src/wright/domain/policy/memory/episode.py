@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from ...model.memory import EpisodeRecord, EpisodeSearchHit
 from .user_text import is_blank_user_text, is_substantive_user_text
@@ -171,6 +172,55 @@ class EpisodePolicy:
         return cost <= remaining
 
 
+# What a tool call touched, in order of preference. Paths name the object; a
+# search pattern, query or delegated task is the next best description.
+_SUBJECT_KEYS = ("file", "path", "file_path", "directory", "url")
+_FALLBACK_KEYS = ("pattern", "query", "task", "title")
+_OUTPUT_KEYS = ("output", "stderr")
+_REASON_KEYS = ("reason", "message")
+FAILURE_OUTPUT_CHARS = 300
+
+
+def tool_target(name: str, arguments: Any) -> tuple[str, str]:
+    """``(command, subject)`` for one call; ``call_tool`` is read through to its tool.
+
+    Values are raw: callers mask credentials and bound the length.
+    """
+    if name == "call_tool" and isinstance(arguments, dict):
+        inner = arguments.get("arguments")
+        arguments = inner if isinstance(inner, dict) else {}
+    if not isinstance(arguments, dict):
+        return "", ""
+    command = arguments.get("command")
+    command = command.strip() if isinstance(command, str) else ""
+    for key in (*_SUBJECT_KEYS, *_FALLBACK_KEYS):
+        value = arguments.get(key)
+        if isinstance(value, str) and value.strip():
+            return command, value.strip()
+    return command, ""
+
+
+def tool_failure_text(error: str, data: Any) -> str:
+    """The error plus what explains it: a reason field or the tail of the output.
+
+    A shell failure reports only its exit code in ``error``; the cause is in
+    the last lines of its output. Raw, unbounded; callers mask and cut.
+    """
+    parts = [error.strip()] if isinstance(error, str) and error.strip() else []
+    if isinstance(data, dict):
+        for key in _REASON_KEYS:
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                parts.append(value.strip())
+        for key in _OUTPUT_KEYS:
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                lines = [line.strip() for line in value.strip().splitlines() if line.strip()]
+                parts.append(" / ".join(lines[-3:])[-FAILURE_OUTPUT_CHARS:])
+                break
+    return " | ".join(dict.fromkeys(parts))
+
+
 def is_delivered_answer(final_answer: str | None) -> bool:
     """An answer was delivered when the turn produced non-blank text."""
     return isinstance(final_answer, str) and bool(final_answer.strip())
@@ -207,4 +257,6 @@ __all__ = [
     "EpisodePolicy",
     "has_result_or_verification",
     "is_delivered_answer",
+    "tool_failure_text",
+    "tool_target",
 ]

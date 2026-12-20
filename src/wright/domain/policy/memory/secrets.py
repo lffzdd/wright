@@ -71,10 +71,26 @@ def bounded_safe_text(value: object, limit: int) -> str:
     return "" if find_secrets(flat) else flat
 
 
+def mask_secrets(text: str) -> str:
+    """Replace each credential-shaped span with ``[redacted]`` and keep the rest."""
+    if not isinstance(text, str) or not text:
+        return ""
+    for pattern, _name in _SECRET_PATTERNS:
+        text = pattern.sub("[redacted]", text)
+    return text
+
+
+def bounded_masked_text(value: object, limit: int) -> str:
+    """A short single line with credentials masked before it is cut."""
+    if not isinstance(value, str) or limit <= 0:
+        return ""
+    return mask_secrets(" ".join(value.split()))[:limit]
+
+
 def _redact(value: str) -> str:
     if len(value) <= 8:
         return "****"
     return value[:4] + "…" + "*" * 4
 
 
-__all__ = ["bounded_safe_text", "find_secrets", "is_safe_memory"]
+__all__ = ["bounded_masked_text", "bounded_safe_text", "find_secrets", "is_safe_memory", "mask_secrets"]
