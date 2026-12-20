@@ -53,7 +53,7 @@ EXTRACT_SYSTEM_PROMPT = f"""After a conversation between an AI agent and a user,
 Every source is labeled with an id and a kind. kind=user_statement is something the user said. kind=tool_observation is a tool observation and does not by itself mean the goal was achieved. kind=assistant_statement is an assistant statement or inference and cannot stand alone as a verified fact. kind=verification_record is only the check recorded at that time.
 
 Sources are in conversation order. In a batch, t1:, t2:, etc. identify turns. Read them together.
-A short confirmation can settle a proposal. Cite both the proposal and the user's acceptance and qualifications. Never treat an unaccepted suggestion or question as a decision.
+A short confirmation can settle a proposal. Then cite the assistant_statement that made the proposal as well as the user's acceptance and each later qualification. Never treat an unaccepted suggestion or question as a decision.
 Preserve the original language. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
 Extract only settled, reusable knowledge. Return {{"facts":[]}} for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
 source_refs must be ids that appear in the input. Do not invent ids.
@@ -63,7 +63,9 @@ The agent may already have saved part of a turn. Do not restate those facts, but
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
 Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
 One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there.
-A user's preference about this project has subject=user. For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
+Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=preference and subject=user, even when it only applies to this project.
+If they state how the project works or decide a rule ("must", "always", "only", "uses", 统一, 固定, 一律, 必须, or accepting a proposal), use kind=constraint and subject=project.
+Write separate facts for rules that could change on their own, even if said in one sentence. Never split a rule from its own limits, exceptions or included cases ("only on weekdays", "drafts excluded", "applies to archived files too"). For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
 Never extract health, money, relationship, belief, legal or identity-document details.
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
 markers are distinctive words (names, hostnames, code names) that would reveal this fact if they appeared elsewhere.
