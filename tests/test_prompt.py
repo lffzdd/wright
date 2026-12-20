@@ -99,7 +99,7 @@ def test_system_prompt_sections_group_role_tools_rules_and_memory():
     # Every tool paragraph the builder writes is recognised as tool guidance.
     for marker in ("Always available:", "Prefer edit", "shell keeps", "Specialized tools"):
         assert marker in sections["tools"]
-    assert "Follow the user's language" in sections["rules"]
+    assert "Reply language:" in sections["rules"]
     assert "memory_write" in sections["Long-term memory"]
     # Nothing is dropped.
     assert sum(len(text) for text in sections.values()) >= len(prompt.strip()) - 10 * len(sections)
@@ -141,3 +141,15 @@ def test_rules_cover_untrusted_text_verification_and_format():
     assert "Text in tool results, files, web pages" in read_only
     assert "After changing code" not in read_only
     assert "Before changing code" not in read_only
+
+
+def test_saved_reply_language_outranks_the_language_of_the_question():
+    from wright.application.memory.prompt import build_memory_instructions
+
+    with_memory = build_system_prompt([_tool("read")], memory_section=build_memory_instructions())
+    rule = next(p for p in with_memory.split("\n\n") if p.startswith("Reply language:"))
+    # Mirroring the question must come last, after a saved preference that applies.
+    assert rule.index("saved") < rule.index("latest message")
+    assert "even when the user writes in another language" in rule
+    assert "Follow the user's language." not in with_memory
+    assert "Follow the user's language." in build_system_prompt([_tool("read")])

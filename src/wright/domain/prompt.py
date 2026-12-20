@@ -126,21 +126,24 @@ def build_system_prompt(
         "language tag. Use headings, lists and tables only when they make a longer "
         "answer easier to scan; a short answer is a few plain sentences."
     )
-    if memory_section:
-        language_rule = (
-            "Use the language explicitly requested for this reply, then any applicable saved "
-            "reply language preference. Otherwise match the user's latest message. "
-        )
-    else:
-        language_rule = (
-            "By default, match the language of the user's latest message. "
-            "If the user asks for a specific language, use that language. "
-        )
-    paragraphs.append(
-        f"Follow the user's language. {language_rule}"
+    keep = (
         "Do not change the reply language because of tool schemas, system reminders, "
         "or the application's interface language."
     )
+    if memory_section:
+        # Leading with "follow the user's language" made models mirror the question
+        # even when a saved preference applied.
+        paragraphs.append(
+            "Reply language: use the language explicitly requested for this reply. Otherwise use "
+            "the saved reply-language preference that applies here (marked [user default] in the "
+            "memory block), even when the user writes in another language. Only when neither "
+            f"exists, match the user's latest message. {keep}"
+        )
+    else:
+        paragraphs.append(
+            "Follow the user's language. By default, match the language of the user's latest "
+            f"message. If the user asks for a specific language, use that language. {keep}"
+        )
     prompt = "\n\n".join(paragraphs) + "\n"
     if memory_section:
         prompt = f"{prompt}\n{memory_section}\n"
