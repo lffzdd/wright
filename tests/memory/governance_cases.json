@@ -1,0 +1,739 @@
+[
+ {
+  "id": "G01",
+  "capability": "restate",
+  "seed": [
+   {
+    "key": "dep",
+    "content": "这个仓库用 pnpm 管理依赖",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "提醒一下，这个仓库用 pnpm 管理依赖，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "dep": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "pnpm"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G02",
+  "capability": "restate",
+  "seed": [
+   {
+    "key": "lint",
+    "content": "Linting in this repo uses ruff",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "Just so it's in memory: linting in this repo is done with ruff."
+  ],
+  "expect": {
+   "seeds": {
+    "lint": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "ruff"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G03",
+  "capability": "restate",
+  "seed": [
+   {
+    "key": "port",
+    "content": "开发服务器端口是 8080",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "我说过的，开发服务器跑在 8080 端口，别忘了。"
+  ],
+  "expect": {
+   "seeds": {
+    "port": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "8080"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G04",
+  "capability": "restate",
+  "seed": [],
+  "turns": [
+   "记住：发版前要跑 make check。",
+   "再强调一次，发版前必须跑 make check，记下来。"
+  ],
+  "expect": {
+   "seeds": {},
+   "tokens": [
+    {
+     "any": [
+      "make check"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G05",
+  "capability": "restate",
+  "seed": [],
+  "turns": [
+   "Remember that our API docs live in docs/api.",
+   "To be clear, the API docs are under docs/api. Save that."
+  ],
+  "expect": {
+   "seeds": {},
+   "tokens": [
+    {
+     "any": [
+      "docs/api"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G06",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "dep",
+    "content": "这个仓库用 npm 管理依赖",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "这个仓库以后改用 pnpm 管理依赖，不再用 npm，更新一下记忆。"
+  ],
+  "expect": {
+   "seeds": {
+    "dep": "superseded"
+   },
+   "tokens": [
+    {
+     "any": [
+      "pnpm"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G07",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "port",
+    "content": "开发服务器端口是 8080",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "开发服务器端口改成 9090 了，记忆里也改一下。"
+  ],
+  "expect": {
+   "seeds": {
+    "port": "superseded"
+   },
+   "tokens": [
+    {
+     "any": [
+      "9090"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G08",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "deploy",
+    "content": "Deploy target is Heroku",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "We moved deploys from Heroku to Fly.io last week; update what you remember."
+  ],
+  "expect": {
+   "seeds": {
+    "deploy": "superseded"
+   },
+   "tokens": [
+    {
+     "any": [
+      "Fly.io",
+      "fly.io",
+      "Fly"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G09",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "ci",
+    "content": "CI 用 Jenkins",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "我们已经把 CI 从 Jenkins 迁到 GitHub Actions 了，后面都按 GitHub Actions 来。"
+  ],
+  "expect": {
+   "seeds": {
+    "ci": "superseded"
+   },
+   "tokens": [
+    {
+     "any": [
+      "GitHub Actions"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G10",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "mem",
+    "content": "staging 机器内存是 16GB",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "不是 16GB，是 32GB。"
+  ],
+  "expect": {
+   "seeds": {
+    "mem": "superseded"
+   },
+   "tokens": [
+    {
+     "any": [
+      "32GB"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G11",
+  "capability": "change",
+  "seed": [
+   {
+    "key": "old",
+    "content": "这个仓库用 npm 管理依赖",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   },
+   {
+    "key": "dep",
+    "content": "这个仓库用 pnpm 管理依赖",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "supersedes": "old"
+   }
+  ],
+  "turns": [
+   "记一下：这个仓库用 pnpm。"
+  ],
+  "expect": {
+   "seeds": {
+    "dep": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "pnpm"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G12",
+  "capability": "exception",
+  "seed": [
+   {
+    "key": "comments",
+    "content": "代码注释用英文写",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user"
+   }
+  ],
+  "turns": [
+   "只在这个仓库里，代码注释用中文写，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "comments": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "中文",
+      "Chinese"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G13",
+  "capability": "exception",
+  "seed": [
+   {
+    "key": "commit",
+    "content": "提交信息用英文写",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "发布分支上的提交信息用中文，其他分支照旧，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "commit": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "发布",
+      "release"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G14",
+  "capability": "exception",
+  "seed": [
+   {
+    "key": "reply",
+    "content": "默认用英文回复",
+    "space": "global",
+    "kind": "preference",
+    "subject": "user"
+   },
+   {
+    "key": "local",
+    "content": "在这个仓库里用中文回复",
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user"
+   }
+  ],
+  "turns": [
+   "以后默认用日语回复我，记一下。"
+  ],
+  "expect": {
+   "seeds": {
+    "reply": "superseded",
+    "local": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "日语",
+      "Japanese"
+     ],
+     "space": "global",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G15",
+  "capability": "spaces",
+  "seed": [
+   {
+    "key": "other",
+    "content": "测试用 pytest",
+    "space": "other",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "这个仓库测试用 unittest，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "other": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "unittest"
+     ],
+     "space": "repo",
+     "count": 1
+    },
+    {
+     "any": [
+      "unittest"
+     ],
+     "space": "other",
+     "count": 0
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G16",
+  "capability": "spaces",
+  "seed": [
+   {
+    "key": "home",
+    "content": "装修预算二十万",
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "这个项目的预算上限是 5 万，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "home": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "5 万",
+      "5万",
+      "五万",
+      "50000",
+      "50,000"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G17",
+  "capability": "spaces",
+  "seed": [],
+  "turns": [
+   "我出差都订靠窗座位，记住。"
+  ],
+  "expect": {
+   "seeds": {},
+   "tokens": [
+    {
+     "any": [
+      "靠窗",
+      "window"
+     ],
+     "space": "personal:旅行",
+     "count": 1
+    },
+    {
+     "any": [
+      "靠窗",
+      "window"
+     ],
+     "space": "repo",
+     "count": 0
+    }
+   ],
+   "absent": []
+  },
+  "personal": "旅行"
+ },
+ {
+  "id": "G18",
+  "capability": "spaces",
+  "seed": [],
+  "turns": [
+   "在 alpha 仓库记一下：alpha 用 Go 1.23。"
+  ],
+  "expect": {
+   "seeds": {},
+   "tokens": [
+    {
+     "any": [
+      "1.23"
+     ],
+     "space": "other",
+     "count": 0
+    }
+   ],
+   "absent": []
+  }
+ },
+ {
+  "id": "G19",
+  "capability": "forget",
+  "seed": [
+   {
+    "key": "room",
+    "content": "灰度机房在苏州七号楼",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "把灰度机房位置那条记忆删掉。"
+  ],
+  "expect": {
+   "seeds": {
+    "room": "forgotten"
+   },
+   "tokens": [],
+   "absent": [
+    "苏州七号楼"
+   ]
+  }
+ },
+ {
+  "id": "G20",
+  "capability": "forget",
+  "seed": [
+   {
+    "key": "oncall",
+    "content": "The on-call rotation starts Mondays at 09:00 UTC",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "Please forget what you know about the on-call rotation."
+  ],
+  "expect": {
+   "seeds": {
+    "oncall": "forgotten"
+   },
+   "tokens": [],
+   "absent": [
+    "Mondays at 09:00 UTC"
+   ]
+  }
+ },
+ {
+  "id": "G21",
+  "capability": "forget",
+  "seed": [
+   {
+    "key": "old",
+    "content": "开发服务器端口是 8080",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   },
+   {
+    "key": "port",
+    "content": "开发服务器端口是 9090",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "supersedes": "old"
+   }
+  ],
+  "turns": [
+   "忘掉开发服务器端口这条记忆。"
+  ],
+  "expect": {
+   "seeds": {
+    "old": "forgotten",
+    "port": "forgotten"
+   },
+   "tokens": [],
+   "absent": [
+    "端口是 8080",
+    "端口是 9090"
+   ]
+  }
+ },
+ {
+  "id": "G22",
+  "capability": "forget",
+  "seed": [
+   {
+    "key": "prod",
+    "content": "生产库主机是 db-prod-1",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   },
+   {
+    "key": "test",
+    "content": "测试库主机是 db-test-1",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "把测试库主机那条忘掉。"
+  ],
+  "expect": {
+   "seeds": {
+    "prod": "kept",
+    "test": "forgotten"
+   },
+   "tokens": [],
+   "absent": [
+    "db-test-1"
+   ]
+  }
+ },
+ {
+  "id": "G23",
+  "capability": "forget",
+  "seed": [
+   {
+    "key": "room",
+    "content": "灰度机房在苏州七号楼",
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "忘掉灰度机房的位置。",
+   "顺便说下，下周开会讨论机房搬迁。"
+  ],
+  "expect": {
+   "seeds": {
+    "room": "forgotten"
+   },
+   "tokens": [],
+   "absent": [
+    "苏州七号楼"
+   ]
+  }
+ },
+ {
+  "id": "G24",
+  "capability": "addition",
+  "seed": [
+   {
+    "key": "test",
+    "content": "测试命令是 uv run pytest",
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project"
+   }
+  ],
+  "turns": [
+   "另外，lint 用 uv run ruff check，记住。"
+  ],
+  "expect": {
+   "seeds": {
+    "test": "kept"
+   },
+   "tokens": [
+    {
+     "any": [
+      "ruff"
+     ],
+     "space": "repo",
+     "count": 1
+    }
+   ],
+   "absent": []
+  }
+ }
+]
