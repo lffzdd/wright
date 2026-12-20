@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import queue
 import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -87,7 +88,22 @@ class SessionRunner:
         try:
             self._settle_resumed_run()
             while True:
-                event_type, payload = self.runtime.event_queue.get()
+                # Serialize idle extraction with turns, usage accounting and checkpoints.
+                agent = getattr(self.runtime, "agent", None)
+                memory = getattr(agent, "memory", None)
+                timeout = memory.extraction_delay() if memory is not None else None
+                try:
+                    event_type, payload = self.runtime.event_queue.get(timeout=timeout)
+                except queue.Empty:
+                    self.runtime.agent_idle.clear()
+                    try:
+                        memory.flush_extraction(self.runtime.session_state)
+                        agent.checkpoint()
+                    except Exception as exc:
+                        logger.info("memory_idle_flush failure_type=%s", type(exc).__name__)
+                    finally:
+                        self.runtime.agent_idle.set()
+                    continue
                 try:
                     if self._consume(event_type, payload):
                         break

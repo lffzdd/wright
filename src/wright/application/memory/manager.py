@@ -30,8 +30,8 @@ from ...domain.policy.memory import (
 )
 from ...domain.policy.memory.project_scope import requested_repo_spaces
 from .dto import MemoryContextDTO
-from .episode import snapshot_from_session
-from .extract import extract_from_snapshot
+from .episode import episode_id_for_root_run, snapshot_from_session
+from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extraction
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
 from .prompt import PAUSED_NOTICE, build_memory_instructions
@@ -47,6 +47,7 @@ from .turn_snapshot import (
     live_agent_tasks,
     real_user_texts,
     sync_snapshot_agents,
+    turn_forgot_memory,
     turn_pauses_memory,
     turn_tool_texts,
     turn_topic_request,
@@ -94,6 +95,8 @@ class MemoryManager:
         self._session_state: Any = None
         self._recall_by_turn: dict[str, MemoryContextDTO] = {}
         self._consolidated = False
+        self._batch: dict[str, ExtractionTurn] = {}
+        self._extract_at: float | None = None
 
     @property
     def current_project_id(self) -> str:
@@ -401,7 +404,7 @@ class MemoryManager:
         except Exception as exc:
             logger.info("memory_extract failure_type=%s", type(exc).__name__)
             return 0
-        return self._extract_snapshot(session_state, snapshot)
+        return self._extract_snapshot(session_state, snapshot, immediate=True)
 
     def record_episode(
         self, session_state: Any, final_answer: str | None
@@ -433,6 +436,8 @@ class MemoryManager:
             session_state, final_answer, termination_reason
         )
         episode_id = None
+        if snapshot is None and turn_forgot_memory(session_state):
+            self._cancel_extraction(session_state)
         if snapshot is None or not kept:
             pending = False
         elif pending:
@@ -457,7 +462,7 @@ class MemoryManager:
         if extract_semantic and snapshot is not None:
             if pending:
                 self._defer_extract(session_state, snapshot)
-            else:
+            elif episode_id:
                 extracted = self._extract_snapshot(session_state, snapshot)
         return {
             "episode_id": episode_id,
@@ -494,6 +499,8 @@ class MemoryManager:
 
     def recover_pending(self, session_state: Any) -> None:
         """Finish snapshots whose agents are already terminal. Keep the rest."""
+        if self.auto_extract and not self._batch:
+            self._restore_batch(session_state)
         for snapshot in list(getattr(session_state, "pending_episode_finalizes", [])):
             root_turn_id = str(snapshot.get("root_turn_id") or "")
             sync_snapshot_agents(snapshot, session_state)
@@ -575,34 +582,122 @@ class MemoryManager:
             attempts=0,
         )
 
-    def _extract_snapshot(self, session_state: Any, snapshot: dict[str, Any]) -> int:
+    def _cancel_extraction(self, session_state: Any) -> None:
+        # An unlinked earlier turn could reintroduce the forgotten detail.
+        for snapshot in getattr(session_state, "pending_episode_finalizes", ()):
+            snapshot.pop("extract_requested", None)
+        roots = [
+            root for root, receipt in getattr(session_state, "semantic_extract_receipts", {}).items()
+            if receipt.get("status") in {"queued", "deferred"}
+        ]
+        if roots:
+            self._record_extraction(session_state, roots, ExtractOutcome("skipped", ("forgotten",)))
+        self._batch.clear()
+        self._extract_at = None
+
+    def _prepare_turn(self, snapshot: dict[str, Any]) -> ExtractionTurn | ExtractOutcome:
+        try:
+            return prepare_extraction(snapshot, self.service, self.extract_policy)
+        except Exception as exc:
+            return ExtractOutcome("failed", (type(exc).__name__,))
+
+    def _extract_snapshot(self, session_state: Any, snapshot: dict[str, Any], *, immediate: bool = False) -> int:
         if not self.auto_extract:
             self.meter.record_model_call("extraction", status="skipped", reason_codes=("disabled",), attempts=0)
             return 0
-        root_run_id = str(snapshot.get("episode", {}).get("root_run_id") or "")
-        existing = self._receipt(session_state, root_run_id)
-        if existing is not None and existing.get("status") != "deferred":
-            self.meter.record_model_call(
-                "extraction",
-                status="skipped",
-                reason_codes=("already_recorded",),
-                attempts=0,
-            )
-            written = existing.get("written") or 0
-            return written if isinstance(written, int) else 0
-        outcome = extract_from_snapshot(
-            snapshot,
-            query=self._side_query,
-            directory=self.directory,
-            service=self.service,
-            policy=self.extract_policy,
-        )
-        self._store_receipt(session_state, root_run_id, {
-            "status": outcome.status,
-            "reason_codes": list(outcome.reason_codes),
-            "written": outcome.written,
-            "root_run_id": root_run_id,
+        root = str(snapshot.get("episode", {}).get("root_run_id") or "")
+        existing = self._receipt(session_state, root)
+        if existing and existing.get("status") != "deferred":
+            if immediate and existing["status"] == "queued":
+                return self.flush_extraction(session_state)
+            return existing.get("written", 0)
+        turn = self._prepare_turn(snapshot)
+        if isinstance(turn, ExtractOutcome):
+            self._record_extraction(session_state, [root], turn)
+            return 0
+        if turn.project_id != self.current_project_id or turn.session_id != session_state.session_id:
+            self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("invalid_batch_scope",)))
+            return 0
+        self._batch[root] = turn
+        self._store_receipt(session_state, root, {
+            "status": "queued", "root_run_id": root, "reason_codes": [], "written": 0,
         })
+        self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
+        if immediate or self.extract_policy.full(len(self._batch), sum(t.tokens for t in self._batch.values())):
+            return self.flush_extraction(session_state)
+        return 0
+
+    def _restore_batch(self, session_state: Any) -> None:
+        """Checkpoints contain only receipts. Recover evidence from its original episode."""
+        receipts = getattr(session_state, "semantic_extract_receipts", {})
+        for root, receipt in receipts.items():
+            if receipt.get("status") != "queued":
+                continue
+            try:
+                episode = self.service.get_episode(episode_id_for_root_run(root))
+            except Exception as exc:
+                self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
+                continue
+            if (not episode or episode.session_id != session_state.session_id
+                    or episode.project_id != self.current_project_id or episode.root_run_id != root):
+                self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
+                continue
+            turn = self._prepare_turn({"episode": episode.to_dict()})
+            if isinstance(turn, ExtractOutcome):
+                self._record_extraction(session_state, [root], turn)
+                continue
+            self._batch[root] = turn
+        if self._batch:
+            self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
+
+    def extraction_delay(self) -> float | None:
+        """The session worker owns model calls and receipt updates, including on idle."""
+        if self._extract_at is None:
+            return None
+        return max(0.0, self._extract_at - time.monotonic())
+
+    def flush_extraction(self, session_state: Any) -> int:
+        """Drain an incremental window once. A forgotten source cannot be sent again."""
+        pending, self._batch = self._batch, {}
+        self._extract_at = None
+        turns = []
+        if not pending:
+            return 0
+        # Receipts follow user turns even when agents finish out of order.
+        # Rewinding drops the receipts for discarded runs.
+        for root, receipt in session_state.semantic_extract_receipts.items():
+            if root not in pending or receipt.get("status") != "queued":
+                continue
+            turn = pending[root]
+            try:
+                available = (
+                    self.auto_extract
+                    and turn.session_id == session_state.session_id
+                    and turn.project_id == self.current_project_id
+                    and not self.service.was_forgotten(turn.episode_id)
+                )
+            except Exception as exc:
+                self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
+                continue
+            if not available:
+                self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
+            else:
+                turns.append(turn)
+        if not turns:
+            return 0
+        outcome = extract_batch(turns, query=self._side_query, service=self.service)
+        self._record_extraction(session_state, [t.root_run_id for t in turns], outcome)
+        return outcome.written
+
+    def _record_extraction(self, session_state: Any, roots: list[str], outcome: ExtractOutcome) -> None:
+        # Charge the batch once, on its closing turn.
+        for root in roots:
+            self._store_receipt(session_state, root, {
+                "status": outcome.status,
+                "reason_codes": list(outcome.reason_codes),
+                "written": outcome.written if root == roots[-1] else 0,
+                "root_run_id": root,
+            })
         self.meter.record_model_call(
             "extraction",
             status=outcome.status,
@@ -613,7 +708,6 @@ class MemoryManager:
             usage=outcome.usage,
             written=outcome.written,
         )
-        return outcome.written
 
     def _receipt(self, session_state: Any, root_run_id: str) -> dict[str, Any] | None:
         if not root_run_id:
@@ -667,6 +761,7 @@ class MemoryManager:
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome),
+            continuing_dialogue=bool(self._batch),
         )
         if not decision.keep:
             self._drop_pending(session_state, episode.root_run_id)
@@ -689,6 +784,7 @@ class MemoryManager:
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome),
+            continuing_dialogue=bool(self._batch),
         )
         if not decision.keep:
             self._drop_pending(session_state, episode.root_run_id)

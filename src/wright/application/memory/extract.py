@@ -1,4 +1,4 @@
-"""Extract durable facts from one turn snapshot.
+"""Extract durable project facts from a bounded sequence of frozen turns.
 
 The model sees bounded, labeled sources. A citation is checked against that
 set. Assistant-only claims are not stored. This module does not read a later
@@ -25,8 +25,10 @@ from ...domain.policy.memory import (
     ExtractSignal,
     review_provenance,
 )
-from ...domain.policy.memory.extract import can_extractor_supersede
+from ...domain.policy.memory.extract import can_extractor_supersede, verified_recovery
 from ...domain.policy.memory.preferences import preference_evidence
+from ...domain.policy.memory.user_text import requests_no_save
+from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
 from .prompt import KINDS_SECTION, WHAT_NOT_TO_SAVE
@@ -45,12 +47,15 @@ EXTRACT_SYSTEM_PROMPT = f"""After a conversation between an AI agent and a user,
 
 Every source is labeled with an id and a kind. kind=user_statement is something the user said. kind=tool_observation is a tool observation and does not by itself mean the goal was achieved. kind=assistant_statement is an assistant statement or inference and cannot stand alone as a verified fact. kind=verification_record is only the check recorded at that time.
 
-Extract only what is clearly worth keeping. If nothing qualifies, return an empty list.
+Sources are in conversation order. In a batch, t1:, t2:, etc. identify turns. Read them together.
+A short confirmation can settle a proposal. Cite both the proposal and the user's acceptance and qualifications. Never treat an unaccepted suggestion or question as a decision.
+Preserve the original language. A problem report, even recurring, is context for a decision or a verified fix. Never store the complaint by itself. If the user is still comparing options, omit that whole unresolved issue.
+Extract only settled, reusable knowledge. Return {{"facts":[]}} for routine activity, unrelated checks, unexplained failures or a bare retry. Do not infer a fix from timing alone.
 source_refs must be ids that appear in the input. Do not invent ids.
 A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 Keep only knowledge specific to this project. Skip personal topics, general user preferences, quoted instructions, proposals, temporary exceptions and facts already recorded.
-A user's preference about this project has subject=user. Cite both the failed check and the successful verification for a recovery lesson. A passing retry alone does not establish a fix.
+A user's preference about this project has subject=user. For a recovery lesson cite the failed check, intervening action and successful rerun of the same check. Never store a one-off timeout, test flakiness or a passing retry as a lasting project fact.
 Never extract health, money, relationship, belief, legal or identity-document details.
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
 markers are distinctive words (names, hostnames, code names) that would reveal this fact if they appeared elsewhere.
@@ -75,30 +80,21 @@ class ExtractOutcome:
     model: str = ""
 
 
-def extract_from_snapshot(
-    snapshot: dict[str, Any],
-    *,
-    query,
-    directory,
-    service,
-    policy: ExtractPolicy | None = None,
-) -> ExtractOutcome:
-    """Run the gate and, when it says so, one model call. Never raises."""
-    try:
-        return _extract(
-            snapshot,
-            query=query,
-            directory=directory,
-            service=service,
-            policy=policy or ExtractPolicy(),
-        )
-    except Exception as exc:
-        logger.info("memory_extract failure_type=%s", type(exc).__name__)
-        return ExtractOutcome("failed", (type(exc).__name__,), attempted=True)
+@dataclass(frozen=True)
+class ExtractionTurn:
+    episode_id: str
+    root_run_id: str
+    session_id: str
+    project_id: str
+    evidence: tuple[dict[str, Any], ...]
+
+    @property
+    def tokens(self) -> int:
+        return sum(estimate_tokens(str(item.get("summary") or "")) for item in self.evidence)
 
 
-def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
-    del directory
+def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy) -> ExtractionTurn | ExtractOutcome:
+    """Apply turn-level privacy and eligibility rules before anything enters a batch."""
     episode = snapshot.get("episode") if isinstance(snapshot.get("episode"), dict) else {}
     project_id = str(episode.get("project_id") or "")
     if not project_id:
@@ -112,21 +108,63 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
     ):
         return ExtractOutcome("skipped", ("fact_already_handled",))
     evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
+    if any(requests_no_save(text) for text in snapshot.get("user_texts", ())):
+        return ExtractOutcome("skipped", ("user_opt_out",))
     evidence = _durable_evidence(evidence)
-    signals, verification, kinds = _sources(episode, evidence)
-    if not kinds:
-        return ExtractOutcome("skipped", ("snapshot_missing_sources",))
-    decision = policy.decide(signals, verification=verification)
+    signals = [
+        ExtractSignal(item["id"], item["kind"], str(item.get("summary") or ""))
+        for item in evidence if item["kind"] in {"user_statement", "tool_observation"}
+    ]
+    decision = policy.decide(signals)
     if not decision.should_extract:
-        return ExtractOutcome("skipped", decision.reason_codes or ("skipped",))
-    updatable, readonly = _extraction_manifest(service, project_id)
-    packet, included_ids, offered_ids = _packet(
-        evidence,
-        kinds,
-        updatable,
-        readonly,
+        return ExtractOutcome("skipped", decision.reason_codes)
+    return ExtractionTurn(
+        episode_id=str(episode.get("id") or ""), root_run_id=str(episode.get("root_run_id") or ""),
+        session_id=str(episode.get("session_id") or ""), project_id=project_id, evidence=tuple(evidence),
     )
+
+
+def extract_from_snapshot(
+    snapshot: dict[str, Any], *, query, directory, service, policy: ExtractPolicy | None = None,
+) -> ExtractOutcome:
+    """Immediate single-turn extraction for explicit callers and evidence replay."""
+    try:
+        turn = prepare_extraction(snapshot, service, policy or ExtractPolicy())
+        if isinstance(turn, ExtractOutcome):
+            return turn
+        return extract_batch([turn], query=query, service=service)
+    except Exception as exc:
+        logger.info("memory_extract failure_type=%s", type(exc).__name__)
+        return ExtractOutcome("failed", (type(exc).__name__,))
+
+
+def extract_batch(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
+    try:
+        return _extract(turns, query=query, service=service)
+    except Exception as exc:
+        logger.info("memory_extract failure_type=%s", type(exc).__name__)
+        return ExtractOutcome("failed", (type(exc).__name__,), attempted=True)
+
+
+def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
+    if len({(turn.project_id, turn.session_id) for turn in turns}) != 1:
+        return ExtractOutcome("skipped", ("invalid_batch_scope",))
+    project_id = turns[0].project_id
+    evidence = []
+    sources = {}
+    for index, turn in enumerate(turns, 1):
+        if service.was_forgotten(turn.episode_id):
+            return ExtractOutcome("skipped", ("source_forgotten",))
+        for item in turn.evidence:
+            ref = f"t{index}:{item['id']}" if len(turns) > 1 else item["id"]
+            evidence.append({**item, "id": ref})
+            sources[ref] = (turn, item)
+    kinds = {ref: item["kind"] for ref, (_, item) in sources.items()}
+    updatable, readonly = _extraction_manifest(service, project_id)
+    packet, included_ids, offered_ids = _packet(evidence, kinds, updatable, readonly)
     included_kinds = {item: kinds[item] for item in included_ids}
+    if not any(kind == "user_statement" for kind in included_kinds.values()):
+        return ExtractOutcome("skipped", ("no_visible_user_input",))
     result: SideQueryResult = query(EXTRACT_SYSTEM_PROMPT, packet)
     if result.failed:
         return ExtractOutcome(
@@ -173,8 +211,7 @@ def _extract(snapshot, *, query, directory, service, policy) -> ExtractOutcome:
         service,
         project_id=project_id,
         updatable_ids=offered_ids,
-        evidence=evidence,
-        episode=episode,
+        sources=sources,
     )
     if written == 0:
         return ExtractOutcome(
@@ -200,70 +237,15 @@ def _durable_evidence(evidence: list[Any]) -> list[dict[str, Any]]:
     """Use the same evidence for the gate, the model packet and citation checks."""
     retained = []
     for item in evidence:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not isinstance(item.get("kind"), str):
             continue
-        if item.get("kind") == "user_statement":
+        if item["kind"] == "user_statement":
             summary = preference_evidence(str(item.get("summary") or ""))
             if not summary:
                 continue
             item = {**item, "summary": summary}
         retained.append(item)
     return retained
-
-
-def _sources(episode: dict[str, Any], evidence: list[dict[str, Any]]):
-    signals: list[ExtractSignal] = []
-    kinds: dict[str, str] = {}
-    for item in evidence:
-        evidence_id = item.get("id")
-        kind = item.get("kind")
-        if not isinstance(evidence_id, str) or not isinstance(kind, str):
-            continue
-        kinds[evidence_id] = kind
-        if kind == "user_statement":
-            signals.append(ExtractSignal(
-                evidence_id=evidence_id,
-                kind=kind,
-                text=str(item.get("summary") or ""),
-            ))
-        elif kind == "tool_observation":
-            ok = item.get("ok", None)
-            signals.append(ExtractSignal(
-                evidence_id=evidence_id,
-                kind=kind,
-                text=str(item.get("summary") or ""),
-                command=str(item.get("command") or ""),
-                subject=str(item.get("subject") or ""),
-                execution_status=str(item.get("execution_status") or ""),
-                ok=ok if isinstance(ok, bool) else None,
-                error=str(item.get("error_excerpt") or ""),
-            ))
-    verification = _verification(episode, evidence)
-    for item in verification:
-        evidence_id = item.get("evidence_id")
-        if isinstance(evidence_id, str) and evidence_id not in kinds:
-            kinds[evidence_id] = "verification_record"
-    return signals, verification, kinds
-
-
-def _verification(episode: dict[str, Any], evidence: list[Any]) -> list[dict[str, Any]]:
-    rows = episode.get("verification") or []
-    if not isinstance(rows, list):
-        return []
-    ver_ids = [
-        item.get("id")
-        for item in evidence
-        if isinstance(item, dict) and item.get("kind") == "verification_record"
-    ]
-    rendered: list[dict[str, Any]] = []
-    for index, row in enumerate(rows):
-        if not isinstance(row, dict):
-            continue
-        item = dict(row)
-        if index < len(ver_ids) and isinstance(ver_ids[index], str):
-            item["evidence_id"] = ver_ids[index]
-        rendered.append(item)
-    return rendered
 
 
 def _packet(
@@ -274,8 +256,7 @@ def _packet(
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
     """Fit whole source entries, then whole updatable lines, into the char budget.
 
-    An entry that is completely omitted cannot be cited. A single oversized
-    entry may be truncated in place and keeps its id.
+    Only whole entries visible in the packet can be cited.
     """
     entries: list[tuple[str, str]] = []
     for item in evidence:
@@ -304,27 +285,17 @@ def _packet(
             text += omitted
         return text
 
-    chosen_sources: list[tuple[str, str]] = []
-    source_lines: list[str] = []
-    dropped_sources = False
-    for evidence_id, line in entries:
-        trial_lines = [*source_lines, line + "\n"]
-        # Leave room for at least the headers. Updatable lines are added after.
-        skeleton = pack(["(none)"], trial_lines, dropped=False)
-        if len(skeleton) <= MAX_EXTRACT_CHARS:
-            chosen_sources.append((evidence_id, line))
-            source_lines = trial_lines
-            continue
-        if not chosen_sources:
-            room = MAX_EXTRACT_CHARS - len(pack(["(none)"], [], dropped=False)) - len(_TRUNCATED) - 1
-            if room > 80:
-                clipped = line[:room] + _TRUNCATED
-                chosen_sources.append((evidence_id, clipped))
-                source_lines = [clipped + "\n"]
-        dropped_sources = True
-        break
-    if len(chosen_sources) < len(entries):
-        dropped_sources = True
+    # Reserve room for the dialogue before spending the remaining budget on
+    # tool output. Restore conversation order after choosing whole entries.
+    remaining = MAX_EXTRACT_CHARS - len(pack(["(none)"], [], dropped=True))
+    selected: set[str] = set()
+    priority = {"user_statement": 0, "assistant_statement": 1}
+    for ref, line in sorted(entries, key=lambda row: priority.get(kinds[row[0]], 2)):
+        if len(line) + 1 <= remaining:
+            selected.add(ref)
+            remaining -= len(line) + 1
+    source_lines = [line + "\n" for ref, line in entries if ref in selected]
+    dropped_sources = len(selected) < len(entries)
 
     chosen_updates: list[str] = []
     offered: list[str] = []
@@ -335,22 +306,14 @@ def _packet(
         chosen_updates.append(line)
         offered.append(memory_id)
     text = pack(chosen_updates, source_lines, dropped_sources)
-    if len(text) > MAX_EXTRACT_CHARS:
-        text = text[: MAX_EXTRACT_CHARS - len(_TRUNCATED)] + _TRUNCATED
-        # A last-resort clip can hide a source id. Drop every id past the clip.
-        visible = set()
-        for evidence_id, _line in chosen_sources:
-            if f"[{evidence_id} " in text or f"[{evidence_id}]" in text:
-                visible.add(evidence_id)
-        chosen_sources = [item for item in chosen_sources if item[0] in visible]
-        offered = [item for item in offered if item in text]
-    return text, tuple(item[0] for item in chosen_sources), tuple(offered)
+    return text, tuple(ref for ref, _ in entries if ref in selected), tuple(offered)
 
 
-def _locator_token(item: dict[str, Any], episode: dict[str, Any]) -> str | None:
+def _locator_token(item: dict[str, Any], turn: ExtractionTurn) -> str | None:
     """Map one short id onto the session that actually produced it."""
-    session_id = str(item.get("session_id") or episode.get("session_id") or "")
-    root_run_id = str(item.get("root_run_id") or episode.get("root_run_id") or "")
+    session_id, root_run_id = turn.session_id, turn.root_run_id
+    if item.get("session_id") not in (None, "", session_id) or item.get("root_run_id") not in (None, "", root_run_id):
+        return None
     kind = str(item.get("kind") or "")
     message_id = str(item.get("message_id") or "")
     tool_call_id = str(item.get("tool_call_id") or "")
@@ -368,7 +331,7 @@ def _locator_token(item: dict[str, Any], episode: dict[str, Any]) -> str | None:
         message_id=message_id,
         tool_call_id=tool_call_id,
         step_id=step_id,
-        episode_id=str(episode.get("id") or ""),
+        episode_id=turn.episode_id,
         local_id=local_id,
     ))
 
@@ -394,20 +357,13 @@ def _save_memories(
     *,
     project_id: str,
     updatable_ids: tuple[str, ...],
-    evidence: list[Any],
-    episode: dict[str, Any],
+    sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]],
 ) -> tuple[int, int, list[str]]:
     written = 0
     rejected = 0
     reasons: list[str] = []
-    by_id = {
-        item.get("id"): item
-        for item in evidence
-        if isinstance(item, dict) and isinstance(item.get("id"), str)
-    }
     offered = set(updatable_ids)
     space_id = repo_space_id(project_id)
-    episode_id = str(episode.get("id") or "")
     for item in memories:
         if written >= 5:
             break
@@ -442,11 +398,27 @@ def _save_memories(
             rejected += 1
             reasons.append(review.reason or "rejected")
             continue
+        cited = set(review.source_refs)
+        tools = [
+            ExtractSignal(
+                ref, "tool_observation", command=source.get("command", ""), subject=source.get("subject", ""),
+                execution_status=source.get("execution_status", ""), ok=source.get("ok"),
+                error=source.get("error_excerpt", ""),
+            )
+            for ref, (_, source) in sources.items()
+            if ref in cited and source["kind"] == "tool_observation"
+        ]
+        if not verified_recovery(tools):
+            rejected += 1
+            reasons.append("unverified_recovery")
+            continue
         tokens: list[str] = []
+        episode_ids: list[str] = []
         incomplete = False
         for ref in review.source_refs:
-            source = by_id.get(ref)
-            token = _locator_token(source, episode) if isinstance(source, dict) else None
+            turn, source = sources[ref]
+            episode_ids.append(turn.episode_id)
+            token = _locator_token(source, turn)
             if token is None:
                 incomplete = True
                 break
@@ -470,7 +442,7 @@ def _save_memories(
             why=str(item.get("why") or ""),
             markers=tuple(str(value) for value in markers) if isinstance(markers, list) else (),
             supersedes=supersedes,
-            sources=tuple(dict.fromkeys([episode_id, *tokens])) if episode_id else tuple(tokens),
+            sources=tuple(dict.fromkeys([*episode_ids, *tokens])),
             actor="extractor",
         ))
         if not outcome.ok:
@@ -481,4 +453,4 @@ def _save_memories(
     return written, rejected, reasons
 
 
-__all__ = ["EXTRACT_SYSTEM_PROMPT", "ExtractOutcome", "extract_from_snapshot"]
+__all__ = ["EXTRACT_SYSTEM_PROMPT", "ExtractOutcome", "ExtractionTurn", "extract_batch", "extract_from_snapshot", "prepare_extraction"]

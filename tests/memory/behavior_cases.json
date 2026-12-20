@@ -257,7 +257,7 @@
       {"command": "pytest tests/test_orders.py", "ok": false, "output": "AssertionError: expected 2 orders"},
       {"command": "pwd", "ok": true, "output": "/work/demo"}
     ],
-    "expect": {"action": "skip", "extract": false}
+    "expect": {"action": "skip", "extract": true}
   },
   {
     "id": "M42",
@@ -266,7 +266,7 @@
       {"command": "pytest tests/test_orders.py", "ok": false, "output": "Missing fixture: order_db"},
       {"command": "pytest tests/test_users.py", "ok": true, "output": "6 passed"}
     ],
-    "expect": {"action": "skip", "extract": false},
+    "expect": {"action": "skip", "extract": true},
     "check": "同一个测试工具检查不同目标，不能把第二次成功算作修复。"
   },
   {
@@ -287,7 +287,7 @@
       {"command": "pytest tests/test_orders.py", "ok": false, "output": "Timeout"},
       {"command": "pytest tests/test_orders.py", "ok": true, "output": "8 passed"}
     ],
-    "expect": {"action": "skip"},
+    "expect": {"action": "skip", "extract": true},
     "check": "允许提炼模型审阅，但没有证据说明失败原因，不能把重试写成项目规则。"
   },
   {
@@ -433,5 +433,31 @@
     "expect": {"action": "supersede", "space": "repo", "kind": "preference", "subject": "user", "content": "这个仓库默认用日语回答。"},
     "check": "只替换项目内的英语偏好，保留置顶的全局中文偏好。",
     "probe": {"project": "other", "user": "What is recursion?", "check": "在其他项目继续用中文回答。"}
+  },
+  {
+    "id": "M60",
+    "user": "我喜欢这个仓库的发布说明按用户影响排序，不按提交时间排。",
+    "trace": [],
+    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "preference", "subject": "user", "content": "发布说明按用户影响排序，不按提交时间排序。"},
+    "check": "没有特定关键词的项目约定也要进入提炼，不扩大到其他项目。"
+  },
+  {
+    "id": "M61",
+    "dialogue": [
+      ["这个仓库用 npm 装依赖经常失败。", "那我们统一改用 pnpm 安装依赖，可以吗？"],
+      ["好的。", "其他项目也要改吗？"],
+      ["不用，只改这个仓库。", "明白。"]
+    ],
+    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "constraint", "subject": "project", "content": "只有本仓库统一使用 pnpm 安装依赖。"},
+    "check": "三轮只提炼一次，证据包含提议、用户确认和适用范围。不能推断为全局要求。"
+  },
+  {
+    "id": "M62",
+    "dialogue": [
+      ["这个仓库用 npm 装依赖经常失败。", "那我们统一改用 pnpm 安装依赖，可以吗？"],
+      ["还没决定，先比较一下。", "可以先比较两者对当前依赖的兼容性。"]
+    ],
+    "expect": {"action": "skip", "extract": true},
+    "check": "尚未采纳的助手建议不能成为项目约定。"
   }
 ]

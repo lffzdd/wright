@@ -28,7 +28,12 @@ from wright.application.composition.runtime import (
     shutdown_runtime,
 )
 from wright.application.memory.dto import WriteRequest
-from wright.application.memory.extract import extract_from_snapshot
+from wright.application.memory.extract import (
+    ExtractOutcome,
+    extract_batch,
+    extract_from_snapshot,
+    prepare_extraction,
+)
 from wright.application.memory.llm_util import SideQueryResult, run_side_query
 from wright.domain.model.llm.request import ModelRequest
 from wright.domain.model.memory import EpisodeRecord, EvidenceRef
@@ -71,6 +76,33 @@ def seed(manager, item):
         raise ValueError(outcome.status)
     if confirmed:
         manager.service.confirm_fact(outcome.fact.id)
+
+
+def replay_dialogue(manager, case):
+    """Supply frozen turns with deliberately reused local evidence ids."""
+    turns = []
+    for index, (user, answer) in enumerate(case["dialogue"], 1):
+        root = f"run-{index}"
+        episode = EpisodeRecord(
+            id=f"ep-{root}", session_id="sample", root_run_id=root, project_id=manager.current_project_id,
+            goal=user, status="completed", outcome=answer, started_step=0, ended_step=1,
+            created_at=manager.service.clock().isoformat(), plan={}, tools=(), agents=(), verification=(),
+            usage={}, evidence=(
+                EvidenceRef("ev-u-1", "user_statement", "sample", root, message_id=f"u{index}", summary=user),
+                EvidenceRef("ev-a-1", "assistant_statement", "sample", root, message_id=f"a{index}", summary=answer),
+            ),
+        )
+        manager.service.save_episode(episode)
+        prepared = prepare_extraction({"episode": episode.to_dict()}, manager.service, manager.extract_policy)
+        if isinstance(prepared, ExtractOutcome):
+            raise TypeError(prepared.reason_codes)
+        turns.append(prepared)
+
+    def query(system, user):
+        return run_side_query(manager.selector_llm, system, user, model=manager.selector_llm.model)
+
+    outcome = extract_batch(turns, query=query, service=manager.service)
+    return {"extraction": [asdict(outcome)]}
 
 
 def replay(manager, case):
@@ -144,6 +176,7 @@ def turn(runtime, case):
         result["answer"] = runtime.agent.run(case["user"], max_steps=12)
     if runtime.agent.last_error:
         raise RuntimeError(runtime.agent.last_error)
+    manager.flush_extraction(session)
     result["tools"] = _tool_names(session.messages)
     result["extraction"] = [e.to_dict() for e in manager.meter.extractions]
     result["selection"] = [e.to_dict() for e in manager.meter.selections]
@@ -183,7 +216,10 @@ def run_case(case, model):
             if "written" in data:
                 seed(manager, data["written"])
             before = facts(manager)
-            row = replay(manager, data) if "trace" in data else turn(runtime, data)
+            if "dialogue" in data:
+                row = replay_dialogue(manager, data)
+            else:
+                row = replay(manager, data) if "trace" in data else turn(runtime, data)
             row.update(before=before, final=facts(manager), session=runtime.session_state.session_id,
                        project=manager.current_project_id, transport=runtime.agent.llm.transport_name)
             row["changes"] = [c.to_dict() for c in manager.service.changes()]

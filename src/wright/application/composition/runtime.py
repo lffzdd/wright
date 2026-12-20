@@ -978,6 +978,12 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         if rt.shutdown_complete.is_set():
             return
         rt.shutdown_complete.set()
+    memory = getattr(rt.agent, "memory", None)
+    if memory is not None:
+        try:
+            memory.flush_extraction(rt.session_state)
+        except Exception as exc:
+            logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
     if rt.unsubscribe_reminders is not None:
         rt.unsubscribe_reminders()
         rt.unsubscribe_reminders = None

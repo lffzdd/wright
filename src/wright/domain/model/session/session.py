@@ -623,6 +623,8 @@ class Session:
             run_ids = list(self.runs)
             for run_id in run_ids[run_ids.index(first_dropped.run_id):]:
                 del self.runs[run_id]
+                if self.semantic_extract_receipts.get(run_id, {}).get("status") == "queued":
+                    del self.semantic_extract_receipts[run_id]
         if self.active_run_id not in self.runs:
             self.active_run_id = None
 
@@ -687,6 +689,7 @@ class Session:
             agent_task_id=None,
             commands={},
             pending_episode_finalizes=[],
+            semantic_extract_receipts={},
             active_run_id=None,
             committed_turn_ids=[
                 new_prefix + item.removeprefix(old_prefix) if item.startswith(old_prefix) else item

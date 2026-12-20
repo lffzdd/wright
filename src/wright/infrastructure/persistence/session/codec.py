@@ -429,7 +429,12 @@ def _deserialize_extract_receipts(value: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(value, dict):
         return {}
     receipts: dict[str, dict[str, Any]] = {}
-    for key, item in list(value.items())[:200]:
+    # Keep outstanding work in conversation order even in long sessions.
+    ordered = sorted(
+        value.items(),
+        key=lambda pair: isinstance(pair[1], dict) and pair[1].get("status") in ("queued", "deferred"),
+    )
+    for key, item in ordered[-200:]:
         if not isinstance(key, str) or not key or not isinstance(item, dict):
             continue
         status = item.get("status")

@@ -55,11 +55,12 @@ class EpisodePolicy:
         agent_count: int,
         user_texts: Sequence[str],
         has_delivered_answer: bool,
+        continuing_dialogue: bool = False,
     ) -> EpisodeAdmission:
         """Keep work of any outcome. Otherwise keep only a substantive answer.
 
         Step count and answer length are not value signals. Blank turns and
-        pure greetings are skipped. ``user_texts`` must already be real user
+        standalone greetings are skipped. A pending dialogue can include a short confirmation. ``user_texts`` must already be real user
         input; recall, hooks, and runtime events are the caller's job to omit.
         """
         if isinstance(tool_count, bool) or not isinstance(tool_count, int) or tool_count < 0:
@@ -71,7 +72,7 @@ class EpisodePolicy:
         texts = [text for text in user_texts if isinstance(text, str)]
         if not texts or all(is_blank_user_text(text) for text in texts):
             return EpisodeAdmission(False, "blank")
-        if not any(is_substantive_user_text(text) for text in texts):
+        if not continuing_dialogue and not any(is_substantive_user_text(text) for text in texts):
             return EpisodeAdmission(False, "greeting")
         if not has_delivered_answer:
             return EpisodeAdmission(False, "no_answer")

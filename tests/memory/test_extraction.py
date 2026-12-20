@@ -25,8 +25,7 @@ def test_extraction_gate(case_id):
         signals.append(ExtractSignal(str(i), "tool_observation", command=item["command"], ok=item["ok"]))
     decision = ExtractPolicy().decide(signals)
     assert decision.should_extract is case["expect"].get("extract", False)
-    if case_id == "M43":
-        assert decision.source_refs == ("0", "1", "2")
+    assert "user" in decision.source_refs
 
 
 def test_extractor_sees_user_fact_as_read_only(tmp_path):
@@ -92,6 +91,7 @@ def test_personal_turn_never_becomes_project_episode_or_fact(tmp_path, scenario)
     manager.finalize_turn(session, "知道了，厨房台面是哑光白色。", extract_semantic=True)
     assert manager.service.list_episodes() == []
     assert not session.pending_episode_finalizes
+    manager.flush_extraction(session)
     manager._side_query.assert_not_called()
 
 
@@ -102,6 +102,7 @@ def test_successful_fact_operation_skips_reextraction_but_keeps_episode(tmp_path
     session = _finished_turn(tmp_path, [(ToolCall(name, {}, "c"), ToolResult.success({}))])
     manager.finalize_turn(session, "已处理", extract_semantic=True)
     assert len(manager.service.list_episodes()) == 1
+    manager.flush_extraction(session)
     manager._side_query.assert_not_called()
 
 
@@ -114,10 +115,10 @@ def test_explicit_project_write_inside_personal_space(tmp_path):
 
 
 @pytest.mark.parametrize("case_id", ["M06", "M11", "M21", "M22", "M23", "M45"])
-def test_only_own_durable_statements_open_extraction(case_id):
+def test_value_is_left_to_the_model_but_explicit_opt_out_still_wins(case_id):
     case = CASES[case_id]
     signal = ExtractSignal("ev-u", "user_statement", text=case["user"])
-    assert ExtractPolicy().decide([signal]).should_extract is (case["expect"]["action"] == "create")
+    assert ExtractPolicy().decide([signal]).should_extract is (case_id != "M21")
 
 
 def test_no_reextraction_after_deferred_update_at_end_of_long_turn(tmp_path):
@@ -127,6 +128,7 @@ def test_no_reextraction_after_deferred_update_at_end_of_long_turn(tmp_path):
     actions.append((ToolCall("call_tool", {"name": "memory_update", "arguments": {}}, "last"), ToolResult.success()))
     session = _finished_turn(tmp_path, actions)
     manager.finalize_turn(session, "已处理", extract_semantic=True)
+    manager.flush_extraction(session)
     manager._side_query.assert_not_called()
 
 
@@ -135,6 +137,7 @@ def test_failed_project_write_does_not_count_as_success(tmp_path):
     manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
     session = _finished_turn(tmp_path, [(ToolCall("memory_write", {}, "c"), ToolResult.fail("invalid kind"))])
     manager.finalize_turn(session, "未保存", extract_semantic=True)
+    manager.flush_extraction(session)
     manager._side_query.assert_called_once()
 
 

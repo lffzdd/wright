@@ -482,3 +482,24 @@ def test_no_interjections_for_child_sessions(tmp_path):
     service.submit("text", "a")
 
     assert service.take_interjections() == []
+
+
+def test_idle_session_flushes_memory_on_its_worker_and_checkpoints_once():
+    runtime = _runtime()
+    flushed = threading.Event()
+    calls = []
+
+    def flush(session):
+        calls.append((session.session_id, threading.current_thread()))
+
+    runtime.agent.memory = SimpleNamespace(
+        extraction_delay=lambda: None if calls else 0.01, flush_extraction=flush,
+    )
+    runtime.agent.checkpoint = flushed.set
+    service = SessionService(runtime, shutdown=lambda _: None)
+    service.start()
+    try:
+        assert flushed.wait(1)
+        assert calls == [("session", service.runner.thread)]
+    finally:
+        assert service.close(wait_timeout=1)

@@ -40,7 +40,7 @@ uv run python scripts/live_models.py --runs 1
 - 子 Agent 和多 Agent：[docs/architecture/multiagent-control-plane.md](docs/architecture/multiagent-control-plane.md)
 - Agent 和 Shell 任务的统一控制入口：[docs/architecture/unified-task-runtime.md](docs/architecture/unified-task-runtime.md)
 - 定时任务和调度：[docs/architecture/long-running-autonomy.md](docs/architecture/long-running-autonomy.md)
-- 长期记忆和出口检查：[docs/architecture/memory.md](docs/architecture/memory.md)
+- 长期记忆和出口检查：[docs/architecture/memory.md](docs/architecture/memory.md)。接续记忆系统工作时，先看 [记忆路线图与下一步](BACKLOG.md#记忆)，并对照当前代码和工作区改动核实进度。
 - Skills 和知识检索：[docs/architecture/skills-and-knowledge.md](docs/architecture/skills-and-knowledge.md)
 - 生命周期钩子和 trace：[docs/architecture/lifecycle-hooks-and-traces.md](docs/architecture/lifecycle-hooks-and-traces.md)
 - Web 控制台访问、会话 worktree、MCP 图片产物、界面语言：[docs/architecture/web-console.md](docs/architecture/web-console.md)

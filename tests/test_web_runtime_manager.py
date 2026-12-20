@@ -553,6 +553,10 @@ def offline_manager(monkeypatch, tmp_path):
         context_limit = 128_000
 
         def __call__(self, *_args, **_kwargs):
+            if _kwargs.get("response_format") == {"type": "json_object"}:
+                calls.append("extraction")
+                yield response(content='{"facts":[]}')
+                return
             calls.append("model")
             yield response(content="offline response")
 
@@ -593,7 +597,7 @@ def test_history_resumes_same_conversation_and_only_executes_after_send(offline_
     manager.close(session_id)
     preview = manager.preview(session_id)
     assert preview["session"]["active"] is False
-    assert calls == ["model"]
+    assert calls == ["model", "extraction"]  # Closing flushes the outstanding turn.
     # The saved request breakdown must reach the read-only preview, or the
     # Context panel reports the session as having no statistics.
     saved_breakdown = dict(preview["context_breakdown"])
@@ -609,12 +613,12 @@ def test_history_resumes_same_conversation_and_only_executes_after_send(offline_
     assert restored.runtime.session_state.authorization.permission_mode == original_state.authorization.permission_mode
     assert "remember this context" in str(restored.snapshot()["timeline"])
     assert "offline response" in str(restored.snapshot()["timeline"])
-    assert calls == ["model"]  # Opening is never an implicit model turn.
+    assert calls == ["model", "extraction"]  # Opening is never an implicit model turn.
 
     restored.submit("continue this conversation", "second-command")
     restored.submit("continue this conversation", "second-command")
     _wait_completed(restored, "second-command")
-    assert calls == ["model", "model"]
+    assert calls == ["model", "extraction", "model"]
     assert {row["session_id"] for row in manager.list_sessions()} == {session_id}
 
 
@@ -762,6 +766,7 @@ def test_rewind_resends_the_original_message_after_dropping_its_turn(offline_man
     assert calls == ["model"] * 3
     state = handle.runtime.session_state
     assert [run.goal for run in state.runs.values()] == ["first", "second"]
+    assert set(state.semantic_extract_receipts) == set(state.runs)
     # The rewound history is what a resumed session sees.
     manager.close(handle.session_id)
     assert _texts(manager.create(resume=handle.session_id)) == _texts(handle)
@@ -811,7 +816,9 @@ def test_fork_opens_a_new_session_with_history_up_to_the_chosen_turn(offline_man
     fork.submit("branch", "c3")
     _wait_completed(fork, "c3")
     assert _texts(fork) == ["first", "offline response", "branch", "offline response"]
-    assert calls == ["model"] * 3
+    # Capacity eviction closes the source and extracts both turns once.
+    assert calls == ["model", "model", "extraction", "model"]
+    assert len(fork.runtime.session_state.semantic_extract_receipts) == 1
     original = manager.preview(source_id)
     assert [item["text"] for item in original["timeline"] if item["kind"] == "text"] == [
         "first", "offline response", "second", "offline response",

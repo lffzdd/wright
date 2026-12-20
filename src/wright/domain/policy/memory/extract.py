@@ -1,41 +1,23 @@
 """Extraction gate and provenance review for automatic fact extraction.
 
 The gate is pure rules and never calls a model. A positive decision only means
-"worth one extraction call"; the model may still return nothing. Provenance
+"eligible for a batch". The model may still return nothing. Provenance
 review accepts an extracted fact only when its citations were actually
 supplied and can justify the fact kind.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ...model.memory import Fact
-from .user_text import is_blank_user_text, is_trivial_user_text, user_statements
+from .user_text import requests_no_save
 
-# Phrases that suggest a durable preference, correction, or constraint.
-# They only open the extraction call. They do not prove a memory should be saved.
-# Implicit preferences and novel wording are expected misses.
-_DURABLE_USER = re.compile(
-    r"记住|记一下|以后(?:都|不要|别|必须|只用|不再)|别再|不要再|"
-    r"我习惯|我更喜欢|我偏好|我们决定|必须用|不要用|改成用|"
-    r"\bremember that\b|\bfrom now on\b|\bi prefer\b|\bi'd rather\b|"
-    r"\bwe decided\b|\bnever again\b|\bdo not use\b|\bdon't use\b|\bthe rule is\b",
-    re.IGNORECASE,
-)
-_EPHEMERAL_COMMAND = re.compile(
-    r"^\s*(?:pwd|ls|dir|whoami|date|echo|which|uname|hostname|tree)\b",
-    re.IGNORECASE,
-)
-_WEATHER = re.compile(r"(天气|weather|wttr)", re.IGNORECASE)
-_EPHEMERAL_USER = re.compile(
-    r"^(?:pwd|ls|dir|当前目录|看看目录|查一下天气|查天气|天气怎么样|"
-    r"what(?:'s| is) the weather|list (?:the )?(?:files|directory))$",
-    re.IGNORECASE,
-)
+# These observations alone cannot substantiate a repair between two checks.
+_INSPECTIONS = frozenset({"pwd", "ls", "dir", "whoami", "date", "echo", "which", "uname", "hostname", "tree"})
+
 _JUSTIFYING_ORIGINS = frozenset({
     "user_statement",
     "tool_observation",
@@ -64,7 +46,7 @@ class ExtractSignal:
 
 @dataclass(frozen=True)
 class ExtractDecision:
-    """Whether to spend one extraction call, and which source ids may be cited."""
+    """Whether to include a turn in the next extraction batch."""
 
     should_extract: bool
     reason_codes: tuple[str, ...] = ()
@@ -95,46 +77,16 @@ def can_extractor_supersede(fact: Fact, space_id: str) -> bool:
     )
 
 
-def _durable_user(text: str) -> bool:
-    if not isinstance(text, str) or is_trivial_user_text(text):
-        return False
-    return any(_DURABLE_USER.search(sentence) for sentence in user_statements(text))
-
-
-def _ephemeral_command(command: str) -> bool:
-    text = command.strip()
-    if not text:
-        return False
-    return _EPHEMERAL_COMMAND.match(text) is not None or _WEATHER.search(text) is not None
-
-
-def _ephemeral_user(text: str) -> bool:
-    if not isinstance(text, str):
-        return False
-    compact = " ".join(text.split())
-    return _EPHEMERAL_USER.match(compact) is not None or _WEATHER.search(compact) is not None
-
-
-def _tool_failed(signal: ExtractSignal) -> bool:
-    if signal.error.strip():
-        return True
-    if signal.ok is False:
-        return True
-    return signal.execution_status in {"failed", "timeout"}
-
-
-def _tool_succeeded(signal: ExtractSignal) -> bool:
-    return signal.ok is True and not signal.error.strip()
-
-
 @dataclass(frozen=True)
 class ExtractPolicy:
-    """Decide whether a finished turn is worth a fact-extraction model call.
+    """Bound the work per session. Only the extractor assesses lasting value."""
 
-    The decision is a hint to spend a call, not a judgment that durable
-    knowledge exists. Tool count, a single file edit, and a lone failure are
-    not enough. The model may still return an empty list.
-    """
+    max_turns: int = 5
+    max_tokens: int = 6_000
+    idle_seconds: float = 120
+
+    def full(self, turns: int, tokens: int) -> bool:
+        return turns >= self.max_turns or tokens >= self.max_tokens
 
     def decide(
         self,
@@ -142,79 +94,37 @@ class ExtractPolicy:
         *,
         verification: Sequence[Mapping[str, Any]] = (),
     ) -> ExtractDecision:
-        users = [item for item in signals if item.kind == "user_statement"]
-        tools = [item for item in signals if item.kind == "tool_observation"]
-        durable = [item for item in users if _durable_user(item.text)]
-        followup_ids = _failure_followup(tools)
-        if durable or followup_ids:
-            refs = [item.evidence_id for item in durable if item.evidence_id]
-            refs.extend(item for item in followup_ids if item)
-            reasons: list[str] = []
-            if durable:
-                reasons.append("user_durable_statement")
-            if followup_ids:
-                reasons.append("failure_with_followup")
-            return ExtractDecision(True, tuple(reasons), tuple(dict.fromkeys(refs)))
-        return ExtractDecision(False, (_skip_reason(users, tools, verification),), ())
+        users = [item for item in signals if item.kind == "user_statement" and item.text.strip()]
+        if any(requests_no_save(item.text) for item in users):
+            return ExtractDecision(False, ("user_opt_out",))
+        if not users:
+            return ExtractDecision(False, ("no_user_input",))
+        refs = tuple(item.evidence_id for item in signals if item.evidence_id)
+        return ExtractDecision(True, ("eligible_turn",), refs)
 
-    def should_extract(
-        self,
-        signals: Sequence[ExtractSignal],
-        *,
-        verification: Sequence[Mapping[str, Any]] = (),
-    ) -> ExtractDecision:
-        """Structured gate. A bool is not enough for skip reasons and source ids."""
-        return self.decide(signals, verification=verification)
+    should_extract = decide
 
 
-def _failure_followup(tools: Sequence[ExtractSignal]) -> list[str]:
-    """Require a failed check, an intervening action and the same check passing.
-
-    A bare retry and a different passing test are not evidence of a fix.
-    Verification votes alone do not identify the target that was checked.
-    """
+def verified_recovery(tools: Sequence[ExtractSignal]) -> bool:
+    """A cited failure requires a cited intervention and a matching successful check."""
     failures: dict[str, int] = {}
-    for index, signal in enumerate(tools):
-        command = signal.command.strip()
-        if not command or _ephemeral_command(command):
-            continue
-        if _tool_failed(signal):
+    last_action = -1
+    for index, tool in enumerate(tools):
+        command = tool.command.strip()
+        if tool.error or tool.ok is False or tool.execution_status in {"failed", "timeout"}:
+            if not command:
+                return False
             failures[command] = index
-            continue
-        if command not in failures or not _tool_succeeded(signal):
-            continue
-        start = failures.pop(command)
-        actions = [
-            item for item in tools[start + 1:index]
-            if _tool_succeeded(item) and (item.subject or item.command)
-            and not _ephemeral_command(item.command)
-        ]
-        if actions:
-            return [item.evidence_id for item in (tools[start], *actions, signal)]
-    return []
-
-
-def _skip_reason(
-    users: Sequence[ExtractSignal],
-    tools: Sequence[ExtractSignal],
-    verification: Sequence[Mapping[str, Any]],
-) -> str:
-    texts = [item.text for item in users]
-    if not texts or all(is_blank_user_text(text) for text in texts):
-        if not tools:
-            return "blank"
-    if texts and all(is_trivial_user_text(text) for text in texts) and not tools:
-        return "trivial_user_text"
-    if texts and all(_ephemeral_user(text) or is_trivial_user_text(text) for text in texts):
-        if tools and all(_ephemeral_command(item.command) or _ephemeral_user(item.text) for item in tools):
-            return "ephemeral_activity"
-        if not tools and any(_ephemeral_user(text) for text in texts):
-            return "ephemeral_activity"
-    if any(_tool_failed(item) for item in tools) or any(
-        item.get("approved") is False for item in verification
-    ):
-        return "failure_without_followup"
-    return "no_durable_signal"
+        elif tool.ok is True:
+            if command in failures:
+                if last_action <= failures[command]:
+                    return False
+                del failures[command]
+            if command and command.split(maxsplit=1)[0].casefold() in _INSPECTIONS:
+                continue
+            if command or tool.subject:
+                last_action = index
+    return not failures
 
 
 def review_provenance(
@@ -268,4 +178,5 @@ __all__ = [
     "ProvenanceReview",
     "can_extractor_supersede",
     "review_provenance",
+    "verified_recovery",
 ]

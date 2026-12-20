@@ -398,6 +398,17 @@ def sole_memory_fact(session_state: Any) -> tuple[str, str] | None:
     return targets.pop() if len(targets) == 1 else None
 
 
+def turn_forgot_memory(session_state: Any) -> bool:
+    """A successful forget cancels queued work even on a topic-switching turn."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    return any(
+        execution.step > start
+        and _tool_invocation(execution.call)[0] == "memory_forget"
+        and execution.result is not None and execution.result.ok
+        for execution in getattr(session_state, "tool_executions", {}).values()
+    )
+
+
 def turn_memory_activity(session_state: Any) -> str:
     """Freeze memory operations independently of the bounded episode tool list."""
     # A direct switch or lookup may need no tool call, including on exit.
@@ -618,6 +629,7 @@ __all__ = [
     "sync_snapshot_agents",
     "terminal_status",
     "turn_evidence",
+    "turn_forgot_memory",
     "turn_pauses_memory",
     "turn_tools",
     "turn_usage",
