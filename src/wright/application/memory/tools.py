@@ -52,6 +52,15 @@ def _write_result(outcome: WriteOutcome, requested_space: str) -> ToolResult:
     """Report the actual change without turning a write into a read of older facts."""
     if outcome.status in {"rejected", "needs_user"}:
         return ToolResult.fail(outcome.message, outcome.to_dict(), summary="Not saved.")
+    if outcome.status == "needs_decision":
+        # Same readable space as the write; sensitive text stays out of the result.
+        related = [
+            {"id": item.id, "kind": item.kind, "subject": item.subject,
+             **({"content": item.content} if item.sensitivity != "sensitive" else {})}
+            for item in outcome.related
+        ]
+        return ToolResult.fail(outcome.message, {"status": outcome.status, "related": related},
+                               summary="Not saved yet: decide how it relates to existing facts.")
 
     fact = outcome.fact
     # A duplicate in a closed topic deliberately carries no prior record.
@@ -127,6 +136,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             pin=bool(args.get("pin", False)),
             sensitivity_hint="sensitive" if args.get("sensitive") else "",
             supersedes=str(args.get("supersedes") or ""),
+            duplicate_of=str(args.get("duplicate_of") or ""),
+            separate=bool(args.get("separate", False)),
             actor="agent",
             user_texts=user_texts,
             external_texts=tool_texts,
@@ -255,9 +266,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         Tool(
             name="memory_write",
             description=(
-                "Save one self-contained fact to long-term memory. Origin and sensitivity are decided by the "
-                "system: text copied from tool output is quarantined until the user confirms it, and sensitive "
-                "personal details are refused unless the user asked you to remember them. Credentials are refused."
+                "Save one self-contained fact to long-term memory. First check the memory already in your context: "
+                "if a fact there says the same, do not write; if the new fact makes one no longer true, pass its id "
+                "as supersedes; a narrower exception is separate and leaves the default in force. When related facts "
+                "exist and you did not say how they relate, nothing is saved and they are shown to you. "
+                "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
+                "the user confirms it, and sensitive personal details are refused unless the user asked you to "
+                "remember them. Credentials are refused."
             ),
             parameters={
                 "type": "object",
@@ -279,7 +294,16 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "description": "Distinctive names, hostnames or code names in the fact. They keep it from leaking.",
                     },
                     "pin": {"type": "boolean", "default": False, "description": "Only when asked to pin or preserving a pin. Check the returned tier."},
-                    "supersedes": {"type": "string", "description": "Id of an older fact this one replaces."},
+                    "supersedes": {
+                        "type": "string",
+                        "description": "Id of an older fact in the same space that this one makes no longer true. "
+                        "Not for an exception that only narrows it: the default still holds, so use separate.",
+                    },
+                    "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
+                    "separate": {
+                        "type": "boolean", "default": False,
+                        "description": "Both this and the related facts hold, for example an exception next to its default.",
+                    },
                     "sensitive": {"type": "boolean", "default": False, "description": "Mark as sensitive even if the rules would not."},
                 },
                 "required": ["content", "kind", "subject"],

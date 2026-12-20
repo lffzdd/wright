@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
+from difflib import SequenceMatcher
 from typing import Literal
 
 from ...model.memory import (
@@ -81,6 +82,9 @@ _QUOTED = re.compile(r"[「“\"'‘『《]([^」”\"'’』》\n]{2,40})[」�
 _HANDLE = re.compile(r"(?<![\w.])@[A-Za-z0-9_-]{3,40}")
 
 RELATED_SIMILARITY = 0.45
+# Low on purpose: a reworded or translated fact shares few words with the original.
+DECISION_SIMILARITY = 0.15
+MAX_DECISION_CANDIDATES = 5
 _SHINGLE = 4
 USER_COVERAGE = 0.35
 TERM_COVERAGE = 1 / 3
@@ -237,51 +241,36 @@ def can_agent_supersede(current: Fact, space_id: str, origin: Origin) -> bool:
     return current.origin not in USER_ORIGINS or origin in USER_ORIGINS
 
 
-_NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
-_OLD_FIRST = re.compile(
-    rf"(?:(?:更正|纠正)(?:一下)?[, :]*)?(?:不是|not\s+)\s*({_NUMBER.pattern})"
-    rf"\s*,?\s*(?:是|it['’]s\s+|it is\s+)\s*({_NUMBER.pattern})[。.!]?",
-    re.IGNORECASE,
-)
-_NEW_FIRST = re.compile(
-    rf"(?:correction:\s*)?(?:it['’]s\s+|it is\s+)?({_NUMBER.pattern})\s*,?\s*not\s+({_NUMBER.pattern})[.!]?",
-    re.IGNORECASE,
-)
+_PIECE = re.compile(r"[A-Za-z0-9_.+-]+|[\u4e00-\u9fff]|[^\sA-Za-z0-9_.+\u4e00-\u9fff]")
 
 
-def numeric_correction(texts: Sequence[str]) -> tuple[str, str] | None:
-    """Only a complete, unqualified user message can supply a bare value change."""
-    if len(texts) != 1:
-        return None
-    text = unicodedata.normalize("NFKC", texts[0]).strip()
-    if match := _OLD_FIRST.fullmatch(text):
-        return match[1], match[2]
-    if match := _NEW_FIRST.fullmatch(text):
-        return match[2], match[1]
-    return None
+def changed_text(old: str, new: str) -> tuple[str, ...]:
+    """The spans of ``new`` that ``old`` does not already say, in order.
+
+    Words and numbers are compared whole, so 182 -> 180 yields "180", not "0".
+    A replacement keeps whatever it repeats from the fact it replaces; only
+    these spans need the user's words behind them.
+    """
+    def pieces(text: str) -> list[re.Match[str]]:
+        return list(_PIECE.finditer(unicodedata.normalize("NFKC", text)))
+
+    before, after = pieces(old), pieces(new)
+    text = unicodedata.normalize("NFKC", new)
+    matcher = SequenceMatcher(None, [item[0].lower() for item in before], [item[0].lower() for item in after], autojunk=False)
+    spans = (
+        text[after[j1].start():after[j2 - 1].end()].strip(" ,.;:，。；：、")
+        for tag, _, _, j1, j2 in matcher.get_opcodes() if tag in ("replace", "insert")
+    )
+    return tuple(span for span in spans if span)
 
 
-def same_correction_text(left: str, right: str) -> bool:
-    """Allow spacing and final punctuation, but keep signs, decimal points and units."""
-    return "".join(left.split()).rstrip("。.") == "".join(right.split()).rstrip("。.")
+def says_user_words(spans: Sequence[str], texts: Sequence[str]) -> bool:
+    """Each span appears in what the user wrote, ignoring spacing, width and case."""
+    def flat(value: str) -> str:
+        return "".join(unicodedata.normalize("NFKC", value).lower().split())
 
-
-def correction_target(facts: Sequence[Fact], old: str, new: str) -> tuple[Fact, str] | None:
-    """Count potential conflicts before checking whether the target is editable."""
-    matches = [fact for fact in facts if old in _NUMBER.findall(fact.content)]
-    if len(matches) != 1 or old == new:
-        return None
-    fact = matches[0]
-    if (
-        fact.origin not in USER_ORIGINS or fact.sensitivity == "sensitive"
-        or _NUMBER.findall(fact.content) != [old]
-        or re.search(rf"[a-zA-Z_+.-]{re.escape(old)}|{re.escape(old)}[a-zA-Z_]", fact.content)
-    ):
-        return None
-    content = fact.content.replace(old, new)
-    if any(item.space_id == fact.space_id and same_correction_text(item.content, content) for item in facts):
-        return None
-    return fact, content
+    statements = [flat(text) for text in texts]
+    return bool(spans) and all(any(flat(span) in statement for statement in statements) for span in spans)
 
 
 def default_tier(origin: Origin, *, pin: bool) -> Tier:
@@ -339,6 +328,18 @@ def marker_is_distinctive(text: str) -> bool:
     return len(norm) >= (2 if has_cjk else 3)
 
 
+_SINGLE_HAN = re.compile(r"[\u4e00-\u9fff]")
+
+
+def decision_similarity(left: str, right: str) -> float:
+    """Like ``similarity``, without single Han characters that any two Chinese sentences share."""
+    a = {token for token in tokenize(left) if not _SINGLE_HAN.fullmatch(token)}
+    b = {token for token in tokenize(right) if not _SINGLE_HAN.fullmatch(token)}
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
 def similarity(left: str, right: str) -> float:
     """Token Jaccard similarity. A ranking key, not a probability."""
     a = set(tokenize(left))
@@ -349,14 +350,17 @@ def similarity(left: str, right: str) -> float:
 
 
 __all__ = [
+    "DECISION_SIMILARITY",
     "EXTERNAL_COVERAGE",
+    "MAX_DECISION_CANDIDATES",
     "RELATED_SIMILARITY",
     "REMEMBER_INTENT",
     "USER_COVERAGE",
     "can_agent_supersede",
+    "changed_text",
     "classify_sensitivity",
-    "correction_target",
     "coverage",
+    "decision_similarity",
     "default_tier",
     "extract_markers",
     "has_remember_intent",
@@ -365,9 +369,8 @@ __all__ = [
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
-    "numeric_correction",
     "review_sensitive_write",
-    "same_correction_text",
+    "says_user_words",
     "shingles",
     "similarity",
 ]

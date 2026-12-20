@@ -253,37 +253,37 @@ def test_local_exception_cannot_be_saved_over_global_even_if_model_drops_scope(
     assert manager.service.get_fact(old.id) == old
 
 
-def test_conflicting_default_requires_one_matching_target(tmp_path):
+def _related(result):
+    return [item["id"] for item in result.data["related"]]
+
+
+def test_changed_default_shows_the_model_the_defaults_in_that_space(tmp_path):
     manager, tools = _setup(tmp_path)
     prior = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
-    length = preference(manager, "global", "请简短回复。")
     local = preference(manager, manager.repo_space_id, "默认用日语回答。")
     manager.resident_block()
     said = "以后默认用英文回答。"
     manager.observe_session(_session(said))
-    for wrong in ("", length.id):
-        result = _save_reply(tools, said, supersedes=wrong)
-        assert not result.ok and result.data["status"] == "rejected"
-        assert prior.id in result.err and "supersedes" in result.err and "pin=true" in result.err
-        assert prior.content not in result.err and local.id not in result.err
-        assert len(manager.service.list_facts(statuses=None)) == 3
-    saved = _save_reply(tools, said, supersedes=prior.id, pin=True)
+    result = _save_reply(tools, said)
+    assert not result.ok and result.data["status"] == "needs_decision"
+    assert prior.id in _related(result) and local.id not in _related(result)
+    assert len(manager.service.list_facts(statuses=None)) == 2
+    saved = _save_reply(tools, said, supersedes=prior.id)
     assert saved.ok and saved.data["superseded"] == prior.id
+    # Replacing a pinned default keeps the pin without the model asking for it.
     assert saved.data["fact"]["tier"] == "pinned"
-    assert manager.service.get_fact(prior.id).superseded_by == saved.data["fact"]["id"]
-    assert manager.service.get_fact(length.id) == length
     assert manager.service.get_fact(local.id) == local
     assert prior.id not in manager.resident_block()
 
 
-def test_ambiguous_language_defaults_require_clarification(tmp_path):
+def test_several_defaults_are_all_shown_and_none_changed(tmp_path):
     manager, tools = _setup(tmp_path)
     a = preference(manager, "global", "默认用中文回复。")
     b = preference(manager, "global", "默认用英文回复。")
     said = "默认用日语回复。"
     manager.observe_session(_session(said))
-    result = _save_reply(tools, said, supersedes=a.id)
-    assert not result.ok and result.data["status"] == "needs_user"
+    result = _save_reply(tools, said)
+    assert result.data["status"] == "needs_decision" and set(_related(result)) == {a.id, b.id}
     assert {f.id for f in manager.service.list_facts(statuses=None)} == {a.id, b.id}
 
 
@@ -296,8 +296,7 @@ def test_changing_project_language_leaves_global_and_conditional_records_alone(t
     said = "只在这个仓库里，以后默认用日语回答。"
     manager.observe_session(_session(said))
     missing = _save_reply(tools, said, space="repo")
-    assert not missing.ok and prior.id in missing.err
-    assert common.id not in missing.err and conditional.id not in missing.err
+    assert not missing.ok and prior.id in _related(missing) and common.id not in _related(missing)
     saved = _save_reply(tools, said, space="repo", supersedes=prior.id)
     assert saved.ok and saved.data["superseded"] == prior.id
     assert manager.service.get_fact(common.id) == common
@@ -312,17 +311,16 @@ def test_scope_check_does_not_mix_independent_statements(tmp_path):
     assert saved.ok and saved.data["superseded"] == old.id
 
 
-def test_conditional_language_exception_cannot_remove_the_unconditional_default(tmp_path):
+def test_conditional_exception_saved_separately_keeps_the_default(tmp_path):
     manager, tools = _setup(tmp_path)
     old = preference(manager, "global", "默认用中文回复。")
     said = "只在练习英语时，默认用英文回复。"
     manager.observe_session(_session(said))
-    for content in ("默认用英文回复。", said):
-        result = _save_reply(tools, content, supersedes=old.id)
-        assert not result.ok
-    assert manager.service.list_facts() == [old]
-    saved = _save_reply(tools, said)
-    assert saved.ok and len(manager.service.list_facts()) == 2
+    asked = _save_reply(tools, said)
+    assert asked.data["status"] == "needs_decision" and old.id in _related(asked)
+    saved = _save_reply(tools, said, separate=True)
+    assert saved.ok and not saved.data.get("superseded")
+    assert manager.service.get_fact(old.id) == old and len(manager.service.list_facts()) == 2
 
 
 @pytest.mark.parametrize("wrong", [{"subject": "project"}, {"kind": "fact"}])
@@ -351,15 +349,15 @@ def test_wrong_language_cannot_use_word_overlap_to_replace_the_original(tmp_path
     assert not result.ok and manager.service.list_facts() == [old]
 
 
-def test_closed_topic_never_returns_an_id_in_a_conflict_hint(tmp_path):
+def test_closed_topic_never_returns_an_id_in_a_related_hint(tmp_path):
     manager, tools = _setup(tmp_path)
     topic = manager.service.ensure_personal_space("旅行")
     prior = preference(manager, topic.id, "默认用中文回答。")
     manager.observe_session(_session("记到旅行话题，默认用英文回答。"))
     result = _save_reply(tools, "默认用英文回答。", space=topic.id)
+    # A direct one-off save is kept beside the closed topic's records without showing them.
     assert prior.id not in str(result) and prior.content not in str(result)
-    assert manager.service.list_facts(statuses=None) == [prior]
-    assert not result.ok and "supersedes" not in result.err
+    assert result.ok and manager.service.get_fact(prior.id) == prior
 
 
 def test_current_topic_scope_is_not_a_literal_topic_name(tmp_path):

@@ -37,10 +37,15 @@ def test_new_fact_feedback_reports_destination_without_related_text(tmp_path):
             "markers": ["OtherMarker"],
         }
     )
+    # A related fact in the same space is shown for the model to decide against.
+    asked = _model_result(result)
+    assert not asked["ok"] and previous.id in str(asked) and "HJ412" in str(asked)
+    result = tools["memory_write"].call(
+        {"content": content, "kind": "fact", "why": "PrivateNote", "markers": ["OtherMarker"], "separate": True}
+    )
     wire = _model_result(result)
     assert wire["ok"] and "project" in wire["summary"]
     assert wire["data"]["fact"]["content"] == content
-    assert previous.id in str(wire)
     for private in ("HJ412", "PrivateNote", "OtherMarker"):
         assert private not in str(wire)
     assert manager.service.get_fact(result.data["fact"]["id"]).why == "PrivateNote"
@@ -212,11 +217,14 @@ def test_generated_metadata_does_not_turn_restatement_into_a_new_preference(tmp_
         manager.service, "用户默认希望用中文交流。", kind="preference", subject="user", space="global",
     ).fact
     manager.observe_session(_session("记住，我的默认交流语言是中文。"))
-    wire = _model_result(tools["memory_write"].call({
+    args = {
         "kind": "preference", "subject": "user", "space": "global",
         "content": "我的默认交流语言是中文。", "why": "用户默认交流语言的全局偏好", "markers": markers,
-    }))
+    }
+    asked = _model_result(tools["memory_write"].call(args))
+    assert asked["data"]["status"] == "needs_decision"
+    wire = _model_result(tools["memory_write"].call({**args, "duplicate_of": prior.id}))
     assert wire["data"]["status"] == "duplicate"
     assert wire["data"]["fact"]["id"] == prior.id
     assert "content" not in wire["data"]["fact"]
-    assert manager.service.list_facts(statuses=None) == [prior]
+    assert [item.id for item in manager.service.list_facts(statuses=None)] == [prior.id]

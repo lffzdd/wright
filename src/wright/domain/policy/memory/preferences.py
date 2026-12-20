@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 
 from ...model.memory import GLOBAL_SPACE_ID, Fact, personal_space_id
 from .user_text import user_statements
@@ -60,30 +59,6 @@ def uses_user_wording(detail: str, texts: tuple[str, ...]) -> bool:
     )
 
 
-# Only complete declarations qualify. Keep variants distinct and leave negation,
-# task-specific conditions and additional preferences outside this grammar.
-_ZH_LANGUAGE = r"(中文|英文|英语|简体中文|繁体中文|日语|法语)"
-_EN_LANGUAGE = r"(chinese|english|japanese|french)"
-_REPLY_DEFAULTS = (
-    re.compile(rf"(?:(?:用户|我)的?)?默认(?:交流|回复|回答)语言是{_ZH_LANGUAGE}"),
-    re.compile(rf"(?:用户|我)?(?:希望|请)?(?:以后|今后)?默认(?:希望|请)?(?:改)?用{_ZH_LANGUAGE}(?:交流|回复|回答)"),
-    re.compile(rf"(?:以后|今后)(?:请)?(?:改)?用{_ZH_LANGUAGE}(?:交流|回复|回答)"),
-    re.compile(rf"i prefer replies in {_EN_LANGUAGE}", re.IGNORECASE),
-    re.compile(rf"(?:please )?(?:reply|answer|respond) in {_EN_LANGUAGE} by default", re.IGNORECASE),
-)
-_LANGUAGES = {"中文": "chinese", "英文": "english", "英语": "english", "日语": "japanese", "法语": "french"}
-
-
-def reply_language_default(statement: str) -> str | None:
-    """Shared by duplicate detection and same-space conflict checks."""
-    text = statement.strip().removesuffix("。").removesuffix(".")
-    for pattern in _REPLY_DEFAULTS:
-        if match := pattern.fullmatch(text):
-            language = match[1].lower()
-            return _LANGUAGES.get(language, language)
-    return None
-
-
 # Scope is evidence for validating a proposed destination, never authorization
 # to open a topic or select a different repository.
 _SCOPE = re.compile(
@@ -122,7 +97,6 @@ def preference_matches_statement(fact: Fact, texts: tuple[str, ...]) -> bool:
     if scope and not _matches_scope(scope, space_id):
         return False
     proposal = _without_scope(content)
-    language = reply_language_default(proposal)
     statements = [part.strip() for text in texts for part in user_statements(text) if part.strip()]
     for statement in statements:
         if len(statements) > 1 and not uses_user_wording(content, (statement,)):
@@ -132,41 +106,9 @@ def preference_matches_statement(fact: Fact, texts: tuple[str, ...]) -> bool:
         original = _without_scope(statement)
         if _CONDITION.match(original) and not (_CONDITION.match(proposal) or _CONDITION.match(fact.why)):
             return False
-        if language and (requested := reply_language_default(original)) and requested != language:
-            return False
     return True
 
 
-def _language_in_space(fact: Fact) -> str | None:
-    if not fact.is_user_preference or fact.why or fact.sensitivity == "sensitive":
-        return None
-    scope = _SCOPE.match(fact.content)
-    if scope and not _matches_scope(scope, fact.space_id):
-        return None
-    return reply_language_default(_without_scope(fact.content))
-
-
 def can_replace_preference(prior: Fact, proposal: Fact) -> bool:
-    if not prior.is_user_preference:
-        return True
-    if not proposal.is_user_preference:
-        return False
-    # A conditional exception leaves the general default in effect.
-    return not (
-        _language_in_space(prior)
-        and (_CONDITION.match(_without_scope(proposal.content)) or _CONDITION.match(proposal.why))
-    )
-
-
-def conflicting_reply_defaults(proposal: Fact, candidates: Sequence[Fact]) -> list[Fact]:
-    """Return possible replacement targets only for a changed, unqualified default."""
-    language = _language_in_space(proposal)
-    if not language:
-        return []
-    defaults = [
-        (item, prior) for item in candidates
-        if item.space_id == proposal.space_id and (prior := _language_in_space(item))
-    ]
-    if any(prior != language for _, prior in defaults):
-        return [item for item, _ in defaults]
-    return []
+    """A user's preference is replaced only by another user preference."""
+    return not prior.is_user_preference or proposal.is_user_preference

@@ -20,16 +20,29 @@ def _preference(service, content, **kwargs):
     ("用户喜欢先看示例再看原理。", "别忘了我喜欢先看示例再看原理。"),
     ("I prefer replies in English.", "Reply in English by default."),
 ])
-def test_preference_restatement_preserves_original_even_with_replacement_id(tmp_path, original, restated):
+def test_reworded_restatement_is_left_to_the_model(tmp_path, original, restated):
     service = make_service(tmp_path)
-    prior = _preference(service, original).fact
+    prior = _preference(service, original, markers=("PrivateMarker",)).fact
     generation = service.generation
-    for target in ("", prior.id):
-        result = _preference(service, restated, actor="agent", user_texts=(restated,), supersedes=target)
-        assert result.status == "duplicate"
-        assert result.fact == prior and not result.superseded
-    assert service.generation == generation
-    assert service.list_facts(statuses=None) == [prior]
+    result = _preference(service, restated, actor="agent", user_texts=(restated,), markers=("ProjectZephyr",))
+    assert result.status == "needs_decision" and prior in result.related
+    answer = _preference(service, restated, actor="agent", user_texts=(restated,), duplicate_of=prior.id,
+                         markers=("ProjectZephyr",))
+    assert answer.status == "duplicate" and answer.fact.id == prior.id
+    # Nothing new was written, and the original keeps its own protections.
+    assert service.list_facts(statuses=None) == [service.get_fact(prior.id)]
+    assert "PrivateMarker" in service.get_fact(prior.id).markers
+    assert service.generation >= generation
+
+
+def test_identical_text_is_one_fact_whatever_reason_or_kind(tmp_path):
+    service = make_service(tmp_path)
+    prior = write(service, "部署目标是 deploy.example.com。", kind="fact", why="seed").fact
+    result = write(service, "部署目标是 deploy.example.com", kind="constraint", why="用户重申",
+                   actor="agent", user_texts=("部署目标还是 deploy.example.com",), markers=("deploy-box",))
+    assert result.status == "duplicate" and result.fact.id == prior.id
+    assert "deploy-box" in service.get_fact(prior.id).markers
+    assert len(service.list_facts()) == 1
 
 
 @pytest.mark.parametrize(("first", "second"), [
@@ -63,13 +76,20 @@ def test_word_overlap_only_suggests_related_records(tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"kind": "constraint"}, {"subject": "project"}, {"space": GLOBAL_SPACE_ID},
-    {"why": "Only for release builds"}, {"markers": ("PrivateMarker",)},
+    {"kind": "constraint"}, {"subject": "project"}, {"why": "Only for release builds"}, {"markers": ("PrivateMarker",)},
 ])
-def test_matching_text_cannot_erase_different_context(tmp_path, change):
+def test_matching_text_in_one_space_is_a_duplicate(tmp_path, change):
     service = make_service(tmp_path)
     prior = write(service, "Use the release branch").fact
-    assert write(service, prior.content, **change).status == "created"
+    assert write(service, prior.content, **change).status == "duplicate"
+    assert len(service.list_facts()) == 1
+    assert set(change.get("markers", ())) <= set(service.get_fact(prior.id).markers)
+
+
+def test_matching_text_in_another_space_is_kept(tmp_path):
+    service = make_service(tmp_path)
+    write(service, "Use the release branch")
+    assert write(service, "Use the release branch", space=GLOBAL_SPACE_ID).status == "created"
     assert service.consolidate() == []
     assert len(service.list_facts()) == 2
 
@@ -90,7 +110,7 @@ def test_consolidation_prefers_pinned_restatement_and_preserves_history(tmp_path
     service = make_service(tmp_path, clock=clock)
     prior = _preference(service, "用户默认希望用中文交流。").fact
     clock.advance(seconds=1)
-    pinned = _preference(service, "我的默认交流语言是中文。", force_new=True, pin=True).fact
+    pinned = _preference(service, "用户默认希望用中文交流。", force_new=True, pin=True).fact
     assert [c.action for c in service.consolidate()] == ["merge"]
     assert service.list_facts() == [pinned]
     assert service.get_fact(prior.id).superseded_by == pinned.id
@@ -120,15 +140,13 @@ def test_two_connections_cannot_both_create_the_same_preference(tmp_path):
     assert len(services[0].list_facts()) == 1
 
 
-def test_user_supplied_reason_distinguishes_global_preferences(tmp_path):
+def test_condition_given_only_as_a_reason_is_pointed_back_to_content(tmp_path):
     service = make_service(tmp_path)
     content = "默认用英文回复。"
-    first = _preference(service, content, actor="agent", user_texts=(content,), why="用户的全局语言偏好")
-    assert first.fact.why == ""
+    _preference(service, content, actor="agent", user_texts=(content,))
     reason = "只在练习英语时"
     second = _preference(service, content, actor="agent", user_texts=(reason + "，" + content,), why=reason)
-    assert second.status == "created" and second.fact.why == reason
-    assert service.consolidate() == []
+    assert second.status == "duplicate" and "condition" in second.message
 
 
 def test_plain_language_name_is_not_necessarily_a_reply_default(tmp_path):
@@ -155,14 +173,3 @@ def test_consolidation_does_not_cross_sharing_boundaries(tmp_path):
     service.update_fact(copy.id, actor="user", shareable=True)
     assert service.consolidate() == []
     assert len(service.list_facts()) == 2
-
-
-def test_language_restatement_cannot_discard_distinctive_markers(tmp_path):
-    service = make_service(tmp_path)
-    prior = _preference(service, "用户默认希望用中文交流。", markers=("PrivateMarker",)).fact
-    content = "我的默认交流语言是中文。"
-    result = _preference(service, content, actor="agent", user_texts=(content,), markers=("ProjectZephyr",))
-    assert result.status == "created"
-    assert service.consolidate() == []
-    assert service.get_fact(prior.id).markers == ("PrivateMarker",)
-    assert service.get_fact(result.fact.id).markers == ("ProjectZephyr",)

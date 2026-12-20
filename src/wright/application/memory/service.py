@@ -67,22 +67,32 @@ from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
-    conflicting_reply_defaults,
     preference_matches_statement,
     preference_sources,
     uses_user_wording,
 )
 from ...domain.policy.memory.write import (
+    DECISION_SIMILARITY,
+    MAX_DECISION_CANDIDATES,
     can_agent_supersede,
-    correction_target,
+    changed_text,
+    decision_similarity,
     looks_sensitive,
-    numeric_correction,
     review_sensitive_write,
-    same_correction_text,
+    says_user_words,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
 logger = get_logger(__name__)
+
+# Space names a model tends to write, besides the documented ones.
+CURRENT_ALIASES = frozenset({"current", "default", "here", "this space", "current space"})
+GLOBAL_ALIASES = frozenset({"global", "everywhere", "all projects"})
+REPO_ALIASES = frozenset({
+    "repo", "project", "this project", "this repo", "this repository", "current project",
+    "current repo", "current repository", "repository", "project space",
+    "本项目", "这个项目", "当前项目", "这个仓库", "当前仓库",
+})
 
 CONSOLIDATION_INTERVAL_HOURS = 20
 REMINDER_LEASE_SECONDS = 60
@@ -176,18 +186,21 @@ class MemoryService:
         return self.store.list_spaces()
 
     @staticmethod
-    def space_target(value: str, *, current: str) -> str:
+    def space_target(value: str, *, current: str, repo: str = "") -> str:
         """Resolve aliases before checking access, without probing or creating a space."""
         text = str(value or "").strip()
-        if not text or text in {"current", "default"}:
+        alias = " ".join(text.lower().replace("_", " ").split())
+        if not alias or alias in CURRENT_ALIASES:
             return current
-        if text == "global":
+        if alias in GLOBAL_ALIASES:
             return GLOBAL_SPACE_ID
-        if text in {"repo", "project"}:
-            repo = next((item for item in (current,) if item.startswith("repo:")), "")
+        if alias in REPO_ALIASES:
+            repo = repo or (current if current.startswith("repo:") else "")
             if not repo:
                 raise MemoryServiceError("no project is bound to this session")
             return repo
+        if text.startswith("project-"):
+            return f"repo:{text}"
         return text if text.startswith(("repo:", "personal:")) else personal_space_id(text)
 
     def resolve_space(self, value: str, *, current: str, allow_create: bool = False) -> str:
@@ -201,42 +214,14 @@ class MemoryService:
     # facts: write pipeline --------------------------------------------
 
     def write_fact(self, request: WriteRequest) -> WriteOutcome:
-        change = numeric_correction(request.user_texts) if request.actor == "agent" else None
-        if change:
-            # Keep the uniqueness check and the replacement in the same snapshot.
-            with self.store.transaction():
-                result = self._correct_number(request, *change)
-        else:
-            result = self._write_fact(request)
+        result = self._write_fact(request)
         if result.ok:
             self._bump(invalidate_resident=bool(result.superseded))
+        elif result.status == "duplicate" and result.fact is not None and result.merged_markers:
+            self._bump()
         return result
 
-    def _correct_number(self, request: WriteRequest, old: str, new: str) -> WriteOutcome:
-        spaces = request.readable_space_ids or (request.space_id,)
-        if request.create_only or request.space_id not in spaces:
-            return WriteOutcome("rejected", message="Open the topic before correcting a fact.")
-        facts = self.store.list_facts(space_ids=spaces, statuses=["active"])
-        target = correction_target(facts, old, new)
-        if target is None or target[0].space_id != request.space_id or target[0].id != request.supersedes:
-            return WriteOutcome(
-                "needs_user",
-                message="Nothing saved. Ask which item and space to correct. Do not retry, add a fact or delete one.",
-            )
-        prior, content = target
-        if not same_correction_text(request.content, content):
-            return WriteOutcome(
-                "rejected",
-                message="Retry once copying the original fact with only the number changed. Keep the object and unit.",
-            )
-        corrected = replace(
-            request, content=content, kind=prior.kind, subject=prior.subject,
-            pin=prior.tier == "pinned", markers=prior.markers, why="" if old in prior.why else prior.why,
-            sensitivity_hint=request.sensitivity_hint or prior.sensitivity,
-        )
-        return self._write_fact(corrected, verified=prior)
-
-    def _write_fact(self, request: WriteRequest, *, verified: Fact | None = None) -> WriteOutcome:
+    def _write_fact(self, request: WriteRequest) -> WriteOutcome:
         content = " ".join(str(request.content or "").split()) if "\n" not in str(request.content or "") else str(request.content).strip()
         why = str(request.why or "").strip()
         if not content:
@@ -271,9 +256,11 @@ class MemoryService:
 
         # 3. where it came from
         texts = request.user_texts
-        if verified is not None:
-            origin = verified.origin
-        elif request.actor == "user":
+        # A replacement repeats what it keeps from its target; only the change needs the user's words.
+        replaced = self.store.get_fact(request.supersedes) if request.supersedes else None
+        if replaced is None or replaced.status != "active" or replaced.space_id != space_id:
+            replaced = None
+        if request.actor == "user":
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -286,7 +273,10 @@ class MemoryService:
                         message="Do not save temporary reply instructions. Only save a separate lasting "
                         "preference in the user's exact words, if present.",
                     )
-            origin = infer_origin(content, user_texts=texts, external_texts=request.external_texts)
+            origin = (
+                _replacement_origin(replaced, content, texts, request.external_texts) if replaced is not None
+                else infer_origin(content, user_texts=texts, external_texts=request.external_texts)
+            )
 
         # 4. how private it is
         sensitivity = classify_sensitivity(
@@ -321,7 +311,7 @@ class MemoryService:
         # either its body or a model-generated explanation.
         stated_preference = (
             request.actor == "agent" and request.kind == "preference" and subject == "user"
-            and origin == "user_stated" and verified is None
+            and origin == "user_stated"
         )
         local_default = stated_preference and space_id != GLOBAL_SPACE_ID
         if (
@@ -345,9 +335,12 @@ class MemoryService:
         # 5. lifecycle defaults
         status = "quarantined" if origin == "external" else "active"
         tier = "archived" if origin == "external" else default_tier(origin, pin=request.pin)  # type: ignore[arg-type]
-        if verified is not None:
-            tier = verified.tier
         markers = normalize_markers([*request.markers, *extract_markers(content)])
+        if replaced is not None and request.actor == "agent" and origin in USER_ORIGINS:
+            # A replacement never has fewer protections, and a pinned fact stays pinned.
+            markers = normalize_markers([*replaced.markers, *markers])
+            if replaced.tier != "archived" and status == "active":
+                tier = replaced.tier
 
         # 6. duplicates and replacement
         now = self._stamp()
@@ -380,49 +373,43 @@ class MemoryService:
             if request.supersedes:
                 if request.create_only:
                     return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
-                superseded = verified or self.store.get_fact(request.supersedes)
-                if superseded is None or superseded.status != "active":
-                    return WriteOutcome("rejected", message=f"supersedes: {request.supersedes} is not an active fact")
+                superseded = self.store.get_fact(request.supersedes)
+                # A fact the session cannot read looks exactly like a missing one.
+                hidden = superseded is not None and request.actor == "agent" and superseded.space_id not in (
+                    *request.readable_space_ids, space_id,
+                )
+                if superseded is None or hidden or superseded.status != "active":
+                    return WriteOutcome("rejected", message="supersedes: no such active fact in this space")
                 if request.actor == "extractor" and not can_extractor_supersede(superseded, space_id):
                     return WriteOutcome("rejected", message="automatic extraction cannot replace this fact")
+                if request.actor == "agent" and superseded.space_id != space_id:
+                    return WriteOutcome(
+                        "rejected", message=f"{superseded.id} is in another space. Write the replacement to the same "
+                        "space as the fact it replaces.",
+                    )
                 if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
                     return WriteOutcome(
-                        "rejected", message="cannot verify this correction; use the same space and the user's own wording",
+                        "rejected", message="Not replaced: what changed is not in the user's words this turn, and only "
+                        "the user can change a fact they stated. Keep everything else from the old fact and take the "
+                        "new value from the user's message, or ask the user.",
                     )
                 if request.actor == "agent" and not can_replace_preference(superseded, fact):
                     return WriteOutcome(
-                        "rejected", message="Keep the existing user preference. Save a lasting exception separately "
-                        "with kind=preference, subject=user and the original condition.",
+                        "rejected", message="A user preference can only be replaced by another user preference "
+                        "(kind=preference, subject=user).",
                     )
 
             candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
-            if stated_preference:
-                conflicts = conflicting_reply_defaults(fact, candidates)
-                if conflicts and request.create_only:
-                    return WriteOutcome(
-                        "needs_user", message="Nothing saved. Ask the user to open the requested topic before "
-                        "changing its reply language. Do not retry elsewhere.",
-                    )
-                if len(conflicts) > 1:
-                    return WriteOutcome(
-                        "needs_user",
-                        message="Nothing saved. Multiple reply language defaults exist here. "
-                        "Ask which one to change. Do not retry or delete anything.",
-                    )
-                if conflicts and conflicts[0].id != request.supersedes:
-                    prior = conflicts[0]
-                    pin = " and pin=true" if prior.tier == "pinned" else ""
-                    return WriteOutcome(
-                        "rejected",
-                        message="Nothing saved. A different reply language default exists in this space. "
-                        f"If the user changed it, retry once with supersedes={prior.id}{pin}. "
-                        "For an exception keep the exact condition and scope. If unclear, ask the user.",
-                    )
-
             # A replacement can be a restatement of its target. A different
             # record must never silently cancel a requested correction.
             matches = (superseded,) if superseded else candidates
-            existing = None if request.force_new else find_duplicate(fact, matches, from_agent=request.actor == "agent")
+            existing = None if request.force_new else find_duplicate(fact, matches)
+            if existing is None and request.duplicate_of and request.actor == "agent" and not request.create_only:
+                existing = next((item for item in candidates if item.id == request.duplicate_of
+                                 and item.status == "active"), None)
+                if existing is None:
+                    return WriteOutcome("rejected", message=f"duplicate_of: {request.duplicate_of} is not an active "
+                                        "fact in this space")
             if existing is not None:
                 if request.create_only:
                     return WriteOutcome("duplicate", message="No new record was added to the requested topic.")
@@ -431,11 +418,28 @@ class MemoryService:
                         "duplicate", fact=existing,
                         message="The match is still awaiting user confirmation in the memory console. It cannot be recalled.",
                     )
+                merged = self._merge_markers(existing, fact.markers, request.actor)
                 return WriteOutcome(
-                    "duplicate",
-                    fact=existing,
-                    message=f"{existing.id} already says this; no write needed. For changes use memory_write with supersedes",
+                    "duplicate", fact=merged or existing, merged_markers=merged is not None,
+                    message=f"{existing.id} already says this; nothing new was saved. If this applies only under "
+                    "a condition, put the condition in content.",
                 )
+            # Whether a new fact repeats, replaces or sits beside a related one is a
+            # judgment about meaning, so the main agent makes it with the facts in view.
+            if (
+                request.actor == "agent" and not request.supersedes and not request.separate
+                and not request.create_only and not request.force_new and status == "active"
+            ):
+                related = _decision_candidates(fact, candidates)
+                if related:
+                    return WriteOutcome(
+                        "needs_decision", related=related,
+                        message="Nothing saved yet. Related facts already exist in this space. Call memory_write "
+                        "again with the same content and exactly one of: supersedes=<id> if the new fact makes that "
+                        "one no longer true (a change or a correction); duplicate_of=<id> if it already says the "
+                        "same; separate=true if both hold, such as a narrower exception next to a default, which "
+                        "stays in force.",
+                    )
             if request.actor == "extractor" and any(
                 self.was_forgotten(item) for item in {source_id(source) for source in fact.sources} if item
             ):
@@ -454,7 +458,7 @@ class MemoryService:
             key=lambda pair: pair[0],
             reverse=True,
         )
-        related = () if request.create_only else tuple(
+        related = () if request.create_only or request.separate else tuple(
             item for score, item in scored[:3] if score >= RELATED_SIMILARITY
         )
 
@@ -477,6 +481,16 @@ class MemoryService:
             "created", fact=fact, message="; ".join(notes), related=related,
             superseded=superseded.id if superseded else "", moved_to=moved_to,
         )
+
+    def _merge_markers(self, existing: Fact, markers: Sequence[str], actor: str) -> Fact | None:
+        """A repeat may name more things to protect; never fewer."""
+        merged = tuple(normalize_markers([*existing.markers, *markers]))
+        if merged == existing.markers:
+            return None
+        updated = existing.evolve(markers=merged, updated_at=self._stamp(), revision=existing.revision + 1)
+        self.store.replace_fact(updated, expected_revision=existing.revision)
+        self._log(actor, "update", existing.id, existing.to_dict(), updated.to_dict())
+        return updated
 
     def update_fact(
         self,
@@ -946,6 +960,35 @@ class MemoryService:
             self.store.replace_fact(merged)
             changes.append(self._log("consolidation", "merge", fact.id, fact.to_dict(), merged.to_dict(), f"same as {keeper.id}"))
         return changes
+
+
+def _replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> str:
+    """Judge only what changed: the rest is already in the fact being replaced."""
+    if "".join(content.split()).rstrip("。.!！") == "".join(replaced.content.split()).rstrip("。.!！"):
+        return replaced.origin
+    spans = changed_text(replaced.content, content)
+    if not spans:
+        # Dropping details is not something the user's words can be checked for.
+        return "agent_inferred"
+    if says_user_words(spans, texts):
+        return "user_stated"
+    return infer_origin(" ".join(spans), user_texts=texts, external_texts=external)
+
+
+def _decision_candidates(proposal: Fact, candidates: Sequence[Fact]) -> tuple[Fact, ...]:
+    """Facts to show the model; word overlap picks what to show, not what it means.
+
+    A user's preferences in one space are few and often reworded, so any shared
+    word is enough to show one of them.
+    """
+    def shown(score: float, item: Fact) -> bool:
+        return score >= DECISION_SIMILARITY or (score > 0 and proposal.is_user_preference and item.is_user_preference)
+
+    scored = sorted(
+        ((decision_similarity(proposal.content, item.content), item) for item in candidates if item.status == "active"),
+        key=lambda pair: pair[0], reverse=True,
+    )
+    return tuple(item for score, item in scored if shown(score, item))[:MAX_DECISION_CANDIDATES]
 
 
 def _scope_of(snapshot: dict[str, Any] | None) -> str:

@@ -192,7 +192,14 @@ class MemoryManager:
             return
         if not write and any(space.id == space_id for space in self.tool_spaces()):
             return
-        raise MemoryServiceError("Memory unavailable in this scope.")
+        raise MemoryServiceError(f"Memory unavailable in this scope. {self._space_help()}")
+
+    def _space_help(self) -> str:
+        """Name only what this session can already read."""
+        topics = [space.removeprefix("personal:") for space in self.readable_space_ids if space.startswith("personal:")]
+        named = "".join(f', "{topic}"' for topic in topics)
+        return f'Spaces you can use: "current", "repo", "global"{named}.'
+
 
     def search_spaces(self, value: Any) -> list[str]:
         request = turn_topic_request(self._session_state)
@@ -204,20 +211,20 @@ class MemoryManager:
             return list(self.readable_space_ids)
         current = self.repo_space_id or self.current_space_id
         items = value if isinstance(value, list) else [value]
-        spaces = [self.service.space_target(str(item), current=current) for item in items]
+        spaces = [self.service.space_target(str(item), current=current, repo=self.repo_space_id) for item in items]
         for space_id in spaces:
             self.require_space_access(space_id, write=False)
         return spaces
 
     def tool_write_space(self, value: str) -> str:
         request = turn_topic_request(self._session_state)
-        current = self.repo_space_id if value in ("repo", "project") else self.current_space_id
+        current = self.current_space_id
         if request and request.action == "save":
             target = self.service.space_target(value, current=request.space_id)
             if target != request.space_id:
                 raise MemoryServiceError("Use the personal topic the user named for this save.")
             return self.service.ensure_personal_space(request.name).id
-        target = self.service.space_target(value, current=current)
+        target = self.service.space_target(value, current=current, repo=self.repo_space_id)
         self.require_space_access(target, write=True)
         return target
 

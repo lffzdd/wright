@@ -7,53 +7,35 @@ import unicodedata
 from collections.abc import Iterable
 
 from ...model.memory import USER_ORIGINS, Fact
-from .preferences import reply_language_default
 
-_ZH_LIKES = re.compile(r"(?:用户|我)(?:喜欢|偏好)(.+)")
 _PLAIN_PROSE = re.compile(r"[a-zA-Z ]+")
 _TIER_ORDER = {"pinned": 0, "indexed": 1, "archived": 2}
 
 
-def _body(fact: Fact) -> tuple[str, str]:
-    text = unicodedata.normalize("NFC", fact.content).strip()
+def _body(fact: Fact) -> str:
+    """The same text, not the same meaning: meaning is the model's call."""
+    text = " ".join(unicodedata.normalize("NFKC", fact.content).split())
     if fact.sensitivity == "sensitive":
-        return "literal", text
-    if fact.is_user_preference:
-        statement = re.sub(r"^(?:记住[，,]|别忘了)\s*", "", text).removesuffix("。").removesuffix(".")
-        if language := reply_language_default(statement):
-            return "reply_language", language
-        if match := _ZH_LIKES.fullmatch(statement):
-            return "likes", match[1]
-
-    # Keep signs, paths, decimals, case-sensitive flags and word boundaries.
-    # In prose allow the optional commas around "not ..." and a final stop.
-    prose = re.sub(r", (not [a-zA-Z ]+), ", r" \1 ", text.removesuffix("."))
-    if _PLAIN_PROSE.fullmatch(prose):
-        return "prose", prose.lower()
-    return "literal", text.removesuffix("。")
+        return text
+    text = text.rstrip("。.!！")
+    # Keep signs, paths, decimals and case-sensitive flags; only plain prose
+    # ignores case and commas.
+    prose = re.sub(r"\s*,\s*", " ", text)
+    return prose.lower() if _PLAIN_PROSE.fullmatch(prose) else text
 
 
 def _context(fact: Fact) -> tuple[object, ...]:
     return (fact.space_id, fact.kind, fact.subject, fact.sensitivity, fact.why)
 
 
-def find_duplicate(proposal: Fact, candidates: Iterable[Fact], *, from_agent: bool) -> Fact | None:
-    context = _context(proposal)
+def find_duplicate(proposal: Fact, candidates: Iterable[Fact]) -> Fact | None:
+    """The same text in the same space is one fact, whatever reason or kind the writer gave."""
     body = _body(proposal)
     for item in candidates:
         # An old inference cannot stand in for a user's direct statement.
         if item.origin == "agent_inferred" and proposal.origin in USER_ORIGINS:
             continue
-        if _context(item) != context or (item.content != proposal.content and _body(item) != body):
-            continue
-        if item.markers == proposal.markers:
-            return item
-        # The model sometimes tags words like "中文" as if they were names.
-        # Only the closed reply-language grammar rules out a private name.
-        # Retain the original record, including all its protection markers.
-        if from_agent and body[0] == "reply_language" and all(
-            marker in item.markers or marker in proposal.content for marker in proposal.markers
-        ):
+        if item.space_id == proposal.space_id and item.sensitivity == proposal.sensitivity and _body(item) == body:
             return item
     return None
 

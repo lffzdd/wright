@@ -22,6 +22,9 @@ class WriteRequest:
     # The model may raise the sensitivity it would otherwise get, never lower it.
     sensitivity_hint: str = ""
     supersedes: str = ""
+    # The main agent's answer when related facts exist: the same fact, or a separate one.
+    duplicate_of: str = ""
+    separate: bool = False
     sources: tuple[str, ...] = ()
     actor: str = "agent"
     # Real user text and tool results of the current turn, for origin inference.
@@ -36,13 +39,14 @@ class WriteRequest:
 
 @dataclass(frozen=True)
 class WriteOutcome:
-    # created | duplicate | quarantined | rejected | needs_user
+    # created | duplicate | quarantined | rejected | needs_user | needs_decision
     status: str
     fact: Fact | None = None
     message: str = ""
     related: tuple[Fact, ...] = ()
     superseded: str = ""
     moved_to: str = ""
+    merged_markers: bool = False
 
     @property
     def ok(self) -> bool:

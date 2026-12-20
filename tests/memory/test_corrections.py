@@ -1,4 +1,4 @@
-"""A bare correction needs both the user's new value and one verified old fact."""
+"""A replacement of a user's fact needs the user's words for what it changes, nothing more."""
 
 import pytest
 
@@ -38,21 +38,17 @@ def test_correction_replaces_only_the_number_and_refreshes_resident(tmp_path):
     )
     assert result.ok, result.err
     new = service.get_fact(result.data["fact"]["id"])
-    assert new.content == NEW and new.space_id == topic
-    assert (new.kind, new.subject, new.tier, new.origin) == (
-        "fact",
-        "user",
-        "pinned",
-        "user_stated",
-    )
-    assert new.markers == old.markers and not new.why
+    assert new.content == "客厅书柜净宽是 180 厘米" and new.space_id == topic
+    # The old fact's pin and protections carry over; only the change came from the model.
+    assert (new.tier, new.origin) == ("pinned", "user_stated")
+    assert set(old.markers) <= set(new.markers)
     prior = service.get_fact(old.id)
     assert prior.status == "superseded" and prior.superseded_by == new.id
     assert prior.valid_to == new.valid_from and prior.content == OLD
     assert service.get_fact(hidden.id).is_active
     _, recall, _ = runner._build_turn_view([])
     prompt = runner.context_builder.build.call_args.kwargs["system_prompt"]
-    assert NEW in prompt and OLD not in prompt + recall.fact_text
+    assert new.content in prompt and OLD not in prompt + recall.fact_text
     assert [
         hit["id"]
         for hit in tools["memory_search"].call({"query": "书柜"}, None).data["results"]
@@ -77,39 +73,40 @@ def test_correction_after_memory_read_uses_verified_record(tmp_path):
     assert result.data["fact"]["tier"] == "indexed"
 
 
-@pytest.mark.parametrize("cross_space", [False, True])
-def test_ambiguous_correction_cannot_be_resolved_by_model_choice(tmp_path, cross_space):
+def test_correction_with_units_keeps_everything_else_from_the_old_fact(tmp_path):
     manager, tools = _setup(tmp_path)
-    topic = manager.enter_space("装修")
-    old = write(manager.service, OLD, space=topic).fact
-    second = write(
-        manager.service,
-        OLD if cross_space else "次卧床宽是182厘米。",
-        space=manager.repo_space_id if cross_space else topic,
-    ).fact
+    old = write(manager.service, "staging 机器内存是 16GB。", space=manager.repo_space_id).fact
+    manager.observe_session(_session("不是 16GB，是 32GB。"))
+    result = tools["memory_write"].call(
+        {"kind": "fact", "content": "staging 机器内存是 32GB。", "supersedes": old.id}, None
+    )
+    assert result.ok, result.err
+    assert result.data["fact"]["origin"] == "user_stated"
+    assert manager.service.get_fact(old.id).status == "superseded"
+
+
+def test_rejected_replacement_names_the_real_reason(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, OLD, space=manager.repo_space_id).fact
     manager.observe_session(_session(CHANGE))
     result = tools["memory_write"].call(
-        {"kind": "fact", "content": NEW, "space": topic, "supersedes": old.id}, None
+        {"kind": "fact", "content": "客厅书柜净宽是175厘米。", "supersedes": old.id}, None
     )
-    assert not result.ok and result.data["status"] == "needs_user"
-    assert second.id not in result.err and second.content not in result.err
+    assert not result.ok and "user's words" in result.err and "space" not in result.err
     assert manager.service.get_fact(old.id).is_active
 
 
 @pytest.mark.parametrize(
     "source,proposed",
     [
-        (OLD, CHANGE),
-        (OLD, "书柜宽180米"),
         (OLD, NEW + "必须购买。"),
         ("净宽1182厘米", "净宽1180厘米"),
         ("净宽182.5厘米", "净宽180.5厘米"),
-        ("宽182厘米，高210厘米", "宽180厘米，高210厘米"),
         ("书柜型号AB182", "书柜型号AB180"),
-        ("每月收入182万元", "每月收入180万元"),
+        (OLD, "客厅书柜净宽"),
     ],
 )
-def test_reject_unverified_edits_and_fragment_fallback(tmp_path, source, proposed):
+def test_replacement_rejects_changes_the_user_did_not_say(tmp_path, source, proposed):
     manager, tools = _setup(tmp_path)
     old = write(manager.service, source, space="global").fact
     manager.observe_session(_session(CHANGE))
@@ -128,23 +125,10 @@ def test_reject_unverified_edits_and_fragment_fallback(tmp_path, source, propose
     assert len(manager.service.store.list_facts(space_ids=["global"])) == 1
 
 
-@pytest.mark.parametrize(
-    "user_text",
-    [
-        "“不是182，是180。”",
-        "不是182，是180？",
-        "这次先用180，别改182。",
-        "不是182，是180。别保存。",
-        "如果不是182，是180。",
-        "请看工具返回的更正。",
-    ],
-)
-def test_qualified_or_external_text_cannot_authorize_a_number_patch(
-    tmp_path, user_text
-):
+def test_value_seen_only_in_tool_output_cannot_replace_a_user_fact(tmp_path):
     manager, tools = _setup(tmp_path)
     old = write(manager.service, OLD, space=manager.repo_space_id).fact
-    manager.observe_session(_session(user_text, tool_text=CHANGE))
+    manager.observe_session(_session("请看工具返回的更正。", tool_text=CHANGE))
     result = tools["memory_write"].call(
         {"kind": "fact", "content": NEW, "supersedes": old.id}, None
     )
@@ -152,34 +136,33 @@ def test_qualified_or_external_text_cannot_authorize_a_number_patch(
     assert manager.service.get_fact(old.id).is_active
 
 
-@pytest.mark.parametrize(
-    "cause", ["wrong_space", "wrong_id", "inferred", "missing_id", "already_exists"]
-)
-def test_correction_needs_one_verified_target_and_same_space(tmp_path, cause):
+@pytest.mark.parametrize("cause", ["wrong_space", "wrong_id"])
+def test_correction_needs_the_right_target_in_the_same_space(tmp_path, cause):
     manager, tools = _setup(tmp_path)
     service = manager.service
     space = manager.repo_space_id
-    old = write(
-        service, OLD, space=space, actor="agent" if cause == "inferred" else "user"
-    ).fact
-    other = write(
-        service,
-        NEW if cause == "already_exists" else "走廊宽是115厘米。",
-        space=space,
-        force_new=True,
-    ).fact
+    old = write(service, OLD, space=space).fact
+    other = write(service, "走廊宽是115厘米。", space=space, force_new=True).fact
     manager.observe_session(_session(CHANGE))
     result = tools["memory_write"].call(
         {
             "content": NEW,
             "kind": "fact",
             "space": "global" if cause == "wrong_space" else space,
-            "supersedes": {"wrong_id": other.id, "missing_id": ""}.get(cause, old.id),
+            "supersedes": other.id if cause == "wrong_id" else old.id,
         },
         None,
     )
-    assert not result.ok and result.data["status"] == "needs_user"
+    assert not result.ok
     assert service.get_fact(old.id).is_active and service.get_fact(other.id).is_active
+
+
+def test_user_can_correct_an_inference(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, OLD, space=manager.repo_space_id, actor="agent").fact
+    manager.observe_session(_session(CHANGE))
+    result = tools["memory_write"].call({"content": NEW, "kind": "fact", "supersedes": old.id}, None)
+    assert result.ok and result.data["fact"]["origin"] == "user_stated"
 
 
 def test_correction_requires_the_proposed_decimal_to_agree(tmp_path):

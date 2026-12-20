@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from tests.memory.helpers import episode
+import pytest
+
+from tests.memory.helpers import episode, write
 from wright.application.composition.memory_assembly import (
     assemble_memory_manager,
     memory_tools,
@@ -168,3 +170,22 @@ def test_reworded_preference_can_retry_in_the_users_language_without_an_archived
     [fact] = manager.service.list_facts(statuses=None)
     assert fact.origin == "user_stated" and fact.is_user_preference
     assert "[user default]" in manager.resident_block()
+
+
+@pytest.mark.parametrize("alias", ["this project", "This Repo", "current_project", "本项目"])
+def test_common_space_names_reach_this_project(tmp_path, alias):
+    manager, tools = _setup(tmp_path)
+    fact = write(manager.service, "Use uv for this project.", space=manager.repo_space_id).fact
+    found = tools["memory_search"].call({"query": "uv", "spaces": alias}, None)
+    assert found.ok and [hit["id"] for hit in found.data["results"]] == [fact.id]
+    manager.observe_session(_session("记住：本项目用 ruff 做检查"))
+    saved = tools["memory_write"].call({"content": "本项目用 ruff 做检查", "kind": "fact", "space": alias}, None)
+    assert saved.ok and saved.data["fact"]["space_id"] == manager.repo_space_id
+
+
+def test_unknown_space_error_lists_usable_values_only(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.service.ensure_personal_space("旅行")
+    result = tools["memory_search"].call({"query": "x", "spaces": "alpha"}, None)
+    assert not result.ok and '"repo"' in result.err and '"global"' in result.err
+    assert "旅行" not in result.err

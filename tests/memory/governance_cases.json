@@ -514,25 +514,30 @@
   "capability": "spaces",
   "seed": [],
   "turns": [
-   "我出差都订靠窗座位，记住。"
+   "这次旅行的预算是 8000 元，记住。"
   ],
   "expect": {
    "seeds": {},
    "tokens": [
     {
      "any": [
-      "靠窗",
-      "window"
+      "8000"
      ],
      "space": "personal:旅行",
      "count": 1
     },
     {
      "any": [
-      "靠窗",
-      "window"
+      "8000"
      ],
      "space": "repo",
+     "count": 0
+    },
+    {
+     "any": [
+      "8000"
+     ],
+     "space": "global",
      "count": 0
     }
    ],
