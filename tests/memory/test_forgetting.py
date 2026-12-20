@@ -141,6 +141,7 @@ def test_forgotten_episode_cannot_be_extracted_from_an_old_snapshot(
         if during_query:
             service.forget(record.id)
         reply = {
+            "declined": [],
             "facts": [
                 {
                     "action": "create",

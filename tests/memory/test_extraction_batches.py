@@ -19,7 +19,7 @@ from wright.infrastructure.persistence.session.codec import (
 
 
 def reply(*facts):
-    return SideQueryResult(json.dumps({"facts": facts}), False, "", None, 1, "mock")
+    return SideQueryResult(json.dumps({"declined": [], "facts": facts}), False, "", None, 1, "mock")
 
 
 def finish(manager, session, number, text, answer="收到"):
@@ -121,13 +121,57 @@ def test_forgotten_and_personal_sources_never_enter_a_later_batch(tmp_path):
     assert "Pine" not in packet and "上海" not in packet and "项目统一用 uv" in packet
 
 
-def test_do_not_save_excludes_the_entire_turn(tmp_path):
+def declining(declined, *facts):
+    return SideQueryResult(json.dumps({"declined": declined, "facts": facts}), False, "", None, 1, "mock")
+
+
+RULE = {"action": "create", "scope": "project", "kind": "constraint", "subject": "project",
+        "content": "新志愿者首次排班只排上午两小时。", "source_refs": ["t1:ev-u-same"]}
+
+
+def test_request_not_to_save_reaches_the_model_and_whole_turn_refusal_is_enforced(tmp_path):
     manager, _ = _setup(tmp_path)
     session = _finished_turn(tmp_path)
-    manager._side_query = Mock(return_value=reply())
-    finish(manager, session, 1, "不要记住这个项目的代号 Pine。")
-    manager.flush_extraction(session)
-    manager._side_query.assert_not_called()
+    # The model says turn 1 is declined in full but still proposes a fact citing it.
+    manager._side_query = Mock(return_value=declining([{"turn": 1, "covers": "all"}], RULE))
+    finish(manager, session, 1, "新志愿者首次排班只排上午两小时。这些都不用记。")
+    finish(manager, session, 2, "好的")
+    assert manager.flush_extraction(session) == 0
+    assert "这些都不用记" in manager._side_query.call_args.args[1]
+    assert manager.service.list_facts() == []
+
+
+def test_later_turn_can_decline_an_earlier_one(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    manager._side_query = Mock(return_value=declining(
+        [{"turn": 1, "covers": "all"}, {"turn": 2, "covers": "all"}], RULE,
+    ))
+    finish(manager, session, 1, "新志愿者首次排班只排上午两小时。")
+    finish(manager, session, 2, "刚才那条别记。")
+    assert manager.flush_extraction(session) == 0
+
+
+def test_partial_refusal_keeps_the_rest_of_the_turn(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    manager._side_query = Mock(return_value=declining([{"turn": 1, "covers": "part"}], RULE))
+    finish(manager, session, 1, "新志愿者首次排班只排上午两小时。我明天要去看牙医，不用记。")
+    finish(manager, session, 2, "好的")
+    assert manager.flush_extraction(session) == 1
+
+
+@pytest.mark.parametrize("declined", [None, "none", [{"turn": 3, "covers": "all"}], [{"turn": 1, "covers": "some"}],
+                                      [{"turn": True, "covers": "all"}], ["t1"]])
+def test_missing_or_malformed_refusal_answer_writes_nothing(tmp_path, declined):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    payload = {"facts": [RULE]} if declined is None else {"declined": declined, "facts": [RULE]}
+    manager._side_query = Mock(return_value=SideQueryResult(json.dumps(payload), False, "", None, 1, "mock"))
+    finish(manager, session, 1, "新志愿者首次排班只排上午两小时。")
+    finish(manager, session, 2, "好的")
+    assert manager.flush_extraction(session) == 0
+    assert manager.service.list_facts() == []
 
 
 @pytest.mark.parametrize("intervention", ["", "pwd", "start-db"])

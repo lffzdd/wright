@@ -141,7 +141,7 @@ def test_temporary_request_cannot_be_cited_by_extractor_on_a_mixed_turn(tmp_path
 
     def query(_system, packet):
         assert "ev-u-1" in packet
-        reply = '{"facts":[{"action":"create","scope":"project","content":"用英文回答","kind":"preference","source_refs":["ev-u-2"]}]}'
+        reply = '{"declined":[],"facts":[{"action":"create","scope":"project","content":"用英文回答","kind":"preference","source_refs":["ev-u-2"]}]}'
         return SideQueryResult(reply, False, "", None, 1, "mock")
 
     outcome = extract_from_snapshot(

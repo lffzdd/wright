@@ -32,7 +32,6 @@ from ...domain.policy.memory.extract import (
     verified_recovery,
 )
 from ...domain.policy.memory.preferences import preference_evidence
-from ...domain.policy.memory.user_text import requests_no_save
 from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
@@ -61,6 +60,7 @@ A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
+The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
 Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
 One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there.
 Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=preference and subject=user, even when it only applies to this project.
@@ -70,8 +70,9 @@ Never extract health, money, relationship, belief, legal or identity-document de
 To replace an existing fact that is now wrong, use action=supersede with its id from the replaceable list.
 markers are distinctive words (names, hostnames, code names) that would reveal this fact if they appeared elsewhere.
 
-Output strict JSON only:
-{{"facts": [
+Output strict JSON only. declined is required; use [] when the user asked nothing of the kind. turn is the t number, or 1 without turn prefixes.
+{{"declined": [{{"turn": 1, "covers": "all | part"}}],
+ "facts": [
   {{"action": "create | supersede | skip", "supersedes": "f-... (supersede only)",
     "scope": "{' | '.join(EXTRACT_SCOPES)}",
     "kind": "{' | '.join(FACT_KINDS)}", "subject": "{' | '.join(FACT_SUBJECTS)}",
@@ -126,8 +127,6 @@ def prepare_extraction(snapshot: dict[str, Any], service, policy: ExtractPolicy)
     ):
         return ExtractOutcome("skipped", ("fact_already_handled",))
     evidence = episode.get("evidence") if isinstance(episode.get("evidence"), list) else []
-    if any(requests_no_save(text) for text in snapshot.get("user_texts", ())):
-        return ExtractOutcome("skipped", ("user_opt_out",))
     evidence = _durable_evidence(evidence)
     signals = [
         ExtractSignal(item["id"], item["kind"], str(item.get("summary") or ""))
@@ -171,6 +170,7 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
     project_id = turns[0].project_id
     evidence = []
     sources = {}
+    turn_of: dict[str, int] = {}
     for index, turn in enumerate(turns, 1):
         if service.was_forgotten(turn.episode_id):
             return ExtractOutcome("skipped", ("source_forgotten",))
@@ -178,6 +178,7 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             ref = f"t{index}:{item['id']}" if len(turns) > 1 else item["id"]
             evidence.append({**item, "id": ref})
             sources[ref] = (turn, item)
+            turn_of[ref] = index
     kinds = {ref: item["kind"] for ref, (_, item) in sources.items()}
     handled_ids = {fact_id for turn in turns for fact_id in turn.handled_facts}
     updatable, readonly, handled = _extraction_manifest(service, project_id, handled_ids)
@@ -207,6 +208,17 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             model=result.model,
         )
     memories = payload.get("facts", []) if isinstance(payload, dict) else None
+    declined = _declined_turns(payload, len(turns))
+    if declined is None:
+        # Without an answer about requests not to save, nothing in the batch is trusted.
+        return ExtractOutcome(
+            "invalid",
+            ("invalid_declined",),
+            attempted=True,
+            usage=result.usage,
+            duration_ms=result.duration_ms,
+            model=result.model,
+        )
     if not isinstance(memories, list):
         return ExtractOutcome(
             "invalid",
@@ -232,6 +244,7 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         project_id=project_id,
         updatable_ids=offered_ids,
         sources=sources,
+        declined_refs=frozenset(ref for ref, index in turn_of.items() if index in declined),
     )
     if written == 0 and rejected == 0:
         return ExtractOutcome(
@@ -260,6 +273,25 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         duration_ms=result.duration_ms,
         model=result.model,
     )
+
+
+def _declined_turns(payload: Any, count: int) -> set[int] | None:
+    """Turns the user asked not to save in full, or None for a missing or malformed answer."""
+    items = payload.get("declined") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        return None
+    whole = set()
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        turn, covers = item.get("turn"), item.get("covers")
+        if isinstance(turn, bool) or not isinstance(turn, int) or not 1 <= turn <= count:
+            return None
+        if covers not in ("all", "part"):
+            return None
+        if covers == "all":
+            whole.add(turn)
+    return whole
 
 
 def _durable_evidence(evidence: list[Any]) -> list[dict[str, Any]]:
@@ -400,6 +432,7 @@ def _save_memories(
     project_id: str,
     updatable_ids: tuple[str, ...],
     sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]],
+    declined_refs: frozenset[str] = frozenset(),
 ) -> tuple[int, int, list[str]]:
     written = 0
     rejected = 0
@@ -450,6 +483,10 @@ def _save_memories(
             reasons.append(review.reason or "rejected")
             continue
         cited = set(review.source_refs)
+        if cited & declined_refs:
+            # The user asked not to keep anything from that turn; a candidate citing it is dropped.
+            reasons.append("declined_by_user")
+            continue
         tools = [
             ExtractSignal(
                 ref, "tool_observation", command=source.get("command", ""), subject=source.get("subject", ""),

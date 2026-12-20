@@ -555,7 +555,7 @@ def offline_manager(monkeypatch, tmp_path):
         def __call__(self, *_args, **_kwargs):
             if _kwargs.get("response_format") == {"type": "json_object"}:
                 calls.append("extraction")
-                yield response(content='{"facts":[]}')
+                yield response(content='{"declined":[],"facts":[]}')
                 return
             calls.append("model")
             yield response(content="offline response")

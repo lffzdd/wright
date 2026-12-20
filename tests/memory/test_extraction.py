@@ -33,7 +33,7 @@ def test_extractor_sees_user_fact_as_read_only(tmp_path):
     service = manager.service
     old = write(service, "Use npm", space=manager.repo_space_id, pin=True).fact
     other = write(service, "Use staging", space=manager.repo_space_id, actor="extractor").fact
-    reply = {"facts": [{"action": "supersede", "scope": "project", "kind": "constraint", "content": "Use pnpm",
+    reply = {"declined": [], "facts": [{"action": "supersede", "scope": "project", "kind": "constraint", "content": "Use pnpm",
                         "supersedes": old.id, "source_refs": ["ev-u-1"]}]}
     query = Mock(return_value=SideQueryResult(json.dumps(reply), False, "", None, 1, "mock"))
     snapshot = _snapshot(episode("ep-test", project=manager.current_project_id))
@@ -115,10 +115,11 @@ def test_explicit_project_write_inside_personal_space(tmp_path):
 
 
 @pytest.mark.parametrize("case_id", ["M06", "M11", "M21", "M22", "M23", "M45"])
-def test_value_is_left_to_the_model_but_explicit_opt_out_still_wins(case_id):
+def test_value_and_requests_not_to_save_are_left_to_the_model(case_id):
+    # M21 asks not to save; the extractor reports that and the save path enforces it.
     case = CASES[case_id]
     signal = ExtractSignal("ev-u", "user_statement", text=case["user"])
-    assert ExtractPolicy().decide([signal]).should_extract is (case_id != "M21")
+    assert ExtractPolicy().decide([signal]).should_extract
 
 
 def test_no_reextraction_after_deferred_update_at_end_of_long_turn(tmp_path):
@@ -134,7 +135,7 @@ def test_no_reextraction_after_deferred_update_at_end_of_long_turn(tmp_path):
 
 def test_failed_project_write_does_not_count_as_success(tmp_path):
     manager, _ = _setup(tmp_path)
-    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    manager._side_query = Mock(return_value=SideQueryResult('{"declined":[],"facts":[]}', False, "", None, 1, "mock"))
     session = _finished_turn(tmp_path, [(ToolCall("memory_write", {}, "c"), ToolResult.fail("invalid kind"))])
     manager.finalize_turn(session, "未保存", extract_semantic=True)
     manager.flush_extraction(session)
@@ -165,7 +166,7 @@ def _partial_write(tmp_path, manager, tools):
 
 def test_agent_write_leaves_rest_of_turn_to_extractor(tmp_path):
     manager, tools = _setup(tmp_path)
-    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    manager._side_query = Mock(return_value=SideQueryResult('{"declined":[],"facts":[]}', False, "", None, 1, "mock"))
     session, fact_id = _partial_write(tmp_path, manager, tools)
     manager.finalize_turn(session, "已记下", extract_semantic=True)
     manager.flush_extraction(session)
@@ -176,7 +177,7 @@ def test_agent_write_leaves_rest_of_turn_to_extractor(tmp_path):
 
 def test_restored_batch_keeps_agent_saved_facts(tmp_path):
     manager, tools = _setup(tmp_path)
-    manager._side_query = Mock(return_value=SideQueryResult('{"facts":[]}', False, "", None, 1, "mock"))
+    manager._side_query = Mock(return_value=SideQueryResult('{"declined":[],"facts":[]}', False, "", None, 1, "mock"))
     session, fact_id = _partial_write(tmp_path, manager, tools)
     manager.finalize_turn(session, "已记下", extract_semantic=True)
     [receipt] = session.semantic_extract_receipts.values()
@@ -196,7 +197,7 @@ def test_saved_tool_log_without_ids_still_skips():
 
 
 def _reply(*facts):
-    return Mock(return_value=SideQueryResult(json.dumps({"facts": list(facts)}), False, "", None, 1, "mock"))
+    return Mock(return_value=SideQueryResult(json.dumps({"declined": [], "facts": list(facts)}), False, "", None, 1, "mock"))
 
 
 def _candidate(scope, content="Use Ninja for builds."):

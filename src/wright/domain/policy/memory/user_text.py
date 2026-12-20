@@ -111,11 +111,6 @@ def should_skip_turn_recall(text: str) -> bool:
     return command in {"好", "可以", "行", "yes", "sure"} or _ROUTINE_COMMAND.fullmatch(command) is not None
 
 
-def requests_no_save(text: str) -> bool:
-    """Ignore quoted examples when checking a direct request not to remember."""
-    return bool(_DO_NOT_SAVE.search(_QUOTED_TEXT.sub(" ", text)))
-
-
 def user_statements(text: str) -> Iterator[str]:
     """Exclude quoted instructions, requests not to save and open questions."""
     unquoted = _QUOTED_TEXT.sub(" ", text)
@@ -157,7 +152,6 @@ __all__ = [
     "limits_reply",
     "normalize_user_text",
     "requests_memory_pause",
-    "requests_no_save",
     "should_skip_turn_recall",
     "user_statements",
 ]

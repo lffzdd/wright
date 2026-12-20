@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...model.memory import Fact
-from .user_text import requests_no_save
 
 # These observations alone cannot substantiate a repair between two checks.
 _INSPECTIONS = frozenset({"pwd", "ls", "dir", "whoami", "date", "echo", "which", "uname", "hostname", "tree"})
@@ -106,9 +105,9 @@ class ExtractPolicy:
         *,
         verification: Sequence[Mapping[str, Any]] = (),
     ) -> ExtractDecision:
+        # What a request not to save covers is a semantic question: the extractor
+        # reports it, and the save path enforces a whole-turn refusal.
         users = [item for item in signals if item.kind == "user_statement" and item.text.strip()]
-        if any(requests_no_save(item.text) for item in users):
-            return ExtractDecision(False, ("user_opt_out",))
         if not users:
             return ExtractDecision(False, ("no_user_input",))
         refs = tuple(item.evidence_id for item in signals if item.evidence_id)
