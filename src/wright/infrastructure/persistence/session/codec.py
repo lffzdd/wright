@@ -15,6 +15,7 @@ from typing import Any, TypeVar, cast
 from ....core.git import head_branch
 from ....domain.model.agent.control import AgentControlError, AgentControlPlane
 from ....domain.model.llm import UsageRecord
+from ....domain.model.memory import EpisodeRecord, EpisodeStoreError
 from ....domain.model.planning import PlanManager
 from ....domain.model.session import (
     DelegatedTranscript,
@@ -444,12 +445,25 @@ def _deserialize_extract_receipts(value: Any) -> dict[str, dict[str, Any]]:
             continue
         if isinstance(written, bool) or not isinstance(written, int):
             written = 0
-        receipts[key[:200]] = {
+        receipt: dict[str, Any] = {
             "status": status[:40],
             "reason_codes": [str(reason)[:80] for reason in reasons[:20]],
             "written": max(0, written),
             "root_run_id": str(item.get("root_run_id") or key)[:200],
         }
+        if status == "queued":
+            # Restore needs the facts the agent already saved, and the text of a
+            # conversation turn that was never stored as an episode.
+            handled = item.get("handled_facts")
+            if isinstance(handled, list) and all(isinstance(fact, str) for fact in handled):
+                receipt["handled_facts"] = [fact[:200] for fact in handled[:50]]
+            episode = item.get("episode")
+            if isinstance(episode, dict):
+                try:
+                    receipt["episode"] = EpisodeRecord.from_dict(episode).to_dict()
+                except EpisodeStoreError:
+                    pass
+        receipts[key[:200]] = receipt
     return receipts
 
 

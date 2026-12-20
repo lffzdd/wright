@@ -204,7 +204,7 @@ def test_rollback_keeps_all_versions_and_audit_history(tmp_path, monkeypatch):
 
 def test_delayed_episode_cannot_return_after_forget(tmp_path):
     manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])
     record = manager.record_episode(session, TEXT)
     assert record is not None
     manager.service.forget(record.id)

@@ -7,7 +7,12 @@ from wright.application.memory.turn_snapshot import turn_evidence, turn_links
 from wright.domain.model.memory import MAX_EPISODE_EVIDENCE
 from wright.domain.model.session import USER_INPUT_SOURCE
 from wright.domain.model.tool import ToolCall, ToolResult
-from wright.domain.policy.memory import mask_secrets, tool_failure_text, tool_target
+from wright.domain.policy.memory import (
+    EpisodePolicy,
+    mask_secrets,
+    tool_failure_text,
+    tool_target,
+)
 
 TOKEN = "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
@@ -113,3 +118,12 @@ def test_policy_helpers():
     assert tool_failure_text("Command exited with code 2", {"output": "a\nb\nc\nd\n"}) == "Command exited with code 2 | b / c / d"
     assert tool_failure_text("old_text not found", {"reason": "not_read"}) == "old_text not found | not_read"
     assert mask_secrets(f"x {TOKEN} y") == "x [redacted] y"
+
+
+def test_only_turns_that_did_work_are_stored():
+    policy = EpisodePolicy()
+    assert policy.admission(tool_count=1, agent_count=0, user_texts=["hi"], has_delivered_answer=False).keep
+    talk = policy.admission(tool_count=0, agent_count=0, user_texts=["这个项目用什么测试？"], has_delivered_answer=True)
+    assert not talk.keep and talk.extract and talk.skip_reason == "conversation"
+    blank = policy.admission(tool_count=0, agent_count=0, user_texts=["  "], has_delivered_answer=True)
+    assert not blank.keep and not blank.extract

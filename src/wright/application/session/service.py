@@ -551,10 +551,15 @@ class SessionService:
             attachment_ids = [
                 str(item) for item in message.get("attachments") or [] if isinstance(item, str)
             ]
+            runs_before = {run.run_id: (run.root_run_id or run.run_id) for run in state.runs.values()}
             try:
                 state.truncate_history(index)
             except HistoryRewriteError as exc:
                 raise SessionServiceError(str(exc)) from exc
+            # The record of a turn the user took back should not be recalled later.
+            memory = getattr(self.runtime.agent, "memory", None)
+            if memory is not None:
+                memory.discard_turns(state, [root for run_id, root in runs_before.items() if run_id not in state.runs])
             self.publisher.history_rewritten()
             self._checkpoint()
         return self.submit(

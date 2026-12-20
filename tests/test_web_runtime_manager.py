@@ -772,6 +772,23 @@ def test_rewind_resends_the_original_message_after_dropping_its_turn(offline_man
     assert _texts(manager.create(resume=handle.session_id)) == _texts(handle)
 
 
+def test_rewind_discards_the_memory_of_the_dropped_turns(offline_manager, monkeypatch):
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    for index, text in enumerate(["first", "second", "third"], 1):
+        handle.submit(text, f"c{index}")
+        _wait_completed(handle, f"c{index}")
+    state = handle.runtime.session_state
+    dropped = [run.root_run_id or run.run_id for run in list(state.runs.values())[1:]]
+    seen = []
+    monkeypatch.setattr(handle.runtime.agent.memory, "discard_turns", lambda _state, roots: seen.append(sorted(roots)))
+
+    handle.rewind(_user_ids(handle)[1], "c4")
+    _wait_completed(handle, "c4")
+
+    assert seen == [sorted(dropped)]
+
+
 def test_rewind_can_replace_the_message_text(offline_manager):
     manager, _calls = offline_manager
     handle = manager.create(environment="local")

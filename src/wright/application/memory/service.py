@@ -652,6 +652,26 @@ class MemoryService:
         self._bump()
         return saved
 
+    def discard_episodes(self, episode_ids: Sequence[str], *, session_id: str) -> list[str]:
+        """Delete this session's episodes of turns the user rewound. Facts stay.
+
+        Episodes are not change-logged when saved, so none is logged here. The
+        forget marker moves so other sessions drop recall they cached.
+        """
+        removed: list[str] = []
+        with self.store.transaction():
+            for episode_id in dict.fromkeys(episode_ids):
+                episode = self.store.get_episode(episode_id)
+                if episode is not None and episode.session_id == session_id and self.store.delete_episode(episode_id):
+                    removed.append(episode_id)
+            if removed:
+                revision = uuid.uuid4().hex
+                self.store.set_meta("last_forget", revision)
+        if removed:
+            self._last_forget = revision
+            self._bump(invalidate_resident=True)
+        return removed
+
     def get_episode(self, episode_id: str) -> EpisodeRecord | None:
         return self.store.get_episode(episode_id)
 

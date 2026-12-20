@@ -8,6 +8,7 @@ from tests.memory.helpers import write
 from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
 from wright.application.agent.model_turn import ModelTurnRunner
+from wright.domain.model.tool import ToolCall, ToolResult
 
 
 @pytest.fixture
@@ -157,7 +158,7 @@ def test_first_model_request_after_exit_has_no_cached_personal_block(topics, tmp
 
 def test_generic_history_query_does_not_redirect_to_an_unknown_topic(topics, tmp_path):
     manager, tools, _, _ = topics
-    session = _finished_turn(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("memory_search", {}, "s"), ToolResult.success())])
     session.message_records = _session("查一下测试记录。").message_records
     manager.observe_session(session)
     assert tools["memory_search"].call({}).data["spaces"] == list(

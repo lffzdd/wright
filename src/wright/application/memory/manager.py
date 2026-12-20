@@ -7,6 +7,7 @@ Recall, persistence, and episode tools are delegated to MemoryService.
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -462,13 +463,32 @@ class MemoryManager:
         if extract_semantic and snapshot is not None:
             if pending:
                 self._defer_extract(session_state, snapshot)
-            elif episode_id:
+            elif episode_id or snapshot.get("unsaved"):
                 extracted = self._extract_snapshot(session_state, snapshot)
         return {
             "episode_id": episode_id,
             "semantic_memories_written": extracted,
             "pending": pending,
         }
+
+    def discard_turns(self, session_state: Any, root_run_ids: Sequence[str]) -> list[str]:
+        """The user rewound these turns: drop their episodes and any queued extraction."""
+        roots = {root for root in root_run_ids if root}
+        if not roots:
+            return []
+        for root in roots:
+            self._batch.pop(root, None)
+            self._drop_pending(session_state, root)
+        if not self._batch:
+            self._extract_at = None
+        try:
+            return self.service.discard_episodes(
+                [episode_id_for_root_run(root) for root in sorted(roots)],
+                session_id=str(session_state.session_id),
+            )
+        except Exception as exc:
+            logger.info("episode_discard_failed type=%s", type(exc).__name__)
+            return []
 
     def settle_previous_turn(
         self,
@@ -620,6 +640,9 @@ class MemoryManager:
             return 0
         self._batch[root] = turn
         receipt: dict[str, Any] = {"status": "queued", "root_run_id": root, "reason_codes": [], "written": 0}
+        if snapshot.get("unsaved"):
+            # No stored episode to restore from; the checkpoint already holds this text.
+            receipt["episode"] = snapshot["episode"]
         if turn.handled_facts:
             # Checkpoints keep only receipts; restore needs to know what the agent already saved.
             receipt["handled_facts"] = list(turn.handled_facts)
@@ -636,7 +659,9 @@ class MemoryManager:
             if receipt.get("status") != "queued":
                 continue
             try:
-                episode = self.service.get_episode(episode_id_for_root_run(root))
+                carried = receipt.get("episode")
+                episode = (EpisodeRecord.from_dict(carried) if isinstance(carried, dict)
+                           else self.service.get_episode(episode_id_for_root_run(root)))
             except Exception as exc:
                 self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
                 continue
@@ -768,11 +793,13 @@ class MemoryManager:
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome),
-            continuing_dialogue=bool(self._batch),
         )
         if not decision.keep:
             self._drop_pending(session_state, episode.root_run_id)
             logger.info("episode_skip reason=%s", decision.skip_reason or "skipped")
+            if decision.extract:
+                # Not stored; the extractor still reads it, from the receipt if restored.
+                snapshot["unsaved"] = True
             return snapshot, False, False
         root_turn_id = str(snapshot.get("root_turn_id") or "")
         return snapshot, live_agent_tasks(session_state, root_turn_id), True
@@ -791,7 +818,6 @@ class MemoryManager:
             agent_count=len(episode.agents),
             user_texts=tuple(snapshot.get("user_texts") or ()),
             has_delivered_answer=is_delivered_answer(episode.outcome),
-            continuing_dialogue=bool(self._batch),
         )
         if not decision.keep:
             self._drop_pending(session_state, episode.root_run_id)

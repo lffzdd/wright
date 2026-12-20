@@ -19,7 +19,7 @@ uv run python scripts/episode_eval.py /tmp/cand.jsonl --compare /tmp/base.report
 
 | 检查 | 含义 |
 | --- | --- |
-| `stored` | 这一轮该不该成为情景。`reason` 写明不该存的原因，例如 `noise`、`rewound` |
+| `stored` | 这一轮该不该成为情景。`reason` 写明不该存的原因，例如 `noise`、`rewound`、`conversation`（纯对话不存为情景） |
 | 目标 | 有命令、文件、路径、搜索词、URL 或子任务的调用，证据里要能看到它 |
 | `failure_reasons` | 指定调用失败时，证据里要有能解释失败的原文（正则） |
 | 提交和 PR | git 新增的每个提交都要出现在 `links.commits`；`prs` 列出必须出现的 PR 链接 |

@@ -6,9 +6,11 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.memory.helpers import episode
 from tests.memory.test_extraction import _finished_turn
 from tests.memory.test_tools_and_manager import _session, _setup
 from wright.application.composition.memory_assembly import assemble_memory_manager
+from wright.application.memory.dto import WriteRequest
 from wright.application.memory.llm_util import SideQueryResult
 from wright.domain.model.memory import parse_locator
 from wright.domain.model.tool import ToolCall, ToolResult
@@ -108,7 +110,7 @@ def test_token_threshold_and_receipt_recovery(tmp_path):
 
 def test_forgotten_and_personal_sources_never_enter_a_later_batch(tmp_path):
     manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])  # a turn that did work is stored
     manager._side_query = Mock(return_value=reply())
     saved = finish(manager, session, 1, "以前的项目代号 Pine")
     manager.service.forget(saved["episode_id"])
@@ -246,7 +248,7 @@ def test_unreadable_source_does_not_send_evidence_or_break_session(tmp_path, mon
 
 def test_late_background_completion_preserves_original_turn_order(tmp_path):
     manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])  # a turn that did work is stored
     manager._side_query = Mock(return_value=reply())
     session.control_plane.tree = lambda _: [{"status": "running"}]
     assert finish(manager, session, 1, "第一条约定")["pending"]
@@ -260,7 +262,7 @@ def test_late_background_completion_preserves_original_turn_order(tmp_path):
 
 def test_forget_also_cancels_extraction_waiting_for_background_work(tmp_path):
     manager, _ = _setup(tmp_path)
-    session = _finished_turn(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])  # a turn that did work is stored
     manager._side_query = Mock(return_value=reply())
     session.control_plane.tree = lambda _: [{"status": "running"}]
     assert finish(manager, session, 1, "项目代号为 Pine。")["pending"]
@@ -272,3 +274,58 @@ def test_forget_also_cancels_extraction_waiting_for_background_work(tmp_path):
     manager.settle_previous_turn(session, root_turn_id="t1")
     manager.flush_extraction(session)
     manager._side_query.assert_not_called()
+
+
+def test_conversation_turn_is_not_stored_but_reaches_the_extractor(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    manager._side_query = Mock(return_value=reply())
+    for number, text in enumerate(["你好呀", "以后发布说明按用户影响排序。", "谢谢"], 1):
+        assert finish(manager, session, number, text)["episode_id"] is None
+    assert manager.service.list_episodes() == []
+    manager.flush_extraction(session)
+    packet = manager._side_query.call_args.args[1]
+    assert "按用户影响排序" in packet and "你好呀" in packet
+
+
+def test_conversation_turn_is_restored_from_its_checkpointed_receipt(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path)
+    finish(manager, session, 1, "以后发布说明按用户影响排序。")
+    receipts = _deserialize_extract_receipts(json.loads(json.dumps(session.semantic_extract_receipts)))
+    assert receipts["r1"]["episode"]["goal"] == "以后发布说明按用户影响排序。"
+    session.semantic_extract_receipts = receipts
+    resumed = assemble_memory_manager(None, directory=tmp_path / "memory")
+    resumed.bind_project(session.project_root)
+    resumed._side_query = Mock(return_value=reply())
+    resumed.recover_pending(session)
+    resumed.flush_extraction(session)
+    assert "按用户影响排序" in resumed._side_query.call_args.args[1]
+    assert "episode" not in session.semantic_extract_receipts["r1"]
+
+
+def test_checkpoint_keeps_the_facts_the_agent_already_saved():
+    receipts = {"r1": {"status": "queued", "reason_codes": [], "written": 0, "root_run_id": "r1",
+                       "handled_facts": ["f-1"], "episode": {"id": "broken"}},
+                "r2": {"status": "succeeded", "reason_codes": [], "written": 1, "handled_facts": ["f-2"]}}
+    restored = _deserialize_extract_receipts(receipts)
+    assert restored["r1"]["handled_facts"] == ["f-1"] and "episode" not in restored["r1"]
+    assert "handled_facts" not in restored["r2"]
+
+
+def test_rewound_turns_lose_their_episodes_and_queued_extraction_but_keep_facts(tmp_path):
+    manager, _ = _setup(tmp_path)
+    session = _finished_turn(tmp_path, [(ToolCall("read", {"file": "README.md"}, "w"), ToolResult.success())])
+    manager._side_query = Mock(return_value=reply())
+    kept = finish(manager, session, 1, "第一轮")["episode_id"]
+    dropped = finish(manager, session, 2, "第二轮")["episode_id"]
+    fact = manager.service.write_fact(WriteRequest(content="Uses uv", kind="fact", space_id=manager.repo_space_id,
+                                                   actor="extractor", sources=(dropped,))).fact
+    other = episode("ep-r3", project=manager.current_project_id, session_id="another")
+    manager.service.save_episode(other)
+
+    assert manager.discard_turns(session, ["r2", "r3"]) == [dropped]
+    assert {item.id for item in manager.service.list_episodes()} == {kept, other.id}
+    assert manager.service.get_fact(fact.id).is_active
+    manager.flush_extraction(session)
+    assert "第二轮" not in manager._side_query.call_args.args[1]

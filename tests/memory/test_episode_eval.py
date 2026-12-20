@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from episode_eval import score  # noqa: E402
+from episode_eval import score
 
 CASE = {"id": "X1", "capability": "fix", "turns": [
     {"user": "fix it", "expect": {"stored": True, "failure_reasons": {"c1": "add is wrong"},
