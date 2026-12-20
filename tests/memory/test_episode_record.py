@@ -127,3 +127,12 @@ def test_only_turns_that_did_work_are_stored():
     assert not talk.keep and talk.extract and talk.skip_reason == "conversation"
     blank = policy.admission(tool_count=0, agent_count=0, user_texts=["  "], has_delivered_answer=True)
     assert not blank.keep and not blank.extract
+
+
+def test_plan_updates_are_not_evidence_since_the_episode_keeps_the_plan():
+    session = _turn(executions=[
+        (ToolCall("update_plan", {"steps": [{"id": "s1", "status": "completed"}]}, "p"), ToolResult.success({})),
+        (ToolCall("read", {"file": "check.py"}, "r"), ToolResult.success({})),
+        (ToolCall("update_plan", {"steps": []}, "q"), ToolResult.fail("unknown step")),
+    ])
+    assert set(_tools(session)) == {"r", "q"}

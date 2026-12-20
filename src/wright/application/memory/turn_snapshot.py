@@ -203,6 +203,11 @@ def _exit_code(result: Any) -> int | None:
     return None
 
 
+def _plan_update(execution: Any) -> bool:
+    result = execution.result
+    return _tool_invocation(execution.call)[0] == "update_plan" and result is not None and bool(result.ok)
+
+
 def _keep_within(payloads: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
     """Fit tool observations to the budget: failures first, then the latest calls.
 
@@ -274,6 +279,8 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
     tool_payloads: list[dict[str, Any]] = []
     for execution in executions:
         call = execution.call
+        if _plan_update(execution):
+            continue  # The episode keeps the plan itself; a plan update observes nothing.
         evidence_id = _evidence_id("t", call.id, seen)
         if not evidence_id:
             continue
