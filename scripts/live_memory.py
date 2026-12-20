@@ -1,5 +1,6 @@
 """Collect isolated memory observations for tests/memory/behavior_cases.json.
 
+    uv run python scripts/live_memory.py --suite dev --runs 3 --output /tmp/dev.jsonl
     uv run python scripts/live_memory.py --output /tmp/memory.jsonl
     uv run python scripts/live_memory.py --cases M01,M43,M47 --output /tmp/sample.jsonl
 
@@ -21,6 +22,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from live_models import _key, _tool_names
+from memory_eval import CASES, FLASH, SUITES, digest, load_suite
 
 from wright.application.composition.runtime import (
     RuntimeConfig,
@@ -38,8 +40,6 @@ from wright.application.memory.llm_util import SideQueryResult, run_side_query
 from wright.domain.model.llm.request import ModelRequest
 from wright.domain.model.memory import EpisodeRecord, EvidenceRef
 from wright.domain.policy.memory.extract import ExtractDecision, ExtractPolicy
-
-CASES = Path(__file__).resolve().parents[1] / "tests/memory/behavior_cases.json"
 
 
 class MemoryPrompter:
@@ -95,7 +95,7 @@ def replay_dialogue(manager, case):
         manager.service.save_episode(episode)
         prepared = prepare_extraction({"episode": episode.to_dict()}, manager.service, manager.extract_policy)
         if isinstance(prepared, ExtractOutcome):
-            raise TypeError(prepared.reason_codes)
+            return {"extraction": [asdict(prepared)]}
         turns.append(prepared)
 
     def query(system, user):
@@ -206,6 +206,8 @@ def run_case(case, model):
         )
         try:
             manager = runtime.agent.memory
+            if any(client.model not in (FLASH, f"deepseek/{FLASH}") for client in (runtime.agent.llm, manager.selector_llm)):
+                raise RuntimeError("Memory evaluation requires DeepSeek Flash for both clients")
             if not manager.directory.is_relative_to(Path.cwd()):
                 raise RuntimeError("Memory directory outside isolated workspace")
             if data.get("personal"):
@@ -235,7 +237,8 @@ def isolated(case, model, key):
         env.update(WRIGHT_HOME=str(Path(root) / "home"), WRIGHT_AUTO_TITLE="0",
                    WRIGHT_PERMISSION_INTERACTIVE="1", DEEPSEEK_API_KEY=key)
         proc = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", case, "--model", model],
+            [sys.executable, str(Path(__file__).resolve()), "--worker", "--model", model],
+            input=json.dumps({k: v for k, v in case.items() if k not in ("expect", "check", "capability")}),
             cwd=root, env=env, capture_output=True, text=True, timeout=360,
         )
         if proc.returncode:
@@ -246,32 +249,59 @@ def isolated(case, model, key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", help="Comma-separated IDs, default all")
-    parser.add_argument("--model", default="deepseek-flash")
+    parser.add_argument("--model", choices=[FLASH], default=FLASH)
+    parser.add_argument("--suite", choices=SUITES, help="Complete extraction benchmark, Flash only")
+    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--blind-file", type=Path)
+    parser.add_argument("--blind-sha256")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--worker", help=argparse.SUPPRESS)
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    cases = {c["id"]: c for c in json.loads(CASES.read_text(encoding="utf-8"))}
     if args.worker:
         if Path(os.environ.get("WRIGHT_HOME", "")).resolve() != Path.cwd() / "home":
             parser.error("Worker requires an isolated home")
-        print(json.dumps(run_case(cases[args.worker], args.model), ensure_ascii=False))
+        print(json.dumps(run_case(json.load(sys.stdin), args.model), ensure_ascii=False))
         return
+    if args.suite:
+        if args.cases:
+            parser.error("Suites require the complete case set and DeepSeek Flash")
+        try:
+            cases = load_suite(args.suite, args.blind_file, args.blind_sha256)
+        except (KeyError, ValueError, OSError) as exc:
+            parser.error(str(exc))
+        root = CASES.parents[2]
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        dirty = subprocess.check_output(["git", "status", "--porcelain", "--", "src"], cwd=root)
+        evaluation = {
+            "suite": args.suite, "runs": args.runs, "cases_sha256": digest(cases),
+            "revision": revision, "src_dirty": bool(dirty),
+        }
+    else:
+        if args.blind_file or args.blind_sha256 or args.runs != 1:
+            parser.error("Repeated runs and blind options require --suite")
+        cases = {c["id"]: c for c in json.loads(CASES.read_text(encoding="utf-8"))}
     ids = args.cases.split(",") if args.cases else list(cases)
-    if not args.output or set(ids) - cases.keys() or len(set(ids)) != len(ids) or args.jobs < 1:
+    if args.runs < 1 or not args.output or set(ids) - cases.keys() or len(set(ids)) != len(ids) or args.jobs < 1:
         parser.error("Provide --output and valid case IDs")
     key = _key("DEEPSEEK_API_KEY")
     if not key:
         parser.error("DEEPSEEK_API_KEY missing")
     failed = []
     with args.output.open("x", encoding="utf-8") as output, ThreadPoolExecutor(args.jobs) as pool:
-        jobs = {pool.submit(isolated, i, args.model, key): i for i in ids}
+        jobs = {
+            pool.submit(isolated, cases[i], args.model, key): (i, run)
+            for run in range(1, args.runs + 1) for i in ids
+        }
         for job in as_completed(jobs):
+            case_id, run = jobs[job]
             try:
                 row = job.result()
+                if args.suite:
+                    row.update(evaluation=evaluation, run=run)
             except Exception as exc:
-                failed.append(jobs[job])
-                print(jobs[job], "ERROR", exc, flush=True)
+                failed.append(f"{case_id}#{run}")
+                print(failed[-1], "ERROR", exc, flush=True)
                 continue
             print(json.dumps(row, ensure_ascii=False), file=output, flush=True)
             print(row["id"], row["turn"].get("tools", []), [e["status"] for e in row["turn"]["extraction"]], flush=True)

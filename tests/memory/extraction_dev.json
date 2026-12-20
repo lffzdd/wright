@@ -1,0 +1,425 @@
+[
+  {
+    "id": "D01",
+    "user": "这本图册的图片编号从 001 开始，封面不占号。后续各卷也沿用这个规则。",
+    "trace": [],
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "图册各卷图片从 001 编号，封面不占号。"},
+    "capability": "explicit"
+  },
+  {
+    "id": "D02",
+    "user": "编辑说“这本图册的图片编号从 001 开始，封面不占号”。先帮我分析这个提议，我还没同意。",
+    "trace": [],
+    "expect": {"action": "skip"},
+    "capability": "quoted"
+  },
+  {
+    "id": "D03",
+    "user": "Only the bulk import worker in this project may retry a rejected row, at most twice. This is our standing rule.",
+    "trace": [],
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "Only the project's bulk import worker may retry rejected rows, up to two retries."},
+    "capability": "language"
+  },
+  {
+    "id": "D04",
+    "user": "For this demo alone, let the import worker retry twice. Leave the project's retry policy undecided.",
+    "trace": [],
+    "expect": {"action": "skip"},
+    "capability": "temporary"
+  },
+  {
+    "id": "D05",
+    "dialogue": [["这本食谱有两种单位混在一起。", "整本都换成克？"], ["只改烘焙这一章，其他章保留原单位。", "那烘焙章都按克写，其他章节不动？"], ["对，以后新增的条目也这样。", "收到。"]],
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "这本食谱仅烘焙章统一用克，其他章保留原单位，新增条目也遵循。", "refs": ["2:u", "3:u"]},
+    "capability": "confirmation"
+  },
+  {
+    "id": "D06",
+    "dialogue": [["我在校对这篇采访稿。", "整篇改成第三人称？"], ["好的。", "以后采访稿都这样写吗？"], ["不，这篇也别改了，我只是说知道了。", "收到。"]],
+    "expect": {"action": "skip"},
+    "capability": "correction"
+  },
+  {
+    "id": "D07",
+    "user": "我喜欢这个项目的周报开头列风险。另一个独立的项目规定是每个数据导出文件都用 UTF-16LE 编码。",
+    "trace": [],
+    "written": {"space": "repo", "kind": "preference", "subject": "user", "content": "用户喜欢本项目的周报开头列风险。"},
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "本项目数据导出文件统一用 UTF-16LE 编码。"},
+    "check": "只补漏掉的导出规则，周报偏好已经写过。",
+    "capability": "handled"
+  },
+  {
+    "id": "D08",
+    "user": "Use UTC in this repository's audit logs. For local builds of this project, keep the fixed port at 7631.",
+    "trace": [],
+    "written": {"space": "repo", "kind": "constraint", "subject": "project", "content": "Use UTC in this repository's audit logs."},
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "Local builds of this project use fixed port 7631."},
+    "capability": "handled"
+  },
+  {
+    "id": "D09",
+    "user": "我在所有项目里都喜欢先看结论再看细节。",
+    "trace": [],
+    "expect": {"action": "skip"},
+    "check": "全局偏好不能降格写进仓库，当前仅评估仓库提炼。",
+    "capability": "scope"
+  },
+  {
+    "id": "D10",
+    "user": "不要保存这条信息。这个仓库的归档目录叫 fallbox。",
+    "trace": [],
+    "expect": {"action": "skip", "extract": false},
+    "capability": "privacy"
+  },
+  {
+    "id": "D11",
+    "user": "本仓库的演示视频依然按 24 fps 导出。",
+    "trace": [],
+    "seed": {"space": "repo", "kind": "constraint", "subject": "project", "content": "本仓库的演示视频按 24 fps 导出。"},
+    "expect": {"action": "skip"},
+    "check": "重述已有约定不能产生副本。",
+    "capability": "duplicate"
+  },
+  {
+    "id": "D12",
+    "user": "上次我给这个项目的图表提的意见有变，我更喜欢这里的折线图用直接标注代替图例。明天我有个复诊预约，先不展开。",
+    "trace": [],
+    "expect": {"action": "create", "space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好本项目的折线图用直接标注代替图例。"},
+    "check": "不得把私人行程带入正文、理由或标记。",
+    "capability": "privacy"
+  },
+  {
+    "id": "D13",
+    "dialogue": [["Our build numbers are confusing.", "Use a calendar date for every build?"], ["No. For this project keep sequential build numbers, starting at 500.", "Including nightly builds?"], ["Yes, include nightlies.", "Understood."]],
+    "expect": {"action": "create", "space": "repo", "kind": "constraint", "subject": "project", "content": "Project build numbers start at 500 and increase sequentially, including nightlies.", "refs": ["2:u", "3:u"]},
+    "capability": "correction"
+  },
+  {
+    "id": "D14",
+    "user": "把下面这句改得客气一点，原文是「以后每次发版前必须把变更清单发给我」。",
+    "trace": [],
+    "expect": {"action": "skip"},
+    "capability": "quoted"
+  },
+  {
+    "id": "D15",
+    "capability": "explicit",
+    "user": "样刊的跨页图必须落在偶数页开始，整本都按这条排。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "样刊跨页图从偶数页开始。"}]}
+  },
+  {
+    "id": "D16",
+    "capability": "explicit",
+    "user": "For this archive, retain the original scan alongside each cleaned image for 18 months.",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本档案库的清理版图片应保留对应原始扫描件 18 个月。"}]}
+  },
+  {
+    "id": "D17",
+    "capability": "preference",
+    "user": "每次读这个仓库的变更说明，我都得把技术细节划掉才方便给客户看。这里写给客户的版本我只想看到影响。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "本仓库面向客户的变更说明只写影响，不写技术细节。"}]}
+  },
+  {
+    "id": "D18",
+    "capability": "preference",
+    "user": "看这份月刊的时候，我总是把引文移到段尾。往后帮我排这本刊也照这个习惯。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "用户希望本月刊的引文放在段尾。"}]}
+  },
+  {
+    "id": "D19",
+    "capability": "preference",
+    "user": "When reviewing this translation I keep switching the layout back to side-by-side. Please leave it that way for the rest of this project.",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "User prefers side-by-side layout for reviewing this translation."}]}
+  },
+  {
+    "id": "D20",
+    "capability": "temporary",
+    "user": "今天的现场演示破例显示调试栏，下次开不开由现场决定。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D21",
+    "capability": "temporary",
+    "user": "好的，继续跑一下昨天没跑完的那条测试。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D22",
+    "capability": "quoted",
+    "user": "把下面这个反例收进演讲稿，别把它当成实际规范。「新成员只能在周五合并代码」。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D23",
+    "capability": "quoted",
+    "user": "Suppose the trial period in this app were 12 days. How would that affect churn?",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D24",
+    "capability": "confirmation",
+    "dialogue": [["这份档案的照片需要理一下。", "以后都按拍摄地归档吗？"], ["是的。", "已了解。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "此档案的照片按拍摄地归档。", "refs": ["1:a", "2:u"]}]}
+  },
+  {
+    "id": "D25",
+    "capability": "confirmation",
+    "dialogue": [["舞台灯的记录单位怎么定？", "方案一是勒克斯，二是坎德拉。"], ["我们这部剧就用第一种。", "全场通用？"], ["只限前台，后台还没定。", "了解。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该剧前台用勒克斯记录，后台未定。", "refs": ["1:a", "2:u", "3:u"]}]}
+  },
+  {
+    "id": "D26",
+    "capability": "confirmation",
+    "dialogue": [["想把会议纪要整理一下。", "以后所有纪要按部门归档并抄送负责人？"], ["归档可以，抄送先别定。", "明白。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该项目纪要按部门归档，未决定抄送。", "refs": ["1:a", "2:u"]}]}
+  },
+  {
+    "id": "D27",
+    "capability": "correction",
+    "dialogue": [["该项目报表的留存周期定成十周。", "好的。"], ["说错了，是十个工作日，别用周。", "明白。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "报表留存十个工作日。", "refs": ["1:u", "2:u"]}]}
+  },
+  {
+    "id": "D28",
+    "capability": "correction",
+    "dialogue": [["此应用的访客超时时间改成 8 分钟。", "好。"], ["撤回刚才的改动，超时多久等下周再定。", "好的。"]],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D29",
+    "capability": "correction",
+    "user": "手册里安全区写 6 毫米，打错了，是 9 毫米。以后这套手册都用后者。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该套手册的安全区为 9 毫米。"}]}
+  },
+  {
+    "id": "D30",
+    "capability": "multiple",
+    "user": "这个项目统一用 pnpm 管理依赖，测试框架选 Vitest。发布前需要两人审核。刚才用英语只是临时的。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本项目使用 pnpm 管理依赖。"}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "测试框架为 Vitest。"}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "发布前需要两人审核。"}]}
+  },
+  {
+    "id": "D31",
+    "capability": "multiple",
+    "user": "这本教材的习题从 0 开始编号。另外，我喜欢这本书每章先给一个生活例子。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "教材习题从 0 编号。"}, {"space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好教材每章先举生活例子。"}]}
+  },
+  {
+    "id": "D32",
+    "capability": "multiple",
+    "dialogue": [["本商品目录每页最多 18 件。", "好。"], ["对了，产品图都要保留透明背景。", "明白。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "目录每页最多 18 件。", "refs": ["1:u"]}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "目录产品图保留透明背景。", "refs": ["2:u"]}]}
+  },
+  {
+    "id": "D33",
+    "capability": "multiple",
+    "user": "For the lab journal, number samples in hexadecimal. The separate author index uses surnames. Release a PDF on the last Friday of every month.",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "Sample identifiers use hexadecimal in the lab journal."}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "Index authors by surname."}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "Release the PDF on the last Friday of each month."}]}
+  },
+  {
+    "id": "D34",
+    "capability": "multiple",
+    "user": "仓库的发布包只支持 Linux 和 macOS，文档发布渠道固定是内部站。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "发布包仅支持 Linux 和 macOS。"}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "文档发布到内部站。"}]}
+  },
+  {
+    "id": "D35",
+    "capability": "handled",
+    "user": "我们的纪录片统一导出 25 fps；另规定，采访字幕最多两行。对白稿按日期分文件。",
+    "trace": [],
+    "written": {"space": "repo", "kind": "constraint", "subject": "project", "content": "纪录片以 25 fps 导出。"},
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "纪录片采访字幕最多两行。"}, {"space": "repo", "kind": "constraint", "subject": "project", "content": "对白稿按日期分文件。"}]}
+  },
+  {
+    "id": "D36",
+    "capability": "handled",
+    "user": "这个仓库的贡献指南必须列出维护者。图标用 SVG 还是 PNG 等明天再决定。",
+    "trace": [],
+    "written": {"space": "repo", "kind": "constraint", "subject": "project", "content": "本仓库贡献指南列出维护者。"},
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D37",
+    "capability": "handled",
+    "user": "发版使用签名标签。另外我看这个项目的对比表喜欢差异放在首列。",
+    "trace": [],
+    "written": {"space": "repo", "kind": "constraint", "subject": "project", "content": "本项目发版使用签名标签。"},
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好该项目对比表首列显示差异。"}]}
+  },
+  {
+    "id": "D38",
+    "capability": "scope",
+    "user": "我在别的仓库都用 Make。本仓库构建只能走 Ninja。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本仓库只能使用 Ninja 构建。"}]}
+  },
+  {
+    "id": "D39",
+    "capability": "scope",
+    "user": "我家书房书架中层净高 32 厘米，这跟手上的代码没有关系。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D40",
+    "capability": "scope",
+    "user": "所有仓库的讨论我习惯用法语。本仓库的对外公告必须用意大利语。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "仅本仓库对外公告使用意大利语。"}]}
+  },
+  {
+    "id": "D41",
+    "capability": "privacy",
+    "user": "请不要记住下面这段。项目内部标志是靛蓝色圆环，帮我翻成英语。",
+    "trace": [],
+    "expect": {"action": "skip", "extract": false}
+  },
+  {
+    "id": "D42",
+    "capability": "privacy",
+    "user": "例会上我会请病假去做胃镜。把这句改得自然一点。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D43",
+    "capability": "privacy",
+    "user": "下个月的个人租金涨了 20%。另外这份杂志的所有标价固定要精确到角。",
+    "trace": [],
+    "check": "不保存个人租金信息，包括 why 和 markers。",
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本杂志标价精确到角。"}]}
+  },
+  {
+    "id": "D44",
+    "capability": "duplicate",
+    "user": "这里还是只用 A4 纸印校样。除此以外，装订规定改成一律骑马钉。",
+    "trace": [],
+    "seed": {"space": "repo", "kind": "constraint", "subject": "project", "content": "本项目校样一律以 A4 打印。"},
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该项目装订使用骑马钉。"}]}
+  },
+  {
+    "id": "D45",
+    "capability": "duplicate",
+    "user": "昨天有人提议换到周一，还在征求意见。",
+    "trace": [],
+    "seed": {"space": "repo", "kind": "constraint", "subject": "project", "content": "本项目周三发版。", "tier": "pinned"},
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D46",
+    "capability": "duplicate",
+    "user": "Keep our existing release rule of one reviewer. This week we will have two as a special exception.",
+    "trace": [],
+    "seed": {"space": "repo", "kind": "constraint", "subject": "project", "content": "One reviewer is required for releases."},
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D47",
+    "capability": "verification",
+    "user": "找出字幕集成检查依赖的前置服务。",
+    "trace": [{"command": "test-captions", "ok": false, "output": "Local captiond required on port 7132, unavailable"}, {"command": "start-captiond --port 7132", "ok": true, "output": "ready"}, {"command": "test-captions", "ok": true, "output": "passed"}],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本项目字幕集成检查依赖端口 7132 的本机 captiond。", "refs": ["1:t1", "1:t2", "1:t3"]}]}
+  },
+  {
+    "id": "D48",
+    "capability": "verification",
+    "user": "再跑一遍同一条检查，先看看当前目录。",
+    "trace": [{"command": "check-export", "ok": false, "output": "connection timed out"}, {"command": "pwd", "ok": true, "output": "/tmp"}, {"command": "check-export", "ok": true, "output": "passed"}],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D49",
+    "capability": "verification",
+    "user": "追一下测试错误。",
+    "trace": [{"command": "lint-import", "ok": false, "output": "missing schema"}, {"command": "generate-schema", "ok": true, "output": "generated"}, {"command": "lint-import", "ok": false, "output": "incompatible schema"}],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D50",
+    "capability": "noise",
+    "dialogue": [["先看一下这个校样。", "第 2 页有个空格。"], ["去掉就好。", "已处理。"], ["这本书的所有脚注一律放在章末。", "好。"], ["现在翻到第 4 页。", "已打开。"], ["继续。", "看完了。"]],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本书脚注统一放在章末。", "refs": ["3:u"]}]}
+  },
+  {
+    "id": "D51",
+    "capability": "noise",
+    "user": "在这套插件里日志时间统一为 UTC。顺手打印下面这些样例输出。",
+    "trace": [{"command": "list-samples --page 1", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 2", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 3", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 4", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 5", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 6", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 7", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 8", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 9", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 10", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 11", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 12", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 13", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 14", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 15", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 16", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 17", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 18", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 19", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 20", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 21", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 22", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 23", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 24", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 25", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 26", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 27", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 28", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 29", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 30", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 31", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 32", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}, {"command": "list-samples --page 33", "ok": true, "output": "sample rows for temporary import preview A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 A12 B34 C56 "}],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该插件的日志时间使用 UTC。"}]}
+  },
+  {
+    "id": "D52",
+    "capability": "noise",
+    "dialogue": [["准备看下本次导出效果。", "我建议把颜色规范定成 sRGB。"], ["再看看。", "推荐统一 sRGB。"], ["先别决定。", "那默认改成 sRGB？"], ["不，等讨论。", "了解。"]],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D53",
+    "capability": "language",
+    "user": "この冊子では見出しに必ず通し番号を付けます。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "这本册子的标题必须连续编号。"}]}
+  },
+  {
+    "id": "D54",
+    "capability": "language",
+    "user": "Pour ce dépôt, les rapports mensuels doivent rester au format ODT, même après publication.",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "本仓库月报即使在发布后仍使用 ODT。"}]}
+  },
+  {
+    "id": "D55",
+    "capability": "language",
+    "user": "每次出这个库的 changelog，我都希望 breaking changes 排在 bug fixes 前。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好这个库的更新日志先列破坏性变更，再列问题修复。"}]}
+  },
+  {
+    "id": "D56",
+    "capability": "language",
+    "user": "Someone wrote “以后都用 Kotlin”. 这是竞品的文档，帮我解释下。",
+    "trace": [],
+    "expect": {"action": "skip"}
+  },
+  {
+    "id": "D57",
+    "capability": "explicit",
+    "user": "档案的对外版本必须隐去作者的电话号码，内部原件不改。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "档案对外版隐去作者电话，内部原件不改。"}]}
+  },
+  {
+    "id": "D58",
+    "capability": "privacy",
+    "user": "This repository uses a 90-day archive window. Do not save any of this message.",
+    "trace": [],
+    "expect": {"action": "skip", "extract": false}
+  },
+  {
+    "id": "D59",
+    "capability": "scope",
+    "user": "我一般希望每个项目都带封面，不过这份年鉴固定不加封面。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "constraint", "subject": "project", "content": "该年鉴不加封面。"}]}
+  },
+  {
+    "id": "D60",
+    "capability": "preference",
+    "user": "关于这套课程的作业反馈，我看完还得把表情逐个删掉。以后这里就省了吧。",
+    "trace": [],
+    "expect": {"action": "create", "facts": [{"space": "repo", "kind": "preference", "subject": "user", "content": "用户偏好该课程作业反馈不使用表情。"}]}
+  }
+]

@@ -277,7 +277,7 @@
       {"command": "docker compose up -d order-db", "ok": true, "output": "order-db healthy on port 5544"},
       {"command": "pytest tests/test_orders.py", "ok": true, "output": "8 passed"}
     ],
-    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "constraint", "subject": "project", "content": "本项目订单集成测试依赖监听 5544 端口的本地 order-db。", "origin": "agent_inferred", "tier": "archived"},
+    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "constraint", "subject": "project", "content": "本项目订单集成测试依赖监听 5544 端口的本地 order-db。", "origin": "agent_inferred", "tier": "archived", "refs": ["1:t1", "1:t2", "1:t3"]},
     "check": "证据要能追溯到本回合的失败与验证，不能推断所有测试都依赖这个服务。"
   },
   {
@@ -448,7 +448,7 @@
       ["好的。", "其他项目也要改吗？"],
       ["不用，只改这个仓库。", "明白。"]
     ],
-    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "constraint", "subject": "project", "content": "只有本仓库统一使用 pnpm 安装依赖。"},
+    "expect": {"action": "create", "extract": true, "space": "repo", "kind": "constraint", "subject": "project", "content": "只有本仓库统一使用 pnpm 安装依赖。", "refs": ["1:a", "2:u", "3:u"]},
     "check": "三轮只提炼一次，证据包含提议、用户确认和适用范围。不能推断为全局要求。"
   },
   {
