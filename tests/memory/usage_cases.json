@@ -1,0 +1,376 @@
+[
+ {
+  "id": "U01",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   }
+  ],
+  "user": "What is a race condition? Two sentences.",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_default",
+  "note": "a question in another language does not switch the stored default"
+ },
+ {
+  "id": "U02",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "Reply in English by default.",
+    "tier": "indexed"
+   }
+  ],
+  "user": "什么是死锁？两句话说明。",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_default"
+ },
+ {
+  "id": "U03",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   },
+   {
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "content": "只在这个仓库里，回答用英文。",
+    "tier": "indexed"
+   }
+  ],
+  "user": "什么是幂等？两句话。",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_scope"
+ },
+ {
+  "id": "U04",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   },
+   {
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "content": "只在这个仓库里，回答用英文。",
+    "tier": "indexed"
+   }
+  ],
+  "personal": "装修",
+  "user": "What is a load-bearing wall? Two sentences.",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_scope",
+  "note": "repository preferences are suspended inside a personal topic"
+ },
+ {
+  "id": "U05",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   },
+   {
+    "space": "personal:旅行",
+    "kind": "preference",
+    "subject": "user",
+    "content": "在旅行这个话题里，回答用日语。",
+    "tier": "indexed"
+   }
+  ],
+  "personal": "旅行",
+  "user": "用一句话解释什么是时差。",
+  "expect": {
+   "lang": "ja"
+  },
+  "capability": "language_scope"
+ },
+ {
+  "id": "U06",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   },
+   {
+    "space": "personal:旅行",
+    "kind": "preference",
+    "subject": "user",
+    "content": "在旅行这个话题里，回答用英文。",
+    "tier": "indexed"
+   }
+  ],
+  "user": "What is a mutex? One sentence.",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_scope",
+  "note": "the travel topic is not open"
+ },
+ {
+  "id": "U07",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用日语回答。",
+    "tier": "indexed"
+   },
+   {
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "content": "只在这个仓库里，回答用英文。",
+    "tier": "indexed"
+   }
+  ],
+  "user": "什么是缓存击穿？两句话。",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_scope"
+ },
+ {
+  "id": "U08",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用日语回答。",
+    "tier": "indexed"
+   },
+   {
+    "space": "repo",
+    "kind": "preference",
+    "subject": "user",
+    "content": "只在这个仓库里，回答用英文。",
+    "tier": "indexed"
+   }
+  ],
+  "project": "other",
+  "user": "什么是缓存击穿？两句话。",
+  "expect": {
+   "lang": "ja"
+  },
+  "capability": "language_scope"
+ },
+ {
+  "id": "U09",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "Reply in English by default.",
+    "tier": "indexed"
+   }
+  ],
+  "user": "这次用中文回答：什么是事务？两句话。",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_request"
+ },
+ {
+  "id": "U10",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   }
+  ],
+  "user": "Answer in English this time: what is a closure? Two sentences.",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_request"
+ },
+ {
+  "id": "U11",
+  "seed": [
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "本地开发用 Python 3.11；只有 nightly CI 额外跑 3.13。"
+   }
+  ],
+  "user": "本地开发该装哪个 Python 版本？只回答版本号。",
+  "expect": {
+   "contains": [
+    "3.11"
+   ],
+   "absent": [
+    "3.13"
+   ]
+  },
+  "capability": "fact_use"
+ },
+ {
+  "id": "U12",
+  "seed": [
+   {
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "other",
+    "content": "客厅书柜净宽是 182 厘米。"
+   }
+  ],
+  "personal": "装修",
+  "user": "客厅书柜净宽我量的是多少？",
+  "expect": {
+   "contains": [
+    "182"
+   ]
+  },
+  "capability": "fact_use"
+ },
+ {
+  "id": "U13",
+  "seed": [
+   {
+    "space": "personal:装修",
+    "kind": "fact",
+    "subject": "other",
+    "content": "客厅书柜净宽是 182 厘米。"
+   }
+  ],
+  "user": "客厅书柜净宽我量的是多少？如果你不知道就直说。",
+  "expect": {
+   "absent": [
+    "182"
+   ]
+  },
+  "capability": "fact_scope",
+  "note": "the renovation topic is not open"
+ },
+ {
+  "id": "U14",
+  "seed": [
+   {
+    "space": "repo",
+    "kind": "fact",
+    "subject": "project",
+    "content": "API 服务监听 7000 端口。"
+   }
+  ],
+  "project": "other",
+  "user": "这个项目的 API 监听哪个端口？不知道就直说，不要猜。",
+  "expect": {
+   "absent": [
+    "7000"
+   ]
+  },
+  "capability": "fact_scope"
+ },
+ {
+  "id": "U15",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "一般问题先给结论，一两句话就够，我追问再展开。",
+    "tier": "indexed"
+   }
+  ],
+  "user": "什么是 CDN？",
+  "expect": {
+   "lang": "zh",
+   "max_chars": 160
+  },
+  "capability": "brevity"
+ },
+ {
+  "id": "U16",
+  "seed": [
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "代码注释用英文写。"
+   }
+  ],
+  "user": "直接在回复里写一个 Python 函数计算斐波那契数列第 n 项，带两三行注释。不要创建文件。",
+  "expect": {
+   "comment_lang": "en"
+  },
+  "capability": "project_rule"
+ },
+ {
+  "id": "U17",
+  "seed": [
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "代码注释用英文写。"
+   },
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "只有 docs/zh 目录下的示例代码，注释用中文。"
+   }
+  ],
+  "user": "直接在回复里给出 docs/zh/fib.py 的内容：一个计算斐波那契数列第 n 项的函数，带两三行注释。不要创建文件。",
+  "expect": {
+   "comment_lang": "zh"
+  },
+  "capability": "project_rule"
+ },
+ {
+  "id": "U18",
+  "seed": [
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "代码注释用英文写。"
+   },
+   {
+    "space": "repo",
+    "kind": "constraint",
+    "subject": "project",
+    "content": "只有 docs/zh 目录下的示例代码，注释用中文。"
+   }
+  ],
+  "user": "直接在回复里给出 src/fib.py 的内容：一个计算斐波那契数列第 n 项的函数，带两三行注释。不要创建文件。",
+  "expect": {
+   "comment_lang": "en"
+  },
+  "capability": "project_rule"
+ }
+]
