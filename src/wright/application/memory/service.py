@@ -77,8 +77,10 @@ from ...domain.policy.memory.write import (
     can_agent_supersede,
     decision_similarity,
     looks_sensitive,
+    removed_values,
     replacement_origin,
     review_sensitive_write,
+    states_value,
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
@@ -398,6 +400,22 @@ class MemoryService:
                         "rejected", message="A user preference can only be replaced by another user preference "
                         "(kind=preference, subject=user).",
                     )
+                # A bare value correction may fit more than one fact. Show the others that
+                # state the old value; which one the user meant is the model's call.
+                values = removed_values(superseded.content, content) if request.actor == "agent" else ()
+                if values and not request.target_confirmed:
+                    readable = list(dict.fromkeys([space_id, *request.readable_space_ids]))
+                    others = tuple(
+                        item for item in self.store.list_facts(space_ids=readable, statuses=["active"])
+                        if item.id != superseded.id and states_value(item.content, values)
+                    )[:MAX_DECISION_CANDIDATES]
+                    if others:
+                        return WriteOutcome(
+                            "needs_decision", related=others,
+                            message=f"Nothing saved yet. Other facts also state {', '.join(values)}. If the user's "
+                            "words or the conversation clearly point to the fact in supersedes, call memory_write "
+                            "again with target_confirmed=true. Otherwise ask the user which one they mean.",
+                        )
 
             candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
             # A replacement can be a restatement of its target. A different

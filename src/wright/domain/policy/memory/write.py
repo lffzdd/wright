@@ -257,6 +257,36 @@ def _supports_edit(statement: list[str], span: list[str], *, insertion: bool) ->
     return any(statement[i:i + len(span)] == span for i, token in enumerate(statement) if token == span[0])
 
 
+_CLAUSE_BREAKS = frozenset({",", "，", ";", "；", ":", "：", "、"})
+
+
+def _whole_clauses(statement: list[str], proposal: list[str]) -> bool:
+    """``proposal`` is one or more consecutive clauses of ``statement``, never part of one.
+
+    Starting mid-clause could drop a leading negation or condition.
+    """
+    size = len(proposal)
+    for start in range(len(statement) - size + 1):
+        end = start + size
+        if statement[start:end] == proposal and (start == 0 or statement[start - 1] in _CLAUSE_BREAKS) \
+                and (end == len(statement) or statement[end] in _CLAUSE_BREAKS):
+            return True
+    return False
+
+
+def removed_values(old: str, new: str) -> tuple[str, ...]:
+    """Values with a digit that ``old`` states and ``new`` no longer does, compared whole."""
+    before, after = _pieces(old), _pieces(new)
+    edits = SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+    removed = (token for tag, i1, i2, _, _ in edits if tag in ("replace", "delete") for token in before[i1:i2])
+    return tuple(dict.fromkeys(token for token in removed if any(ch.isdigit() for ch in token)))
+
+
+def states_value(content: str, values: Sequence[str]) -> bool:
+    pieces = set(_pieces(content))
+    return any(value in pieces for value in values)
+
+
 def replacement_origin(replaced: Fact, content: str, texts: Sequence[str], external: Sequence[str]) -> Origin:
     """Require direct evidence for each edit before displacing a user's fact."""
     if content.rstrip("。.!！") == replaced.content.rstrip("。.!！"):
@@ -273,7 +303,7 @@ def replacement_origin(replaced: Fact, content: str, texts: Sequence[str], exter
         # A substring can omit a leading qualifier or negation. A deletion
         # alongside another edit needs a full statement of the new rule.
         if drops_text:
-            return after in statements
+            return any(_whole_clauses(statement, after) for statement in statements)
         return all(
             any(_supports_edit(statement, span, insertion=tag == "insert") for statement in statements)
             for tag, span in spans
@@ -385,8 +415,10 @@ __all__ = [
     "marker_is_distinctive",
     "normalize_for_match",
     "normalize_markers",
+    "removed_values",
     "replacement_origin",
     "review_sensitive_write",
     "shingles",
     "similarity",
+    "states_value",
 ]

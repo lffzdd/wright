@@ -258,3 +258,47 @@ def test_failed_supersession_rolls_back_new_fact_and_keeps_cache(tmp_path, monke
         )
     assert service.store.list_facts(statuses=None) == [old]
     assert (service.generation, manager.resident_generation) == before
+
+
+@pytest.mark.parametrize("statement,proposed,accepted", [
+    # A whole clause of a longer message is the user's own statement of the new rule.
+    ("之前说的默认用中文已经不适用了。我现在要练英语，以后默认用英文回答。", "以后默认用英文回答。", True),
+    ("I'm practising English now, so reply in English by default.", "reply in English by default.", True),
+    # Part of a clause can still drop a leading negation.
+    ("以后不要默认用英文回答。", "默认用英文回答。", False),
+])
+def test_replacement_that_drops_text_may_quote_one_whole_clause(tmp_path, statement, proposed, accepted):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, "用户默认希望用中文交流。", kind="preference", subject="user", space="global").fact
+    manager.observe_session(_session(statement))
+    result = tools["memory_write"].call({
+        "kind": "preference", "subject": "user", "space": "global", "content": proposed, "supersedes": old.id,
+    }, None)
+    assert result.ok is accepted, result.err
+
+
+@pytest.mark.parametrize("other_space", ["same", "repo"])
+def test_correction_shows_other_facts_holding_the_old_value(tmp_path, other_space):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("装修")
+    shelf = write(manager.service, OLD, space=topic, pin=True).fact
+    other = write(manager.service, "卧室衣柜深度是182厘米。" if other_space == "same" else OLD,
+                  space=topic if other_space == "same" else manager.repo_space_id, pin=True, force_new=True).fact
+    manager.observe_session(_session(CHANGE))
+    args = {"kind": "fact", "content": NEW, "supersedes": shelf.id, "space": topic}
+    asked = tools["memory_write"].call(args, None)
+    assert not asked.ok and asked.data["status"] == "needs_decision"
+    assert [item["id"] for item in asked.data["related"]] == [other.id]
+    assert manager.service.get_fact(shelf.id).is_active and manager.service.get_fact(other.id).is_active
+    confirmed = tools["memory_write"].call({**args, "target_confirmed": True}, None)
+    assert confirmed.ok and confirmed.data["superseded"] == shelf.id
+    assert manager.service.get_fact(other.id).is_active
+
+
+def test_unique_old_value_is_replaced_without_a_second_call(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = write(manager.service, OLD, space=manager.repo_space_id).fact
+    write(manager.service, "走廊宽是115厘米。", space=manager.repo_space_id)
+    manager.observe_session(_session(CHANGE))
+    result = tools["memory_write"].call({"kind": "fact", "content": NEW, "supersedes": old.id}, None)
+    assert result.ok and result.data["superseded"] == old.id

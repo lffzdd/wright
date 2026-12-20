@@ -138,6 +138,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             supersedes=str(args.get("supersedes") or ""),
             duplicate_of=str(args.get("duplicate_of") or ""),
             separate=bool(args.get("separate", False)),
+            target_confirmed=bool(args.get("target_confirmed", False)),
             actor="agent",
             user_texts=user_texts,
             external_texts=tool_texts,
@@ -297,9 +298,15 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "supersedes": {
                         "type": "string",
                         "description": "Id of an older fact in the same space that this one makes no longer true. "
-                        "Not for an exception that only narrows it: the default still holds, so use separate.",
+                        "Not for an exception or special case: when the user says the rest stays as before, the old "
+                        "fact still holds everywhere else, so use separate and keep it.",
                     },
                     "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
+                    "target_confirmed": {
+                        "type": "boolean", "default": False,
+                        "description": "Only after a reply listed other facts with the same old value: the user's "
+                        "words or the conversation clearly mean the fact in supersedes.",
+                    },
                     "separate": {
                         "type": "boolean", "default": False,
                         "description": "Both this and the related facts hold, for example an exception next to its default.",
