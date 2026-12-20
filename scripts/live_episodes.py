@@ -2,6 +2,7 @@
 
     uv run python scripts/live_episodes.py --output /tmp/episodes.jsonl            # scripted model, offline
     uv run python scripts/live_episodes.py --live --runs 3 --output /tmp/live.jsonl  # DeepSeek Flash
+    uv run python scripts/live_episodes.py --live --model openai/gpt-6-luna ...      # ChatGPT sign-in
     uv run python scripts/live_episodes.py --cases E01,E05 --output /tmp/sample.jsonl
 
 Each case runs in a fresh WRIGHT_HOME and workspace through the real runtime,
@@ -95,7 +96,7 @@ def _calls(session, start_step: int, end_step: int) -> list[dict]:
     return rows
 
 
-def run_case(case: dict, live: bool) -> dict:
+def run_case(case: dict, live: bool, model: str = f"deepseek/{FLASH}") -> dict:
     from wright.application.composition.runtime import (
         RuntimeConfig,
         assemble_runtime,
@@ -108,7 +109,7 @@ def run_case(case: dict, live: bool) -> dict:
     _prepare(case, workspace)
     queue = [] if live else [reply for item in case["turns"] for reply in item.get("script", [])]
     runtime = assemble_runtime(
-        RuntimeConfig(workspace=workspace, model=f"deepseek/{FLASH}", no_session_persistence=True),
+        RuntimeConfig(workspace=workspace, model=model, no_session_persistence=True),
         prompter=AllowAll(), start_automation=False,
     )
     turns = []
@@ -123,7 +124,12 @@ def run_case(case: dict, live: bool) -> dict:
         try:
             for item in case["turns"]:
                 if "rewind_to" in item:
+                    # Same steps as SessionService.rewind, without its re-send queue.
+                    before = {run.run_id: run.root_run_id or run.run_id for run in session.runs.values()}
                     session.truncate_history(turns[item["rewind_to"]]["message_index"])
+                    discard = getattr(runtime.agent.memory, "discard_turns", None)  # absent before M1.3
+                    if discard is not None:
+                        discard(session, [root for run_id, root in before.items() if run_id not in session.runs])
                 head = _git(workspace, "rev-parse", "HEAD")
                 message_index, start_step = len(session.message_records), session.step_count
                 answer = runtime.agent.run(item["user"], max_steps=item.get("max_steps", 16))
@@ -149,8 +155,47 @@ def run_case(case: dict, live: bool) -> dict:
             "extraction": extraction, "unused_script": len(queue)}
 
 
-def isolated(case: dict, live: bool, key: str) -> dict:
+class SignIn:
+    """Hands each worker a copy of the user's ChatGPT sign-in.
+
+    Only this process refreshes, against the real Wright home: a worker that
+    refreshed its own copy could rotate the refresh token and sign the user
+    out. A copy keeps at least MARGIN seconds, longer than a case may run.
+    """
+
+    MARGIN = 900 + 600
+
+    def __init__(self) -> None:
+        import threading
+
+        from wright.infrastructure.chatgpt.oauth import LocalChatGPTAuth
+        from wright.infrastructure.chatgpt.store import ChatGPTStore
+
+        self._lock = threading.Lock()
+        self._auth = LocalChatGPTAuth()
+        self._store = ChatGPTStore()
+        if not self._auth.sharing_enabled():
+            raise SystemExit("Sign in with ChatGPT in Wright first (plan usage on)")
+
+    def copy_to(self, home: Path) -> None:
+        import shutil
+        import time
+
+        with self._lock:
+            profile = self._store.load_profile()
+            if profile.expires_at - time.time() < self.MARGIN:
+                self._auth._refresh(profile)
+            target = home / "chatgpt"
+            target.mkdir(parents=True, mode=0o700)
+            for name in ("profile.json", "host.json"):
+                shutil.copy2(self._store.root() / name, target / name)
+        (home / "providers.json").write_text(json.dumps({"providers": {"openai": {"enabled": True}}}))
+
+
+def isolated(case: dict, live: bool, key: str, model: str, sign_in: SignIn | None) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-episodes-") as root:
+        if sign_in is not None:
+            sign_in.copy_to(Path(root) / "home")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("WRIGHT_", "OPENAI_", "DEEPSEEK_"))}
         # Commands in the case resolve tools from the system, not this checkout's venv.
         venv = os.environ.get("VIRTUAL_ENV", "")
@@ -159,7 +204,7 @@ def isolated(case: dict, live: bool, key: str) -> dict:
                                       if not (venv and p.startswith(venv)))
         env.update(WRIGHT_HOME=str(Path(root) / "home"), WRIGHT_AUTO_TITLE="0",
                    WRIGHT_PERMISSION_INTERACTIVE="1", DEEPSEEK_API_KEY=key or "sk-offline")
-        command = [sys.executable, str(Path(__file__).resolve()), "--worker"] + (["--live"] if live else [])
+        command = [sys.executable, str(Path(__file__).resolve()), "--worker", "--model", model] + (["--live"] if live else [])
         proc = subprocess.run(command, input=json.dumps(case), cwd=root, env=env,
                               capture_output=True, text=True, timeout=600)
         if proc.returncode:
@@ -178,6 +223,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--model", default=f"deepseek/{FLASH}")
     parser.add_argument("--cases", default="")
     parser.add_argument("--file", default=str(CASES_FILE))
     parser.add_argument("--runs", type=int, default=1)
@@ -185,25 +231,27 @@ def main() -> None:
     parser.add_argument("--output", required=False)
     args = parser.parse_args()
     if args.worker:
-        print(json.dumps(run_case(json.loads(sys.stdin.read()), args.live), ensure_ascii=False))
+        print(json.dumps(run_case(json.loads(sys.stdin.read()), args.live, args.model), ensure_ascii=False))
         return
     cases = load_cases(Path(args.file))
     sha = digest(cases)
     if args.cases:
         wanted = set(args.cases.split(","))
         cases = [case for case in cases if case["id"] in wanted]
-    key = ""
-    if args.live:
+    key, sign_in = "", None
+    if args.live and args.model.startswith("openai/"):
+        sign_in = SignIn()
+    elif args.live:
         sys.path.insert(0, str(ROOT / "scripts"))
         from live_models import _key
         key = _key("DEEPSEEK_API_KEY")
     revision, dirty = _revision()
-    meta = {"cases_sha256": sha, "file": Path(args.file).name, "live": args.live,
+    meta = {"cases_sha256": sha, "file": Path(args.file).name, "live": args.live, "model": args.model,
             "runs": args.runs, "revision": revision, "src_dirty": dirty}
     jobs = [(case, run) for case in cases for run in range(1, args.runs + 1)]
     rows = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {pool.submit(isolated, case, args.live, key): (case["id"], run) for case, run in jobs}
+        futures = {pool.submit(isolated, case, args.live, key, args.model, sign_in): (case["id"], run) for case, run in jobs}
         for future in as_completed(futures):
             case_id, run = futures[future]
             try:

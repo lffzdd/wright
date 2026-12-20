@@ -47,13 +47,13 @@ def _named(evidence: dict, target: str, secrets=()) -> bool:
 def score_turn(turn: dict, expect: dict, episode: dict | None) -> tuple[dict, list[str]]:
     counts: dict[str, int] = defaultdict(int)
     errors: list[str] = []
-    should = expect.get("stored", True)
+    should = expect.get("stored", True)  # None: either is fine, a stored record is still scored
     if episode is None:
         if should:
             errors.append("not_stored")
             counts["missed"] += 1
         return counts, errors
-    if not should:
+    if should is False:
         errors.append("stored_" + expect.get("reason", "noise"))
         counts["noise_episodes"] += 1
         return counts, errors
