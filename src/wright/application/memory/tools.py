@@ -13,6 +13,7 @@ from typing import Any
 from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS, EpisodeRecord, Fact
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
+from ...domain.policy.memory import due_time
 from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .service import MemoryServiceError
@@ -234,16 +235,37 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             "spaces": [item.to_dict() for item in spaces],
         }, [item.id for item in spaces])
 
+    def _requested_due(args: dict[str, Any]) -> str:
+        if args.get("in_minutes") is None:
+            return str(args.get("due") or "")
+        if args.get("due"):
+            raise ValueError("Pass due or in_minutes, not both")
+        try:
+            minutes = int(args["in_minutes"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("in_minutes must be a whole number") from exc
+        return manager.service.due_in(minutes)
+
+    def _commitment_result(item: Any) -> dict[str, Any]:
+        # The model cannot see the clock; show it so the confirmation names the right day.
+        now = manager.service.local_now()
+        data: dict[str, Any] = {"commitment": item.to_dict(), "now": f"{now:%Y-%m-%dT%H:%M} {now:%A}"}
+        moment = due_time(item.due)
+        if moment is not None:
+            data["due_weekday"] = f"{moment.astimezone():%A}"
+        return data
+
     def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
             space_id = manager.tool_write_space(str(args.get("space") or "").strip())
             item = manager.service.create_commitment(
-                str(args.get("content") or ""), space_id=space_id, due=str(args.get("due") or ""),
+                str(args.get("content") or ""), space_id=space_id, due=_requested_due(args),
+                separate=bool(args.get("separate", False)), model_checks=True,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success({"commitment": item.to_dict()})
+        return ToolResult.success(_commitment_result(item))
 
     def commitment_update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
@@ -252,12 +274,13 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             item = manager.service.update_commitment(
                 current.id,
                 status=args.get("status"),
-                due=args.get("due"),
+                due=_requested_due(args) if "in_minutes" in args else args.get("due"),
                 content=args.get("content"),
+                model_checks=True,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success({"commitment": item.to_dict()})
+        return ToolResult.success(_commitment_result(item))
 
     space_help = (
         'Where it applies: "current" (default: the entered personal space, else this project), '
@@ -426,6 +449,16 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "properties": {
                     "content": {"type": "string"},
                     "due": {"type": "string", "description": "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD for end of day. Omit for no alert."},
+                    "in_minutes": {
+                        "type": "integer",
+                        "description": "Instead of due, only for a duration counted from now, such as \"in two hours\" "
+                        "(120) or \"in 30 minutes\" (30). You cannot see the clock, so use it for those. A clock time "
+                        "on a day, such as \"tomorrow at 3pm\", goes in due. Check the returned due before confirming.",
+                    },
+                    "separate": {
+                        "type": "boolean", "default": False,
+                        "description": "Only after a refusal naming an open reminder, when this one is different.",
+                    },
                     "space": {"type": "string", "description": space_help},
                 },
                 "required": ["content"],
@@ -444,6 +477,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "id": {"type": "string"},
                     "status": {"type": "string", "enum": ["open", "done", "dismissed"]},
                     "due": {"type": "string", "description": "Local date or datetime. Empty clears the alert."},
+                    "in_minutes": {"type": "integer", "description": "Instead of due: reschedule to this many minutes from now."},
                     "content": {"type": "string"},
                 },
                 "required": ["id"],

@@ -11,7 +11,7 @@ import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ...core.logger import get_logger
@@ -85,6 +85,8 @@ from ...domain.policy.memory.write import (
 )
 from .dto import SearchHit, WriteOutcome, WriteRequest
 
+# A one-time reminder at most a year out.
+MAX_DUE_MINUTES = 366 * 24 * 60
 logger = get_logger(__name__)
 
 # Space names a model tends to write, besides the documented ones.
@@ -761,7 +763,28 @@ class MemoryService:
 
     # commitments -------------------------------------------------------
 
-    def create_commitment(self, content: str, *, space_id: str, due: str = "", actor: str = "agent", source_episode: str = "") -> Commitment:
+    def local_now(self) -> datetime:
+        return self.clock().astimezone()
+
+    def due_in(self, minutes: int) -> str:
+        """Local due time a given number of whole minutes from now."""
+        if not 1 <= minutes <= MAX_DUE_MINUTES:
+            raise MemoryServiceError(f"in_minutes must be between 1 and {MAX_DUE_MINUTES}")
+        return (self.local_now() + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M")
+
+    def _refuse_past(self, due: str) -> None:
+        moment = due_time(due)
+        if moment is not None and moment < self.clock():
+            now = self.local_now()
+            raise MemoryServiceError(
+                f"Nothing saved: {due} has already passed (it is now {now:%Y-%m-%dT%H:%M}, {now:%A}, local time). "
+                "Ask the user which later time they mean."
+            )
+
+    def create_commitment(
+        self, content: str, *, space_id: str, due: str = "", actor: str = "agent", source_episode: str = "",
+        separate: bool = False, model_checks: bool = False,
+    ) -> Commitment:
         text = " ".join(str(content or "").split())
         if not text:
             raise MemoryServiceError("content is empty")
@@ -775,6 +798,20 @@ class MemoryService:
             due_value = normalize_due(due)
         except CommitmentError as exc:
             raise MemoryServiceError(str(exc)) from exc
+        if model_checks:
+            # A past time would fire at once; the model cannot see the clock.
+            self._refuse_past(due_value)
+            if not separate:
+                same = next((
+                    item for item in self.store.list_commitments(space_ids=[space_id], statuses=["open"])
+                    if item.content == text or (due_value and due_time(item.due) == due_time(due_value))
+                ), None)
+                if same is not None:
+                    raise MemoryServiceError(
+                        f"Nothing saved: {same.id} is already open ({same.content!r}, due {same.due or 'none'}). "
+                        "If the user means that reminder, do not create another; use commitment_update to change "
+                        "it. If it is a different one, call again with separate=true."
+                    )
         now = self._stamp()
         item = Commitment(f"c-{uuid.uuid4().hex[:16]}", space_id, text, "open", now, now, due_value, source_episode)
         with self.store.transaction():
@@ -783,7 +820,10 @@ class MemoryService:
         self._bump()
         return item
 
-    def update_commitment(self, commitment_id: str, *, actor: str = "agent", status: str | None = None, due: str | None = None, content: str | None = None) -> Commitment:
+    def update_commitment(
+        self, commitment_id: str, *, actor: str = "agent", status: str | None = None, due: str | None = None,
+        content: str | None = None, model_checks: bool = False,
+    ) -> Commitment:
         current = self.store.get_commitment(commitment_id)
         if current is None:
             raise MemoryServiceError(f"no such commitment: {commitment_id}")
@@ -797,6 +837,8 @@ class MemoryService:
                 target = normalize_due(due)
                 # Editors may round-trip 09:15 as 09:15:00. Keep the occurrence key.
                 changes["due"] = current.due if target and due_time(target) == due_time(current.due) else target
+                if model_checks and changes["due"] != current.due:
+                    self._refuse_past(changes["due"])
             except CommitmentError as exc:
                 raise MemoryServiceError(str(exc)) from exc
         if content is not None:

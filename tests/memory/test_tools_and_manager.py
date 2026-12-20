@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.memory.helpers import episode, write
+from tests.memory.helpers import Clock, episode, write
 from wright.application.composition.memory_assembly import (
     assemble_memory_manager,
     memory_tools,
@@ -99,6 +99,33 @@ def test_commitments_come_back_when_due(tmp_path):
     assert "续签护照" in manager.resident_block()
     tools["commitment_update"].call({"id": created.data["commitment"]["id"], "status": "done"}, None)
     assert "续签护照" not in manager.resident_block()
+
+
+def test_reminder_tools_resolve_relative_times_and_refuse_past_or_repeated_ones(tmp_path):
+    from datetime import datetime
+
+    manager, tools = _setup(tmp_path)
+    now = datetime(2026, 12, 20, 17, 18).astimezone()
+    manager.service.clock = Clock(now)
+    create = tools["commitment_create"].call
+    # The model cannot see the clock: relative times are resolved here, and the result shows the time.
+    later = create({"content": "检查夜间构建", "in_minutes": 120, "space": "global"}, None)
+    assert later.ok, later.err
+    assert later.data["commitment"]["due"] == "2026-12-20T19:18"
+    assert later.data["now"] == "2026-12-20T17:18 Sunday" and later.data["due_weekday"] == "Sunday"
+    assert not create({"content": "x", "due": "2026-12-21", "in_minutes": 5, "space": "global"}, None).ok
+    past = create({"content": "吃药", "due": "2026-12-20T08:00", "space": "global"}, None)
+    assert not past.ok and "already passed" in past.err and "2026-12-20T17:18" in past.err
+    assert create({"content": "吃药", "due": "2026-12-20", "space": "global"}, None).ok
+    # A second reminder at the same time, or with the same text, needs the model to say it is different.
+    again = create({"content": "看看夜间构建结果", "due": "2026-12-20T19:18", "space": "global"}, None)
+    assert not again.ok and later.data["commitment"]["id"] in again.err
+    assert create({"content": "看看夜间构建结果", "due": "2026-12-20T19:18", "space": "global", "separate": True}, None).ok
+    assert len(manager.service.list_commitments(statuses=["open"])) == 3
+    item = later.data["commitment"]["id"]
+    assert not tools["commitment_update"].call({"id": item, "due": "2026-12-19T10:00"}, None).ok
+    moved = tools["commitment_update"].call({"id": item, "in_minutes": 30}, None)
+    assert moved.ok and moved.data["commitment"]["due"] == "2026-12-20T17:48"
 
 
 def test_sensitive_inference_is_refused_with_a_reason(tmp_path):
