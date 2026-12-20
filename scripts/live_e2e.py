@@ -129,6 +129,7 @@ def _session_turn(runtime, data: dict) -> dict:
                     blocks.extend(re.findall(r"<MEMORY_CONTEXT>\n.*?</MEMORY_CONTEXT>", text, re.DOTALL))
                 elif message.get("role") == "user" and text.startswith('<system-reminder source="wright-') and (
                     "wright-episode-recall" in text or "wright-fact-recall" in text
+                    or "wright-user-instructions" in text
                 ):
                     blocks.append(text)
             record["context"].append(blocks)

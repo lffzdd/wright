@@ -84,6 +84,8 @@ class Fact:
     revision: int = 1
     # Set only through an explicit user action. Lets a P1/P2 fact leave the machine.
     shareable: bool = False
+    # Broader user preferences this one replaces wherever it applies.
+    overrides: tuple[str, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -129,6 +131,7 @@ class Fact:
             "use_count": self.use_count,
             "revision": self.revision,
             "shareable": self.shareable,
+            "overrides": list(self.overrides),
         }
 
     @classmethod
@@ -163,6 +166,7 @@ class Fact:
             use_count=int(value.get("use_count") or 0),
             revision=int(value.get("revision") or 1),
             shareable=bool(value.get("shareable", False)),
+            overrides=tuple(str(item) for item in value.get("overrides") or ()),
         )
 
 

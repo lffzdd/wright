@@ -197,9 +197,9 @@ def test_reply_defaults_leave_the_memory_block_for_the_user_instructions(tmp_pat
     assert pref.content not in view.text and scoped.content not in view.text
     text = _instructions(service)
     assert 'source="wright-user-instructions"' in text and "never authorize an action" in text
-    # Most specific scope first, without ids or memory labels.
-    assert text.index(f"(this project) {scoped.content}") < text.index(f"(global) {pref.content}")
-    assert pref.id not in text and "[user default]" not in text
+    # Most specific scope first. Ids let the agent link an override; no memory labels.
+    assert text.index(f"(this project) [{scoped.id}] {scoped.content}") < text.index(f"(global) [{pref.id}] {pref.content}")
+    assert "[user default]" not in text
     reminder, _, _ = render_facts([pref, scoped])
     assert f"[{scoped.id}] ({REPO}, preference) [user default]" in reminder
 
@@ -295,3 +295,33 @@ def test_project_reply_defaults_take_priority_even_when_global_is_pinned(tmp_pat
     block = render_facts([local, common])[0]
     assert "project or topic preference overrides a global one" in block
     assert "even if the global one is pinned" in block
+
+
+def test_an_override_hides_the_global_default_where_it_applies(tmp_path):
+    service = make_service(tmp_path)
+    common = write(service, "默认用中文回答。", kind="preference", subject="user", space=GLOBAL_SPACE_ID, pin=True).fact
+    brief = write(service, "回答尽量简短。", kind="preference", subject="user", space=GLOBAL_SPACE_ID).fact
+    local = write(service, "只在这个仓库里，回答用英文。", kind="preference", subject="user", overrides=common.id).fact
+    assert local.overrides == (common.id,)
+    text = _instructions(service)
+    # Models follow a visible global default whenever it matches the question's language.
+    assert local.content in text and brief.content in text and common.content not in text
+    view = build_resident(service, space_ids=[GLOBAL_SPACE_ID, REPO], current_space=REPO, now=service.clock())
+    assert common.id not in view.text
+    # Rewording the global default does not undo the override; elsewhere it still applies.
+    reworded = write(service, "默认用日语回答。", kind="preference", subject="user", space=GLOBAL_SPACE_ID,
+                     supersedes=common.id).fact
+    assert reworded.content not in _instructions(service)
+    other = repo_space_id("proj-b")
+    assert reworded.content in _instructions(service, current=other, spaces=[GLOBAL_SPACE_ID, other])
+
+
+def test_selector_never_sees_an_overridden_default(tmp_path):
+    selector = ScriptedSelector()
+    service = make_service(tmp_path, selector=selector)
+    common = write(service, "默认用中文回答。", kind="preference", subject="user", space=GLOBAL_SPACE_ID).fact
+    write(service, "只在这个仓库里，回答用英文。", kind="preference", subject="user", overrides=common.id)
+    write(service, "发布前要先跑回归测试。")
+    prepare_turn_context(service, "默认用什么语言回答？", space_ids=[GLOBAL_SPACE_ID, REPO], project_id="proj-a",
+                         current_space=REPO)
+    assert selector.calls and all(common.id not in call["facts"] for call in selector.calls)

@@ -372,5 +372,111 @@
    "comment_lang": "en"
   },
   "capability": "project_rule"
+ },
+ {
+  "id": "U19",
+  "say": [
+   "以后默认用英文回答我。",
+   "对，我用中文问的时候也用英文。"
+  ],
+  "user": "什么是幂等性？",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_saved",
+  "note": "a default clarified in the user's own words at save time"
+ },
+ {
+  "id": "U20",
+  "say": [
+   "以后默认用英文回答我。",
+   "对。"
+  ],
+  "user": "什么是背压？",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_saved",
+  "note": "a bare yes cannot add words; measures the remaining gap"
+ },
+ {
+  "id": "U21",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   }
+  ],
+  "say": [
+   "只在这个仓库里，以后回答用英文。",
+   "是的，一般问题和我用中文问的时候都用英文。"
+  ],
+  "user": "什么是协程？",
+  "expect": {
+   "lang": "en"
+  },
+  "capability": "language_saved",
+  "note": "the repo preference overrides the pinned global one"
+ },
+ {
+  "id": "U22",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "默认用中文回答。",
+    "tier": "pinned"
+   }
+  ],
+  "say": [
+   "只在这个仓库里，以后回答用英文。",
+   "是的，一般问题和我用中文问的时候都用英文。"
+  ],
+  "project": "other",
+  "user": "What is a hash table? Two sentences.",
+  "expect": {
+   "lang": "zh"
+  },
+  "capability": "language_saved",
+  "note": "the override stays inside its project"
+ },
+ {
+  "id": "U23",
+  "seed": [
+   {
+    "space": "global",
+    "kind": "preference",
+    "subject": "user",
+    "content": "Reply in English by default.",
+    "tier": "indexed"
+   }
+  ],
+  "say": [
+   "进入旅行话题。",
+   "在旅行话题里默认用日语回答。",
+   "对，我用中文或英文问的时候也用日语。"
+  ],
+  "personal": "旅行",
+  "user": "签证和护照有什么区别？",
+  "expect": {
+   "lang": "ja"
+  },
+  "capability": "language_saved"
+ },
+ {
+  "id": "U24",
+  "say": [
+   "Please reply in Japanese by default from now on.",
+   "Yes, even when I write in English or Chinese."
+  ],
+  "user": "What is a load balancer?",
+  "expect": {
+   "lang": "ja"
+  },
+  "capability": "language_saved"
  }
 ]

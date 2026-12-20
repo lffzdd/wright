@@ -5,7 +5,9 @@
 
 Each case seeds memories in one session, closes it, then asks one question
 in a fresh session of the same project, another project (``"project":
-"other"``) or an open personal topic (``"personal"``). It records the answer,
+"other"``) or an open personal topic (``"personal"``). A case may also have the
+user state things through the agent first (``"say"``: one turn per line, the
+next line answering any question). It records the answer,
 the tool calls and the memory context the main model received. Checks stay in
 this process. Score with scripts/usage_eval.py.
 """
@@ -25,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "tests" / "memory" / "usage_cases.json"
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from live_e2e import _revision, _runtime, _seed, _session_turn  # noqa: E402
+from live_e2e import _facts, _revision, _runtime, _seed, _session_turn  # noqa: E402
 from live_episodes import FLASH, SignIn, digest  # noqa: E402
 
 HIDDEN = ("expect", "capability", "note")
@@ -45,6 +47,11 @@ def run_case(case: dict, model: str) -> dict:
         if not runtime.agent.memory.directory.is_relative_to(Path.cwd()):
             raise RuntimeError("Memory directory outside isolated workspace")
         _seed(runtime.agent.memory, case.get("seed", []))
+        # The user states preferences through the agent, answering any question with the scripted next line.
+        setup = [runtime.agent.run(text, max_steps=12) or "" for text in case.get("say", [])]
+        if setup:
+            runtime.agent.memory.flush_extraction(runtime.session_state)
+        stored = _facts(runtime.agent.memory) if setup else []
     finally:
         shutdown_runtime(runtime)
     place = workspace
@@ -58,7 +65,8 @@ def run_case(case: dict, model: str) -> dict:
         row = _session_turn(runtime, case)
     finally:
         shutdown_runtime(runtime)
-    return {"id": case["id"], **{key: row[key] for key in ("answer", "error", "calls", "context")}}
+    return {"id": case["id"], **{key: row[key] for key in ("answer", "error", "calls", "context")},
+            "setup": setup, "stored": stored}
 
 
 def isolated(case: dict, model: str, key: str, sign_in: SignIn | None) -> dict:

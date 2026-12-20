@@ -57,6 +57,7 @@ logger = get_logger(__name__)
 RESIDENT_OPEN = "<MEMORY_CONTEXT>"
 RESIDENT_CLOSE = "</MEMORY_CONTEXT>"
 DEFAULTS_TOKEN_BUDGET = 600
+_OVERRIDE_CHAIN_LIMIT = 20
 # Models read the memory block as background data and kept mirroring the
 # question's language, wherever the defaults sat in the system prompt. Framed
 # as the user's instructions and sent after the latest message, they hold.
@@ -122,11 +123,33 @@ def _fact_line(
     return line, is_default
 
 
-def reply_defaults(facts: Sequence[Fact], current_space: str) -> tuple[list[str], list[str]]:
-    """Lines and ids of the user's reply defaults shown as standing instructions.
+def overridden_preferences(service: MemoryService, facts: Sequence[Fact], current_space: str) -> frozenset[str]:
+    """Global preferences that an in-scope narrower one replaces, including their later rewordings."""
+    found: set[str] = set()
+    for item in facts:
+        if not (item.overrides and item.is_user_preference and item.space_id != GLOBAL_SPACE_ID
+                and preference_in_scope(item, current_space)):
+            continue
+        for target_id in item.overrides:
+            target = service.get_fact(target_id)
+            # Follow replacements: rewording the global default does not undo the override.
+            for _ in range(_OVERRIDE_CHAIN_LIMIT):
+                if target is None or target.space_id != GLOBAL_SPACE_ID:
+                    break
+                found.add(target.id)
+                target = service.get_fact(target.superseded_by) if target.superseded_by else None
+    return frozenset(found)
+
+
+def reply_defaults(
+    facts: Sequence[Fact], current_space: str, overridden: frozenset[str] = frozenset(),
+) -> tuple[list[str], list[str]]:
+    """Lines of the user's reply defaults shown as standing instructions, and the ids they handle.
 
     Only active preferences the user stated or confirmed that apply in this
     scope, most specific scope first. Those past the budget stay in the index.
+    A global default that an in-scope preference overrides is left out
+    everywhere: models follow it whenever it matches the question's language.
     """
     rank = {current_space: 0, GLOBAL_SPACE_ID: 2}
     eligible = sorted(
@@ -140,8 +163,11 @@ def reply_defaults(facts: Sequence[Fact], current_space: str) -> tuple[list[str]
     ids: list[str] = []
     used = 0
     for fact in eligible:
+        if fact.id in overridden:
+            ids.append(fact.id)
+            continue
         text = " ".join(fact.content.split())
-        line = f"- ({_space_label(fact.space_id, current_space)}) {text}"
+        line = f"- ({_space_label(fact.space_id, current_space)}) [{fact.id}] {text}"
         if defers_details_until_asked(text):
             line += f"\n  {BRIEF_REPLY_GUIDANCE}"
         cost = estimate_tokens(line)
@@ -156,7 +182,7 @@ def reply_defaults(facts: Sequence[Fact], current_space: str) -> tuple[list[str]
 def render_reply_instructions(service: MemoryService, *, space_ids: Sequence[str], current_space: str) -> str:
     """The reminder carrying the user's reply defaults for this scope, or nothing."""
     facts = service.list_facts(space_ids=list(space_ids), statuses=["active"])
-    lines, _ = reply_defaults(facts, current_space)
+    lines, _ = reply_defaults(facts, current_space, overridden_preferences(service, facts, current_space))
     if not lines:
         return ""
     scope = f"Active scope: {_space_label(current_space, current_space)}."
@@ -177,7 +203,7 @@ def build_resident(
         if preference_in_scope(item, current_space)
     ]
     # Reply defaults travel as a reminder after the user's message instead.
-    _, default_ids = reply_defaults(facts, current_space)
+    _, default_ids = reply_defaults(facts, current_space, overridden_preferences(service, facts, current_space))
     facts = [item for item in facts if item.id not in default_ids]
     pinned = sorted((item for item in facts if item.tier == "pinned"), key=lambda item: item.created_at)
     indexed = sorted(
@@ -380,7 +406,7 @@ def prepare_turn_context(
     # A dedicated episode can repeat a suspended preference verbatim.
     suspended = {item.id for item in active if not preference_in_scope(item, current_space)}
     # Reply defaults are already standing instructions in the system prompt.
-    shown = set(reply_defaults(active, current_space)[1])
+    shown = set(reply_defaults(active, current_space, overridden_preferences(service, active, current_space))[1])
     facts = [
         item for item in active
         if item.tier != "pinned" and item.id not in excluded and item.id not in suspended and item.id not in shown

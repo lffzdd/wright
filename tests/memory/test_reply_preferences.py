@@ -378,3 +378,32 @@ def test_named_topic_must_match_the_actual_destination(tmp_path):
     result = _save_reply(tools, "以后默认用日语回答。", space=topic)
     assert not result.ok and not manager.service.list_facts()
     assert manager.service.get_space("personal:旅行") is None
+
+
+def test_override_must_link_the_users_narrower_preference_to_a_global_one(tmp_path):
+    manager, tools = _setup(tmp_path)
+    repo = manager.repo_space_id
+    common = preference(manager, "global", "默认用中文回答。")
+    fact = write(manager.service, "This project uses uv.", space=repo).fact
+    said = "只在这个仓库里，回答用英文。"
+    manager.observe_session(_session(said))
+    args = {"kind": "preference", "subject": "user", "content": said}
+    # Only a global user preference can be overridden, and only from a narrower space.
+    for bad in ({"space": repo, "overrides": fact.id}, {"space": "global", "overrides": common.id}):
+        result = tools["memory_write"].call({**args, **bad})
+        assert not result.ok
+    inferred = write(manager.service, "Probably likes English.", space=repo, kind="preference",
+                     subject="user", actor="agent", overrides=common.id)
+    assert inferred.status == "rejected"
+    saved = tools["memory_write"].call({**args, "space": repo, "overrides": common.id})
+    assert saved.ok, saved.err
+    local = manager.service.get_fact(saved.data["fact"]["id"])
+    assert local.overrides == (common.id,)
+    instructions = manager.reply_instructions()
+    assert said in instructions and common.content not in instructions
+    # Rewording the local preference keeps the override.
+    manager.observe_session(_session("只在这个仓库里，回答用英文，代码注释也用英文。"))
+    reworded = tools["memory_write"].call({**args, "space": repo, "supersedes": local.id,
+                                            "content": "只在这个仓库里，回答用英文，代码注释也用英文。"})
+    assert reworded.ok, reworded.err
+    assert manager.service.get_fact(reworded.data["fact"]["id"]).overrides == (common.id,)

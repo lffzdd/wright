@@ -215,6 +215,19 @@ class MemoryService:
 
     # facts: write pipeline --------------------------------------------
 
+    def _check_override(self, target_id: str, fact: Fact) -> str:
+        """Only the user's own narrower preference may stand in for a global one of theirs."""
+        if not fact.is_user_preference:
+            return ("overrides is only for a preference the user stated (kind=preference, subject=user). "
+                    "Nothing saved.")
+        if fact.space_id == GLOBAL_SPACE_ID:
+            return ("overrides is for a project or topic preference that replaces a global one there. "
+                    "To change a global preference use supersedes. Nothing saved.")
+        target = self.store.get_fact(target_id)
+        if target is None or target.space_id != GLOBAL_SPACE_ID or not target.is_user_preference:
+            return f"overrides: {target_id} is not an active global preference of the user. Nothing saved."
+        return ""
+
     def write_fact(self, request: WriteRequest) -> WriteOutcome:
         result = self._write_fact(request)
         if result.ok:
@@ -362,6 +375,8 @@ class MemoryService:
             created_at=now,
             updated_at=now,
             valid_from=now,
+            # A reworded preference keeps the broader one it replaced.
+            overrides=(request.overrides,) if request.overrides else (replaced.overrides if replaced else ()),
         )
         if stated_preference and not preference_matches_statement(fact, texts):
             return WriteOutcome(
@@ -369,6 +384,11 @@ class MemoryService:
                 message="Preference not saved. Retry once in the requested scope using the user's exact words, "
                 "including conditions and language. Never replace a broader default with an exception.",
             )
+
+        if request.overrides:
+            error = self._check_override(request.overrides, fact)
+            if error:
+                return WriteOutcome("rejected", message=error)
 
         with self.store.transaction():
             superseded: Fact | None = None

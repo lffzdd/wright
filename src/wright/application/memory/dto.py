@@ -22,6 +22,8 @@ class WriteRequest:
     # The model may raise the sensitivity it would otherwise get, never lower it.
     sensitivity_hint: str = ""
     supersedes: str = ""
+    # A global user preference that this narrower one replaces wherever it applies.
+    overrides: str = ""
     # The main agent's answer when related facts exist: the same fact, or a separate one.
     duplicate_of: str = ""
     separate: bool = False

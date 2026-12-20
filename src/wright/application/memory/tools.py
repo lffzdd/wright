@@ -136,6 +136,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             pin=bool(args.get("pin", False)),
             sensitivity_hint="sensitive" if args.get("sensitive") else "",
             supersedes=str(args.get("supersedes") or ""),
+            overrides=str(args.get("overrides") or ""),
             duplicate_of=str(args.get("duplicate_of") or ""),
             separate=bool(args.get("separate", False)),
             actor="agent",
@@ -299,6 +300,12 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                         "description": "Id of an older fact in the same space that this one makes no longer true. "
                         "Not for an exception or special case: when the user says the rest stays as before, the old "
                         "fact still holds everywhere else, so use separate and keep it.",
+                    },
+                    "overrides": {
+                        "type": "string",
+                        "description": "Id of the user's global preference that this project or topic preference "
+                        "replaces there, such as a different reply language. Only when it replaces everything the "
+                        "global one says; the global one still applies elsewhere.",
                     },
                     "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
                     "separate": {
