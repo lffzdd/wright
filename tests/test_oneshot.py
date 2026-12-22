@@ -1,0 +1,128 @@
+"""``wright --prompt``: one run without an interface, for scripts."""
+
+import io
+import json
+import sys
+
+import pytest
+
+from tests.model_helpers import use_local_provider
+from tests.responses import event, response
+from wright.application.composition import runtime as composition
+from wright.domain.model.settings import SETTING_SPECS
+from wright.interfaces.cli.args import parse_cli_args
+from wright.interfaces.i18n import set_locale
+from wright.interfaces.oneshot import run_once
+
+
+class Model:
+    """Plays its replies in order, whatever it is sent."""
+
+    context_limit = 128_000
+    model = "local/m"
+    transport_name = "chat"
+    fast_client = None
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.prompts = []
+
+    def __call__(self, messages, **_kwargs):
+        self.prompts.append([str(item.get("content")) for item in messages if item.get("role") == "user"])
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        yield event(reply)
+
+
+class Quiet(Model):
+    """Memory lookups and other side requests get an empty answer."""
+
+    def __call__(self, messages, **_kwargs):
+        yield event(response(content="{}"))
+
+
+@pytest.fixture
+def once(tmp_path, monkeypatch, capsys):
+    for spec in SETTING_SPECS:
+        for name in spec.env:
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("WRIGHT_AUTO_TITLE", "0")
+    use_local_provider(monkeypatch, models=("m",))
+    set_locale("en")
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+
+    def run(*argv, replies):
+        model = Model(replies)
+        monkeypatch.setattr(composition, "_create_llm_clients", lambda *_args, **_kwargs: (model, Quiet([])))
+        monkeypatch.setattr(sys, "argv", ["wright", "--workspace", str(workspace), "--model", "local/m", *argv])
+        code = run_once(parse_cli_args())
+        out, err = capsys.readouterr()
+        return code, out, err, model
+
+    run.workspace = workspace
+    return run
+
+
+WRITE = {"name": "write", "arguments": {"file": "a.txt", "content": "hi\n"}}
+
+
+def test_text_output_is_only_the_answer(once):
+    code, out, _err, model = once("-p", "say hi", replies=[response(content="hi there")])
+    assert (code, out) == (0, "hi there\n")
+    assert any("say hi" in text for text in model.prompts[0])
+
+
+def test_json_output_describes_the_run_and_permitted_edits_happen(once):
+    code, out, _err, _model = once(
+        "-p", "write it", "--output", "json", "--permission-mode", "acceptEdits",
+        replies=[response(calls=[WRITE]), response(content="written")],
+    )
+    result = json.loads(out)
+    assert code == 0
+    assert (result["status"], result["answer"], result["steps"], result["refused"]) == ("completed", "written", 2, [])
+    assert [change["path"] for change in result["changes"]] == ["a.txt"]
+    assert (once.workspace / "a.txt").read_text() == "hi\n"
+    assert result["session_id"] and "total_tokens" in result["usage"]
+
+
+def test_what_needs_approval_is_refused_and_reported(once):
+    code, out, err, _model = once(
+        "-p", "write it", replies=[response(calls=[WRITE]), response(content="could not write")],
+    )
+    assert (code, out) == (0, "could not write\n")
+    assert "write a.txt" in err
+    assert not (once.workspace / "a.txt").exists()
+
+
+def test_a_failed_run_exits_with_an_error(once):
+    code, out, err, _model = once("-p", "go", replies=[RuntimeError("model is down")])
+    assert (code, out) == (1, "")
+    assert "model is down" in err
+
+
+def test_the_prompt_can_come_from_standard_input(once, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("from a pipe\n"))
+    _code, out, _err, model = once("-p", "-", replies=[response(content="ok")])
+    assert out == "ok\n"
+    assert any("from a pipe" in text for text in model.prompts[0])
+
+
+def test_a_saved_session_can_be_continued_with_its_own_counts(once):
+    _code, first, _err, _model = once("-p", "one", "--output", "json", replies=[response(content="1")])
+    session_id = json.loads(first)["session_id"]
+    _code, second, _err, model = once(
+        "-p", "two", "--output", "json", "--resume", session_id, replies=[response(content="2")],
+    )
+    result = json.loads(second)
+    assert (result["session_id"], result["answer"], result["steps"]) == (session_id, "2", 1)
+    assert any("one" in text for text in model.prompts[0])
+
+
+@pytest.mark.parametrize("argv", [["--output", "json"], ["--permission-mode", "bypass"], ["-p", "x", "--max-steps", "0"]])
+def test_options_that_make_no_sense_are_rejected(monkeypatch, argv):
+    monkeypatch.setattr(sys, "argv", ["wright", *argv])
+    with pytest.raises(SystemExit) as caught:
+        parse_cli_args()
+    assert caught.value.code == 2

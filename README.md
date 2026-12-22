@@ -49,6 +49,7 @@ Open **View model requests** under the reply to check which files the model saw.
 | `wright` | Web console on `127.0.0.1` |
 | `wright --ui tui` | Terminal UI |
 | `wright --ui cli` | Plain REPL |
+| `wright -p "…"` | [One task](docs/scripting.md), then exit |
 | `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
 ## Long-term memory

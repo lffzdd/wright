@@ -24,6 +24,14 @@ def parse_cli_args() -> argparse.Namespace:
     parser.add_argument("--chatgpt-logout", action="store_true", help=t("cli.help.chatgpt_logout"))
     parser.add_argument("--chatgpt-status", action="store_true", help=t("cli.help.chatgpt_status"))
     parser.add_argument("--execution-mode", choices=("sandbox", "host"), default=None, help="Shell isolation for a new conversation; resumed conversations keep their saved mode")
+    once = parser.add_argument_group(t("cli.help.once"))
+    once.add_argument("-p", "--prompt", metavar="TEXT", default=None, help=t("cli.help.prompt"))
+    once.add_argument("--output", choices=("text", "json"), default="text", help=t("cli.help.output"))
+    once.add_argument(
+        "--permission-mode", choices=("default", "acceptEdits", "bypass"), default=None,
+        help=t("cli.help.permission_mode"),
+    )
+    once.add_argument("--max-steps", type=int, default=None, metavar="N", help=t("cli.help.max_steps"))
     resume_group = parser.add_mutually_exclusive_group()
     resume_group.add_argument(
         "--resume",
@@ -126,7 +134,12 @@ def parse_cli_args() -> argparse.Namespace:
         metavar="LOCALE",
         help=t("cli.help.interface_language"),
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.max_steps is not None and args.max_steps < 1:
+        parser.error("--max-steps must be at least 1")
+    if args.prompt is None and (args.output != "text" or args.permission_mode or args.max_steps):
+        parser.error("--output, --permission-mode and --max-steps need --prompt")
+    return args
 
 
 def runtime_config_from_args(args: argparse.Namespace) -> RuntimeConfig:

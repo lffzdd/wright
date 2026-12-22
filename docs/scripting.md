@@ -1,0 +1,33 @@
+# Run Wright from a script
+
+[User guide](README.md) · [简体中文](zh-CN/scripting.md)
+
+`--prompt` runs one task without an interface, prints the answer and exits.
+
+```bash
+wright -p "Which command runs the tests? Answer with the command only."
+```
+
+Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
+
+## Permissions
+
+Nobody can approve anything during the run. Whatever would normally ask is refused and listed on standard error. Your saved rules still apply. Use `--permission-mode` to allow more for this run only:
+
+| Value | Runs without asking |
+|---|---|
+| `default` | Reading and some read-only commands |
+| `acceptEdits` | The above, plus file edits inside the project |
+| `bypass` | The above, plus commands in the sandbox |
+
+See [Approvals and shell isolation](permissions.md) for what each mode still refuses.
+
+```bash
+wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
+```
+
+## Read the result
+
+`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session changed) and `refused`.
+
+The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.

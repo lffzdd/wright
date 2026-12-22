@@ -1,0 +1,139 @@
+"""Run one prompt without a terminal session, print the result and exit.
+
+Standard output carries only the answer, or one JSON object, so scripts can
+read it; everything else goes to standard error. Nobody is there to approve
+anything: whatever would ask is refused and listed in the result.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from ..application.composition.runtime import assemble_runtime
+from ..application.session.directory import SessionDirectory, SessionDirectoryError
+from ..application.session.service import SessionServiceError
+from ..application.workspace.journal import SessionChangeJournal
+from .cli.args import runtime_config_from_args
+from .i18n import t
+from .interaction import InteractionHub
+
+EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
+_POLL_SECONDS = 0.05
+# A finished background task queues its follow-up turn just after it ends.
+_SETTLE_SECONDS = 0.3
+
+
+class RefusingHub(InteractionHub):
+    """Answers every question with no, and remembers what was asked."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refused: list[dict[str, str]] = []
+
+    def request(self, kind, payload, *, validator=None, cancelled=None) -> Any:
+        del validator, cancelled
+        if kind == "permission":
+            self.refused.append({"tool": str(payload.get("tool_name", "")), "subject": str(payload.get("subject", ""))})
+            return "deny"
+        self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
+        return None
+
+
+def run_once(args: argparse.Namespace) -> int:
+    """Run ``args.prompt`` to the end, background work included, and return the exit code."""
+    prompt = sys.stdin.read() if args.prompt == "-" else args.prompt
+    if not prompt.strip():
+        raise SystemExit(t("cli.once.empty"))
+    if args.resume == "":
+        raise SystemExit(t("cli.once.resume_id"))
+    config = runtime_config_from_args(args)
+    workspace = Path(config.workspace or Path.cwd())
+    hub = RefusingHub()
+    started = time.monotonic()
+    directory = None
+    try:
+        directory = SessionDirectory(
+            workspace, base_args=args,
+            # Due schedules belong to a host that stays open, not to this run.
+            assemble=partial(assemble_runtime, start_automation=False),
+        )
+        opened = directory.open(
+            environment=args.environment, model=config.model, resume=args.resume,
+            continue_latest=config.continue_latest, interaction_broker=hub,
+        )
+        result = _run(opened, prompt, args)
+    except (SessionDirectoryError, SessionServiceError) as exc:
+        result = {"status": "failed", "answer": "", "error": str(exc)}
+    finally:
+        if directory is not None:
+            directory.shutdown()
+    result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
+    _print(result, args.output)
+    return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
+
+
+def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
+    service, state = opened.service, opened.runtime.session_state
+    if args.permission_mode:
+        service.set_execution_policy(permission_mode=args.permission_mode)
+    if args.max_steps:
+        state.max_steps = args.max_steps
+    earlier, turns_before = set(state.runs), len(state.turns)
+    usage_before = vars(state.total_usage).copy()
+    service.submit(prompt, references=[])
+    interrupted = False
+    try:
+        _wait(service)
+    except KeyboardInterrupt:
+        interrupted = True
+        service.stop_all()
+    runs = [run for run_id, run in state.runs.items() if run_id not in earlier and not run.parent_run_id]
+    last = runs[-1] if runs else None
+    answers = [turn.parsed.get("final_answer") for turn in state.turns[turns_before:] if isinstance(turn.parsed, dict)]
+    status = "cancelled" if interrupted else last.status if last else "failed"
+    usage = {name: value - usage_before[name] for name, value in vars(state.total_usage).items()}
+    return {
+        "status": status,
+        "answer": next((text for text in reversed(answers) if text), ""),
+        "error": last.error if last else "",
+        "session_id": opened.session_id,
+        "workspace": str(opened.execution_root),
+        "model": state.model_name,
+        "steps": sum(len(run.step_ids) for run in runs),
+        "usage": usage,
+        "changes": [
+            {"path": change["path"], "additions": change["additions"], "deletions": change["deletions"]}
+            for change in SessionChangeJournal(state).projection()["changes"]
+        ],
+    }
+
+
+def _wait(service: Any) -> None:
+    idle_since = None
+    while idle_since is None or time.monotonic() - idle_since < _SETTLE_SECONDS:
+        time.sleep(_POLL_SECONDS)
+        if not service.is_evictable():
+            idle_since = None
+        elif idle_since is None:
+            idle_since = time.monotonic()
+
+
+def _print(result: dict[str, Any], output: str) -> None:
+    if output == "json":
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if result["answer"]:
+        print(result["answer"])
+    if result["error"]:
+        print(t("cli.once.failed", error=result["error"]), file=sys.stderr)
+    for item in result["refused"]:
+        print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]), file=sys.stderr)
+
+
+__all__ = ["RefusingHub", "run_once"]

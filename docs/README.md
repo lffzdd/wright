@@ -22,6 +22,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 
 - [Connect an MCP server](mcp.md)
 - [Skills and document search](skills.md)
+- [Run from a script](scripting.md)
 - [Scheduled tasks](schedules.md)
 
 ## Help

@@ -52,6 +52,10 @@ def main() -> None:
         result = control.status() if args.sandbox_status else control.initialize(cleanup=args.sandbox_cleanup)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
+    if args.prompt is not None:
+        from .interfaces.oneshot import run_once
+
+        raise SystemExit(run_once(args))
     if args.ui == "web":
         try:
             from .interfaces.web.server import run_web

@@ -22,6 +22,7 @@
 
 - [连接 MCP 服务器](mcp.md)
 - [技能与文档检索](skills.md)
+- [在脚本中运行](scripting.md)
 - [定时任务](schedules.md)
 
 ## 帮助

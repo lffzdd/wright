@@ -1,0 +1,33 @@
+# 在脚本中运行 Wright
+
+[用户指南](README.md) · [English](../scripting.md)
+
+`--prompt` 不打开界面，执行一个任务，输出回答后退出。
+
+```bash
+wright -p "用什么命令运行测试？只回答命令。"
+```
+
+用 `-p -` 从标准输入读取提示。`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
+
+## 权限
+
+运行期间没有人能审批。平时需要询问的操作一律拒绝，并列在标准错误输出里。已保存的规则仍然有效。用 `--permission-mode` 只为这次运行放宽权限：
+
+| 取值 | 不询问就能执行 |
+|---|---|
+| `default` | 读取文件和部分只读命令 |
+| `acceptEdits` | 以上各项，加上项目内的文件编辑 |
+| `bypass` | 以上各项，加上沙箱里的命令 |
+
+各模式仍会拒绝哪些操作，见[审批与 Shell 隔离](permissions.md)。
+
+```bash
+wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
+```
+
+## 读取结果
+
+`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话改过的文件）和 `refused`。
+
+运行完成时退出码是 0，失败是 1，被中断是 130。运行完成不代表没有操作被拒绝，也不代表任务一定做完，所以要检查 `refused` 并测试改动。
