@@ -15,6 +15,10 @@ from .common import (
     _safe_path,
 )
 
+# Characters of one matching line, and of all matches in one result.
+MAX_GREP_LINE_CHARS = 500
+MAX_GREP_CHARS = 50_000
+
 
 def list_directory(
     directory: str = ".",
@@ -95,6 +99,15 @@ def glob_files(
         return ToolResult.fail(str(e), data={"matches": []})
 
 
+def _around(line: str, column: int) -> str:
+    """The part of a long line near its match; a minified file is one line."""
+    if len(line) <= MAX_GREP_LINE_CHARS:
+        return line
+    start = max(0, min(column - 1 - MAX_GREP_LINE_CHARS // 4, len(line) - MAX_GREP_LINE_CHARS))
+    end = start + MAX_GREP_LINE_CHARS
+    return f"{'…' if start else ''}{line[start:end]}{'…' if end < len(line) else ''}"
+
+
 def grep_files(
     pattern: str,
     path: str = ".",
@@ -116,6 +129,7 @@ def grep_files(
         max_results = max(1, min(int(max_results), 2_000))
         matches: list[dict[str, Any]] = []
         truncated = False
+        total_chars = 0
         backend = _backend(runtime)
         deadline = time.monotonic() + 20
         candidates = backend.iter_search_candidates(
@@ -135,11 +149,16 @@ def grep_files(
         try:
             for match in search:
                 runtime.raise_if_cancelled()
+                text = _around(match.text, match.column)
+                total_chars += len(text)
+                if total_chars > MAX_GREP_CHARS:
+                    truncated = True
+                    break
                 matches.append({
                     "path": backend.display_path(match.path),
                     "line": match.line,
                     "column": match.column,
-                    "text": match.text,
+                    "text": text,
                 })
                 if len(matches) >= max_results:
                     truncated = True
@@ -200,7 +219,7 @@ glob_tool = Tool(
 grep_tool = Tool(
     name="grep",
     roles=ALL_ROLES,
-    description="Search file contents with ripgrep and return path, line, column, and matching text.",
+    description="Search file contents with ripgrep and return path, line, column, and matching text. Long lines are cut around the match.",
     parameters={
         "type": "object",
         "properties": {

@@ -552,3 +552,25 @@ def test_edit_rejects_mixed_or_empty_edit_forms(tmp_path):
     assert not edit_file("a.txt", runtime=runtime).ok
     empty = edit_file("a.txt", edits=[{"old_text": "", "new_text": "y"}], runtime=runtime)
     assert not empty.ok and "non-empty" in empty.err
+
+
+def test_a_match_in_a_very_long_line_returns_only_the_text_around_it(tmp_path):
+    line = "x" * 40_000 + "needle" + "y" * 40_000
+    (tmp_path / "bundle.js").write_text(line + "\n")
+    (tmp_path / "short.py").write_text("find the needle here\n")
+
+    result = grep_files("needle", runtime=_runtime(tmp_path))
+
+    rows = {row["path"]: row for row in result.data["matches"]}
+    assert rows["short.py"]["text"] == "find the needle here"
+    cut = rows["bundle.js"]
+    assert cut["column"] == 40_001
+    assert "needle" in cut["text"] and len(cut["text"]) <= 502
+    assert cut["text"].startswith("…") and cut["text"].endswith("…")
+
+
+def test_the_whole_result_has_a_size_limit(tmp_path):
+    (tmp_path / "many.txt").write_text(("needle " + "z" * 480 + "\n") * 500)
+    result = grep_files("needle", max_results=500, runtime=_runtime(tmp_path))
+    assert result.data["truncated"] is True
+    assert sum(len(row["text"]) for row in result.data["matches"]) <= 50_000
