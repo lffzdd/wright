@@ -46,6 +46,7 @@ from ...domain.model.llm.model_adapters import (
     has_responses_state,
 )
 from ...domain.model.llm.model_errors import resolve_transport
+from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.llm.pricing import PriceBook
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.tool import ArtifactRef
@@ -323,7 +324,7 @@ class LLMClient(ILLMProvider):
             )
         effort = self.reasoning_effort
         reasoning = None
-        if effort != "default" and model.startswith(("gpt-5", "o1", "o3", "o4")) and transport != "messages":
+        if effort != "default" and takes_reasoning_effort(model) and transport != "messages":
             reasoning = "high" if effort == "max" else effort
         if transport == "messages":
             yield from self._call_messages(

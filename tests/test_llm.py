@@ -54,6 +54,24 @@ def _responses_client(handler, *, stream):
     return llm
 
 
+@pytest.mark.parametrize(("model", "sent"), [
+    ("gpt-5.5", True), ("gpt-6-luna", True), ("gpt-6.2-sol", True), ("gpt-10", True), ("o3", True),
+    ("openai/gpt-6-luna", True), ("gpt-4.1", False), ("gpt-4o", False), ("gpt-oss-120b", False), ("deepseek-v4-pro", False),
+])
+def test_reasoning_effort_reaches_every_model_that_takes_it(model, sent):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=_reply({"role": "assistant", "content": "ok"}))
+
+    llm = _client(handler, stream=False)
+    llm.model = model
+    llm.reasoning_effort = "medium"
+    list(llm([{"role": "user", "content": "hi"}]))
+    assert seen[0].get("reasoning_effort") == ("medium" if sent else None)
+
+
 def _reply(message, finish="stop"):
     return {
         "id": "completion",

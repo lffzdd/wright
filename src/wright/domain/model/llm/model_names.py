@@ -8,6 +8,15 @@ import re
 _SNAPSHOT_SUFFIX = re.compile(r"-(\d{8}|\d{4}-\d{2}-\d{2})$")
 
 
+# GPT-5 and everything after it, and the o series.
+_TAKES_EFFORT = re.compile(r"(gpt-([5-9]|[1-9]\d+)|o[1-9])(?![0-9a-z])")
+
+
+def takes_reasoning_effort(model: str) -> bool:
+    """Whether OpenAI's reasoning effort parameter applies to this model."""
+    return _TAKES_EFFORT.match(name_and_bare(normalize_model_name(model))[-1]) is not None
+
+
 def normalize_model_name(model: str | None) -> str:
     return (model or "").strip().lower()
 
@@ -21,4 +30,4 @@ def snapshot_family(name: str) -> str:
     return _SNAPSHOT_SUFFIX.sub("", name)
 
 
-__all__ = ["name_and_bare", "normalize_model_name", "snapshot_family"]
+__all__ = ["name_and_bare", "normalize_model_name", "snapshot_family", "takes_reasoning_effort"]
