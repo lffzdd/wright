@@ -10,12 +10,14 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from ... import __version__
 from ...application.composition.runtime import RuntimeConfig
 from ..i18n import t
 
 
 def parse_cli_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=t("cli.help.description"))
+    parser.add_argument("--version", action="version", version=f"wright {__version__}")
     sandbox_group = parser.add_mutually_exclusive_group()
     sandbox_group.add_argument("--sandbox-setup", action="store_true", help="Initialize native Shell isolation (Windows installs Microsoft MXC with npm)")
     sandbox_group.add_argument("--sandbox-cleanup", action="store_true", help="Remove Microsoft MXC resources or clean up legacy Windows sandbox accounts")
