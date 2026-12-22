@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from copy import copy
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -44,6 +43,7 @@ from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
 from ..execution.services import RuntimeServices
 from ..memory.egress import EgressGuard, LazyEgressGuard
+from ..models.selection import client_for_model
 from ..scheduling.scheduler import JobScheduler
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import open_session_events
@@ -276,19 +276,12 @@ def launch_job_run(
     # host-shared client when a task selected a model: concurrent durable runs
     # must retain their own selection.  Retargeting a copy gives it its own
     # SDK client when the model belongs to another provider.
-    run_llm = copy(llm)
-    configured_model = run.run_config.get("model")
-    if configured_model:
-        retarget = getattr(run_llm, "retarget", None)
-        try:
-            if callable(retarget):
-                retarget(str(configured_model))
-            else:
-                run_llm.model = str(configured_model)
-        except ValueError as exc:
-            scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
-            release_directory()
-            return None
+    try:
+        run_llm = client_for_model(llm, str(run.run_config.get("model") or ""))
+    except ValueError as exc:
+        scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
+        release_directory()
+        return None
     configured_transport = run.run_config.get("transport")
     if configured_transport:
         route = getattr(run_llm, "route", None)

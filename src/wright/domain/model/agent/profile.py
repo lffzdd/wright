@@ -33,6 +33,8 @@ class AgentProfile:
     allow_background_tasks: bool = False
     allow_delegation: bool = False
     role_instruction: str = ""
+    # A user-defined subagent's own instructions, added to Wright's rather than replacing them.
+    agent_instructions: str = ""
 
 
 @dataclass(frozen=True)

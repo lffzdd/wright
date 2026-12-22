@@ -102,7 +102,7 @@ when it starts.
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
-`tools.disabled` excludes named built-ins from new sessions, `tools.shell_timeout`
+`tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` caps retained output.
 
 The About section supports selected configuration categories. Bundles exclude

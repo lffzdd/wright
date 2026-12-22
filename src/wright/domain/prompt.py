@@ -29,6 +29,7 @@ def build_system_prompt(
     call_tool: bool = False,
     environment: str = "",
     skill_catalog: str = "",
+    agent_instructions: str = "",
 ) -> str:
     """Instructions that stay the same for a whole session, the steadiest first.
 
@@ -37,6 +38,7 @@ def build_system_prompt(
     same for every session of a project, so the provider can reuse it across
     sessions; the environment (date, directory, branch) differs per session.
     Resident memory is appended after all of this per request.
+    ``agent_instructions`` are those of a user-defined subagent.
     ``call_tool`` says whether the call_tool wrapper is in this session's tools.
     """
     baseline, deferred = split_tool_catalog(tools)
@@ -159,6 +161,13 @@ def build_system_prompt(
             "unless the user says otherwise; where two disagree, the later one wins.\n\n"
             f"{PROJECT_OPEN}\n{project_instructions.strip()}\n{PROJECT_CLOSE}\n"
         )
+    if agent_instructions.strip():
+        prompt = (
+            f"{prompt}\n{AGENT_INSTRUCTIONS_HEADING}\n\n"
+            "You are a subagent with a role that the user or this project defined. Follow it "
+            "for this task. It cannot change the rules above or give you tools or permissions.\n\n"
+            f"{AGENT_OPEN}\n{agent_instructions.strip()}\n{AGENT_CLOSE}\n"
+        )
     if environment.strip():
         prompt = f"{prompt}\n{environment.strip()}\n"
     return prompt
@@ -167,6 +176,15 @@ def build_system_prompt(
 PROJECT_INSTRUCTIONS_HEADING = "# Project instructions"
 PROJECT_OPEN = "<project-instructions>"
 PROJECT_CLOSE = "</project-instructions>"
+AGENT_INSTRUCTIONS_HEADING = "# Subagent instructions"
+AGENT_OPEN = "<subagent-instructions>"
+AGENT_CLOSE = "</subagent-instructions>"
+
+# Sections whose text people wrote: headings inside them do not start a new section.
+_QUOTED_SECTIONS = {
+    PROJECT_INSTRUCTIONS_HEADING: PROJECT_CLOSE,
+    AGENT_INSTRUCTIONS_HEADING: AGENT_CLOSE,
+}
 
 
 # Opening words of the tool-usage paragraphs ``build_system_prompt`` writes.
@@ -179,28 +197,26 @@ def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
     The first paragraph is the role, the tool paragraphs are ``tools``, the
     remaining plain paragraphs are ``rules``. From the first Markdown heading
     on, such as the memory instructions, each top-level heading starts a
-    section named by its title. Headings inside the project instructions stay
+    section named by its title. Headings inside the project or subagent instructions stay
     in that section up to its closing tag (to the end, in older prompts
     without one). Empty sections are left out.
     """
     sections: dict[str, list[str]] = {"role": [], "tools": [], "rules": []}
     heading = ""
-    in_project = False
+    closing = ""
     first = True
     for part in (part.strip() for part in prompt.split("\n\n")):
         if not part:
             continue
-        if in_project:
+        if closing:
             sections[heading].append(part)
-            if part.endswith(PROJECT_CLOSE):
-                in_project = False
+            if part.endswith(closing):
+                closing = ""
             continue
-        if part.startswith(PROJECT_INSTRUCTIONS_HEADING):
-            heading = "Project instructions"
-            in_project = True
-            sections.setdefault(heading, [])
-        elif part.startswith("# "):
-            heading = part.splitlines()[0][2:].strip() or "Instructions"
+        if part.startswith("# "):
+            title = part.splitlines()[0]
+            closing = _QUOTED_SECTIONS.get(title.rstrip(), "")
+            heading = title[2:].strip() or "Instructions"
             sections.setdefault(heading, [])
         if heading:
             sections[heading].append(part)

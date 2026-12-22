@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from ...domain.model.skills import (
     MAX_SKILL_BODY_CHARS,
@@ -27,6 +24,7 @@ from ...domain.model.skills import (
     SkillStoreError,
 )
 from ...domain.model.tool_names import canonical_tool_name
+from .frontmatter import FrontmatterError, parse_frontmatter
 
 # Frontmatter keys with behavior or a reserved metadata slot.
 # Suggestions come only from allowed-tools. They never grant permission.
@@ -38,31 +36,6 @@ _RESERVED_KEYS = frozenset({
     "metadata",
     "allowed-tools",
 })
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate mapping keys."""
-
-
-def _construct_unique_map(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict:
-    mapping: dict[Any, Any] = {}
-    for key_node, value_node in node.value:
-        key = loader.construct_object(key_node, deep=False)
-        if key in mapping:
-            raise SkillStoreError(f"duplicate frontmatter key: {key}")
-        mapping[key] = loader.construct_object(value_node, deep=False)
-    return mapping
-
-
-_UniqueKeyLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
-    _construct_unique_map,
-)
-
-_FRONTMATTER_RE = re.compile(
-    r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)\Z",
-    re.DOTALL,
-)
 
 
 def normalize_skill_id(skill_id: str) -> str:
@@ -167,21 +140,10 @@ def _extra_pairs(frontmatter: dict[str, Any]) -> tuple[tuple[str, str], ...]:
 
 
 def parse_skill_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    match = _FRONTMATTER_RE.match(text)
-    if not match:
-        raise SkillStoreError("SKILL.md must start with YAML frontmatter (enclosed in ---)")
-    raw_fm, body = match.group(1), match.group(2)
     try:
-        loaded = yaml.load(raw_fm, Loader=_UniqueKeyLoader)
-    except SkillStoreError:
-        raise
-    except yaml.YAMLError as exc:
-        raise SkillStoreError(f"cannot parse skill frontmatter: {exc}") from exc
-    if loaded is None:
-        raise SkillStoreError("skill frontmatter is empty")
-    if not isinstance(loaded, dict):
-        raise SkillStoreError("skill frontmatter must be a mapping")
-    return loaded, body
+        return parse_frontmatter(text)
+    except FrontmatterError as exc:
+        raise SkillStoreError(f"SKILL.md: {exc}") from exc
 
 
 def _allowed_tools(value: object, *, field: str) -> tuple[str, ...]:
