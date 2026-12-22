@@ -1,25 +1,62 @@
-"""The project's own instructions for agents, read from its AGENTS.md."""
+"""The project's own instructions for agents, read from its AGENTS.md files."""
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+
+from ...core.git import git_command
 
 PROJECT_INSTRUCTIONS_FILE = "AGENTS.md"
 # A long file is cut here, so one project cannot crowd out the rest of the context.
 MAX_PROJECT_INSTRUCTIONS_CHARS = 20_000
+MAX_NESTED_INSTRUCTIONS = 30
 
 
 def read_project_instructions(root: Path | None) -> str:
-    """The text of ``AGENTS.md`` at the project root, or "" when there is none or it cannot be read."""
+    """The root ``AGENTS.md`` and the paths of those in subdirectories; "" when there are none.
+
+    The ones in subdirectories are only named: most tasks never touch their
+    directory, and the agent can read them when one does.
+    """
     if root is None:
         return ""
     try:
         text = (Path(root) / PROJECT_INSTRUCTIONS_FILE).read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
-        return ""
+        text = ""
     if len(text) > MAX_PROJECT_INSTRUCTIONS_CHARS:
         text = text[:MAX_PROJECT_INSTRUCTIONS_CHARS].rstrip() + f"\n\n[{PROJECT_INSTRUCTIONS_FILE} was cut here]"
-    return text
+    nested = _nested_instructions(Path(root))
+    if not nested:
+        return text
+    lines = [f"- {path}" for path in nested[:MAX_NESTED_INSTRUCTIONS]]
+    if len(nested) > MAX_NESTED_INSTRUCTIONS:
+        lines.append(f"- and {len(nested) - MAX_NESTED_INSTRUCTIONS} more")
+    pointer = (
+        "Some directories have their own AGENTS.md. Before you change files in one of "
+        "them, read its AGENTS.md; for that directory it wins over the instructions above.\n"
+    )
+    return "\n\n".join(part for part in (text, pointer + "\n".join(lines)) if part)
 
 
-__all__ = ["MAX_PROJECT_INSTRUCTIONS_CHARS", "PROJECT_INSTRUCTIONS_FILE", "read_project_instructions"]
+def _nested_instructions(root: Path) -> list[str]:
+    """Paths in subdirectories that Git does not ignore; none outside a Git repository."""
+    try:
+        listed = subprocess.run(
+            git_command(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                        "--", f":(glob)**/{PROJECT_INSTRUCTIONS_FILE}"),
+            capture_output=True, check=True, timeout=5,
+        ).stdout.decode("utf-8", errors="replace").split("\0")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    # A name with control characters could pass for lines of the prompt.
+    return sorted({path for path in listed if "/" in path and path.isprintable() and (root / path).is_file()})
+
+
+__all__ = [
+    "MAX_NESTED_INSTRUCTIONS",
+    "MAX_PROJECT_INSTRUCTIONS_CHARS",
+    "PROJECT_INSTRUCTIONS_FILE",
+    "read_project_instructions",
+]

@@ -122,6 +122,9 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 放在后面。环境、技能目录和常驻记忆块都在 Agent 开始时取一次，会话内不变，中途变化
 不改前缀。只有会话里确实注册了 `call_tool` 时，提示才提到它。
 
+子目录里的 `AGENTS.md` 只列路径（最多 30 个，不含 Git 忽略的），正文由 Agent 在改动对应
+目录前自己读：多数任务用不到它们，写进提示会白占上下文。不是 Git 仓库时不列。
+
 ## Anthropic Messages 传输
 
 `api.anthropic.com` 默认走 `messages` 传输：`infrastructure/llm/anthropic_client.py`
