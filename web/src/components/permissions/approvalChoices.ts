@@ -183,6 +183,8 @@ export function quickRuleDetails(quick: Choice | undefined, host: boolean): stri
 export function keptChoiceLabel(choiceId: string, choices: Choice[], root?: string): string {
   if (choiceId === "deny") return t("permission.choice.deny");
   if (choiceId === "allow_once") return t("web.allow_once");
+  const tasks = choices.find((item) => item.id === choiceId)?.resource?.tasks;
+  if (tasks) return t("web.approval.allow_batch", { count: tasks.length });
   const choice = choices.find((item) => item.id === choiceId) ?? { id: choiceId, label: choiceId, scope: "", persistence: "" };
   return describeChoice(choice, root);
 }

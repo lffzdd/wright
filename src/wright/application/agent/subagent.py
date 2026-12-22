@@ -22,6 +22,7 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.session import DelegatedTranscript, Session
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.model.tool_runtime import ToolRuntime
 from ..command.execution import CommandExecution
 from ..execution.directory import current_directory_binding
@@ -474,7 +475,7 @@ def make_spawn_agent_tool(
         return run_child()
 
     return Tool(
-        name="spawn_agent",
+        name=SPAWN_AGENT,
         description=SPAWN_AGENT_DESCRIPTION,
         parameters=SPAWN_AGENT_PARAMETERS,
         call=_call,

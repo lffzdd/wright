@@ -31,6 +31,7 @@ from ...domain.model.tool import (
     ToolResult,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.model.tool_runtime import (
     ToolCancelledError,
     ToolRuntime,
@@ -427,6 +428,7 @@ class ToolDispatchService:
         original_call: ToolCall,
         effective_call: ToolCall,
         tool: Tool,
+        workflow: AuthorizationWorkflow | None = None,
     ) -> PreparedInvocation | ToolResult:
         """Resolve, approve and commit one call before any worker is started."""
         local_cancel = threading.Event()
@@ -455,7 +457,7 @@ class ToolDispatchService:
             invocation = self.permissions.authorize(self.session, effective_call,
                 PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
                     lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details), backend=backend,
-                workflow=self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
+                workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
                 requires_execution="execution" in tool.required_capabilities,
                 requires_network="network" in tool.required_capabilities)
             permission = invocation.resolution
@@ -587,6 +589,14 @@ class ToolDispatchService:
             previous_safe = safe
         return batches
 
+    def _batch_workflow(self, calls: list[ToolCall]) -> AuthorizationWorkflow | None:
+        """Let one answer allow every subagent the model starts together."""
+        spawns = tuple(
+            (call, str(call.arguments.get("task") or "")) for call in calls
+            if call.name == SPAWN_AGENT and call.name in self.tool_registry
+        )
+        return self.permission_workflow.for_batch(spawns) if len(spawns) > 1 else None
+
     @staticmethod
     def _partition_prepared_calls(
         invocations: list[tuple[int, PreparedInvocation]],
@@ -665,6 +675,7 @@ class ToolDispatchService:
             prepared_batch: list[
                 tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]
             ] = []
+            workflow = self._batch_workflow([call for _, _, call, error in batch if error is None])
             for idx, original_call, effective_call, error in batch:
                 if error is not None:
                     prepared_batch.append((idx, None, effective_call, error))
@@ -685,7 +696,7 @@ class ToolDispatchService:
                     prepared_batch.append((idx, None, effective_call, egress_error))
                     continue
                 prepared_invocation = self._prepare_invocation(
-                    original_call, effective_call, tool
+                    original_call, effective_call, tool, workflow
                 )
                 if isinstance(prepared_invocation, ToolResult):
                     prepared_batch.append(

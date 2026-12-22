@@ -438,6 +438,8 @@ export type PermissionResource = Record<string, unknown> & {
   dialect?: string; path?: string; path_match?: string; scheme?: string; host?: string;
   port?: number; methods?: string[]; tool_name?: string; operations?: string[];
   host_match?: string; allow_private?: boolean;
+  /** The tasks one answer covers, for a batch of subagents. */
+  tasks?: string[];
 };
 export type Grants = {
   version: string;

@@ -52,8 +52,11 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const target = targetOf(interaction, action);
   const delegation = interaction.tool_name === "spawn_agent";
   const delegationTitle = useDelegationTitle(interaction.subject ?? "");
-  const ask = delegation ? tr("web.approval.ask.subagent")
-    : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" });
+  const batch = interaction.choices?.find((choice) => choice.id === "allow_once_batch");
+  const tasks = batch?.resource?.tasks ?? [];
+  let ask = tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" });
+  if (batch) ask = tr("web.approval.ask.subagents", { count: tasks.length });
+  else if (delegation) ask = tr("web.approval.ask.subagent");
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;
@@ -71,7 +74,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   // Most commands never touch the network; for them the option waits under More options.
   const networkUp = Boolean(onceNetwork) && mayNeedNetwork(interaction);
   const remembered = useMemo(
-    () => choices.filter((choice) => !["deny", "allow_once", "allow_once_network"].includes(choice.id)),
+    () => choices.filter((choice) => !["deny", "allow_once", "allow_once_network", "allow_once_batch"].includes(choice.id)),
     [choices],
   );
   const quick = quickChoice(remembered, outsideScope, network);
@@ -133,9 +136,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
     {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
   </button>;
 
-  // Digits answer in button order: allow once, the quick rule, deny.
+  // Digits answer in button order: allow once, the quick rule or the whole batch, deny.
   const digitChoices: Record<string, string | undefined> = {
-    1: onceId, 2: quickShown ? quick?.id : undefined, 3: deny?.id,
+    1: onceId, 2: quickShown ? quick?.id : batch?.id, 3: deny?.id,
   };
   const copyTarget = () => {
     navigator.clipboard?.writeText(target).then(() => {
@@ -181,13 +184,15 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
 
       <div className="approval-body">
         {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
-        {delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
-        <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
+        {batch && <ol className="approval-tasks">{tasks.map((task, index) => <li key={index}>{task}</li>)}</ol>}
+        {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}
+        {!batch && delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
+        {!batch && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")}
             onClick={copyTarget}>{copied ? <Icon name="check" size={12} strokeWidth={2.2} /> : <Icon name="copy" size={12} />}</button>
-        </div>
+        </div>}
         {action === "network" && interaction.command && <p className="approval-meta">{tr("web.approval.network_from", { command: interaction.command })}</p>}
         {action === "network" && <p className="approval-meta">{tr("web.approval.network_host_note")}</p>}
         {action === "shell" && interaction.cwd && displayPath(interaction.cwd, root) !== "." && <p className="approval-meta">{tr("web.approval.in_folder", { path: displayPath(interaction.cwd, root) })}</p>}
@@ -228,6 +233,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <kbd title={isMac() ? "⌥↵" : "Alt+Enter"}>1</kbd>
         </button>}
         {!longRule && sessionButton}
+        {batch && <button type="button" className="perm-choice session" disabled={busy} onClick={() => choose(batch.id)}>
+          {label(batch.id, tr("web.approval.allow_batch", { count: tasks.length }))}{!quickShown && <kbd>2</kbd>}
+        </button>}
         {deny && <button type="button" className="perm-choice deny" disabled={busy} onClick={() => choose(deny.id)}>
           <Icon name="x" size={12} />{label(deny.id, tr("permission.choice.deny"))}<kbd title="Esc">3</kbd>
         </button>}

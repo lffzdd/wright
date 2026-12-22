@@ -1,7 +1,7 @@
 """Application approval workflow; domain resolution never waits for a user."""
 from __future__ import annotations
 
-from copy import copy
+from copy import copy, deepcopy
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -44,10 +44,38 @@ from ...domain.policy.permission.types import (
     PermissionChoice,
     PermissionPrompt,
     PermissionResolution,
+    PermissionResponse,
     PermissionSubject,
 )
 
 _PREVIEW_LIMIT = 800
+_BATCH_CHOICE = "allow_once_batch"
+
+
+class ApprovalBatch:
+    """Calls of one model step that one answer may allow together, each once.
+
+    The card lists every call the answer covers. Each call is still resolved on
+    its own, so deny rules and mode limits hold; only the question is not
+    repeated, and nothing is remembered.
+    """
+
+    def __init__(self, calls: tuple[tuple[ToolCall, str], ...]) -> None:
+        ids = [call.id for call, _ in calls]
+        # The answer is matched to calls by id, so ids have to tell them apart.
+        self._calls = calls if all(ids) and len(set(ids)) == len(ids) else ()
+        self._allowed: dict[str, dict] = {}
+
+    def following(self, tool_call: ToolCall) -> tuple[tuple[ToolCall, str], ...]:
+        """The calls after ``tool_call``, which nobody has been asked about yet."""
+        position = next((i for i, (call, _) in enumerate(self._calls) if call.id == tool_call.id), None)
+        return () if position is None else self._calls[position + 1:]
+
+    def allow_following(self, tool_call: ToolCall) -> None:
+        self._allowed.update((call.id, deepcopy(call.arguments)) for call, _ in self.following(tool_call))
+
+    def allows(self, tool_call: ToolCall) -> bool:
+        return tool_call.id in self._allowed and self._allowed[tool_call.id] == tool_call.arguments
 
 
 class AuthorizationWorkflow:
@@ -61,12 +89,14 @@ class AuthorizationWorkflow:
         *,
         settings: PermissionSettings | None = None,
         execution_mode: str = "sandbox",
+        batch: ApprovalBatch | None = None,
     ):
         self.policy = policy or PermissionPolicy(settings)
         if settings is not None and self.policy.settings is None:
             self.policy = PermissionPolicy(settings)
         self.approval_handler = approval_handler
         self.interaction_handler = interaction_handler
+        self.batch = batch
 
         self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
 
@@ -84,6 +114,12 @@ class AuthorizationWorkflow:
         child = copy(self)
         child.approval_handler = scoped(notify_phase=notify_phase, origin=origin, cancelled=cancelled)
         return child
+
+    def for_batch(self, calls: tuple[tuple[ToolCall, str], ...]) -> AuthorizationWorkflow:
+        """This workflow for calls that one answer may allow together."""
+        grouped = copy(self)
+        grouped.batch = ApprovalBatch(calls)
+        return grouped
 
     def resolve(
         self,
@@ -182,7 +218,10 @@ class AuthorizationWorkflow:
                 reason_params=_pairs({"reason": reason}),
             )
         try:
-            response = normalize_response(handler(request))
+            if self.batch is not None and self.batch.allows(tool_call):
+                response = PermissionResponse("allow_once")
+            else:
+                response = normalize_response(handler(request))
         except Exception as exc:
             return PermissionResolution(
                 arguments,
@@ -276,6 +315,8 @@ class AuthorizationWorkflow:
                 reason_code="permission.invalid_choice",
                 reason_params=_pairs({"choice": response.choice}),
             )
+        if response.choice == _BATCH_CHOICE and self.batch is not None:
+            self.batch.allow_following(tool_call)
         command_set = response.choice.endswith("_command_set")
         selected_rule = PermissionRule.from_mapping(dict(selected.resource)) if selected.resource.get("kind") and not command_set else None
         resolution = self._allowed(
@@ -383,6 +424,13 @@ class AuthorizationWorkflow:
                     lifetime, "sandbox_network", network_ops, record.to_persistent(),
                 ))
             choices.append(PermissionChoice("allow_once_network", "Allow this command with network", "This command only; filesystem isolation remains", "Not saved"))
+        following = self.batch.following(tool_call) if self.batch is not None else ()
+        if following:
+            tasks = [subject, *(text for _, text in following)]
+            choices.append(PermissionChoice(
+                _BATCH_CHOICE, f"Allow all {len(tasks)}", "\n".join(f"{i}. {task}" for i, task in enumerate(tasks, 1)),
+                "Not saved", resource={"tasks": tasks},
+            ))
         choices.append(PermissionChoice("deny", "Deny", "No execution", "Not saved"))
         choices = tuple(choices)
         target_display = tuple(dict.fromkeys(_target_text(item) for item in targets))
@@ -458,7 +506,7 @@ class AuthorizationWorkflow:
         persistent_rules: list[PermissionRule] = []
         project_rules: list[PermissionRule] = []
         persistable = selected_rule if selected_rule is not None else remember_rule
-        if persistable is not None and choice.startswith("allow_") and choice not in {"allow_once", "allow_once_network"}:
+        if persistable is not None and choice.startswith("allow_") and choice not in {"allow_once", "allow_once_network", _BATCH_CHOICE}:
             lifetime = choice.split("_")[1]
             rule = replace(persistable, lifetime=lifetime)
             if lifetime in {"session", "project"} and rule.kind in {"file", "directory"} and is_under(rule.root, str(scope.origin)):

@@ -84,12 +84,6 @@
 
 ## Web UI
 
-### 同一轮派发的多个子 Agent 要逐个审批
-- 现状：派发几个就弹几次审批，每张卡片只写一个子 Agent
-- 为什么没做：合并审批涉及权限流程，要先定好“一次允许多个”的范围
-- 什么时候做：和用户确认范围后单独做
-- 相关：`src/wright/application/permission/workflow.py`、`web/src/components/permissions/approval.tsx`
-
 ### 刷新页面后，子 Agent 并行调用的完成状态会晚一步
 - 现状：运行中刷新，服务端记录里同一步的并行调用要等这一步结束才标完成
 - 为什么没做：只影响刷新后的几秒，流式更新不受影响

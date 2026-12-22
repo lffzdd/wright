@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
@@ -81,14 +82,18 @@ class PermissionModal(ModalScreen[str]):
                 yield Static("targets  " + "; ".join(self.targets), classes="dialog-meta", markup=False)
             if self.principal:
                 yield Static(f"principal  {self.principal}", classes="dialog-meta", markup=False)
+            for choice in self.choices:
+                if (choice.get("resource") or {}).get("tasks"):
+                    yield Static(f"{choice.get('label')}:\n{choice.get('scope')}", classes="dialog-reason", markup=False)
             with Horizontal(classes="dialog-actions"):
                 for choice in self.choices:
                     variant = "error" if choice.get("id") == "deny" else "primary"
                     label = choice.get("label", choice.get("id", "choice"))
-                    scope = choice.get("scope", "")
+                    # The tasks of a batch are listed above; a button has no room for them.
+                    scope = "" if (choice.get("resource") or {}).get("tasks") else choice.get("scope", "")
                     persistence = choice.get("persistence", "")
                     yield Button(
-                        f"{label} — {scope} — {persistence}",
+                        Content(" — ".join(part for part in (label, scope, persistence) if part)),
                         id=f"choice-{choice.get('id', 'deny')}",
                         variant=variant,
                     )

@@ -14,6 +14,7 @@ from rich.console import Console, Group
 from rich.json import JSON as RichJSON
 from rich.live import Live
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 from rich.rule import Rule
 from rich.text import Text
@@ -600,7 +601,7 @@ class ConsoleRenderer(Renderer):
             for index, choice in enumerate(choices, 1):
                 label, scope, persistence = _choice_text(choice)
                 self._console.print(
-                    f"  {index}. [bold]{choice['id']}[/] {label} — {scope} ({persistence})"
+                    f"  {index}. [bold]{choice['id']}[/] {escape(f'{label} — {scope} ({persistence})')}"
                 )
 
     def present_question(

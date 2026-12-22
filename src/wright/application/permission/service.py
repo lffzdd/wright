@@ -386,7 +386,8 @@ class PermissionService:
             binder = getattr(handler, "with_validator", None)
             if callable(binder):
                 handler = binder(lambda: self.validate(session, snapshot.version))
-            active = AuthorizationWorkflow(PermissionPolicy(snapshot.settings), handler, template.interaction_handler, execution_mode=session.execution_mode)
+            active = AuthorizationWorkflow(PermissionPolicy(snapshot.settings), handler, template.interaction_handler,
+                execution_mode=session.execution_mode, batch=template.batch)
             scope = snapshot.scope
         else:
             active = template

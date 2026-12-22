@@ -602,3 +602,19 @@ it("names the subagent an approval would start, keeping the full task to read", 
   expect(screen.getByText("Map routes")).toBeTruthy();
   expect(document.querySelector(".perm-target")?.textContent).toBe("Long task text.");
 });
+
+it("lists every subagent of a batch and answers for all of them at once", async () => {
+  const respond = vi.fn().mockResolvedValue(true);
+  const tasks = ["Map the routes", "Read the tests"];
+  const ask = { request_id: "uuid", kind: "permission" as const, tool_name: "spawn_agent", subject: tasks[0],
+    risk_flags: ["starts_agent_execution"], choices: [
+      { id: "allow_once", label: "Once", scope: "", persistence: "" },
+      { id: "allow_once_batch", label: "Allow all 2", scope: "", persistence: "", resource: { tasks } },
+      { id: "deny", label: "Deny", scope: "", persistence: "" }] };
+  render(<InteractionCard sessionId="s" interaction={ask} respond={respond} />);
+  expect(screen.getByRole("heading", { name: "Wright wants to start 2 subagents" })).toBeTruthy();
+  expect([...document.querySelectorAll(".approval-tasks li")].map((item) => item.textContent)).toEqual(tasks);
+  expect(screen.queryByText("More options")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Allow all 2/ }));
+  await waitFor(() => expect(respond).toHaveBeenCalledWith("uuid", "allow_once_batch"));
+});
