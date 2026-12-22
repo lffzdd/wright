@@ -144,6 +144,12 @@
 - 为什么没做：要放宽权限默认值，而且 `git branch 名称` 会新建分支，得按参数区分
 - 什么时候做：下次整理只读命令名单时，只放行没有位置参数的列出形式
 
+### 沙箱里看不到用户的 Git 身份和 GitHub 登录
+- 现状：沙箱命令的 `HOME` 是临时目录，读不到 `~/.gitconfig`。项目自己没设 `user.name`、`user.email` 时，`git commit` 报 `Author identity unknown`，`/commit` 只能暂存好文件并让用户在项目里设一次。`gh` 登录、SSH 密钥和凭据助手同样不可用，所以 `/pr` 在沙箱会话里推不上去，只能给出命令让用户自己运行；host 会话正常
+- 为什么没做：要改沙箱能看到的内容，得先说明影响并由用户确认。身份可以只把 `user.name` 和 `user.email` 写进临时 `HOME` 的 `.gitconfig`，但会让沙箱里的命令读到邮箱；登录信息不能放进沙箱，得由 Wright 在沙箱外推送并逐次审批
+- 什么时候做：身份这一项很小，确认后就该做，否则多数人第一次用 `/commit` 都会卡住；沙箱外推送等有人需要在沙箱会话里完成 `/pr` 时再设计
+- 相关：`src/wright/infrastructure/runtime/sandbox.py` 的 `_sandbox_environment`、`src/wright/resources/skills/commit/SKILL.md`、`src/wright/resources/skills/pr/SKILL.md`
+
 ### `/init` 写 AGENTS.md 时会被出口检查拦一次
 - 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒
 - 为什么没做：出口检查属于记忆系统，由负责记忆的一方改

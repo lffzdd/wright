@@ -19,10 +19,19 @@ The name must match the directory. For all projects use `~/.wright/skills/review
 
 ## Run a skill by name
 
-Type `/` in the web console or terminal and pick a skill, or type `/review-notes` followed by what it should work on. Wright comes with two:
+Type `/` in the web console or terminal and pick a skill, or type `/review-notes` followed by what it should work on. Wright comes with four:
 
 - `/review` looks for bugs in your uncommitted changes, or in a branch, commit or path you name: `/review main...HEAD`. It reports findings and edits nothing.
 - `/init` writes an [AGENTS.md](configuration.md) for the project, or improves the one you have. Wright asks before it writes the file. In a script, say it in words so that the write is not refused: `/init create AGENTS.md`.
+- `/commit` commits your finished changes in the project's message style. It leaves out unrelated files and anything that looks like a secret, and never pushes. Add a hint if you like: `/commit ticket WID-17`. If you staged files yourself, it commits exactly those.
+- `/pr` pushes the branch and opens a GitHub pull request with [`gh`](https://cli.github.com/), using the project's template. If the branch has an open pull request, it pushes the new commits there. It leaves uncommitted changes alone unless you ask: `/pr commit first, as a draft`.
+
+Commands run in the [sandbox](permissions.md#where-commands-run), which cannot see your own Git and GitHub setup:
+
+- If `/commit` says the author is unknown, run `git config user.name "Your Name"` and `git config user.email "you@example.com"` once in that project. Your global settings do not count there.
+- `/pr` cannot use your GitHub sign-in or SSH keys there. It gives you the commands to paste into your terminal. To let it do everything, start the session with `wright --execution-mode host`, where each command asks first.
+
+In a [script](scripting.md), `/commit` needs `--permission-mode bypass`. `/pr` cannot push there, because every push needs your approval.
 
 To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools**.
 
