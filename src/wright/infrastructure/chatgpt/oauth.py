@@ -17,8 +17,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import (
     APP_NAME,
@@ -27,6 +26,9 @@ from ...domain.model.chatgpt import (
     disconnected,
 )
 from .store import ChatGPTProfile, ChatGPTStore, profile_from_token_response
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 AUTHORIZE_URL = "https://auth.openai.com/api/accounts/authorize"
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"

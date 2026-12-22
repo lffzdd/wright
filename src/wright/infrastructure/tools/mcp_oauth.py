@@ -10,14 +10,21 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
-from mcp.client.auth import OAuthClientProvider
-from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
-
 from ...core.file_lock import FileLock
+from ...core.lazy_import import lazy_module
 from ...core.paths import wright_home
 from ..permission_transaction import atomic_write
+
+if TYPE_CHECKING:
+    from mcp.client.auth import OAuthClientProvider
+    from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+
+# See mcp_client: the SDK is loaded when a server is contacted.
+mcp_client_auth = lazy_module("mcp.client.auth")
+mcp_auth = lazy_module("mcp.shared.auth")
 
 
 class OAuthStorage:
@@ -54,14 +61,14 @@ class OAuthStorage:
 
     async def get_tokens(self) -> OAuthToken | None:
         value = self._read().get("tokens")
-        return OAuthToken.model_validate(value) if value else None
+        return mcp_auth.OAuthToken.model_validate(value) if value else None
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
         self._save("tokens", tokens)
 
     async def get_client_info(self) -> OAuthClientInformationFull | None:
         value = self._read().get("client")
-        return OAuthClientInformationFull.model_validate(value) if value else None
+        return mcp_auth.OAuthClientInformationFull.model_validate(value) if value else None
 
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
         self._save("client", client_info)
@@ -119,11 +126,11 @@ class OAuthBrowser:
 
 
 def oauth_provider(endpoint: str, storage: OAuthStorage, browser: OAuthBrowser | None = None) -> OAuthClientProvider:
-    metadata = OAuthClientMetadata(
+    metadata = mcp_auth.OAuthClientMetadata(
         redirect_uris=[browser.redirect_uri] if browser else None,
         client_name="Wright", token_endpoint_auth_method="none",
     )
-    return OAuthClientProvider(
+    return mcp_client_auth.OAuthClientProvider(
         endpoint, metadata, storage, timeout=120,
         redirect_handler=browser.redirect if browser else None,
         callback_handler=browser.callback if browser else None,

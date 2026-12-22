@@ -80,7 +80,7 @@ uv run python scripts/live_models.py --runs 1
 ## 必须遵守
 
 - **不要往 `pyproject.toml` 的 `ignore_imports` 白名单里加新条目。** 它只能变短。遇到依赖问题，改为依赖 `domain/gateway` 的接口，或把共用定义移到 `domain`。
-- **不要用函数内 import 绕开循环。** 先查清依赖方向为什么不对。可选依赖（如 `fastapi`）可以延迟 import，`TYPE_CHECKING` 只用于类型标注。
+- **不要用函数内 import 绕开循环。** 先查清依赖方向为什么不对。可选依赖（如 `fastapi`）可以延迟 import，`TYPE_CHECKING` 只用于类型标注。加载慢的第三方库（如 `openai`、`mcp`）在模块顶部用 `core/lazy_import.py` 的 `lazy_module` 声明，首次使用时才加载；`tests/test_startup_imports.py` 检查各入口没有多加载。
 - **权限和沙箱的默认值不要顺手改。** `application/tool_execution` 里选择权限存储和执行后端的代码，以及 `domain/policy/permission`，改动前要先说明影响并等用户确认。失败时必须保持拒绝，不能放行。
 - **不要提交或输出密钥。** API Key 只放在被 Git 忽略的 `.env` 里。非密钥配置加到 `domain/model/settings.py` 的 `SETTING_SPECS`，不要新增 `os.getenv`；新增配置项时同步更新 `docs/architecture/settings.md` 和 `.env.example`。
 - **不要提交过程产物。** `docs/` 和 `docs/zh-CN/` 放中英文用户指南，`docs/architecture/` 放长期有效的设计说明，不放带基线和测试结果的实施记录。

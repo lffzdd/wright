@@ -165,6 +165,7 @@ def _listen(port: int) -> socket.socket:
 def run_web(args: Any) -> None:
     import uvicorn
 
+    from ...application.composition.model_sdk import preload_model_sdk
     from ...application.composition.runtime import load_env
 
     load_env()
@@ -183,6 +184,7 @@ def run_web(args: Any) -> None:
     ))
     url = f"http://127.0.0.1:{listener.getsockname()[1]}/#bootstrap={auth.bootstrap_token}"
     print(f"Wright Web: {url}", flush=True)
+    preload_model_sdk(project_root, model=args.model, transport=args.transport)
     if not args.no_open:
         webbrowser.open(url)
     try:

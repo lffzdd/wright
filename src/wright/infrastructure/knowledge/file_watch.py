@@ -13,11 +13,12 @@ import weakref
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from watchfiles import watch
-
+from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
 
 logger = get_logger(__name__)
+# Loaded by the first watcher; without knowledge.paths there is none.
+watchfiles = lazy_module("watchfiles")
 
 _DEBOUNCE_MS = 400
 _STOP = threading.Event()
@@ -48,7 +49,7 @@ class _SharedWatcher:
 
     def _run(self) -> None:
         try:
-            for _changes in watch(*self.paths, debounce=_DEBOUNCE_MS, raise_interrupt=False, stop_event=_STOP):
+            for _changes in watchfiles.watch(*self.paths, debounce=_DEBOUNCE_MS, raise_interrupt=False, stop_event=_STOP):
                 self._notify(False)
         except Exception as exc:  # a vanished folder or an OS watch limit ends watching, not the process
             logger.warning("knowledge watch stopped for %s: %s", ", ".join(map(str, self.paths)), exc)

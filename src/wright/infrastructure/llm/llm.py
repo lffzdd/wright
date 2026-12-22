@@ -14,6 +14,7 @@ LLM 传输层：屏蔽"流式 / 非流式"的差异，对外统一吐出事件�
 """
 
 import base64
+import importlib
 import random
 import time
 from collections.abc import Callable, Iterator
@@ -21,8 +22,7 @@ from dataclasses import replace
 from typing import Any
 from urllib.parse import urlparse
 
-from openai import APIConnectionError, APIStatusError, OpenAI, omit
-
+from ...core.lazy_import import lazy_module
 from ...domain.gateway.credentials import API_KEY, NO_CREDENTIAL
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.model.llm import ModelRequest
@@ -55,6 +55,21 @@ from ..storage.attachments import AttachmentError, AttachmentStore
 from .anthropic_client import STREAM_MAX_TOKENS, AnthropicMessagesClient
 from .usage_ledger import UsageLedger
 
+# Loaded by the first request, so opening a session does not wait for the SDK.
+openai = lazy_module("openai")
+
+# The part of each SDK that a request uses; the SDKs load these late on their own.
+_SDK_PARTS = {
+    "chat": "openai.resources.chat",
+    "responses": "openai.resources.responses",
+    "messages": "anthropic.resources.beta",
+}
+
+
+def load_sdk(transport: str) -> None:
+    """Import now what the first request over ``transport`` would import."""
+    importlib.import_module(_SDK_PARTS[transport])
+
 
 class LLMClient(ILLMProvider):
     def __init__(
@@ -79,7 +94,7 @@ class LLMClient(ILLMProvider):
                 "base_url, api_key, and model are required. Pass them or set the environment variables."
             )
 
-        self.client = OpenAI(base_url=base_url, api_key=api_key)
+        self._client: Any = None
         self.base_url = base_url
         self._api_key = api_key
         # Where the current model was routed; None for a client built from a bare endpoint.
@@ -138,6 +153,18 @@ class LLMClient(ILLMProvider):
         return client
 
     @property
+    def client(self) -> Any:
+        """The OpenAI SDK client for the current endpoint and key, made when first asked for."""
+        client = self._client
+        if client is None:
+            client = self._client = openai.OpenAI(base_url=self.base_url, api_key=self._api_key)
+        return client
+
+    @client.setter
+    def client(self, value: Any) -> None:
+        self._client = value
+
+    @property
     def route(self) -> ModelRoute | None:
         return self._route
 
@@ -164,12 +191,12 @@ class LLMClient(ILLMProvider):
         shallow copy of this client can be retargeted without touching it.
         """
         previous = (
-            self.client, self.base_url, self._api_key, self.transport_name,
+            self._client, self.base_url, self._api_key, self.transport_name,
             self.model, self.context_limit, self._route,
         )
 
         def undo() -> None:
-            (self.client, self.base_url, self._api_key, self.transport_name,
+            (self._client, self.base_url, self._api_key, self.transport_name,
              self.model, self.context_limit, self._route) = previous
 
         if self.router is None:
@@ -178,8 +205,8 @@ class LLMClient(ILLMProvider):
         route = self.router(model)
         transport = choose_protocol(route, self.transport_preference)
         if (route.base_url, route.api_key) != (self.base_url, self._api_key):
-            self.client = OpenAI(base_url=route.base_url, api_key=route.api_key)
             self.base_url, self._api_key = route.base_url, route.api_key
+            self._client = None
         self.transport_name = transport
         self._route = route
         self.model = model
@@ -195,7 +222,7 @@ class LLMClient(ILLMProvider):
         self._route = fresh
         if fresh.api_key != self._api_key:
             self._api_key = fresh.api_key
-            self.client = OpenAI(base_url=self.base_url, api_key=fresh.api_key)
+            self._client = None
 
     def __call__(
         self,
@@ -333,8 +360,8 @@ class LLMClient(ILLMProvider):
             )
             return
         options = {
-            "tools": tools or omit,
-            "response_format": response_format or self.response_format or omit,
+            "tools": tools or openai.omit,
+            "response_format": response_format or self.response_format or openai.omit,
             "_budgeted": budgeted,
             "_reasoning": reasoning,
             "_output_limit": output_limit or self.max_output_tokens,
@@ -447,7 +474,7 @@ class LLMClient(ILLMProvider):
         return f"data:{record.media_type};base64,{data}"
 
     def _chat_tools(self, tools: Any) -> Any:
-        return omit if tools is omit else self.chat_adapter.encode_tools(tools)
+        return openai.omit if tools is openai.omit else self.chat_adapter.encode_tools(tools)
 
     def _artifact_data_url(self, metadata: dict) -> str:
         if self.artifact_store is None:
@@ -555,7 +582,7 @@ class LLMClient(ILLMProvider):
         )
 
     def _responses_tools(self, tools: Any) -> Any:
-        return omit if tools is omit else self.responses_adapter.encode_tools(tools)
+        return openai.omit if tools is openai.omit else self.responses_adapter.encode_tools(tools)
 
     def _responses_input(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return self.responses_adapter.encode_input(messages)
@@ -588,7 +615,7 @@ class LLMClient(ILLMProvider):
             "include": ["reasoning.encrypted_content"],
         }
         response_format = options["response_format"]
-        if response_format is not omit:
+        if response_format is not openai.omit:
             result["text"] = {"format": response_format}
         for name in ("max_output_tokens", "reasoning", "prompt_cache_key", "extra_headers"):
             if name in options:
@@ -704,9 +731,9 @@ def is_retryable(exception: Exception) -> bool:
     两个子类已被隐式覆盖,不是遗漏:APITimeoutError 是 APIConnectionError
     的子类,RateLimitError 是 APIStatusError(429) 的子类。
     """
-    if isinstance(exception, APIConnectionError):
+    if isinstance(exception, openai.APIConnectionError):
         return True  # 纯网络抖动
-    if isinstance(exception, APIStatusError):
+    if isinstance(exception, openai.APIStatusError):
         # 429 限流、5xx 服务端错误 → 可重试
         # 4xx 客户端错误（除429）→ 不可重试
         return exception.status_code == 429 or exception.status_code >= 500

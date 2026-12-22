@@ -10,8 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-import anthropic
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.llm.anthropic_adapter import (
     MessagesAdapter,
     checks_thinking_binding,
@@ -23,6 +22,9 @@ from ...domain.model.llm.events import (
     ReasoningDelta,
     UsageEvent,
 )
+
+# Only the Messages transport needs this SDK, and it takes longest to load.
+anthropic = lazy_module("anthropic")
 
 # Lets a request that replays thinking blocks after a client-side edit (the
 # context compactor folding old tool results) drop those blocks instead of

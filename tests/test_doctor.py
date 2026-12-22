@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from tests.model_helpers import use_local_provider
+from wright import launch
 from wright import main as entry
 from wright.application.composition import doctor
 from wright.core.paths import project_mcp_config_path, user_settings_path
@@ -50,7 +51,7 @@ def test_unreadable_settings_are_reported(ready):
 
 
 def test_the_exit_code_tells_whether_something_must_be_fixed(ready, monkeypatch, capsys):
-    monkeypatch.setattr(entry, "load_env", lambda: None)
+    monkeypatch.setattr(launch, "load_env", lambda: None)
     monkeypatch.setattr(sys, "argv", ["wright", "--doctor", "--workspace", str(ready)])
     with pytest.raises(SystemExit) as caught:
         entry.main()

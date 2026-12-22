@@ -14,6 +14,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
 from textual.widgets import Static
 
+from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
 from ...application.session.service import (
     SessionService,
@@ -1011,6 +1012,9 @@ def run_tui(args: Any) -> None:
         service=opened.service,
         directory=directory,
         listener_id=listener_id,
+    )
+    preload_model_sdk(
+        workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
     )
     try:
         app.run()

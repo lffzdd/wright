@@ -17,13 +17,16 @@ from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 
-from PIL import Image, UnidentifiedImageError
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.attachment import (
     MAX_ATTACHMENTS_PER_TURN,
     AttachmentError,
     AttachmentRecord,
 )
+
+# Loaded by the first image.
+PIL = lazy_module("PIL")
+Image = lazy_module("PIL.Image")
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
@@ -53,7 +56,7 @@ def inspect_image(path: Path | BinaryIO) -> tuple[str, str, int, int]:
                 return media_type, suffix, image.width, image.height
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
         raise AttachmentError("image is unsafe to decode") from exc
-    except UnidentifiedImageError as exc:
+    except PIL.UnidentifiedImageError as exc:
         raise AttachmentError("file is not a valid image") from exc
     except OSError as exc:
         raise AttachmentError("image cannot be decoded") from exc
