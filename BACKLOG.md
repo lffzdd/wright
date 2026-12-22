@@ -133,11 +133,11 @@
 - 为什么没做：自定义子 Agent 要先定工具集和权限怎么收紧，和 `AgentProfile.allowed_tools`、`Tool.roles` 重叠的问题一起定
 - 什么时候做：合并那两套工具限制时一起做
 
-### 带 `$(…)` 的命令一律被默认拒绝规则拦下
-- 现状：deny、ask 规则看不清 `$(…)`、反引号和 `${…}` 会运行什么，就算命中；默认规则里有 `rm -rf /` 这类 deny，所以 `git diff $(git merge-base main HEAD)`、`git commit -m "$(cat <<'EOF' …)"` 直接被拒，用户也不能批准。多行命令和 heredoc 已能识别
-- 为什么没做：要在引号、注释、`case` 里准确找到配对的括号，错了就会放过被禁的命令
-- 什么时候做：评测里再看到因此失败时；像 heredoc 那样，用随机命令和真正的 bash 对照验证
-- 相关：`src/wright/domain/policy/permission/settings.py` 的 `_shell_words`、`tests/permission/test_shell_lines.py`
+### 带 `$((…))` 或 `<(…)` 的命令仍被默认拒绝规则拦下
+- 现状：命令替换已能识别，但算术 `$((i+1))` 和进程替换 `diff <(a) <(b)` 仍算命中 deny 规则，直接被拒，用户不能批准
+- 为什么没做：算术会把变量的值再当表达式求值，值里的 `a[$(命令)]` 会运行；`$((` 也可能是子 Shell。进程替换可以把未知内容交给 shell 执行
+- 什么时候做：评测里看到因此失败时；算术可先只放行变量都由数字赋值的情况，并用随机命令和真正的 bash 对照验证
+- 相关：`src/wright/domain/policy/permission/settings.py` 的 `_ShellReader`、`tests/permission/test_shell_lines.py`
 
 ### 只列出分支的 `git branch` 也要审批
 - 现状：`git branch`、`git branch -a`、`git branch --show-current` 只读，但默认要审批；`-p` 脚本模式里直接被拒。`/review` 已改用免审批的 `git status --branch` 和 `git log`
