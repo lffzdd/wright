@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from tests.permission_helpers import authorize_directory
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.session import Session
@@ -237,6 +237,7 @@ class _MemoryExecutionBackend:
         return process
 
 
+@posix_only
 def test_independent_backend_covers_files_search_shell_and_cancellation():
     backend = _MemoryExecutionBackend()
     root = Path(backend.root)

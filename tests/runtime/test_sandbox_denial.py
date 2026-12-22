@@ -77,7 +77,7 @@ def test_write_into_a_read_only_directory_offers_only_read_write(tmp_path):
 
 
 def test_write_grant_is_never_suggested_for_home_or_top_level(tmp_path, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path.parent))
+    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path.parent))
     denial = describe_sandbox_denial(f"touch: {tmp_path.parent / 'x'}: Operation not permitted", grant(tmp_path))
     assert denial["grant_directory"] == str(tmp_path.parent.resolve())
     assert denial["grant_write_directory"] == ""

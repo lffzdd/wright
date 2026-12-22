@@ -5,7 +5,7 @@ import pytest
 
 from tests.paths import PACKAGE_ROOT
 from tests.responses import response
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from tests.test_attachments import _png_bytes
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -265,6 +265,7 @@ def test_executor_only_injects_the_capabilities_declared_by_each_tool(tmp_path):
     assert observed["file"].capabilities.plan_manager is None
 
 
+@posix_only
 def test_command_tool_starts_and_waits_through_execution_backend(tmp_path):
     class RecordingBackend(LocalExecutionBackend):
         def __init__(self):

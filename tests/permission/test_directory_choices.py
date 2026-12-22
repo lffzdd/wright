@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import PurePosixPath
 
 from tests.permission_helpers import permission_directories
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -20,7 +20,7 @@ from wright.infrastructure.tools.file import read_file_tool, write_file_tool
 
 
 def _scope(origin="/work/project", protected=()):
-    return AccessScope(Path(origin), protected=tuple(Path(p) for p in protected))
+    return AccessScope(PurePosixPath(origin), protected=tuple(PurePosixPath(p) for p in protected))
 
 
 def test_candidates_climb_a_few_levels_and_stop_before_top_level():

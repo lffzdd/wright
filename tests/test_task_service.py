@@ -2,7 +2,7 @@ import queue
 
 import pytest
 
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from wright.application.agent import build_agent_tools
 from wright.application.agent.assembly import prepare_model_tools
 from wright.application.execution.agent_operations import agent_completion_notice
@@ -63,7 +63,7 @@ def test_service_projects_agent_and_shell_without_copying_ownership(tmp_path):
     assert agent.total_tokens == 0
     assert shell["status"] == "completed"
     assert shell["returncode"] == 0
-    assert shell["output"] == "shell-result\n"
+    assert shell["output"].splitlines() == ["shell-result"]
     assert agent.id != launched.data["command_id"]
 
 
@@ -217,6 +217,7 @@ def test_execution_controls_are_root_only_and_history_does_not_restore_retired_n
     assert "create_schedule" in search["description"]
 
 
+@posix_only
 def test_a_finished_foreground_command_with_long_output_is_not_announced_again(tmp_path):
     session = _session(tmp_path)
     notifications = queue.Queue()

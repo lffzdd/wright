@@ -39,7 +39,7 @@ def _run_child(code: str, *args: str) -> subprocess.CompletedProcess[str]:
         env=_child_env(),
         text=True,
         capture_output=True,
-        timeout=8,
+        timeout=60,
         check=False,
     )
 

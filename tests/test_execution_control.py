@@ -3,6 +3,7 @@
 import json
 import time
 
+from tests.runtime_helpers import posix_only
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.execution.identity import bind_identity
@@ -169,6 +170,7 @@ def test_unknown_command_is_not_a_successful_completion(tmp_path):
     assert "not a successful completion" in result.data["note"]
 
 
+@posix_only
 def test_terminate_command_kills_the_process_tree(tmp_path):
     session = _session(tmp_path)
     ready = tmp_path / "child.ready"

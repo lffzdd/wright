@@ -110,6 +110,7 @@ def test_ignored_sigterm_is_escalated_on_the_owned_group(tmp_path):
     assert terminated.data["status"] == "cancelled"
 
 
+@posix_only
 def test_output_pages_keep_a_prefix_and_mark_truncation(tmp_path):
     session = _session(tmp_path)
     identity = bind_identity(session)
@@ -233,4 +234,4 @@ def test_a_command_that_ends_at_once_still_reports_its_result(tmp_path, monkeypa
     done = execute_command("echo ran > marker; echo out", runtime=runtime)
     assert (tmp_path / "marker").exists()
     assert done.ok, done.err
-    assert done.data["output"] == "out\n"
+    assert done.data["output"].splitlines() == ["out"]

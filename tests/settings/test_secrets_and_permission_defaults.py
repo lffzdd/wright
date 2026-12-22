@@ -8,6 +8,7 @@ import stat
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.application.composition.settings import permission_defaults
 from wright.application.permission.defaults import PermissionDefaultsError
 from wright.application.settings.secrets import SecretsService
@@ -111,6 +112,7 @@ def test_explicit_allow_grant_has_a_scoped_typed_resource(tmp_path):
         defaults.add_allow({**record, "kind": "tool"}, "project")
 
 
+@posix_only
 def test_explicit_command_prefix_binds_resolved_program_and_sandbox(tmp_path):
     program = tmp_path / "tool"
     program.write_text("#!/bin/sh\nexit 0\n")

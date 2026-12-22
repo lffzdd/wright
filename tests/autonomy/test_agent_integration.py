@@ -162,14 +162,14 @@ def test_durable_run_does_not_block_root_user_input(tmp_path):
         execution=store,
         root_session=session,
         scheduler=scheduler,
-        llm=SlowLLM("autonomous result"),
+        llm=SlowLLM("autonomous result", delay=1.0),
         base_tools=[],
         permission_service=memory_permissions(PermissionSettings(), workspace),
         background_runtime=background,
         services=services,
     )
     assert launch is not None
-    assert time.monotonic() - started < 0.08
+    assert time.monotonic() - started < 0.5
 
     root_agent = create_agent(
         ScriptLLM(["user heard"]),

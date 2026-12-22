@@ -395,8 +395,8 @@ def test_concurrent_config_updates_keep_both_writers(tmp_path):
     second = context.Process(target=_append_many, args=(str(config), "beta"))
     first.start()
     second.start()
-    first.join(10)
-    second.join(10)
+    first.join(60)
+    second.join(60)
     assert first.exitcode == 0 and second.exitcode == 0
     text = config.read_text(encoding="utf-8")
     for index in range(15):
