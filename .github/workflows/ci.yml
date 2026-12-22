@@ -51,7 +51,8 @@ jobs:
                   web/*.json|src/wright/interfaces/web/static/*) web=true python=true ;;
                   web/*) web=true ;;
                   tests/runtime/*|tests/conftest.py|tests/*helpers.py|src/*) python=true native=true ;;
-                  tests/*|scripts/smoke_*.py) python=true ;;
+                  tests/*) python=true native=true ;;
+                  scripts/smoke_*.py) python=true ;;
                   *) python=true web=true native=true ;;
                 esac
               done < "$RUNNER_TEMP/paths"
@@ -189,6 +190,18 @@ jobs:
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
+      - name: ripgrep
+        if: runner.os == 'macOS'
+        run: brew install ripgrep
+      # The test job covers Linux.
+      - name: Full test suite
+        if: runner.os != 'Linux'
+        timeout-minutes: 20
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+          WRIGHT_SANDBOX_INTEGRATION: "0"
+        run: WRIGHT_TEST_SANDBOX_HOME="$WRIGHT_HOME" uv run pytest -q -o faulthandler_timeout=120 --tb=short
       - name: Clean up Microsoft MXC
         if: always() && runner.os == 'Windows' && steps.windows_setup.outcome != 'skipped'
         shell: pwsh
