@@ -89,9 +89,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 
 * Linux：系统安装的 Bubblewrap，私有 PID、IPC、UTS、用户和离线网络命名空间，最小挂载视图、只读运行时、私有临时目录。离线 seccomp 同时阻止新 socket 和 io_uring，避免已挂载 Unix socket 绕过网络隔离。需要允许用户命名空间及 seccomp 的内核配置。
 * macOS 12+：系统 `/usr/bin/sandbox-exec`，按许可生成 Seatbelt 文件和网络规则；可用性通过真实探针检查。
-* Windows 11：`wright --sandbox-setup` 或权限页请求管理员初始化两个独立低权限账户、系统 WFP 离线网络规则、只读运行时 ACL 和 DPAPI 凭据。每次执行使用限制 SID、临时资源 ACL、原生 PowerShell 和禁止子进程逃逸的 Job Object。ACL 和账户修改记录归属，清理仅撤销自身 SID；存在活动命令时不能删除网络隔离。`--sandbox-status` 查看状态；`--sandbox-cleanup` 清理。失败时聊天和文件工具仍可用，Shell 拒绝执行。
-
-管理员初始化和网络规则属于一次设置。日常执行不更改系统目录 ACL，不请求管理员权限。无法取得资源能力 ACL 时执行失败，不扩大到整个用户目录。
+* Windows 11：Microsoft MXC 的 ProcessContainer 在原生 PowerShell 中执行命令。按本次授权传入可读、可写和禁止路径，Git 控制文件只读。默认拒绝出口和主机回环，获得联网授权后允许出口和回环。SDK 的安装和启动验证见[Windows 说明](windows.md)。执行失败时不切换到 host。
 
 ## Web 控制台的用户终端
 
@@ -144,7 +142,7 @@ macOS Seatbelt 的已知限制：`file-read-metadata` 全局开放，沙箱内�
 
 ## 验收与支持声明
 
-`.github/workflows/ci.yml` 的 native-sandbox 矩阵在 Linux、macOS、Windows 上运行真实进程；Windows job 明确完成管理员初始化及最终清理。启用 `WRIGHT_SANDBOX_INTEGRATION=1` 后，任何缺失的依赖或隔离能力都会导致验收失败，不跳过测试。出口代理的验收包括：只能经代理访问获准主机、命令内没有 DNS 和直连、无判断器时离线、代理关闭后无网络，以及 Linux 上 Unix/netlink socket、ptrace 和转发进程内存访问被拒绝。Windows 以 junction 验证路径绕过；普通账户的符号链接限制只影响对应符号链接用例。
+`.github/workflows/ci.yml` 的 native-sandbox 矩阵在 Linux、macOS、Windows 上运行真实进程；Windows job 在独立目录安装并清理 MXC。启用 `WRIGHT_SANDBOX_INTEGRATION=1` 后，任何缺失的依赖或隔离能力都会导致验收失败，不跳过测试。出口代理的验收包括：只能经代理访问获准主机、命令内没有 DNS 和直连、无判断器时离线、代理关闭后无网络，以及 Linux 上 Unix/netlink socket、ptrace 和转发进程内存访问被拒绝。Windows 以 junction 验证路径绕过；普通账户的符号链接限制只影响对应符号链接用例。
 
 当前实现不能仅凭单元测试声明三平台 Shell 支持完成。必须看到三平台原生隔离 CI 全部通过，才能改变支持状态。
 

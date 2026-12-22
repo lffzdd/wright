@@ -26,3 +26,14 @@ WRIGHT_E2E_WEB=1 uv run --group e2e pytest tests/e2e_web
 The Web console source is in `web/` (`npm ci && npm run build`).
 
 Follow the [Web development guide](web/AGENTS.md) for front-end tests and generated assets. In your pull request, describe the change, how you verified it and any remaining gaps.
+
+## Pull request checks
+
+The first run checks everything. Later pushes cancel older runs on the same PR. The `changes` job compares the new head with a successful ancestor on the same base commit, so changes from failed or cancelled runs stay in scope. If no matching run is available, CI runs all checks.
+
+- Guide edits alone need only the `changes` job.
+- Web source edits run the Web checks. Web JSON and generated assets also run the Python suite.
+- Backend source edits run Python, Windows recovery, MXC compatibility and native isolation checks.
+- Workflow changes, dependency lock changes at the repository root and unclassified paths trigger all checks.
+
+Every push to `main` runs the full suite. Dependency caches speed up installation. Each selected job still runs its tests.

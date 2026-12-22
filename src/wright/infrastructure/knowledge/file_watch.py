@@ -20,6 +20,7 @@ from ...core.logger import get_logger
 logger = get_logger(__name__)
 
 _DEBOUNCE_MS = 400
+_STOP = threading.Event()
 
 
 class _SharedWatcher:
@@ -52,7 +53,8 @@ class _SharedWatcher:
         except Exception as exc:  # a vanished folder or an OS watch limit ends watching, not the process
             logger.warning("knowledge watch stopped for %s: %s", ", ".join(map(str, self.paths)), exc)
         self.alive = False
-        self._notify(True)
+        if not _STOP.is_set():
+            self._notify(True)
 
 
 _WATCHERS: dict[tuple[Path, ...], _SharedWatcher] = {}
@@ -68,6 +70,16 @@ def _stop_watchers() -> None:
         watchers = list(_WATCHERS.values())
     for watcher in watchers:
         watcher._thread.join()
+
+
+@atexit.register
+def _stop_watchers() -> None:
+    # Finalizing Python inside watchfiles' native wait can abort the process.
+    with _LOCK:
+        _STOP.set()
+        watchers = list(_WATCHERS.values())
+    for watcher in watchers:
+        watcher._thread.join(timeout=2)
 
 
 def watch_paths(paths: Sequence[Path], on_change: Callable[[bool], None]) -> bool:

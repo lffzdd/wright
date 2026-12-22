@@ -107,8 +107,9 @@ class EgressLease:
         if self._closed.is_set():
             return
         self._closed.set()
-        # A blocking accept can keep the listener alive after close on Linux.
+        # On Linux close alone leaves a blocking accept holding the listener.
         _close(self._listener)
+        self._thread.join(timeout=1)
         with self._lock:
             sockets = list(self._open)
             self._open.clear()

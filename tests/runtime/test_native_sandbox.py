@@ -366,17 +366,13 @@ for name, family in (("unix", socket.AF_UNIX), ("netlink", 16)):
         print(name, "allowed")
     except OSError:
         print(name, "blocked")
+# Bubblewrap also carries the entire launch command in its argv.
 forwarders = []
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or pid == str(os.getpid()):
         continue
-    try:
-        with open(f"/proc/{pid}/cmdline", "rb") as handle:
-            argv = handle.read().split(b"\\0")
-    except FileNotFoundError:
-        continue
-    # Bubblewrap's init also has the child command in its arguments.
-    if len(argv) >= 4 and argv[1:3] == [b"-I", b"-S"] and os.path.basename(argv[3]) == b"launcher.py":
+    argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\\0")
+    if argv[1:3] == [b"-I", b"-S"] and argv[3].endswith(b"/launcher.py"):
         forwarders.append(pid)
 print("forwarders", len(forwarders))
 libc = ctypes.CDLL(None, use_errno=True)
