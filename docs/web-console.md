@@ -11,6 +11,12 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
 4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
 
+## Take a turn back
+
+Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.
+
+Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files changed by subagents, files that Git ignores and files outside the project are not restored. Saved memory stays.
+
 ## Switch interfaces
 
 Use `wright --ui tui --resume` for a terminal session picker or `wright --ui cli --resume SESSION_ID` for a known checkpoint. To get an ID, open the session's menu in the sidebar and choose **Copy session ID**. In the TUI, `/language zh-CN` and `/language en` change the saved interface language. Ask for replies in your preferred language separately.

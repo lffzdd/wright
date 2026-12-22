@@ -67,6 +67,8 @@ class RewindRequest(BaseModel):
     command_id: str
     # Omitted: send the original message again.
     prompt: str | None = None
+    # From GET .../rewind/files; omitted: leave files as they are.
+    files_revision: str | None = None
 
 
 class ForkRequest(BaseModel):
@@ -345,12 +347,23 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
 
+    @router.get("/sessions/{session_id}/rewind/files")
+    def rewind_files(session_id: str, message_id: str, request: Request) -> dict[str, Any]:
+        """List the files a rewind to this message could restore."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).rewind_files(message_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+
     @router.post("/sessions/{session_id}/rewind")
     def rewind_turn(session_id: str, body: RewindRequest, request: Request) -> dict[str, Any]:
         """Forget a turn and everything after it, then send it again."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).rewind(body.message_id, body.command_id, body.prompt)
+            return manager.get(session_id).rewind(
+                body.message_id, body.command_id, body.prompt, body.files_revision,
+            )
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
 

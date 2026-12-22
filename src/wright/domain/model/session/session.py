@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -570,6 +571,10 @@ class Session:
                 return index
         raise HistoryRewriteError("message not found in this session")
 
+    def calls_split_at(self, end: int) -> tuple[set[str], set[str]]:
+        """Ids of the tool calls before message ``end``, and from it on."""
+        return _message_calls(self.message_records[:end]), _message_calls(self.message_records[end:])
+
     def turn_end_index(self, message_id: MessageId) -> int:
         """Index just past the turn that contains ``message_id``."""
         position = next(
@@ -601,12 +606,7 @@ class Session:
         if active is not None and active.status not in TERMINAL_RUN_STATUSES:
             raise HistoryRewriteError("a turn is still running")
         dropped_ids = {record.id for record in dropped}
-        dropped_calls = {
-            str(call.get("id") or "")
-            for record in dropped
-            for call in record.message.get("tool_calls") or []
-            if isinstance(call, dict)
-        }
+        dropped_calls = _message_calls(dropped)
         kept_turns: list[TurnRecord] = []
         for turn in self.turns:
             if turn.message_id in dropped_ids:
@@ -721,6 +721,15 @@ class Session:
     def mark_cancelled(self) -> None:
         if self.active_run() is not None:
             self.active_run().finish("cancelled", error="cancellation requested")
+
+
+def _message_calls(records: Iterable[MessageRecord]) -> set[str]:
+    return {
+        str(call.get("id") or "")
+        for record in records
+        for call in record.message.get("tool_calls") or []
+        if isinstance(call, dict)
+    }
 
 
 def _turn_index(turn_id: str, prefix: str) -> int:

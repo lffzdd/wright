@@ -31,6 +31,8 @@ from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
+from ..workspace.change_lock import ChangeBusyError, change_operation
+from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.references import capture_turn_references
 from ..workspace.timeline import project_subagent_timeline
@@ -525,13 +527,24 @@ class SessionService:
             },
         ).to_dict()
 
+    def rewind_files(self, message_id: str) -> dict[str, Any]:
+        """Files changed since ``message_id`` and what :meth:`rewind` can do with each."""
+        state = self.runtime.session_state
+        try:
+            kept, dropped = state.calls_split_at(state.user_message_index(message_id))
+            plan = SessionChangeJournal(state).rewind_plan(dropped, kept)
+        except (HistoryRewriteError, ChangeJournalError) as exc:
+            raise SessionServiceError(str(exc)) from exc
+        return {"files": plan["files"], "revision": plan["revision"]}
+
     def rewind(
-        self, message_id: str, command_id: str, prompt: str | None = None,
+        self, message_id: str, command_id: str, prompt: str | None = None, *, files_revision: str | None = None,
     ) -> dict[str, Any]:
         """Forget the turn started by ``message_id`` and everything after it,
         then send that message again, or ``prompt`` in its place.
 
-        Files the dropped turns changed are left as they are.
+        With the ``revision`` of :meth:`rewind_files`, the files it lists go
+        back to how they were before that turn. Without it files stay as they are.
         """
         self._require_accepting_input()
         if prompt is not None and not prompt.strip():
@@ -551,6 +564,14 @@ class SessionService:
             attachment_ids = [
                 str(item) for item in message.get("attachments") or [] if isinstance(item, str)
             ]
+            if files_revision is not None:
+                # First, so a refused restore leaves the conversation alone.
+                kept, dropped = state.calls_split_at(index)
+                try:
+                    with change_operation(self):
+                        SessionChangeJournal(state).rewind(dropped, kept, expected_revision=files_revision)
+                except (ChangeJournalError, ChangeBusyError) as exc:
+                    raise SessionServiceError(str(exc)) from exc
             runs_before = {run.run_id: (run.root_run_id or run.run_id) for run in state.runs.values()}
             try:
                 state.truncate_history(index)

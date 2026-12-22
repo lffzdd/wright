@@ -29,6 +29,27 @@
 - Refresh, session switches and resume preserve ownership; stale requests do not
   update another session or scope. Task history does not claim Git is dirty.
 
+## Files and rewinding
+
+Editing or regenerating a message drops its turn and everything after it. The
+dialog lists the files those turns changed and offers to restore them.
+
+- `GET /sessions/{id}/rewind/files?message_id=` returns `{files, revision}`.
+  Each file has `action` `restore`, `delete` (created since), `unchanged` or
+  `blocked` with a `reason`. `POST /sessions/{id}/rewind` restores files only
+  when it gets that `revision` as `files_revision`.
+- A file goes back to its bytes and mode just before the first dropped call
+  that wrote it, so edits made before that call stay, the user's own included.
+- A file is blocked when anything else wrote it since that call, when a call
+  that stays wrote it later, when its path was committed since, or when its
+  bytes were not kept (binary, oversized, older journals). Both paths of a
+  rename share one outcome.
+- Blocked files are listed before the user confirms and do not stop the others.
+  A stale revision or a failed write restores nothing and keeps the conversation.
+- Dropped calls leave the session view; earlier task edits stay undoable.
+- Not covered: files Git ignores or outside the execution root that a shell
+  command changed, and files changed by subagents, which keep their own journal.
+
 ## Git API
 
 `GET /sessions/{id}/changes?scope=working|unstaged|staged`

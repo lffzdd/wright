@@ -190,12 +190,21 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
-    def rewind(self, message_id: str, command_id: str, prompt: str | None = None) -> dict[str, Any]:
+    def rewind_files(self, message_id: str) -> dict[str, Any]:
+        """What restoring files along with a rewind to ``message_id`` would do."""
+        try:
+            return self.service.rewind_files(message_id)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
+    def rewind(
+        self, message_id: str, command_id: str, prompt: str | None = None, files_revision: str | None = None,
+    ) -> dict[str, Any]:
         """Drop the turn started by ``message_id`` and what followed, then resend it."""
         if not command_id:
             raise RuntimeManagerError("command_id is required")
         try:
-            return self.service.rewind(message_id, command_id, prompt)
+            return self.service.rewind(message_id, command_id, prompt, files_revision=files_revision)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 

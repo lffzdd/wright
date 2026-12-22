@@ -40,6 +40,19 @@ describe("in-app dialogs", () => {
   });
 });
 
+describe("dialog checkbox", () => {
+  it("starts checked and reports a change", () => {
+    const seen: boolean[] = [];
+    render(<DialogHost />);
+    const check = { label: "Restore", initial: true, onChange: (value: boolean) => { seen.push(value); } };
+    act(() => { void confirmDialog({ title: "Again?", check }); });
+    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Restore" });
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(seen).toEqual([false]);
+  });
+});
+
 describe("MenuButton", () => {
   it("opens, runs an item, and closes on Escape", () => {
     const onSelect = vi.fn();

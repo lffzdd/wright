@@ -801,6 +801,57 @@ def test_rewind_can_replace_the_message_text(offline_manager):
     assert _texts(handle) == ["first, edited", "offline response"]
 
 
+def test_rewind_restores_files_only_when_asked_and_refuses_a_stale_list(offline_manager, monkeypatch):
+    from tests.responses import response
+    from wright.application.composition import runtime as assembly
+
+    class Writer:
+        """Writes a.txt once per turn, then answers."""
+
+        model, transport_name, context_limit, count = "offline", "chat", 128_000, 0
+
+        def __call__(self, messages, **kwargs):
+            if kwargs.get("response_format") == {"type": "json_object"}:
+                yield response(content='{"declined":[],"facts":[]}')
+            elif messages[-1]["role"] == "tool":
+                yield response(content="done")
+            else:
+                Writer.count += 1
+                yield response(calls=[{"id": f"call_{Writer.count}", "name": "write", "arguments": {
+                    "file": "a.txt", "content": f"turn {Writer.count}\n"}}])
+
+    monkeypatch.setattr(assembly, "LLMClient", lambda **_: Writer())
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    handle.service.set_execution_policy(permission_mode="acceptEdits")
+    path = handle.runtime.project_context.execution_root / "a.txt"
+    for index in (1, 2):
+        handle.submit(f"go {index}", f"c{index}")
+        _wait_completed(handle, f"c{index}")
+    assert path.read_text() == "turn 2\n"
+
+    second = _user_ids(handle)[1]
+    plan = handle.rewind_files(second)
+    assert plan["files"] == [{"path": "a.txt", "action": "restore", "reason": ""}]
+    seen = []
+    submit = handle.service.submit
+    monkeypatch.setattr(handle.service, "submit", lambda *a, **k: (seen.append(path.read_text()), submit(*a, **k))[1])
+    path.write_text("by hand\n")
+    with pytest.raises(RuntimeManagerError, match="changed since"):
+        handle.rewind(second, "c3", files_revision=plan["revision"])
+    assert _user_ids(handle)[1] == second and path.read_text() == "by hand\n"
+    path.write_text("turn 2\n")
+
+    handle.rewind(second, "c4", files_revision=plan["revision"])
+    _wait_completed(handle, "c4")
+    path.write_text("later\n")
+    handle.rewind(_user_ids(handle)[1], "c5")
+    _wait_completed(handle, "c5")
+
+    # Before each resend: restored the first time, left alone the second.
+    assert seen == ["turn 1\n", "later\n"]
+
+
 def test_rewind_rejects_unknown_messages_and_empty_edits(offline_manager):
     manager, _calls = offline_manager
     handle = manager.create(environment="local")

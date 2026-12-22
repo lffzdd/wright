@@ -28,6 +28,6 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session changed) and `refused`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session changed, without those changed by subagents) and `refused`.
 
 The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.

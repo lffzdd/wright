@@ -79,6 +79,12 @@
 - 什么时候做：改子 Agent 时间线接口时一起处理
 - 相关：`src/wright/application/workspace/timeline.py`、`web/src/components/timeline/subagentSteps.ts`
 
+### 子 Agent 改过的文件不在主会话的变更记录里
+- 现状：子 Agent 有自己的会话 ID，文件改动记在它自己的日志里。主会话的“本会话”变更视图、`wright --prompt` 的 `changes` 和重发消息时的文件恢复都看不到这些改动，恢复确认框只提示“不会恢复”
+- 为什么没做：并入主会话要先定好改动算谁的，以及多个子 Agent 同时改一个文件时怎么记
+- 什么时候做：下次改变更视图或子 Agent 时一起处理
+- 相关：`src/wright/application/workspace/journal.py`、`src/wright/application/agent/subagent.py`
+
 ### 变更计数与模型设置的本地化
 - 现状：英文变更面板只有一个文件时显示 `1 files`。中文模型页的快速模型、计划模型和回退模型说明仍显示英文。
 - 为什么没做：整理指南截图时发现，修复需要改前端文案和构建产物，超出本次文档及 CI 范围。

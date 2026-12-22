@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useT } from "../../i18n";
 
-type ConfirmOptions = { title: string; message?: string; confirmLabel?: string; danger?: boolean };
+/** An extra choice under the message; it reports every change. */
+export type CheckOption = { label: string; initial: boolean; onChange: (checked: boolean) => void };
+type ConfirmOptions = {
+  title: string; message?: string; confirmLabel?: string; danger?: boolean; check?: CheckOption;
+};
 type PromptOptions = {
   title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string; multiline?: boolean;
+  check?: CheckOption;
 };
 
 type Request =
@@ -68,6 +73,13 @@ export function DialogHost() {
   return <SmallDialog key={request.id} request={request} />;
 }
 
+function DialogCheck({ option }: { option: CheckOption }) {
+  return <label className="small-dialog-check">
+    <input type="checkbox" defaultChecked={option.initial} onChange={(event) => option.onChange(event.target.checked)} />
+    <span>{option.label}</span>
+  </label>;
+}
+
 function SmallDialog({ request }: { request: Request }) {
   const tr = useT();
   const { options } = request;
@@ -110,6 +122,7 @@ function SmallDialog({ request }: { request: Request }) {
           onChange={(event) => setValue(event.target.value)} />
         : <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder}
           onChange={(event) => setValue(event.target.value)} />)}
+      {options.check && <DialogCheck option={options.check} />}
       <div className="small-dialog-actions">
         <button type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
         <button ref={confirm} type="submit" className={`button ${danger ? "danger-solid" : "primary"}`} disabled={Boolean(prompt) && !value.trim()}>{options.confirmLabel ?? tr("web.confirm")}</button>

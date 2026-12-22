@@ -15,6 +15,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -298,30 +299,145 @@ class SessionChangeJournal:
                         state.get("heads", {}).pop(path, None)
                     self._save(state)
             except Exception as exc:
-                rollback_errors = []
+                rollback_errors: list[str] = []
                 rollback_results: dict[str, str] = {}
                 if action == "revert":
-                    for path in reversed(attempted):
-                        try:
-                            info = backups[path]
-                            now = _file_token(self._read_path(path))
-                            if now == _file_token(info):
-                                rollback_results[path] = "not_applied"
-                                continue
-                            if now != undo_tokens[path]:
-                                rollback_results[path] = "rollback_conflict"
-                                rollback_errors.append(f"{path}: changed outside this undo; its latest contents were preserved")
-                                continue
-                            self._write_bytes(self._target(path), info.get("bytes"), info.get("mode"), expected=undo_tokens[path])
-                            rollback_results[path] = "rolled_back"
-                        except Exception as rollback:
-                            rollback_results[path] = "rollback_failed"
-                            rollback_errors.append(f"{path}: {rollback}")
+                    rollback_results, rollback_errors = self._roll_back(attempted, backups, undo_tokens)
                 return {"ok": False, "applied": False, "action": action,
                         "error": str(exc), "rollback_errors": rollback_errors,
                         "results": [{**item, "result": rollback_results.get(item["path"], "not_applied")} for item in checked]}
             return {"ok": True, "applied": True, "action": action,
                     "results": [{**item, "result": "applied"} for item in checked]}
+
+    def _roll_back(self, attempted: list[str], backups: dict[str, dict[str, Any]],
+                   written: dict[str, tuple[Any, ...]]) -> tuple[dict[str, str], list[str]]:
+        """Put back what a failed batch wrote, except where someone wrote after it."""
+        results: dict[str, str] = {}
+        errors: list[str] = []
+        for path in reversed(attempted):
+            try:
+                info = backups[path]
+                now = _file_token(self._read_path(path))
+                if now == _file_token(info):
+                    results[path] = "not_applied"
+                    continue
+                if now != written[path]:
+                    results[path] = "rollback_conflict"
+                    errors.append(f"{path}: changed outside this undo; its latest contents were preserved")
+                    continue
+                self._write_bytes(self._target(path), info.get("bytes"), info.get("mode"), expected=written[path])
+                results[path] = "rolled_back"
+            except Exception as rollback:
+                results[path] = "rollback_failed"
+                errors.append(f"{path}: {rollback}")
+        return results, errors
+
+    def rewind_plan(self, dropped: set[str], kept: set[str]) -> dict[str, Any]:
+        """What restoring files to before the ``dropped`` calls would do; changes nothing.
+
+        ``kept`` holds the calls that stay in the conversation. ``action`` is
+        ``restore``, ``delete``, ``unchanged`` or ``blocked`` with a reason.
+        """
+        with self._lock:
+            files = [
+                self._rewind_row(path, raw, dropped, kept)
+                for path, raw in sorted((self._load().get("heads") or {}).items())
+                if any(call.get("call_id") in dropped for call in raw.get("calls") or [])
+            ]
+            _block_half_renames(files)
+            token = json.dumps([[row["path"], row["action"], row["from"], row["to"]] for row in files], sort_keys=True)
+            return {
+                "files": [{key: row[key] for key in ("path", "action", "reason")} for row in files],
+                "revision": hashlib.sha256(token.encode()).hexdigest(),
+                "rows": files,
+            }
+
+    def _rewind_row(self, path: str, raw: dict[str, Any], dropped: set[str], kept: set[str]) -> dict[str, Any]:
+        calls = raw["calls"]
+        first = next(index for index, call in enumerate(calls) if call.get("call_id") in dropped)
+        tail = calls[first:]
+        current = self._read_path(path)
+        now = _file_token(current)
+        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None}
+        # Some providers number calls per reply, so one id can name two calls.
+        if any(call.get("call_id") not in dropped or call.get("call_id") in kept for call in tail):
+            row["reason"] = "A part of the conversation that stays may have changed it too."
+            return row
+        if any("before_exists" not in call for call in tail):
+            row["reason"] = "Recorded by an older version of Wright, without the contents before this turn."
+            return row
+        row["to"] = target = _call_token(tail[0], "before")
+        if now == target:
+            row["action"] = "unchanged"
+            return row
+        steps_join = all(_call_token(a, "after") == _call_token(b, "before") for a, b in pairwise(tail))
+        if current.get("unsupported"):
+            row["reason"] = str(current["unsupported"])
+        elif now != _call_token(tail[-1], "after") or not steps_join:
+            row["reason"] = "Changed outside this conversation as well; restoring would lose those edits."
+        elif self._crosses_commit(path, {"commit_base": tail[0].get("head")}):
+            row["reason"] = "Already committed."
+        elif current.get("binary") or current.get("truncated"):
+            row["reason"] = "Binary or large files are not kept for undo."
+        else:
+            try:
+                if target[0] and target[1] is None:
+                    raise ChangeJournalError("the earlier contents could not be read")
+                self._blob(target[1])
+                row["action"] = "restore" if target[0] else "delete"
+            except ChangeJournalError:
+                row["reason"] = "Its earlier contents were not kept."
+        return row
+
+    def rewind(self, dropped: set[str], kept: set[str], *, expected_revision: str) -> list[str]:
+        """Restore every file the plan can restore, or none; return their paths."""
+        with workspace_change_lock(self.execution_root), self._lock:
+            plan = self.rewind_plan(dropped, kept)
+            if plan["revision"] != expected_revision:
+                raise ChangeJournalError("files changed since the list was shown; check it again")
+            state = self._load()
+            rows = [row for row in plan["rows"] if row["action"] in {"restore", "delete"}]
+            backups = {row["path"]: self._read_path(row["path"]) for row in rows}
+            written = {row["path"]: row["to"] for row in rows}
+            attempted: list[str] = []
+            try:
+                for row in rows:
+                    path, target = row["path"], row["to"]
+                    attempted.append(path)
+                    self._write_bytes(self._target(path), self._blob(target[1]), target[2], expected=row["from"])
+                    if _file_token(self._read_path(path)) != target:
+                        raise ChangeJournalError(f"{path} changed while it was restored")
+                for row in plan["rows"]:
+                    if row["action"] != "blocked":
+                        self._forget_calls(state, row)
+                self._save(state)
+            except Exception as exc:
+                _, errors = self._roll_back(attempted, backups, written)
+                raise ChangeJournalError("; ".join([f"files were not restored: {exc}", *errors])) from exc
+            return [row["path"] for row in rows]
+
+    def _forget_calls(self, state: dict[str, Any], row: dict[str, Any]) -> None:
+        """Leave the head as it was before the calls that ``row`` took back."""
+        path, before = row["path"], row["tail"][0]
+        head = state["heads"][path]
+        calls = head["calls"][:row["first"]]
+        if not calls:
+            del state["heads"][path]
+            return
+        last = calls[-1]
+        # An outside edit between the two is on disk again, and stays a conflict.
+        same = last.get("after_sha256") == before["before_sha256"]
+        exists = before["before_exists"] if same else last.get("after_exists", last.get("after_sha256") is not None)
+        head.update(
+            calls=calls, after_sha256=last.get("after_sha256"), after_exists=exists,
+            after_mode=before["before_mode"] if same else last.get("after_mode"),
+            kind="add" if not head.get("before_exists") else "modify" if exists else "delete",
+            recorded_head=last.get("head", head.get("recorded_head")),
+        )
+        if all("before_exists" in call for call in calls):
+            head["ownership_conflict"] = any(
+                a["after_sha256"] != b["before_sha256"] for a, b in pairwise(calls)
+            )
 
     def _mark_accepted(self, path: str) -> None:
         state = self._load()
@@ -410,7 +526,10 @@ class SessionChangeJournal:
                 "contains_committed_edits": contains_committed,
                 "ownership_conflict": bool((previous or {}).get("ownership_conflict") or (previous and previous.get("after_sha256") != before_sha)),
                 "calls": [*(previous.get("calls", []) if previous else []),
-                          {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha}],
+                          {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha,
+                           "after_exists": after_exists, "after_mode": new.get("mode"),
+                           "before_sha256": before_sha, "before_exists": old.get("exists", kind != "add"),
+                           "before_mode": old.get("mode"), "head": old.get("head_commit", self._git_head())}],
             }
             self._save(state)
 
@@ -658,6 +777,31 @@ def _relative_parts(value: str) -> tuple[str, ...]:
 
 def _file_token(info: dict[str, Any]) -> tuple[Any, ...]:
     return (bool(info.get("exists", not info.get("missing", False))), info.get("sha256"), info.get("mode"), info.get("unsupported"))
+
+
+def _call_token(call: dict[str, Any], side: str) -> tuple[Any, ...]:
+    """The ``_file_token`` of a file just before or after one recorded call."""
+    if not call.get(f"{side}_exists"):
+        return (False, None, None, None)
+    return (True, call.get(f"{side}_sha256"), call.get(f"{side}_mode"), None)
+
+
+def _block_half_renames(rows: list[dict[str, Any]]) -> None:
+    """A rename is taken back at both paths or at neither."""
+    for source in rows:
+        for call in source["tail"]:
+            if call.get("after_exists", True) or not call.get("before_sha256"):
+                continue
+            for target in rows:
+                moved = any(
+                    other.get("call_id") == call.get("call_id") and not other.get("before_exists", True)
+                    and other.get("after_sha256") == call["before_sha256"]
+                    for other in target["tail"]
+                )
+                if moved and "blocked" in {source["action"], target["action"]}:
+                    for row in (source, target):
+                        row["reason"] = row["reason"] or "The other path of this rename cannot be restored."
+                        row["action"] = "blocked"
 
 
 def _annotate_renames(changes: list[dict[str, Any]]) -> None:

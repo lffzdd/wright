@@ -131,3 +131,37 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
     finally:
         console.page.remove_listener("response", record)
     assert not [item for item in failures if "/tree" in item or "/changes" in item], failures
+
+
+def test_regenerating_restores_the_files_the_turn_changed(stack, console):
+    kept = stack.workspace / "hello.txt"
+    before = kept.read_text()
+    console.new_task()
+    stack.script([
+        {"content": "Reading.", "tool_calls": [tool_call("r0", "read", {"file": "hello.txt"})]},
+        {"content": "Editing.", "tool_calls": [
+            tool_call("r1", "edit", {"file": "hello.txt", "old_text": "hello", "new_text": "changed"}),
+            tool_call("r2", "write", {"file": "created.txt", "content": "new\n"}),
+        ]},
+        {"content": "First answer.", "finish_reason": "stop"},
+    ])
+    console.send("change files", wait_ms=3500)
+    for _ in range(2):
+        if button := console.page.query_selector(".approval-card button.primary"):
+            button.click()
+            console.page.wait_for_timeout(2500)
+    assert "First answer." in console.timeline()
+    assert "changed" in kept.read_text() and (stack.workspace / "created.txt").exists()
+
+    stack.script([{"content": "Second answer.", "finish_reason": "stop"}])
+    console.page.get_by_role("button", name="Regenerate").last.click()
+    dialog = console.page.get_by_role("alertdialog")
+    dialog.wait_for()
+    text = dialog.inner_text()
+    assert "hello.txt" in text and "created.txt (created since, will be deleted)" in text
+    assert dialog.get_by_role("checkbox").is_checked()
+    dialog.get_by_role("button", name="Regenerate").click()
+    console.page.wait_for_timeout(3500)
+    assert "Second answer." in console.timeline() and "First answer." not in console.timeline()
+    assert kept.read_text() == before
+    assert not (stack.workspace / "created.txt").exists()

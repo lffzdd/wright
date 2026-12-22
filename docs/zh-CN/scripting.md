@@ -28,6 +28,6 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 
 ## 读取结果
 
-`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话改过的文件）和 `refused`。
+`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话改过的文件，不含子 Agent 改的）和 `refused`。
 
 运行完成时退出码是 0，失败是 1，被中断是 130。运行完成不代表没有操作被拒绝，也不代表任务一定做完，所以要检查 `refused` 并测试改动。

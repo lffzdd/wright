@@ -1,0 +1,153 @@
+"""Files go back with the conversation, and never over somebody else's edits."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from tests.workspace.test_session_changes import edit, git
+from wright.application.workspace.journal import (
+    ChangeJournalError,
+    SessionChangeJournal,
+)
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch, git_workspace_other):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    root = git_workspace_other
+    return root, SessionChangeJournal(SimpleNamespace(session_id="rewind", project_root=root, workspace_dir=root))
+
+
+def rewind(journal, dropped, kept=()):
+    plan = journal.rewind_plan(set(dropped), set(kept))
+    return journal.rewind(set(dropped), set(kept), expected_revision=plan["revision"])
+
+
+def actions(journal, dropped, kept=()):
+    return {row["path"]: row["action"] for row in journal.rewind_plan(set(dropped), set(kept))["files"]}
+
+
+def test_files_return_to_how_the_kept_turns_left_them(workspace):
+    root, journal = workspace
+    edit(journal, root, text="turn 1\n", call="one")
+    edit(journal, root, text="turn 2\n", call="two")
+    edit(journal, root, text="turn 2 again\n", call="three")
+    edit(journal, root, "new/b.txt", "b\n", "two")
+    dropped = {"two", "three"}
+    assert actions(journal, dropped, {"one"}) == {"a.txt": "restore", "new/b.txt": "delete"}
+    index = git(root, "ls-files", "--stage")
+
+    assert rewind(journal, dropped, {"one"}) == ["a.txt", "new/b.txt"]
+
+    assert (root / "a.txt").read_text() == "turn 1\n"
+    assert not (root / "new/b.txt").exists()
+    assert git(root, "ls-files", "--stage") == index
+    # What stays is still this session's change, and can still be undone.
+    [change] = journal.projection()["changes"]
+    assert (change["path"], change["can_revert"]) == ("a.txt", True)
+    assert journal.revert(["a.txt"], confirm=True)["applied"]
+    assert (root / "a.txt").read_text() == "base\n"
+
+
+def test_a_deleted_file_and_its_mode_come_back(workspace):
+    root, journal = workspace
+    (root / "a.txt").chmod(0o755)
+    before = journal.capture()
+    (root / "a.txt").unlink()
+    journal.commit_capture(before, call_id="rm", tool_name="shell")
+    assert rewind(journal, {"rm"}) == ["a.txt"]
+    assert (root / "a.txt").read_text() == "base\n"
+    assert (root / "a.txt").stat().st_mode & 0o777 == 0o755
+    assert journal.projection()["changes"] == []
+
+
+def test_edits_made_before_the_dropped_turn_are_kept_and_later_ones_block(workspace):
+    root, journal = workspace
+    edit(journal, root, text="turn 1\n", call="one")
+    (root / "a.txt").write_text("by hand\n")
+    edit(journal, root, text="turn 2\n", call="two")
+    assert rewind(journal, {"two"}, {"one"}) == ["a.txt"]
+    assert (root / "a.txt").read_text() == "by hand\n"
+    assert journal.projection()["changes"][0]["state"] == "conflict"
+
+    edit(journal, root, text="turn 3\n", call="three")
+    edit(journal, root, "c.txt", "c\n", "three")
+    (root / "a.txt").write_text("by hand again\n")
+    plan = journal.rewind_plan({"three"}, {"one"})
+    assert {row["path"]: row["action"] for row in plan["files"]} == {"a.txt": "blocked", "c.txt": "delete"}
+    assert rewind(journal, {"three"}, {"one"}) == ["c.txt"]
+    assert (root / "a.txt").read_text() == "by hand again\n"
+
+
+def test_an_outside_edit_between_two_dropped_calls_blocks(workspace):
+    root, journal = workspace
+    edit(journal, root, text="first\n", call="one")
+    (root / "a.txt").write_text("by hand\n")
+    edit(journal, root, text="second\n", call="two")
+    assert actions(journal, {"one", "two"}) == {"a.txt": "blocked"}
+
+
+def test_committed_reused_id_and_binary_files_are_left_alone(workspace):
+    root, journal = workspace
+    edit(journal, root, text="task\n", call="one")
+    assert actions(journal, {"one"}, {"one"}) == {"a.txt": "blocked"}
+    git(root, "commit", "-am", "task")
+    assert actions(journal, {"one"}) == {"a.txt": "blocked"}
+    before = journal.capture()
+    (root / "image.bin").write_bytes(b"a\0b")
+    journal.commit_capture(before, call_id="two", tool_name="shell")
+    assert actions(journal, {"two"}) == {"image.bin": "blocked"}
+
+
+def test_a_file_whose_earlier_contents_were_unreadable_is_not_deleted(workspace):
+    root, journal = workspace
+    (root / "a.txt").write_text("task\n")
+    journal.note_text(root / "a.txt", before=None, after="task\n", existed=True, call_id="one", tool_name="write")
+    assert actions(journal, {"one"}) == {"a.txt": "blocked"}
+
+
+def test_a_rename_is_taken_back_whole_or_not_at_all(workspace):
+    root, journal = workspace
+    before = journal.capture()
+    (root / "a.txt").rename(root / "moved.txt")
+    journal.commit_capture(before, call_id="mv", tool_name="shell")
+    assert actions(journal, {"mv"}) == {"a.txt": "restore", "moved.txt": "delete"}
+    (root / "moved.txt").write_text("by hand\n")
+    assert actions(journal, {"mv"}) == {"a.txt": "blocked", "moved.txt": "blocked"}
+
+
+def test_calls_recorded_before_this_feature_are_reported(workspace):
+    root, journal = workspace
+    edit(journal, root, call="one")
+    state = journal._load()
+    call = state["heads"]["a.txt"]["calls"][0]
+    state["heads"]["a.txt"]["calls"] = [{key: call[key] for key in ("call_id", "tool_name", "after_sha256")}]
+    journal._save(state)
+    [row] = journal.rewind_plan({"one"}, set())["files"]
+    assert row["action"] == "blocked" and "older version" in row["reason"]
+
+
+def test_a_change_after_the_preview_or_a_failed_write_restores_nothing(workspace, monkeypatch):
+    root, journal = workspace
+    edit(journal, root, text="task\n", call="one")
+    edit(journal, root, "z.txt", "b\n", "one")
+    plan = journal.rewind_plan({"one"}, set())
+    (root / "z.txt").write_text("by hand\n")
+    with pytest.raises(ChangeJournalError, match="changed since"):
+        journal.rewind({"one"}, set(), expected_revision=plan["revision"])
+    (root / "z.txt").write_text("b\n")
+
+    write = journal._write_bytes
+
+    def fail_on_z(target, data, *args, **kwargs):
+        if target.name == "z.txt" and data is None:
+            raise OSError("disk full")
+        write(target, data, *args, **kwargs)
+
+    monkeypatch.setattr(journal, "_write_bytes", fail_on_z)
+    with pytest.raises(ChangeJournalError, match="disk full"):
+        rewind(journal, {"one"})
+    assert (root / "a.txt").read_text() == "task\n" and (root / "z.txt").read_text() == "b\n"
+    assert len(journal.projection()["changes"]) == 2

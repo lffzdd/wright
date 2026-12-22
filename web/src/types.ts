@@ -854,3 +854,9 @@ export type UserTerminalsView = { available: boolean; reason: string | null; ter
 export type ConfigFileView = {
   key: string; path: string; exists: boolean; masked: boolean; text: string; truncated: boolean;
 };
+
+/** Files changed since a message, and what a rewind to it can do with each. */
+export type RewindFiles = {
+  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string }[];
+  revision: string;
+};
