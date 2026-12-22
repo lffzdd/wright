@@ -124,14 +124,19 @@ class OwnedProcessGroup:
     def __init__(self, leader_pid: int, *, reap: Callable[[], object] | None = None) -> None:
         self._reap = reap
         self.leader_pid = leader_pid
-        self.pgid = os.getpgid(leader_pid)
-        started = process_start(leader_pid)
-        if started is None:
-            raise RuntimeError("spawned process exited before ownership was recorded")
-        self._start = started
+        # A new session's leader leads its own group. Asking the kernel instead
+        # fails on macOS when a short command has already ended.
+        self.pgid = leader_pid
+        self._start = process_start(leader_pid)
+        if self._start is None and (reap is None or reap() is None):
+            raise RuntimeError("the start time of the spawned process could not be read")
 
     def leader_reused(self) -> bool:
-        """True when ``leader_pid`` now names a different process."""
+        """True when ``leader_pid`` now names a different process.
+
+        A leader that ended before its start time was read has none, so any
+        process found under its pid later is a different one.
+        """
         current = process_start(self.leader_pid)
         return current is not None and current != self._start
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shlex
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -212,3 +213,23 @@ def test_start_does_not_overwrite_a_committed_cancel(tmp_path):
     assert store.get_run(run_id).status == "cancelled"
     other.close()
     store.close()
+
+
+def test_a_command_that_ends_at_once_still_reports_its_result(tmp_path, monkeypatch):
+    # The leader is already a zombie when its group is recorded; on macOS the
+    # kernel then answers "no such process", although the command ran.
+    session = _session(tmp_path)
+    runtime = _runtime(session, tmp_path)
+    created = subprocess.Popen
+
+    def slow_popen(*args, **kwargs):
+        process = created(*args, **kwargs)
+        if kwargs.get("start_new_session"):
+            time.sleep(0.4)
+        return process
+
+    monkeypatch.setattr(subprocess, "Popen", slow_popen)
+    done = execute_command("echo ran > marker; echo out", runtime=runtime)
+    assert (tmp_path / "marker").exists()
+    assert done.ok, done.err
+    assert done.data["output"] == "out\n"
