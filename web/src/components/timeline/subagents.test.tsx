@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import type { SubagentTimeline, TimelineItem, ViewState } from "../../types";
+import { OpenSubagentContext } from "./subagentIndex";
 import { Timeline } from "./Timeline";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
@@ -40,42 +41,106 @@ const readItem: TimelineItem = {
   arguments: { file: "routes.py" }, result: { ok: true, data: { content: "1\troute" } },
 };
 
-describe("a subagent's own steps", () => {
-  it("loads what a saved subagent did when its card opens, with its answer shown once", async () => {
-    const load = vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([
-      { id: "c:user", kind: "text", role: "user", text: "Read the routes" },
-      readItem,
-      { id: "c:mid", kind: "text", role: "assistant", text: "Checking the routes file." },
-      { id: "c:end", kind: "text", role: "assistant", text: "Routes are fine." },
-    ]));
-    const { container } = render(<Timeline state={view(false, [agent({})], turn([spawnCall("call-spawn")]))} />);
-    expect(load).not.toHaveBeenCalled();
+describe("a subagent's preview", () => {
+  it("shows a finished subagent's steps, folded, and then its answer", async () => {
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([readItem]));
+    const openDetail = vi.fn();
+    const { container } = render(<OpenSubagentContext.Provider value={openDetail}>
+      <Timeline state={view(false, [agent({})], turn([spawnCall("call-spawn")]))} />
+    </OpenSubagentContext.Provider>);
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
-    await waitFor(() => expect(container.querySelector('.subagent-body [data-call-id="child-read"]')).toBeTruthy());
-    expect(load).toHaveBeenCalledWith("session", "task-1", "proj");
-    const body = container.querySelector(".subagent-body") as HTMLElement;
-    expect(body.querySelector(".subagent-step-text")?.textContent).toContain("Checking the routes file.");
-    expect(body.textContent?.match(/Routes are fine\./g)).toHaveLength(1);
-    expect(container.querySelector(".subagent-meta")?.textContent).toBe("3 steps · 12k tokens");
+    const step = () => container.querySelector('.subagent-preview [data-call-id="child-read"] button');
+    await waitFor(() => expect(step()?.getAttribute("aria-expanded")).toBe("false"));
+    expect(container.querySelector(".subagent-preview [data-pin]")?.textContent?.trim()).toBe("AnswerRoutes are fine.");
+    fireEvent.click(screen.getByRole("button", { name: "Open in side panel" }));
+    expect(openDetail.mock.calls).toEqual([["task-1"]]);
   });
 
-  it("adds calls streamed after the load without showing one twice", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([readItem]));
+  it.each(["planned", "running"])("shows every step, each once, over a record still %s", async (phase) => {
+    const kept6 = Array.from({ length: 6 }, (_, at) => ({ ...readItem, id: `old-${at}`, call_id: `old-${at}` }));
+    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([...kept6, { ...readItem, phase }]));
     const state = view(true, [agent({ status: "running", result: "" })], turn([spawnCall("call-spawn")]));
     state.agents = [{ task_id: "task-1", depth: 1, content: "", status: "running", tool_call_id: "call-spawn",
-      task: "Read the routes", tools: [
+      task: "Read the routes", notes: [{ before: "child-grep", text: "Now the names." }], tools: [
         { call_id: "child-read", name: "read", phase: "succeeded", arguments: { file: "routes.py" } },
         { call_id: "child-grep", name: "grep", phase: "running", arguments: { pattern: "route" } },
       ] }];
     const { container } = render(<Timeline state={state} />);
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
-    await waitFor(() => expect(container.querySelector('.subagent-body [data-call-id="child-grep"]')).toBeTruthy());
-    expect(container.querySelectorAll('.subagent-body [data-call-id="child-read"]')).toHaveLength(1);
+    const lines = () => [...container.querySelectorAll(".subagent-preview .subagent-steps > *")];
+    await waitFor(() => expect(lines()).toHaveLength(9));
+    expect(lines().map((line) => line.textContent?.trim()).slice(-2)).toEqual(["Now the names.", "Greproute"]);
+    // The record caught this call running; the stream has seen it end.
+    expect(container.querySelectorAll('.subagent-preview [data-call-id="child-read"]')).toHaveLength(1);
+    expect(container.querySelector('[data-call-id="child-read"] [data-status="done"]')).toBeTruthy();
+  });
+});
+
+describe("subagents started together", () => {
+  const calls = ["a", "b", "c"].map((id) => ({ ...spawnCall(id), arguments: { task: "x", title: `Job ${id}` } }));
+
+  it("form one list with a count, and one stop for all that still run", () => {
+    const cancel = vi.spyOn(api, "cancelSubagent").mockResolvedValue({ task_id: "", status: "running" });
+    const state = view(true, [
+      agent({ task_id: "1", tool_call_id: "a", status: "completed" }),
+      agent({ task_id: "2", tool_call_id: "b", status: "running" }),
+      agent({ task_id: "3", tool_call_id: "c", status: "running" }),
+    ], turn(calls));
+    state.pending_interactions = [{ request_id: "r", kind: "permission", agent_task_id: "3" }];
+    const { container } = render(<Timeline state={state} />);
+    expect(container.querySelectorAll(".subagent-group")).toHaveLength(1);
+    expect(container.querySelector(".subagent-group-head")?.textContent)
+      .toContain("3 subagents · 2 running · 1 waiting for approval · 1 done");
+    expect(container.querySelectorAll(".tool-card:not(.subagent-card)")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
+    expect(cancel.mock.calls.map((call) => call[1])).toEqual(["2", "3"]);
   });
 
-  it("shows a subagent's cost with its progress", () => {
-    render(<Timeline state={view(false, [agent({ cost_usd: 0.0123 })], turn([spawnCall("call-spawn")]))} />);
-    expect(document.querySelector(".subagent-meta")?.textContent).toContain("$0.0123");
+  it("fold under their count, and open again when one of them is pointed at", () => {
+    const state = view(false, [agent({ task_id: "1", tool_call_id: "a" }), agent({ task_id: "2", tool_call_id: "b" })],
+      turn(calls.slice(0, 2)));
+    const { container, rerender } = render(<Timeline state={state} />);
+    const cards = () => container.querySelector(".subagent-group-cards") as HTMLElement;
+    expect(cards().hidden).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "2 subagents · 2 done" }));
+    expect(cards().hidden).toBe(true);
+    rerender(<Timeline state={state} revealCall={{ callId: "b", agentTaskId: "2", request: 1 }} />);
+    expect(cards().hidden).toBe(false);
+  });
+
+  it("leave a single one as a plain card", () => {
+    const { container } = render(<Timeline state={view(false, [agent({ tool_call_id: "a" })], turn([calls[0]]))} />);
+    expect(container.querySelectorAll(".tool-card.subagent-card")).toHaveLength(1);
+    expect(container.querySelector(".subagent-group-head")).toBeNull();
+  });
+
+  it("show how far a running one is, and for how long", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_065_000);
+    const state = view(true, [agent({ status: "running", result: "", steps_used: 4, total_tokens: 12_000,
+      started_at: 1000, ended_at: null, tool_call_id: "a" })], turn([calls[0]]));
+    const { container } = render(<Timeline state={state} />);
+    expect(container.querySelector(".subagent-note")?.textContent).toBe("4 steps · 12k tokens");
+    expect(container.querySelector(".subagent-card .tool-meta-part")?.textContent).toBe("1m 05s");
+  });
+
+  it("are named before they start, and an allowed approval adds no line", () => {
+    const state = view(true, [], turn(calls.map((call) => ({ ...call, phase: "awaiting_approval" }))));
+    state.timeline?.splice(4, 0, {
+      id: "ap", kind: "approval", phase: "approved", turn_id: "t", decision: "allow",
+      interaction: { request_id: "a", kind: "permission", tool_name: "spawn_agent", subject: "x" },
+    } as TimelineItem);
+    const { container } = render(<Timeline state={state} />);
+    expect([...container.querySelectorAll(".subagent-task")].map((node) => node.textContent))
+      .toEqual(["Job a", "Job b", "Job c"]);
+    expect(container.querySelectorAll('.subagent-card[data-status="warn"]')).toHaveLength(3);
+    expect(container.querySelector(".perm-done")).toBeNull();
+  });
+
+  it("leave a call that never started a subagent as a failed call with its reason", () => {
+    const refused = { ...calls[0], phase: "failed", result: { ok: false, err: "too many agents" } };
+    const { container } = render(<Timeline state={view(true, [], turn([refused]))} />);
+    expect(container.querySelector(".subagent-card")).toBeNull();
+    expect(container.querySelector('[data-call-id="a"] .tool-card')).toBeTruthy();
   });
 });
 
@@ -110,18 +175,35 @@ describe("a subagent that did not finish", () => {
     const { container } = render(<Timeline state={stopped()} />);
     const card = container.querySelector(".subagent-card") as HTMLElement;
     expect(card.dataset.status).toBe("stopped");
-    expect(card.querySelector(".subagent-meta")?.textContent).toContain("Stopped along with its parent");
+    expect(card.querySelector(".subagent-note")?.textContent).toContain("Stopped along with its parent");
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
     await waitFor(() => expect(container.querySelector(".subagent-body")).toBeTruthy());
     expect(container.querySelector(".subagent-body")?.textContent).not.toContain("Work done so far");
     expect(container.querySelector(".subagent-answer")).toBeNull();
   });
 
-  it("does not mark the spawn_agent call that started it as failed", () => {
-    const { container } = render(<Timeline state={stopped()} />);
-    const spawn = container.querySelector('[data-call-id="call-spawn"] .tool-card') as HTMLElement;
-    expect(spawn.dataset.status).toBe("cancelled");
-    expect(spawn.querySelector(".fail-pill")).toBeNull();
+  it("says when the person stopped it, in the interface's words", () => {
+    const { container } = render(<Timeline state={view(false, [agent({ status: "cancelled", result: "",
+      error: "Stopped by the user" })], turn([spawnCall("call-spawn")]))} />);
+    expect(container.querySelector(".subagent-note")?.textContent).toBe("You stopped it");
+  });
+
+  it.each([["cancelled", 0], ["failed", 1]])("counts one that %s as %i failed in the turn's line", (status, count) => {
+    const reads = ["r1", "r2", "r3"].map((id) => ({ ...readItem, id, call_id: id }));
+    const { container } = render(<Timeline state={view(false, [agent({ status, error: "x", result: "" })],
+      turn([cancelledSpawn, ...reads]))} />);
+    expect(container.querySelector(".process-fold-head")).toBeTruthy();
+    expect(container.querySelectorAll(".process-fold-failed")).toHaveLength(count);
+  });
+
+  it("says it ran out of steps rather than failed", () => {
+    const { container } = render(<Timeline state={view(false, [agent({ status: "failed", steps_used: 20, result: "",
+      error: "Child Agent did not finish (status=failed, steps=20/20)" })], turn([spawnCall("call-spawn")]))} />);
+    const card = container.querySelector(".subagent-card") as HTMLElement;
+    expect(card.dataset.status).toBe("warn");
+    expect(card.textContent).toContain("Out of steps");
+    expect(card.textContent).toContain("Used all 20 steps");
+    expect(card.textContent).not.toContain("status=failed");
   });
 
   it("keeps its own approvals out of the parent's transcript", () => {
@@ -148,37 +230,5 @@ describe("controls on the card", () => {
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
     rerender(<Timeline state={running(false)} />);
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
-  });
-
-  it("opens the subagent's model requests from its card in an open session", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([readItem], ["req-1", "req-2"]));
-    const recorded = vi.spyOn(api, "recordedRequest").mockRejectedValue(new Error("not needed here"));
-    render(<Timeline state={view(true, [agent({})], turn([spawnCall("call-spawn")]))} />);
-    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Model requests (2)" }));
-    await waitFor(() => expect(recorded).toHaveBeenCalledWith("session", "req-2"));
-  });
-});
-
-describe("a subagent started by a subagent", () => {
-  const nested = () => view(false, [
-    agent({}),
-    agent({ task_id: "task-2", parent_id: "task-1", tool_call_id: "child-spawn", depth: 2, task: "Dig deeper",
-      result: "Deep." }),
-  ], turn([spawnCall("call-spawn")]));
-
-  it("sits inside its parent's card, under the call that started it", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([spawnCall("child-spawn")]));
-    const { container } = render(<Timeline state={nested()} />);
-    expect(container.querySelectorAll(".subagent-card")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the routes/ }));
-    await waitFor(() => expect(container.querySelector('.subagent-body [data-agent-task-id="task-2"]')).toBeTruthy());
-  });
-
-  it("opens its parent when revealed", async () => {
-    vi.spyOn(api, "subagentTimeline").mockResolvedValue(kept([spawnCall("child-spawn")]));
-    const { container, rerender } = render(<Timeline state={nested()} revealCall={null} />);
-    rerender(<Timeline state={nested()} revealCall={{ callId: "call-spawn", agentTaskId: "task-2", request: 1 }} />);
-    await waitFor(() => expect(container.querySelector('[data-agent-task-id="task-2"] .subagent-card.open')).toBeTruthy());
   });
 });

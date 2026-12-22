@@ -13,6 +13,12 @@
 
 ## 验证
 
+### 两个 Web e2e 用例还在找旧文案
+- 现状：`test_one_session_rule_covers_repeated_edits` 找 “Edit anything in”，`test_reading_outside_the_project_makes_no_failing_requests` 点 “Task”；权限页的规则写法和标签名（现为 Overview）都已改过，两个用例必定失败
+- 为什么没做：和子 Agent 界面改动无关；e2e 默认跳过，CI 里看不出来
+- 什么时候做：下次改权限页或侧边栏时，先确认新文案表达的行为没变，再更新断言
+- 相关：`tests/e2e_web/test_web_console.py`
+
 ### Web 权限切换测试偶发超时
 - `test_host_network_and_http_approval_stay_independent` 在并行测试时曾出现 Sandbox 按钮持续禁用，随后测试服务器未在 10 秒内退出。全量复跑通过。
 - 当前改动涉及会话关闭时的提炼，没有变更权限切换逻辑，尚未确定两处超时是否相关。
@@ -54,6 +60,12 @@
 - 为什么没做：没能稳定复现
 - 什么时候做：再次出现时记下测试名，查共享状态或时序问题
 
+### 沙箱里的 Shell 命令偶尔丢了输出
+- 现状：Web 里批准 `touch probe-a.txt && sleep 6 && echo done` 后，返回码是 0，`output` 却是空的；只见过一次。直接调用命令执行（测试夹具，未确认走沙箱）跑同样的命令，输出正常
+- 为什么没做：在改审批标签时碰到，和那次改动无关，还没找到稳定的复现方法
+- 什么时候做：尽快查，Agent 会因此误判命令结果；先在 macOS 沙箱里反复跑带等待的命令
+- 相关：`src/wright/infrastructure/runtime/`、`src/wright/application/command/`
+
 ## Context 面板
 
 ### 面板上不能折叠或丢弃单条工具结果
@@ -67,6 +79,18 @@
 - 什么时候做：新增内容的估算误差影响到折叠或压缩的时机时；或 Anthropic 传输稳定后，只对 Anthropic 模型用 count_tokens 精确计分类
 
 ## Web UI
+
+### 同一轮派发的多个子 Agent 要逐个审批
+- 现状：派发几个就弹几次审批，每张卡片只写一个子 Agent
+- 为什么没做：合并审批涉及权限流程，要先定好“一次允许多个”的范围
+- 什么时候做：和用户确认范围后单独做
+- 相关：`src/wright/application/permission/workflow.py`、`web/src/components/permissions/approval.tsx`
+
+### 刷新页面后，子 Agent 并行调用的完成状态会晚一步
+- 现状：运行中刷新，服务端记录里同一步的并行调用要等这一步结束才标完成
+- 为什么没做：只影响刷新后的几秒，流式更新不受影响
+- 什么时候做：改子 Agent 时间线接口时一起处理
+- 相关：`src/wright/application/workspace/timeline.py`、`web/src/components/timeline/subagentSteps.ts`
 
 ### 变更计数与模型设置的本地化
 - 现状：英文变更面板只有一个文件时显示 `1 files`。中文模型页的快速模型、计划模型和回退模型说明仍显示英文。

@@ -1,8 +1,10 @@
 import { CaretRight } from "@phosphor-icons/react";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { RevealCallContext } from "./revealCall";
 import { summarizeSteps, summaryCategories, type Step } from "./steps";
+import { SubagentContext } from "./subagentIndex";
+import { subagentTone } from "./subagentText";
 
 /** Fewer steps than this stay flat: a one-line summary would be about as tall as the steps. */
 export const PROCESS_FOLD_MIN_STEPS = 4;
@@ -47,7 +49,11 @@ export function TurnProcess({ steps, entries, running = false, flat = false }: {
     const ids = revealIds(steps);
     if ((revealCall && ids.has(revealCall)) || (revealContext && ids.has(revealContext))) setChoice(true);
   }, [revealCall, revealContext, revealRequest, steps]);
-  const summary = summarizeSteps(steps);
+  const agents = useContext(SubagentContext)?.index;
+  // One that was stopped or ran out of steps is not red on its row, so it is not counted in red here.
+  const notFailed = useMemo(() => new Set([...agents?.values() ?? []]
+    .filter((agent) => subagentTone(agent) !== "failed").map((agent) => agent.tool_call_id)), [agents]);
+  const summary = summarizeSteps(steps, notFailed);
   const parts = summaryCategories(summary).map(([category, count]) => (
     tr(count === 1 ? `web.steps.${category}.one` : `web.steps.${category}`, { count })
   ));
@@ -63,6 +69,7 @@ export function TurnProcess({ steps, entries, running = false, flat = false }: {
         aria-label={tr(open ? "web.steps.collapse" : "web.steps.expand")} onClick={() => setChoice(!open)}>
         <CaretRight size={12} weight="bold" className="process-fold-chev" aria-hidden="true" />
         <span className="process-fold-text">{parts.join(" · ")}</span>
+        {summary.denied > 0 && <span className="process-fold-failed">{tr("web.steps.denied", { count: summary.denied })}</span>}
         {summary.failed > 0 && <span className="process-fold-failed">{tr("web.steps.failed", { count: summary.failed })}</span>}
       </button>
     </div>}

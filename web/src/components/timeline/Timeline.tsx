@@ -6,9 +6,9 @@ import { AssistantMessage, UserMessage } from "../cards/Messages";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionDoneLine, permissionTarget } from "../cards/PermissionRecord";
 import { FileContext } from "../code/openFile";
-import { useFileResolver } from "../code/useFileResolver";
+import { useSessionFiles } from "../code/useFileResolver";
 import { RevealCallContext, StepGroup, type RevealCall } from "./StepGroup";
-import { spawnCallIds, UnplacedSubagents } from "./SubagentProgress";
+import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
 import { SubagentContext, useSubagentView } from "./subagentIndex";
 import { LatestPlanContext } from "./latestPlan";
 import { PROCESS_FOLD_MIN_STEPS, TurnProcess } from "./TurnProcess";
@@ -341,12 +341,7 @@ export function Timeline({
     <ArrowDown size={14} weight="bold" aria-hidden="true" />{tr("web.jump_bottom")}
   </button>;
   const foot = typeof children === "function" ? children(jump) : <>{jump}{children}</>;
-  const accessedPaths = useMemo(
-    () => (state.accessed_files ?? []).map((item) => item.path),
-    [state.accessed_files],
-  );
-  const owner = state.session.active ? undefined : state.session.project_id;
-  const fileMeta = useFileResolver(state.session.session_id, accessedPaths, owner);
+  const fileMeta = useSessionFiles(state);
   const subagents = useSubagentView(state);
   return <FileContext.Provider value={fileMeta}><SubagentContext.Provider value={subagents}>
   <RevealCallContext.Provider value={reveal}>

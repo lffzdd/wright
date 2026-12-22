@@ -18,7 +18,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-head { border-radius: var(--radius-md); }
 .tool-card-head .tool-meta { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .tool-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.tool-meta .denied-pill, .tool-meta .fail-pill, .tool-meta .auto-pill { margin-right: 6px; }
+.tool-meta :is(.denied-pill, .fail-pill, .approval-tag) { margin-right: 6px; }
 /* Each kind of work has its own colour, carried by the glyph alone. */
 .step-icon { --step-color: var(--text-secondary); flex: 0 0 20px; display: inline-flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
 .step-icon.directories, .step-icon.reads { --step-color: var(--step-read); }
@@ -70,11 +70,11 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 .tool-card-body .glob-list div { display: flex; align-items: center; gap: 8px; padding: 2px 14px; }
 .tool-card-body .term-cmd ~ .term-body, .tool-card-body .term-cmd ~ * .term-body { padding: 0; max-height: none; background: transparent !important; font: inherit; color: var(--text-primary); }
 /* Tool bodies in the timeline drop the generic card-body chrome. */
-.conversation-stage .timeline .tool-card-body > :first-child:not(.tool-toolbar, .tool-error) {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > :first-child:not(.tool-toolbar, .tool-error) {
   margin-top: 0;
 }
-.conversation-stage .timeline .tool-card-body .term-body,
-.conversation-stage .timeline .tool-card-body pre.term-body {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-body,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body pre.term-body {
   margin: 0;
   padding: 0;
   max-height: none;
@@ -87,12 +87,12 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.conversation-stage .timeline .tool-card-body .term-line {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .term-line {
   display: block;
   min-height: 1.65em;
   white-space: pre-wrap;
 }
-.conversation-stage .timeline .tool-card-body > .term {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term {
   padding: 10px 14px;
   margin: 0;
   font-family: var(--font-mono);
@@ -101,69 +101,69 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
   background: var(--bg-card-secondary);
   color: var(--text-primary);
 }
-.conversation-stage .timeline .tool-card-body > .term .term-cmd {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .term-cmd {
   margin: 0 0 4px;
   padding: 0;
   border: 0;
   white-space: pre-wrap;
 }
-.conversation-stage .timeline .tool-card-body > .term .term-prompt {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .term-prompt {
   color: var(--accent);
   user-select: none;
 }
-.conversation-stage .timeline .tool-card-body > .term .term-exit {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .term-exit {
   margin-top: 6px;
   font: 11px / 1.4 var(--font-sans);
   color: var(--text-muted);
 }
-.conversation-stage .timeline .tool-card-body .diff-body,
-.conversation-stage .timeline .tool-card-body .cv,
-.conversation-stage .timeline .tool-card-body .search-results,
-.conversation-stage .timeline .tool-card-body .glob-list,
-.conversation-stage .timeline .tool-card-body .dir-tree {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .diff-body,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .cv,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .search-results,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .glob-list,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .dir-tree {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.7;
 }
-.conversation-stage .timeline .tool-card-body .diff-body,
-.conversation-stage .timeline .tool-card-body .cv .cv-body,
-.conversation-stage .timeline .tool-card-body .search-results,
-.conversation-stage .timeline .tool-card-body .glob-list {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .diff-body,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .cv .cv-body,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .search-results,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .glob-list {
   padding-top: 6px;
   padding-bottom: 6px;
 }
-.conversation-stage .timeline .tool-card-body .dir-tree {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .dir-tree {
   padding: 6px 0;
 }
-.conversation-stage .timeline .tool-card-body .dir-entry {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .dir-entry {
   padding: 2px 14px;
   gap: 8px;
 }
-.conversation-stage .timeline .tool-card-body .search-hit,
-.conversation-stage .timeline .tool-card-body .grep-row {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .search-hit,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .grep-row {
   padding: 2px 14px;
   column-gap: 10px;
   line-height: 1.7;
 }
-.conversation-stage .timeline .tool-card-body .empty-small,
-.conversation-stage .timeline .tool-card-body > .hint,
-.conversation-stage .timeline .tool-card-body .sandbox-denial,
-.conversation-stage .timeline .tool-card-body .plan-rejection {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .empty-small,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .hint,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .sandbox-denial,
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .plan-rejection {
   margin: 0;
   padding: 8px 14px;
   font-size: 12px;
   line-height: 1.55;
 }
-.conversation-stage .timeline .tool-card-body .expandable {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable {
   padding: 0;
 }
-.conversation-stage .timeline .tool-card-body .expandable-body {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-body {
   max-height: min(280px, 46vh);
 }
-.conversation-stage .timeline .tool-card-body .expandable.open .expandable-body {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable.open .expandable-body {
   max-height: none;
 }
-.conversation-stage .timeline .tool-card-body .expandable-toggle {
+:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .expandable-toggle {
   margin: 4px 14px 8px;
   font-size: 11.5px;
 }
@@ -260,7 +260,7 @@ a.web-hit-title:hover { color: var(--accent); }
 .tool-toolbar .text-button { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-2xs); }
 .tool-toolbar .text-button:hover { color: var(--text-primary); background: var(--bg-hover); }
 .plan-rejection { overflow-wrap: anywhere; }
-.timeline .plan-rejection { color: var(--warning); }
+:is(.timeline, .subagent-steps) .plan-rejection { color: var(--warning); }
 
 /* ── .plan-mark ── */
 
@@ -340,8 +340,8 @@ a.web-hit-title:hover { color: var(--accent); }
 /* A finished turn's work in one line; like the thinking row, its glyph lines up with the reply text. */
 .timeline .process-fold { margin: 4px 0 8px; }
 .timeline .process-fold-head {
-  display: flex; align-items: center; gap: 8px; width: calc(100% + 15px); min-width: 0; margin-left: -15px;
-  padding: 6px 10px 6px 15px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; width: calc(100% + var(--fold-out, 15px)); min-width: 0;
+  margin-left: calc(-1 * var(--fold-out, 15px)); padding: 6px 10px 6px var(--fold-out, 15px); border: 0; border-radius: 10px; background: transparent; cursor: pointer;
   color: var(--text-muted); font: inherit; font-size: 13px; text-align: left; transition: color .12s, background .12s;
 }
 .timeline .process-fold-head:hover { color: var(--text-secondary); background: var(--hover); }
@@ -432,24 +432,24 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── .plan-body ── */
 /* A plan update's checklist, inside its tool card. */
-.timeline .plan-body { padding: 8px 14px 10px; }
-.timeline .plan-body .todo { list-style: none; margin: 0; padding: 0; }
-.timeline .plan-body .todo li { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; font-size: 13px; transition: color .2s; }
-.timeline .plan-body .cb { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: none; margin-top: 3px; display: grid; place-items: center; transition: background .2s, border-color .2s; }
-.timeline .plan-body .todo li.done .cb { background: var(--ok); border-color: var(--ok); color: var(--bg-main); }
-.timeline .plan-body .todo li.done .tx { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
-.timeline .plan-body .todo li.active .cb { border-color: var(--accent); }
-.timeline .plan-body .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
-.timeline .plan-body .todo li.active .tx { font-weight: 500; }
+:is(.timeline, .subagent-steps) .plan-body { padding: 8px 14px 10px; }
+:is(.timeline, .subagent-steps) .plan-body .todo { list-style: none; margin: 0; padding: 0; }
+:is(.timeline, .subagent-steps) .plan-body .todo li { display: flex; align-items: flex-start; gap: 10px; padding: 3px 0; font-size: 13px; transition: color .2s; }
+:is(.timeline, .subagent-steps) .plan-body .cb { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: none; margin-top: 3px; display: grid; place-items: center; transition: background .2s, border-color .2s; }
+:is(.timeline, .subagent-steps) .plan-body .todo li.done .cb { background: var(--ok); border-color: var(--ok); color: var(--bg-main); }
+:is(.timeline, .subagent-steps) .plan-body .todo li.done .tx { color: var(--text-muted); text-decoration: line-through; text-decoration-color: var(--border-strong); }
+:is(.timeline, .subagent-steps) .plan-body .todo li.active .cb { border-color: var(--accent); }
+:is(.timeline, .subagent-steps) .plan-body .todo li.active .cb::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse-ring 1.6s infinite; }
+:is(.timeline, .subagent-steps) .plan-body .todo li.active .tx { font-weight: 500; }
 /* What an update changed: its step stands out, the rest step back; a step blocking a rejected update is flagged. */
-.timeline .plan-body .pc-objective { margin: 0 0 6px; color: var(--text-secondary); font-size: var(--text-sm); }
-.timeline .plan-body .pc-step { display: flex; flex-direction: column; min-width: 0; }
-.timeline .plan-body .pc-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
-.timeline .plan-body .pc-note.plan-attempt { color: var(--warning); }
-.timeline .plan-body .todo li.focus .tx { font-weight: 500; color: var(--text-primary); text-decoration: none; }
-.timeline .plan-body .todo li.dim { opacity: .55; }
-.timeline .plan-body .todo li.blocker .cb { border-color: var(--warning); }
-.timeline .plan-body .todo li.blocker .cb::after { background: var(--warning); }
+:is(.timeline, .subagent-steps) .plan-body .pc-objective { margin: 0 0 6px; color: var(--text-secondary); font-size: var(--text-sm); }
+:is(.timeline, .subagent-steps) .plan-body .pc-step { display: flex; flex-direction: column; min-width: 0; }
+:is(.timeline, .subagent-steps) .plan-body .pc-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+:is(.timeline, .subagent-steps) .plan-body .pc-note.plan-attempt { color: var(--warning); }
+:is(.timeline, .subagent-steps) .plan-body .todo li.focus .tx { font-weight: 500; color: var(--text-primary); text-decoration: none; }
+:is(.timeline, .subagent-steps) .plan-body .todo li.dim { opacity: .55; }
+:is(.timeline, .subagent-steps) .plan-body .todo li.blocker .cb { border-color: var(--warning); }
+:is(.timeline, .subagent-steps) .plan-body .todo li.blocker .cb::after { background: var(--warning); }
 .timeline .turn-footer-block { margin: 0; display: grid; gap: 0; }
 
 /* ── .sum ── original Loom file card (agent-harness-ui). */
@@ -494,12 +494,11 @@ a.web-hit-title:hover { color: var(--accent); }
   .timeline .tf-actions { opacity: 1; } }
 
 /* ── .perm-done ── */
-.timeline .perm-done, .timeline .auto-ok { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); padding: 2px 0; margin: 6px 0; }
-.timeline .perm-done.deny svg { color: var(--danger); }
-.timeline .perm-done code, .timeline .auto-ok code { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
-.timeline .perm-done-label { flex: none; }
-.timeline .perm-done-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.timeline .auto-ok { gap: 6px; font-size: 12px; margin: 4px 0; }
+:is(.timeline, .subagent-steps) .perm-done { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); padding: 2px 0; margin: 6px 0; }
+:is(.timeline, .subagent-steps) .perm-done.deny svg { color: var(--danger); }
+:is(.timeline, .subagent-steps) .perm-done code { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
+:is(.timeline, .subagent-steps) .perm-done-label { flex: none; }
+:is(.timeline, .subagent-steps) .perm-done-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── .perm ── */
 .timeline .perm .perm-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; padding: 0; border: 0; background: transparent; }
@@ -510,10 +509,10 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .perm .pr { color: var(--accent); user-select: none; }
 
 /* ── Tool cards in the timeline ───────────────────────────────────────────── */
-.conversation-stage .timeline .tool.tool-card {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card {
   transition: border-color 0.15s ease, margin 0.15s ease, background-color 0.15s ease;
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head {
   width: 100%;
   display: flex;
   align-items: center;
@@ -531,12 +530,12 @@ a.web-hit-title:hover { color: var(--accent); }
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head:hover,
-.conversation-stage .timeline .tool.tool-card > .tool-card-head:focus-visible {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head:hover,
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head:focus-visible {
   background: var(--hover) !important;
   color: var(--text-primary);
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-body {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-body {
   position: relative;
   margin: 0 !important;
   padding: 0 !important;
@@ -546,7 +545,7 @@ a.web-hit-title:hover { color: var(--accent); }
   border-bottom: 0 !important;
   box-shadow: none !important;
 }
-.conversation-stage .timeline .tool.tool-card.compact:not(.open) {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact:not(.open) {
   border: 1px solid transparent;
   border-radius: 10px;
   overflow: hidden;
@@ -554,15 +553,15 @@ a.web-hit-title:hover { color: var(--accent); }
   margin: 0;
   box-shadow: none;
 }
-.conversation-stage .timeline .tool.tool-card.compact:not(.open) .tool-ic { background: transparent; }
-.conversation-stage .timeline .tool.tool-card.compact:not(.open) .tool-name { font-weight: 500; color: var(--text-secondary); }
-.conversation-stage .timeline .tool.tool-card.compact.open {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact:not(.open) .tool-ic { background: transparent; }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact:not(.open) .tool-name { font-weight: 500; color: var(--text-secondary); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact.open {
   border-color: var(--border-subtle);
   background: var(--bg-card);
   margin: 4px 0;
 }
-.conversation-stage .timeline .tool.tool-card.compact[data-status="running"] { border-color: transparent; background: transparent; }
-.conversation-stage .timeline .tool.tool-card:not(.compact) {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"] { border-color: transparent; background: transparent; }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact) {
   margin: 6px 0;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
@@ -570,13 +569,13 @@ a.web-hit-title:hover { color: var(--accent); }
   overflow: hidden;
   transition: border-color 0.15s ease;
 }
-.conversation-stage .timeline .tool.tool-card:not(.compact) .tool-ic { background: var(--bg-card-secondary); }
-.conversation-stage .timeline .tool.tool-card:not(.compact) .tool-name { font-weight: 600; color: var(--text-primary); }
-.conversation-stage .timeline .tool.tool-card:not(.compact)[data-status="running"] { border-color: var(--border); }
-.conversation-stage .timeline .tool.tool-card:not(.compact)[data-status="error"] {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact) .tool-ic { background: var(--bg-card-secondary); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact) .tool-name { font-weight: 600; color: var(--text-primary); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact)[data-status="running"] { border-color: var(--border); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:not(.compact)[data-status="error"] {
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border-subtle));
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-ic {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-ic {
   width: 22px;
   height: 22px;
   border-radius: 6px;
@@ -585,7 +584,7 @@ a.web-hit-title:hover { color: var(--accent); }
   flex: none;
   color: var(--text-secondary);
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-arg {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-arg {
   font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--text-secondary);
@@ -595,9 +594,9 @@ a.web-hit-title:hover { color: var(--accent); }
   min-width: 0;
   flex: 1 1 auto;
 }
-/* A plan update's summary is a sentence, not an argument. */
-.conversation-stage .timeline .tool.tool-card.plan-tool > .tool-card-head .tool-arg { font-family: inherit; font-size: 13px; }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-meta {
+/* A plan update's summary and a subagent's name are words, not arguments. */
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card:is(.plan-tool, .subagent-card) > .tool-card-head .tool-arg { font-family: inherit; font-size: 13px; }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-meta {
   margin-left: auto;
   padding-left: 8px;
   display: inline-flex;
@@ -609,32 +608,38 @@ a.web-hit-title:hover { color: var(--accent); }
   flex: none;
   font-variant-numeric: tabular-nums;
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-st {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-st {
   flex: none;
   width: 16px;
   display: grid;
   place-items: center;
   color: var(--text-muted);
 }
-.conversation-stage .timeline .tool.tool-card[data-status="done"] > .tool-card-head .tool-st { color: var(--ok); }
-.conversation-stage .timeline .tool.tool-card[data-status="error"] > .tool-card-head .tool-st { color: var(--danger); }
-.conversation-stage .timeline .tool.tool-card > .tool-card-head .tool-chev {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card[data-status="done"] > .tool-card-head .tool-st { color: var(--ok); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card[data-status="error"] > .tool-card-head .tool-st { color: var(--danger); }
+/* A refusal changes what came next, so it stands out even while folded. */
+.tool-card[data-status="denied"] { position: relative; }
+.tool-card[data-status="denied"]::before {
+  content: ""; position: absolute; z-index: 1; inset: 6px auto 6px 0; width: 3px; border-radius: 2px;
+  background: var(--danger);
+}
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-head .tool-chev {
   color: var(--text-muted);
   flex: none;
   transition: transform 0.15s ease;
 }
-.conversation-stage .timeline .tool.tool-card.open > .tool-card-head .tool-chev { transform: rotate(90deg); }
-.conversation-stage .timeline .tool.tool-card.compact.open {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.open > .tool-card-head .tool-chev { transform: rotate(90deg); }
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact.open {
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   overflow: hidden;
 }
-.conversation-stage .timeline .tool.tool-card.compact[data-status="running"],
-.conversation-stage .timeline .tool.tool-card.compact[data-status="running"].open {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"],
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card.compact[data-status="running"].open {
   border-color: transparent;
   background: transparent;
 }
-.conversation-stage .timeline .tool.tool-card > .tool-card-body {
+:is(.conversation-stage .timeline, .subagent-steps) .tool.tool-card > .tool-card-body {
   border-top: 1px solid var(--border-subtle) !important;
   max-height: 380px;
   overflow: auto;
@@ -657,9 +662,6 @@ a.web-hit-title:hover { color: var(--accent); }
 
 .web-hit-snippet { margin: 0; color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
-/* A tool card the Files panel jumped to. */
-.tl-indent.reveal-flash { border-radius: var(--radius-md); animation: reveal-flash-slot 2s var(--ease-out); }
-
 /* Tool bodies: code, diff, search hits, file lists and terminal output. */
 .tool-card-body .cv { --cv-bg: transparent; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; max-height: none; }
 
@@ -675,10 +677,6 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* Shell padding lives on `.term` inside the body. */
 .tool-card-body .term-cmd { background: transparent !important; color: var(--text-primary); font: inherit; }
-
-@media (prefers-reduced-motion: reduce) {
-  .tl-indent.reveal-flash { animation: none; }
-}
 
 /* JSON tool results laid out as a record. */
 .structured-output { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 6px; font-size: var(--text-sm); }
@@ -709,39 +707,6 @@ a.web-hit-title:hover { color: var(--accent); }
   animation: rot .7s linear infinite; flex: none;
 }
 
-/* ── Subagent cards: a delegation under the spawn_agent call that started it ── */
-.subagent-card {
-  margin-left: 22px; border: 1px solid var(--border-subtle); border-left: 2px solid var(--accent);
-  border-radius: var(--radius-md); background: var(--bg-card); padding: 2px 0 6px;
-}
-.subagent-card[data-status="ok"] { border-left-color: var(--ok); }
-.subagent-card[data-status="failed"] { border-left-color: var(--danger); }
-.subagent-card[data-status="stopped"] { border-left-color: var(--border-strong); }
-.subagent-head {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 10px;
-  background: none; border: 0; color: var(--text-secondary); font: inherit; font-size: var(--text-sm);
-  text-align: left; cursor: pointer; border-radius: var(--radius-md);
-}
-.subagent-head:hover { background: var(--hover); color: var(--text-primary); }
-.subagent-icon { color: var(--accent); flex-shrink: 0; }
-.subagent-label { color: var(--text-primary); font-weight: 600; flex-shrink: 0; }
-.subagent-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subagent-status { flex-shrink: 0; font-size: var(--text-xs); color: var(--text-muted); }
-.subagent-card[data-status="running"] .subagent-status { color: var(--accent); }
-.subagent-card[data-status="ok"] .subagent-status { color: var(--ok); }
-.subagent-card.open .tool-chev { transform: rotate(90deg); }
-.subagent-meta {
-  margin: 0; padding: 0 10px 0 32px; font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums;
-}
-.subagent-card[data-status="failed"] .subagent-reason { color: var(--danger); }
-.subagent-body { display: grid; gap: 2px; padding: 6px 8px 0 24px; }
-.subagent-body .tl-indent { grid-column: auto; }
-.subagent-section { display: grid; gap: 2px; padding: 4px 6px; }
-.subagent-section-label { color: var(--text-muted); font-size: var(--text-xs); }
-.subagent-task-text {
-  margin: 0; color: var(--text-secondary); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.subagent-answer { min-width: 0; }
 .agent-output-task { margin: 0; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-output-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
 .agent-output-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }

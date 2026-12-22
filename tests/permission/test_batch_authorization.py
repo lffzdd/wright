@@ -42,9 +42,11 @@ def test_two_approved_network_calls_in_one_batch(tmp_path, choice):
     publisher = EventPublisher(project_id='project', session_id=session.session_id)
     broker = InteractionBroker(publisher)
     answers = []
+    asked = []
 
     def respond(event):
         if event.type == 'interaction.requested':
+            asked.append(event.payload['call_id'])
             answers.append(broker.resolve(event.payload['request_id'], choice))
 
     publisher.add_listener(respond)
@@ -61,6 +63,12 @@ def test_two_approved_network_calls_in_one_batch(tmp_path, choice):
     assert all(item.result.ok for item in results), [item.result for item in results]
     assert set(sent) == {('GET', 'https://one.example/info'), ('GET', 'https://two.example/info')}
     assert len(sent) == 2
+    # What the interface needs to show each answer on its own call.
+    assert sorted(asked) == ['one', 'two']
+    for item in results:
+        audit = item.result.permission_audit
+        assert audit['source'] == 'approval'
+        assert audit.get('remembered', False) is (choice != 'allow_once')
     if choice != 'allow_once':
         assert len(service.snapshot(session).rules if choice == 'allow_session_rule'
                    else service.snapshot(session).settings.project_rules) == 2

@@ -12,6 +12,7 @@ import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
+import { SubagentPanel } from "./SubagentDetail";
 import { TaskOverview, type OverviewRow } from "./TaskOverview";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
@@ -62,7 +63,8 @@ function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
-  focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage, terminal,
+  focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
+  terminal,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -74,6 +76,8 @@ export function Inspector({
   focusLine?: number;
   focusRequest?: number;
   tabRequest?: { tab: InspectorTab; request: number };
+  /** A subagent to show in the Overview tab; a new `request` repeats it. */
+  subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
   onResume?: () => Promise<unknown>;
   onFeedback?: (feedback: string) => void;
@@ -106,7 +110,22 @@ export function Inspector({
   // Other parts of the window (the header's context meter) can ask for a tab.
   const requestedTab = tabRequest?.tab;
   const tabRequestId = tabRequest?.request;
-  useEffect(() => { if (requestedTab) setTab(requestedTab); }, [requestedTab, tabRequestId]);
+  const [subagentId, setSubagentId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!requestedTab) return;
+    setTab(requestedTab);
+    if (requestedTab === "task") setSubagentId(null);
+  }, [requestedTab, tabRequestId]);
+  useEffect(() => {
+    if (!subagentRequest) return;
+    setSubagentId(subagentRequest.taskId);
+    setTab("task");
+  }, [subagentRequest]);
+  // Choosing Overview while a subagent's details fill it goes back to the overview.
+  const chooseTab = (next: InspectorTab) => {
+    if (next === "task" && tab === "task") setSubagentId(null);
+    setTab(next);
+  };
   const [filesVisited, setFilesVisited] = useState(false);
   const [changesVisited, setChangesVisited] = useState(false);
   // The split is opt-in and only pairs Files with Changes; the lower pane has its own header and close button.
@@ -314,11 +333,13 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs tab={tab} onTab={setTab} counts={{ changes: changeCount, files: tabCount("files") }}
+    <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
       onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
       onSplit={() => setSplit(!split)} />
-    {tab === "task" && <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab}
-      onShowSubagent={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))} />}
+    {tab === "task" && <SubagentPanel state={state} taskId={subagentId} onOpen={setSubagentId}
+      onShow={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))}>
+      <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab} onOpenSubagent={setSubagentId} />
+    </SubagentPanel>}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
@@ -349,7 +370,8 @@ export function Inspector({
         permissionMode={state.session.permission_mode ?? "default"}
         executionMode={state.session.execution_mode ?? "sandbox"}
         onPermissionSettings={onPermissionSettings}
-        activity={<InspectorPermissionActivity state={state} sessionId={sessionId} respond={respondToApproval} />}
+        activity={<InspectorPermissionActivity state={state} sessionId={sessionId} respond={respondToApproval}
+          onShow={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))} />}
         executionBusy={executionBusy}
       />
       </>}

@@ -265,8 +265,12 @@ button.pm-row:hover { background: var(--bg-hover); }
   display: flex; flex-direction: column; padding: 0 2px 0 0; margin: 0; list-style: none;
   max-height: 260px; overflow-y: auto; overscroll-behavior: contain;
 }
-.pl { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; padding: 8px 2px; border-bottom: 1px solid var(--border); align-items: start; }
-.pl:last-child { border-bottom: 0; }
+.pl {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: start; width: 100%;
+  padding: 8px; border: 0; border-radius: var(--radius-md); background: none; font: inherit; text-align: left;
+}
+button.pl { cursor: pointer; }
+button.pl:is(:hover, :focus-visible) { background: var(--bg-hover); }
 .pl-ic { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px; }
 .pl.ok .pl-ic { background: var(--green-soft); color: var(--ok); }
 .pl.user .pl-ic { background: var(--accent-soft); color: var(--accent); }
@@ -282,7 +286,7 @@ button.pm-row:hover { background: var(--bg-hover); }
 .pl-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pl-tool { flex: none; font-size: 11px; font-weight: 600; color: var(--text-2); }
 .pl-target { font: 11.5px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pl-why { font-size: 11.5px; line-height: 1.5; margin-top: 1px; color: var(--text-3); }
+.pl-why { display: block; font-size: 11.5px; line-height: 1.5; margin-top: 1px; color: var(--text-3); }
 .pl-why code { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 .pl.deny .pl-why { color: var(--danger); }
 .pl.wait .pl-why, .pl.pending .pl-why { color: var(--amber); }

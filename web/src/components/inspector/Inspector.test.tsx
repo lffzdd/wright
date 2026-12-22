@@ -56,7 +56,7 @@ describe("Inspector task tab", () => {
 });
 
 describe("Inspector subagent list", () => {
-  it("lists subagents with live progress and opens a subagent's card in the conversation", () => {
+  it("lists subagents with live progress and opens a subagent's details, which lead to its row in the conversation", () => {
     const state = view();
     state.subagents = [{ task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "running",
       task: "Read the backend routes", steps_used: 0, step_budget: 20, total_tokens: 0, error: "" }];
@@ -70,6 +70,7 @@ describe("Inspector subagent list", () => {
     expect(row.textContent).toContain("3 steps · 12k tokens");
     expect(row.textContent).toContain("Completed");
     fireEvent.click(row);
+    fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
   });
 });
@@ -88,7 +89,7 @@ describe("Inspector subagent cache share", () => {
 });
 
 describe("Inspector nested subagent", () => {
-  it("jumps through the top subagent's call, so its turn unfolds, to the nested card", () => {
+  it("goes back through its parent, and shows the row of the one the session started", () => {
     const state = view();
     state.subagents = [
       { task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed", task: "Top" },
@@ -97,7 +98,12 @@ describe("Inspector nested subagent", () => {
     const showMessage = vi.fn();
     render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
     fireEvent.click(screen.getByRole("button", { name: /Nested/ }));
-    expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-2" });
+    fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
+    fireEvent.click(screen.getByRole("button", { name: "Top" }));
+    expect(screen.getByRole("heading", { name: "Top" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(screen.getByText("2 spawned")).toBeTruthy();
   });
 });
 

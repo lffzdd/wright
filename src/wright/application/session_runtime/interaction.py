@@ -90,7 +90,8 @@ class RoutedPrompter:
         return self.prompt_permission_guarded(permission_prompt)
 
     def prompt_permission_guarded(self, permission_prompt: PermissionPrompt, validator=None):
-        payload = {**permission_prompt.to_dict(), **self._origin}
+        # The interface gives each question its own request_id; call_id ties it to the call it is about.
+        payload = {**permission_prompt.to_dict(), "call_id": permission_prompt.request_id, **self._origin}
         interaction = self._interaction
         if validator is not None:
             validator()

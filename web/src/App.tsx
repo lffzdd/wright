@@ -10,7 +10,7 @@ import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { useDrafts } from "./app/useDrafts";
-import { useFocusRequests } from "./app/useFocusRequests";
+import { inspectorLinks, useFocusRequests } from "./app/useFocusRequests";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
@@ -21,6 +21,7 @@ import { useTurnCancel } from "./app/useTurnCancel";
 import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { RunStatus } from "./components/composer/RunStatus";
+import { SubagentsBar } from "./components/composer/SubagentsBar";
 import { Composer, ComposerHints } from "./components/composer/Composer";
 import { Inspector } from "./components/inspector/Inspector";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
@@ -47,6 +48,7 @@ import { Icon } from "./components/ui/Icon";
 import { SidebarIcon } from "./components/ui/chromeIcons";
 import { InteractionDock, QueuedCommands, Timeline } from "./components/timeline/Timeline";
 import { OpenFileContext } from "./components/code/openFile";
+import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
 /** A capability screen that replaces the conversation in the main area. */
@@ -113,15 +115,7 @@ export default function App() {
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
-  const openFileAt = (path: string, line?: number) => {
-    if (!selected) return;
-    focus.focusFile(selected, path, line);
-    openInspector();
-  };
-  const showInspectorTab = (tab: "changes" | "context") => {
-    focus.showTab(tab);
-    openInspector();
-  };
+  const { openFileAt, openSubagent, showInspectorTab } = inspectorLinks(selected, focus, openInspector);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); };
 
   useGlobalShortcuts({
@@ -306,7 +300,7 @@ export default function App() {
             onRename={(title) => renameSession(state.session, title)}
             terminalOpen={terminal.open} toggleTerminal={toggleTerminal} shellBusy={shellsBusy}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
-          <OpenFileContext.Provider value={openFileAt}>
+          <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
             key={state.session.session_id}
             state={state}
@@ -329,6 +323,7 @@ export default function App() {
           <div className="composer-wrap">
             <div className="composer-inner">
             {jump}
+            {browsing === "live" && <SubagentsBar state={state} onOpen={() => showInspectorTab("task")} />}
             {browsing === "live" && <RunStatus state={state} onStop={() => { cancelTurn().catch(() => undefined); }} />}
             {browsing === "live" && <QueuedCommands items={state.queued_commands} onCancel={(targetCommandId) => {
               sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: targetCommandId }).catch(() => undefined);
@@ -366,7 +361,7 @@ export default function App() {
           </div>
           </>}
           </Timeline>
-          </OpenFileContext.Provider>
+          </OpenSubagentContext.Provider></OpenFileContext.Provider>
           {terminal.placement === "bottom" && terminalNode}
         </> : emptyPane}
       </main>}
@@ -374,15 +369,15 @@ export default function App() {
         <InspectorResizeHandle width={inspectorWidth}
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
-      {!page && state && selected ? <Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
-        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} close={closeInspector} showCall={(callId) => showMessage({ callId })}
+      {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} subagentRequest={focus.subagentFocus} close={closeInspector} showCall={(callId) => showMessage({ callId })}
         showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onReference={(path) => toComposer((current) => {
         const references = current.references ?? [];
         if (references.some((item) => item.path === path)) return current;
         const name = path.split("/").pop() || path;
         return { ...current, references: [...references, { kind: "file", path, name, project_id: selectedProjectId }] };
-      })} /> : null}
+      })} /></OpenFileContext.Provider> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}

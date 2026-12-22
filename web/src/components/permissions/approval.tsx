@@ -19,6 +19,7 @@ import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { SubagentBadge } from "../timeline/SubagentBadge";
+import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
 import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
@@ -49,6 +50,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
 
   const action = actionOf(interaction);
   const target = targetOf(interaction, action);
+  const delegation = interaction.tool_name === "spawn_agent";
+  const delegationTitle = useDelegationTitle(interaction.subject ?? "");
+  const ask = delegation ? tr("web.approval.ask.subagent")
+    : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" });
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;
@@ -90,7 +95,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const reason = approvalReason(interaction, risks, outsideScope);
   const badges = [
     ...(outsideScope ? ["path_outside_scope"] : []),
-    ...risks.filter((flag) => !IMPLIED_FLAGS.has(flag) && flag !== "path_outside_scope"),
+    ...risks.filter((flag) => !IMPLIED_FLAGS.has(flag) && !(delegation && flag === "starts_agent_execution") && flag !== "path_outside_scope"),
   ];
 
   useEffect(() => {
@@ -169,13 +174,14 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
     >
       <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`} title={tr("web.audit_recorded")}>
         {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
-        <h3 id={headingId}>{compact ? tr("web.approval.headline") : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" })}</h3>
+        <h3 id={headingId}>{compact ? tr("web.approval.headline") : ask}</h3>
         {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
         {!compact && <span className="hint-k">{tr("web.approval.digit_hint")}</span>}
       </header>
 
       <div className="approval-body">
         {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
+        {delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
         <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>

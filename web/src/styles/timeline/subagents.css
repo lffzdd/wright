@@ -1,9 +1,112 @@
-/* ── Subagent card head: the toggle, plus Stop while it runs ── */
-.subagent-headrow { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
-.subagent-headrow > .subagent-head { flex: 1; min-width: 0; }
-.subagent-stop { flex: none; }
+/* ── Subagents started together: a line that counts them, their cards indented under it ── */
+/* The head is the process fold's row; it only reaches less far left, to line up with the rows around it. */
+.subagent-group-head { --fold-out: 6px; position: relative; }
+.subagent-group-head > .subagent-stop { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); }
+.subagent-group-cards:not([hidden]) { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; }
 
-/* ── Subagent card body ── */
-.subagent-step-text { padding: 2px 6px; font-size: var(--text-sm); color: var(--text-secondary); }
+/* The state colour, set once per card or detail header. */
+.subagent-card, .subagent-detail-state { --tone: var(--text-muted); }
+.subagent-card[data-status="running"], .subagent-detail-state[data-status="running"] { --tone: var(--accent); }
+.subagent-card[data-status="done"], .subagent-detail-state[data-status="ok"] { --tone: var(--ok); }
+.subagent-card[data-status="warn"], .subagent-detail-state[data-status="warn"] { --tone: var(--warning); }
+.subagent-card[data-status="error"], .subagent-detail-state[data-status="failed"] { --tone: var(--danger); }
+
+/* ── A subagent's card: a tool card with its own buttons beside the head and a line under it ── */
+.subagent-card { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.subagent-card > .tool-card-head .tool-name { flex: none; }
+.subagent-card > .subagent-note, .subagent-card > .subagent-body { grid-column: 1 / -1; }
+.subagent-card div.tool-card-head { cursor: default; }
+.subagent-actions { display: flex; align-self: stretch; align-items: center; gap: 2px; padding-right: 6px; }
+.subagent-card > button.tool-card-head:is(:hover, :focus-visible) + .subagent-actions { background: var(--hover); }
+.subagent-actions:empty { display: none; }
+.subagent-status + .tool-meta-part { margin-left: 8px; }
+.subagent-glyph { display: inline-grid; flex: none; place-items: center; width: 14px; color: var(--tone); }
+.subagent-glyph > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.subagent-status { flex: none; color: var(--tone, var(--text-muted)); font-size: var(--text-xs); }
+.subagent-stop { flex: none; font-size: var(--text-xs); }
+.subagent-reason { margin: 0; color: var(--text-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+/* Lines up with the name, past the icon. */
+.subagent-note {
+  margin: -2px 0 0; padding: 0 10px 8px 41px; overflow: hidden; color: var(--text-muted); font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* On a phone the icon says what it is and the name of the job matters more than its numbers. */
+@container (max-width: 380px) {
+  .subagent-card > .tool-card-head :is(.tool-name, .tool-meta-part, .tool-chev) { display: none; }
+  .subagent-card > .tool-card-head .tool-meta { padding-left: 0; }
+}
+@media (max-width: 640px) {
+  .subagent-group-cards:not([hidden]) { padding-left: 0; }
+}
+
+/* ── The preview under a card: all of its work, scrolling inside itself ── */
+.subagent-body { border-top: 1px solid var(--border-subtle); }
+.subagent-preview { max-height: 320px; padding: 8px 12px; overflow: auto; }
+.subagent-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* The answer starts under a rule, so scrolling up into the steps is easy to see. */
+.subagent-conclusion { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.subagent-conclusion .subagent-answer > :first-child { margin-top: 0; }
+.subagent-call { border-top: 1px solid var(--border-subtle); font-size: var(--text-xs); }
+.subagent-call > summary {
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--text-muted); cursor: pointer;
+  list-style: none; user-select: none;
+}
+.subagent-call > summary::-webkit-details-marker { display: none; }
+.subagent-call > summary:hover { color: var(--text-primary); }
+.subagent-call > summary .tool-chev { transition: transform .15s ease; }
+.subagent-call[open] > summary .tool-chev { transform: rotate(90deg); }
+.subagent-call-body { padding: 4px 12px 6px; }
+.subagent-call-body > :is(.subagent-task-text, .so-fields) { margin-bottom: 12px; }
+.subagent-call .subagent-task-text { max-height: 200px; overflow: auto; }
+.subagent-answer { min-width: 0; font-size: var(--text-sm); }
+.subagent-answer, .subagent-step-text, .subagent-task-text { line-height: var(--leading-body); }
+
+/* ── Details in the side panel ── */
+.subagent-detail { gap: 12px; }
+.subagent-answer-section { margin-block: 8px; }
+/* Grey blocks fold what supports the answer; the answer itself sits on the page. */
+.subagent-block { border-radius: var(--radius-md); background: var(--bg-card-secondary); }
+.subagent-block > button {
+  display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: inherit; background: none; font: inherit;
+  text-align: left; cursor: pointer; user-select: none;
+}
+.subagent-block .tool-chev { transition: transform .15s ease; }
+.subagent-block > [aria-expanded="true"] .tool-chev { transform: rotate(90deg); }
+.subagent-block > button > .subagent-section-label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.subagent-block > button:hover > .subagent-section-label { color: var(--text-primary); }
+.subagent-block-scroll { max-height: min(420px, 50vh); padding: 0 12px 10px; overflow: auto; }
+.subagent-block-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Text lines up with the label, past the arrow; steps keep the full width. */
+.subagent-block .subagent-task-clip { margin-top: 6px; margin-left: 18px; }
+.subagent-block-scroll > .subagent-task-text { padding-left: 18px; }
+.subagent-more { padding: 0 12px 10px 30px; font-size: var(--text-xs); }
+.subagent-more > .so-fields { margin-bottom: 12px; }
+.subagent-more > .subagent-requests { margin-bottom: 12px; padding-left: 0; }
+.subagent-more > .so-raw { margin: 0; }
+.subagent-more > .so-raw > summary { padding: 8px 0 0; }
+.subagent-task-clip {
+  display: -webkit-box; overflow: hidden; color: var(--text-secondary); font-size: var(--text-sm);
+  line-height: var(--leading-body); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.subagent-answer-section > h4 { margin: 0 0 8px; color: var(--text-primary); font-size: var(--text-md); font-weight: 600; }
+.subagent-detail-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.subagent-detail-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.subagent-detail-nav > .text-button { display: inline-flex; align-items: center; gap: 4px; padding-inline: 0; }
+.subagent-detail-head h3 { margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+.subagent-detail-state { display: flex; align-items: center; gap: 8px; width: 100%; }
+.subagent-detail-state .subagent-meta { flex: 1; min-width: 0; }
+.subagent-meta { margin: 0; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.subagent-section-label { margin: 0 0 6px; color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
+/* Not a grid: the timeline puts its rows in a second column, which this list does not have. */
+.subagent-steps { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
+.subagent-step-text { padding: 4px 0; color: var(--text-secondary); font-size: var(--text-sm); }
 .subagent-step-text > :last-child { margin-bottom: 0; }
-.subagent-foot { display: flex; justify-content: flex-end; padding: 2px 6px 0; }
+.subagent-task-text {
+  margin: 0; color: var(--text-secondary); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.subagent-child {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-primary); font: inherit;
+  font-size: var(--text-sm); text-align: left; cursor: pointer;
+}

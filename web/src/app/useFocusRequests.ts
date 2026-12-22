@@ -5,13 +5,14 @@ export type CallFocus = {
   sessionId: string; callId?: string; contextId?: string; tocId?: string; agentTaskId?: string; request: number;
 };
 export type FileFocus = { sessionId: string; path: string; line?: number; request: number };
+export type SubagentFocus = { sessionId: string; taskId: string; request: number };
 export type TabRequest = { tab: InspectorTab; request: number };
 
 const next = (previous: { request: number } | null | undefined) => (previous?.request ?? 0) + 1;
 
 /**
  * Requests to scroll the conversation to a call, open a file in the inspector,
- * or switch inspector tab. Each carries a counter so asking for the same target
+ * open a subagent's details there, or switch inspector tab. Each carries a counter so asking for the same target
  * twice still moves the view. Requests belong to one session and are dropped
  * when another session opens.
  */
@@ -20,11 +21,13 @@ export function useFocusRequests(selected: string | null) {
   const [callFocus, setCallFocus] = useState<CallFocus | null>(null);
   const [fileFocus, setFileFocus] = useState<FileFocus | null>(null);
   const [tabRequest, setTabRequest] = useState<TabRequest | undefined>(undefined);
+  const [subagentFocus, setSubagentFocus] = useState<SubagentFocus | null>(null);
   if (owner !== selected) {
     setOwner(selected);
     setCallFocus(null);
     setFileFocus(null);
     setTabRequest(undefined);
+    setSubagentFocus(null);
   }
 
   const revealCall = useCallback((sessionId: string, target: Omit<CallFocus, "sessionId" | "request">) => {
@@ -37,6 +40,33 @@ export function useFocusRequests(selected: string | null) {
   const showTab = useCallback((tab: InspectorTab) => {
     setTabRequest((previous) => ({ tab, request: next(previous) }));
   }, []);
+  const focusSubagent = useCallback((sessionId: string, taskId: string) => {
+    setSubagentFocus((previous) => ({ sessionId, taskId, request: next(previous) }));
+  }, []);
 
-  return { callFocus, fileFocus, tabRequest, revealCall, focusFile, clearFileFocus, showTab };
+  return {
+    callFocus, fileFocus, tabRequest, subagentFocus, revealCall, focusFile, clearFileFocus, showTab, focusSubagent,
+  };
+}
+
+/** What the conversation can open in the inspector: a file, a subagent's details, or a tab. */
+export function inspectorLinks(
+  selected: string | null, focus: ReturnType<typeof useFocusRequests>, openInspector: () => void,
+) {
+  return {
+    openFileAt: (path: string, line?: number) => {
+      if (!selected) return;
+      focus.focusFile(selected, path, line);
+      openInspector();
+    },
+    openSubagent: (taskId: string) => {
+      if (!selected) return;
+      focus.focusSubagent(selected, taskId);
+      openInspector();
+    },
+    showInspectorTab: (tab: "task" | "changes" | "context") => {
+      focus.showTab(tab);
+      openInspector();
+    },
+  };
 }

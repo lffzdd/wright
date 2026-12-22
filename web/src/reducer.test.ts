@@ -255,7 +255,9 @@ describe("UI event reducer", () => {
     expect(next.active_turn?.content).toBe("root answer");
     expect(next.active_turn?.tools).toEqual([]);
     expect(next.usage.request_total_tokens).toBe(0);
-    expect(next.agents?.[0].content).toBe("child answer");
+    // What it said before the call keeps its place above that call.
+    expect(next.agents?.[0].notes).toEqual([{ before: "child-call", text: "child answer" }]);
+    expect(next.agents?.[0].content).toBe("");
     expect(next.agents?.[0].tools[0].call_id).toBe("child-call");
     expect(next.agents?.[0].request_usage?.total_tokens).toBe(10);
     expect(next.pending_interactions[0].request_id).toBe("perm-1");

@@ -38,6 +38,14 @@ export type SessionSummary = {
   saved_at?: string;
 };
 
+export type ApprovalDecision = "allow" | "always" | "deny" | "abort";
+
+export type PermissionAudit = {
+  reason_code?: string; source?: string; decision?: string; decided_at?: number; read_only?: boolean;
+  /** The answer also saved a rule. */
+  remembered?: boolean;
+};
+
 export type ToolState = {
   call_id: string;
   name: string;
@@ -51,7 +59,9 @@ export type ToolState = {
   phase?: "planned" | "awaiting_approval" | "running" | "succeeded" | "failed";
   artifacts?: ArtifactRef[];
   /** How the permission check decided this call, from ToolResult.permission_audit. */
-  permission_audit?: { reason_code?: string; source?: string; decision?: string };
+  permission_audit?: PermissionAudit;
+  /** Client-only: how the person answered its approval, until the audit arrives with the result. */
+  approval?: ApprovalDecision;
 };
 
 export type ArtifactRef = {
@@ -99,6 +109,8 @@ export type AgentView = {
   depth: number;
   content: string;
   tools: ToolState[];
+  /** What it said before a call, in order; `content` holds only what it is writing now. */
+  notes?: Array<{ before: string; text: string }>;
   status: string;
   /** From the parent's lifecycle updates (task.updated `agent_task`). */
   task?: string;
@@ -107,6 +119,9 @@ export type AgentView = {
   tool_call_id?: string;
   steps?: number | null;
   step_budget?: number | null;
+  /** Unix seconds. */
+  started_at?: number | null;
+  ended_at?: number | null;
   total_tokens?: number | null;
   prompt_tokens?: number | null;
   cache_read_tokens?: number | null;
@@ -124,6 +139,8 @@ export type AgentView = {
 
 export type Interaction = {
   request_id: string;
+  /** The tool call it asks about. */
+  call_id?: string;
   kind: "permission" | "ask_user";
   agent_task_id?: string;
   agent_depth?: number;
@@ -187,7 +204,9 @@ export type TimelineItem = {
   kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction";
   status?: string;
   /** Set on a resolved approval record in the transcript. */
-  decision?: "allow" | "always" | "deny" | "abort";
+  decision?: ApprovalDecision;
+  /** Client-only, on a call: see ToolState.approval. */
+  approval?: ApprovalDecision;
   run_id?: string;
   role?: string;
   text?: string;
@@ -453,7 +472,8 @@ export type Snapshot = {
   subagents?: Array<{
     task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string;
     task?: string; title?: string;
-    ended_at?: string | number | null; steps_used?: number; step_budget?: number; total_tokens?: number | null;
+    started_at?: number | null; ended_at?: string | number | null;
+    steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;
     error?: string; result?: string; cost_usd?: number | null;
   }>;

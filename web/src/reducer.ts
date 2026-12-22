@@ -40,7 +40,29 @@ function permissionDecision(status: string, choice: string) {
   return choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow";
 }
 
-/** Keep allow/always/cancel in the transcript; deny is already the failed tool card. */
+/** Notes an answer on the call it was about, so the call's own card shows it. */
+function stampApproval(state: ViewState, pending: Interaction | undefined, event: UiEvent): ViewState {
+  const callId = pending?.kind === "permission" ? pending.call_id : undefined;
+  const approval = permissionDecision(String(event.payload.status ?? ""), String(event.payload.choice ?? ""));
+  if (!callId || !approval) return state;
+  const stamp = <T extends { call_id?: string }>(items: T[]) => (
+    items.map((item) => item.call_id === callId ? { ...item, approval } : item)
+  );
+  const agentId = pending?.agent_task_id;
+  if (agentId) {
+    return {
+      ...state,
+      agents: state.agents?.map((agent) => agent.task_id === agentId ? { ...agent, tools: stamp(agent.tools) } : agent),
+    };
+  }
+  return {
+    ...state,
+    timeline: state.timeline && stamp(state.timeline),
+    active_turn: state.active_turn && { ...state.active_turn, tools: stamp(state.active_turn.tools) },
+  };
+}
+
+/** A line of its own for an answer no call in the transcript can show, such as one about a host a command reached. */
 function permissionRecord(pending: Interaction | undefined, event: UiEvent): TimelineItem | null {
   if (!pending || pending.kind !== "permission") return null;
   const status = String(event.payload.status ?? "");
@@ -216,8 +238,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     const requestId = String(event.payload.request_id ?? "");
     const pending = next.pending_interactions.find((item) => item.request_id === requestId);
     next.pending_interactions = next.pending_interactions.filter((item) => item.request_id !== requestId);
+    next = stampApproval(next, pending, event);
     if (next.timeline) {
-      const record = permissionRecord(pending, event);
+      const onCard = !pending?.agent_task_id
+        && next.timeline.some((item) => item.call_id === pending?.call_id && item.approval);
+      const record = onCard ? null : permissionRecord(pending, event);
       next.timeline = record
         ? [...next.timeline.filter((item) => item.id !== requestId), record]
         : next.timeline.filter((item) => item.kind !== "approval" || item.id !== requestId);

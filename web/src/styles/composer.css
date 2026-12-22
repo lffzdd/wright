@@ -30,7 +30,7 @@
 .composer-wrap .composer {
   margin-left: 0;
 }
-.composer-wrap .run-status { grid-column: 2; }
+.composer-wrap .run-status, .composer-wrap .subagents-bar { grid-column: 2; }
 
 /* ── Composer: one source. Toolbar does not wrap; model and host shrink first. ── */
 .composer-wrap {
@@ -50,6 +50,9 @@
 }
 .composer-wrap .rb-act { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-wrap .rb-act b { font-weight: 500; color: var(--text-primary); }
+.composer-wrap .subagents-bar > svg { flex: none; color: var(--text-muted); }
+.composer-wrap button.rb-act { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.composer-wrap button.rb-act:hover { color: var(--text-primary); }
 .composer-wrap .rb-stop:hover { background: var(--hover); color: var(--text); }
 .composer-wrap .queue:empty { display: none; }
 .environment-choice { display: grid; justify-items: center; gap: 8px; max-width: 640px; width: 100%; }

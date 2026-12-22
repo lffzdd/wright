@@ -15,7 +15,7 @@ html.light .diff-viewer {
 }
 @media (max-width: 1024px) {
   .inspector { position: fixed; top: 38px; bottom: 0; z-index: 25; }
-  .inspector, .inspector.is-closed { right: 0; width: min(var(--inspector-width, 440px), 92vw); flex-basis: auto; transform: translateX(105%); opacity: 1; }
+  .inspector, .inspector.is-closed { right: 0; width: min(max(var(--inspector-width, 440px), 420px), 92vw); flex-basis: auto; transform: translateX(105%); opacity: 1; }
 
 }
 /* The content keeps its full width while the panel narrows, so it slides

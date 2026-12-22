@@ -15,6 +15,7 @@ function argText(args: Record<string, unknown> | undefined, keys: string[]): str
 }
 
 function toolActivity(tool: ToolState): RunActivity {
+  if (tool.name === "spawn_agent") return { key: "web.run.delegating" };
   const args = tool.arguments;
   const path = argText(args, ["path", "file", "file_path", "target", "directory"]);
   switch (toolCategory(tool.name)) {

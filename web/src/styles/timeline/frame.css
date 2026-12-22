@@ -60,7 +60,6 @@
 .timeline .working-indicator,
 .timeline .turn,
 .timeline .system-notice,
-.timeline .subagent-card,
 .timeline .queue-item,
 .timeline .hint.queue-reason,
 .timeline .empty-small,
@@ -110,13 +109,16 @@
 .web-results { max-height: 340px; overflow: auto; }
 
 /* ── .reveal-flash ── */
-.tl-indent.reveal-flash > .tool-card,
-.tl-indent.reveal-flash > :first-child,
-.msg-row.reveal-flash > .msg-card { animation: reveal-flash 2s var(--ease-out); }
+/* What another view jumped to: marked until the reader scrolls, clicks or types, then faded. */
+.tl-indent:is(.reveal-flash, .reveal-fade) > :first-child, .msg-row:is(.reveal-flash, .reveal-fade) > .msg-card {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 7px color-mix(in srgb, var(--accent) 28%, transparent);
+  animation: reveal-in .3s var(--ease-out);
+}
+.tl-indent.reveal-fade > :first-child, .msg-row.reveal-fade > .msg-card {
+  box-shadow: none; animation: reveal-out .5s var(--ease-out);
+}
 @media (prefers-reduced-motion: reduce) {
-  .tl-indent.reveal-flash > .tool-card,
-  .tl-indent.reveal-flash > :first-child,
-  .msg-row.reveal-flash > .msg-card { animation: none; outline: 2px solid var(--accent); }
+  :is(.tl-indent, .msg-row):is(.reveal-flash, .reveal-fade) > * { animation: none; }
 }
 .diff-body > div + div, html.light .tool-card .diff-body > div + div { border-top: 0; }
 .diff-line-old, .diff-line-new { flex-basis: 40px; }
@@ -167,7 +169,7 @@
 
 .timeline .fu svg { color: var(--accent); }
 
-.timeline .perm-done svg, .timeline .auto-ok svg { color: var(--ok); flex: none; }
+:is(.timeline, .subagent-steps) .perm-done svg { color: var(--ok); flex: none; }
 
 .timeline .perm.approval-card { margin: 12px 0; border: 1px solid var(--warning-border); background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--bg-card); border-radius: 12px; padding: 12px 14px 14px; box-shadow: none; max-height: none; }
 

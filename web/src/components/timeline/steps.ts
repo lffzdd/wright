@@ -1,4 +1,5 @@
-import type { ActiveTurn, TimelineItem, ToolState } from "../../types";
+import type { ActiveTurn, PermissionAudit, TimelineItem, ToolState } from "../../types";
+import { approvalOf, refusalOf } from "../cards/PermissionRecord";
 import { planRejection } from "../cards/PlanCard";
 import { toolCategory, type StepCategory } from "../cards/toolKinds";
 
@@ -25,6 +26,8 @@ export type StepSummary = {
   counts: Partial<Record<StepCategory, number>>;
   reasoning: number;
   failed: number;
+  /** Refused, by the person or by a rule: these never ran, so they are not failures. */
+  denied: number;
   running: boolean;
   durationMs: number;
 };
@@ -108,6 +111,9 @@ export function segmentTimeline(items: TimelineItem[]): Segment[] {
     if (item.kind === "approval" && item.phase !== "approved" && item.phase !== "cancelled") continue;
     // A subagent's own approvals show as its steps inside its card, not in the parent's transcript.
     if (item.kind === "approval" && item.interaction?.agent_task_id) continue;
+    // An allowed delegation shows as the subagent's own row; a second line would only repeat its task.
+    if (item.kind === "approval" && item.phase === "approved" && item.interaction?.tool_name === "spawn_agent"
+      && item.decision !== "deny") continue;
     if (!isStepItem(item)) {
       segments.push({ type: "item", item });
       continue;
@@ -127,8 +133,11 @@ export function stepCategory(step: Step): StepCategory | null {
   return step.kind === "reasoning" ? null : toolCategory(step.name, step.toolKind);
 }
 
-export function summarizeSteps(steps: Step[]): StepSummary {
-  const summary: StepSummary = { counts: {}, reasoning: 0, failed: 0, running: false, durationMs: 0 };
+const stepCallId = (step: Step) => step.item?.call_id ?? step.item?.id ?? step.tool?.call_id ?? "";
+
+/** `notFailed` holds the calls whose own row says they did not fail, such as a subagent someone stopped. */
+export function summarizeSteps(steps: Step[], notFailed: ReadonlySet<string> = new Set()): StepSummary {
+  const summary: StepSummary = { counts: {}, reasoning: 0, failed: 0, denied: 0, running: false, durationMs: 0 };
   for (const step of steps) {
     if (typeof step.durationMs === "number") summary.durationMs += step.durationMs;
     const category = stepCategory(step);
@@ -138,7 +147,12 @@ export function summarizeSteps(steps: Step[]): StepSummary {
     }
     summary.counts[category] = (summary.counts[category] ?? 0) + 1;
     // A plan update the plan rules turned down changed nothing and is not a failure.
-    if (step.phase === "failed" && !(category === "plans" && planRejection(step.item?.result?.display ?? step.tool?.display))) summary.failed += 1;
+    const rejectedPlan = category === "plans" && planRejection(step.item?.result?.display ?? step.tool?.display);
+    const audit = (step.item?.result?.permission_audit ?? step.tool?.permission_audit) as PermissionAudit | undefined;
+    const refused = Boolean(refusalOf(step.phase, step.item?.result?.data ?? step.tool?.data));
+    const withdrawn = approvalOf(audit, undefined, refused) === "abort";
+    if (refused) summary.denied += 1;
+    else if (step.phase === "failed" && !withdrawn && !rejectedPlan && !notFailed.has(stepCallId(step))) summary.failed += 1;
     if (step.phase === "planned" || step.phase === "running" || step.phase === "awaiting_approval") summary.running = true;
   }
   return summary;

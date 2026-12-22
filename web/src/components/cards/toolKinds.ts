@@ -1,4 +1,4 @@
-import { ArrowsClockwise, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArrowsClockwise, ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 /** Display titles aligned with backend tool names where possible. */
 const REFERENCE_TOOL_LABELS: Record<string, string> = {
@@ -92,6 +92,7 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
     case "searches": return /glob/.test(lowered) ? FolderSimple : MagnifyingGlass;
     case "reads": return Eye;
     default:
+      if (lowered === "spawn_agent") return ArrowsSplit;
       if (lowered === "ask_user") return ChatCircleDots;
       if (lowered.includes("loop")) return ArrowsClockwise;
       return Wrench;

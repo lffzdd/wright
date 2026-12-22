@@ -578,7 +578,7 @@ it("names the subagent that asks, falling back to its id", () => {
   const ask = { request_id: "r", kind: "permission" as const, tool_name: "shell", agent_task_id: "task-1", agent_depth: 1,
     choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
   const index = new Map([["task-1", { task_id: "task-1", parent_id: "", tool_call_id: "c", depth: 1, status: "running",
-    task: "Run the backend tests", title: "", steps: 0, step_budget: 20, total_tokens: 0, cost_usd: null,
+    task: "Run the backend tests", title: "", steps: 0, step_budget: 20, started_at: null, ended_at: null, total_tokens: 0, cost_usd: null,
     prompt_tokens: null, cache_read_tokens: null, error: "", result: "", content: "", tools: [], live: true }]]);
   const { unmount } = render(<SubagentContext.Provider value={{ index, scope: null }}>
     <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
@@ -590,4 +590,15 @@ it("names the subagent that asks, falling back to its id", () => {
   cleanup();
   render(<InteractionCard sessionId="s" interaction={{ ...ask, agent_task_id: undefined }} respond={vi.fn()} />);
   expect(document.querySelector(".approval-origin")).toBeNull();
+});
+
+it("names the subagent an approval would start, keeping the full task to read", () => {
+  const ask = { request_id: "uuid", kind: "permission" as const, tool_name: "spawn_agent", subject: "Long task text.",
+    risk_flags: ["starts_agent_execution"], choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
+  render(<SubagentContext.Provider value={{ index: new Map(), scope: null, taskTitles: new Map([["Long task text.", "Map routes"]]) }}>
+    <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
+  </SubagentContext.Provider>);
+  expect(screen.getByRole("heading", { name: "Wright wants to start a subagent" })).toBeTruthy();
+  expect(screen.getByText("Map routes")).toBeTruthy();
+  expect(document.querySelector(".perm-target")?.textContent).toBe("Long task text.");
 });

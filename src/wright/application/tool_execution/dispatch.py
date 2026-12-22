@@ -482,6 +482,12 @@ class ToolDispatchService:
             audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
         if permission.prompt is not None:
             audit["request_id"] = permission.prompt.request_id
+        changes = permission.changes
+        if permission.source == "approval" and (
+            changes.session_rules or changes.project_rules or changes.persistent_rules
+        ):
+            # The person's answer also saved a rule; the interface says so on the call.
+            audit["remembered"] = True
         if permission.decision != "allow" and permission.prompt is not None and runtime.is_cancelled():
             # The question was withdrawn because this agent was stopped; nobody refused it.
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")

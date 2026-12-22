@@ -457,9 +457,10 @@ html.dark .outline-tick.active i {
   }
   100% { box-shadow: 0 0 0 2px transparent, 0 0 0 7px transparent; }
 }
-@keyframes reveal-flash-slot {
-  0%, 22% { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-  100% { background: transparent; }
+@keyframes reveal-in { from { box-shadow: 0 0 0 2px transparent, 0 0 0 14px transparent; } }
+@keyframes reveal-out {
+  from { box-shadow: 0 0 0 2px var(--accent), 0 0 0 7px color-mix(in srgb, var(--accent) 28%, transparent); }
+  to { box-shadow: 0 0 0 2px transparent, 0 0 0 7px transparent; }
 }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 

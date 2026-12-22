@@ -79,19 +79,19 @@
 .inspector-body .step-note-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-sm); }
 .inspector-body .step-note-toggle.expanded .step-note { display: block; -webkit-line-clamp: unset; }
 
-/* Subagent rows: status dot, task over its progress, status on the right; each opens its card. */
+/* Subagent rows: status dot, task over its progress, status on the right; each opens its details. */
 .inspector-body .subagent-row {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 6px 0;
   border: 0; background: none; text-align: left; cursor: pointer;
   font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
 }
-.inspector-body .subagent-row:disabled { cursor: default; }
 .inspector-body .subagent-row + .subagent-row {
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
 }
 .inspector-body .subagent-row .status-dot { flex: 0 0 6px; }
 .inspector-body .subagent-row[data-tone="running"] .status-dot { background: var(--accent); }
 .inspector-body .subagent-row[data-tone="ok"] .status-dot { background: var(--ok); }
+.inspector-body .subagent-row[data-tone="warn"] .status-dot { background: var(--warning); }
 .inspector-body .subagent-row[data-tone="failed"] .status-dot { background: var(--danger); }
 .subagent-row-main { display: grid; flex: 1; min-width: 0; }
 .subagent-row-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -101,9 +101,10 @@
 }
 .inspector-body .subagent-row[data-tone="running"] .subagent-row-status { color: var(--accent); }
 .inspector-body .subagent-row[data-tone="ok"] .subagent-row-status { color: var(--ok); }
+.inspector-body .subagent-row[data-tone="warn"] .subagent-row-status { color: var(--warning); }
 .inspector-body .subagent-row[data-tone="failed"] .subagent-row-status { color: var(--danger); }
 .inspector-body .subagent-row > svg { flex: 0 0 auto; color: var(--text-muted); opacity: 0.6; }
-.inspector-body .subagent-row:hover:not(:disabled) .subagent-row-task { color: var(--accent); }
+.inspector-body .subagent-row:hover .subagent-row-task { color: var(--accent); }
 
 /* No boxes inside the panel: sections stand on spacing and hairlines. */
 .inspector-body .goal-card, .inspector-body .policy-card {

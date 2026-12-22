@@ -3,11 +3,12 @@ import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "r
 import { useT } from "../../i18n";
 import type { TimelineItem, ToolState } from "../../types";
 import { RevealCallContext } from "../timeline/revealCall";
-import { PermissionAutoLine, PermissionDoneLine } from "./PermissionRecord";
+import { ApprovalTag, approvalOf, refusalOf, RefusedCall } from "./PermissionRecord";
 import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
 import { compactToolBody, directoryEntryCount, looksLikeTestFailure, searchMatches, webHits } from "./ToolBodies";
+import { FoldedCardsContext } from "./foldedCards";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
@@ -77,9 +78,11 @@ function ToolArg({ family, name, command, pattern, path }: {
 
 export const ToolCard = memo(function ToolCard({
   name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false, audit,
+  approval: stamped,
 }: {
   /** How the permission check decided this call. */
   audit?: ToolState["permission_audit"];
+  approval?: ToolState["approval"];
   enter?: boolean;
   /** Anchors the card so other views can scroll to this call. */
   callId?: string;
@@ -100,6 +103,7 @@ export const ToolCard = memo(function ToolCard({
   const tr = useT();
   const family = toolFamily(name, kind);
   const reveal = useContext(RevealCallContext);
+  const folded = useContext(FoldedCardsContext);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const phaseRef = useRef(phase);
   useEffect(() => {
@@ -118,14 +122,8 @@ export const ToolCard = memo(function ToolCard({
   const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex"]);
   const code = family === "shell" ? exitCode(result, data) : null;
   const metricSource = data && typeof data === "object" ? data as Record<string, unknown> : result;
-  const permission = metricSource?.permission as { decision?: unknown; rule?: string; auto?: boolean } | undefined;
-  const denied = phase === "failed" && permission?.decision === "deny";
-  if (permission?.auto && permission.rule && phase === "succeeded") {
-    return <PermissionAutoLine callId={callId} rule={String(permission.rule)} enter={enter} />;
-  }
-  if (denied) {
-    return <PermissionDoneLine callId={callId} command={command || path || name} decision="deny" enter={enter} />;
-  }
+  const refusal = refusalOf(phase, metricSource);
+  const approval = approvalOf(audit, stamped, Boolean(refusal));
   const planPayload = planCardPayload({ name, phase, display, data: metricSource, args, err: textOf(result?.err) });
   if (planPayload) return <PlanToolCard {...planPayload} enter={enter} callId={callId} />;
   const diffSource = editDiffSource(family, metricSource, display);
@@ -144,17 +142,20 @@ export const ToolCard = memo(function ToolCard({
   const rejection = phase === "failed" && category === "plans" ? planRejection(display) : null;
   // A delegation someone stopped is not a failed call; its subagent card says why.
   const stopped = name === "spawn_agent" && phase === "failed" && metricSource?.status === "cancelled";
-  const failed = !rejection && !stopped && (phase === "failed" || (code !== null && code !== 0));
+  // Neither is a call that was refused, or withdrawn while it waited for an answer: it never ran.
+  const unrun = Boolean(refusal) || (phase === "failed" && (approval === "deny" || approval === "abort"));
+  const failed = !rejection && !stopped && !unrun && (phase === "failed" || (code !== null && code !== 0));
   const refKind = referenceToolKind(name, kind);
   const failedCommand = family === "shell" && phase !== "running" && failed;
-  const open = toggled ?? (!rejection && defaultToolExpanded(phase, family, live, failedCommand));
+  const open = toggled ?? (!folded && !rejection && defaultToolExpanded(phase, family, live, failedCommand));
   const Icon = toolIcon(name, category, refKind);
   const bodyLines = body.split("\n").filter(Boolean);
   const testFailed = family === "shell" && code !== null && code !== 0 && looksLikeTestFailure(body);
   const readRange = category === "reads" && phase !== "failed" && metricSource?.unchanged !== true
     ? lineRange(metricSource) : null;
   const compact = referenceToolCompact(refKind) || (refKind === "tool" && (category === "web" || category === "directories"));
-  const status = stopped ? "cancelled" : cardStatus(phase, failed);
+  let status = stopped ? "cancelled" : cardStatus(phase, failed);
+  if (unrun) status = approval === "abort" ? "cancelled" : "denied";
   const metaParts: ReactNode[] = [];
   if (family === "edit") {
     const { added, deleted } = editCounts(diffSource, bodyLines);
@@ -192,10 +193,9 @@ export const ToolCard = memo(function ToolCard({
         <ToolArg family={family} name={name} command={command} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
-          {audit?.reason_code === "permission.read_only_command"
-            && <span className="auto-pill">{tr("web.tool.read_only_auto")}</span>}
+          <ApprovalTag approval={approval} />
           {stopped && <span className="denied-pill">{tr("web.subagent.status.cancelled")}</span>}
-          {phase === "failed" && code === null && !rejection && !stopped
+          {phase === "failed" && code === null && !rejection && !stopped && !unrun
             && <span className="fail-pill">{tr("web.status.failed")}</span>}
           {metaParts.map((part, index) => <span key={index} className="tool-meta-part">{part}</span>)}
         </span>
@@ -203,7 +203,8 @@ export const ToolCard = memo(function ToolCard({
         <CaretRight size={14} className="tool-chev" aria-hidden="true" />
       </button>
       {open && <div className={`tool-card-body tool-body${failed ? " failed" : ""}`}>
-        <ToolCardBody view={view} />
+        {refusal ? <RefusedCall refusal={refusal} byPerson={approval === "deny"} args={args} />
+          : <ToolCardBody view={view} />}
       </div>}
     </section>
   </div>;
@@ -235,6 +236,7 @@ function timelineTool(item: TimelineItem): ToolState {
     display: envelope ? result.display : undefined,
     err: envelope ? textOf(result.err) : undefined,
     permission_audit: envelope ? result.permission_audit as ToolState["permission_audit"] : undefined,
+    approval: item.approval,
   };
 }
 
@@ -264,7 +266,7 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   if (planPayload) return <PlanToolCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={item.id} callId={tool.call_id} name={tool.name} phase={item.phase} args={tool.arguments}
     result={data} display={tool.display} duration={item.duration_ms} output={toolOutput(tool)} kind={item.kind}
-    sessionId={sessionId} enter={enter} live={live} audit={tool.permission_audit} />;
+    sessionId={sessionId} enter={enter} live={live} audit={tool.permission_audit} approval={tool.approval} />;
 }
 
 export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: boolean, live?: boolean) {
@@ -278,5 +280,5 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   if (planPayload) return <PlanToolCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={tool.call_id} callId={tool.call_id} name={tool.name} phase={tool.phase} args={tool.arguments}
     data={tool.data} display={tool.display} output={toolOutput(tool)} sessionId={sessionId} enter={enter}
-    live={live} audit={tool.permission_audit} />;
+    live={live} audit={tool.permission_audit} approval={tool.approval} />;
 }

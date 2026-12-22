@@ -103,9 +103,12 @@ export function useStickyScroll(
   return { stuck, onScroll, toBottom };
 }
 
-/** How long a revealed tool card stays highlighted, and how long a miss notice stays up. */
-const REVEAL_FLASH_MS = 2000;
+/** How long a highlight takes to fade, and how long a miss notice stays up. */
+const REVEAL_FADE_MS = 500;
 const REVEAL_MISS_MS = 3000;
+/** Frames the target must stand still to count as settled, and the most a reveal spends getting there. */
+const STILL_FRAMES = 5;
+const REVEAL_FRAMES = 300;
 
 const escapeAttr = (value: string) => value.replace(/["\\]/g, "\\$&");
 
@@ -119,25 +122,61 @@ function revealSelectors(reveal: RevealCall) {
   return { exact, fallback };
 }
 
-/** Scrolls to, and flashes, the element a reveal asks for; says when it could not be found. */
+/** Input that means the reader has moved on from what was revealed. */
+const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * Scrolls to the element a reveal asks for and highlights it once it is in view, until the reader
+ * scrolls, clicks or types. Says when it could not be found.
+ */
 export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal: RevealCall | null) {
   const [missed, setMissed] = useState(false);
   useEffect(() => {
     if (!reveal) return;
-    let flashTimer: number | undefined;
     let missTimer: number | undefined;
+    let fadeTimer: number | undefined;
     let frame = 0;
+    let shown: HTMLElement | undefined;
     const { exact, fallback } = revealSelectors(reveal);
+    const later = (run: () => void) => { frame = window.requestAnimationFrame(run); };
+    const stopListening = () => READER_INPUT.forEach((name) => window.removeEventListener(name, release, true));
+    // The reader took over: stop scrolling for them, and let the highlight fade.
+    const release = () => {
+      stopListening();
+      window.cancelAnimationFrame(frame);
+      const target = shown;
+      if (!target) return;
+      target.classList.replace("reveal-flash", "reveal-fade");
+      fadeTimer = window.setTimeout(() => target.classList.remove("reveal-fade"), REVEAL_FADE_MS);
+    };
+    const land = (target: HTMLElement) => {
+      shown = target;
+      target.classList.remove("reveal-fade");
+      target.classList.add("reveal-flash");
+    };
+    // What is around the target may still unfold or load, before and during the scroll. So go once it
+    // stands still, and when the scroll has stopped, look again whether it is where it should be.
+    const settle = (
+      node: HTMLElement, target: HTMLElement, last: { offset: number; still: number }, frames: number,
+    ) => {
+      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      const still = Math.abs(offset - last.offset) < 0.5 ? last.still + 1 : 0;
+      const next = (count: number) => later(() => settle(node, target, { offset, still: count }, frames - 1));
+      if (still < STILL_FRAMES && frames > 0) return next(still);
+      const furthest = Math.max(0, node.scrollHeight - node.clientHeight);
+      const top = Math.min(furthest, Math.max(0, offset + node.scrollTop - node.clientHeight / 3));
+      if (Math.abs(top - node.scrollTop) < 2 || frames <= 0) return land(target);
+      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: "smooth" });
+      else node.scrollTop = top;
+      next(0);
+    };
     // A step group opened for this reveal renders its cards a frame or two later.
     const attempt = (tries: number) => {
       const node = scroller.current;
       // The exact element first; once the retries run out, the turn's prompt.
       const find = (selector: string) => selector ? node?.querySelector<HTMLElement>(selector) ?? null : null;
       const target = find(exact) ?? (tries === 0 || !exact ? find(fallback) : null);
-      if (!target && tries > 0) {
-        frame = window.requestAnimationFrame(() => attempt(tries - 1));
-        return;
-      }
+      if (!target && tries > 0) return later(() => attempt(tries - 1));
       if (!node || !target) {
         setMissed(true);
         missTimer = window.setTimeout(() => setMissed(false), REVEAL_MISS_MS);
@@ -146,20 +185,16 @@ export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal
       setMissed(false);
       // Same as an outline jump: leave the bottom so new output does not pull the view away.
       node.dispatchEvent(new Event("tocjump"));
-      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
-      const top = Math.max(0, offset + node.scrollTop - node.clientHeight / 3);
-      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: "smooth" });
-      else node.scrollTop = top;
-      target.classList.remove("reveal-flash");
-      void target.offsetWidth;
-      target.classList.add("reveal-flash");
-      flashTimer = window.setTimeout(() => target.classList.remove("reveal-flash"), REVEAL_FLASH_MS);
+      settle(node, target, { offset: Infinity, still: 0 }, REVEAL_FRAMES);
     };
-    frame = window.requestAnimationFrame(() => attempt(3));
+    READER_INPUT.forEach((name) => window.addEventListener(name, release, { capture: true, passive: true }));
+    later(() => attempt(3));
     return () => {
+      stopListening();
       window.cancelAnimationFrame(frame);
-      window.clearTimeout(flashTimer);
       window.clearTimeout(missTimer);
+      window.clearTimeout(fadeTimer);
+      shown?.classList.remove("reveal-flash", "reveal-fade");
     };
   }, [reveal, scroller]);
   return missed;

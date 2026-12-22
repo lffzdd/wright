@@ -1,7 +1,7 @@
 import { ReasoningRow } from "../cards/Messages";
 import { toolCardFromState, toolCardFromTimeline } from "../cards/ToolCard";
 import type { Step } from "./steps";
-import { SubagentProgress } from "./SubagentProgress";
+import { SubagentGroup } from "./SubagentGroup";
 
 export type { RevealCall } from "./revealCall";
 export { RevealCallContext } from "./revealCall";
@@ -14,12 +14,19 @@ function StepRow({ step, sessionId, enter, live, thinking }: {
   if (step.kind === "reasoning") {
     return <ReasoningRow text={step.item?.text || ""} durationMs={step.durationMs} enter={enter} live={thinking} contextId={reasoningId} />;
   }
-  const card = step.item ? toolCardFromTimeline(step.item, sessionId, enter, live)
+  return step.item ? toolCardFromTimeline(step.item, sessionId, enter, live)
     : toolCardFromState(step.tool!, sessionId, enter, live);
-  const callId = step.item ? step.item.call_id || step.item.id : step.tool?.call_id;
-  if (step.name !== "spawn_agent" || !callId) return card;
-  // A delegation's own work sits right under the call that started it.
-  return <>{card}<SubagentProgress callId={callId} /></>;
+}
+
+/** Runs of steps that show as one block: consecutive delegations together, anything else alone. */
+function blocks(steps: Step[]): Step[][] {
+  const result: Step[][] = [];
+  for (const step of steps) {
+    const last = result.at(-1);
+    if (step.name === "spawn_agent" && last?.[0].name === "spawn_agent") last.push(step);
+    else result.push([step]);
+  }
+  return result;
 }
 
 /**
@@ -36,9 +43,12 @@ export function StepGroup({ steps, live, thinkingId, sessionId, entering }: {
 }) {
   // No wrapper element: timeline subgrid expects `.tl-indent` as direct rows (`grid-column: 2`).
   return <>
-    {steps.map((step) => <StepRow
-      key={step.key} step={step} sessionId={sessionId} enter={entering(step.key)} live={live}
-      thinking={live && step.kind === "reasoning" && step.item?.id === thinkingId}
-    />)}
+    {blocks(steps).map((block) => {
+      const [step] = block;
+      const shared = { sessionId, enter: entering(step.key), live };
+      if (step.name === "spawn_agent") return <SubagentGroup key={step.key} steps={block} {...shared} />;
+      return <StepRow key={step.key} step={step} {...shared}
+        thinking={live && step.kind === "reasoning" && step.item?.id === thinkingId} />;
+    })}
   </>;
 }
