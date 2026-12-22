@@ -12,8 +12,8 @@ import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
-import { SubagentPanel } from "./SubagentDetail";
-import { TaskOverview, type OverviewRow } from "./TaskOverview";
+import { OverviewPanel } from "./OverviewPanel";
+import type { OverviewRow } from "./TaskOverview";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
@@ -64,7 +64,7 @@ function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
-  terminal,
+  terminal, terminalToggle,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -86,6 +86,7 @@ export function Inspector({
   showMessage?: (target: MessageTarget) => void;
   /** The terminal, when it is docked in the inspector's lower part. */
   terminal?: ReactNode;
+  terminalToggle?: ReactNode;
 }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
@@ -335,11 +336,9 @@ export function Inspector({
     <div className="inspector-inner in-inner">
     <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
       onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
-      onSplit={() => setSplit(!split)} />
-    {tab === "task" && <SubagentPanel state={state} taskId={subagentId} onOpen={setSubagentId}
-      onShow={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))}>
-      <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab} onOpenSubagent={setSubagentId} />
-    </SubagentPanel>}
+      onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
+    {tab === "task" && <OverviewPanel state={state} live={livePlan} rows={overviewRows} subagentId={subagentId}
+      onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback} />}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}

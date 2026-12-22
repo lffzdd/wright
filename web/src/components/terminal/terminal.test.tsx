@@ -16,7 +16,7 @@ vi.mock("./ShellView", () => ({
 }));
 
 const call = (overrides: Partial<ShellCall>): ShellCall => ({
-  callId: "c1", command: "npm test", phase: "succeeded", code: 0, output: "ok", durationMs: 1200, ...overrides,
+  callId: "c1", command: "npm test", phase: "succeeded", code: 0, output: "ok", durationMs: 1200, refused: false, ...overrides,
 });
 
 function shellsStub(overrides: Partial<UserShells> = {}): UserShells {
@@ -52,6 +52,12 @@ describe("AgentCommands", () => {
     expect(onFix).toHaveBeenCalledWith(expect.objectContaining({ command: "pytest", code: 1 }));
     fireEvent.click(screen.getByRole("button", { name: "Run in a shell" }));
     expect(onRun).toHaveBeenCalledWith("pytest");
+  });
+
+  it("does not offer to fix a command the person refused", () => {
+    render(<AgentCommands onFix={vi.fn()} calls={[call({ phase: "failed", code: null, refused: true })]} />);
+    expect(screen.getByText("Denied")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ask agent to fix" })).toBeNull();
   });
 
   it("says when the agent has not run anything", () => {
@@ -149,12 +155,27 @@ describe("useTerminalPanel", () => {
 
   it("opens the inspector when the terminal moves into it", () => {
     const openInspector = vi.fn();
-    const { result } = renderHook(() => useTerminalPanel("bottom", false, openInspector));
+    const { result } = renderHook(() => useTerminalPanel("bottom", false, { open: openInspector, close: vi.fn() }));
     act(() => result.current.switchDock());
     expect(result.current.placement).toBe("inspector");
     expect(openInspector).toHaveBeenCalledTimes(1);
     act(() => result.current.switchDock());
     expect(openInspector).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows where it opens: the inspector, or on narrow screens the page the inspector covers", () => {
+    const inspector = { open: vi.fn(), close: vi.fn() };
+    const wide = renderHook(() => useTerminalPanel("right", false, inspector));
+    act(() => wide.result.current.toggle());
+    expect(wide.result.current.open).toBe(true);
+    expect(inspector.open).toHaveBeenCalledTimes(1);
+    act(() => wide.result.current.toggle());
+    expect(inspector.open).toHaveBeenCalledTimes(1);
+
+    const narrow = renderHook(() => useTerminalPanel("right", true, inspector));
+    act(() => narrow.result.current.toggle());
+    expect(inspector.close).toHaveBeenCalledTimes(1);
+    expect(inspector.open).toHaveBeenCalledTimes(1);
   });
 
   it("offers no dock button where the terminal can only sit at the bottom", () => {

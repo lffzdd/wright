@@ -105,7 +105,7 @@ describe("revealing a subagent", () => {
     const { container, rerender } = render(<Timeline state={state} revealCall={null} />);
     rerender(<Timeline state={state} revealCall={{ callId: "call-spawn", agentTaskId: "task-9", request: 1 }} />);
     const target = container.querySelector('[data-agent-task-id="task-9"]') as HTMLElement;
-    await waitFor(() => expect(target.classList.contains("reveal-flash")).toBe(true));
+    await waitFor(() => expect(target.querySelector("[data-reveal]")).toBeTruthy());
     // The highlight is styled for this outer element, the same one every tool card has.
     expect(target.classList.contains("tl-indent")).toBe(true);
     expect(target.querySelector(".subagent-card.open")).toBeTruthy();
@@ -734,7 +734,7 @@ describe("revealing a tool call", () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => { scroller.scrollTop = options.top ?? 0; });
     scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
     rerender(view(state, { callId: "c2", request: 1 }));
-    await waitFor(() => expect(container.querySelector('[data-call-id="c2"]')?.classList.contains("reveal-flash")).toBe(true));
+    await waitFor(() => expect(container.querySelector('[data-call-id="c2"] > [data-reveal]')).toBeTruthy());
     expect(scrollTo).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(800);
   });

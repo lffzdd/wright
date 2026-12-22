@@ -1,10 +1,7 @@
 import { CaretRight, Check } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
-import { subagentIndex, subagentTitle, type SubagentInfo } from "../timeline/subagentIndex";
-import { subagentProgress, subagentStatus, subagentTone } from "../timeline/subagentText";
-import { useNow } from "../ui/useNow";
 import type { InspectorTab } from "./InspectorTabs";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
@@ -126,50 +123,20 @@ function PlanSteps({ state, live }: { state: ViewState; live: boolean }) {
   </section>;
 }
 
-/** The Overview tab: the goal, the plan, where each detail tab stands, and spawned subagents. */
-/**
- * Every subagent of the session, from the same index as the rows in the conversation:
- * status, task and progress, each opening its details here.
- */
-function SubagentList({ index, onOpen }: {
-  index: Map<string, SubagentInfo>; onOpen: (taskId: string) => void;
-}) {
-  const tr = useT();
-  const agents = [...index.values()];
-  const now = useNow(agents.some((agent) => agent.status === "running"));
-  return <section className="goal-card">
-    <div className="card-kicker"><span>{tr("web.subagents")}</span>
-      <span>{tr("web.spawned_count", { count: agents.length })}</span></div>
-    {agents.map((agent) => {
-      const progress = subagentProgress(agent, tr, now);
-      return <button type="button" className="subagent-row" key={agent.task_id} data-tone={subagentTone(agent)}
-        onClick={() => onOpen(agent.task_id)} title={agent.task}>
-        <span className="status-dot" aria-hidden="true" />
-        <span className="subagent-row-main">
-          <span className="subagent-row-task">{subagentTitle(agent)}</span>
-          {progress && <span className="subagent-row-meta">{progress}</span>}
-        </span>
-        <span className="subagent-row-status">{tr(`web.subagent.status.${subagentStatus(agent)}`)}</span>
-        <CaretRight size={11} weight="bold" aria-hidden="true" />
-      </button>;
-    })}
-  </section>;
-}
-
-export function TaskOverview({ state, live, rows, onTab, onOpenSubagent }: {
+/** The Overview tab: the goal, the plan, where each detail tab stands, and what ran: subagents and commands. */
+export function TaskOverview({ state, live, rows, onTab, activity }: {
   state: ViewState;
   /** The session is running now, so a running step's time counts up. */
   live: boolean;
   rows: OverviewRow[];
   onTab: (tab: InspectorTab) => void;
-  /** Shows a subagent's details in place of the overview. */
-  onOpenSubagent: (taskId: string) => void;
+  /** The subagents and commands that ran, if any. */
+  activity: ReactNode;
 }) {
   const tr = useT();
   const waitText = useWaitText();
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
-  const subagents = subagentIndex(state.agents, state.subagents, state.pending_interactions);
   const goal = state.plan.objective || state.session.user_goal;
   return <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task"
     aria-labelledby="inspector-tab-task">
@@ -195,8 +162,8 @@ export function TaskOverview({ state, live, rows, onTab, onOpenSubagent }: {
         </button>)}
       </div>
     </section>
-    {subagents.size > 0 && <SubagentList index={subagents} onOpen={onOpenSubagent} />}
-    {!steps.length && !subagents.size
+    {activity}
+    {!steps.length && !activity
       && <p className="in-empty inspector-task-empty">{tr("web.inspector_task_empty")}</p>}
   </div>;
 }

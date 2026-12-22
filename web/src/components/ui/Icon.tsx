@@ -9,6 +9,7 @@ const ICONS = {
     <path d="M14 3v5h5M12 12v6M9 15h6" /></>,
   edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></>,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  locate: <><circle cx="12" cy="12" r="6.5" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /></>,
   check: <><path d="M20 6 9 17l-5-5" /></>,
   x: <><path d="M18 6 6 18M6 6l12 12" /></>,
   chevron: <><path d="m9 18 6-6-6-6" /></>,

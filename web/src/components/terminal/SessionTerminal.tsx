@@ -1,8 +1,6 @@
-import { useMemo } from "react";
-import { useT } from "../../i18n";
 import type { TerminalPanelState } from "../../app/useTerminalPanel";
 import type { ViewState } from "../../types";
-import { isShellItem, shellCallFromTimeline, type ShellCall } from "../cards/ToolCard";
+import { useAgentCalls } from "./agentCalls";
 import { TerminalPanel } from "./TerminalPanel";
 import { useUserShells } from "./useUserShells";
 
@@ -15,14 +13,7 @@ export function SessionTerminal({ panel, projectId, state, onShow, onAsk }: {
   /** Adds text to the composer. */
   onAsk?: (text: string) => void;
 }) {
-  const tr = useT();
   const shells = useUserShells(projectId);
-  const timeline = state.timeline;
-  const calls = useMemo(() => (timeline ?? [])
-    .filter(isShellItem)
-    .map(shellCallFromTimeline), [timeline]);
-  const onFix = onAsk ? (call: ShellCall) => onAsk(tr("web.terminal.fix_prompt", {
-    command: call.command, code: call.code ?? "?",
-  })) : undefined;
+  const { calls, onFix } = useAgentCalls(state, onAsk);
   return <TerminalPanel panel={panel} shells={shells} calls={calls} onShow={onShow} onFix={onFix} />;
 }

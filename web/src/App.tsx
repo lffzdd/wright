@@ -36,6 +36,7 @@ import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WI
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
+import { TerminalToggle } from "./components/terminal/TerminalToggle";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
 import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
@@ -94,8 +95,7 @@ export default function App() {
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
   const ui = consoleSettings(settingsView);
-  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, openInspector);
-  const toggleTerminal = () => { if (!terminal.open && terminal.placement === "inspector") openInspector(); terminal.toggle(); };
+  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
   useEffect(() => {
     document.documentElement.dataset.accent = ui.accent;
     document.documentElement.dataset.mono = ui.monoFont;
@@ -127,7 +127,7 @@ export default function App() {
     cancelTurn: () => { cancelTurn().catch(() => undefined); },
     toggleSidebar: toggleRail,
     toggleInspector,
-    toggleTerminal,
+    toggleTerminal: terminal.toggle,
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
@@ -207,6 +207,8 @@ export default function App() {
   };
   const terminalNode = state && selected && terminal.open ? <SessionTerminal panel={terminal} state={state}
     projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt} /> : null;
+  const terminalToggle = state && <TerminalToggle state={state} open={terminal.open} shellBusy={shellsBusy}
+    onToggle={terminal.toggle} />;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
@@ -298,7 +300,7 @@ export default function App() {
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
             onRename={(title) => renameSession(state.session, title)}
-            terminalOpen={terminal.open} toggleTerminal={toggleTerminal} shellBusy={shellsBusy}
+            terminalToggle={terminalToggle}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
           <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
@@ -371,7 +373,7 @@ export default function App() {
       ) : null}
       {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
         respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} subagentRequest={focus.subagentFocus} close={closeInspector} showCall={(callId) => showMessage({ callId })}
-        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null}
+        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
         onResume={actions.resumeSelected} onFeedback={appendPrompt} onReference={(path) => toComposer((current) => {
         const references = current.references ?? [];
         if (references.some((item) => item.path === path)) return current;

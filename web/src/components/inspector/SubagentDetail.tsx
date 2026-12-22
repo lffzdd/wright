@@ -10,7 +10,7 @@ import { StopSubagents } from "../timeline/StopSubagent";
 import { SubagentCallData } from "../timeline/SubagentCall";
 import { SubagentGlyph } from "../timeline/SubagentGlyph";
 import {
-  ancestorsOf, SubagentContext, subagentTitle, useSubagentView, type SubagentInfo,
+  subagentCard, SubagentContext, subagentTitle, useSubagentView, type SubagentInfo,
 } from "../timeline/subagentIndex";
 import { SubagentStepList } from "../timeline/SubagentStepList";
 import {
@@ -113,8 +113,7 @@ export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
   const { data, failed } = useSubagentTimeline(agent, true);
   const { session_id: sessionId, active } = state.session;
   const parent = index.get(agent.parent_id);
-  // Only a subagent the session itself started has a row in the conversation.
-  const top = index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent;
+  const card = subagentCard(index, agent);
   const answer = subagentAnswer(agent);
   const now = useNow(agent.status === "running");
   const reason = stopReason(agent, tr);
@@ -125,8 +124,8 @@ export function SubagentDetail({ state, agent, index, onOpen, onShow }: {
         <button type="button" className="text-button" onClick={() => onOpen(parent?.task_id ?? null)}>
           <CaretLeft size={12} aria-hidden="true" />{parent ? subagentTitle(parent) : tr("web.tab.task")}
         </button>
-        {onShow && top.tool_call_id && <button type="button" className="text-button"
-          onClick={() => onShow(top.tool_call_id, top.task_id)}>{tr("web.subagent.show_in_chat")}</button>}
+        {onShow && card && <button type="button" className="text-button"
+          onClick={() => onShow(card.callId, card.agentTaskId)}>{tr("web.subagent.show_in_chat")}</button>}
       </div>
       <h3>{subagentTitle(agent)}</h3>
       <div className="subagent-detail-state" data-status={subagentTone(agent)}>

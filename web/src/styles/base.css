@@ -448,3 +448,10 @@ html[data-calm] *, html[data-calm] *::before, html[data-calm] *::after {
 
 /* Cache hit share next to token counts; amber when a large input was barely cached. */
 .cache-rate[data-low] { color: var(--amber); }
+
+/* Where a jump landed, in any view (`markRevealed`): a ring until the reader moves on, then it fades. */
+[data-reveal] { outline: 2px solid var(--accent); outline-offset: 0; animation: reveal-in .3s var(--ease-out); }
+[data-reveal="fade"] { animation: reveal-out .5s var(--ease-out) both; }
+@keyframes reveal-in { from { outline-color: transparent; outline-offset: 8px; } }
+@keyframes reveal-out { to { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { [data-reveal] { animation: none; } }

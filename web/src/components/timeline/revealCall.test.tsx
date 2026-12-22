@@ -7,14 +7,14 @@ afterEach(cleanup);
 /** A 300px view of a long page with one call at `place`, which the test can move; scrolls are instant. */
 function page(place: number) {
   const node = document.createElement("div");
-  node.innerHTML = '<div data-call-id="c1"></div>';
+  node.innerHTML = '<div data-call-id="c1"><section></section></div>';
   const at = { place };
   const seen: Array<{ top: number; marked: boolean }> = [];
   Object.defineProperties(node, { clientHeight: { value: 300 }, scrollHeight: { value: 5000 } });
   const target = node.firstElementChild as HTMLElement;
   target.getBoundingClientRect = () => ({ top: at.place - node.scrollTop }) as DOMRect;
   node.scrollTo = ((options: ScrollToOptions) => {
-    seen.push({ top: options.top ?? 0, marked: target.classList.contains("reveal-flash") });
+    seen.push({ top: options.top ?? 0, marked: target.querySelector("[data-reveal=on]") !== null });
     node.scrollTop = options.top ?? 0;
     // Its turn unfolds while the page scrolls.
     if (seen.length === 1) at.place += 800;
@@ -24,7 +24,7 @@ function page(place: number) {
   renderHook(() => useRevealCall(scroller, reveal));
   return { node, target, seen };
 }
-const marked = (target: HTMLElement) => target.classList.contains("reveal-flash");
+const marked = (target: HTMLElement) => target.querySelector("[data-reveal=on]") !== null;
 
 it("goes to where a call ends up, and marks it only once it is there", async () => {
   const { node, target, seen } = page(1000);

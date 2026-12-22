@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { setLocale } from "../../i18n";
@@ -66,9 +66,9 @@ describe("Inspector subagent list", () => {
     const showMessage = vi.fn();
     render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
     const row = screen.getByRole("button", { name: /Read the backend routes/ });
-    expect(row.dataset.tone).toBe("ok");
-    expect(row.textContent).toContain("3 steps · 12k tokens");
-    expect(row.textContent).toContain("Completed");
+    expect(row.closest<HTMLElement>("[data-tone]")!.dataset.tone).toBe("ok");
+    expect(row.textContent).toContain("3 steps");
+    expect(row.title).toContain("Completed · 3 steps · 12k tokens");
     fireEvent.click(row);
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
@@ -83,8 +83,8 @@ describe("Inspector subagent cache share", () => {
     state.agents = [{ task_id: "task-2", depth: 1, content: "", tools: [], status: "running", total_tokens: 21000,
       prompt_tokens: 20000, cache_read_tokens: 2000, tool_call_id: "call-live", task: "Live" }];
     render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /Saved/ }).textContent).toContain("90% cached");
-    expect(screen.getByRole("button", { name: /Live/ }).textContent).toContain("10% cached");
+    expect(screen.getByRole("button", { name: /Saved/ }).title).toContain("90% cached");
+    expect(screen.getByRole("button", { name: /Live/ }).title).toContain("10% cached");
   });
 });
 
@@ -103,7 +103,7 @@ describe("Inspector nested subagent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Top" }));
     expect(screen.getByRole("heading", { name: "Top" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
-    expect(screen.getByText("2 spawned")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Subagents" })).toBeTruthy();
   });
 });
 
@@ -475,5 +475,67 @@ describe("Inspector files, context and visibility", () => {
     expect(panel.classList.contains("is-closed")).toBe(true);
     expect(panel.hasAttribute("inert")).toBe(true);
     expect(screen.queryByRole("tab", { name: "Task" })).toBeNull();
+  });
+});
+
+describe("Inspector overview activity", () => {
+  const subagents = Array.from({ length: 7 }, (_, index) => ({
+    task_id: `task-${index}`, parent_id: null, tool_call_id: `spawn-${index}`, depth: 1, task: `Job ${index}`,
+    status: index === 0 ? "running" : "completed",
+  }));
+  const shell = (index: number, code: number) => ({
+    id: `t${index}`, kind: "shell", name: "shell", call_id: `call-${index}`, phase: code ? "failed" : "succeeded",
+    arguments: { command: `step ${index}` }, result: { data: { exit_code: code } }, output: `output ${index}`, duration_ms: 40,
+  });
+  const names = (region: string) => [...screen.getByRole("region", { name: region })
+    .querySelectorAll(".activity-name")].map((node) => node.textContent);
+
+  it("lists every subagent, running first, then newest, and each opens its details and back", () => {
+    const state = view();
+    state.subagents = subagents;
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    const all = ["Job 0", "Job 6", "Job 5", "Job 4", "Job 3", "Job 2", "Job 1"];
+    expect(names("Subagents")).toEqual(all);
+
+    const list = () => document.querySelector<HTMLElement>(".activity-list")!;
+    list().scrollTop = 120;
+    fireEvent.scroll(list());
+    fireEvent.click(screen.getByRole("button", { name: /Job 1/ }));
+    expect(screen.getByRole("heading", { name: "Job 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(names("Subagents")).toEqual(all);
+    expect(list().scrollTop).toBe(120);
+  });
+
+  it("shows the agent's commands, and opens one in place with its output, its place in the chat and the fix", () => {
+    const state = view();
+    state.timeline = [shell(1, 0), shell(2, 3)] as unknown as ViewState["timeline"];
+    const showMessage = vi.fn();
+    const onFeedback = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage}
+      onFeedback={onFeedback} />);
+    expect(names("Shell commands")).toEqual(["step 2", "step 1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /step 2.*exit code 3/ }));
+    expect(screen.getByText("output 2")).toBeTruthy();
+    expect(screen.queryByText("output 1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ask agent to fix" }));
+    expect(onFeedback).toHaveBeenCalledWith(expect.stringContaining("step 2"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Show in conversation" })[0]);
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-2" });
+  });
+
+  it("locates a nested subagent at the card of the one the session started", () => {
+    const state = view();
+    state.subagents = [
+      { task_id: "task-1", parent_id: null, tool_call_id: "call-spawn", depth: 1, status: "completed", task: "Top" },
+      { task_id: "task-2", parent_id: "task-1", tool_call_id: "child", depth: 2, status: "completed", task: "Nested" },
+    ];
+    const showMessage = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
+    const item = screen.getByRole("button", { name: /Nested/ }).closest<HTMLElement>(".activity-item")!;
+    fireEvent.click(within(item).getByRole("button", { name: "Show in conversation" }));
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });
+    expect(names("Subagents")).toHaveLength(2);
   });
 });

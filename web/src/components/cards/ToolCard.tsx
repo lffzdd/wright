@@ -240,7 +240,7 @@ function timelineTool(item: TimelineItem): ToolState {
   };
 }
 
-/** What the terminal's Agent tab shows for one shell call in the transcript. */
+/** What the terminal's Agent tab and the overview show for one shell call in the transcript. */
 export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item.name === "shell";
 
 export function shellCallFromTimeline(item: TimelineItem) {
@@ -250,6 +250,7 @@ export function shellCallFromTimeline(item: TimelineItem) {
   return {
     callId: tool.call_id, command: typeof command === "string" ? command : "", phase: item.phase ?? "",
     code: exitCode(data, null), output: toolOutput(tool), durationMs: item.duration_ms ?? null,
+    refused: Boolean(refusalOf(item.phase, tool.data)),
   };
 }
 export type ShellCall = ReturnType<typeof shellCallFromTimeline>;

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { markRevealed, onReaderInput } from "../ui/revealMark";
 import type { RevealCall } from "./StepGroup";
 
 const ENTER_MS = 400;
@@ -103,8 +104,7 @@ export function useStickyScroll(
   return { stuck, onScroll, toBottom };
 }
 
-/** How long a highlight takes to fade, and how long a miss notice stays up. */
-const REVEAL_FADE_MS = 500;
+/** How long a miss notice stays up. */
 const REVEAL_MISS_MS = 3000;
 /** Frames the target must stand still to count as settled, and the most a reveal spends getting there. */
 const STILL_FRAMES = 5;
@@ -122,8 +122,11 @@ function revealSelectors(reveal: RevealCall) {
   return { exact, fallback };
 }
 
-/** Input that means the reader has moved on from what was revealed. */
-const READER_INPUT = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+/** The card inside a row; the row itself is wider than what it shows. */
+function revealedCard(row: HTMLElement): HTMLElement {
+  const card = row.querySelector<HTMLElement>(":scope > .msg-card") ?? row.firstElementChild;
+  return card instanceof HTMLElement ? card : row;
+}
 
 /**
  * Scrolls to the element a reveal asks for and highlights it once it is in view, until the reader
@@ -134,26 +137,11 @@ export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal
   useEffect(() => {
     if (!reveal) return;
     let missTimer: number | undefined;
-    let fadeTimer: number | undefined;
     let frame = 0;
-    let shown: HTMLElement | undefined;
+    let unmark: (() => void) | undefined;
     const { exact, fallback } = revealSelectors(reveal);
     const later = (run: () => void) => { frame = window.requestAnimationFrame(run); };
-    const stopListening = () => READER_INPUT.forEach((name) => window.removeEventListener(name, release, true));
-    // The reader took over: stop scrolling for them, and let the highlight fade.
-    const release = () => {
-      stopListening();
-      window.cancelAnimationFrame(frame);
-      const target = shown;
-      if (!target) return;
-      target.classList.replace("reveal-flash", "reveal-fade");
-      fadeTimer = window.setTimeout(() => target.classList.remove("reveal-fade"), REVEAL_FADE_MS);
-    };
-    const land = (target: HTMLElement) => {
-      shown = target;
-      target.classList.remove("reveal-fade");
-      target.classList.add("reveal-flash");
-    };
+    const land = (target: HTMLElement) => { unmark = markRevealed(revealedCard(target)); };
     // What is around the target may still unfold or load, before and during the scroll. So go once it
     // stands still, and when the scroll has stopped, look again whether it is where it should be.
     const settle = (
@@ -187,14 +175,14 @@ export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal
       node.dispatchEvent(new Event("tocjump"));
       settle(node, target, { offset: Infinity, still: 0 }, REVEAL_FRAMES);
     };
-    READER_INPUT.forEach((name) => window.addEventListener(name, release, { capture: true, passive: true }));
+    // The reader took over: stop scrolling for them.
+    const stopWaiting = onReaderInput(() => window.cancelAnimationFrame(frame));
     later(() => attempt(3));
     return () => {
-      stopListening();
+      stopWaiting();
       window.cancelAnimationFrame(frame);
       window.clearTimeout(missTimer);
-      window.clearTimeout(fadeTimer);
-      shown?.classList.remove("reveal-flash", "reveal-fade");
+      unmark?.();
     };
   }, [reveal, scroller]);
   return missed;

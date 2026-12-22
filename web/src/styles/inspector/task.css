@@ -79,33 +79,6 @@
 .inspector-body .step-note-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--radius-sm); }
 .inspector-body .step-note-toggle.expanded .step-note { display: block; -webkit-line-clamp: unset; }
 
-/* Subagent rows: status dot, task over its progress, status on the right; each opens its details. */
-.inspector-body .subagent-row {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 6px 0;
-  border: 0; background: none; text-align: left; cursor: pointer;
-  font: var(--text-sm)/1.4 var(--font-sans); color: var(--text-primary);
-}
-.inspector-body .subagent-row + .subagent-row {
-  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
-}
-.inspector-body .subagent-row .status-dot { flex: 0 0 6px; }
-.inspector-body .subagent-row[data-tone="running"] .status-dot { background: var(--accent); }
-.inspector-body .subagent-row[data-tone="ok"] .status-dot { background: var(--ok); }
-.inspector-body .subagent-row[data-tone="warn"] .status-dot { background: var(--warning); }
-.inspector-body .subagent-row[data-tone="failed"] .status-dot { background: var(--danger); }
-.subagent-row-main { display: grid; flex: 1; min-width: 0; }
-.subagent-row-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subagent-row-meta { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.subagent-row-status {
-  flex: 0 0 auto; color: var(--text-muted); font: 500 var(--text-xs) var(--font-sans); letter-spacing: 0.02em;
-}
-.inspector-body .subagent-row[data-tone="running"] .subagent-row-status { color: var(--accent); }
-.inspector-body .subagent-row[data-tone="ok"] .subagent-row-status { color: var(--ok); }
-.inspector-body .subagent-row[data-tone="warn"] .subagent-row-status { color: var(--warning); }
-.inspector-body .subagent-row[data-tone="failed"] .subagent-row-status { color: var(--danger); }
-.inspector-body .subagent-row > svg { flex: 0 0 auto; color: var(--text-muted); opacity: 0.6; }
-.inspector-body .subagent-row:hover .subagent-row-task { color: var(--accent); }
-
 /* No boxes inside the panel: sections stand on spacing and hairlines. */
 .inspector-body .goal-card, .inspector-body .policy-card {
   padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
@@ -153,3 +126,50 @@
 .overview-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .overview-value { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* What ran: a card each for subagents and commands, framed like the rows above, scrolling past about eight rows.
+   Where even that does not fit they shrink, but never below a few rows; past that the panel scrolls. */
+.inspector-body > .activity-card {
+  display: flex; flex: 0 1 auto; flex-direction: column; max-height: 300px;
+  min-height: calc(44px + min(var(--rows), 4) * 32px); overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent); border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-card) 50%, transparent);
+}
+/* Room for an opened command's output. */
+.inspector-body > .activity-card:has(.activity-open) { max-height: 440px; }
+.inspector-body > .activity-card + .activity-card { margin-top: -8px; }
+.activity-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.activity-card > header { display: flex; flex: none; align-items: baseline; gap: 6px; padding: 9px 12px 5px; }
+.activity-card h3 { margin: 0; color: var(--text-primary); font: 600 var(--text-sm)/1.4 var(--font-sans); }
+.activity-card header > small { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.activity-card header > span { margin-left: auto; color: var(--accent); font-size: var(--text-xs); }
+.activity-list { flex: 0 1 auto; min-height: 0; padding: 0 4px 4px; overflow: hidden auto; }
+
+.activity-item { --tone: var(--text-muted); position: relative; display: flex; align-items: center; border-radius: var(--radius-md); }
+.activity-item:hover { background: var(--bg-card-hover); }
+.activity-item[data-tone="running"] { --tone: var(--accent); }
+.activity-item[data-tone="warn"] { --tone: var(--warning); }
+.activity-item[data-tone="failed"] { --tone: var(--danger); }
+.activity-row {
+  display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px; border: 0;
+  border-radius: inherit; background: none; color: var(--text-primary); font: var(--text-sm)/1.4 var(--font-sans);
+  text-align: left; cursor: pointer;
+}
+.activity-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-name.mono { font: var(--text-xs)/1.5 var(--font-mono); }
+.activity-status {
+  flex: none; color: var(--tone); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
+}
+.activity-item[data-tone="running"] .activity-status { color: var(--text-muted); }
+.inspector-body .activity-locate { flex: none; width: 26px; height: 26px; margin-right: 4px; color: var(--text-muted); }
+.inspector-body .activity-locate:hover { color: var(--accent); }
+/* With a pointer to hover, the button takes the figure's place; on touch both stay. */
+@media (hover: hover) {
+  .activity-locate { position: absolute; right: 0; opacity: 0; }
+  .activity-item:hover .activity-locate, .activity-locate:focus-visible { opacity: 1; }
+  .activity-item:has(.activity-locate):hover .activity-status,
+  .activity-item:has(.activity-locate:focus-visible) .activity-status { visibility: hidden; }
+}
+/* An opened command lines up with its name, past the mark. */
+.activity-open { padding: 0 8px 8px 30px; }
+.activity-open > .agent-command-output { max-height: 220px; border: 0; border-radius: var(--radius-md); }

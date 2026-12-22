@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import type { Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
 import { permissionTarget } from "../cards/PermissionRecord";
-import { ancestorsOf, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
+import { subagentCard, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
 import { Switch } from "../panels/capability";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { PermissionApproval } from "./approval";
@@ -41,9 +41,8 @@ function cardOf(
 ): { callId: string; agentTaskId?: string } | undefined {
   const agent = row.agentTaskId ? index.get(row.agentTaskId)
     : [...index.values()].find((item) => row.callId && item.tool_call_id === row.callId);
-  // The conversation shows the outermost one; the rest are inside it.
-  const top = agent && (index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent);
-  if (top?.tool_call_id) return { callId: top.tool_call_id, agentTaskId: top.task_id };
+  const card = agent && subagentCard(index, agent);
+  if (card) return card;
   return row.callId && !row.agentTaskId ? { callId: row.callId } : undefined;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { Icon, type IconName } from "../ui/Icon";
 
@@ -23,13 +23,16 @@ type Props = {
   split: boolean;
   onSplit: () => void;
   onClose: () => void;
+  terminalToggle?: ReactNode;
 };
 
 /**
  * The tab strip and its actions. Labels stay on every tab until they cannot all fit;
  * the split control keeps a slot when hidden, so that width does not depend on the selected tab.
  */
-export function InspectorTabs({ tab, onTab, counts, pending, splitWith, split, onSplit, onClose }: Props) {
+export function InspectorTabs({
+  tab, onTab, counts, pending, splitWith, split, onSplit, onClose, terminalToggle,
+}: Props) {
   const tabs = INSPECTOR_TABS;
   const tr = useT();
   const splitLabel = splitWith
@@ -97,6 +100,7 @@ export function InspectorTabs({ tab, onTab, counts, pending, splitWith, split, o
             <Icon name="panelBottom" size={16} />
           </button>
           : <span className="inspector-split-slot" aria-hidden="true" />}
+        {terminalToggle}
         <button type="button" className="icon-button" onClick={onClose} aria-label={tr("web.close_inspector")} title={tr("web.close_inspector")}><Icon name="x" size={16} /></button>
       </div>
     </div>

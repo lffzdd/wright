@@ -315,11 +315,6 @@ button.mcp-row-show:hover .mcp-row-show-icon, button.mcp-row-show:focus-visible 
 .ctx-request-section > button.ctx-group-head:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .ctx-request-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 .ctx-request-section.open > .ctx-group-head .ctx-caret { transform: rotate(90deg); }
-/* Where a jump landed: the same flash as in the conversation. */
-.ctx-request-section > .ctx-group-head.reveal-flash, .ctx-request .ctx-entry.reveal-flash { border-radius: 8px; animation: reveal-flash 2s var(--ease-out); }
-@media (prefers-reduced-motion: reduce) {
-  .ctx-request-section > .ctx-group-head.reveal-flash, .ctx-request .ctx-entry.reveal-flash { animation: none; outline: 2px solid var(--accent); }
-}
 .ctx-request-section > .ctx-detail-list { margin: 4px 0 4px 15px; padding-left: 10px; border-left: 1px solid var(--border-subtle); }
 .ctx-request-section .ctx-content pre { max-height: 55vh; }
 @media (max-width: 720px) {

@@ -1,3 +1,10 @@
+/* ── Its button, in the header and the side panel; the dot says a command runs while it is closed ── */
+.terminal-toggle { position: relative; }
+.terminal-toggle.busy::before {
+  content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
+}
+
 /* ── Terminal panel: in the inspector's lower part or under the conversation ── */
 .terminal-panel {
   position: relative; display: flex; flex-direction: column; min-height: 0;
@@ -117,15 +124,16 @@ body.terminal-resizing * { transition: none !important; }
 .agent-command-chevron { flex: none; color: var(--text-3); transition: transform .15s; }
 .agent-command.open .agent-command-chevron { transform: rotate(90deg); }
 .agent-command-meta {
-  min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 6px 34px;
+  min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px 6px 0;
   font: 11px var(--font-mono); color: var(--text-3);
 }
 .agent-command-code.ok { color: var(--ok); }
 .agent-command-code.err { color: var(--danger); }
-.agent-command-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity .12s; }
-.agent-command:hover .agent-command-actions, .agent-command:focus-within .agent-command-actions,
-.agent-command.err .agent-command-actions { opacity: 1; }
-@media (hover: none) { .agent-command-actions { opacity: 1; } }
+.agent-command-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; transition: opacity .12s; }
+.agent-command > .agent-command-meta { padding-left: 34px; }
+@media (hover: hover) {
+  .agent-command:not(:hover, :focus-within, .err) .agent-command-actions { opacity: 0; }
+}
 .agent-command-actions .icon-button { width: 24px; height: 24px; }
 .agent-command-fix {
   height: 24px; margin-left: 2px; padding: 0 8px; border-radius: 6px;

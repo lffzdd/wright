@@ -187,3 +187,11 @@ export function ancestorsOf(index: Map<string, SubagentInfo>, taskId: string): s
   }
   return chain;
 }
+
+/** The card in the conversation that shows a subagent: the outermost one's, since the rest are inside it. */
+export function subagentCard(
+  index: Map<string, SubagentInfo>, agent: SubagentInfo,
+): { callId: string; agentTaskId: string } | undefined {
+  const top = index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent;
+  return top.tool_call_id ? { callId: top.tool_call_id, agentTaskId: top.task_id } : undefined;
+}

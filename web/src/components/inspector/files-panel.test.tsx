@@ -115,7 +115,7 @@ describe("Files used in this session", () => {
     sessionView();
     fireEvent.click(screen.getByRole("button", { name: "Reveal in tree: README.md" }));
     const row = await screen.findByRole("treeitem", { name: /README.md/ });
-    expect(row.classList.contains("files-reveal")).toBe(true);
+    expect(row.dataset.reveal).toBe("on");
   });
 });
 
