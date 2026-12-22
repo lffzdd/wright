@@ -103,7 +103,13 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     assert (stack.workspace / "src" / "calc.py").read_text().strip().endswith("b + a")
     console.page.get_by_text("Permissions", exact=True).first.click()
     console.page.wait_for_timeout(1500)
-    assert "Edit anything in" in console.page.inner_text("body")
+    # The one click left exactly one saved rule: this folder, reads and edits, this session only.
+    rules = console.page.locator(".rule-row.allow")
+    assert rules.count() == 1
+    row = rules.first
+    assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/src/**")
+    assert "This session" in row.inner_text() and "Write" in row.inner_text()
+    assert "Edit anything in" in row.get_attribute("title")
 
 
 def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
@@ -125,8 +131,11 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
         assert "Outside this project" in card
         console.page.get_by_role("button", name="Allow Once").first.click()
         console.page.wait_for_timeout(3000)
-        console.page.get_by_text("Task", exact=True).first.click()
+        # The overview tab reads the session's files and changes.
+        inspector = console.page.locator("#workspace-inspector")
+        inspector.get_by_role("tab", name="Overview", exact=True).click()
         console.page.wait_for_timeout(2500)
+        assert "Files accessed" in inspector.inner_text()
         assert "read it" in console.timeline()
     finally:
         console.page.remove_listener("response", record)

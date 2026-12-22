@@ -290,7 +290,10 @@ export function Inspector({
   const pendingCount = state.pending_interactions.length;
   const modeKey = `web.perm_short.${permissionMode}`;
   const modeLabel = tr(modeKey) === modeKey ? permissionMode : tr(modeKey);
-  const fileCount = (count: number) => count ? tr("web.files_count", { count }) : tr("web.overview.none");
+  const fileCount = (count: number) => {
+    if (!count) return tr("web.overview.none");
+    return tr(count === 1 ? "web.files_count_one" : "web.files_count", { count });
+  };
   const overviewRows: OverviewRow[] = [
     { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
     { tab: "changes", label: tr("web.overview.changes"), value: fileCount(changeCount) },

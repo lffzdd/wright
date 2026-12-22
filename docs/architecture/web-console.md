@@ -9,6 +9,14 @@
 - 只绑定 `127.0.0.1`。`--web-port` 默认 0，即随机空闲端口；`--web-capacity` 限制同时活跃的会话数（默认 4）；`--no-open` 不自动打开浏览器。
 - 启动时在 URL fragment 里生成一次性 bootstrap token，浏览器用它换取 HttpOnly、SameSite 的 cookie，随后从地址栏移除 fragment。
 
+- 先监听端口，再输出和打开网址，服务完全启动前打开页面也不会被拒绝连接。
+- 退出时所有会话同时开始关闭，合计最多等 5 秒，不按会话数累加。
+
+## 加锁顺序
+
+`SessionService` 的会话锁总在 `EventPublisher` 的锁之前获取：会话命令会在持有会话锁时发布事件。
+需要在事件锁内读取会话状态的代码（如快照）走 `SessionService.capture`，不要直接调用 `EventPublisher.capture`，否则两个请求会互相等待。
+
 ## 前端构建
 
 源码在 `web/`（React + TypeScript）。改完后在 `web/` 下运行 `npm ci` 和 `npm run build`，

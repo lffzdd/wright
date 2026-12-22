@@ -7,8 +7,9 @@ from threading import Thread
 
 import pytest
 
-from .conftest import tool_call
+from .conftest import ENABLED, tool_call
 
+pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run browser end-to-end tests")
 expect = pytest.importorskip("playwright.sync_api").expect
 
 

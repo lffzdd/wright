@@ -5,17 +5,6 @@
 
 ## 验证
 
-### 两个 Web e2e 用例还在找旧文案
-- 现状：`test_one_session_rule_covers_repeated_edits` 找 “Edit anything in”，`test_reading_outside_the_project_makes_no_failing_requests` 点 “Task”；权限页的规则写法和标签名（现为 Overview）都已改过，两个用例必定失败
-- 为什么没做：和子 Agent 界面改动无关；e2e 默认跳过，CI 里看不出来
-- 什么时候做：下次改权限页或侧边栏时，先确认新文案表达的行为没变，再更新断言
-- 相关：`tests/e2e_web/test_web_console.py`
-
-### Web 权限切换测试偶发超时
-- `test_host_network_and_http_approval_stay_independent` 在并行测试时曾出现 Sandbox 按钮持续禁用，随后测试服务器未在 10 秒内退出。全量复跑通过。
-- 当前改动涉及会话关闭时的提炼，没有变更权限切换逻辑，尚未确定两处超时是否相关。
-- 再次出现时记录权限请求完成时间、会话状态和关闭时的调用栈，确认模拟模型的退出顺序是否影响清理。
-
 ### Flash 偶尔省略代码引用的行号
 - 现状：DeepSeek Flash 的 chat 协议在 `reference` 场景中调用了 grep，最终回复未通过 `settings.py:4` 引用检查。两次独立复跑通过。
 - 为什么没做：提醒链路没有改动代码引用格式，现有矩阵只输出检查失败原因。
@@ -39,17 +28,10 @@
 - 相关：`src/wright/infrastructure/llm/anthropic_client.py`、`src/wright/domain/model/llm/anthropic_adapter.py`
 
 ### 并行跑测试时有偶发失败
-- 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过；合并后在 main 上跑一次没复现，具体是哪些测试没有记录
-- 2026-11-20 复现一次：`tests/knowledge/test_service.py::test_api_embedder_missing_key_raises` 在 `-n auto` 下失败，单独跑能过
-- 2026-12-06 整体跑失败一次，单独跑能过：`tests/runtime/test_egress_proxy.py::test_names_resolving_privately_are_decided_again_as_private`（`IndexError`，第 143 行）
-- 为什么没做：没能稳定复现
-- 什么时候做：再次出现时记下测试名，查共享状态或时序问题
-
-### Web e2e 收尾时服务进程 10 秒内退不出
-- 现状：跑完整个 `tests/e2e_web` 后，最后一个用例常报 teardown 的 `TimeoutExpired`，断言本身都通过。只跑一个用例时不出现；`9652c65` 上也能复现
-- 为什么没做：和当时的改动无关。假模型和 Web 服务同时被终止，可能是关闭时的记忆提炼在重试一个已经不在的接口，还没查实
-- 什么时候做：下次改会话关闭流程时查；如果真实退出也会这么慢，就按缺陷修
-- 相关：`tests/e2e_web/conftest.py`
+- 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
+- 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
+- 为什么没做：剩下的没有测试名，也没能复现
+- 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
 ### 编程评测还没有前端和大型仓库的题
 - 现状：`scripts/coding_eval.py` 有本仓库 20 题和外部 13 题（networkx、pylint、scrapy、sympy 的真实修复），都是 Python。gpt-6-luna 在本仓库接近满分，外部题通过不到一半
@@ -76,6 +58,12 @@
 
 ## Web UI
 
+### 空闲提炼期间重连，页面会一直显示“运行中”
+- 现状：会话空闲一段时间后，`SessionRunner` 会清掉 `agent_idle` 去提炼记忆，但不发布状态事件。页面恰好在这期间刷新或重连，快照里的状态就是 `running`，提炼结束后也没有事件纠正，执行方式等按钮一直禁用，直到下一回合或再次刷新
+- 为什么没做：从代码推断，没有实际复现；空闲提炼属于记忆系统，由另一条线维护
+- 什么时候做：下次改空闲提炼时，在恢复 `agent_idle` 之后发布一次空闲状态，或让提炼不占用这个标志
+- 相关：`src/wright/application/session/runner.py`
+
 ### 刷新页面后，子 Agent 并行调用的完成状态会晚一步
 - 现状：运行中刷新，服务端记录里同一步的并行调用要等这一步结束才标完成
 - 为什么没做：只影响刷新后的几秒，流式更新不受影响
@@ -87,11 +75,6 @@
 - 为什么没做：并入主会话要先定好改动算谁的，以及多个子 Agent 同时改一个文件时怎么记
 - 什么时候做：下次改变更视图或子 Agent 时一起处理
 - 相关：`src/wright/application/workspace/journal.py`、`src/wright/application/agent/subagent.py`
-
-### 变更计数与模型设置的本地化
-- 现状：英文变更面板只有一个文件时显示 `1 files`。中文模型页的快速模型、计划模型和回退模型说明仍显示英文。
-- 为什么没做：整理指南截图时发现，修复需要改前端文案和构建产物，超出本次文档及 CI 范围。
-- 什么时候做：下次更新 Web 本地化时，覆盖单文件与多文件计数，并核对中文模型分配说明。
 
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」

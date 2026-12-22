@@ -47,7 +47,7 @@ describe("web startup", () => {
       return jsonResponse({ changes: [], skills: [], rules: [] });
     }));
     render(<App />);
-    await screen.findByRole("button", { name: /Files accessed\s*1 files/ });
+    await screen.findByRole("button", { name: /Files accessed\s*1 file$/ });
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("25");
     expect(screen.getByRole("heading", { name: "Real task" })).toBeTruthy();
     expect(snapshots).toBeGreaterThan(1);

@@ -1101,6 +1101,16 @@ class SessionService:
             ],
         }
 
+    def capture(self, build: Callable[[int, str], Any]) -> Any:
+        """``EventPublisher.capture`` for a ``build`` that reads this service.
+
+        Commands publish while holding the session lock, so that lock always
+        comes before the publisher's. Taking them the other way round here
+        would deadlock with, for example, a permission change.
+        """
+        with self._lock:
+            return self.publisher.capture(build)
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             queued = [

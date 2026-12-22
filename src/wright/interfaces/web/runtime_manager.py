@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import threading
+import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
@@ -16,6 +17,7 @@ from ...application.composition.runtime import (
 )
 from ...application.planning.projection import project_plan
 from ...application.session.directory import (
+    SHUTDOWN_WAIT_SECONDS,
     SessionDirectory,
     SessionDirectoryError,
 )
@@ -390,7 +392,7 @@ class SessionHandle:
                 "mcp_servers": self.service.mcp_servers(),
             }
 
-        return self.publisher.capture(build)
+        return self.service.capture(build)
 
     def _latest_user_attachments(self) -> list[dict[str, Any]]:
         records = getattr(self.runtime.session_state, "message_records", None)
@@ -830,9 +832,13 @@ class RuntimeManager:
             self._handles.clear()
             extras = list(getattr(self, "_directories", {}).values())
             self._directories = {}
-        for directory in extras:
-            directory.shutdown()
-        self.directory.shutdown()
+        # Closing sessions may each wait for a model: overlap the waits, across projects too.
+        directories = [*extras, self.directory]
+        for directory in directories:
+            directory.begin_shutdown()
+        deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
+        for directory in directories:
+            directory.shutdown(deadline=deadline)
 
     def _catalog(self):
         from ...application.workspace.catalog import WorkspaceCatalog

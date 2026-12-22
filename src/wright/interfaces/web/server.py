@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -142,12 +143,23 @@ def create_app(
     return app
 
 
-def _available_port(requested: int) -> int:
-    if requested:
-        return requested
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        return int(listener.getsockname()[1])
+def _listen(port: int) -> socket.socket:
+    """A socket that accepts connections from now on.
+
+    The URL is printed and opened before uvicorn has started. Browsers that
+    connect in between wait in the backlog instead of being refused.
+    """
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":
+            # On Windows this option would let two processes share the port.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen(128)
+    except OSError as exc:
+        listener.close()
+        raise SystemExit(f"cannot listen on 127.0.0.1:{port}: {exc.strerror or exc}") from exc
+    return listener
 
 
 def run_web(args: Any) -> None:
@@ -157,21 +169,24 @@ def run_web(args: Any) -> None:
 
     load_env()
     project_root = (args.workspace or Path.cwd()).expanduser().resolve()
+    listener = _listen(args.web_port)
     manager = RuntimeManager(
         project_root,
         capacity=args.web_capacity,
         base_args=args,
     )
     auth = BootstrapAuth()
-    port = _available_port(args.web_port)
-    url = f"http://127.0.0.1:{port}/#bootstrap={auth.bootstrap_token}"
+    server = uvicorn.Server(uvicorn.Config(
+        create_app(manager, auth),
+        # Request access lines would bury the URL and real warnings.
+        log_level="warning",
+    ))
+    url = f"http://127.0.0.1:{listener.getsockname()[1]}/#bootstrap={auth.bootstrap_token}"
     print(f"Wright Web: {url}", flush=True)
     if not args.no_open:
         webbrowser.open(url)
-    uvicorn.run(
-        create_app(manager, auth),
-        host="127.0.0.1",
-        port=port,
-        # Request access lines would bury the URL and real warnings.
-        log_level="warning",
-    )
+    try:
+        server.run(sockets=[listener])
+    except KeyboardInterrupt:
+        # uvicorn has shut down cleanly and re-raised the signal it caught.
+        pass

@@ -453,8 +453,8 @@ def process_session_event(
                     on_queued=lambda reason: _publish_execution(rt, "queued", reason),
                 )
             except DirectoryWaitCancelled:
-                _publish_execution(rt, "idle")
                 agent_idle.set()
+                _publish_execution(rt, "idle")
                 return False
             token = bind_directory_work(coordinator, lease)
             _publish_execution(rt, "running")
@@ -496,9 +496,11 @@ def process_session_event(
                 reset_directory_work(token)
             if lease is not None:
                 lease.release()
+            # Before the event: a client that reads the session on seeing "idle"
+            # would otherwise be told "running", and no later event corrects it.
+            agent_idle.set()
             if coordinator is not None:
                 _publish_execution(rt, "idle")
-            agent_idle.set()
         return False
 
     if event_type == "TASK_DONE":

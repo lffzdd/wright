@@ -111,7 +111,7 @@ describe("Inspector overview and tab layout", () => {
   it("opens each detail tab from its overview row", () => {
     const state = view(); state.accessed_files = [{ path: "a.ts", access: "read" }];
     render(inspector(state));
-    fireEvent.click(screen.getByRole("button", { name: /Files accessed\s*1 files/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Files accessed\s*1 file$/ }));
     expect(screen.getByRole("tab", { name: /Files/ }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: /Overview/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Permissions/ }));

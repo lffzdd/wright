@@ -165,7 +165,7 @@ export const ToolCard = memo(function ToolCard({
   }
   const directoryCount = family === "read" && isDirectoryTool(name) ? listedCount(result, data, bodyLines.length) : 0;
   if (phase === "succeeded") {
-    if (directoryCount > 0) metaParts.push(tr("web.n_files", { count: directoryCount }));
+    if (directoryCount > 0) metaParts.push(tr(directoryCount === 1 ? "web.n_files_one" : "web.n_files", { count: directoryCount }));
     if (matches) {
       const files = new Set(matches.map((match) => String(match.path ?? ""))).size;
       metaParts.push(tr("web.steps.match_count", { count: matches.length, files }));
