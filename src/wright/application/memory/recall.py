@@ -33,7 +33,7 @@ from ...domain.policy.memory import (
     tokenize,
 )
 from ...domain.policy.memory.lexical import expansion_tokens
-from ...domain.policy.memory.preferences import preference_in_scope
+from ...domain.policy.memory.preferences import archived_override, preference_in_scope
 from ...domain.policy.memory.user_text import (
     defers_details_until_asked,
     should_skip_turn_recall,
@@ -541,11 +541,13 @@ def reproject_facts(
 ) -> MemoryContextDTO:
     """Refresh the original selection without another selector call."""
     current = [service.get_fact(item) for item in previous.selected_fact_ids]
-    alive = [item for item in current if item is not None and item.status == "active"]
+    alive = [item for item in current if item is not None and item.is_active and not archived_override(item)]
     text, tokens, kept = render_facts(alive)
     episodes = [
         episode for item in previous.selected_episode_ids
         if (episode := service.get_episode(item)) is not None
+        and not (episode.memory_fact_id and (linked := service.get_fact(episode.memory_fact_id))
+                 and archived_override(linked))
     ]
     episode_text, rendered, skipped, episode_tokens = render_episodes(episodes, policy or service.episode_policy)
     return replace(

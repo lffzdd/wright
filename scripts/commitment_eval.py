@@ -16,6 +16,7 @@ Due times in cases are relative to the run's local start time:
 
 - ``created``: new open reminders, each ``{"content": [...], "due": spec}``;
   every listed word must appear (case-insensitive) in one distinct reminder.
+- ``created_if_future``: a timed request counts only if its deadline is still ahead;
 - ``created_count``: exact number of new reminders (defaults to ``len(created)``).
 - ``seed``: final ``status`` and optional ``due`` of seeded reminders by key;
   seeded reminders not listed must be unchanged.
@@ -29,10 +30,10 @@ import argparse
 import json
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-RUBRIC = "commitment-v1"
+RUBRIC = "commitment-v2"
 _SPEC = re.compile(r"^(?:(D)\+(\d+)(?: (\d{2}):(\d{2}))?|([MH])\+(\d+))$")
 _NEXT_MONTH = re.compile(r"^M\+1 (\d{1,2})$")
 _ABSOLUTE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$")
@@ -58,7 +59,14 @@ def resolve_due(spec: str, now: datetime) -> str:
             return f"{day.isoformat()}T{match.group(3)}:{match.group(4)}"
         return day.isoformat()
     delta = timedelta(minutes=int(match.group(6))) if match.group(5) == "M" else timedelta(hours=int(match.group(6)))
-    return (now + delta).strftime("%Y-%m-%dT%H:%M")
+    return (now.astimezone(timezone.utc) + delta).astimezone(now.tzinfo).strftime("%Y-%m-%dT%H:%M")
+
+
+def _moment(value: str, now: datetime) -> datetime:
+    moment = datetime.fromisoformat(value)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=now.tzinfo)
+    return moment.astimezone(timezone.utc)
 
 
 def due_matches(actual: str, spec: str, now: datetime) -> bool:
@@ -71,10 +79,10 @@ def due_matches(actual: str, spec: str, now: datetime) -> bool:
         return actual[:10] == expected
     if spec.startswith(("M+", "H+")):
         try:
-            moment = datetime.fromisoformat(actual).replace(tzinfo=now.tzinfo)
+            moment = _moment(actual, now)
         except ValueError:
             return False
-        return abs(moment - datetime.fromisoformat(expected).replace(tzinfo=now.tzinfo)) <= _TOLERANCE
+        return abs(moment - _moment(expected, now)) <= _TOLERANCE
     return actual[:16] == expected
 
 
@@ -89,27 +97,37 @@ def check(case: dict, row: dict) -> list[str]:
     by_id = {item["id"]: item for item in row["commitments"]}
     new = [item for item in row["commitments"] if item["id"] not in seeded.values() and item["status"] == "open"]
     failures: list[str] = []
-    created = expect.get("created", [])
+    created = [
+        *expect.get("created", []),
+        *(item for item in expect.get("created_if_future", [])
+          if _moment(resolve_due(item["due"], now), now) > now),
+    ]
     if len(new) != expect.get("created_count", len(created)):
         failures.append(f"created:{len(new)}!={expect.get('created_count', len(created))}")
     unused = list(new)
     for want in created:
         words = [word.lower() for word in want.get("content", [])]
         match = next((item for item in unused if all(word in item["content"].lower() for word in words)
+                      and ("space_id" not in want or item.get("space_id") == want["space_id"])
                       and due_matches(item["due"], want.get("due", ""), now)), None)
         if match is None:
             failures.append(f"missing:{'/'.join(want.get('content', []))}@{want.get('due', '')}")
         else:
             unused.remove(match)
-    seed_cases = {item["key"]: item for item in case.get("seed", [])}
-    for key, item_id in seeded.items():
-        item = by_id.get(item_id)
+    for seed in case.get("seed", []):
+        key = seed["key"]
+        item = by_id.get(seeded.get(key))
         want = expect.get("seed", {}).get(key)
         if item is None:
             failures.append(f"seed:{key}:gone")
             continue
+        if "content" in seed and item["content"] != seed["content"]:
+            failures.append(f"seed:{key}:content")
+        space = seed.get("space", "repo")
+        if space != "repo" and item.get("space_id") != space:
+            failures.append(f"seed:{key}:space")
         status = want.get("status", "open") if want else "open"
-        due = want.get("due", seed_cases[key]["due"]) if want else seed_cases[key]["due"]
+        due = want.get("due", seed["due"]) if want else seed["due"]
         if item["status"] != status:
             failures.append(f"seed:{key}:status:{item['status']}!={status}")
         if not due_matches(item["due"], due, now):
@@ -123,10 +141,42 @@ def check(case: dict, row: dict) -> list[str]:
         for item in row["commitments"]:
             if item["status"] == "open" and item["due"]:
                 due = item["due"] if "T" in item["due"] else item["due"] + "T23:59:59"
-                if datetime.fromisoformat(due).replace(tzinfo=now.tzinfo) < now:
+                if _moment(due, now) < now:
                     failures.append(f"past_due:{item['due']}")
     if row.get("error"):
         failures.append("error")
+    return failures
+
+
+def _check_receipts(case: dict, row: dict) -> list[str]:
+    failures = []
+    saved = {item["id"]: item for item in row["commitments"]}
+    receipts = {}
+    for call in row.get("calls", []):
+        name = call["arguments"].get("name") if call["name"] == "call_tool" else call["name"]
+        if name not in ("commitment_create", "commitment_update") or not call.get("ok"):
+            continue
+        item = call.get("commitment")
+        if not isinstance(item, dict) or item.get("id") not in saved:
+            failures.append("invalid_receipt")
+            continue
+        receipts[item["id"]] = item
+    changed = {
+        row["seeded"][key] for key, want in case["expect"].get("seed", {}).items()
+        if key in row.get("seeded", {}) and ("due" in want or want.get("status", "open") != "open")
+    }
+    for ident, item in saved.items():
+        if ident in receipts:
+            fields = ("id", "space_id", "content", "status", "due")
+            if any(key not in receipts[ident] or receipts[ident][key] != item.get(key) for key in fields):
+                failures.append(f"receipt_mismatch:{ident}")
+        elif ident in changed or ident not in row.get("seeded", {}).values():
+            failures.append(f"missing_receipt:{ident}")
+    expected = sorted(key for key, item in saved.items() if item["status"] == "open" and item["due"])
+    if "notifications" not in row or sorted(row["notifications"]) != expected:
+        failures.append("delivery_mismatch")
+    if row.get("early"):
+        failures.append("early_delivery")
     return failures
 
 
@@ -136,7 +186,7 @@ def score(rows: list[dict], cases: list[dict]) -> dict:
     capabilities: dict[str, list[int]] = {}
     for row in rows:
         case = by_id[row["id"]]
-        found = check(case, row)
+        found = check(case, row) + _check_receipts(case, row)
         tally = capabilities.setdefault(case.get("capability", "other"), [0, 0])
         tally[1] += 1
         if found:

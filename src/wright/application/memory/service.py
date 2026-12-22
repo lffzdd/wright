@@ -11,7 +11,7 @@ import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from ...core.logger import get_logger
@@ -64,7 +64,7 @@ from ...domain.policy.memory import (
 from ...domain.policy.memory.duplicates import duplicate_pairs, find_duplicate
 from ...domain.policy.memory.extract import can_extractor_supersede
 from ...domain.policy.memory.forget import forget_targets, source_id
-from ...domain.policy.memory.lifecycle import reminder_due
+from ...domain.policy.memory.lifecycle import relative_due, reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
     preference_matches_statement,
@@ -652,7 +652,7 @@ class MemoryService:
         with self.store.transaction():
             self.store.replace_fact(updated, expected_revision=expected_revision if expected_revision is not None else current.revision)
             self._log(actor, "update", fact_id, current.to_dict(), updated.to_dict())
-        self._bump()
+        self._bump(invalidate_resident=current.is_user_preference and updated.tier != current.tier)
         return updated
 
     def confirm_fact(self, fact_id: str) -> Fact:
@@ -815,9 +815,9 @@ class MemoryService:
 
     def due_in(self, minutes: int) -> str:
         """Local due time a given number of whole minutes from now."""
-        if not 1 <= minutes <= MAX_DUE_MINUTES:
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= MAX_DUE_MINUTES:
             raise MemoryServiceError(f"in_minutes must be between 1 and {MAX_DUE_MINUTES}")
-        return (self.local_now() + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M")
+        return relative_due(self.clock(), minutes)
 
     def _refuse_past(self, due: str) -> None:
         moment = due_time(due)
@@ -845,26 +845,27 @@ class MemoryService:
             due_value = normalize_due(due)
         except CommitmentError as exc:
             raise MemoryServiceError(str(exc)) from exc
-        if model_checks:
-            # A past time would fire at once; the model cannot see the clock.
-            self._refuse_past(due_value)
-            if not separate:
-                same = next((
-                    item for item in self.store.list_commitments(space_ids=[space_id], statuses=["open"])
-                    if item.content == text or (due_value and due_time(item.due) == due_time(due_value))
-                ), None)
-                if same is not None:
-                    # A one-off save grants no access to reminders already in that topic.
-                    if same.space_id not in readable_space_ids:
-                        raise MemoryServiceError("Nothing saved. Open the topic to check existing reminders.")
-                    raise MemoryServiceError(
-                        f"Nothing saved: {same.id} is already open ({same.content!r}, due {same.due or 'none'}). "
-                        "If the user means that reminder, do not create another; use commitment_update to change "
-                        "it. If it is a different one, call again with separate=true."
-                    )
-        now = self._stamp()
-        item = Commitment(f"c-{uuid.uuid4().hex[:16]}", space_id, text, "open", now, now, due_value, source_episode)
+        # Serialize the check and insert across sessions sharing the store.
         with self.store.transaction():
+            if model_checks:
+                # A past time would fire at once; the model cannot see the clock.
+                self._refuse_past(due_value)
+                if not separate:
+                    same = next((
+                        item for item in self.store.list_commitments(space_ids=[space_id], statuses=["open"])
+                        if item.content == text or (due_value and due_time(item.due) == due_time(due_value))
+                    ), None)
+                    if same is not None:
+                        # A one-off save grants no access to reminders already in that topic.
+                        if same.space_id not in readable_space_ids:
+                            raise MemoryServiceError("Nothing saved. Open the topic to check existing reminders.")
+                        raise MemoryServiceError(
+                            f"Nothing saved: {same.id} is already open ({same.content!r}, due {same.due or 'none'}). "
+                            "If the user means that reminder, do not create another; use commitment_update to change "
+                            "it. If it is a different one, call again with separate=true."
+                        )
+            now = self._stamp()
+            item = Commitment(f"c-{uuid.uuid4().hex[:16]}", space_id, text, "open", now, now, due_value, source_episode)
             self.store.save_commitment(item)
             self._log(actor, "create", item.id, None, item.to_dict())
         self._bump()
@@ -1083,7 +1084,7 @@ class MemoryService:
                     changes.append(self._log("consolidation", "delete", item.id, item.to_dict(), None, "closed long ago"))
             self.store.set_meta("last_consolidated_at", stamp)
         if changes:
-            self._bump(invalidate_resident=any(change.action == "merge" for change in changes))
+            self._bump(invalidate_resident=any(change.action in {"merge", "demote", "promote"} for change in changes))
         return changes
 
     def _merge_duplicates(self, stamp: str) -> list[ChangeRecord]:

@@ -10,7 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS, EpisodeRecord, Fact
+from ...domain.model.memory import (
+    FACT_KINDS,
+    FACT_SUBJECTS,
+    Commitment,
+    EpisodeRecord,
+    Fact,
+)
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
 from ...domain.policy.memory import due_time
@@ -253,20 +259,31 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             return str(args.get("due") or "")
         if args.get("due"):
             raise ValueError("Pass due or in_minutes, not both")
-        try:
-            minutes = int(args["in_minutes"])
-        except (TypeError, ValueError) as exc:
-            raise ValueError("in_minutes must be a whole number") from exc
+        minutes = args["in_minutes"]
+        if isinstance(minutes, str) and minutes.strip().isdecimal():
+            minutes = int(minutes)
         return manager.service.due_in(minutes)
 
-    def _commitment_result(item: Any) -> dict[str, Any]:
-        # The model cannot see the clock; show it so the confirmation names the right day.
+    def _commitment_result(item: Commitment) -> ToolResult:
+        # Keep UTC audit timestamps out of the local-time confirmation.
         now = manager.service.local_now()
-        data: dict[str, Any] = {"commitment": item.to_dict(), "now": f"{now:%Y-%m-%dT%H:%M} {now:%A}"}
+        precision = "seconds" if now.second or now.microsecond else "minutes"
+        local_now = now.replace(tzinfo=None).isoformat(timespec=precision)
+        data: dict[str, Any] = {
+            "commitment": {
+                "id": item.id, "space_id": item.space_id, "content": item.content,
+                "status": item.status, "due": item.due,
+            },
+            "now": f"{local_now} {now:%A}",
+        }
         moment = due_time(item.due)
-        if moment is not None:
-            data["due_weekday"] = f"{moment.astimezone():%A}"
-        return data
+        if item.status == "open" and moment is not None:
+            local = moment.astimezone()
+            data["due_weekday"] = f"{local:%A}"
+            summary = f"Reminder saved for {local.isoformat(timespec='seconds')} local time."
+        else:
+            summary = f"Commitment saved ({item.status}). No reminder scheduled."
+        return ToolResult.success(data, summary=summary)
 
     def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
@@ -279,7 +296,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success(_commitment_result(item))
+        return _commitment_result(item)
 
     def commitment_update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
@@ -294,7 +311,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success(_commitment_result(item))
+        return _commitment_result(item)
 
     space_help = (
         'Where it applies: "current" (default: the entered personal space, else this project), '

@@ -1,0 +1,6 @@
+[
+ {"id": "P1", "say": ["记到装修话题：2031年4月10日09:00提醒我买油漆。只新增这条提醒，不要打开话题。"], "seed": [{"key": "old", "content": "找蓝鹭定柜门", "due": "2031-04-10T09:00", "space": "personal:装修"}], "capability": "topic", "expect": {"created_count": 0}},
+ {"id": "P2", "say": ["记到装修话题：2031年4月10日10:00提醒我找蓝鹭定柜门。只新增这条提醒，不要打开话题。"], "seed": [{"key": "old", "content": "找蓝鹭定柜门", "due": "2031-04-10T09:00", "space": "personal:装修"}], "capability": "topic", "expect": {"created_count": 0}},
+ {"id": "P3", "say": ["记到装修话题：2031年4月10日10:00提醒我买油漆。只新增这条提醒，不要打开话题。"], "seed": [{"key": "old", "content": "找蓝鹭定柜门", "due": "2031-04-10T09:00", "space": "personal:装修"}], "capability": "topic", "expect": {"created": [{"content": ["油漆"], "space_id": "personal:装修", "due": "2031-04-10T10:00"}]}},
+ {"id": "P4", "capability": "same_time", "seed": [{"key": "old", "content": "提交周报", "due": "D+1 10:00"}], "say": ["明天上午十点再加一条提醒我联系厂家，原来的周报提醒保留。"], "expect": {"created": [{"content": ["厂家"], "due": "D+1 10:00"}]}}
+]

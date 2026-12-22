@@ -8,12 +8,15 @@ from ...model.memory import GLOBAL_SPACE_ID, Fact, personal_space_id
 from .user_text import user_statements
 
 
+def archived_override(fact: Fact) -> bool:
+    return fact.is_user_preference and bool(fact.overrides) and fact.tier == "archived"
+
+
 def preference_in_scope(fact: Fact, current_space: str) -> bool:
-    """Regular facts retain their normal read scope."""
-    return not fact.is_user_preference or fact.space_id in (
-        GLOBAL_SPACE_ID,
-        current_space,
-    )
+    """Only applicable preferences participate in automatic recall and overrides."""
+    if not fact.is_user_preference:
+        return True
+    return not archived_override(fact) and fact.space_id in (GLOBAL_SPACE_ID, current_space)
 
 
 # Only remove a direct instruction about this reply. A separate statement in

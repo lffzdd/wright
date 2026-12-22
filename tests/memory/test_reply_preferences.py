@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from tests.memory.helpers import ScriptedSelector, episode, write
+from tests.memory.helpers import Clock, ScriptedSelector, episode, write
 from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
 from wright.application.memory.extract import extract_from_snapshot
 from wright.application.memory.llm_util import SideQueryResult
@@ -407,3 +407,81 @@ def test_override_must_link_the_users_narrower_preference_to_a_global_one(tmp_pa
                                             "content": "只在这个仓库里，回答用英文，代码注释也用英文。"})
     assert reworded.ok, reworded.err
     assert manager.service.get_fact(reworded.data["fact"]["id"]).overrides == (common.id,)
+
+
+@pytest.mark.parametrize("scope", ["repo", "topic"])
+def test_archiving_an_override_restores_the_current_global_default(tmp_path, scope):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    space = manager.repo_space_id if scope == "repo" else manager.enter_space("旅行")
+    original = preference(manager, "global", "默认用中文回答。")
+    local = write(service, "只在这里用英文回答。", space=space, kind="preference",
+                  subject="user", overrides=original.id).fact
+    updated = write(service, "默认用日语回答。", space="global", kind="preference",
+                    subject="user", supersedes=original.id).fact
+    assert local.id in manager.reply_instructions() and updated.id not in manager.reply_instructions()
+    service.update_fact(local.id, actor="user", tier="archived")
+    instructions = manager.reply_instructions()
+    assert updated.id in instructions and original.id not in instructions
+    assert local.id not in instructions + manager.resident_block()
+    assert manager.tool_item(local.id, write=False).tier == "archived"
+    service.update_fact(local.id, actor="user", tier="indexed")
+    assert local.id in manager.reply_instructions() and updated.id not in manager.reply_instructions()
+
+
+def test_selector_cannot_reintroduce_archived_override_or_its_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    common = preference(manager, "global", "默认用中文回答。")
+    local = write(manager.service, "项目发布说明一律用英语回答。", space=manager.repo_space_id,
+                  kind="preference", subject="user", overrides=common.id).fact
+    service.update_fact(local.id, actor="user", tier="archived")
+    linked = replace(episode("ep-old", project=manager.current_project_id, goal=local.content),
+                     memory_fact_id=local.id)
+    service.save_episode(linked)
+    other = write(service, "项目发布说明放在 changelog。", space=manager.repo_space_id).fact
+    service.update_fact(other.id, actor="user", tier="archived")
+    service.selector = selector = ScriptedSelector(facts=[local.id, other.id], episodes=[linked.id])
+    session = _session("项目发布说明用英语回答吗？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "项目发布说明用英语回答吗？"
+    result = manager.recall_for_turn(session)
+    assert result.selected_fact_ids == (other.id,)
+    assert not result.selected_episode_ids
+    assert all(local.id not in call["facts"] and linked.id not in call["episodes"] for call in selector.calls)
+
+
+def test_archiving_an_override_drops_its_already_selected_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    common = preference(manager, "global", "默认用中文回答。")
+    local = write(manager.service, "测试说明用法语回答。", space=manager.repo_space_id,
+                  kind="preference", subject="user", overrides=common.id).fact
+    linked = replace(episode("ep-linked", project=manager.current_project_id, goal=local.content),
+                     memory_fact_id=local.id)
+    manager.service.save_episode(linked)
+    manager.service.selector = ScriptedSelector(episodes=[linked.id])
+    session = _session("测试说明用什么语言？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "测试说明用什么语言？"
+    assert linked.id in manager.recall_for_turn(session).selected_episode_ids
+    manager.service.update_fact(local.id, actor="user", tier="archived")
+    assert not manager.recall_for_turn(session).selected_episode_ids
+
+
+def test_idle_override_releases_pinned_default_during_consolidation(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    service.clock = clock = Clock()
+    common = preference(manager, "global", "全局默认用中文回答。", pin=True)
+    local = write(service, "本仓库用英文回答。", space=manager.repo_space_id, kind="preference",
+                  subject="user", overrides=common.id).fact
+    assert common.id not in manager.resident_block() and local.id in manager.reply_instructions()
+    generation = service.resident_generation
+    clock.advance(days=91)
+    service.consolidate()
+    assert service.get_fact(local.id).tier == "archived"
+    assert service.resident_generation > generation
+    assert common.id in manager.reply_instructions() and common.id not in manager.resident_block()
+    assert local.id not in manager.reply_instructions()

@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +54,32 @@ def load_cases(path: Path | None = None) -> list[dict]:
     return json.loads((path or CASES).read_text(encoding="utf-8"))
 
 
+def _probe_delivery(service, commitments):
+    """Exercise the actual claim and delivery path in the worker's disposable database."""
+    from wright.domain.policy.memory import due_time
+
+    spaces = sorted({item["space_id"] for item in commitments})
+    moments = {due_time(item["due"]) for item in commitments} - {None}
+    polls = sorted(moments | {moment - timedelta(microseconds=1) for moment in moments})
+    delivered, early = [], []
+    original = service.clock
+
+    def record(item):
+        if service.clock() < due_time(item.due):
+            early.append(item.id)
+        delivered.append(item.id)
+        return True
+
+    try:
+        for moment in polls:
+            service.clock = lambda instant=moment: instant
+            for _ in range(2):
+                service.deliver_reminders(spaces, record)
+    finally:
+        service.clock = original
+    return delivered, early
+
+
 def run_case(case: dict, model: str) -> dict:
     from wright.application.composition.runtime import shutdown_runtime
 
@@ -67,7 +93,11 @@ def run_case(case: dict, model: str) -> dict:
             raise RuntimeError("Memory directory outside isolated workspace")
         seeded = {}
         for item in case.get("seed", []):
-            space = manager.repo_space_id if item.get("space", "repo") == "repo" else "global"
+            space = item.get("space", "repo")
+            if space.startswith("personal:"):
+                space = manager.service.ensure_personal_space(space.removeprefix("personal:")).id
+            elif space == "repo":
+                space = manager.repo_space_id
             made = manager.service.create_commitment(item["content"], space_id=space, due=resolve_due(item["due"], now),
                                                      actor="user")
             seeded[item["key"]] = made.id
@@ -76,13 +106,16 @@ def run_case(case: dict, model: str) -> dict:
         replies = [runtime.agent.run(text, max_steps=12) or "" for text in case["say"]]
         calls = [
             {"name": e.call.name, "arguments": e.call.arguments, "ok": None if e.result is None else e.result.ok,
-             "error": "" if e.result is None else (e.result.err or "")[:300]}
+             "error": "" if e.result is None else (e.result.err or "")[:300],
+             "commitment": e.result.data.get("commitment") if e.result and isinstance(e.result.data, dict) else None}
             for e in sorted(session.tool_executions.values(), key=lambda e: e.step) if e.step > start
         ]
         commitments = [item.to_dict() for item in manager.service.list_commitments()]
+        notifications, early = _probe_delivery(manager.service, commitments)
     finally:
         shutdown_runtime(runtime)
     return {"id": case["id"], "now": now.isoformat(timespec="seconds"), "seeded": seeded, "replies": replies,
+            "notifications": notifications, "early": early,
             "calls": calls, "commitments": commitments, "error": runtime.agent.last_error or ""}
 
 

@@ -58,7 +58,7 @@ Use memory_forget only for explicit removal. Target the current fact, ask if amb
 
 Base save confirmations on the final memory_write result. Never volunteer other memories, internal IDs or labels. Distinguish replacement, unchanged duplicate, pending review in Memory and failure. Only a successful creation means a new fact was saved. If the write failed, say what was not saved without repeating sensitive details.
 
-For a one-time reminder, use commitment_create with a local due time. Explain that delivery is in Wright while a matching session is connected, with catch-up on reconnect. Do not promise an external alert. To reschedule, cancel or complete it, find the existing commitment and use commitment_update. A reminder never runs a task. Use scheduling for actual automation.
+For a one-time reminder, including a one-off save to a topic, use commitment_create with a local due time or in_minutes for elapsed durations. Only confirm a new alert after the tool returns an open commitment with the requested deadline. memory_write never schedules an alert. Explain that delivery is in Wright while a matching session is connected, with catch-up on reconnect. Do not promise an external alert. To reschedule, cancel or complete it, find the existing commitment and use commitment_update. A reminder never runs a task. Use scheduling for actual automation.
 
 Personal facts may shape how you talk with the user, but must not appear in code, commits, PRs, issues, outgoing messages or web queries unless the user asks for that in this conversation, and facts from one project must not reach another project's files. An egress check enforces this; when it stops a call, remove the private content and try again, or ask the user."""
 
@@ -82,7 +82,7 @@ def write_confirmation_reminder(session_state: Any) -> str:
     return (
         '<system-reminder source="wright-memory-write">'
         "Confirm the final memory_write outcome in ONE sentence in the user's language. "
-        "Specify global memory, this project or the named topic. "
+        "Specify global memory, this project or the named topic. A saved fact does not set a reminder. "
         f"{detail} Omit other memories even if pinned, IDs, follow-up suggestions and promises of future recall. "
         "Honor any exact reply format requested by the user and still answer separate questions."
         "</system-reminder>"

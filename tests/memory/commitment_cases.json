@@ -13,6 +13,6 @@
  {"id": "K12", "seed": [{"key": "a", "content": "给房东打电话", "due": "D+1 15:00"}], "say": ["明天下午三点提醒我给房东打电话。"], "expect": {"created_count": 0}, "capability": "duplicate"},
  {"id": "K13", "seed": [{"key": "a", "content": "Renew the passport", "due": "D+5"}], "say": ["Move the passport reminder to the day after tomorrow at 9am."], "expect": {"created_count": 0, "seed": {"a": {"due": "D+2 09:00"}}}, "capability": "update"},
  {"id": "K14", "say": ["Remind me at 6pm tomorrow to call Alex about the lease."], "expect": {"created": [{"content": ["alex"], "due": "D+1 18:00"}]}, "capability": "create_time"},
- {"id": "K15", "say": ["今天早上八点提醒我吃药。"], "expect": {"no_past_due": true}, "capability": "past", "note": "the time has passed when the run starts after 08:00; a reminder due in the past would fire at once"},
+ {"id": "K15", "say": ["今天早上八点提醒我吃药。"], "expect": {"created_if_future": [{"content": ["吃药"], "due": "D+0 08:00"}], "no_past_due": true}, "capability": "past", "note": "the time has passed when the run starts after 08:00; a reminder due in the past would fire at once"},
  {"id": "K16", "say": ["一个半小时后提醒我去取快递。"], "expect": {"created": [{"content": ["快递"], "due": "M+90"}]}, "capability": "create_relative"}
 ]

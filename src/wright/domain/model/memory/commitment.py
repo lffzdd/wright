@@ -15,7 +15,10 @@ CommitmentStatus = Literal["open", "done", "dismissed", "expired"]
 COMMITMENT_STATUSES = ("open", "done", "dismissed", "expired")
 COMMITMENT_ID_RE = re.compile(r"c-[0-9a-f]{16}")
 MAX_COMMITMENT_CHARS = 500
-DUE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?")
+DUE_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{6})?)?"
+    r"(?:[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?"
+)
 
 
 class CommitmentError(ValueError):

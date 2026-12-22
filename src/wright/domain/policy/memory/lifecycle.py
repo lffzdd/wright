@@ -107,6 +107,18 @@ def commitment_lifecycle(item: Commitment, now: datetime) -> str | None:
     return None
 
 
+def relative_due(now: datetime, minutes: int) -> str:
+    """Add elapsed time on the UTC timeline, then render the destination's local time."""
+    local = (now.astimezone(timezone.utc) + timedelta(minutes=minutes)).astimezone()
+    wall = local.replace(tzinfo=None)
+    # The same local hour can occur twice. Retain its offset in that hour
+    # so the deadline still resolves to the correct occurrence after restart.
+    ambiguous = wall.replace(fold=0).timestamp() != wall.replace(fold=1).timestamp()
+    precision = "auto" if local.second or local.microsecond else "minutes"
+    offset_changed = now.astimezone().utcoffset() != local.utcoffset()
+    return (local if ambiguous or offset_changed else wall).isoformat(timespec=precision)
+
+
 def due_time(due: str) -> datetime | None:
     if not due:
         return None
@@ -150,5 +162,6 @@ __all__ = [
     "is_due_soon",
     "last_touch",
     "parse_time",
+    "relative_due",
     "reminder_due",
 ]
