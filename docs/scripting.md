@@ -20,6 +20,8 @@ Nobody can approve anything during the run. Whatever would normally ask is refus
 | `acceptEdits` | The above, plus file edits inside the project |
 | `bypass` | The above, plus commands in the sandbox |
 
+The mode is not saved with the session, so continuing it later asks as usual. Unlike in the Web console, `bypass` does not add network access: commands reach only the hosts that your saved rules allow. A session saved in Plan mode stays read-only.
+
 See [Approvals and shell isolation](permissions.md) for what each mode still refuses.
 
 ```bash
