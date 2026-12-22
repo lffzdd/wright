@@ -249,8 +249,11 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 }
 .composer .popup .pop-i .m b, .mention-menu.popup .pop-i .m b { color: var(--accent); font-weight: 500; }
 .composer .popup .pop-i .d, .mention-menu.popup .pop-i .d {
-  flex: 0 0 auto; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--text-3); white-space: nowrap;
+  flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A command name is never cut; its description gives way. */
+.mention-menu.popup .pop-i .m:not(:last-child) { flex: 1 0 auto; }
 .composer.drag::after {
   content: attr(data-drop); position: absolute; inset: -1px; z-index: 4; border-radius: inherit;
   border: 2px dashed var(--accent); background: color-mix(in srgb, var(--bg-elev) 85%, transparent);

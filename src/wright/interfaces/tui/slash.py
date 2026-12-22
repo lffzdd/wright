@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from ...application.session.dispatch import (
+    SLASH_COMMANDS,
     SlashCommand,
     slash_command_matches,
 )
@@ -47,6 +50,18 @@ def tui_help_text() -> str:
     return "\n".join(lines)
 
 
+def _skill_commands(
+    skills: Iterable[Mapping[str, Any]], commands: tuple[SlashCommand, ...],
+) -> tuple[SlashCommand, ...]:
+    """Skills in use as ``/id``. A command of the same name wins, as it does on submit."""
+    taken = {*SLASH_COMMANDS, *(command.name for command in commands)}
+    return tuple(
+        SlashCommand(f"/{skill['id']}", str(skill["description"]), f"/{skill['id']}")
+        for skill in skills
+        if skill["enabled"] and f"/{skill['id']}" not in taken
+    )
+
+
 @dataclass
 class SlashCompletion:
     """Tracks matches and selection without depending on Textual widgets."""
@@ -55,14 +70,22 @@ class SlashCompletion:
     matches: tuple[SlashCommand, ...] = field(default_factory=tuple)
     selected_index: int = 0
 
-    def update(self, text: str) -> None:
+    def update(self, text: str, skills: Iterable[Mapping[str, Any]] = ()) -> None:
         commands = self.extra_commands if self.extra_commands is not None else tui_slash_commands()
-        self.matches = slash_command_matches(text, commands)
+        self.matches = slash_command_matches(text, (*commands, *_skill_commands(skills, commands)))
         self.selected_index = min(self.selected_index, max(0, len(self.matches) - 1))
 
     def move(self, offset: int) -> None:
         if self.matches:
             self.selected_index = (self.selected_index + offset) % len(self.matches)
+
+    def window(self, size: int = 5) -> list[tuple[bool, SlashCommand]]:
+        """The rows that fit the menu, with the selected one always among them."""
+        start = max(0, min(self.selected_index - size // 2, len(self.matches) - size))
+        return [
+            (index == self.selected_index, command)
+            for index, command in enumerate(self.matches[start:start + size], start)
+        ]
 
     @property
     def selected(self) -> SlashCommand | None:

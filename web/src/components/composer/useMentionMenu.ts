@@ -21,6 +21,20 @@ function scrollSelectedOption(listbox: HTMLDivElement | null) {
   }
 }
 
+/** Wright's commands, then the skills in use; a command wins over a skill of the same name. */
+async function loadCommands(projectId: string | null) {
+  const [commands, switches] = await Promise.all([
+    api.commands(),
+    // The commands still work when the skill list cannot be read.
+    api.skillSwitches(projectId).catch(() => ({ skills: [] })),
+  ]);
+  const taken = new Set(commands.map((command) => command.name));
+  const skills = switches.skills
+    .filter((skill) => skill.enabled && !taken.has(`/${skill.id}`))
+    .map((skill) => ({ name: `/${skill.id}`, description: skill.description }));
+  return [...commands, ...skills];
+}
+
 /** Loom-style @ / mention list: fetch when the active token changes, render only when results are ready. */
 export function useMentionMenu(sessionId: string, projectId?: string | null) {
   const [menu, setMenu] = useState<MentionMenu | null>(null);
@@ -58,7 +72,7 @@ export function useMentionMenu(sessionId: string, projectId?: string | null) {
     setMenuError("");
     setMenuLoading(true);
     const load = menuKind === "command"
-      ? api.commands().then((commands) => commands
+      ? loadCommands(projectId ?? null).then((commands) => commands
         .filter((command) => command.name.toLowerCase().includes(menuQuery.toLowerCase()))
         .map((command) => ({
           id: command.name, label: command.name, hint: command.description, insert: command.name,

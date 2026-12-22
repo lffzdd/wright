@@ -746,9 +746,9 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: lint\ndescription: Run lint\n---\nRun ruff.\n", encoding="utf-8")
     skills = client.get("/api/v1/workspaces/ws/settings/skills").json()
-    assert [row["id"] for row in skills["skills"]] == ["lint"] and skills["skills"][0]["enabled"]
+    assert {row["id"]: row["enabled"] for row in skills["skills"]} == {"init": True, "lint": True, "review": True}
     off = client.put("/api/v1/workspaces/ws/settings/skills/lint", json={"enabled": False}).json()
-    assert off["skills"][0]["enabled"] is False
+    assert {row["id"]: row["enabled"] for row in off["skills"]} == {"init": True, "lint": False, "review": True}
     assert client.put("/api/v1/workspaces/ws/settings/skills/nope", json={"enabled": False}).status_code == 404
 
     hooks = tmp_path / "hooks.json"

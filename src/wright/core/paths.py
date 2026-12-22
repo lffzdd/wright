@@ -77,9 +77,14 @@ def project_skills_dir(workspace: Path) -> Path:
     return workspace.expanduser().resolve() / ".wright" / "skills"
 
 
+def builtin_skills_dir() -> Path:
+    """Skills that come with Wright, such as ``review`` and ``init``."""
+    return Path(__file__).resolve().parent.parent / "resources" / "skills"
+
+
 def skill_directories(workspace: Path) -> list[Path]:
-    """Project skills override user skills when ids collide."""
-    return [project_skills_dir(workspace), user_skills_dir()]
+    """Project skills override user skills when ids collide; both override Wright's own."""
+    return [project_skills_dir(workspace), user_skills_dir(), builtin_skills_dir()]
 
 
 def user_permission_settings_path() -> Path:

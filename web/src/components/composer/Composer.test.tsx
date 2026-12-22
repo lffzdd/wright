@@ -153,4 +153,20 @@ describe("composer input", () => {
     expect(screen.queryByRole("button", { name: /permission mode|权限模式/i })).toBeNull();
     expect(screen.getByText("model-a")).toBeTruthy();
   });
+
+  it("offers the skills in use after the commands", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([
+      { name: "/status", description: "Show usage", usage: "/status" },
+    ]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ errors: [], locked: false, skills: [
+      { id: "review", name: "review", description: "Review changes", enabled: true },
+      { id: "hidden", name: "hidden", description: "Turned off", enabled: false },
+      { id: "status", name: "status", description: "Same name as a command", enabled: true },
+    ] });
+    const { box } = mount("");
+    fireEvent.change(box, { target: { value: "/", selectionStart: 1 } });
+    await screen.findByRole("listbox");
+    const names = screen.getAllByRole("option").map((option) => option.getAttribute("aria-label"));
+    expect(names).toEqual(["/status", "/review"]);
+  });
 });

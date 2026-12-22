@@ -1,4 +1,5 @@
 from wright.core.paths import (
+    builtin_skills_dir,
     ensure_project_state,
     mcp_config_paths,
     project_id,
@@ -51,7 +52,7 @@ def test_skill_directories_prefer_project_over_user(tmp_path, monkeypatch):
     workspace.mkdir()
     dirs = skill_directories(workspace)
     assert dirs[0] == project_skills_dir(workspace)
-    assert dirs[1] == user_skills_dir()
+    assert dirs[1:] == [user_skills_dir(), builtin_skills_dir()]
     assert dirs[0] == (workspace / ".wright" / "skills").resolve()
 
 

@@ -113,6 +113,8 @@ Screen {
     background: #202a35;
     border: round #52718f;
     color: #b9c8d8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .msg {

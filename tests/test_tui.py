@@ -430,6 +430,32 @@ def test_slash_command_matches_and_completion_selection():
     assert "/model" in tui_help_text()
 
 
+def test_skills_in_use_complete_as_slash_commands():
+    from wright.interfaces.tui.slash import SlashCompletion
+
+    skills = [
+        {"id": "review", "description": "Review changes", "enabled": True},
+        {"id": "rewrite", "description": "Turned off", "enabled": False},
+        {"id": "resume", "description": "Hidden by the command", "enabled": True},
+    ]
+    completion = SlashCompletion()
+    completion.update("/re", skills)
+    assert [command.name for command in completion.matches] == ["/resume", "/ref", "/review"]
+    assert completion.matches[0].description != "Hidden by the command"
+
+
+def test_the_selected_slash_command_stays_in_the_visible_rows():
+    from wright.interfaces.tui.slash import SlashCompletion
+
+    completion = SlashCompletion()
+    completion.update("/")
+    for _ in completion.matches:
+        rows = completion.window()
+        assert len(rows) == 5
+        assert [command for selected, command in rows if selected] == [completion.selected]
+        completion.move(1)
+
+
 def test_session_control_preserves_model_choices():
     from wright.interfaces.tui.session_control import available_models
 

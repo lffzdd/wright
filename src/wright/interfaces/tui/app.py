@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from uuid import uuid4
 
+from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -741,7 +742,8 @@ class WrightTUI(App):
             self._render_mention_suggestions()
             return
         self._mentions = []
-        self._slash_completion.update(event.text)
+        typing_command = event.text.startswith("/") and self.service is not None
+        self._slash_completion.update(event.text, self.service.skills() if typing_command else ())
         self._render_slash_suggestions()
 
     def on_multiline_composer_slash_navigate(
@@ -812,11 +814,12 @@ class WrightTUI(App):
         if not matches:
             suggestions.update("")
             return
-        lines = []
-        for index, command in enumerate(matches):
-            marker = "❯" if index == self._slash_completion.selected_index else " "
-            lines.append(f"{marker} {command.name:<10} {command.description}")
-        suggestions.update("\n".join(lines) + "\n  " + t("tui.slash_hint"))
+        width = max(10, *(len(command.name) for _, command in self._slash_completion.window()))
+        lines = [
+            f"{'❯' if selected else ' '} {command.name:<{width}} {' '.join(command.description.split())}"
+            for selected, command in self._slash_completion.window()
+        ]
+        suggestions.update(Text("\n".join([*lines, "  " + t("tui.slash_hint")])))
 
     def _request_quit(self) -> None:
         if self.directory is None and self.service is not None:

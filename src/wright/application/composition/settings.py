@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ...core.logger import set_configured_terminal_level
 from ...core.paths import (
+    builtin_skills_dir,
     memory_dir,
     project_id,
     project_permission_settings_path,
@@ -166,7 +167,7 @@ def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, au
 
 def skill_switches(project_root: Path | None) -> EnabledSkills:
     """The skill catalog with its on/off switches, without a session."""
-    directories = skill_directories(project_root) if project_root is not None else [user_skills_dir()]
+    directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
     return EnabledSkills(SkillRegistry(directories), disabled_skills(project_root), write_disabled_skills(project_root))
 
 
