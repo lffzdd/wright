@@ -8,6 +8,7 @@ import queue
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -343,8 +344,6 @@ class LocalExecutionBackend:
 
     def resolve_executable(self, program: str, *, cwd: ExecutionPath) -> str | None:
         """Resolve the literal program using the same clean PATH as Shell launch."""
-        import sys
-
         from .sandbox_profile import clean_environment
         self._local(cwd)
         path_sep = "\\" if sys.platform == "win32" else "/"
@@ -410,17 +409,22 @@ def _open_nofollow(path: Path, flags: int) -> int:
 
 
 def _start_rg(argv: list[str]) -> subprocess.Popen:
+    """Start ``rg`` with these arguments, or Wright's slower stand-in where it is not installed."""
     try:
-        return subprocess.Popen(
-            argv,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=False,
-            bufsize=0,
-            start_new_session=True,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("ripgrep (rg) is required for content search") from exc
+        return _spawn_search(argv)
+    except FileNotFoundError:
+        return _spawn_search([sys.executable, "-I", str(Path(__file__).with_name("rg_fallback.py")), *argv[1:]])
+
+
+def _spawn_search(argv: list[str]) -> subprocess.Popen:
+    return subprocess.Popen(
+        argv,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=False,
+        bufsize=0,
+        start_new_session=True,
+    )
 
 
 def _check_search_controls(
