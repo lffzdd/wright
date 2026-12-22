@@ -141,6 +141,11 @@ describe("UI event reducer", () => {
     expect(next.timeline?.find((item) => item.call_id === "c")?.result).toEqual(result);
   });
 
+  it("applies the reasoning effort from session.status_changed", () => {
+    const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", reasoning_effort: "high" }));
+    expect(next.session.reasoning_effort).toBe("high");
+  });
+
   it("applies model from session.status_changed", () => {
     const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", model: "gpt-4o-mini" }));
     expect(next.session.model).toBe("gpt-4o-mini");

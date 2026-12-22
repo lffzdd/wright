@@ -4,7 +4,8 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
-  ProviderStatus, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
+  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
+  SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
 import type { ThoughtStyle } from "./thoughtStyle";
@@ -166,7 +167,8 @@ export const api = {
   ),
   rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string; files_revision?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
   fork: (id: string, messageId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/fork`, { method: "POST", body: JSON.stringify(messageId ? { message_id: messageId } : {}) }),
-  setModel: (id: string, model: string) => json(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
+  setEffort: (id: string, effort: ReasoningEffort) => json<SessionSummary>(`/api/v1/sessions/${id}/effort`, { method: "POST", body: JSON.stringify({ effort }) }),
+  setModel: (id: string, model: string) => json<SessionSummary>(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
   commandStatus: (id: string, commandId: string) => json<{ command_id: string; status: string }>(`/api/v1/sessions/${id}/commands/${commandId}`),
   uploadAttachment: async (id: string, file: File) => {
     const body = new FormData();

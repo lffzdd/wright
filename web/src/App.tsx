@@ -346,6 +346,8 @@ export default function App() {
               modelOverview={settingsView?.models}
               onManageModels={() => openSettings("models")}
               onModel={(model) => actions.changeModel(model).catch(fail)}
+              effort={state.session.takes_effort ? state.session.reasoning_effort : undefined}
+              onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}

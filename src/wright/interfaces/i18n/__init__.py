@@ -39,6 +39,11 @@ def present(code: str, params: Mapping[str, object] | None = None, *, fallback: 
     return fallback
 
 
+def effort_notice(state: Mapping[str, object]) -> str:
+    """What ``/effort`` answers, in the CLI and the TUI."""
+    return t("effort.current" if state["takes_effort"] else "effort.unsupported", effort=state["reasoning_effort"])
+
+
 def has_key(key: str) -> bool:
     return key in EN
 

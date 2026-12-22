@@ -37,7 +37,12 @@ from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
-from ...domain.model.settings import LlmSettings, SettingsError, WrightSettings
+from ...domain.model.settings import (
+    REASONING_EFFORTS,
+    LlmSettings,
+    SettingsError,
+    WrightSettings,
+)
 from ...domain.model.tool_definition import Tool
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
@@ -504,6 +509,9 @@ def _create_llm_clients(
         client.max_output_tokens = llm.output_limit
         client.reasoning_effort = llm.reasoning_effort
         client.session_attachments = session_state.attachments
+    if session_state.reasoning_effort in REASONING_EFFORTS:
+        for client in {llm_client, plan_llm, fallback_llm} - {None}:
+            client.reasoning_effort = session_state.reasoning_effort
     llm_client.fast_client = fast_llm if llm.fast_model else None
     llm_client.plan_client = plan_llm
     llm_client.compact_client = compact_llm

@@ -26,6 +26,7 @@ def tui_slash_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/status", t("tui.command.status"), "/status"),
         SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),
+        SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|plan|bypass"),
         SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),

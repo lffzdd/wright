@@ -16,7 +16,7 @@ from uuid import uuid4
 from prompt_toolkit import PromptSession, prompt
 from prompt_toolkit.formatted_text import HTML
 
-from ..i18n import t
+from ..i18n import effort_notice, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
@@ -115,6 +115,8 @@ class CliInputController:
                     ) if part
                 )
             )
+        elif renderer is not None and action.name == "effort":
+            renderer.on_system_notice(effort_notice(result))
         elif renderer is not None and action.name == "reference":
             renderer.on_system_notice(str(result.get("path") or result.get("references") or "reference"))
         return True

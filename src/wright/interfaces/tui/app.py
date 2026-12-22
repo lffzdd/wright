@@ -22,7 +22,7 @@ from ...application.session.service import (
 )
 from ...core.logger import get_logger
 from ..cli.resume_select import choose_resume_session
-from ..i18n import language_label, set_locale, t
+from ..i18n import effort_notice, language_label, set_locale, t
 from ..interaction import InteractionRequest
 from .blocks import (
     AssistantBlock,
@@ -551,6 +551,8 @@ class WrightTUI(App):
                 )
             elif action.name == "model" and action.argument:
                 self.renderer.on_system_notice(t("tui.model_changed", current="", model=action.argument))
+            elif action.name == "effort":
+                self.renderer.on_system_notice(effort_notice(result))
             self._refresh_status()
             return
         if value == "/model":

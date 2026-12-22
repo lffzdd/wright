@@ -109,6 +109,8 @@ class Session:
 
     # The active main-model choice is session state so /model survives resume.
     model_name: str | None = None
+    # Chosen for this conversation; None follows the llm.reasoning_effort setting.
+    reasoning_effort: str | None = None
     # Tokenizer estimate of the last assembled model request. Not billing usage.
     request_context_breakdown: dict[str, Any] = field(default_factory=dict)
     # Per request, oldest first: the tokenizer estimate and, once the request

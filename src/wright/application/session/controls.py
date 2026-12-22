@@ -23,6 +23,7 @@ _IMMEDIATE = {
     "/cancel": "cancel_queued",
     "/status": "status",
     "/model": "model",
+    "/effort": "effort",
     "/mode": "mode",
     "/permission": "permission",
     "/ref": "reference",
@@ -73,6 +74,9 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
         if not action.argument:
             return {"model": service.summary().get("model")}
         return service.set_model(action.argument)
+    if action.name == "effort":
+        summary = service.set_effort(action.argument) if action.argument else service.summary()
+        return {"reasoning_effort": summary["reasoning_effort"], "takes_effort": summary["takes_effort"]}
     if action.name == "mode":
         if action.argument not in {"agent", "plan", "ask"}:
             raise ValueError("mode must be agent, plan, or ask")

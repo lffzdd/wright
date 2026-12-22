@@ -105,6 +105,7 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "total_usage": _serialize_usage(session.total_usage),
             "task_usage_start": _serialize_usage(session.task_usage_start),
             "model_name": session.model_name,
+            "reasoning_effort": session.reasoning_effort,
             "llm_transport": session.llm_transport,
             "request_context_breakdown": _json_safe(
                 getattr(session, "request_context_breakdown", {}) or {}
@@ -386,6 +387,7 @@ def _deserialize_session(payload: Any) -> Session:
         task_usage_start=_deserialize_usage(data["task_usage_start"], "task_usage_start", baseline=True)
         or UsageRecord(),
         model_name=_optional_string(data.get("model_name"), "model_name"),
+        reasoning_effort=_optional_string(data.get("reasoning_effort"), "reasoning_effort"),
         llm_transport=_optional_string(data.get("llm_transport"), "llm_transport"),
         request_context_breakdown=_object(
             data.get("request_context_breakdown", {}), "request_context_breakdown"

@@ -24,9 +24,10 @@ from ...domain.model.agent.control import (
 )
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
+from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
-from ...domain.model.settings import SettingsError
+from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
@@ -134,6 +135,32 @@ def set_session_model(runtime: WrightRuntime, model: str) -> tuple[str, str]:
             session_status(runtime.session_state.session_id, model=cleaned),
         )
         return current, cleaned
+
+
+def set_session_effort(runtime: WrightRuntime, effort: str) -> str:
+    """Use this reasoning effort for the rest of the conversation; it is saved with it."""
+    if not runtime.agent_idle.is_set():
+        raise SessionServiceError("cannot change reasoning effort while turn is running")
+    cleaned = effort.strip().lower()
+    if cleaned not in REASONING_EFFORTS:
+        raise SessionServiceError(f"reasoning effort must be one of: {', '.join(REASONING_EFFORTS)}")
+    state = runtime.session_state
+    previous, state.reasoning_effort = getattr(state, "reasoning_effort", None), cleaned
+    store = getattr(runtime.agent, "checkpoint_store", None)
+    if store is not None:
+        try:
+            store.save(state)
+        except Exception as exc:
+            state.reasoning_effort = previous
+            raise SessionServiceError(f"checkpoint failed: {exc}") from exc
+    for owner in (runtime.llm, getattr(runtime.agent, "llm", None)):
+        for client in (owner, getattr(owner, "plan_client", None), getattr(owner, "fallback_client", None)):
+            if client is not None:
+                client.reasoning_effort = cleaned
+    publisher = getattr(runtime, "publisher", None)
+    if publisher is not None:
+        publisher.publish("session.status_changed", session_status(state.session_id, reasoning_effort=cleaned))
+    return cleaned
 
 
 class SessionService:
@@ -785,6 +812,11 @@ class SessionService:
         set_session_model(self.runtime, model)
         return self.summary()
 
+    def set_effort(self, effort: str) -> dict[str, Any]:
+        self._require_accepting_input()
+        set_session_effort(self.runtime, effort)
+        return self.summary()
+
     def mcp_servers(self) -> list[dict[str, Any]]:
         """Configured MCP servers as this conversation sees them."""
         manager = getattr(self.runtime, "mcp_manager", None)
@@ -968,6 +1000,7 @@ class SessionService:
         run_status = getattr(state, "current_run_status", None)
         agent_status = run_status() if callable(run_status) else "idle"
         execution, queue_reason = self._execution(lifecycle)
+        llm = getattr(self.runtime, "llm", None)
         return {
             "session_id": state.session_id,
             "lifecycle": lifecycle,
@@ -979,6 +1012,9 @@ class SessionService:
             # request), projected from Runs rather than a writable field.
             "user_goal": state.display_title() if hasattr(state, "display_title") else state.user_goal,
             "model": state.model_name,
+            "reasoning_effort": str(getattr(llm, "reasoning_effort", "") or "default"),
+            "takes_effort": takes_reasoning_effort(state.model_name or "")
+            and getattr(llm, "transport_name", None) != "messages",
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,
             "execution_mode": state.execution_mode,

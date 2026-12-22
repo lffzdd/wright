@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "./types";
 import type { Attachment, Interaction, TimelineItem, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
 import { addNotice } from "./reducerNotices";
@@ -312,6 +313,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
   } else if (event.type === "session.status_changed") {
     if (event.payload.turn_signal === "model_turn_started") next = closeSegment(next, event);
     const model = event.payload.model;
+    const effort = REASONING_EFFORTS.find((value) => value === event.payload.reasoning_effort);
     const execution = event.payload.execution;
     const lifecycle = event.payload.lifecycle;
     const queueReason = event.payload.queue_reason;
@@ -321,6 +323,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next.session = {
       ...next.session,
       ...(typeof model === "string" && model.trim() ? { model: model.trim() } : {}),
+      ...(effort ? { reasoning_effort: effort } : {}),
       ...(lifecycle === "open" || lifecycle === "closing" || lifecycle === "closed" ? { lifecycle } : {}),
       ...(knownExecution ? { execution } : {}),
       ...(typeof queueReason === "string" ? { queue_reason: queueReason } : {}),

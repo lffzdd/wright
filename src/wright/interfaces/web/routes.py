@@ -62,6 +62,10 @@ class ModelRequest(BaseModel):
     model: str
 
 
+class EffortRequest(BaseModel):
+    effort: str
+
+
 class RewindRequest(BaseModel):
     message_id: str
     command_id: str
@@ -400,6 +404,14 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return {"skills": manager.set_skill(session_id, skill_id, body.enabled)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+
+    @router.post("/sessions/{session_id}/effort")
+    def set_session_effort(session_id: str, body: EffortRequest, request: Request) -> dict[str, Any]:
+        _require_auth(request, auth)
+        try:
+            return manager.set_effort(session_id, body.effort)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
 

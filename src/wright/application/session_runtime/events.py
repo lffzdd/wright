@@ -10,6 +10,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+from ...domain.model.settings import REASONING_EFFORTS
 from ...domain.model.tool import ToolCall, ToolResult
 from .live_resources import RuntimeResources
 
@@ -34,6 +35,7 @@ _STATUS_VALUES = {
     "lifecycle": {"open", "closing", "closed"},
     "execution": {"idle", "running", "queued", "waiting_for_input", "cancelling"},
     "turn_signal": {"model_turn_started"},
+    "reasoning_effort": set(REASONING_EFFORTS),
 }
 _STATUS_FIELDS = {"session_id", "model", "queue_reason", "agent_depth", "agent_task_id", *_STATUS_VALUES}
 

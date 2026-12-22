@@ -527,6 +527,13 @@ class SessionHandle:
             raise RuntimeManagerError(str(exc)) from exc
         return self.summary()
 
+    def set_effort(self, effort: str) -> dict[str, Any]:
+        try:
+            self.service.set_effort(effort)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+        return self.summary()
+
     def set_mcp_server(self, name: str, enabled: bool) -> list[dict[str, Any]]:
         try:
             return self.service.set_mcp_server(name, enabled)
@@ -601,6 +608,9 @@ class RuntimeManager:
 
     def set_model(self, session_id: str, model: str) -> dict[str, Any]:
         return self.get(session_id).set_model(model)
+
+    def set_effort(self, session_id: str, effort: str) -> dict[str, Any]:
+        return self.get(session_id).set_effort(effort)
 
     def set_mcp_server(self, session_id: str, name: str, enabled: bool) -> list[dict[str, Any]]:
         return self.get(session_id).set_mcp_server(name, enabled)

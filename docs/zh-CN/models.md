@@ -12,6 +12,10 @@
 
 运行 `wright --chatgpt-login`，在浏览器完成登录，用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
 
+## 设置思考强度
+
+OpenAI 的 GPT-5 及之后的模型和 o 系列，可以调整回答前思考多少。强度越高，越适合难题，耗时和 token 用量也越多。只调整当前对话时，在终端输入 `/effort high`，或在 Web 控制台输入框下方的模型菜单里选择。`default` 表示由厂商决定。选择会随对话保存。新对话的默认值在 **设置 → 模型 → 思考强度** 里修改。
+
 ## 连接兼容服务
 
 选择 **添加厂商**，填写服务信息。下图以本地 Ollama 服务为例。

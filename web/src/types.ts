@@ -22,6 +22,9 @@ export type SessionSummary = {
   agent_status?: string;
   user_goal?: string;
   model?: string;
+  reasoning_effort?: ReasoningEffort;
+  /** Whether the current model has a reasoning effort to set. */
+  takes_effort?: boolean;
   interaction_mode?: "agent" | "plan" | "ask";
   permission_mode?: string | null;
   environment?: "local" | "worktree";
@@ -37,6 +40,9 @@ export type SessionSummary = {
   archived?: boolean;
   saved_at?: string;
 };
+
+export const REASONING_EFFORTS = ["default", "low", "medium", "high", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 export type ApprovalDecision = "allow" | "always" | "deny" | "abort";
 
