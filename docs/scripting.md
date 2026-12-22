@@ -30,7 +30,7 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session changed, without those changed by subagents) and `refused`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`.
 
 `--output stream-json` reports progress as it happens, one JSON object per line. Every line has a `type`:
 

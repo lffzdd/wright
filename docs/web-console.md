@@ -15,7 +15,7 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 
 Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.
 
-Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files changed by subagents, files that Git ignores and files outside the project are not restored. Saved memory stays.
+Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files that Git ignores and files outside the project are not restored. Saved memory stays.
 
 ## Switch interfaces
 

@@ -3,6 +3,10 @@
 Git determines the working-tree view. This journal records a different thing:
 bytes before and after this session wrote a file. Git cleanliness never means
 that a journal-known file is absent.
+
+A subagent writes to the journal of the session that started it, under the call
+that started it: its edits are part of what that call did, so they are reviewed,
+undone and taken back with it.
 """
 
 from __future__ import annotations
@@ -71,12 +75,20 @@ def _journal_lock(directory: Path) -> _JournalLock:
         return _LOCKS.setdefault(str(directory), _JournalLock(directory))
 
 
+class _Capture(dict[str, dict[str, Any]]):
+    """The files as they were, and how many calls each had recorded by then."""
+
+    recorded: dict[str, int]
+
+
 class SessionChangeJournal:
     def __init__(self, session: Any) -> None:
         project = Path(getattr(session, "project_root", None) or session.workspace_dir)
         self.project_root = project.expanduser().resolve()
         self.execution_root = Path(session.workspace_dir).expanduser().resolve()
-        self.session_id = str(session.session_id)
+        owner = getattr(session, "changes_owner", None)
+        self.session_id = str(owner[0] if owner else session.session_id)
+        self._owner_call = str(owner[1]) if owner else ""
         if not self.session_id or self.session_id in {".", ".."} or Path(self.session_id).name != self.session_id or "\\" in self.session_id:
             raise ChangeJournalError("invalid session id")
         self.directory = session_dir(self.project_root) / "changes" / self.session_id
@@ -114,7 +126,11 @@ class SessionChangeJournal:
     def capture(self) -> dict[str, dict[str, Any]]:
         with self._lock:
             self.ensure_baseline()
-            return self._snapshot()
+            captured = _Capture(self._snapshot())
+            captured.recorded = {
+                path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()
+            }
+            return captured
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
                        tool_name: str) -> None:
@@ -490,6 +506,7 @@ class SessionChangeJournal:
                      before_info: dict[str, Any] | None = None,
                      after_info: dict[str, Any] | None = None) -> None:
         self._target(relative)
+        call_id = self._owner_call or call_id
         with self._lock:
             before_sha, before_ok = self._store_blob(before)
             after_sha, after_ok = self._store_blob(after)
@@ -535,6 +552,8 @@ class SessionChangeJournal:
 
     def _apply_delta(self, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
                      *, call_id: str, tool_name: str) -> None:
+        recorded = getattr(before, "recorded", {})
+        heads = self._load().get("heads") or {}
         for path in sorted(set(before) | set(after)):
             old = before.get(path) or {"exists": False, "sha256": None}
             new = after.get(path) or {"exists": False, "sha256": None}
@@ -542,9 +561,23 @@ class SessionChangeJournal:
                 continue
             if old.get("unsupported") or new.get("unsupported"):
                 continue
+            # A subagent working at the same time may have recorded this already.
+            meanwhile = (heads.get(path) or {}).get("calls", [])[recorded.get(path, 0):]
+            if meanwhile and _call_token(meanwhile[0], "before") == _file_token(old):
+                last = meanwhile[-1]
+                if _call_token(last, "after") == _file_token(new):
+                    continue
+                old = {"exists": last.get("after_exists"), "sha256": last.get("after_sha256"), "mode": last.get("after_mode"),
+                       "bytes": self._recorded_bytes(last.get("after_sha256"))}
             self._record_task(path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
                               before=old.get("bytes"), after=new.get("bytes"),
                               before_info=old, after_info=new, call_id=call_id, tool_name=tool_name)
+
+    def _recorded_bytes(self, sha: str | None) -> bytes | None:
+        try:
+            return self._blob(sha)
+        except ChangeJournalError:
+            return None
 
     def _snapshot(self) -> dict[str, dict[str, Any]]:
         if not self.execution_root.is_dir():

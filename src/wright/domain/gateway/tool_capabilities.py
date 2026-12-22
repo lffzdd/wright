@@ -78,7 +78,7 @@ class DelegationOperations:
     request_cancel: Callable[..., None]
     is_cancelled: Callable[[str], bool]
     cancellation_reason: Callable[[str], str]
-    share_control_plane: Callable[[Any], None]
+    share_control_plane: Callable[..., None]
     limits: Callable[[], dict]
     tree: Callable[..., list]
     current_execution_mode: Callable[[], str] | None = None

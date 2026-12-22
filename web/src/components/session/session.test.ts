@@ -40,13 +40,13 @@ describe("rewindImpact", () => {
       { id: "c2", kind: "edit" as const, arguments: { file_path: "a.ts" } },
       { id: "c3", kind: "shell" as const, arguments: { command: "make" } },
     ];
-    expect(rewindImpact(timeline, "msg_3")).toEqual({ files: ["a.ts"], shell: true, subagents: false });
-    expect(rewindImpact(timeline, "missing")).toEqual({ files: [], shell: false, subagents: false });
+    expect(rewindImpact(timeline, "msg_3")).toEqual({ files: ["a.ts"], shell: true });
+    expect(rewindImpact(timeline, "missing")).toEqual({ files: [], shell: false });
   });
 });
 
 describe("rewindNotes", () => {
-  const impact = { files: ["/work/a.ts", "forked.ts"], shell: false, subagents: false };
+  const impact = { files: ["/work/a.ts", "forked.ts"], shell: false };
 
   it("names what goes back, what is deleted and what stays, with the reason", () => {
     const { message, restorable } = rewindNotes(impact, { revision: "r", files: [

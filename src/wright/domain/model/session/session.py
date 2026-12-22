@@ -87,6 +87,9 @@ class Session:
     control_plane: AgentControlPlane = field(default_factory=AgentControlPlane)
     agent_task_id: str | None = None
     agent_root_turn_id: str = ""
+    # Whose record of file changes a subagent writes to: the root session, and
+    # the call there that started this branch of subagents. None for a root.
+    changes_owner: tuple[str, str] | None = None
     # Durable commit markers make a completed user turn idempotent across
     # crashes.  Status is presentation state; this ledger is the replay guard.
     committed_turn_ids: list[str] = field(default_factory=list)

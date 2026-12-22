@@ -342,7 +342,7 @@ def make_spawn_agent_tool(
         )
         # Parent execution mode and the shared control plane are bound before
         # grants are inherited or any child permission snapshot is taken.
-        delegation.share_control_plane(child_session)
+        delegation.share_control_plane(child_session, runtime.tool_call_id)
         child_session.project_root = access_scope.project_root or workspace_dir
         if delegation.inherit_permissions is not None:
             delegation.inherit_permissions(child_session)

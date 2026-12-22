@@ -100,9 +100,9 @@ export function markdownFileName(title: string): string {
   return `${base || "conversation"}.md`;
 }
 
-type RewindImpact = { files: string[]; shell: boolean; subagents: boolean };
+type RewindImpact = { files: string[]; shell: boolean };
 
-/** What the turns from a message on did: files their edits touched, shell commands and subagents. */
+/** What the turns from a message on did: files their edits touched, and shell commands. */
 export function rewindImpact(timeline: TimelineItem[], messageId: string): RewindImpact {
   const start = timeline.findIndex((item) => item.id === messageId);
   const files = new Set<string>();
@@ -116,7 +116,6 @@ export function rewindImpact(timeline: TimelineItem[], messageId: string): Rewin
   return {
     files: [...files],
     shell: dropped.some((item) => item.kind === "shell"),
-    subagents: dropped.some((item) => item.name === "spawn_agent"),
   };
 }
 
@@ -135,7 +134,6 @@ export function rewindNotes(impact: RewindImpact, plan: RewindFiles): { message:
     t("web.rewind_help"),
     restored.length ? [t("web.rewind_restored"), ...restored].join("\n") : "",
     left.length ? [t("web.rewind_left"), ...left].join("\n") : "",
-    impact.subagents ? t("web.rewind_subagents") : "",
     impact.shell ? t("web.rewind_shell") : "",
   ].filter(Boolean).join("\n\n");
   return { message, restorable: back.length > 0 };
