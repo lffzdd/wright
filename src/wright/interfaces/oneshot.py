@@ -95,12 +95,11 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
         service.stop_all()
     runs = [run for run_id, run in state.runs.items() if run_id not in earlier and not run.parent_run_id]
     last = runs[-1] if runs else None
-    answers = [turn.parsed.get("final_answer") for turn in state.turns[turns_before:] if isinstance(turn.parsed, dict)]
     status = "cancelled" if interrupted else last.status if last else "failed"
     usage = {name: value - usage_before[name] for name, value in vars(state.total_usage).items()}
     return {
         "status": status,
-        "answer": next((text for text in reversed(answers) if text), ""),
+        "answer": _answer(state.turns[turns_before:]),
         "error": last.error if last else "",
         "session_id": opened.session_id,
         "workspace": str(opened.execution_root),
@@ -112,6 +111,12 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
             for change in SessionChangeJournal(state).projection()["changes"]
         ],
     }
+
+
+def _answer(turns: list[Any]) -> str:
+    """Every final answer in order: finished background work wakes the agent, and its remark must not hide the answer."""
+    answers = [turn.parsed.get("final_answer") for turn in turns if isinstance(turn.parsed, dict)]
+    return "\n\n".join(text for text in answers if text)
 
 
 def _wait(service: Any) -> None:

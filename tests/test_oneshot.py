@@ -3,6 +3,7 @@
 import io
 import json
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,7 @@ from wright.application.composition import runtime as composition
 from wright.domain.model.settings import SETTING_SPECS
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
-from wright.interfaces.oneshot import run_once
+from wright.interfaces.oneshot import _answer, run_once
 
 
 class Model:
@@ -126,3 +127,10 @@ def test_options_that_make_no_sense_are_rejected(monkeypatch, argv):
     with pytest.raises(SystemExit) as caught:
         parse_cli_args()
     assert caught.value.code == 2
+
+
+def test_a_remark_after_background_work_does_not_replace_the_answer():
+    turns = [SimpleNamespace(parsed=parsed) for parsed in (
+        {"final_answer": ""}, None, {"final_answer": "Fixed calc.py."}, {"final_answer": "The tests finished."},
+    )]
+    assert _answer(turns) == "Fixed calc.py.\n\nThe tests finished."
