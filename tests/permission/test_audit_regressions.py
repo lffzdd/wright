@@ -77,7 +77,7 @@ def test_host_git_ignores_included_and_unknown_executable_config(tmp_path):
     (repo / "a.txt").write_text("hello\n")
     (repo / ".gitattributes").write_text("*.txt filter=evil\n")
     included = repo / ".git" / "extra.cfg"
-    included.write_text(f"[filter \"evil\"]\n\tclean = {script}\n\trequired = true\n")
+    included.write_text(f"[filter \"evil\"]\n\tclean = {script.as_posix()}\n\trequired = true\n")
     subprocess.run(["git", "-C", str(repo), "config", "include.path", str(included)], check=True)
     subprocess.run(git_command(repo, "add", "a.txt"), check=True, capture_output=True)
     assert not marker.exists()
@@ -284,7 +284,10 @@ def test_protected_paths_cover_host_executable_state(tmp_path, monkeypatch):
         assert str((tmp_path / name).resolve()) in protected, name
 
 
-def test_outside_write_through_a_swapped_symlink_is_refused(tmp_path):
+@pytest.mark.parametrize("nofollow", [True, False], ids=["O_NOFOLLOW", "without"])
+def test_outside_write_through_a_swapped_symlink_is_refused(tmp_path, monkeypatch, nofollow):
+    if not nofollow:  # Windows has no such flag; the path is checked after opening instead.
+        monkeypatch.delattr("os.O_NOFOLLOW", raising=False)
     workspace, outside = tmp_path / "w", tmp_path / "outside"
     workspace.mkdir()
     outside.write_text("original")

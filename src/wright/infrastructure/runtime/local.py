@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import queue
@@ -405,7 +406,22 @@ class LocalExecutionBackend:
 
 def _open_nofollow(path: Path, flags: int) -> int:
     """Open a canonical path; a link swapped in after resolving it is refused."""
-    return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o666)
+    if nofollow := getattr(os, "O_NOFOLLOW", 0):
+        return os.open(path, flags | nofollow, 0o666)
+    # Windows has no such flag: open without emptying the file, then check that
+    # the path still names what was opened before anything is changed.
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, "refusing to follow a link", str(path))
+    descriptor = os.open(path, (flags & ~os.O_TRUNC) | getattr(os, "O_BINARY", 0), 0o666)
+    try:
+        if not os.path.samestat(os.fstat(descriptor), os.lstat(path)):
+            raise OSError(errno.ELOOP, "refusing to follow a link", str(path))
+        if flags & os.O_TRUNC:
+            os.ftruncate(descriptor, 0)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
 
 
 def _start_rg(argv: list[str]) -> subprocess.Popen:
