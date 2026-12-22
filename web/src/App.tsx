@@ -5,6 +5,9 @@ import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings } from "./app/consoleSettings";
+import {
+  Inspector, MemoryPage, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
+} from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
@@ -23,14 +26,8 @@ import { useWorkspaces } from "./app/useWorkspaces";
 import { RunStatus } from "./components/composer/RunStatus";
 import { SubagentsBar } from "./components/composer/SubagentsBar";
 import { Composer, ComposerHints } from "./components/composer/Composer";
-import { Inspector } from "./components/inspector/Inspector";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
-import { MemoryPage } from "./components/panels/memory/MemoryPage";
-import { SkillsPage } from "./components/panels/SkillsPage";
-import { SchedulesPage } from "./components/panels/SchedulesPage";
-import { SearchDialog } from "./components/panels/SearchDialog";
-import { SettingsPage } from "./components/panels/SettingsPage";
 import type { SectionId } from "./components/panels/settings/entries";
 import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
@@ -94,6 +91,7 @@ export default function App() {
   const { settingsView, runtimeSaved, savePreference } = preferences;
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
+  usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
   const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
   useEffect(() => {
