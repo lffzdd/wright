@@ -1,0 +1,80 @@
+"""Output still on its way when a command exits belongs to its result."""
+
+import time
+
+import pytest
+
+from wright.application.command.execution import CommandExecution
+from wright.application.execution.identity import bind_identity
+from wright.domain.model.session import Session
+
+
+class Process:
+    """A command that has exited; ``reads`` is what each later read finds, then nothing new."""
+
+    returncode = 0
+
+    def __init__(self, reads):
+        self._reads = list(reads)
+
+    def read_output(self, max_bytes):
+        return self._reads.pop(0) if self._reads else b""
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def group_alive(self):
+        return False
+
+    def terminate(self, *, grace_seconds=2.0):
+        return True
+
+    def cwd_result(self):
+        return None
+
+
+class Execution:
+    grant = None
+
+    def __init__(self, reads):
+        self._reads = reads
+
+    def start_shell(self, command):
+        return Process(self._reads)
+
+    def cwd(self):
+        return "/work"
+
+    def display_path(self, path):
+        return "."
+
+
+@pytest.fixture
+def run(tmp_path):
+    session = Session.create("drain", tmp_path)
+    commands = CommandExecution(session, bind_identity(session))
+
+    def execute(reads):
+        return commands.execute(command="echo done", timeout=5, run_in_background=False, execution=Execution(reads),
+                                allow_background=True, emit_output=None, is_cancelled=lambda: False,
+                                root_turn_id="t", run_id="r", access_scope=None, set_cwd=None)
+
+    yield execute
+    commands.close()
+
+
+def test_output_that_arrives_after_the_exit_is_kept(run):
+    outcome = run([b"", b"", b"do", b"", b"ne\n", None])
+    assert outcome.ok
+    assert outcome.data["output"] == "done\n"
+
+
+def test_a_pipe_nobody_closes_does_not_hold_the_result(run):
+    # A child that left the process group can keep the pipe open for good.
+    started = time.monotonic()
+    outcome = run([b"done\n"])
+    assert outcome.ok and outcome.data["output"] == "done\n"
+    assert time.monotonic() - started < 3

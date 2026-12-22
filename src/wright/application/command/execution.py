@@ -41,6 +41,9 @@ logger = get_logger(__name__)
 
 DEFAULT_OUTPUT_LIMIT = 8_000
 MAX_OUTPUT_LIMIT = 32_000
+# How long to wait for the end of the output once every process has exited. A
+# child that left the process group can hold the pipe open, so it is bounded.
+_DRAIN_SECONDS = 1.0
 _STORAGE_NOTE = (
     "\n[stored output truncated; earlier bytes remain readable from offset 0]"
 )
@@ -480,6 +483,7 @@ class CommandExecution:
         set_cwd: Callable[[ExecutionPath], None] | None,
     ) -> None:
         process = live.process
+        drain_deadline: float | None = None
         try:
             while True:
                 chunk = process.read_output(65_536)
@@ -488,14 +492,21 @@ class CommandExecution:
                     if emit_output is not None:
                         emit_output(chunk.decode("utf-8", errors="replace"))
                     continue
-                # The leader can exit before its children. An empty read is not
-                # the end of the execution while any owned group member remains.
-                if process.poll() is None:
-                    time.sleep(0.02)
-                    continue
-                if not process.group_alive():
+                if drain_deadline is None:
+                    # The leader can exit before its children. An empty read is not
+                    # the end of the execution while any owned group member remains.
+                    if process.poll() is None:
+                        time.sleep(0.02)
+                        continue
+                    if process.group_alive():
+                        time.sleep(0.05)
+                        continue
+                    drain_deadline = time.monotonic() + _DRAIN_SECONDS
+                # Everyone has exited, but their last output may still be on its
+                # way from the pipe; only None says there is no more.
+                if chunk is None or time.monotonic() >= drain_deadline:
                     break
-                time.sleep(0.05)
+                time.sleep(0.005)
             try:
                 process.wait(timeout=2)
             except Exception:

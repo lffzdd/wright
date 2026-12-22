@@ -18,7 +18,12 @@ from .runtime_types import (
 class ProcessHandle(Protocol):
     """A backend-owned process handle; no caller may depend on ``Popen``."""
 
-    def read_output(self, max_bytes: int) -> bytes | None: ...
+    def read_output(self, max_bytes: int) -> bytes | None:
+        """Return what has arrived, ``b""`` when nothing has yet, or None at the end of the output.
+
+        Output can still arrive after the process exits, so ``b""`` is never the end.
+        """
+        ...
 
     def wait(self, timeout: float | None = None) -> int: ...
 
