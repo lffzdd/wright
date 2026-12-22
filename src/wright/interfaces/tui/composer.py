@@ -1,4 +1,4 @@
-"""Multiline chat composer. Enter submits; slash keys navigate completions."""
+"""Multiline chat composer. Enter submits, up and down recall, slash keys navigate completions."""
 
 from __future__ import annotations
 
@@ -34,12 +34,51 @@ class MultilineComposer(TextArea):
     class SlashComplete(Message):
         pass
 
+    class SlashAccepted(Message):
+        """Enter was pressed with the menu open: use the selected row."""
+
     class SlashDismissed(Message):
         pass
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(show_line_numbers=False, **kwargs)
         self._slash_menu_open = False
+        self._sent: list[str] = []
+        self._recalled = 0  # index into _sent; its length means the unsent draft
+        self._draft = ""
+
+    def set_text(self, text: str) -> None:
+        """Replace the text and put the cursor behind it, ready for more typing."""
+        self.load_text(text)
+        self.move_cursor(self.document.end)
+
+    def remember(self, text: str) -> None:
+        """Keep ``text`` for recall with the up key."""
+        if text and (not self._sent or self._sent[-1] != text):
+            self._sent.append(text)
+        self._recalled = len(self._sent)
+
+    def set_history(self, texts: list[str]) -> None:
+        self._sent = []
+        for text in texts:
+            self.remember(text)
+        self._recalled = len(self._sent)
+
+    def _recall(self, offset: int) -> bool:
+        """Show the message before or after the one shown. False when there is none."""
+        target = self._recalled + offset
+        if not 0 <= target <= len(self._sent):
+            return False
+        if self._recalled == len(self._sent):
+            self._draft = self.text
+        self._recalled = target
+        self.set_text(self._draft if target == len(self._sent) else self._sent[target])
+        return True
+
+    def _leaves_text(self, key: str) -> bool:
+        """Whether the key would move the cursor past the first or last visible row."""
+        row = self.wrapped_document.location_to_offset(self.cursor_location).y
+        return row == 0 if key == "up" else row >= self.wrapped_document.height - 1
 
     def set_slash_menu_open(self, value: bool) -> None:
         self._slash_menu_open = value
@@ -84,17 +123,31 @@ class MultilineComposer(TextArea):
                 event.stop()
                 self.post_message(self.SlashComplete())
                 return
+            if event.key == "enter":
+                event.prevent_default()
+                event.stop()
+                self.post_message(self.SlashAccepted())
+                return
             if event.key == "escape":
                 event.prevent_default()
                 event.stop()
                 self.post_message(self.SlashDismissed())
                 return
+        if event.key in {"up", "down"} and self._leaves_text(event.key):
+            if self._recall(-1 if event.key == "up" else 1):
+                event.prevent_default()
+                event.stop()
+            return
         if event.key != "enter":
             return
         event.prevent_default()
         event.stop()
+        self.submit_text()
+
+    def submit_text(self) -> None:
         value = self.text.strip()
         if not value:
             return
+        self.remember(value)
         self.clear()
         self.post_message(self.Submitted(value))

@@ -20,6 +20,16 @@ uv tool install git+https://github.com/lffzdd/wright
 
 接下来如果要运行测试，批准前核对命令和目录。Windows 11 用户请先[初始化沙箱](permissions.md)。
 
+## 只用终端
+
+1. 连接厂商。把 Key 写入 `~/.wright/.env`，例如 `DEEPSEEK_API_KEY=...`；使用 [ChatGPT 套餐](models.md)则运行 `wright --chatgpt-login`。
+2. 在项目目录运行 `wright --ui tui`。还没有默认模型时，它会列出现在能用的模型。选一个启动，例如 `wright --ui tui --model deepseek/deepseek-v4-pro`。
+3. 输入 `/settings set llm.model 厂商/模型`，把它设为默认。以后直接运行 `wright --ui tui` 即可。
+
+输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。退出时会打印继续这个会话的命令。
+
+遇到问题先运行 `wright --doctor`。
+
 ## 换到终端继续
 
 同一个会话同一时间只能在一个地方打开，所以先在 Web 控制台里关闭它。然后在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。

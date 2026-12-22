@@ -11,6 +11,7 @@ from .interfaces.cli.console_renderer import ConsoleRenderer
 from .interfaces.cli.prompter import ConsolePrompter
 from .interfaces.cli.repl import Repl
 from .interfaces.cli.resume_select import choose_resume_session
+from .interfaces.cli.startup import open_error_text, session_saved_text
 from .interfaces.i18n import activate_saved_locale, set_locale, t
 from .interfaces.interaction import InteractionHub
 from .interfaces.rendering.attach import attach_renderer
@@ -94,8 +95,8 @@ def main() -> None:
     prompter = ConsolePrompter(renderer)
     config = runtime_config_from_args(args)
     workspace = Path(config.workspace or Path.cwd()).expanduser().resolve()
-    directory = SessionDirectory(workspace, base_args=args)
     try:
+        directory = SessionDirectory(workspace, base_args=args)
         opened = directory.open(
             environment=getattr(args, "environment", None),
             model=config.model,
@@ -105,7 +106,7 @@ def main() -> None:
             resume_chooser=choose_resume_session,
         )
     except SessionDirectoryError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise SystemExit(open_error_text(exc, workspace)) from exc
     listener_id = attach_renderer(
         opened.publisher, renderer, session=opened.runtime.session_state,
     )
@@ -122,7 +123,8 @@ def main() -> None:
         repl.run()
     finally:
         directory.shutdown()
-    print(t("cli.session_saved", session_id=opened.session_id))
+    if not config.no_session_persistence:
+        print(session_saved_text(args, repl.service.session_id, "cli"))
 
 
 if __name__ == "__main__":

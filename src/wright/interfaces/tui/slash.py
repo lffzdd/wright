@@ -11,30 +11,16 @@ from ...application.session.dispatch import (
     SlashCommand,
     slash_command_matches,
 )
+from ..commands import help_text, session_commands
 from ..i18n import t
 
 
 def tui_slash_commands() -> tuple[SlashCommand, ...]:
     """Commands for the fullscreen host, in the active interface language."""
     return (
-        SlashCommand("/new", t("tui.command.new"), "/new [local|worktree]"),
-        SlashCommand("/resume", t("tui.command.resume"), "/resume [session_id]"),
-        SlashCommand("/close", t("tui.command.close"), "/close"),
-        SlashCommand("/stop", t("tui.command.stop"), "/stop"),
-        SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
-        SlashCommand("/cancel", t("tui.command.cancel"), "/cancel COMMAND_ID"),
-        SlashCommand("/status", t("tui.command.status"), "/status"),
-        SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
-        SlashCommand("/model", t("tui.command.model"), "/model [name]"),
-        SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
-        SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|plan|bypass"),
-        SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),
-        SlashCommand("/doc", t("tui.command.doc"), "/doc PATH"),
-        SlashCommand("/env", t("tui.command.env"), "/env"),
+        *session_commands(),
         SlashCommand("/language", t("tui.command.language"), "/language [en|zh-CN]"),
         SlashCommand("/clear", t("tui.command.clear"), "/clear"),
-        SlashCommand("/exit", t("tui.command.exit"), "/exit"),
-        SlashCommand("/quit", t("tui.command.exit"), "/quit"),
     )
 
 
@@ -44,10 +30,7 @@ def tui_command_catalog() -> tuple[SlashCommand, ...]:
 
 
 def tui_help_text() -> str:
-    lines = [t("tui.help.header") + ":"]
-    for command in tui_command_catalog():
-        lines.append(f"  {command.usage:<28} {command.description}")
-    return "\n".join(lines)
+    return f"{help_text(tui_slash_commands())}\n\n{t('tui.help.keys')}"
 
 
 def _skill_commands(
@@ -73,7 +56,10 @@ class SlashCompletion:
     def update(self, text: str, skills: Iterable[Mapping[str, Any]] = ()) -> None:
         commands = self.extra_commands if self.extra_commands is not None else tui_slash_commands()
         self.matches = slash_command_matches(text, (*commands, *_skill_commands(skills, commands)))
-        self.selected_index = min(self.selected_index, max(0, len(self.matches) - 1))
+        # A command typed in full is the one meant, also when a longer one sorts before it.
+        self.selected_index = next(
+            (index for index, command in enumerate(self.matches) if command.name == text.lower()), 0,
+        )
 
     def move(self, offset: int) -> None:
         if self.matches:
@@ -86,6 +72,14 @@ class SlashCompletion:
             (index == self.selected_index, command)
             for index, command in enumerate(self.matches[start:start + size], start)
         ]
+
+    def accept(self, text: str) -> tuple[str, bool]:
+        """What Enter makes of ``text``: the chosen command, and whether it can run as it is."""
+        command = self.selected
+        if command is None or command.name == text.lower():
+            return text, True
+        required = [word for word in command.usage.split()[1:2] if not word.startswith("[")]
+        return (f"{command.name} ", False) if required else (command.name, True)
 
     @property
     def selected(self) -> SlashCommand | None:
