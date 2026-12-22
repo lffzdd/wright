@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -564,6 +565,7 @@ def _grep_rows(result):
     )
 
 
+@pytest.mark.skipif(shutil.which("rg") is None, reason="compares with the real ripgrep")
 def test_grep_matches_actual_rg_for_gitignore_hidden_and_special_names(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ".gitignore").write_text("ignored.txt\n", encoding="utf-8")
