@@ -32,9 +32,13 @@ _READ_CHUNK = 65536
 _CLOSE_GRACE_SECONDS = 1.0
 # Runs in the new session: takes the terminal as its controlling tty, so Ctrl+C
 # and job control reach the shell's foreground job, then becomes the shell.
+# Ignored signals are inherited, and a script's `wright &` ignores these two; the
+# shell would pass that on, and Ctrl+C would stop nothing.
 _ENTER_SHELL = (
-    "import fcntl, os, sys, termios\n"
+    "import fcntl, os, signal, sys, termios\n"
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+    "signal.signal(signal.SIGINT, signal.SIG_DFL)\n"
+    "signal.signal(signal.SIGQUIT, signal.SIG_DFL)\n"
     "os.execv(sys.argv[1], sys.argv[1:])\n"
 )
 
