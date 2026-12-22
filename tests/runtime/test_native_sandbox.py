@@ -187,6 +187,12 @@ def test_git_node_python_and_cwd(sandbox):
         handle.terminate(grace_seconds=0)
 
 
+def test_python_programs_that_guess_file_types_start(sandbox):
+    # mimetypes stops when the list macOS keeps under /etc exists but cannot be read.
+    code, output, _ = run_script(sandbox, "import mimetypes; print(mimetypes.guess_type('a.html')[0])")
+    assert code == 0 and "text/html" in output, output
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows lists its own tool directories")
 def test_a_virtual_environment_on_another_installed_python_starts(sandbox):
     from wright.infrastructure.runtime.sandbox_profile import interpreter_stores

@@ -182,7 +182,9 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         profile.append(f'(allow file-read* (subpath {quote(path)}))')
     for path in (*writable, scratch):
         profile.append(f'(allow file-read* file-write* (subpath {quote(path)}))')
-    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
+    # Python's mimetypes, and with it many web projects, opens this file on import
+    # and stops when it exists but cannot be read.
+    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/apache2/mime.types"):
         profile.append(f'(allow file-read* (literal {quote(path)}))')
     # System TLS configuration and CA certificates (Linux binds /etc/ssl too);
     # without them TLS clients abort before any connection.
