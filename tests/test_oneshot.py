@@ -11,6 +11,8 @@ from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from wright.application.composition import runtime as composition
 from wright.domain.model.settings import SETTING_SPECS
+from wright.infrastructure.persistence.session.codec import _serialize_session
+from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import _answer, run_once
@@ -134,3 +136,33 @@ def test_a_remark_after_background_work_does_not_replace_the_answer():
         {"final_answer": ""}, None, {"final_answer": "Fixed calc.py."}, {"final_answer": "The tests finished."},
     )]
     assert _answer(turns) == "Fixed calc.py.\n\nThe tests finished."
+
+
+@pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])
+def test_the_permission_mode_is_never_saved_with_the_session(once, monkeypatch, mode):
+    seen = []
+    save = FileSessionRepository.save
+
+    def spy(self, session, *args, **kwargs):
+        result = save(self, session, *args, **kwargs)
+        stored = _serialize_session(session)["session"]["authorization"]
+        seen.append((stored["permission_mode"], stored["rules"]))
+        return result
+
+    monkeypatch.setattr(FileSessionRepository, "save", spy)
+    _code, out, _err, _model = once(
+        "-p", "write it", "--output", "json", "--permission-mode", mode,
+        replies=[response(calls=[WRITE]), response(content="written")],
+    )
+    first = json.loads(out)
+    assert (once.workspace / "a.txt").exists() and first["refused"] == []
+    # Checked at every save: a crash during the run must not leave the mode behind either.
+    assert seen and all(state == ("default", []) for state in seen)
+
+    again = {"name": "write", "arguments": {"file": "b.txt", "content": "hi\n"}}
+    _code, out, _err, _model = once(
+        "-p", "and again", "--output", "json", "--resume", first["session_id"],
+        replies=[response(calls=[again]), response(content="refused")],
+    )
+    assert [item["tool"] for item in json.loads(out)["refused"]] == ["write"]
+    assert not (once.workspace / "b.txt").exists()

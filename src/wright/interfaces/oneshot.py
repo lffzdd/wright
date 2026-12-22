@@ -19,6 +19,7 @@ from ..application.composition.runtime import assemble_runtime
 from ..application.session.directory import SessionDirectory, SessionDirectoryError
 from ..application.session.service import SessionServiceError
 from ..application.workspace.journal import SessionChangeJournal
+from ..domain.model.session.authorization import SessionAuthorization
 from .cli.args import runtime_config_from_args
 from .i18n import t
 from .interaction import InteractionHub
@@ -81,7 +82,7 @@ def run_once(args: argparse.Namespace) -> int:
 def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
     service, state = opened.service, opened.runtime.session_state
     if args.permission_mode:
-        service.set_execution_policy(permission_mode=args.permission_mode)
+        _allow_for_this_run(state, args.permission_mode)
     if args.max_steps:
         state.max_steps = args.max_steps
     earlier, turns_before = set(state.runs), len(state.turns)
@@ -111,6 +112,15 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
             for change in SessionChangeJournal(state).projection()["changes"]
         ],
     }
+
+
+def _allow_for_this_run(state: Any, mode: str) -> None:
+    """Put ``mode`` in force without saving it, so not even a crash leaves it in the session.
+
+    The outermost authorization decides the mode, and checkpoints hold only the
+    session's own. A saved Plan limit still holds, and no network grant is added.
+    """
+    state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode))
 
 
 def _answer(turns: list[Any]) -> str:

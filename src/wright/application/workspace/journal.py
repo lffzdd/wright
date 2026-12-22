@@ -787,21 +787,24 @@ def _call_token(call: dict[str, Any], side: str) -> tuple[Any, ...]:
 
 
 def _block_half_renames(rows: list[dict[str, Any]]) -> None:
-    """A rename is taken back at both paths or at neither."""
-    for source in rows:
-        for call in source["tail"]:
-            if call.get("after_exists", True) or not call.get("before_sha256"):
-                continue
-            for target in rows:
-                moved = any(
-                    other.get("call_id") == call.get("call_id") and not other.get("before_exists", True)
-                    and other.get("after_sha256") == call["before_sha256"]
-                    for other in target["tail"]
-                )
-                if moved and "blocked" in {source["action"], target["action"]}:
-                    for row in (source, target):
-                        row["reason"] = row["reason"] or "The other path of this rename cannot be restored."
-                        row["action"] = "blocked"
+    """A rename is taken back at both paths or at neither, along a whole chain of renames."""
+    pairs = [
+        (source, target)
+        for source in rows
+        for call in source["tail"]
+        if not call.get("after_exists", True) and call.get("before_sha256")
+        for target in rows
+        if any(
+            other.get("call_id") == call.get("call_id") and not other.get("before_exists", True)
+            and other.get("after_sha256") == call["before_sha256"]
+            for other in target["tail"]
+        )
+    ]
+    # Each pass can block a path that belongs to another pair.
+    while half := [pair for pair in pairs if (pair[0]["action"] == "blocked") != (pair[1]["action"] == "blocked")]:
+        for row in (row for pair in half for row in pair):
+            row["reason"] = row["reason"] or "The other path of this rename cannot be restored."
+            row["action"] = "blocked"
 
 
 def _annotate_renames(changes: list[dict[str, Any]]) -> None:
