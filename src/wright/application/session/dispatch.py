@@ -63,6 +63,29 @@ def _completion_notice(rt: WrightRuntime, identifier: str) -> dict | None:
     return agent_completion_notice(rt.session_state.control_plane, identifier)
 
 
+def _end_already_read(session, identifier: str) -> bool:
+    """Whether a tool result in the conversation already told the model that this task ended.
+
+    Read from the history, not from a flag: a wait that was cancelled, or a
+    result that a rewind removed, never reached the model.
+    """
+    for record in reversed(session.message_records):
+        content = record.message.get("content")
+        if record.message.get("role") != "tool" or not isinstance(content, str) or identifier not in content:
+            continue
+        try:
+            data = json.loads(content).get("data")
+        except (ValueError, AttributeError):
+            continue
+        if (
+            isinstance(data, dict)
+            and data.get("terminal") is True
+            and identifier in (data.get("command_id"), data.get("agent_task_id"))
+        ):
+            return True
+    return False
+
+
 def _notice(rt: WrightRuntime, text: str, *, code: str = "", **params: object) -> None:
     rt.event_renderer.on_system_notice(
         text,
@@ -498,6 +521,8 @@ def process_session_event(
                     # The turn already failed (a usage limit, a bad key); waking it
                     # would send the same request again. The next message picks it up.
                     _notice(rt, f"background task {identifier} finished: {task.get('status')}")
+                elif _end_already_read(rt.session_state, str(identifier)):
+                    logger.debug("background task %s was already read by the agent", identifier)
                 else:
                     rt.agent.run_runtime_event(notice)
         finally:

@@ -1,5 +1,7 @@
 import queue
 
+import pytest
+
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent import build_agent_tools
 from wright.application.agent.assembly import prepare_model_tools
@@ -213,3 +215,22 @@ def test_execution_controls_are_root_only_and_history_does_not_restore_retired_n
     assert "call_tool" in schema_names
     search = next(item for item in prepared.schemas if item["name"] == "tool_search")
     assert "create_schedule" in search["description"]
+
+
+def test_a_finished_foreground_command_with_long_output_is_not_announced_again(tmp_path):
+    session = _session(tmp_path)
+    notifications = queue.Queue()
+    runtime = tool_runtime_for_session(
+        session, workspace_dir=tmp_path, notify_background_done=notifications.put,
+    )
+
+    done = execute_command("seq 1 5000; exit 3", runtime=runtime)
+
+    assert done.data["returncode"] == 3 and done.data["truncated"]
+    # Its result was returned; the id is only there to read the other pages.
+    more = shell_output_tool.call(
+        {"command_id": done.data["command_id"], "offset": done.data["next_offset"]}, runtime
+    )
+    assert more.ok and more.data["terminal"]
+    with pytest.raises(queue.Empty):
+        notifications.get(timeout=0.3)

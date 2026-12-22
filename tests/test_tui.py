@@ -1,3 +1,4 @@
+import json
 import queue
 import sys
 import threading
@@ -765,3 +766,35 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
     notice["task"]["run_id"] = session.active_run_id
     process_session_event(rt, "TASK_DONE", "cmd_1")
     assert woken == [notice]
+
+
+@pytest.mark.parametrize("key", ["command_id", "agent_task_id"])
+def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
+    from wright.domain.model.session import Session
+
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("go")
+    woken = []
+    notice = {"task": {"run_id": session.active_run_id, key: "job_1", "status": "completed"}}
+    rt = SimpleNamespace(
+        session_state=session,
+        services=SimpleNamespace(loop_registry=None, job_scheduler=None, agent_background=None),
+        agent_idle=threading.Event(),
+        runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
+        agent=SimpleNamespace(run_runtime_event=woken.append),
+        event_renderer=SimpleNamespace(on_system_notice=lambda *_a, **_kw: None),
+    )
+
+    def read(identifier, terminal):
+        session.append_message({"role": "tool", "tool_call_id": "call_1", "content": json.dumps(
+            {"ok": True, "err": "", "data": {key: identifier, "terminal": terminal}})}, source="tool_result")
+
+    read("job_1", False)
+    read("job_2", True)
+    process_session_event(rt, "TASK_DONE", "job_1")
+    assert woken == [notice]
+
+    read("job_1", True)
+    process_session_event(rt, "TASK_DONE", "job_1")
+    assert woken == [notice]
+    assert rt.agent_idle.is_set()

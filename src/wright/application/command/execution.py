@@ -209,7 +209,8 @@ class CommandExecution:
 
         page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
         if page.truncated:
-            self._publish(command_id, record, live)
+            # Registered only so the other pages can be read; the caller has the result.
+            self._publish(command_id, record, live, announce=False)
         else:
             self._drop_unpublished(command_id, live)
         data = {
@@ -454,11 +455,14 @@ class CommandExecution:
         if lease_id and coordinator is not None:
             coordinator.release(lease_id)
 
-    def _publish(self, command_id: str, record: CommandRecord, live: _LiveCommand) -> None:
+    def _publish(
+        self, command_id: str, record: CommandRecord, live: _LiveCommand, *, announce: bool = True
+    ) -> None:
         self._session.register_command(record)
         notify = False
         with self._lock:
             live.background = True
+            live.notified = live.notified or not announce
             if live.done.is_set() and not live.notified:
                 live.notified = True
                 notify = True
