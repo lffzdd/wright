@@ -409,7 +409,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
         </div>
       </div>
       {showSummary && <div className="changes-summary pane-head">
-        <b>{tr("web.changes.count", { count: fileCount })}</b>
+        <b>{tr(fileCount === 1 ? "web.changes.count_one" : "web.changes.count", { count: fileCount })}</b>
         <span className="diff-stat"><span className="add stat-add">+{stats.add}</span><span className="del stat-del">−{stats.del}</span></span>
         <span className="grow" />
         {soloGroup && <div className="changes-actions">{groupActions(soloGroup)}</div>}

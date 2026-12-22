@@ -64,6 +64,12 @@ describe("Changes user workflow", () => {
     expect(screen.queryByRole("region", { name: "Selected file" })).toBeNull();
   });
 
+  it("counts a single changed file in the singular", async () => {
+    git([{ path: "a.txt", status: "??", untracked: true, unstaged: true, additions: 1, deletions: 0 }]);
+    render(panel());
+    expect(await screen.findByText("1 file")).toBeTruthy();
+  });
+
   it("lists staged and unstaged changes as separate groups and marks a partially staged file in both", async () => {
     git([
       { path: "src/a.txt", status: "M", unstaged: true, additions: 1, deletions: 0 },
