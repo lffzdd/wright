@@ -1009,7 +1009,7 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
         assert client.get(f"/api/v1/sessions/{session_id}/turns/0/requests").json() == {"requests": []}
         assert client.get(f"/api/v1/sessions/{session_id}/requests/req_missing").status_code == 404
         skills = client.get(f"/api/v1/sessions/{session_id}/skills").json()["skills"]
-        assert [row["id"] for row in skills] == ["init", "review"]
+        assert [row["id"] for row in skills] == ["commit", "init", "pr", "review"]
         assert "stream_id" in body
     finally:
         manager.shutdown()

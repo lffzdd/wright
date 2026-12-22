@@ -19,10 +19,19 @@ description: 检查发布说明中是否缺少升级步骤。
 
 ## 按名称运行技能
 
-在 Web 控制台或终端里输入 `/`，从列表中选一个技能；也可以直接输入 `/review-notes`，后面写上要处理的内容。Wright 自带两个：
+在 Web 控制台或终端里输入 `/`，从列表中选一个技能；也可以直接输入 `/review-notes`，后面写上要处理的内容。Wright 自带四个：
 
 - `/review` 检查未提交的改动里有没有 bug，也可以指定分支、提交或路径，例如 `/review main...HEAD`。它只报告问题，不改文件。
 - `/init` 为项目生成 [AGENTS.md](configuration.md)，已有的话就在原文件上改进。写入前 Wright 会先问你。在脚本里要把意思写明，写入才不会被拒绝：`/init 创建 AGENTS.md`。
+- `/commit` 按项目的提交信息风格提交已完成的改动。它会留下无关文件和疑似密钥的内容，也不会推送。后面可以加说明，例如 `/commit 工单 WID-17`。如果你已经暂存了文件，它只提交这些。
+- `/pr` 推送当前分支，并用 [`gh`](https://cli.github.com/) 按项目模板创建 GitHub 拉取请求。分支已有打开的拉取请求时，只把新提交推上去。未提交的改动默认不动，需要时写明：`/pr 先提交，建成草稿`。
+
+命令在[沙箱](permissions.md#命令在哪里运行)里运行，沙箱看不到你自己的 Git 和 GitHub 配置：
+
+- 如果 `/commit` 提示作者未知，在该项目里运行一次 `git config user.name "你的名字"` 和 `git config user.email "you@example.com"`。全局配置在沙箱里不生效。
+- `/pr` 在沙箱里用不了你的 GitHub 登录和 SSH 密钥，会给出命令让你粘贴到自己的终端运行。想让它全部做完，用 `wright --execution-mode host` 启动会话，此时每条命令都会先问你。
+
+在[脚本](scripting.md)里，`/commit` 需要加 `--permission-mode bypass`。`/pr` 无法推送，因为每次推送都要你批准。
 
 想改流程，就在项目或 `~/.wright/skills` 里放一个同名技能。想隐藏，就在 **设置 › 工具** 中关掉。
 
