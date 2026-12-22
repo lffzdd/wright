@@ -157,9 +157,8 @@ def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> boo
     analysis = analyze_shell(command)
     if effect == "allow":
         return bool(analysis.simple and analysis.segments and fnmatch(analysis.segments[0], pattern))
-    if not analysis.analyzable:
-        return True
-    if any(fnmatch(segment, pattern) for segment in analysis.segments):
+    # Several lines have no segments; the programs they run are found below.
+    if any(fnmatch(segment, pattern) for segment in analysis.segments or (command,)):
         return True
     programs = _deny_candidates(command)
     return programs is None or any(fnmatch(text, pattern) for text in programs)
@@ -168,6 +167,7 @@ def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> boo
 _CONTROL_WORDS = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}", "!", "time"})
 _PREFIX_COMMANDS = frozenset({"env", "command", "builtin", "exec", "nohup", "nice", "ionice", "time", "timeout", "sudo", "doas", "su", "xargs", "stdbuf", "setsid", "caffeinate"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+_READS_COMMANDS = _SHELLS | {"eval", "source", ".", "ssh", "su", "sudo", "doas"}
 _GIT_VALUE_OPTIONS = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"})
 
 
@@ -176,23 +176,64 @@ def _program_name(word: str) -> str:
     return name[:-4] if name.lower().endswith(".exe") else name
 
 
-def _shell_words(command: str) -> tuple[tuple[tuple[str, bool], ...], ...] | None:
-    """Split as bash does into commands of (word, changes at runtime); None if unclear."""
+_HEREDOC = re.compile(r"<<(?P<tabs>-?)[ \t]*(?P<quote>['\"]?)(?P<end>[A-Za-z0-9_]+)(?P=quote)(?=[\s;|&<>]|$)")
+
+
+def _heredoc_body(command: str, index: int, heredoc: re.Match[str]) -> tuple[str, int] | None:
+    """The lines from ``index`` up to the end marker, and where the next line starts."""
+    start = index
+    while index < len(command):
+        newline = command.find("\n", index)
+        stop = len(command) if newline < 0 else newline
+        line = command[index:stop]
+        if (line.lstrip("\t") if heredoc["tabs"] else line) == heredoc["end"]:
+            body = command[start:index]
+            # Without quotes around the marker the shell runs substitutions in the text.
+            if not heredoc["quote"] and ("$(" in body or "`" in body or "\\\n" in body):
+                return None
+            return body, stop
+        index = stop + 1
+    return None
+
+
+def _shell_words(
+    command: str, bodies: list[str] | None = None,
+) -> tuple[tuple[tuple[str, bool], ...], ...] | None:
+    """Split as bash does into commands of (word, changes at runtime); None if unclear.
+
+    The text of here-documents and here-strings is input, not commands; it is
+    added to ``bodies``.
+    """
+    if "\r" in command:
+        return None
+    pending: list[re.Match[str]] = []
+    # Inside (( )), $[ ] and a[ ] the sign << shifts a number instead of starting a here-document.
+    brackets = False
     commands: list[tuple[tuple[str, bool], ...]] = []
     words: list[tuple[str, bool]] = []
     word: list[str] = []
-    started = dynamic = skip_target = False
+    started = dynamic = skip_target = here_string = False
     quote = ""
     index, length = 0, len(command)
 
     def end_word() -> None:
-        nonlocal started, dynamic, skip_target
+        nonlocal started, dynamic, skip_target, here_string
         if started:
             if not skip_target:
                 words.append(("".join(word), dynamic))
-            skip_target = False
+            elif here_string and bodies is not None:
+                bodies.append("".join(word))
+            skip_target = here_string = False
         word.clear()
         started = dynamic = False
+
+    def end_operand() -> None:
+        """End the word before < or >; a number there is a file descriptor, unless it is a target."""
+        nonlocal started
+        if not skip_target and "".join(word).isdigit():
+            word.clear()
+            started = False
+        end_word()
 
     def end_command() -> None:
         end_word()
@@ -203,6 +244,9 @@ def _shell_words(command: str) -> tuple[tuple[tuple[str, bool], ...], ...] | Non
     while index < length:
         char = command[index]
         following = command[index + 1] if index + 1 < length else ""
+        if pending and ((quote and char == "\n") or (char == "\\" and following == "\n")):
+            return None  # where the text of the here-document starts is unclear
+        brackets = brackets or (not quote and char in "([")
         if quote == "'":
             if char == "'":
                 quote = ""
@@ -211,7 +255,10 @@ def _shell_words(command: str) -> tuple[tuple[tuple[str, bool], ...], ...] | Non
         elif char == "\\":
             if not following:
                 return None
-            if following != "\n" and (not quote or following in '"\\$`'):
+            if following == "\n":  # the line goes on; this adds nothing to the word
+                index += 2
+                continue
+            if not quote or following in '"\\$`':
                 word.append(following)
             elif quote:
                 word.append(char + following)
@@ -240,10 +287,16 @@ def _shell_words(command: str) -> tuple[tuple[tuple[str, bool], ...], ...] | Non
         elif char in "<>" or (char == "&" and following == ">"):
             if following == "(" :
                 return None
-            if word and "".join(word).isdigit():
-                word.clear()
-                started = False
-            end_word()
+            if command.startswith("<<", index) and not command.startswith("<<<", index):
+                heredoc = _HEREDOC.match(command, index)
+                if heredoc is None or brackets:
+                    return None
+                end_operand()
+                pending.append(heredoc)
+                index = heredoc.end()
+                continue
+            end_operand()
+            here_string = command.startswith("<<<", index)
             index += 1
             while index < length and command[index] in "<>&|":
                 index += 1
@@ -251,13 +304,24 @@ def _shell_words(command: str) -> tuple[tuple[tuple[str, bool], ...], ...] | Non
             continue
         elif char in ";&|()\n":
             end_command()
+            if char == "\n" and pending:
+                index += 1
+                for heredoc in pending:
+                    found = _heredoc_body(command, index, heredoc)
+                    if found is None:
+                        return None
+                    if bodies is not None:
+                        bodies.append(found[0])
+                    index = found[1] + 1
+                pending.clear()
+                continue
         else:
             if char in "*?[" or (char == "{" and not started and following not in " \t"):
                 dynamic = True
             word.append(char)
             started = True
         index += 1
-    if quote:
+    if quote or pending:
         return None
     end_command()
     return tuple(commands)
@@ -267,12 +331,20 @@ def _deny_candidates(command: str, depth: int = 0) -> tuple[str, ...] | None:
     """Every spelling a deny rule should see; None when the program cannot be known.
 
     Names programs through paths, quoting, wrappers and ``sh -c``. Code a program
-    runs for itself (``python -c``) stays outside what command text can show.
+    runs for itself (``python -c``, or a here-document given to it) stays outside
+    what command text can show; one that a shell may run is searched as well.
     """
-    parsed = _shell_words(command)
+    bodies: list[str] = []
+    parsed = _shell_words(command, bodies)
     if parsed is None or depth > 3:
         return None
     result: list[str] = []
+    if any(_program_name(word) in _READS_COMMANDS or dynamic for entry in parsed for word, dynamic in entry):
+        for body in bodies:
+            nested = _deny_candidates(body, depth + 1)
+            if nested is None:
+                return None
+            result.extend(nested)
     for entry in parsed:
         index = 0
         while index < len(entry) and (

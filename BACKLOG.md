@@ -133,6 +133,12 @@
 - 为什么没做：自定义子 Agent 要先定工具集和权限怎么收紧，和 `AgentProfile.allowed_tools`、`Tool.roles` 重叠的问题一起定
 - 什么时候做：合并那两套工具限制时一起做
 
+### 带 `$(…)` 的命令一律被默认拒绝规则拦下
+- 现状：deny、ask 规则看不清 `$(…)`、反引号和 `${…}` 会运行什么，就算命中；默认规则里有 `rm -rf /` 这类 deny，所以 `git diff $(git merge-base main HEAD)`、`git commit -m "$(cat <<'EOF' …)"` 直接被拒，用户也不能批准。多行命令和 heredoc 已能识别
+- 为什么没做：要在引号、注释、`case` 里准确找到配对的括号，错了就会放过被禁的命令
+- 什么时候做：评测里再看到因此失败时；像 heredoc 那样，用随机命令和真正的 bash 对照验证
+- 相关：`src/wright/domain/policy/permission/settings.py` 的 `_shell_words`、`tests/permission/test_shell_lines.py`
+
 ### 只列出分支的 `git branch` 也要审批
 - 现状：`git branch`、`git branch -a`、`git branch --show-current` 只读，但默认要审批；`-p` 脚本模式里直接被拒。`/review` 已改用免审批的 `git status --branch` 和 `git log`
 - 为什么没做：要放宽权限默认值，而且 `git branch 名称` 会新建分支，得按参数区分
