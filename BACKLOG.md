@@ -59,11 +59,11 @@
 - 什么时候做：下次改会话关闭流程时查；如果真实退出也会这么慢，就按缺陷修
 - 相关：`tests/e2e_web/conftest.py`
 
-### 编程评测只有本仓库的题
-- 现状：`scripts/coding_eval.py` 的 20 题都来自 Wright 自己的历史，都是 Python 后端的小修改。gpt-6-luna 接近满分，区分度不够
-- 为什么没做：先要有能跑通的流程；别的仓库要另外准备依赖和沙箱里可用的运行环境
-- 什么时候做：想比较模型或改提示词的效果时，先加其他仓库、前端和跨文件的难题
-- 相关：`scripts/coding_eval.py`、`scripts/coding_tasks.json`
+### 编程评测还没有前端和大型仓库的题
+- 现状：`scripts/coding_eval.py` 有本仓库 20 题和外部 13 题（networkx、pylint、scrapy、sympy 的真实修复），都是 Python。gpt-6-luna 在本仓库接近满分，外部题通过不到一半
+- 为什么没做：前端题要另外准备 Node 依赖和判分方式；大型仓库的依赖安装和测试都慢
+- 什么时候做：要比较前端能力，或判断要不要语言服务器时
+- 相关：`scripts/coding_eval.py`、`scripts/coding_tasks_external.json`
 
 ### 完成前不强制检查是否跑过测试
 - 现状：改了代码没跑测试也能结束，只有系统提示要求先检查。2026-12-22 核对编程评测的 50 次 luna 运行，每次都主动跑了检查，跑不了的也如实说明
