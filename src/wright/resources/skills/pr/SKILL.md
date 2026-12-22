@@ -42,7 +42,7 @@ Add `--draft` when the user asks for a draft.
 ## 5. When it does not work
 
 - `gh` is missing or not signed in, or the remote is not on GitHub: once the branch is pushed, give the user the title, the text and the next step: the `gh pr create` command to run, or opening the request on their Git host.
-- Wright's sandbox does not see the user's sign-in for GitHub, SSH keys or global Git configuration, so `gh` can look signed out and a push can fail although both work in the user's own terminal. `echo $HOME` shows a temporary folder there. Do not tell the user to sign in again. Give them the `git push` and `gh pr create` commands to run in their terminal, or let them start a session with `--execution-mode host`.
+- Wright's sandbox does not see the user's sign-in for GitHub, SSH keys or Git credentials, so `gh` can look signed out and a push can fail although both work in the user's own terminal. `echo $HOME` shows a temporary folder there. Do not tell the user to sign in again. Give them the `git push` and `gh pr create` commands to run in their terminal, or let them start a session with `--execution-mode host`.
 - A command is refused: do not try another way around it. Stop and report.
 
 ## 6. Report

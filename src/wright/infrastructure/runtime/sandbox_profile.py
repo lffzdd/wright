@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +20,36 @@ def clean_environment() -> dict[str, str]:
             "TERM", "PYTHONIOENCODING", "VIRTUAL_ENV"}
     return {**{key: value for key, value in os.environ.items() if key in keys},
             "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+
+
+def write_git_identity(home: Path, cwd: Path) -> None:
+    """Give a sandboxed command's temporary home the name and email for commits.
+
+    Nothing else of the user's Git configuration goes along: it can hold
+    credentials and name programs that Git would run.
+    """
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "git" / "config"
+    if "GIT_CONFIG_GLOBAL" not in os.environ and not (Path.home() / ".gitconfig").is_file() and not config.is_file():
+        return
+    git = shutil.which("git")
+    if git is None:
+        return
+    try:
+        # --includes also follows includeIf, for people with one identity per folder.
+        found = subprocess.run(
+            [git, "config", "--global", "--includes", "--null", "--get-regexp", r"^user\.(name|email)$"],
+            cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=5, check=False,
+        ).stdout.decode("utf-8", errors="replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    identity = dict(item.split("\n", 1) for item in found.split("\0") if "\n" in item)
+    lines = [
+        f'\t{key.removeprefix("user.")} = "{value}"'
+        for key, value in identity.items()
+        if value.isprintable() and not set(value) & {'"', "\\"}
+    ]
+    if lines:
+        (home / ".gitconfig").write_text("\n".join(["[user]", *lines, ""]), encoding="utf-8")
 
 
 # Where version managers keep the Pythons and Nodes they install. Each holds

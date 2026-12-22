@@ -28,7 +28,7 @@ Type `/` in the web console or terminal and pick a skill, or type `/review-notes
 
 Commands run in the [sandbox](permissions.md#where-commands-run), which cannot see your own Git and GitHub setup:
 
-- If `/commit` says the author is unknown, run `git config user.name "Your Name"` and `git config user.email "you@example.com"` once in that project. Your global settings do not count there.
+- If `/commit` says the author is unknown, run `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` once. Sandboxed commands get only this name and email from your Git settings.
 - `/pr` cannot use your GitHub sign-in or SSH keys there. It gives you the commands to paste into your terminal. To let it do everything, start the session with `wright --execution-mode host`, where each command asks first.
 
 In a [script](scripting.md), `/commit` needs `--permission-mode bypass`. `/pr` cannot push there, because every push needs your approval.

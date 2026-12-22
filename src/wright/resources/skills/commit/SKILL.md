@@ -45,6 +45,6 @@ Give the hash and subject of each commit, and name the files you left out with t
 
 If a command was refused, add this hint in your words: staging and committing have to be approved, and in script mode (`wright -p`), where nobody can approve, they need `--permission-mode bypass`.
 
-If the author identity was unknown, add this hint in your words: commands in Wright's sandbox cannot see the name and email in the user's global Git configuration, so this repository needs its own. Give the two commands to run once, `git config user.name "..."` and `git config user.email "..."`, before `/commit` again.
+If the author identity was unknown, add this hint in your words: Git has no name and email for this repository or the user. Give the two commands to run once, `git config --global user.name "..."` and `git config --global user.email "..."`, before `/commit` again.
 
 Answer in the user's language.
