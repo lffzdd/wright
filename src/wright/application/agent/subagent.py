@@ -342,8 +342,7 @@ def make_spawn_agent_tool(
         child_assembly = delegation.assemble_child(child_session, child_resources, journal_factory) if delegation.assemble_child else assemble_tool_capabilities(
             child_session, None, child_resources, execution_journal_factory=journal_factory, permissions=permission_service)
         child_profile = AgentProfile(
-            "child", frozenset(tool.name for tool in child_tools),
-            max_steps=record.step_budget, allow_delegation=child_depth < max_depth,
+            "child", max_steps=record.step_budget, allow_delegation=child_depth < max_depth,
         )
         child_prepared = prepare_model_tools(child_session, child_tools, child_profile)
         ensure_system_prompt(child_session, child_prepared, None)

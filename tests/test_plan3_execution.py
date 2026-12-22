@@ -72,7 +72,7 @@ def test_pre_execution_failure_is_published_once(tmp_path, failure_kind):
         call = ToolCall("missing", {}, call.id)
     elif failure_kind == "capability":
         kwargs["capability_snapshot"] = CapabilitySnapshot(
-            AgentProfile("empty", frozenset()), ()
+            AgentProfile("empty"), ()
         )
     elif failure_kind == "hook_deny":
         lifecycle.decision = HookDecision("deny", "blocked by test")

@@ -9,6 +9,7 @@ from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from tests.test_attachments import _png_bytes
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.capabilities import assemble_tool_capabilities
+from wright.application.execution.roles import tools_for_role
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.agent import AgentProfile, CapabilityCatalog, CapabilityError
 from wright.domain.model.session import Session
@@ -40,8 +41,8 @@ def _tool(name: str) -> Tool:
 def test_catalog_is_the_single_snapshot_for_schema_and_execution():
     read = _tool("read")
     write = _tool("write")
-    catalog = CapabilityCatalog([read, write])
-    snapshot = catalog.snapshot(AgentProfile("read-only", frozenset({"read"})))
+    catalog = CapabilityCatalog(tools_for_role([read, write], "root", {"read"}))
+    snapshot = catalog.snapshot(AgentProfile("read-only"))
     executor = ToolDispatchService(
         {"read": read, "write": write},
         assemble_tool_capabilities(None, None, None),
@@ -54,13 +55,11 @@ def test_catalog_is_the_single_snapshot_for_schema_and_execution():
     assert "not authorized" in denied[0].result.err
 
 
-def test_catalog_rejects_colliding_names_and_unknown_profile_capability():
+def test_colliding_names_and_unknown_tools_are_rejected():
     with pytest.raises(CapabilityError, match="duplicate"):
         CapabilityCatalog([_tool("same"), _tool("same")])
-    with pytest.raises(CapabilityError, match="unknown"):
-        CapabilityCatalog([_tool("known")]).snapshot(
-            AgentProfile("bad", frozenset({"missing"}))
-        )
+    with pytest.raises(CapabilityError, match=r"missing.*known"):
+        tools_for_role([_tool("known")], "root", {"missing"})
 
 
 def test_mcp_result_preserves_structured_content_images_and_errors():
@@ -317,7 +316,7 @@ def test_command_tool_starts_and_waits_through_execution_backend(tmp_path):
 
 def test_profile_limits_are_enforced_by_agent_not_only_descriptive(tmp_path):
     profile = AgentProfile(
-        "restricted", frozenset({"ask"}), max_steps=1,
+        "restricted", max_steps=1,
         allow_interaction=False, allow_delegation=False, allow_background_tasks=False,
     )
     ask = Tool(
@@ -339,8 +338,7 @@ def test_profile_filters_the_system_catalog_as_well_as_execution(tmp_path):
         requires_user_interaction=True,
     )
     profile = AgentProfile(
-        "headless", frozenset({"public", "private_interaction"}),
-        allow_interaction=False,
+        "headless", allow_interaction=False,
     )
     session = Session.create("goal", tmp_path)
     create_agent(_tool_llm("done"), [public, private], session, profile=profile)

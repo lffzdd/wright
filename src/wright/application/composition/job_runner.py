@@ -408,7 +408,7 @@ def launch_job_run(
         egress_guard=LazyEgressGuard(lambda: EgressGuard(assemble_memory_service())),
     )
     durable_profile = AgentProfile(
-        "durable", frozenset(tool.name for tool in child_tools),
+        "durable",
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
     )
