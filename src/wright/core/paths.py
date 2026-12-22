@@ -19,6 +19,11 @@ def wright_home() -> Path:
     return (Path.home() / ".wright").expanduser().resolve()
 
 
+def user_instructions_path() -> Path:
+    """The user's instructions for every project, like a project's AGENTS.md."""
+    return wright_home() / "AGENTS.md"
+
+
 def project_id(workspace: Path) -> str:
     resolved = workspace.expanduser().resolve()
     digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:16]

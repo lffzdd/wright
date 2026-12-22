@@ -645,7 +645,7 @@ export type ChatGPTView = {
 export type RuntimeSettingsView = {
   /** Installed version and host platform metadata. */
   app?: { version: string; platform: string };
-  paths: { user: string; project: string | null; home?: string; project_root?: string | null };
+  paths: { user: string; project: string | null; instructions?: string; home?: string; project_root?: string | null };
   settings: RuntimeSetting[];
   warnings: string[];
   /** Absent from servers older than the provider overview. */

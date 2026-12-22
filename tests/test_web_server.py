@@ -8,6 +8,7 @@ from wright.application.composition.host import ProjectHostBusyError
 from wright.application.session.directory import SessionDirectory
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.catalog import WorkspaceCatalogError
+from wright.core.paths import user_instructions_path
 from wright.domain.model.tool import ArtifactRef
 from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
 from wright.interfaces.web.runtime_manager import RuntimeManager, RuntimeManagerError
@@ -600,6 +601,7 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
     user_view = client.get("/api/v1/settings").json()
     assert user_view["paths"] == {
         "user": str(user_settings_path()), "project": None, "home": str(Path.home()), "project_root": None,
+        "instructions": str(user_instructions_path()),
     }
     assert client.put(
         "/api/v1/settings", json={"scope": "project", "key": "llm.model", "value": "x"},

@@ -8,6 +8,7 @@
 |---|---|
 | `~/.wright/settings.json` | Personal defaults for new sessions |
 | `.wright/settings.json` in a project | Supported project preferences such as document search paths |
+| `~/.wright/AGENTS.md` | Your own [instructions](#give-standing-instructions) for every project |
 | `~/.wright/.env` | Provider credentials |
 | `~/.wright/providers.json` | [Provider endpoints](models.md) and model IDs |
 | `~/.wright/mcp.json` | [MCP servers](mcp.md) |
@@ -32,6 +33,16 @@ Merge the sections you need into your user settings. This example disables autom
 Start a new session to check the result. Set `logging.request_days` to `0` to stop recording new model requests. Set `memory.enabled` to `false` to disable normal memory recall and collection. [Existing memories](memory.md) remain available for review.
 
 See the [settings table](architecture/settings.md#keys) for types and environment overrides.
+
+## Give standing instructions
+
+Write what the agent should always know in an `AGENTS.md` file: how to run the tests, which style to follow, what to leave alone. Wright reads these files when a session starts, from general to specific:
+
+1. `~/.wright/AGENTS.md`, for all your projects.
+2. `AGENTS.md` in the project. If you open a directory inside a Git repository, the ones above it up to the top of the repository count too.
+3. `AGENTS.md` in subdirectories. The agent sees where they are and reads one before it changes files there.
+
+Where two disagree, the more specific one wins. Wright cuts each file at 20,000 characters. The agent cannot change your personal file. Edit it yourself, or open it from the file list in the Web console settings.
 
 ## Run a hook
 

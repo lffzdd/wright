@@ -1,4 +1,4 @@
-"""The project's own instructions for agents, read from its AGENTS.md files."""
+"""Standing instructions for agents, read from AGENTS.md files."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from ...core.git import git_command
+from ...core.paths import user_instructions_path
 
 PROJECT_INSTRUCTIONS_FILE = "AGENTS.md"
 # A long file is cut here, so one project cannot crowd out the rest of the context.
@@ -14,20 +15,28 @@ MAX_NESTED_INSTRUCTIONS = 30
 
 
 def read_project_instructions(root: Path | None) -> str:
-    """The root ``AGENTS.md`` and the paths of those in subdirectories; "" when there are none.
+    """The user's own instructions, then the project's, the most specific last; "" when there are none.
 
-    The ones in subdirectories are only named: most tasks never touch their
-    directory, and the agent can read them when one does.
+    The project's are the ``AGENTS.md`` of ``root`` and, when it lies inside a
+    Git repository, of the directories above it. Those in subdirectories are
+    only named: most tasks never touch their directory, and the agent can read
+    them when one does.
     """
     if root is None:
         return ""
-    try:
-        text = (Path(root) / PROJECT_INSTRUCTIONS_FILE).read_text(encoding="utf-8", errors="replace").strip()
-    except OSError:
-        text = ""
-    if len(text) > MAX_PROJECT_INSTRUCTIONS_CHARS:
-        text = text[:MAX_PROJECT_INSTRUCTIONS_CHARS].rstrip() + f"\n\n[{PROJECT_INSTRUCTIONS_FILE} was cut here]"
-    nested = _nested_instructions(Path(root))
+    root = Path(root)
+    parts = [
+        (f"the user's own instructions for every project ({user_instructions_path()})", _read(user_instructions_path())),
+        *((str(folder / PROJECT_INSTRUCTIONS_FILE), _read(folder / PROJECT_INSTRUCTIONS_FILE))
+          for folder in _enclosing_directories(root)),
+    ]
+    own = _read(root / PROJECT_INSTRUCTIONS_FILE)
+    parts = [(source, text) for source, text in parts if text]
+    if parts and own:
+        parts.append((str(root / PROJECT_INSTRUCTIONS_FILE), own))
+    # A project with a single file needs no word on where it is from.
+    text = "\n\n".join(f"[From {source}]\n{text}" for source, text in parts) or own
+    nested = _nested_instructions(root)
     if not nested:
         return text
     lines = [f"- {path}" for path in nested[:MAX_NESTED_INSTRUCTIONS]]
@@ -38,6 +47,27 @@ def read_project_instructions(root: Path | None) -> str:
         "them, read its AGENTS.md; for that directory it wins over the instructions above.\n"
     )
     return "\n\n".join(part for part in (text, pointer + "\n".join(lines)) if part)
+
+
+def _read(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    if len(text) > MAX_PROJECT_INSTRUCTIONS_CHARS:
+        text = text[:MAX_PROJECT_INSTRUCTIONS_CHARS].rstrip() + f"\n\n[{PROJECT_INSTRUCTIONS_FILE} was cut here]"
+    return text
+
+
+def _enclosing_directories(root: Path) -> list[Path]:
+    """The directories above ``root`` up to its repository's top, outermost first."""
+    root = root.resolve()
+    above: list[Path] = []
+    for folder in (root, *root.parents):
+        if (folder / ".git").exists():
+            return [folder, *above[:0:-1]] if above else []
+        above.append(folder)
+    return []
 
 
 def _nested_instructions(root: Path) -> list[str]:

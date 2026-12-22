@@ -8,6 +8,7 @@ from typing import Any
 
 from ... import __version__
 from ...core.logger import get_logger
+from ...core.paths import user_instructions_path
 from ...domain.gateway.settings import SettingsStore
 from ...domain.model.chatgpt import disconnected
 from ...domain.model.settings import (
@@ -122,6 +123,7 @@ class SettingsService:
             "app": {"version": __version__, "platform": _platform_label()},
             "paths": {
                 "user": str(self.store.path("user")),
+                "instructions": str(user_instructions_path()),
                 "project": str(project_path) if project_path is not None else None,
                 # For showing paths shortly: ~ for the home folder, ./ inside the project.
                 "home": str(Path.home()),

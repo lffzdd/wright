@@ -155,8 +155,8 @@ def build_system_prompt(
         # and are not read as Wright's.
         prompt = (
             f"{prompt}\n{PROJECT_INSTRUCTIONS_HEADING}\n\n"
-            "The project's AGENTS.md, written by the project's maintainers. Follow it "
-            "for work in this project unless the user says otherwise.\n\n"
+            "The AGENTS.md files that apply here. Follow them for work in this project "
+            "unless the user says otherwise; where two disagree, the later one wins.\n\n"
             f"{PROJECT_OPEN}\n{project_instructions.strip()}\n{PROJECT_CLOSE}\n"
         )
     if environment.strip():

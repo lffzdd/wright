@@ -8,6 +8,7 @@
 |---|---|
 | `~/.wright/settings.json` | 新会话使用的个人默认值 |
 | 项目下的 `.wright/settings.json` | 允许由项目指定的选项，例如文档检索路径 |
+| `~/.wright/AGENTS.md` | 对所有项目生效的[个人说明](#写下长期有效的说明) |
 | `~/.wright/.env` | 厂商凭据 |
 | `~/.wright/providers.json` | [厂商地址](models.md)和模型 ID |
 | `~/.wright/mcp.json` | [MCP 服务器](mcp.md) |
@@ -32,6 +33,16 @@
 新建会话验证效果。将 `logging.request_days` 设为 `0` 可停止记录新请求。将 `memory.enabled` 设为 `false` 可关闭常规记忆召回和采集，仍可查看[已有记忆](memory.md)。
 
 字段类型和环境变量见[技术配置表（英文）](../architecture/settings.md#keys)。
+
+## 写下长期有效的说明
+
+把 Agent 应该始终知道的事写进 `AGENTS.md`：怎么跑测试、遵循什么风格、哪些内容不要动。Wright 在会话开始时读取这些文件，顺序从通用到具体：
+
+1. `~/.wright/AGENTS.md`，对你的所有项目生效。
+2. 项目里的 `AGENTS.md`。如果打开的是 Git 仓库里的某个目录，从它往上直到仓库顶层的 `AGENTS.md` 也算在内。
+3. 子目录里的 `AGENTS.md`。Agent 知道它们在哪里，改动对应目录的文件前会先读。
+
+内容冲突时，以更具体的为准。每个文件最多读取 20,000 个字符。Agent 不能修改你的个人说明，请自己编辑，或者从 Web 控制台设置里的文件列表打开。
 
 ## 启用钩子
 

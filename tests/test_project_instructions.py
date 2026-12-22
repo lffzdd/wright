@@ -2,6 +2,7 @@ import subprocess
 
 from tests.runtime_helpers import posix_only
 from wright.application.composition.agent_factory import create_agent
+from wright.core.paths import user_instructions_path
 from wright.domain.model.llm.events import ContentDone
 from wright.domain.model.session import Session
 from wright.domain.prompt import build_system_prompt, system_prompt_sections
@@ -80,3 +81,27 @@ def test_many_subdirectory_instructions_are_capped(tmp_path):
     text = read_project_instructions(tmp_path)
     assert text.count("/AGENTS.md") == MAX_NESTED_INSTRUCTIONS
     assert text.endswith("- and 3 more")
+
+
+def test_personal_and_enclosing_instructions_come_before_the_projects_own(tmp_path):
+    repo, package = tmp_path / "repo", tmp_path / "repo" / "packages" / "api"
+    package.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (tmp_path / "AGENTS.md").write_text("Outside the repository.", encoding="utf-8")
+    user_instructions_path().parent.mkdir(parents=True, exist_ok=True)
+    user_instructions_path().write_text("Answer briefly.", encoding="utf-8")
+    assert "Answer briefly." in read_project_instructions(package)
+
+    for folder, text in ((repo, "Repository rules."), (repo / "packages", "Package rules."), (package, "API rules.")):
+        (folder / "AGENTS.md").write_text(text, encoding="utf-8")
+    text = read_project_instructions(package)
+    order = [text.index(part) for part in ("Answer briefly.", "Repository rules.", "Package rules.", "API rules.")]
+    assert order == sorted(order)
+    assert f"[From {repo / 'AGENTS.md'}]" in text
+    assert "Outside the repository." not in text
+
+
+def test_the_agent_cannot_rewrite_the_personal_instructions(tmp_path):
+    from wright.infrastructure.config.permission_store import protected_permission_paths
+
+    assert user_instructions_path().resolve() in protected_permission_paths(tmp_path)

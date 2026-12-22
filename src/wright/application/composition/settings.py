@@ -14,6 +14,7 @@ from ...core.paths import (
     project_id,
     project_permission_settings_path,
     skill_directories,
+    user_instructions_path,
     user_skills_dir,
     wright_home,
 )
@@ -121,6 +122,7 @@ def config_files(project_root: Path | None) -> ConfigFiles:
     mcp = JsonMcpConfigStore(project_root)
     return ConfigFiles({
         "settings": settings.path("user"),
+        "instructions": user_instructions_path(),
         "project_settings": settings.path("project"),
         "permissions": default_settings_path(),
         "project_permissions": project_permission_settings_path(project_root) if project_root is not None else None,

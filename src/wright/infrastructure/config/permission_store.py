@@ -164,6 +164,7 @@ def packaged_permission_document() -> dict:
 def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     from ...core.paths import (
         project_permission_settings_path,
+        user_instructions_path,
         user_mcp_config_path,
         user_preferences_path,
         user_skills_dir,
@@ -174,7 +175,7 @@ def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     home = wright_home()
     paths = [default_settings_path(), _user_path(), _packaged_path(),
              home / "sandbox", home / "projects", home / "permission-transaction.lock", journal_directory(),
-             home / ".env", user_mcp_config_path(), user_skills_dir(), home / "memory", user_preferences_path(),
+             home / ".env", user_instructions_path(), user_mcp_config_path(), user_skills_dir(), home / "memory", user_preferences_path(),
              workspace_registry_path(), home / "backups", home / "mcp-oauth", home / "model-usage.sqlite3",
              home / "model-usage.sqlite3-journal"]
     if project is not None:

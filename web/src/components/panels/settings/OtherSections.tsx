@@ -181,6 +181,7 @@ export function advancedEntries(ctx: SectionContext): Entry[] {
   const environment = view?.environment ?? [];
   const files: SettingsFile[] = [
     { key: "settings", scope: "user", label: tr("web.settings.file.settings"), path: view?.paths.user },
+    { key: "instructions", scope: "user", label: tr("web.settings.file.instructions"), path: view?.paths.instructions },
     { key: "permissions", scope: "user", label: tr("web.settings.file.permissions_kind"), path: ctx.permissions.data?.path },
     { key: "keys", scope: "user", label: tr("web.settings.file.keys"), path: ctx.secrets.data?.path },
     { key: "mcp", scope: "user", label: tr("web.settings.file.mcp"), path: ctx.mcp.data?.files.user?.path },
