@@ -10,7 +10,8 @@ tests of the commit are added only after it has finished.
     uv run python scripts/coding_eval.py --tasks archive-fork,tool-duration --runs 3
 
 Results go to ``.wright/evals/coding/``: one JSON file per call of this script,
-with the patch and the answer of every run.
+with the patch and the answer of every run, and next to it a folder with the
+requests of each run, to find out where the tokens went.
 """
 
 from __future__ import annotations
@@ -108,7 +109,7 @@ def check(task: dict) -> dict:
     return {"id": task["id"], "ok": not before and after, "before": before, "after": after, "detail": detail}
 
 
-def run(task: dict, model: str, max_steps: int, sign_in: SignIn) -> dict:
+def run(task: dict, model: str, max_steps: int, sign_in: SignIn, logs: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-coding-") as root:
         work, home = Path(root) / "work", Path(root) / "home"
         prepare(task, work)
@@ -128,6 +129,8 @@ def run(task: dict, model: str, max_steps: int, sign_in: SignIn) -> dict:
                 "status": "crashed", "error": done.stderr[-2_000:]}
         except subprocess.TimeoutExpired:
             result = {"status": "timeout", "seconds": time.monotonic() - started}
+        for number, log in enumerate(home.glob("projects/*/requests/*.jsonl")):
+            shutil.copyfile(log, logs / f"{task['id']}-{time.time_ns()}-{number}.jsonl")
         _git(work, "add", "-A")
         patch = _git(work, "diff", "--cached", "HEAD")
         passed, detail = grade(task, work)
@@ -159,8 +162,9 @@ def main() -> None:
         rows = []
         started = time.strftime("%Y%m%d-%H%M%S")
         RESULTS.mkdir(parents=True, exist_ok=True)
-        output = RESULTS / f"{started}.json"
-        for row in pool.map(lambda task: run(task, args.model, args.max_steps, sign_in), tasks * args.runs):
+        output, logs = RESULTS / f"{started}.json", RESULTS / started
+        logs.mkdir()
+        for row in pool.map(lambda task: run(task, args.model, args.max_steps, sign_in, logs), tasks * args.runs):
             rows.append(row)
             usage = row.get("usage") or {}
             print(f"{'pass' if row['passed'] else 'FAIL'} {row['id']:<24} {row['status']:<10} "
