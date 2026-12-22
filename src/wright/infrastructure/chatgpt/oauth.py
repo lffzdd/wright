@@ -80,7 +80,13 @@ class LocalChatGPTAuth:
         profile = self._require_sharing()
         if not profile.expired():
             return profile.access_token
-        return self._refresh(profile).access_token
+        # A refresh token works once. Every Wright process shares this sign-in, so
+        # one refreshes and the others wait and take what it saved.
+        with self._store.refresh_lock():
+            profile = self._require_sharing()
+            if not profile.expired():
+                return profile.access_token
+            return self._refresh(profile).access_token
 
     def start_login(self, redirect_uri: str) -> str:
         uri = _loopback_redirect(redirect_uri)

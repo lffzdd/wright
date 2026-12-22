@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,7 @@ from ...domain.model.chatgpt import SHARING_SCOPE
 from ..config.files import replace_text
 
 _LOCK = threading.RLock()
+_REFRESH_LOCK = threading.Lock()
 _REFRESH_SKEW = 120
 
 
@@ -93,6 +95,12 @@ class ChatGPTStore:
 
     def save_profile(self, profile: ChatGPTProfile) -> None:
         self._write(self.root() / "profile.json", profile.as_record())
+
+    @contextmanager
+    def refresh_lock(self) -> Iterator[None]:
+        """Held across one token refresh, by one thread of one process."""
+        with _REFRESH_LOCK, FileLock(self.root() / "refresh.lock"):
+            yield
 
     def clear_profile(self) -> None:
         path = self.root() / "profile.json"
