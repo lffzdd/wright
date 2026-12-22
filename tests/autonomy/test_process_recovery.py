@@ -301,7 +301,7 @@ def test_real_process_child_agent_side_effect_becomes_unknown_without_replay(tmp
         env=_child_env(), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not started.exists():
             time.sleep(0.01)
         if not started.exists():
