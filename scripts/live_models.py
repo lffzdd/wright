@@ -8,10 +8,11 @@ prompts and checks the answer, the tool calls and the files.
     uv run python scripts/live_models.py --vendor siliconflow --runs 1
     uv run python scripts/live_models.py --vendor siliconflow --models zai-org/GLM-5.3 --protocols messages
 
-DeepSeek is the default; SiliconFlow covers several model families when one
-vendor is not enough. Both serve OpenAI chat and Anthropic Messages, so one
-key covers both transports. The key is read from the environment, or from
-``~/.wright/.env`` when unset.
+GPT-6 Luna through Wright's ChatGPT sign-in is the default; sign in once in
+Wright first. The vendors with an API key serve OpenAI chat and Anthropic
+Messages, so one key covers both transports; SiliconFlow has several model
+families. Their key is read from the environment, or from ``~/.wright/.env``
+when unset.
 """
 
 # The state directory must be set before Wright is imported.
@@ -29,6 +30,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from live_episodes import SignIn  # noqa: E402
+
 # The test provider's key variable; the vendor's own key is copied into it.
 LIVE_KEY_ENV = "WRIGHT_LIVE_API_KEY"
 
@@ -36,25 +41,31 @@ LIVE_KEY_ENV = "WRIGHT_LIVE_API_KEY"
 @dataclass(frozen=True)
 class Vendor:
     name: str
-    key_env: str
     # Endpoint by protocol.
     base_urls: dict[str, str]
     models: tuple[str, ...]
+    # Empty for the ChatGPT sign-in, which runs on the built-in OpenAI provider.
+    key_env: str = ""
+
+    @property
+    def provider(self) -> str:
+        return "live" if self.key_env else "openai"
 
 
 VENDORS = {
+    "chatgpt": Vendor("ChatGPT", {"responses": ""}, ("gpt-6-luna",)),
     "deepseek": Vendor(
-        "DeepSeek", "DEEPSEEK_API_KEY",
+        "DeepSeek",
         {"chat": "https://api.deepseek.com", "messages": "https://api.deepseek.com/anthropic"},
-        ("deepseek-v4-pro", "deepseek-flash"),
+        ("deepseek-v4-pro", "deepseek-flash"), "DEEPSEEK_API_KEY",
     ),
     "siliconflow": Vendor(
-        "SiliconFlow", "SILICONFLOW_API_KEY",
+        "SiliconFlow",
         {"chat": "https://api.siliconflow.cn/v1", "messages": "https://api.siliconflow.cn/v1"},
         ("deepseek-ai/DeepSeek-V4-Flash", "zai-org/GLM-5.3", "Pro/moonshotai/Kimi-K2.6", "Qwen/Qwen3.6-35B-A3B"),
+        "SILICONFLOW_API_KEY",
     ),
 }
-PROTOCOLS = ("chat", "messages")
 
 
 @dataclass
@@ -221,13 +232,16 @@ def _key(key_env: str) -> str:
     return ""
 
 
-def _prepare_home(home: Path, vendor: Vendor, protocol: str) -> None:
-    home.mkdir(parents=True, exist_ok=True)
-    # A provider of its own, with a key name no built-in provider uses: a built-in
-    # one (DeepSeek's) takes neither another key name nor another protocol.
-    provider = {"name": f"Live {vendor.name}", "base_url": vendor.base_urls[protocol], "key_env": LIVE_KEY_ENV,
-                "protocol": protocol}
-    (home / "providers.json").write_text(json.dumps({"providers": {"live": provider}}), encoding="utf-8")
+def _prepare_home(home: Path, vendor: Vendor, protocol: str, sign_in: SignIn | None) -> None:
+    home.mkdir(parents=True)
+    if sign_in is not None:
+        sign_in.copy_to(home)
+    else:
+        # A provider of its own, with a key name no built-in provider uses: a built-in
+        # one (DeepSeek's) takes neither another key name nor another protocol.
+        provider = {"name": f"Live {vendor.name}", "base_url": vendor.base_urls[protocol], "key_env": LIVE_KEY_ENV,
+                    "protocol": protocol}
+        (home / "providers.json").write_text(json.dumps({"providers": {"live": provider}}), encoding="utf-8")
     server = {"command": sys.executable, "args": [str(ROOT / "scripts" / "live_mcp_server.py")]}
     (home / "mcp.json").write_text(json.dumps({"mcpServers": {"vault": server}}), encoding="utf-8")
 
@@ -270,7 +284,7 @@ def _final_text(messages) -> str:
     return ""
 
 
-def _run_one(model: str, scenario: Scenario, max_steps: int) -> Outcome:
+def _run_one(provider: str, model: str, scenario: Scenario, max_steps: int) -> Outcome:
     from wright.application.composition.runtime import (
         RuntimeConfig,
         assemble_runtime,
@@ -283,7 +297,7 @@ def _run_one(model: str, scenario: Scenario, max_steps: int) -> Outcome:
             (workspace / name).write_text(text, encoding="utf-8")
         started = time.monotonic()
         runtime = assemble_runtime(
-            RuntimeConfig(workspace=workspace, model=f"live/{model}", no_session_persistence=True),
+            RuntimeConfig(workspace=workspace, model=f"{provider}/{model}", no_session_persistence=True),
             prompter=_Approve(scenario.reply), start_automation=False,
         )
         try:
@@ -306,17 +320,16 @@ def _run_one(model: str, scenario: Scenario, max_steps: int) -> Outcome:
 
 
 def _child(args: argparse.Namespace) -> None:
-    """Run every model and scenario for one protocol; print one JSON line each."""
+    """Run every model and scenario once; print one JSON line each."""
     chosen = [item for item in SCENARIOS if not args.scenarios or item.name in args.scenarios]
     for model in args.models:
         for scenario in chosen:
-            for run in range(args.runs):
-                try:
-                    outcome = _run_one(model, scenario, args.max_steps)
-                except Exception as exc:
-                    outcome = Outcome(False, f"{type(exc).__name__}: {str(exc)[:300]}")
-                row = {"model": model, "scenario": scenario.name, "run": run, **vars(outcome)}
-                print("RESULT " + json.dumps(row, ensure_ascii=False), flush=True)
+            try:
+                outcome = _run_one(VENDORS[args.vendor].provider, model, scenario, args.max_steps)
+            except Exception as exc:
+                outcome = Outcome(False, f"{type(exc).__name__}: {str(exc)[:300]}")
+            row = {"model": model, "scenario": scenario.name, **vars(outcome)}
+            print("RESULT " + json.dumps(row, ensure_ascii=False), flush=True)
 
 
 def _report(rows: list[dict]) -> None:
@@ -344,9 +357,9 @@ def _report(rows: list[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--vendor", choices=sorted(VENDORS), default="deepseek")
+    parser.add_argument("--vendor", choices=sorted(VENDORS), default="chatgpt")
     parser.add_argument("--models", type=lambda raw: raw.split(","), default=None)
-    parser.add_argument("--protocols", type=lambda raw: raw.split(","), default=list(PROTOCOLS))
+    parser.add_argument("--protocols", type=lambda raw: raw.split(","), default=None)
     parser.add_argument("--scenarios", type=lambda raw: raw.split(","), default=[])
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--max-steps", type=int, default=12)
@@ -357,32 +370,44 @@ def main() -> None:
         return
     vendor = VENDORS[args.vendor]
     models = args.models or list(vendor.models)
-    key = _key(vendor.key_env)
-    if not key:
-        raise SystemExit(f"Set {vendor.key_env} (or put it in ~/.wright/.env) to run live tests")
+    protocols = args.protocols or list(vendor.base_urls)
+    if unknown := set(protocols) - set(vendor.base_urls):
+        raise SystemExit(f"{vendor.name} has no {', '.join(sorted(unknown))} endpoint; use {', '.join(vendor.base_urls)}")
+    # Approvals go to _Approve instead of failing closed for want of a terminal.
+    env = {**os.environ, "WRIGHT_PERMISSION_INTERACTIVE": "1"}
+    sign_in = None
+    if vendor.key_env:
+        env[LIVE_KEY_ENV] = _key(vendor.key_env)
+        if not env[LIVE_KEY_ENV]:
+            raise SystemExit(f"Set {vendor.key_env} (or put it in ~/.wright/.env) to run live tests")
+    else:
+        sign_in = SignIn()
+        # A key in the environment would be used, and billed, instead of the sign-in.
+        env = {name: value for name, value in env.items() if not name.startswith("OPENAI_")}
     rows: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="wright-live-home-") as raw:
-        for protocol in args.protocols:
-            home = Path(raw) / protocol
-            _prepare_home(home, vendor, protocol)
-            # Approvals go to _Approve instead of failing closed for want of a terminal.
-            env = {**os.environ, LIVE_KEY_ENV: key, "WRIGHT_HOME": str(home), "WRIGHT_PERMISSION_INTERACTIVE": "1"}
-            command = [sys.executable, __file__, "--child", "--runs", str(args.runs),
-                       "--max-steps", str(args.max_steps), "--models", ",".join(models)]
-            if args.scenarios:
-                command += ["--scenarios", ",".join(args.scenarios)]
+        for protocol in protocols:
             print(f"== {protocol}", flush=True)
-            process = subprocess.Popen(command, env=env, cwd=home, stdout=subprocess.PIPE, text=True)
-            assert process.stdout is not None
-            for line in process.stdout:
-                if not line.startswith("RESULT "):
-                    continue
-                row = {"protocol": protocol, **json.loads(line[len("RESULT "):])}
-                rows.append(row)
-                mark = "ok " if row["ok"] else "FAIL"
-                print(f"  {mark} {row['model']} {row['scenario']}#{row['run']} {row['seconds']:.0f}s {row['reason']}",
-                      flush=True)
-            process.wait()
+            # A process and home per run: a copied sign-in lasts only so long.
+            for run in range(args.runs):
+                home = Path(raw) / protocol / str(run)
+                _prepare_home(home, vendor, protocol, sign_in)
+                command = [sys.executable, __file__, "--child", "--vendor", args.vendor,
+                           "--max-steps", str(args.max_steps), "--models", ",".join(models)]
+                if args.scenarios:
+                    command += ["--scenarios", ",".join(args.scenarios)]
+                process = subprocess.Popen(command, env={**env, "WRIGHT_HOME": str(home)}, cwd=home,
+                                           stdout=subprocess.PIPE, text=True)
+                assert process.stdout is not None
+                for line in process.stdout:
+                    if not line.startswith("RESULT "):
+                        continue
+                    row = {"protocol": protocol, "run": run, **json.loads(line[len("RESULT "):])}
+                    rows.append(row)
+                    mark = "ok " if row["ok"] else "FAIL"
+                    print(f"  {mark} {row['model']} {row['scenario']}#{run} {row['seconds']:.0f}s {row['reason']}",
+                          flush=True)
+                process.wait()
     _report(rows)
 
 
