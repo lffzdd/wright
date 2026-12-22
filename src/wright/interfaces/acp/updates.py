@@ -1,0 +1,284 @@
+"""Translate Wright's tool calls, plans, choices and history into ACP values.
+
+Pure functions: nothing here touches a session or a connection.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
+from ..i18n import present, t
+
+MAX_TEXT = 20_000
+MAX_TITLE = 160
+
+_KINDS = {
+    "read": "read", "ls": "read", "load_skill": "read", "memory_read": "read", "shell_output": "read",
+    "edit": "edit", "write": "edit",
+    "glob": "search", "grep": "search", "tool_search": "search", "knowledge_search": "search", "memory_search": "search",
+    "web_search": "fetch", "web_fetch": "fetch", "http_request": "fetch",
+    "shell": "execute",
+    "update_plan": "think",
+}
+_FILE_TOOLS = frozenset({"read", "edit", "write", "ls", "glob", "grep"})
+_PATH_ARGUMENTS = ("file", "directory", "path")
+_SUBJECT_ARGUMENTS = ("file", "pattern", "query", "url", "path", "directory", "question", "task", "name", "command_id")
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+Json = dict[str, Any]
+
+
+def text_block(text: str) -> Json:
+    return {"type": "text", "text": text}
+
+
+def text_content(text: str) -> Json:
+    return {"type": "content", "content": text_block(text)}
+
+
+def clip(text: str, limit: int = MAX_TEXT) -> str:
+    """Keep both ends of a long text: commands report errors last."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return f"{text[:half]}\n{t('acp.truncated', count=len(text) - 2 * half)}\n{text[-half:]}"
+
+
+def fenced(text: str) -> str:
+    """A Markdown code block whose fence the text cannot close."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}\n{text.rstrip()}\n{fence}"
+
+
+def shown_call(name: str, arguments: Any) -> tuple[str, Json]:
+    """The tool a call runs: ``call_tool`` only wraps another one."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    inner = arguments.get("name")
+    if name == CALL_TOOL and isinstance(inner, str) and inner.strip():
+        nested = arguments.get("arguments")
+        return canonical_tool_name(inner.strip()), nested if isinstance(nested, dict) else {}
+    return canonical_tool_name(name), arguments
+
+
+def tool_title(name: str, arguments: Json) -> str:
+    if name == "shell":
+        title = " ".join(str(arguments.get("command") or name).split())
+    else:
+        subject = next((str(arguments[key]) for key in _SUBJECT_ARGUMENTS if arguments.get(key)), "")
+        title = " ".join(f"{name} {subject}".split())
+    return title if len(title) <= MAX_TITLE else title[: MAX_TITLE - 1] + "…"
+
+
+def absolute(path: str, cwd: Path) -> str:
+    return os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
+
+
+def tool_locations(name: str, arguments: Json, cwd: Path) -> list[Json]:
+    if name not in _FILE_TOOLS:
+        return []
+    path = next((arguments[key] for key in _PATH_ARGUMENTS if isinstance(arguments.get(key), str)), "")
+    if not path:
+        return []
+    location: Json = {"path": absolute(path, cwd)}
+    line = arguments.get("start_line")
+    if type(line) is int and line > 0:
+        location["line"] = line
+    return [location]
+
+
+def tool_call(call_id: str, name: str, arguments: Json, cwd: Path) -> Json:
+    """The fields that describe a call before it has run."""
+    return {
+        "toolCallId": call_id,
+        "title": tool_title(name, arguments),
+        "name": name,
+        "kind": _KINDS.get(name, "other"),
+        "locations": tool_locations(name, arguments, cwd),
+        "rawInput": arguments,
+    }
+
+
+def proposed_diffs(name: str, arguments: Json, cwd: Path) -> list[Json]:
+    """What a file edit is about to do, from its arguments alone."""
+    file = arguments.get("file")
+    if not isinstance(file, str) or not file:
+        return []
+    path = absolute(file, cwd)
+    if name == "write":
+        # The file is not read here, so an overwrite shows only its new text.
+        old = "" if os.path.exists(path) else None
+        return [_diff(path, old, str(arguments.get("content") or ""))]
+    if name != "edit":
+        return []
+    edits = arguments.get("edits")
+    edits = edits if isinstance(edits, list) else [arguments]
+    return [
+        _diff(path, str(item.get("old_text") or ""), str(item.get("new_text") or ""))
+        for item in edits if isinstance(item, dict)
+    ]
+
+
+def _diff(path: str, old: str | None, new: str) -> Json:
+    return {"type": "diff", "path": path, "oldText": old, "newText": new}
+
+
+def patch_diffs(patch: str, path: str) -> list[Json]:
+    """One diff for each hunk of a unified patch: ACP carries texts, not patches."""
+    diffs: list[Json] = []
+    old: list[str] = []
+    new: list[str] = []
+    created = open_hunk = False
+
+    def finish() -> None:
+        if open_hunk:
+            diffs.append(_diff(path, None if created else "".join(old), "".join(new)))
+
+    for line in patch.splitlines(keepends=True):
+        header = _HUNK.match(line)
+        if header:
+            finish()
+            old, new, open_hunk = [], [], True
+            created = header[1] == "0" and header[2] == "0"
+        elif open_hunk and line[0] in " -+":
+            if line[0] != "+":
+                old.append(line[1:])
+            if line[0] != "-":
+                new.append(line[1:])
+    finish()
+    return diffs
+
+
+def result_content(name: str, arguments: Json, result: Json, cwd: Path) -> list[Json]:
+    """What a finished call shows: its diffs, its error, or its output."""
+    display = result.get("display")
+    if isinstance(display, dict) and isinstance(display.get("diff"), str):
+        diffs = patch_diffs(display["diff"], absolute(str(arguments.get("file") or ""), cwd))
+        if diffs:
+            return [*diffs, text_content(t("acp.diff_truncated"))] if display.get("diff_truncated") else diffs
+    parts: list[Json] = []
+    if not result.get("ok") and result.get("err"):
+        parts.append(text_content(clip(str(result["err"]))))
+    output = _output(result.get("data"))
+    if output:
+        parts.append(text_content(fenced(clip(output))))
+    return parts
+
+
+def _output(data: Any) -> str:
+    if data is None or data == "":
+        return ""
+    if isinstance(data, str):
+        return data
+    if isinstance(data, dict):
+        for key in ("output", "output_so_far", "content"):
+            if isinstance(data.get(key), str):
+                return data[key]
+    return json.dumps(data, ensure_ascii=False, indent=2, default=str)
+
+
+def plan_entries(plan: Any) -> list[Json]:
+    statuses = {"in_progress": "in_progress", "completed": "completed", "skipped": "completed"}
+    steps = plan.get("steps") if isinstance(plan, dict) else None
+    entries = []
+    for step in steps or ():
+        title, note = str(step.get("title") or ""), str(step.get("note") or "")
+        entries.append({
+            "content": f"{title} ({note})" if note else title,
+            "priority": "medium",
+            "status": statuses.get(str(step.get("status")), "pending"),
+        })
+    return entries
+
+
+def permission_options(choices: Any) -> list[Json]:
+    """The answers an editor offers: this call, this conversation, or no.
+
+    Rules for the whole project or for all projects outlive the conversation, so
+    they stay with Wright's own interfaces, which can list and revoke them.
+    """
+    options = []
+    for choice in choices or ():
+        choice_id, lifetime = str(choice.get("id") or ""), choice.get("lifetime", "once")
+        if not choice_id or lifetime not in {"once", "session"}:
+            continue
+        name = present(f"permission.choice.{choice_id}", fallback=str(choice.get("label") or choice_id))
+        tasks = (choice.get("resource") or {}).get("tasks")
+        if isinstance(tasks, list):
+            name = t("acp.batch", count=len(tasks))
+        if choice_id == "deny":
+            kind = "reject_once"
+        elif lifetime == "session":
+            kind = "allow_always"
+            name = f"{name} · {choice.get('scope') or ''}".rstrip(" ·")
+        else:
+            kind = "allow_once"
+        options.append({"optionId": choice_id, "name": name, "kind": kind})
+    return options
+
+
+def permission_text(prompt: Json) -> str:
+    """Everything the decision depends on, as Markdown. A title alone can hide part of a command."""
+    reason = present(str(prompt.get("reason_code") or ""), prompt.get("reason_params") or {}, fallback=str(prompt.get("reason") or ""))
+    parts = [reason]
+    subject = str(prompt.get("command") or prompt.get("http_target") or prompt.get("subject") or "")
+    if subject:
+        parts.append(fenced(" ".join(filter(None, (str(prompt.get("http_method") or ""), subject)))))
+    if prompt.get("cwd"):
+        parts.append(t("acp.directory", cwd=prompt["cwd"]))
+    if prompt.get("command"):
+        if prompt.get("execution_mode") == "host":
+            code = "permission.host_shell_note"
+        else:
+            code = "permission.shell_note"
+        parts.append(present(code, {"cwd": prompt.get("cwd", "")}, fallback=str(prompt.get("shell_note") or "")))
+    if prompt.get("risk_flags"):
+        parts.append(t("acp.risk", risk=", ".join(map(str, prompt["risk_flags"]))))
+    for choice in prompt.get("choices") or ():
+        if isinstance((choice.get("resource") or {}).get("tasks"), list):
+            parts.append(str(choice.get("scope") or ""))
+    return "\n\n".join(part for part in parts if part)
+
+
+def history_updates(timeline: list[Json], cwd: Path) -> list[Json]:
+    """Session updates that show a saved conversation again."""
+    chunks = {"user": "user_message_chunk", "assistant": "agent_message_chunk"}
+    updates: list[Json] = []
+    for item in timeline:
+        text = str(item.get("text") or "")
+        if item["kind"] == "text" and item.get("role") in chunks and text:
+            updates.append({"sessionUpdate": chunks[item["role"]], "messageId": str(item["id"]), "content": text_block(text)})
+        elif item["kind"] == "reasoning" and text:
+            updates.append({"sessionUpdate": "agent_thought_chunk", "messageId": str(item["id"]), "content": text_block(text)})
+        elif item.get("call_id") and item["name"] != "update_plan":
+            name, arguments = shown_call(item["name"], item.get("arguments"))
+            result = item.get("result") or {}
+            updates.append({
+                "sessionUpdate": "tool_call",
+                **tool_call(item["call_id"], name, arguments, cwd),
+                "status": "completed" if item.get("phase") == "succeeded" else "failed",
+                "content": result_content(name, arguments, result, cwd),
+            })
+    return updates
+
+
+__all__ = [
+    "clip",
+    "fenced",
+    "history_updates",
+    "patch_diffs",
+    "permission_options",
+    "permission_text",
+    "plan_entries",
+    "proposed_diffs",
+    "result_content",
+    "shown_call",
+    "text_block",
+    "text_content",
+    "tool_call",
+]

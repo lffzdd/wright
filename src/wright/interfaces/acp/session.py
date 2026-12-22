@@ -1,0 +1,571 @@
+"""One ACP session: Wright's events become session updates, the client's messages become commands.
+
+Events arrive on several agent threads and requests on the reader thread. No
+session command is called while ``_lock`` is held, because commands publish
+events, and events take the lock.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from ...application.session.dispatch import SLASH_COMMANDS
+from ...application.session.service import SessionServiceError
+from ...application.session_runtime.events import (
+    model_turn_started,
+    notice_display,
+    notice_text,
+)
+from ...core.logger import get_logger
+from ..i18n import present, t
+from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
+from .requests import chosen_option, form_answer, invalid, question_form
+from .updates import (
+    clip,
+    fenced,
+    history_updates,
+    permission_options,
+    permission_text,
+    plan_entries,
+    proposed_diffs,
+    result_content,
+    shown_call,
+    text_block,
+    text_content,
+    tool_call,
+)
+
+logger = get_logger(__name__)
+
+_POLL_SECONDS = 0.05
+_OUTPUT_SECONDS = 0.5
+_OUTPUT_TAIL = 8_000
+# The title is written by a model after the first turn has ended.
+_TITLE_SECONDS = 30.0
+_ENDED = frozenset({"completed", "failed", "cancelled"})
+_MODES = ("agent", "plan", "ask")
+_PERMISSION_MODES = ("default", "acceptEdits", "bypass")
+
+Json = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ClientFeatures:
+    """The optional client capabilities Wright uses."""
+
+    forms: bool = False
+    notices: bool = False
+    terminal_login: bool = False
+
+    @classmethod
+    def read(cls, capabilities: Any) -> ClientFeatures:
+        def has(*path: str) -> bool:
+            value = capabilities
+            for name in path:
+                value = value.get(name) if isinstance(value, dict) else None
+            return value is not None and value is not False
+
+        return cls(
+            forms=has("elicitation", "form"),
+            notices=has("session", "notices"),
+            terminal_login=has("auth", "terminal"),
+        )
+
+
+@dataclass
+class _Prompt:
+    request_id: Any
+    command_id: str
+    cancelled: bool = False
+    turn_started: bool = False
+    interjected: bool = False
+    error: str = ""
+
+
+@dataclass
+class _Call:
+    name: str
+    arguments: Json
+    child: bool
+    announced: bool = False
+    output: str = ""
+    shown_at: float = field(default_factory=time.monotonic)
+    unshown: bool = False
+
+
+class AcpSession:
+    def __init__(self, connection: Connection, opened: Any, features: ClientFeatures) -> None:
+        self.opened = opened
+        self.service = opened.service
+        self.session_id: str = opened.session_id
+        self._connection = connection
+        self._features = features
+        self._state = opened.runtime.session_state
+        self._lock = threading.RLock()
+        self._prompt: _Prompt | None = None
+        self._calls: dict[str, _Call] = {}
+        self._asked: dict[str, int] = {}
+        self._message = 0
+        self._streamed = False
+        self._plan: list[Json] = []
+        self._title = ""
+        self._options: list[Json] = self.config_options()
+        self._following = threading.Event()
+
+    # Opening
+
+    def describe(self) -> Json:
+        """The state every response that opens a session carries."""
+        return {"modes": self._modes(), "configOptions": self.config_options()}
+
+    def replay(self) -> None:
+        for update in history_updates(self.service.activity()["timeline"], self._cwd()):
+            self._send(update)
+
+    def announce(self) -> None:
+        """Start following the session. Comes after the response that names it."""
+        self.opened.publisher.add_listener(self._on_event)
+        self._following.set()
+        commands = [
+            {
+                "name": command.name[1:], "description": command.description,
+                **({"input": {"hint": command.usage.partition(" ")[2]}} if " " in command.usage else {}),
+            }
+            for command in SLASH_COMMANDS.values()
+            if command.handler is not None and command.name != "/history"
+        ]
+        commands += [
+            {"name": skill["id"], "description": str(skill.get("description") or skill["id"])}
+            for skill in self.service.skills() if skill.get("enabled")
+        ]
+        self._send({"sessionUpdate": "available_commands_update", "availableCommands": commands})
+        self._show_plan(self._state.plan_manager.snapshot())
+        self._show_title()
+
+    # Client requests
+
+    @property
+    def busy(self) -> bool:
+        with self._lock:
+            if self._prompt is not None:
+                return True
+        return not self.service.is_evictable()
+
+    def prompt(self, request_id: Any, text: str, images: list[tuple[str, bytes]]) -> None:
+        """Submit a prompt. A thread of its own answers the request when the turn has ended."""
+        self._following.wait(10)  # a quick client prompts while ``announce`` is starting
+        prompt = _Prompt(request_id, uuid4().hex)
+        with self._lock:
+            if self._prompt is not None:
+                raise RpcError(INVALID_REQUEST, "a prompt is already running in this session")
+            self._prompt = prompt
+        try:
+            attachments = [
+                self.service.add_attachment(self.session_id, name, data)["id"] for name, data in images
+            ]
+            self.service.submit(text, prompt.command_id, attachments, references=[])
+        except SessionServiceError as exc:
+            self._prompt = None
+            raise invalid(str(exc)) from exc
+        except BaseException:
+            self._prompt = None
+            raise
+        threading.Thread(target=self._finish, args=(prompt,), name=f"acp-prompt-{self.session_id}", daemon=True).start()
+
+    def cancel(self, request_id: Any = None) -> bool:
+        """Stop the turn, and whatever was queued. With ``request_id``, only if that prompt is running."""
+        with self._lock:
+            prompt = self._prompt
+            if request_id is not None and (prompt is None or prompt.request_id != request_id):
+                return False
+            if prompt is not None:
+                prompt.cancelled = True
+        try:
+            self.service.stop_all()
+        except SessionServiceError as exc:
+            logger.info("nothing to cancel in session %s: %s", self.session_id, exc)
+        return True
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in _MODES:
+            raise invalid(f"unknown mode: {mode}")
+        self._apply(interaction_mode=mode)
+
+    def set_option(self, option: str, value: Any) -> None:
+        current = next((item for item in self.config_options() if item["id"] == option), None)
+        if current is None:
+            raise invalid(f"unknown option: {option}")
+        if value not in [item["value"] for item in current["options"]]:
+            raise invalid(f"unknown value for {option}")
+        if value == current["currentValue"]:
+            return
+        if option == "mode":
+            self._apply(interaction_mode=value)
+        elif option == "permission":
+            self._apply(permission_mode=value)
+        else:
+            try:
+                self.service.set_model(value)
+            except Exception as exc:  # a route, key or checkpoint problem; the message says which
+                raise RpcError(INVALID_REQUEST, str(exc)) from exc
+            self._show_options()
+
+    def _apply(self, **modes: str) -> None:
+        try:
+            self.service.set_execution_policy(**modes)
+        except SessionServiceError as exc:
+            raise RpcError(INVALID_REQUEST, str(exc)) from exc
+        self._show_options()
+
+    # Modes and options
+
+    def _modes(self) -> Json:
+        return {
+            "currentModeId": self._state.authorization.interaction_mode,
+            "availableModes": [
+                {"id": mode, "name": t(f"acp.mode.{mode}"), "description": t(f"acp.mode.{mode}.hint")}
+                for mode in _MODES
+            ],
+        }
+
+    def config_options(self) -> list[Json]:
+        authorization = self._state.authorization
+        permission, model = authorization.permission_mode, self._state.model_name
+        permissions = [
+            {"value": mode, "name": t(f"acp.permission.{mode}"), "description": t(f"acp.permission.{mode}.hint")}
+            for mode in _PERMISSION_MODES
+        ]
+        if permission not in _PERMISSION_MODES:
+            permissions.append({"value": permission, "name": permission})
+        models = list(dict.fromkeys([*self.service.model_choices(), model]))
+        return [
+            {
+                "id": "mode", "name": t("acp.mode"), "category": "mode", "type": "select",
+                "currentValue": authorization.interaction_mode,
+                "options": [
+                    {"value": mode["id"], "name": mode["name"], "description": mode["description"]}
+                    for mode in self._modes()["availableModes"]
+                ],
+            },
+            {
+                "id": "permission", "name": t("acp.permission"), "type": "select",
+                "currentValue": permission, "options": permissions,
+            },
+            {
+                "id": "model", "name": t("acp.model"), "category": "model", "type": "select",
+                "currentValue": model, "options": [{"value": name, "name": name} for name in models],
+            },
+        ]
+
+    def _show_options(self) -> None:
+        options = self.config_options()
+        with self._lock:
+            before, self._options = self._options, options
+        if options == before:
+            return
+        self._send({"sessionUpdate": "config_option_update", "configOptions": options})
+        if options[0]["currentValue"] != before[0]["currentValue"]:
+            self._send({"sessionUpdate": "current_mode_update", "currentModeId": options[0]["currentValue"]})
+
+    # The end of a prompt
+
+    def _finish(self, prompt: _Prompt) -> None:
+        """Answer the prompt once its turn and every update of it are out."""
+        try:
+            result: Any = self._outcome(prompt)
+        except RpcError as exc:
+            result = exc
+        except Exception as exc:
+            logger.exception("prompt of session %s failed", self.session_id)
+            result = RpcError(INTERNAL_ERROR, str(exc))
+        cut_off: list[str] = []
+        with self._lock:
+            if not self._running():  # otherwise the calls belong to a turn that background work started
+                cut_off = [call_id for call_id, call in self._calls.items() if call.announced]
+                self._calls.clear()
+            self._prompt = None
+        for call_id in cut_off:
+            self._send({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "failed"})
+        self._show_title()
+        if isinstance(result, RpcError):
+            self._connection.respond_error(prompt.request_id, result)
+        else:
+            self._connection.respond(prompt.request_id, result)
+        deadline = time.monotonic() + _TITLE_SECONDS
+        while time.monotonic() < deadline and self._prompt is None and not self.service.closed:
+            time.sleep(_OUTPUT_SECONDS)
+            if self._show_title():
+                return
+
+    def _outcome(self, prompt: _Prompt) -> Json:
+        while True:
+            if self.service.closed:
+                return {"stopReason": "cancelled"}
+            record = self.service.command_status(prompt.command_id)
+            if record["status"] in _ENDED and not (prompt.interjected and self._running()):
+                break
+            self._show_output()
+            time.sleep(_POLL_SECONDS)
+        if prompt.cancelled or record["status"] == "cancelled":
+            return {"stopReason": "cancelled"}
+        error = prompt.error
+        if not error and record["status"] == "failed":
+            details = record.get("result")
+            error = str((details.get("error") if isinstance(details, dict) else "") or "the turn failed")
+        if error == "max steps reached":
+            return {"stopReason": "max_turn_requests"}
+        if error:
+            raise RpcError(INTERNAL_ERROR, error)
+        return {"stopReason": "end_turn"}
+
+    def _running(self) -> bool:
+        return not self.service.runtime.agent_idle.is_set()
+
+    # Wright events
+
+    def _on_event(self, event: Any) -> None:
+        # Raising here would fail the agent thread that published the event.
+        try:
+            self._translate(event.type, event.payload)
+        except Exception:
+            logger.exception("could not translate %s for the ACP client", event.type)
+
+    def _translate(self, kind: str, payload: Json) -> None:
+        child = bool(payload.get("agent_task_id") or payload.get("agent_depth"))
+        if kind.startswith("tool."):
+            self._on_tool(kind, payload, child)
+        elif kind == "interaction.requested":
+            self._on_question(payload)
+        elif kind == "interaction.resolved":
+            with self._lock:
+                asked = self._asked.pop(str(payload.get("request_id")), None)
+                told = self._prompt is not None and self._prompt.cancelled
+            if asked is not None:
+                self._connection.withdraw(asked, tell=not told)
+        elif child:
+            return  # a subagent reports through the call that started it
+        elif kind in {"content.delta", "reasoning.delta"}:
+            self._say(kind == "reasoning.delta", str(payload.get("piece") or ""))
+        elif kind == "content.final":
+            if not self._streamed and isinstance(payload.get("content"), str):
+                self._say(False, payload["content"])
+        elif kind == "session.status_changed":
+            if model_turn_started(payload):
+                self._message += 1
+                self._streamed = False
+            elif "model" in payload:
+                self._show_options()
+        elif kind == "session.policy_updated":
+            self._show_options()
+        elif kind == "plan.updated":
+            self._show_plan(payload.get("plan"))
+        elif kind == "usage.request":
+            used = payload.get("context_tokens") or payload.get("prompt_tokens")
+            if used and payload.get("context_limit"):
+                self._send({"sessionUpdate": "usage_update", "used": used, "size": payload["context_limit"]})
+        elif kind.startswith("turn."):
+            self._on_turn(kind, payload)
+        elif kind in {"system.notice", "system.checkpoint_error"}:
+            self._on_notice(kind, payload)
+
+    def _on_turn(self, kind: str, payload: Json) -> None:
+        stop = False
+        with self._lock:
+            prompt = self._prompt
+            if prompt is None:
+                return
+            mine = payload.get("command_id") == prompt.command_id
+            if kind == "turn.interjected":
+                prompt.interjected = prompt.interjected or mine
+            elif kind == "turn.started" and mine:
+                prompt.turn_started = True
+                stop = prompt.cancelled  # a new turn clears a stop that came before it
+            elif kind == "turn.failed" and (mine or prompt.interjected):
+                prompt.error = str(payload.get("error") or payload.get("status") or "the turn failed")
+        if stop:
+            self.service.stop_all()
+
+    def _say(self, thought: bool, text: str) -> None:
+        if not text:
+            return
+        if not thought:
+            self._streamed = True
+        self._send({
+            "sessionUpdate": "agent_thought_chunk" if thought else "agent_message_chunk",
+            "messageId": f"{self.opened.publisher.stream_id}:{self._message}:{'thought' if thought else 'text'}",
+            "content": text_block(text),
+        })
+
+    def _on_notice(self, kind: str, payload: Json) -> None:
+        with self._lock:
+            command_output = self._prompt is not None and not self._prompt.turn_started and not self._prompt.interjected
+        code, params = notice_display(kind, payload)
+        text = present(code, params, fallback=notice_text(kind, payload))
+        if payload.get("kind") and not self._features.notices:
+            return  # housekeeping of the turn, not something to put into the answer
+        if self._features.notices and not command_output:
+            severity = "error" if kind == "system.checkpoint_error" else "info"
+            self._send({"sessionUpdate": "notice", "severity": severity, "title": text})
+            return
+        self._send({
+            "sessionUpdate": "agent_message_chunk", "messageId": uuid4().hex,
+            "content": text_block(f"{fenced(text)}\n\n" if "\n" in text else f"{text}\n\n"),
+        })
+
+    # Tool calls
+
+    def _on_tool(self, kind: str, payload: Json, child: bool) -> None:
+        call_id = str(payload.get("call_id") or "")
+        if kind == "tool.output":
+            with self._lock:
+                call = self._calls.get(call_id)
+                if call is not None:
+                    call.output = (call.output + str(payload.get("output") or ""))[-_OUTPUT_TAIL:]
+                    call.unshown = True
+            self._show_output()
+            return
+        name, arguments = shown_call(str(payload.get("name") or "tool"), payload.get("arguments"))
+        if kind == "tool.finished":
+            self._show_output(discard=call_id)
+            with self._lock:
+                call = self._calls.pop(call_id, None)
+            if call is not None and call.announced:
+                self._send({
+                    "sessionUpdate": "tool_call_update", "toolCallId": call_id,
+                    "status": "completed" if payload.get("ok") else "failed",
+                    "content": result_content(call.name, call.arguments, payload, self._cwd()),
+                })
+            return
+        with self._lock:
+            call = self._calls.get(call_id)
+            if call is None:
+                call = self._calls[call_id] = _Call(name, arguments, child)
+        if not child and name != "update_plan":
+            self._announce_call(call_id, call)
+        if kind == "tool.running" and call.announced:
+            self._send({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "in_progress"})
+
+    def _announce_call(self, call_id: str, call: _Call) -> None:
+        with self._lock:
+            if call.announced:
+                return
+            call.announced = True
+        self._send({
+            "sessionUpdate": "tool_call", "status": "pending",
+            **tool_call(call_id, call.name, call.arguments, self._cwd()),
+        })
+
+    def _show_output(self, discard: str = "") -> None:
+        """Send command output at a bounded rate: each update carries the whole tail again."""
+        now = time.monotonic()
+        shown = []
+        with self._lock:
+            for call_id, call in self._calls.items():
+                if call_id == discard:
+                    call.unshown = False
+                elif call.announced and call.unshown and now - call.shown_at >= _OUTPUT_SECONDS:
+                    call.unshown, call.shown_at = False, now
+                    shown.append((call_id, call.output))
+            for call_id, output in shown:
+                self._send({
+                    "sessionUpdate": "tool_call_update", "toolCallId": call_id,
+                    "content": [text_content(fenced(output))],
+                })
+
+    # Questions
+
+    def _on_question(self, payload: Json) -> None:
+        request_id = str(payload["request_id"])
+        if payload.get("kind") != "permission":
+            if not self._features.forms:
+                self._answer(request_id, None)  # the agent then asks in its reply
+                return
+            message = "\n\n".join(filter(None, (str(payload.get("question") or ""), str(payload.get("context") or ""))))
+            self._ask(
+                request_id, "elicitation/create",
+                {"mode": "form", "message": message, "requestedSchema": question_form(list(payload.get("options") or ()))},
+                form_answer,
+            )
+            return
+        options = permission_options(payload.get("choices"))
+        offered = [option["optionId"] for option in options]
+        if not any(option["kind"].startswith("allow") for option in options):
+            self._answer(request_id, "deny")
+            return
+        call_id = str(payload.get("call_id") or request_id).partition(":egress:")[0]
+        with self._lock:
+            call = self._calls.get(call_id)
+            if call is None:
+                call = self._calls[call_id] = _Call(
+                    str(payload.get("tool_name") or "tool"), {"command": payload["command"]} if payload.get("command") else {}, True,
+                )
+        self._announce_call(call_id, call)
+        self._ask(
+            request_id, "session/request_permission",
+            {
+                "toolCall": {
+                    **tool_call(call_id, call.name, call.arguments, self._cwd()),
+                    "status": "pending",
+                    "content": [
+                        text_content(clip(permission_text(payload))),
+                        *proposed_diffs(call.name, call.arguments, self._cwd()),
+                    ],
+                },
+                "options": options,
+            },
+            lambda result, error: chosen_option(result, error, offered),
+        )
+
+    def _ask(self, request_id: str, method: str, params: Json, read: Any) -> None:
+        def on_reply(result: Any, error: Any) -> None:
+            with self._lock:
+                self._asked.pop(request_id, None)
+            self._answer(request_id, read(result, error))
+
+        # The lock keeps a quick reply from arriving before the request is recorded.
+        with self._lock:
+            self._asked[request_id] = self._connection.request(
+                method, {"sessionId": self.session_id, **params}, on_reply,
+            )
+
+    def _answer(self, request_id: str, answer: str | None) -> None:
+        try:
+            self.service.respond_interaction(uuid4().hex, request_id, answer)
+        except Exception as exc:
+            logger.warning("could not record the answer in session %s: %s", self.session_id, exc)
+        # An answer that was not recorded must not leave the agent waiting, nor let it go ahead.
+        if any(item["request_id"] == request_id for item in self.opened.interactions.snapshot()):
+            self.opened.interactions.cancel_pending()
+
+    # Small updates
+
+    def _show_plan(self, plan: Any) -> None:
+        entries = plan_entries(plan)
+        with self._lock:
+            if entries == self._plan:
+                return
+            self._plan = entries
+        self._send({"sessionUpdate": "plan", "entries": entries})
+
+    def _show_title(self) -> bool:
+        title = self._state.display_title()
+        with self._lock:
+            if not title or title == self._title:
+                return False
+            self._title = title
+        self._send({"sessionUpdate": "session_info_update", "title": title})
+        return True
+
+    def _cwd(self) -> Path:
+        return Path(self._state.get_cwd())
+
+    def _send(self, update: Json) -> None:
+        self._connection.notify("session/update", {"sessionId": self.session_id, "update": update})
+
+
+__all__ = ["AcpSession", "ClientFeatures"]

@@ -76,6 +76,14 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
+## 编辑器接入（ACP）
+
+### 没有在真实编辑器里验证过
+- 现状：进程级测试、官方 v1 schema 校验和 gpt-6-luna 端到端检查都通过，客户端是测试脚本，没有在 Zed 等编辑器里实际操作过
+- 为什么没做：开发时没有可用的编辑器环境
+- 什么时候做：对外介绍这个功能之前。重点看审批卡片、差异、模式切换和历史会话
+- 相关：`src/wright/interfaces/acp/`、`docs/architecture/acp.md`
+
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制

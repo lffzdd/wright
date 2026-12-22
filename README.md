@@ -50,6 +50,7 @@ Open **View model requests** under the reply to check which files the model saw.
 | `wright --ui tui` | Terminal UI |
 | `wright --ui cli` | Plain REPL |
 | `wright -p "…"` | [One task](docs/scripting.md), then exit |
+| `wright --ui acp` | [Inside an editor](docs/editors.md) such as Zed |
 | `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
 ## Long-term memory
