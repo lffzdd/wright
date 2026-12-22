@@ -60,6 +60,42 @@ def _fake_runtime(session_id, root):
     )
 
 
+def test_a_snapshot_during_a_permission_change_does_not_deadlock(monkeypatch, tmp_path):
+    """Both need the session lock and the publisher lock, so the order must agree."""
+    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    runtime = _fake_runtime("lock-order", tmp_path)
+    session = Session.create("goal", tmp_path, session_id="lock-order")
+    runtime.session_state = session
+    runtime.agent_idle.set()
+    changing, snapshotting = threading.Event(), threading.Event()
+
+    def set_modes(state, **_modes):
+        # The snapshot starts while this thread holds the session lock.
+        changing.set()
+        assert snapshotting.wait(timeout=5)
+        time.sleep(0.3)
+        runtime.publisher.publish("session.policy_updated", {"session_id": state.session_id})
+
+    runtime.permissions = SimpleNamespace(set_modes=set_modes, policy_updated=None)
+    handle = SessionHandle(runtime)
+
+    def snapshot():
+        assert changing.wait(timeout=5)
+        snapshotting.set()
+        handle.snapshot()
+
+    workers = [
+        threading.Thread(target=handle.service.set_execution_policy, kwargs={"permission_mode": "acceptEdits"}, daemon=True),
+        threading.Thread(target=snapshot, daemon=True),
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=5)
+    assert not [worker for worker in workers if worker.is_alive()]
+    handle.service.close(wait_timeout=5)
+
+
 def test_snapshot_uses_live_response_projection_after_event_ring_eviction(
     monkeypatch, tmp_path
 ):

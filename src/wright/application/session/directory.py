@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -54,6 +55,9 @@ from .service import SessionService
 logger = logging.getLogger(__name__)
 
 AssembleRuntime = Callable[..., WrightRuntime]
+
+# How long leaving the process waits for open sessions to finish closing.
+SHUTDOWN_WAIT_SECONDS = 5.0
 
 
 class SessionDirectoryError(RuntimeError):
@@ -735,7 +739,25 @@ class SessionDirectory:
                     self._hosts.pop(root, None)
         return self.worktrees.archive(context)
 
-    def shutdown(self) -> None:
+    def begin_shutdown(self) -> None:
+        """Ask every open session to close, without waiting for any of them.
+
+        A closing session may still be waiting for a model (its last memory
+        extraction, say). Asking all of them first lets those waits overlap.
+        """
+        with self._lock:
+            sessions = list(self._sessions.values())
+        for opened in sessions:
+            try:
+                opened.close(wait_timeout=0)
+            except Exception:
+                logger.exception("session close during directory shutdown failed")
+
+    def shutdown(self, *, deadline: float | None = None) -> None:
+        """Close every session and host. The wait for sessions is shared, not per session."""
+        self.begin_shutdown()
+        if deadline is None:
+            deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
         with self._lock:
             sessions = list(self._sessions.values())
             self._sessions.clear()
@@ -743,7 +765,7 @@ class SessionDirectory:
             self._hosts.clear()
         for opened in sessions:
             try:
-                opened.close(wait_timeout=5)
+                opened.close(wait_timeout=max(0.0, deadline - time.monotonic()))
             except Exception:
                 logger.exception("session close during directory shutdown failed")
         for host in hosts:
