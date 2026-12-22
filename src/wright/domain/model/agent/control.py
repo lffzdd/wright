@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ....core.logger import get_logger
@@ -55,7 +55,9 @@ class AgentControlConfig:
     max_tasks_per_turn: int = 32
     max_stored_tasks: int = 256
     max_concurrent_tasks: int = 8
-    max_steps_per_turn: int = 120
+    # A fuse for runaway loops, not a work allowance: steps are reserved up front, so
+    # this must fit every concurrent child at its full budget. Tokens limit the spend.
+    max_steps_per_turn: int = 2_000
     max_tokens_per_turn: int = 500_000
     max_result_chars: int = 8_000
 
@@ -415,9 +417,12 @@ class AgentControlPlane:
         reasoning_tokens: int = 0,
         cost_usd: float = 0.0,
         unpriced_requests: int = 0,
+        steps_used: int | None = None,
     ) -> None:
         with self._lock:
             record = self._require(task_id)
+            if steps_used is not None and record.status not in TERMINAL_AGENT_TASK_STATUSES:
+                record.steps_used = max(record.steps_used, min(int(steps_used), record.step_budget))
             record.cache_write_tokens += max(0, int(cache_write_tokens))
             record.reasoning_tokens += max(0, int(reasoning_tokens))
             record.prompt_tokens += max(0, int(prompt_tokens))
@@ -613,7 +618,11 @@ class AgentControlPlane:
             return cls()
         if not isinstance(value, dict):
             raise AgentControlError("agent control snapshot must be an object")
-        plane = cls(AgentControlConfig.from_dict(value.get("config", {})))
+        config = AgentControlConfig.from_dict(value.get("config", {}))
+        # Sessions saved under the old, lower step fuse would keep refusing children.
+        plane = cls(replace(config, max_steps_per_turn=max(
+            config.max_steps_per_turn, AgentControlConfig.max_steps_per_turn,
+        )))
         counter = _nonnegative_int(value.get("counter", 0), "counter")
         rows = value.get("tasks", [])
         if not isinstance(rows, list):

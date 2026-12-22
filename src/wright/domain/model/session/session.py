@@ -40,6 +40,8 @@ from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 
 # Label every interactive session starts with until the user names it.
 INTERACTIVE_SESSION_LABEL = "(interactive session)"
+# Model calls one user turn may take. A fuse against runaway loops, not a cap on the work.
+DEFAULT_MAX_STEPS = 500
 
 
 class HistoryRewriteError(ValueError):
@@ -145,7 +147,7 @@ class Session:
         cls,
         initial_goal: str,
         workspace_dir: Path,
-        max_steps: int = 50,
+        max_steps: int = DEFAULT_MAX_STEPS,
         *,
         session_id: str | None = None,
         project_root: Path | None = None,

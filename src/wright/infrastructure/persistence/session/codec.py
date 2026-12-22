@@ -31,6 +31,7 @@ from ....domain.model.session import (
 )
 from ....domain.model.session.errors import CheckpointError
 from ....domain.model.session.run import RunRecord
+from ....domain.model.session.session import DEFAULT_MAX_STEPS
 from ....domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from ....domain.model.tool_names import canonical_tool_name
 from ...storage.attachments import AttachmentError, AttachmentRecord
@@ -38,6 +39,8 @@ from .links import validate_session_links
 from .recovery import recover_interrupted_tool_calls
 
 CHECKPOINT_VERSION = 8
+# The default saved with every session before it was raised.
+_OLD_DEFAULT_MAX_STEPS = 50
 _SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _T = TypeVar("_T", bound=str)
 _TURN_ROUTES: frozenset[TurnRoute] = frozenset({"tool_calls", "final", "invalid"})
@@ -315,6 +318,8 @@ def _deserialize_session(payload: Any) -> Session:
         "active_turn_start_message_index",
     )
     max_steps = _positive_int(data.get("max_steps"), "max_steps")
+    if max_steps == _OLD_DEFAULT_MAX_STEPS:
+        max_steps = DEFAULT_MAX_STEPS
     message_id_counter = _nonnegative_int(
         data.get("message_id_counter"), "message_id_counter"
     )

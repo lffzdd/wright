@@ -8,6 +8,7 @@ from wright.application.composition.agent_factory import create_agent
 from wright.domain.model.llm import UsageRecord
 from wright.domain.model.session import Session
 from wright.domain.model.session.errors import CheckpointError
+from wright.domain.model.session.session import DEFAULT_MAX_STEPS
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from wright.domain.policy.permission.settings import PermissionRule
 from wright.domain.protocol import build_tool_results_messages
@@ -389,3 +390,11 @@ def test_checkpoint_with_legacy_active_deferred_tools_still_loads(tmp_path):
 
     assert restored.session_id == original.session_id
     assert not hasattr(restored, "active_deferred_tools")
+
+
+@pytest.mark.parametrize("saved, restored", [(50, DEFAULT_MAX_STEPS), (9, 9)])
+def test_only_the_old_default_step_limit_is_raised_on_restore(tmp_path, saved, restored):
+    session = Session.create("goal", tmp_path, max_steps=saved)
+    repository = FileSessionRepository(tmp_path / "sessions")
+    repository.save(session)
+    assert repository.load(session.session_id).max_steps == restored

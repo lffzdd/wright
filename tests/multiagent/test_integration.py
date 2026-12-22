@@ -241,6 +241,32 @@ def test_spawn_emits_structured_lifecycle_events(tmp_path):
     assert events[0]["result"] == "" and events[-1]["result"] == "done"
 
 
+def test_a_running_child_reports_each_step(tmp_path):
+    class MeteredLLM(ScriptLLM):
+        def __call__(self, messages, **kwargs):
+            yield UsageEvent(_Usage())
+            yield from super().__call__(messages, **kwargs)
+
+    events = []
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("root")
+    script = [_tool("missing_tool"), _final("done")]
+    spawn = make_spawn_agent_tool(MeteredLLM(script), [], max_depth=1, render_subagents=False)
+    runtime = tool_runtime_for_session(
+        session, tool_name="spawn_agent", tool_call_id="call_1", workspace_dir=tmp_path,
+        cwd_provider=session.get_cwd, emit_progress=events.append,
+    )
+
+    assert spawn.call({"task": "observable"}, runtime).ok
+
+    running = [event for event in events if event["status"] == "running"]
+    assert [event["steps"] for event in running] == [0, 1, 2]
+    assert running[0]["usage"] == 0 < running[1]["usage"] < running[2]["usage"]
+    assert all(event["started_at"] and event["ended_at"] is None for event in running)
+    assert events[-1]["status"] == "completed" and events[-1]["steps"] == 2
+    assert events[-1]["ended_at"] >= events[-1]["started_at"]
+
+
 def test_a_spawn_title_names_the_child_for_people(tmp_path):
     events = []
     session = Session.create("root", tmp_path)

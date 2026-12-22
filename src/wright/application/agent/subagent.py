@@ -45,11 +45,14 @@ from .assembly import (
 )
 from .runner import Agent
 
-DEFAULT_CHILD_MAX_STEPS = 20
+# Stops a child that loops; ordinary work ends on its own. The turn's shared token
+# budget, the deadline below and the user's Stop are the working limits.
+DEFAULT_CHILD_MAX_STEPS = 200
 # Interactive default: root spawns leaves only. Nested spawn stays available
 # when a caller passes a higher max_depth (durable runs use 2).
 DEFAULT_MAX_DEPTH = 1
-DEFAULT_CHILD_TIMEOUT = 300.0
+# Includes time the child spends waiting for the user to approve something.
+DEFAULT_CHILD_TIMEOUT = 1_800.0
 
 
 SPAWN_AGENT_PARAMETERS = {
@@ -149,6 +152,8 @@ def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
             "status": record.status,
             "steps": record.steps_used,
             "step_budget": record.step_budget,
+            "started_at": record.started_at,
+            "ended_at": record.ended_at,
             "usage": record.total_tokens,
             "prompt_tokens": record.prompt_tokens,
             "cache_read_tokens": record.cache_read_tokens,
@@ -323,7 +328,9 @@ def make_spawn_agent_tool(
                 reasoning_tokens=usage.reasoning_tokens,
                 cost_usd=usage.cost_usd,
                 unpriced_requests=usage.unpriced_requests,
+                steps_used=child_session.step_count,
             )
+            _emit(runtime, record)
 
         child_commands = CommandExecution(
             child_session,
