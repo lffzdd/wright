@@ -569,11 +569,23 @@ class SessionChangeJournal:
         except ChangeJournalError as exc:
             return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
         try:
-            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            # Without O_BINARY, Windows drops carriage returns and stops at
+            # Ctrl-Z; undo would then write back a different file.
+            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
         except FileNotFoundError:
             return {"exists": False, "sha256": None, "bytes": None, "missing": True}
         except OSError as exc:
             return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
+        try:
+            return self._read_open(descriptor)
+        except OSError as exc:
+            # Windows opens a file whose contents another program has locked,
+            # and refuses only the read. One such file must not stop a command.
+            return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
+
+    @staticmethod
+    def _read_open(descriptor: int) -> dict[str, Any]:
         with os.fdopen(descriptor, "rb") as handle:
             metadata = os.fstat(handle.fileno())
             if not stat.S_ISREG(metadata.st_mode):
@@ -701,7 +713,8 @@ class SessionChangeJournal:
         head = self._git_head()
         if not head or head == raw.get("recorded_head"):
             return False
-        if raw.get("after_mode") is not None and raw.get("after_sha256") is not None:
+        # Windows has no executable bit, so Git keeps the one it has recorded.
+        if os.name != "nt" and raw.get("after_mode") is not None and raw.get("after_sha256") is not None:
             tree = subprocess.run(git_command(self.execution_root, "ls-tree", "HEAD", "--", path), capture_output=True, check=False)
             expected_mode = b"100755" if raw["after_mode"] & 0o111 else b"100644"
             if not tree.stdout.startswith(expected_mode + b" "):
@@ -709,9 +722,19 @@ class SessionChangeJournal:
         # Revision object paths are repository-relative unless prefixed ./.
         # Pathspec-based commands above already honor the execution cwd.
         result = subprocess.run(git_command(self.execution_root, "show", f"HEAD:./{path}"), capture_output=True, check=False)
-        if raw.get("after_sha256") is None:
-            return result.returncode != 0
-        return result.returncode == 0 and _sha(result.stdout) == raw.get("after_sha256")
+        if raw.get("after_sha256") is None or result.returncode != 0:
+            return raw.get("after_sha256") is None and result.returncode != 0
+        return _sha(result.stdout) == raw["after_sha256"] or self._stored_as(path, raw["after_sha256"], result.stdout)
+
+    def _stored_as(self, path: str, sha: str, committed: bytes) -> bool:
+        """Whether Git turns the task's bytes into ``committed``, as when it converts line endings."""
+        try:
+            data = self._blob(sha)
+        except ChangeJournalError:  # binary and large files are not kept, nor converted
+            return False
+        ids = [subprocess.run(git_command(self.execution_root, "hash-object", "--stdin", *option), input=content, capture_output=True, check=False)
+               for content, option in ((data, ("--path", path)), (committed, ()))]
+        return all(item.returncode == 0 for item in ids) and ids[0].stdout == ids[1].stdout
 
     def _crosses_commit(self, path: str, raw: dict[str, Any]) -> bool:
         """A partial/index commit may contain an earlier task write, not the

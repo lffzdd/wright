@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +13,7 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
+from tests.runtime_helpers import posix_only
 from wright.application.execution.directory import DirectoryExecutionCoordinator
 from wright.application.session_runtime.errors import SessionServiceError
 from wright.application.workspace.change_lock import (
@@ -57,7 +59,7 @@ def test_session_diff_uses_task_before_not_head_and_undo_preserves_index(workspa
     root, _, journal = workspace
     (root / "a.txt").chmod(0o755)
     git(root, "add", "a.txt")
-    git(root, "commit", "-m", "executable")
+    git(root, "commit", "--allow-empty", "-m", "executable")
     (root / "a.txt").write_text("staged user change\n")
     git(root, "add", "a.txt")
     (root / "a.txt").write_text("unstaged user change\n")
@@ -70,7 +72,7 @@ def test_session_diff_uses_task_before_not_head_and_undo_preserves_index(workspa
     assert (result["additions"], result["deletions"]) == (1, 1)
     assert journal.revert(["a.txt"], confirm=True, expected_revision=result["revision"])["applied"]
     assert (root / "a.txt").read_text() == "unstaged user change\n"
-    assert stat.S_IMODE((root / "a.txt").stat().st_mode) == 0o755
+    assert os.name == "nt" or stat.S_IMODE((root / "a.txt").stat().st_mode) == 0o755
     assert git(root, "ls-files", "--stage") == index and git(root, "rev-parse", "HEAD") == head
 
 
@@ -161,7 +163,7 @@ def test_batch_write_failure_rolls_back_previous_file_and_mode(workspace, monkey
     result = journal.revert(["a.txt", "b.txt"], confirm=True)
     assert not result["applied"] and not result["rollback_errors"]
     assert (root / "a.txt").read_text() == "task\n"
-    assert stat.S_IMODE((root / "a.txt").stat().st_mode) == 0o755
+    assert os.name == "nt" or stat.S_IMODE((root / "a.txt").stat().st_mode) == 0o755
     assert len(journal.projection()["changes"]) == 2
 
 
@@ -229,6 +231,7 @@ def test_symlink_replacement_is_blocked_even_when_bytes_match(workspace, tmp_pat
     assert outside.read_text() == "task\n" and (root / "a.txt").is_symlink()
 
 
+@posix_only
 def test_mode_only_task_change_is_visible_and_reverted(workspace):
     root, _, journal = workspace
     (root / "a.txt").chmod(0o644)
@@ -627,3 +630,46 @@ def test_session_rename_pair_shares_external_conflict_and_undo_eligibility(works
     assert "rename from a.txt" in patch["patch"] and patch["state"] == "conflict"
     assert not journal.revert(["a.txt", "renamed.txt"], confirm=True)["applied"]
     assert (root / changed_path).read_text() == "external after rename\n"
+
+
+def test_a_commit_that_converts_line_endings_is_still_recognised(workspace):
+    # Git for Windows stores LF for a file that has CRLF on disk.
+    root, _, journal = workspace
+    git(root, "config", "core.autocrlf", "true")
+    before = journal.capture()
+    (root / "a.txt").write_bytes(b"task\r\n")
+    journal.commit_capture(before, call_id="command", tool_name="shell")
+    assert journal.projection()["changes"][0]["can_revert"]
+    git(root, "add", ".")
+    git(root, "commit", "-m", "task")
+    row = journal.projection()["changes"][0]
+    assert row["committed"] and not row["can_revert"]
+
+
+def test_undo_writes_back_the_exact_bytes(workspace):
+    root, _, journal = workspace
+    original = b"one\r\ntwo\n\x1athree\r\n"  # Ctrl-Z ends a file read in text mode on Windows
+    (root / "a.txt").write_bytes(original)
+    before = journal.capture()
+    (root / "a.txt").write_bytes(b"changed\r\n")
+    journal.commit_capture(before, call_id="command", tool_name="shell")
+    assert journal.revert(["a.txt"], confirm=True)["applied"]
+    assert (root / "a.txt").read_bytes() == original
+
+
+def test_a_file_that_cannot_be_read_does_not_stop_the_command(workspace, monkeypatch):
+    root, _, journal = workspace
+    read = SessionChangeJournal._read_open
+    locked = (root / "b.txt").stat().st_ino
+
+    def refuse(descriptor):
+        if os.fstat(descriptor).st_ino == locked:
+            os.close(descriptor)
+            raise PermissionError(13, "Permission denied")
+        return read(descriptor)
+
+    monkeypatch.setattr(SessionChangeJournal, "_read_open", staticmethod(refuse))
+    before = journal.capture()
+    (root / "a.txt").write_text("command\n")
+    journal.commit_capture(before, call_id="command", tool_name="shell")
+    assert [row["path"] for row in journal.projection()["changes"]] == ["a.txt"]

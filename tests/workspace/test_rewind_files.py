@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from itertools import pairwise
 from types import SimpleNamespace
 
@@ -60,7 +61,7 @@ def test_a_deleted_file_and_its_mode_come_back(workspace):
     journal.commit_capture(before, call_id="rm", tool_name="shell")
     assert rewind(journal, {"rm"}) == ["a.txt"]
     assert (root / "a.txt").read_text() == "base\n"
-    assert (root / "a.txt").stat().st_mode & 0o777 == 0o755
+    assert os.name == "nt" or (root / "a.txt").stat().st_mode & 0o777 == 0o755
     assert journal.projection()["changes"] == []
 
 

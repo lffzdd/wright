@@ -1,5 +1,6 @@
 import subprocess
 
+from tests.runtime_helpers import posix_only
 from wright.application.workspace.git_status import summarize_git
 
 
@@ -19,6 +20,7 @@ def repo(tmp_path):
     return root
 
 
+@posix_only
 def test_summary_counts_individual_new_files_and_a_rename_once(tmp_path):
     root = repo(tmp_path)
     git(root, "mv", "tracked.txt", "renamed.txt")
