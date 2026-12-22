@@ -256,10 +256,18 @@ def _request(node, shell, command, cwd, scratch, cwd_file, readable, writable, d
                            "deniedPaths": sorted(map(str, denied))}, "online": online}
 
 
+def _broker_environment() -> dict[str, str]:
+    """The SDK runs Windows tools by name; one from Git or the user must not take their place."""
+    env = clean_environment()
+    system = str(Path(os.environ["SystemRoot"]) / "System32")
+    env["PATH"] = os.pathsep.join(item for item in (system, env.get("PATH", "")) if item)
+    return env
+
+
 def _start(node, request, scratch):
     root = _installation()
     with (scratch / "output.log").open("wb") as output:
-        process = subprocess.Popen([str(node), str(root / "runner.mjs")], cwd=root, env=clean_environment(),
+        process = subprocess.Popen([str(node), str(root / "runner.mjs")], cwd=root, env=_broker_environment(),
                                    stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
     try:
