@@ -269,6 +269,14 @@ def sandbox_network_policy() -> str:
         return "deny"
 
 
+def sandbox_local_servers() -> bool:
+    """``sandbox.local_servers`` from the user layer; off when the file cannot be read."""
+    try:
+        return settings_service(None).load().sandbox.local_servers
+    except (SettingsError, OSError):
+        return False
+
+
 def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) -> Callable[[], tuple[str, ...]]:
     """Read ``skills.disabled`` afresh on each call.
 
@@ -310,6 +318,7 @@ __all__ = [
     "permission_defaults",
     "provider_config_service",
     "sandbox_egress",
+    "sandbox_local_servers",
     "secrets_service",
     "settings_service",
     "skill_switches",

@@ -138,12 +138,14 @@ class LocalExecutionBackend:
         self, workspace_dir: Path, cwd_provider: Callable[[], Path], *,
         egress_setting: Callable[[], str] = lambda: "proxy",
         network_policy: Callable[[], str] = lambda: "ask",
+        local_servers: Callable[[], bool] = lambda: False,
     ):
         self.workspace_dir = Path(workspace_dir).expanduser().resolve()
         self._cwd_provider = cwd_provider
         # Read per command, so a changed sandbox.egress reaches the next one.
         self._egress_setting = egress_setting
         self._network_policy = network_policy
+        self._local_servers = local_servers
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         return ExecutionPath(self.environment_id, str(path.resolve()))
@@ -390,11 +392,14 @@ class LocalExecutionBackend:
                 process = host_launch(command, grant, scratch, cwd_path)
             else:
                 from .sandbox import launch as sandbox_launch
+                local_servers = self._local_servers()
                 if self._network_policy() not in {"ask", "allow"}:
+                    local_servers = False
                     grant = replace(grant, network_enabled=False)
                     egress = None
                 process, lease = sandbox_launch(
                     command, grant, scratch, cwd_path, egress=egress, egress_setting=self._egress_setting(),
+                    local_servers=local_servers,
                 )
         except Exception:
             shutil.rmtree(scratch)

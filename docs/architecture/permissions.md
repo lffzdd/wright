@@ -115,6 +115,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 
 * macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。
+* macOS 上命令默认不能监听本机端口，也连不到本机服务，会启动本地服务的测试因此失败。用户设置 `sandbox.local_servers=true` 放开 `localhost` 的监听和连接。Seatbelt 分不清命令自己的服务和其他程序的服务，所以打开后沙箱里的命令能不经审批连到这台电脑上的任何本地服务（数据库、Docker、其他开发服务器）；因此默认关闭，只读用户层设置，`sandbox.network_policy=deny` 时不生效。Seatbelt 的 `localhost` 指这台电脑的所有地址，所以命令若监听 `0.0.0.0`，同一网络里的其他设备也可能连进来；连到其他机器仍然禁止。Linux 的每条命令有自己的 `localhost`，不需要这项设置。
 * Linux：命令始终在离线网络命名空间里。启动器（`sandbox_launcher.py`，复制到命令的临时目录，由可信解释器执行）在命名空间的 `127.0.0.1:3128` 监听，派生一个转发进程，把连接转到宿主侧代理的 Unix socket；随后给自己装上 seccomp 再执行 bash。命令的新 socket 只能是 AF_INET/AF_INET6（命名空间里只有 `lo`），Unix、netlink、packet socket、io_uring、ptrace 和 `process_vm_*` 都被拒绝；转发进程不可 dump，随 shell 退出。
 * 命令环境带 `HTTP(S)_PROXY`、`ALL_PROXY=socks5h://…`、npm 代理设置和 `NODE_USE_ENV_PROXY=1`，`NO_PROXY` 只含 localhost。不读这些设置的程序没有网络。
 * Windows 尚无代理模式，保持离线或单次联网两种状态；主机规则对 Windows Shell 不生效。用户设置 `sandbox.egress=legacy`（或环境变量 `WRIGHT_SANDBOX_EGRESS=legacy`）可在 macOS/Linux 退回旧的全有或全无开关；值无效时按 proxy 处理。每条命令启动时读取一次。

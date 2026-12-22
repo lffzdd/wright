@@ -32,6 +32,8 @@ Switching a sandbox session to the last setting also allows network access for t
 
 Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs your approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
+On macOS, tests that start a local server fail in the sandbox. Turn on **Settings → Permissions → Local servers** to let sandboxed commands listen on `localhost`. They can then also reach every other service on your computer, so it is off by default.
+
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
 
 ## Check that the sandbox works

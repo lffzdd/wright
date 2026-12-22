@@ -187,6 +187,37 @@ def test_git_node_python_and_cwd(sandbox):
         handle.terminate(grace_seconds=0)
 
 
+LOCAL_SERVER = """
+import socket
+def attempt(name, operation):
+    try:
+        operation()
+        print(name, "ok")
+    except OSError:
+        print(name, "refused")
+def serve():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        with socket.create_connection(server.getsockname(), timeout=2):
+            server.accept()[0].close()
+attempt("own", serve)
+attempt("outside", lambda: socket.create_connection(("192.0.2.1", 80), timeout=1))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux gives each command its own localhost")
+@pytest.mark.parametrize(("enabled", "policy", "own"), [
+    (False, "ask", "refused"), (True, "ask", "ok"), (True, "deny", "refused"),
+])
+@pytest.mark.parametrize("mode", ["proxy", "legacy"])
+def test_local_servers_need_the_setting(sandbox, enabled, policy, own, mode):
+    _, grant, workspace, *rest = sandbox
+    backend = LocalExecutionBackend(workspace, lambda: workspace, egress_setting=lambda: mode,
+                                    network_policy=lambda: policy, local_servers=lambda: enabled)
+    code, output, _ = run_script((backend, grant, workspace, *rest), LOCAL_SERVER, egress=AllowHosts())
+    assert code == 0, output
+    assert f"own {own}" in output and "outside refused" in output
+
+
 def test_python_programs_that_guess_file_types_start(sandbox):
     # mimetypes stops when the list macOS keeps under /etc exists but cannot be read.
     code, output, _ = run_script(sandbox, "import mimetypes; print(mimetypes.guess_type('a.html')[0])")

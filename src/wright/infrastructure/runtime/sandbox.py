@@ -164,7 +164,7 @@ def _interpreter() -> str:
 
 
 def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress_port: int | None = None) -> list[str]:
+               egress_port: int | None = None, local_servers: bool = False) -> list[str]:
     program = _provider()
     readable, writable = profile_paths(grant)
     def quote(value):
@@ -210,6 +210,12 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         profile.append(f'(allow network-outbound (remote ip "localhost:{int(egress_port)}"))')
     elif grant.network_enabled:
         profile.append('(allow network*)')
+    if local_servers and (egress_port is not None or not grant.network_enabled):
+        # Seatbelt cannot tell this command's own servers from other programs',
+        # so this opens every local port. "localhost" covers all addresses of this
+        # computer, so a server listening on 0.0.0.0 may be reached from outside.
+        profile.append('(allow network-bind network-inbound (local ip "localhost:*"))')
+        profile.append('(allow network-outbound (remote ip "localhost:*"))')
     script = bash_launch_script(command, scratch, cwd_file)
     return [program, "-p", "\n".join(profile), "/bin/bash", "--noprofile", "--norc", "-c", script]
 
@@ -288,18 +294,23 @@ def _sandbox_environment(scratch: Path) -> dict[str, str]:
 def launch(
     command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, *,
     egress: EgressDecider | None = None, egress_setting: str = "proxy",
+    local_servers: bool = False,
 ):
     """Start the command; returns ``(process, egress lease or None)``.
 
     In proxy mode the command reaches the network only through a lease that
-    ``egress`` decides for; without a decider it runs offline.
+    ``egress`` decides for; without a decider it runs offline. ``local_servers``
+    opens localhost on macOS; on Linux a command has a localhost of its own.
     """
     if sys.platform == "win32":
         from .windows_sandbox import launch as windows_launch
         return windows_launch(command, grant, scratch, cwd_file), None
     if egress_mode(egress_setting) == "proxy":
-        return _launch_with_egress(command, grant, scratch, cwd_file, egress)
-    argv = macos_argv(command, grant, scratch, cwd_file) if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file)
+        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers)
+    argv = (
+        macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers)
+        if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file)
+    )
     env = _sandbox_environment(scratch)
     if sys.platform == "linux" and not grant.network_enabled:
         filter_file = scratch / "socket-filter.bpf"
@@ -310,7 +321,8 @@ def launch(
     return _spawn(argv, grant.cwd.value, env), None
 
 
-def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, decider: EgressDecider | None):
+def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
+                        decider: EgressDecider | None, local_servers: bool = False):
     # In proxy mode ``network_enabled`` only tells the decider that the command
     # was approved for every public host; the sandbox itself never opens up.
     grant = replace(grant, network_enabled=False)
@@ -323,7 +335,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 lease = open_tcp_lease(decider)
                 port = lease.port
                 env.update(egress_environment(port))
-            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port)
+            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers)
             return _spawn(argv, grant.cwd.value, env), lease
         bridge = scratch / "egress"
         bridge.mkdir(mode=0o700)

@@ -13,7 +13,7 @@ from ...infrastructure.runtime.sandbox import egress_mode
 from ..permission.service import PermissionService
 from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
-from .settings import sandbox_egress, sandbox_network_policy
+from .settings import sandbox_egress, sandbox_local_servers, sandbox_network_policy
 
 
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
@@ -23,6 +23,7 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.sandbox_egress_mode = lambda: egress_mode(sandbox_egress())
     permissions.backend_factory = permissions.backend_factory or partial(
         LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
+        local_servers=sandbox_local_servers,
     )
     return permissions
 

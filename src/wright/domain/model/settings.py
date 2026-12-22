@@ -213,6 +213,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("deny", "ask", "allow"), fail_closed=True,
         description="Sandbox Shell network: deny, ask under existing permission rules, or allow public proxy destinations.",
     ),
+    SettingSpec(
+        "sandbox.local_servers", "bool", False, env=("WRIGHT_SANDBOX_LOCAL_SERVERS",),
+        description="macOS: sandboxed commands may listen on localhost and reach every service on this computer; one on 0.0.0.0 may be open to your network.",
+    ),
     SettingSpec("ui.send_key", "choice", "enter", env=("WRIGHT_UI_SEND_KEY",), choices=("enter", "mod"), description="Key that sends a message in Web."),
     SettingSpec("ui.restore_session", "bool", True, env=("WRIGHT_UI_RESTORE_SESSION",), description="Restore the last Web conversation and scroll position."),
     SettingSpec("ui.notifications", "bool", False, env=("WRIGHT_UI_NOTIFICATIONS",), description="Browser notifications for completion and approval."),
@@ -340,6 +344,7 @@ class SandboxSettings:
     default_execution: str = "sandbox"
     egress: str = "proxy"
     network_policy: str = "ask"
+    local_servers: bool = False
 
 
 @dataclass(frozen=True)

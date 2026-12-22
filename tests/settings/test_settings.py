@@ -44,6 +44,7 @@ _LEGACY = {
     "WRIGHT_SANDBOX_EGRESS": ("sandbox.egress", "legacy", "legacy"),
     "WRIGHT_HOOKS_CONFIG": ("hooks.config", "/opt/hooks.json", "/opt/hooks.json"),
     "WRIGHT_SANDBOX_NETWORK_POLICY": ("sandbox.network_policy", "deny", "deny"),
+    "WRIGHT_SANDBOX_LOCAL_SERVERS": ("sandbox.local_servers", "true", True),
     "WRIGHT_UI_SEND_KEY": ("ui.send_key", "mod", "mod"),
     "WRIGHT_UI_RESTORE_SESSION": ("ui.restore_session", "false", False),
     "WRIGHT_UI_NOTIFICATIONS": ("ui.notifications", "on", True),

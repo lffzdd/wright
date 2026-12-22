@@ -13,6 +13,7 @@ import type { PermissionDefaultsState } from "./resources";
 const RISKY: Record<string, string> = {
   "sandbox.default_execution": "host",
   "sandbox.network_policy": "allow",
+  "sandbox.local_servers": "true",
 };
 
 export function permissionsEntries(ctx: SectionContext): Entry[] {
@@ -55,6 +56,7 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
           onChange={apply} />;
       },
     }, "sandbox"),
+    ctx.row("sandbox.local_servers", { dim: inHost, confirm: confirmRisky("sandbox.local_servers") }, "sandbox"),
   ]);
 }
 
