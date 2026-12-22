@@ -187,6 +187,22 @@ def test_git_node_python_and_cwd(sandbox):
         handle.terminate(grace_seconds=0)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows lists its own tool directories")
+def test_a_virtual_environment_on_another_installed_python_starts(sandbox):
+    from wright.infrastructure.runtime.sandbox_profile import interpreter_stores
+
+    _, _, workspace, *_ = sandbox
+    own = Path(sys.base_prefix).resolve()
+    pythons = [path.resolve() for store in interpreter_stores() for path in store.glob("*/bin/python3")]
+    others = [path for path in pythons if not path.is_relative_to(own)]
+    if not others:
+        pytest.skip("No other Python from a version manager is installed")
+    subprocess.run([str(others[0]), "-m", "venv", "--without-pip", str(workspace / ".venv")], check=True)
+    body = "import subprocess\nsubprocess.run(['.venv/bin/python', '-c', 'import encodings; print(6 * 7)'], check=True)\n"
+    code, output, _ = run_script(sandbox, body)
+    assert code == 0 and "42" in output, output
+
+
 def test_git_control_files_stay_read_only_including_submodules(sandbox):
     _, _, workspace, *_ = sandbox
     gitdirs = (workspace / ".git", workspace / ".git" / "modules" / "lib" / "sub")

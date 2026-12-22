@@ -174,7 +174,7 @@ def test_macos_startup_allowance_preserves_file_and_network_denials(tmp_path):
                             frozenset({"shell"}), shell_readable=(path(workspace),),
                             shell_writable=(path(workspace),), blocked_paths=(path(protected),))
     cwd_file = scratch / "cwd"
-    process = sandbox.launch("/usr/bin/true", grant, scratch, cwd_file)
+    process, _ = sandbox.launch("/usr/bin/true", grant, scratch, cwd_file)
     stdout, _ = process.communicate(timeout=10)
     assert process.returncode == 0, stdout
     assert cwd_file.read_text().strip() == str(workspace.resolve())
@@ -204,7 +204,7 @@ for name, operation in [
 print(json.dumps(results))
 """)
     interpreter = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
-    process = sandbox.launch(shlex.join([interpreter, str(script)]), grant, scratch, cwd_file)
+    process, _ = sandbox.launch(shlex.join([interpreter, str(script)]), grant, scratch, cwd_file)
     try:
         stdout, _ = process.communicate(timeout=10)
     finally:

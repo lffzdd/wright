@@ -21,6 +21,25 @@ def clean_environment() -> dict[str, str]:
             "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
 
 
+# Where version managers keep the Pythons and Nodes they install. Each holds
+# installed programs only; their parents also hold credentials and settings.
+_INTERPRETER_STORES = (
+    ".local/share/uv/python", ".pyenv/versions", ".nvm/versions", ".local/share/fnm/node-versions",
+    "Library/Application Support/fnm/node-versions", ".volta/tools/image", ".local/share/mise/installs",
+    ".asdf/installs",
+)
+
+
+def interpreter_stores() -> tuple[Path, ...]:
+    """Installed interpreters a project may use instead of the one that runs Wright.
+
+    A fixed list: the project's own files, such as ``pyvenv.cfg``, name the
+    interpreter too, but the agent can write them.
+    """
+    stores = (Path.home() / name for name in _INTERPRETER_STORES)
+    return tuple(path for path in stores if path.is_dir() and not path.is_symlink())
+
+
 def runtime_roots() -> tuple[Path, ...]:
     candidates = [Path(path) for path in ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/System", "/Library/Frameworks", "/Library/Developer")]
     candidates.extend((Path(sys.base_prefix), Path(sys.executable).resolve().parent))
@@ -31,6 +50,7 @@ def runtime_roots() -> tuple[Path, ...]:
             candidates.append(resolved.parent)
             candidates.extend(_homebrew_roots(resolved))
     candidates.extend(_xcode_roots())
+    candidates.extend(interpreter_stores())
     # Preserve /bin and /lib aliases: ELF interpreters use these literal paths.
     # Never infer read authority from arbitrary PATH directories.
     return tuple(dict.fromkeys(path.absolute() for path in candidates if path.is_dir()

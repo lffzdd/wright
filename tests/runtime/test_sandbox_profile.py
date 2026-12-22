@@ -1,9 +1,13 @@
 """Paths the native sandboxes keep read-only inside writable roots."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from wright.domain.gateway.execution import ExecutionPath
-from wright.infrastructure.runtime.sandbox_profile import git_control_paths
+from wright.infrastructure.runtime.sandbox_profile import (
+    git_control_paths,
+    runtime_roots,
+)
 
 
 def _gitdir(path):
@@ -35,3 +39,15 @@ def test_git_control_paths_ignore_directories_that_are_not_gitdirs(tmp_path):
     (main / "modules" / "partial").mkdir(parents=True)
 
     assert not any("partial" in str(path) for path in git_control_paths(_grant(tmp_path)))
+
+
+def test_installed_interpreters_are_readable_but_not_what_lies_beside_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    pythons = tmp_path / ".local" / "share" / "uv" / "python"
+    pythons.mkdir(parents=True)
+    (pythons.parent / "credentials").mkdir()
+    (tmp_path / "work").mkdir()
+    (tmp_path / ".pyenv").mkdir()
+    (tmp_path / ".pyenv" / "versions").symlink_to(tmp_path / "work", target_is_directory=True)
+
+    assert [root for root in runtime_roots() if root.is_relative_to(tmp_path)] == [pythons]
