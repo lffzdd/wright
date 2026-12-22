@@ -212,6 +212,62 @@ def test_one_off_save_cannot_disclose_or_replace_prior_facts(topics, mode):
     assert manager.service.get_fact(fact.id) == fact
 
 
+@pytest.mark.parametrize("match", ["time", "content"])
+def test_one_off_reminder_conflict_does_not_reveal_private_record(topics, match):
+    manager, tools, _, task = topics
+    service = manager.service
+    old = service.update_commitment(task.id, due="2099-04-10T09:00")
+    content = old.content if match == "content" else "买油漆"
+    due = old.due if match == "time" else "2099-04-11T10:00"
+    manager.observe_session(_session(f"记到装修话题：{due} 提醒我{content}。"))
+    changes = service.changes()
+    result = tools["commitment_create"].call({"content": content, "due": due})
+    assert not result.ok
+    assert all(value not in str(result) for value in (old.id, old.content, old.due))
+    assert service.changes() == changes
+    assert service.list_commitments() == [old]
+    assert not tools["memory_read"].call({"id": old.id}).ok
+    assert manager.current_space_id == manager.repo_space_id
+
+    manager.observe_session(_session("打开装修话题。"))
+    conflict = tools["commitment_create"].call({"content": content, "due": due})
+    assert not conflict.ok and old.id in conflict.err
+
+
+def test_one_off_reminder_can_still_create_without_opening_topic(topics):
+    manager, tools, _, old = topics
+    manager.observe_session(_session("记到装修话题：提醒我买油漆。"))
+    wrong = tools["commitment_create"].call({"space": "装修话题", "content": "买油漆"})
+    assert not wrong.ok and "omit space" in wrong.err
+    assert manager.service.list_commitments() == [old]
+    assert manager.service.get_space("personal:装修话题") is None
+    result = tools["commitment_create"].call({"content": "买油漆"})
+    assert result.ok and result.data["commitment"]["space_id"] == old.space_id
+    assert old.id not in str(result) and old.content not in str(result)
+    assert manager.current_space_id == manager.repo_space_id
+    assert not tools["commitment_update"].call({"id": old.id, "status": "done"}).ok
+
+
+@pytest.mark.parametrize("tool", ["memory_read", "memory_forget", "commitment_update"])
+def test_hidden_id_and_missing_id_have_the_same_error(topics, tool):
+    manager, tools, _, old = topics
+    manager.observe_session(_session("记到装修话题：给窗户量尺寸。"))
+    hidden = tools[tool].call({"id": old.id})
+    missing = tools[tool].call({"id": "c-0000000000000000"})
+    assert not hidden.ok and not missing.ok
+    assert hidden.err == missing.err
+
+
+def test_one_off_replacement_rejects_before_consulting_the_hidden_fact(topics, monkeypatch):
+    manager, tools, fact, _ = topics
+    manager.observe_session(_session("记到装修话题：厨房台面改为灰色。"))
+    read = Mock(wraps=manager.service.store.get_fact)
+    monkeypatch.setattr(manager.service.store, "get_fact", read)
+    result = tools["memory_write"].call({"content": "厨房台面改为灰色", "kind": "fact", "supersedes": fact.id})
+    assert not result.ok
+    read.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "text",
     [

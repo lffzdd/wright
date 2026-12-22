@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,7 +31,13 @@ from ...domain.policy.memory import (
     is_delivered_answer,
 )
 from ...domain.policy.memory.project_scope import requested_repo_spaces
-from .dto import MemoryContextDTO
+from ...domain.policy.memory.write import (
+    PendingCorrection,
+    correction_values,
+    named_targets,
+    states_value,
+)
+from .dto import MemoryContextDTO, WriteOutcome, WriteRequest
 from .episode import episode_id_for_root_run, snapshot_from_session
 from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extraction
 from .llm_util import metered_events, run_side_query
@@ -49,6 +56,7 @@ from .turn_snapshot import (
     live_agent_tasks,
     real_user_texts,
     sync_snapshot_agents,
+    turn_asked_user,
     turn_forgot_memory,
     turn_pauses_memory,
     turn_tool_texts,
@@ -95,6 +103,9 @@ class MemoryManager:
         self._project_root: Path | None = None
         self._personal_space = ""
         self._session_state: Any = None
+        self._observed_turn: str | int | None = None
+        self._pending_edit: PendingCorrection | None = None
+        self._confirmation: PendingCorrection | None = None
         self._recall_by_turn: dict[str, MemoryContextDTO] = {}
         self._consolidated = False
         self._batch: dict[str, ExtractionTurn] = {}
@@ -134,6 +145,7 @@ class MemoryManager:
 
         A new project cannot keep the previous project's recall cache.
         """
+        self._clear_correction()
         self._project_root = Path(project_root).expanduser().resolve()
         self._recall_by_turn.clear()
         try:
@@ -149,11 +161,13 @@ class MemoryManager:
 
     def enter_space(self, name: str) -> str:
         space = self._service.ensure_personal_space(name)
+        self._clear_correction()
         self._personal_space = space.id
         self._recall_by_turn.clear()
         return space.id
 
     def leave_space(self) -> str:
+        self._clear_correction()
         left = self._personal_space
         self._personal_space = ""
         self._recall_by_turn.clear()
@@ -193,14 +207,15 @@ class MemoryManager:
             return
         if not write and any(space.id == space_id for space in self.tool_spaces()):
             return
-        raise MemoryServiceError(f"Memory unavailable in this scope. {self._space_help()}")
+        raise self._unavailable()
 
-    def _space_help(self) -> str:
-        """Name only what this session can already read."""
+    def _unavailable(self) -> MemoryServiceError:
+        """Missing and hidden records give the same guidance about visible spaces."""
         topics = [space.removeprefix("personal:") for space in self.readable_space_ids if space.startswith("personal:")]
         named = "".join(f', "{topic}"' for topic in topics)
-        return f'Spaces you can use: "current", "repo", "global"{named}.'
-
+        return MemoryServiceError(
+            f'Memory unavailable in this scope. Spaces you can use: "current", "repo", "global"{named}.'
+        )
 
     def search_spaces(self, value: Any) -> list[str]:
         request = turn_topic_request(self._session_state)
@@ -223,7 +238,9 @@ class MemoryManager:
         if request and request.action == "save":
             target = self.service.space_target(value, current=request.space_id)
             if target != request.space_id:
-                raise MemoryServiceError("Use the personal topic the user named for this save.")
+                raise MemoryServiceError(
+                    "Nothing saved. Retry once and omit space to use the topic the user named without opening it."
+                )
             return self.service.ensure_personal_space(request.name).id
         target = self.service.space_target(value, current=current, repo=self.repo_space_id)
         self.require_space_access(target, write=True)
@@ -251,7 +268,7 @@ class MemoryManager:
         else:
             raise MemoryServiceError("id must start with f-, ep- or c-")
         if item is None:
-            raise MemoryServiceError("Memory unavailable in this scope.")
+            raise self._unavailable()
         self.require_space_access(item.space_id, write=write)
         return item
 
@@ -269,9 +286,45 @@ class MemoryManager:
     def memory_paused(self) -> bool:
         return turn_pauses_memory(self._session_state)
 
+    def _clear_correction(self) -> None:
+        self._pending_edit = self._confirmation = None
+
+    def write_agent_fact(self, request: WriteRequest) -> WriteOutcome:
+        outcome = self.service.write_fact(replace(request, confirmation=self._confirmation))
+        if outcome.pending:
+            self._pending_edit = outcome.pending
+        elif outcome.superseded:
+            self._clear_correction()
+        return outcome
+
+    def _remember_question(self, answer: str) -> None:
+        # The agent can ask before ever calling memory_write. Its question
+        # identifies alternatives, but only user text supplies the values.
+        if self._pending_edit or self.memory_paused:
+            return
+        if not ("?" in answer or "？" in answer or turn_asked_user(self._session_state)):
+            return
+        pair = correction_values(real_user_texts(self._session_state))
+        if not pair:
+            return
+        matches = [
+            fact for fact in self.service.list_facts(space_ids=self.readable_space_ids)
+            if states_value(fact.content, [pair[0]])
+        ]
+        labels = answer.replace("?", "").replace("？", "")
+        if len(named_targets(matches, [labels])) >= 2:
+            self._pending_edit = PendingCorrection.capture(pair, matches)
+
     def observe_session(self, session_state: Any) -> None:
+        turn = getattr(session_state, "agent_root_turn_id", "") or getattr(session_state, "active_turn_start_message_index", 0)
+        if session_state is not self._session_state:
+            self._clear_correction()
+        elif turn != self._observed_turn:
+            self._confirmation, self._pending_edit = self._pending_edit, None
+        self._observed_turn = turn
         self._session_state = session_state
         if self.memory_paused:
+            self._clear_correction()
             return
         request = turn_topic_request(session_state)
         if not request:
@@ -453,6 +506,8 @@ class MemoryManager:
         """Persist or defer the episode, then optionally extract semantics."""
         if getattr(session_state, "agent_task_id", None):
             return {"episode_id": None, "semantic_memories_written": 0, "pending": False}
+        if self._session_state is session_state and final_answer:
+            self._remember_question(final_answer)
         snapshot, pending, kept = self._capture(
             session_state, final_answer, termination_reason
         )
@@ -493,6 +548,7 @@ class MemoryManager:
 
     def discard_turns(self, session_state: Any, root_run_ids: Sequence[str]) -> list[str]:
         """The user rewound these turns: drop their episodes and any queued extraction."""
+        self._clear_correction()
         roots = {root for root in root_run_ids if root}
         if not roots:
             return []

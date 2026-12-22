@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...domain.model.memory import EpisodeRecord, Fact
+from ...domain.policy.memory.write import PendingCorrection
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class WriteRequest:
     create_only: bool = False
     # Session scope for resolving ambiguous corrections. Never supplied by the model.
     readable_space_ids: tuple[str, ...] = ()
+    confirmation: PendingCorrection | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,7 @@ class WriteOutcome:
     superseded: str = ""
     moved_to: str = ""
     merged_markers: bool = False
+    pending: PendingCorrection | None = None
 
     @property
     def ok(self) -> bool:

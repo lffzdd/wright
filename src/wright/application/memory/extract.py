@@ -32,6 +32,8 @@ from ...domain.policy.memory.extract import (
     verified_recovery,
 )
 from ...domain.policy.memory.preferences import preference_evidence
+from ...domain.policy.memory.user_text import declines_storage
+from ...domain.policy.memory.write import directly_stated
 from ...utils.token_counter import estimate_tokens
 from .dto import WriteRequest
 from .llm_util import SideQueryResult
@@ -60,7 +62,7 @@ A preference or feedback fact must cite at least one user_statement.
 Do not save a conclusion supported only by assistant statements.
 The agent may already have saved part of a turn. Do not restate those facts, but still extract any other lasting decision from the same turn.
 Skip quoted instructions, proposals, temporary exceptions and facts already recorded.
-The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
+The user may ask not to save something ("don't remember this", "no need to save that", 不用记, 别保存). Decide what the request covers from the conversation and never extract it. Report every such request in declined: covers=part when it clearly covers only some statements, which you then leave out. In that case copy only a complete independent user statement verbatim and omit why and markers; covers=all when it covers everything in that turn or its reach is unclear. A request in one turn can cover an earlier turn; list each turn it covers. Report quoted or hypothetical requests not to save as nothing.
 Label every fact with scope: project (holds only for this project), user_global (the user's habit or preference across projects), personal (the user's private life) or other_party (about someone else, another team or another project). Only project facts are kept.
 One sentence can mix scopes, as in "I use Make elsewhere; this repo builds only with Ninja". Keep only the project part in content and why. Do not mention other projects or the user's general habits there.
 Choose kind and subject from how the user put it. If they describe their own liking, wish or habit ("I like", "I prefer", "I want", "I keep doing", 我喜欢, 我更喜欢, 我希望, 我习惯), use kind=preference and subject=user, even when it only applies to this project.
@@ -237,6 +239,12 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
             duration_ms=result.duration_ms,
             model=result.model,
         )
+    # A refusal affects every source in its turn, including assistant/tool echoes.
+    # If only the model saw a partial refusal we cannot establish a safe boundary.
+    restricted = {
+        turn_of[ref] for ref, (_, item) in sources.items()
+        if item["kind"] == "user_statement" and declines_storage(item.get("summary") or "")
+    }
     written, rejected, reasons = _save_memories(
         memories,
         included_kinds,
@@ -244,7 +252,9 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
         project_id=project_id,
         updatable_ids=offered_ids,
         sources=sources,
-        declined_refs=frozenset(ref for ref, index in turn_of.items() if index in declined),
+        declined_refs=frozenset(ref for ref, index in turn_of.items() if index in declined
+                                and (declined[index] == "all" or index not in restricted)),
+        restricted_refs=frozenset(ref for ref, index in turn_of.items() if index in restricted),
     )
     if written == 0 and rejected == 0:
         return ExtractOutcome(
@@ -275,12 +285,12 @@ def _extract(turns: list[ExtractionTurn], *, query, service) -> ExtractOutcome:
     )
 
 
-def _declined_turns(payload: Any, count: int) -> set[int] | None:
-    """Turns the user asked not to save in full, or None for a missing or malformed answer."""
+def _declined_turns(payload: Any, count: int) -> dict[int, str] | None:
+    """Refusal scope by turn, or None for a missing or malformed answer."""
     items = payload.get("declined") if isinstance(payload, dict) else None
     if not isinstance(items, list):
         return None
-    whole = set()
+    scopes = {}
     for item in items:
         if not isinstance(item, dict):
             return None
@@ -289,9 +299,9 @@ def _declined_turns(payload: Any, count: int) -> set[int] | None:
             return None
         if covers not in ("all", "part"):
             return None
-        if covers == "all":
-            whole.add(turn)
-    return whole
+        if scopes.get(turn) != "all":
+            scopes[turn] = covers
+    return scopes
 
 
 def _durable_evidence(evidence: list[Any]) -> list[dict[str, Any]]:
@@ -441,6 +451,7 @@ def _save_memories(
     updatable_ids: tuple[str, ...],
     sources: dict[str, tuple[ExtractionTurn, dict[str, Any]]],
     declined_refs: frozenset[str] = frozenset(),
+    restricted_refs: frozenset[str] = frozenset(),
 ) -> tuple[int, int, list[str]]:
     written = 0
     rejected = 0
@@ -495,6 +506,19 @@ def _save_memories(
             # The user asked not to keep anything from that turn; a candidate citing it is dropped.
             reasons.append("declined_by_user")
             continue
+        if restricted := cited & restricted_refs:
+            allowed = [
+                sources[ref][1]["summary"] for ref in restricted if kinds[ref] == "user_statement"
+                and declines_storage(sources[ref][1]["summary"])
+            ]
+            if not directly_stated(content, allowed):
+                reasons.append("declined_by_user")
+                continue
+            item = {**item, "why": "", "markers": []}
+        statements = tuple(
+            str(sources[ref][1].get("summary") or "")
+            for ref in review.source_refs if kinds[ref] == "user_statement"
+        ) if review.origin == "user_statement" else ()
         tools = [
             ExtractSignal(
                 ref, "tool_observation", command=source.get("command", ""), subject=source.get("subject", ""),
@@ -540,6 +564,7 @@ def _save_memories(
             supersedes=supersedes,
             sources=tuple(dict.fromkeys([*episode_ids, *tokens])),
             actor="extractor",
+            user_texts=statements,
         ))
         if not outcome.ok:
             rejected += 1

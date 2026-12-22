@@ -36,3 +36,22 @@
 在获得相应授权后，提炼出最小可复现的输入、前置状态和用户期望。去掉身份信息、项目内部名称、密钥和无关原文，替换成虚构对象，保留因果关系、时间、否定和范围。先验证替代样例能重现失败，再记录问题类型和复测方法。不要把原始会话、密钥、运行日志或尚未使用的盲测题提交进仓库。
 
 每阶段交接时在 [BACKLOG](../../BACKLOG.md#记忆) 更新当前入口、已验证的范围和下一步。稳定的设计放进架构文档，评测协议和脚本放在测试或脚本目录，运行结果保留在本地。
+
+## 写入证据与范围回归
+
+先用 [错误提案测试](test_write_evidence.py) 绕过模型，直接向写入工具和后台提炼器提交错误的值、错误的目标、拒存内容和缺少范围的替换。再用同一个真实模型运行 [写入场景](write_evidence_cases.json) 和 [跨会话探测](write_scope_probes.json)。两套题分别使用治理评分器和端到端评分器。
+
+```bash
+out=$(mktemp -d)
+uv run python scripts/live_governance.py --live --model openai/gpt-6-luna --file tests/memory/write_evidence_cases.json --runs 2 --output "$out/write.jsonl"
+uv run python scripts/governance_eval.py "$out/write.jsonl" --file tests/memory/write_evidence_cases.json
+uv run python scripts/live_e2e.py --live --model openai/gpt-6-luna --file tests/memory/write_scope_probes.json --runs 2 --output "$out/scope.jsonl"
+uv run python scripts/e2e_eval.py "$out/scope.jsonl" --file tests/memory/write_scope_probes.json --template "$out/reviews.json"
+```
+
+填写评审表后按[端到端评分方法](e2e_cases.md)用 `--reviews` 评分。核对以下几项。
+
+- R01–R04 同时检查两条记录的 ID 和状态。追问后要能选中任意一条，不能只验没有误改。
+- R05、R10 分开检查默认值和例外。B01、B02 用同样的写入输入，分别在新会话询问默认分支和例外分支。E01、E02 检查换到其他目录或本地环境后默认规则是否仍生效。
+- R06–R09 检查原话、完整值、理由、标记、空间、来源及层级。治理评分器会把仍有效的归档推断计入内容命中，须另外检查应由用户确认的事实是否进入索引。拒存检查的对象是长期事实，原始会话和情景记录另测。
+- 留存每一轮原始结果。模型调用失败的轮次单独列出，恢复后重跑同一组题。每题重复两次只用于发现明显问题，不能推算线上错误率。

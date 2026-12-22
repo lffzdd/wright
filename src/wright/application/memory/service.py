@@ -71,15 +71,22 @@ from ...domain.policy.memory.preferences import (
     preference_sources,
     uses_user_wording,
 )
+from ...domain.policy.memory.user_text import declines_storage
 from ...domain.policy.memory.write import (
     DECISION_SIMILARITY,
     MAX_DECISION_CANDIDATES,
+    PendingCorrection,
+    adds_scope,
     can_agent_supersede,
+    conflicts_with_statement,
+    correction_values,
     decision_similarity,
+    directly_stated,
     looks_sensitive,
-    names_target,
+    named_targets,
     removed_values,
     replacement_origin,
+    resembles_statement,
     review_sensitive_write,
     states_value,
 )
@@ -270,6 +277,8 @@ class MemoryService:
 
         if request.actor == "extractor" and space_type != "repo":
             return WriteOutcome("rejected", message="automatic extraction requires a project space")
+        if request.create_only and request.supersedes:
+            return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
 
         # 3. where it came from
         texts = request.user_texts
@@ -277,22 +286,27 @@ class MemoryService:
         replaced = self.store.get_fact(request.supersedes) if request.supersedes else None
         if replaced is None or replaced.status != "active" or replaced.space_id != space_id:
             replaced = None
-        if request.actor == "user":
+        confirmation = request.confirmation
+        confirmed = (
+            request.actor == "agent" and replaced is not None and confirmation is not None
+            and confirmation.selects(replaced, content, texts)
+        )
+        if request.actor == "user" or confirmed:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
         else:
-            if request.kind == "preference" and texts:
+            if texts:
                 texts = preference_sources(content, texts)
-                if not texts:
+                if not texts or (texts != request.user_texts and not directly_stated(content, texts)):
                     return WriteOutcome(
                         "rejected",
                         message="Do not save temporary reply instructions. Only save a separate lasting "
-                        "preference in the user's exact words, if present.",
+                        "statement in the user's original language and exact words, if present. Keep the source language even when asked to reply in another language.",
                     )
             origin = (
                 replacement_origin(replaced, content, texts, request.external_texts) if replaced is not None
-                else infer_origin(content, user_texts=texts, external_texts=request.external_texts)
+                else infer_origin(content, user_texts=texts, external_texts=request.external_texts, project=space_type == "repo")
             )
 
         # 4. how private it is
@@ -320,6 +334,15 @@ class MemoryService:
                         "Keep sensitive=true. Otherwise or if that fails, ask the user."
                     )
                 return WriteOutcome("needs_user", message=message)
+        if request.actor == "agent" and any(map(declines_storage, request.user_texts)):
+            if not directly_stated(content, request.user_texts):
+                return WriteOutcome(
+                    "rejected", message="Do not save anything the user declined. Only if there is a separate "
+                    "allowed statement, retry with that complete sentence verbatim, without why or markers.",
+                )
+            why = ""
+            request = replace(request, markers=())
+
         moved_to = ""
         if sensitivity == "sensitive" and space_type == "repo":
             space_id, moved_to = GLOBAL_SPACE_ID, GLOBAL_SPACE_ID
@@ -395,8 +418,6 @@ class MemoryService:
         with self.store.transaction():
             superseded: Fact | None = None
             if request.supersedes:
-                if request.create_only:
-                    return WriteOutcome("rejected", message="Open the topic before replacing an existing fact.")
                 superseded = self.store.get_fact(request.supersedes)
                 # A fact the session cannot read looks exactly like a missing one.
                 hidden = superseded is not None and request.actor == "agent" and superseded.space_id not in (
@@ -411,9 +432,12 @@ class MemoryService:
                         "rejected", message=f"{superseded.id} is in another space. Write the replacement to the same "
                         "space as the fact it replaces.",
                     )
+                if replaced is not None and superseded.revision != replaced.revision:
+                    return WriteOutcome("rejected", message="The original record changed. Check the current version.")
                 if request.actor == "agent" and not can_agent_supersede(superseded, space_id, origin):
                     return WriteOutcome(
-                        "rejected", message="Not replaced: the user's words do not support every change. If the user "
+                        "rejected", message="Not replaced: the user's words do not support every change. For a narrower rule, "
+                        "retry with only its original scoped clause and separate=true. If the user "
                         "clearly corrected the fact, retry once with only the exact new value substituted into the "
                         "old text. Keep all other conditions and omit added explanations. For an exception, a quote, "
                         "a question or a request not to save, do not retry the replacement.",
@@ -431,16 +455,28 @@ class MemoryService:
                     others = tuple(
                         item for item in self.store.list_facts(space_ids=readable, statuses=["active"])
                         if item.id != superseded.id and states_value(item.content, values)
-                    )[:MAX_DECISION_CANDIDATES]
-                    if others and not names_target(
-                        superseded.content, [item.content for item in others], request.user_texts,
+                    )
+                    candidates_for_value = (superseded, *others)
+                    if confirmed and confirmation and confirmation != PendingCorrection.capture(
+                        (confirmation.old, confirmation.new), candidates_for_value,
                     ):
+                        return WriteOutcome("rejected", message="The candidate records changed. Ask again.")
+                    if others and named_targets(candidates_for_value, request.user_texts) != {superseded.id}:
+                        pair = correction_values(request.user_texts)
+                        pending = PendingCorrection.capture(pair, candidates_for_value) if pair else None
                         return WriteOutcome(
-                            "needs_decision", related=others,
+                            "needs_decision", related=others[:MAX_DECISION_CANDIDATES], pending=pending,
                             message=f"Nothing saved. Other facts also state {', '.join(values)} and the user's "
                             "words do not say which one is meant. Ask the user which one to correct; do not "
                             "pick one yourself.",
                         )
+
+                if request.actor == "agent" and adds_scope(superseded.content, content, texts):
+                    return WriteOutcome(
+                        "rejected", message="The proposed rule adds context before the original subject. "
+                        "For a narrower exception keep the default and write only the exception with separate=true. "
+                        "For a general correction change just the value in the original rule.",
+                    )
 
             candidates = self.store.list_facts(space_ids=[space_id], statuses=["active", "quarantined"])
             # A replacement can be a restatement of its target. A different
@@ -467,6 +503,17 @@ class MemoryService:
                     message=f"{existing.id} already says this; nothing new was saved. If this applies only under "
                     "a condition, put the condition in content.",
                 )
+            if request.actor == "extractor" and texts and conflicts_with_statement(
+                content, texts, (item for item in candidates if item.is_active and item.id != request.supersedes),
+            ):
+                return WriteOutcome("rejected", message="Unverified change to a cited user statement.")
+            if (request.actor == "agent" and replaced is None and origin == "agent_inferred"
+                    and (resembles_statement(content, texts) or conflicts_with_statement(content, texts))):
+                return WriteOutcome(
+                    "rejected", message="Unverified change to the user's statement. Retry only with the exact "
+                    "statement in the original language including its conditions, values and units.",
+                )
+
             # Whether a new fact repeats, replaces or sits beside a related one is a
             # judgment about meaning, so the main agent makes it with the facts in view.
             if (
@@ -783,7 +830,7 @@ class MemoryService:
 
     def create_commitment(
         self, content: str, *, space_id: str, due: str = "", actor: str = "agent", source_episode: str = "",
-        separate: bool = False, model_checks: bool = False,
+        separate: bool = False, model_checks: bool = False, readable_space_ids: Sequence[str] = (),
     ) -> Commitment:
         text = " ".join(str(content or "").split())
         if not text:
@@ -807,6 +854,9 @@ class MemoryService:
                     if item.content == text or (due_value and due_time(item.due) == due_time(due_value))
                 ), None)
                 if same is not None:
+                    # A one-off save grants no access to reminders already in that topic.
+                    if same.space_id not in readable_space_ids:
+                        raise MemoryServiceError("Nothing saved. Open the topic to check existing reminders.")
                     raise MemoryServiceError(
                         f"Nothing saved: {same.id} is already open ({same.content!r}, due {same.due or 'none'}). "
                         "If the user means that reminder, do not create another; use commitment_update to change "

@@ -36,8 +36,16 @@ def preference_evidence(text: str) -> str:
         text.strip(),
         flags=re.IGNORECASE,
     )
-    retained = [part for part in parts if not _ONE_REPLY.match(part)]
-    return text if len(retained) == len(parts) else " ".join(retained).strip()
+    retained = []
+    for part in parts:
+        if match := _ONE_REPLY.match(part):
+            # Skip commas inside the instruction itself ("For this reply, ...").
+            tail = re.split(r"[，,]", part[match.end():], maxsplit=1)
+            if len(tail) > 1:
+                retained.append(tail[1].strip())
+        else:
+            retained.append(part)
+    return text if retained == parts else " ".join(retained).strip()
 
 
 def preference_sources(content: str, texts: tuple[str, ...]) -> tuple[str, ...]:

@@ -49,7 +49,7 @@ def _fail(message: str) -> ToolResult:
     return ToolResult.fail(message)
 
 
-def _write_result(outcome: WriteOutcome, requested_space: str) -> ToolResult:
+def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: str = "") -> ToolResult:
     """Report the actual change without turning a write into a read of older facts."""
     if outcome.status in {"rejected", "needs_user"}:
         return ToolResult.fail(outcome.message, outcome.to_dict(), summary="Not saved.")
@@ -64,6 +64,16 @@ def _write_result(outcome: WriteOutcome, requested_space: str) -> ToolResult:
                                summary="Not saved yet: decide how it relates to existing facts.")
 
     fact = outcome.fact
+    # The service can merge protection markers on a duplicate, but it never
+    # stores a new reason. Don't acknowledge a rule added only in that field.
+    if (outcome.status == "duplicate" and fact is not None and fact.is_active
+            and proposed_why and proposed_why != fact.why):
+        return ToolResult.fail(
+            "No new rule was saved. The content repeats an existing fact and the new why was discarded. "
+            "For an exception, retry with separate=true and only the user's exact scoped rule in content. "
+            "Otherwise skip the restatement.",
+            {"status": "duplicate"}, summary="Duplicate. The new reason was not saved.",
+        )
     # A duplicate in a closed topic deliberately carries no prior record.
     space = fact.space_id if fact else requested_space
     if space.startswith("personal:"):
@@ -125,7 +135,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         markers = args.get("markers")
-        outcome = manager.service.write_fact(WriteRequest(
+        request = WriteRequest(
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
             space_id=space_id,
@@ -143,8 +153,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             actor="agent",
             user_texts=user_texts,
             external_texts=tool_texts,
-        ))
-        return _write_result(outcome, space_id)
+        )
+        return _write_result(
+            manager.write_agent_fact(request), space_id,
+            proposed_why="" if request.duplicate_of else request.why.strip(),
+        )
 
     def update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
@@ -262,6 +275,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             item = manager.service.create_commitment(
                 str(args.get("content") or ""), space_id=space_id, due=_requested_due(args),
                 separate=bool(args.get("separate", False)), model_checks=True,
+                readable_space_ids=manager.readable_space_ids,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))

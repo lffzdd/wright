@@ -111,14 +111,25 @@ def should_skip_turn_recall(text: str) -> bool:
     return command in {"好", "可以", "行", "yes", "sure"} or _ROUTINE_COMMAND.fullmatch(command) is not None
 
 
+def declines_storage(text: str) -> bool:
+    return bool(_DO_NOT_SAVE.search(_QUOTED_TEXT.sub(" ", text)))
+
+
 def user_statements(text: str) -> Iterator[str]:
     """Exclude quoted instructions, requests not to save and open questions."""
     unquoted = _QUOTED_TEXT.sub(" ", text)
-    if _DO_NOT_SAVE.search(unquoted):
-        return
-    for sentence in re.findall(r"[^。！？!?\n]+[。！？!?]?", unquoted):
-        if not sentence.endswith(("?", "？")):
-            yield from re.split(r"[;；]|\.\s+", sentence)
+    sentences = re.split(r"(?<=[。！？!?])|\n+|\.\s+", unquoted)
+    retained = []
+    for sentence in sentences:
+        if refusal := _DO_NOT_SAVE.search(sentence):
+            # A stand-alone refusal may refer to everything before it.
+            # Only isolate a refusal attached to its own preceding clause.
+            if not re.search(r"\S[，,；;]", sentence[:refusal.start()].strip()):
+                return
+            continue
+        if sentence.strip() and not sentence.endswith(("?", "？")):
+            retained.extend(re.split(r"[;；]", sentence))
+    yield from retained
 
 
 def normalize_user_text(text: str) -> str:
@@ -145,6 +156,7 @@ def is_substantive_user_text(text: str) -> bool:
 
 
 __all__ = [
+    "declines_storage",
     "defers_details_until_asked",
     "is_blank_user_text",
     "is_substantive_user_text",

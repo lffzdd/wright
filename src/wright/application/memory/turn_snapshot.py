@@ -400,6 +400,14 @@ def _tool_invocation(call: Any) -> tuple[str, dict]:
     return call.name, args
 
 
+def turn_asked_user(session_state: Any) -> bool:
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    return any(
+        execution.step > start and _tool_invocation(execution.call)[0] == "ask_user"
+        for execution in getattr(session_state, "tool_executions", {}).values()
+    )
+
+
 def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
     """Successful fact write results for this turn, including deferred calls."""
     start = int(getattr(session_state, "active_turn_start_step", 0))
@@ -682,6 +690,7 @@ __all__ = [
     "root_run_identity",
     "sync_snapshot_agents",
     "terminal_status",
+    "turn_asked_user",
     "turn_evidence",
     "turn_forgot_memory",
     "turn_handled_facts",

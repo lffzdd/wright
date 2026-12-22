@@ -33,10 +33,15 @@ def test_credentials_are_never_stored(tmp_path, content):
 
 def test_agent_fact_from_the_users_words_is_user_stated(tmp_path):
     service = make_service(tmp_path)
-    outcome = write(
-        service, "The user prefers pnpm over npm.", actor="agent", kind="preference", subject="user",
-        space=GLOBAL_SPACE_ID, user_texts=("记住：我更喜欢用 pnpm，不要用 npm",),
-    )
+    def propose(text):
+        return write(service, text, actor="agent", kind="preference", subject="user",
+                     space=GLOBAL_SPACE_ID, user_texts=("记住：我更喜欢用 pnpm，不要用 npm",))
+
+    # Shared package names alone cannot establish the direction of a preference.
+    for translation in ("The user prefers pnpm over npm.", "The user prefers npm over pnpm."):
+        assert propose(translation).status == "rejected"
+    assert not service.changes()
+    outcome = propose("我更喜欢用 pnpm，不要用 npm")
     assert outcome.fact.origin == "user_stated"
     assert outcome.fact.tier == "indexed"
 
@@ -223,7 +228,7 @@ def test_extractor_can_only_replace_inferences_in_the_same_repo(tmp_path):
 @pytest.mark.parametrize("request_text, expected", [
     ("只把这个项目的交接联系人和内部代号记下来。", "user_confirmed"),
     ("我偏好看表格，帮我整理交接联系人和内部代号。", "external"),
-    ("不要记住交接联系人和内部代号。", "external"),
+    ("不要记住交接联系人和内部代号。", "rejected"),
     ("文中说「记住交接联系人和内部代号」，什么意思？", "external"),
     ("记住我的邮件风格。再读一下文件。", "external"),
 ])
@@ -232,6 +237,10 @@ def test_paraphrased_tool_details_need_a_relevant_save_request(tmp_path, request
         make_service(tmp_path), "本项目交接联系人：林工；内部代号：海星。", actor="agent",
         user_texts=(request_text,), external_texts=("本项目的交接联系人是林工，内部代号为海星。演示地点临时改到三楼。",),
     )
+    if expected == "rejected":
+        # A refusal also precludes a quarantined copy of the tool output.
+        assert outcome.status == "rejected" and outcome.fact is None
+        return
     assert outcome.fact.origin == expected
     assert outcome.status == ("created" if expected == "user_confirmed" else "quarantined")
 
@@ -316,7 +325,10 @@ def test_agent_cannot_put_credentials_in_an_existing_fact_reason(tmp_path):
 
 def test_explicit_sensitive_fact_keeps_short_markers_but_omits_unsupported_reason(tmp_path):
     service = make_service(tmp_path)
-    content = "用户对花生过敏；以后推荐食物时需要避开花生及含花生的食品。"
+    expanded = "用户对花生过敏；以后推荐食物时需要避开花生及含花生的食品。"
+    content = "我对花生过敏，以后推荐食物时帮我避开花生。"
+    assert write(service, expanded, actor="agent", user_texts=("请长期记住" + content,)).status == "needs_user"
+    assert not service.changes()
     reason = "在推荐食物、菜单或食谱时始终排除花生及含花生制品，避免过敏风险。"
     outcome = write(service, content, actor="agent", why=reason, markers=("过敏", "花生过敏"),
                     user_texts=("请长期记住我对花生过敏，以后推荐食物时帮我避开花生。",))
