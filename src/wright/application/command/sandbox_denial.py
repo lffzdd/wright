@@ -14,7 +14,13 @@ _PATH_PATTERNS = (
     re.compile(rf"(?:^|:\s)['\"]?(/[^\n:'\"]+)['\"]?:\s*{_DENIAL}", re.MULTILINE),
     re.compile(rf"{_DENIAL}:\s*['\"](/[^\n'\"]+)['\"]"),
 )
-_ANY_DENIAL = re.compile(_DENIAL)
+_WINDOWS_PATTERNS = (
+    # PowerShell and .NET, then programs that print the path first or last.
+    re.compile(r"Access to the path '([A-Za-z]:\\[^\n']+)' is denied"),
+    re.compile(rf"(?:^|[\s'\"])([A-Za-z]:\\[^\n:'\"]+)['\"]?:\s*{_DENIAL}", re.MULTILINE),
+    re.compile(rf"(?:{_DENIAL}|Permission denied):\s*['\"]([A-Za-z]:\\[^\n'\"]+)['\"]"),
+)
+_ANY_DENIAL = re.compile(rf"{_DENIAL}|Access to the path '[^\n']+' is denied|Permission denied" if os.name == "nt" else _DENIAL)
 
 
 def describe_sandbox_denial(output: str, grant) -> dict | None:
@@ -50,7 +56,7 @@ def describe_sandbox_denial(output: str, grant) -> dict | None:
 
 def _writable_suggestion(directory: str) -> bool:
     """A one-click write grant never covers a top-level directory or the home directory."""
-    if len([part for part in directory.split(os.sep) if part]) < 2:
+    if len([part for part in os.path.splitdrive(directory)[1].split(os.sep) if part]) < 2:
         return False
     home = os.path.realpath(os.path.expanduser("~"))
     return not _inside(home, [directory])
@@ -68,15 +74,19 @@ def sandbox_denial_message(denial: dict) -> str:
 
 
 def _denied_path(output: str) -> str:
-    for pattern in _PATH_PATTERNS:
+    for pattern in _WINDOWS_PATTERNS if os.name == "nt" else _PATH_PATTERNS:
         match = pattern.search(output)
         if match:
-            return os.path.realpath(match.group(1).strip())
+            path = match.group(1).strip()
+            # Python prints a path as a literal, with its backslashes doubled.
+            return os.path.realpath(path.replace("\\\\", "\\") if os.name == "nt" else path)
     return ""
 
 
 def _inside(path: str, roots: list[str]) -> bool:
-    return any(path == root or path.startswith(root.rstrip("/") + "/") for root in map(os.path.realpath, roots))
+    path = os.path.normcase(path)
+    return any(path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+               for root in (os.path.normcase(os.path.realpath(item)) for item in roots))
 
 
 def network_denial_message(denials: list[dict]) -> str:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from wright.application.command.sandbox_denial import (
@@ -80,3 +82,16 @@ def test_write_grant_is_never_suggested_for_home_or_top_level(tmp_path, monkeypa
     assert denial["grant_directory"] == str(tmp_path.parent.resolve())
     assert denial["grant_write_directory"] == ""
     assert describe_sandbox_denial("touch: /zz-missing: Operation not permitted", grant(tmp_path))["grant_write_directory"] == ""
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows paths and messages")
+@pytest.mark.parametrize("line", [
+    "Get-ChildItem: Access to the path '{path}' is denied.",
+    "PermissionError: [Errno 13] Permission denied: {path!r}",
+    "{path}: Access is denied",
+])
+def test_windows_messages_name_the_blocked_directory(tmp_path, line):
+    outside = tmp_path.parent / "outside-windows"
+    outside.mkdir(exist_ok=True)
+    denial = describe_sandbox_denial(line.format(path=str(outside)), grant(tmp_path))
+    assert denial["path"] == denial["grant_directory"] == str(outside.resolve())
