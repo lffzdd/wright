@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime import sandbox
@@ -101,6 +102,7 @@ def run_bpf(program: bytes, *, arch: int, nr: int, arg0: int = 0) -> int:
             raise AssertionError(f"unexpected BPF opcode {code:#x}")
 
 
+@posix_only
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
 def test_egress_seccomp_program(monkeypatch, machine):
     monkeypatch.setattr(sandbox.platform, "machine", lambda: machine)

@@ -1,6 +1,8 @@
 """Tests never read or modify the developer's real permission state."""
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +15,35 @@ def isolated_permission_state(tmp_path, monkeypatch, request):
         return
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "wright-state"))
     monkeypatch.delenv("WRIGHT_PERMISSION_CONFIG", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def installed_windows_sandbox(monkeypatch, isolated_permission_state):
+    """CI installs Microsoft MXC once; each test otherwise has an empty Wright home."""
+    home = os.getenv("WRIGHT_TEST_SANDBOX_HOME")
+    if os.name != "nt" or not home:
+        return
+    from wright.infrastructure.runtime import windows_sandbox
+
+    monkeypatch.setattr(windows_sandbox, "runtime_dir", lambda: Path(home) / "sandbox" / "windows")
+
+
+@pytest.fixture(autouse=True)
+def test_files_keep_their_line_endings(monkeypatch):
+    """Tests compare bytes, so the text they write must not become CRLF on Windows.
+
+    Only calls made by test code change; Wright itself keeps its real behaviour.
+    """
+    if os.name != "nt":
+        return
+    tests, original = str(Path(__file__).parent), Path.write_text
+
+    def write_text(self, data, encoding=None, errors=None, newline=None):
+        if newline is None and sys._getframe(1).f_code.co_filename.startswith(tests):
+            newline = "\n"
+        return original(self, data, encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", write_text)
 
 
 @pytest.fixture(autouse=True)

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import pytest
 
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -16,6 +19,9 @@ from wright.domain.policy.permission.types import (
     InvocationIdentity,
 )
 from wright.infrastructure.runtime import AuthorizedExecution
+
+# Shell syntax, file modes and signals that Windows does not have.
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX shell or file system semantics")
 
 
 def tool_runtime_for_session(

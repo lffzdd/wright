@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.model.skills import MAX_SKILL_FILE_BYTES, SkillStoreError
 from wright.infrastructure.storage.skills import (
     load_skill_file,
@@ -158,6 +159,7 @@ def test_duplicate_frontmatter_key_is_rejected(tmp_path: Path):
         load_skill_file(path, "release-check")
 
 
+@posix_only
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root can read files regardless of permission bits",

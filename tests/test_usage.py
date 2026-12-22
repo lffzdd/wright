@@ -128,7 +128,7 @@ def test_console_streams_then_panels_the_final_answer():
     renderer.on_final("hello world")
     text = output.getvalue()
     assert text.count("hello world") == 1
-    assert "╭" in text
+    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
 
 
 def test_console_tool_card_settles_once():
@@ -142,7 +142,7 @@ def test_console_tool_card_settles_once():
     text = output.getvalue()
     assert "ls" in text
     assert "🔧" not in text
-    assert "╭" in text
+    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
 
 
 def test_console_panels_final_answer_when_nothing_was_streamed():
@@ -152,7 +152,7 @@ def test_console_panels_final_answer_when_nothing_was_streamed():
     renderer.on_final("hook denied")
     text = output.getvalue()
     assert "hook denied" in text
-    assert "╭" in text
+    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
 
 
 def test_console_reports_completion_rejection():

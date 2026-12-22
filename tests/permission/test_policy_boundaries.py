@@ -1,6 +1,6 @@
 """Boundaries that modes, grants and remembered rules must not cross."""
 
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
@@ -190,7 +190,7 @@ class _Paths(FixturePaths):
 def test_git_read_prefix_is_only_offered_inside_the_sandbox(execution_mode, offered):
     result = AuthorizationWorkflow(PermissionPolicy(), execution_mode=execution_mode).resolve(
         ToolCall("shell", {"command": "git diff --ext-diff"}, "git"), execute_command_tool,
-        backend=_Paths(), scope=AccessScope(Path("/project")), identity=InvocationIdentity("session"))
+        backend=_Paths(), scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"))
     ids = {choice.id for choice in result.prompt.choices}
     assert ("allow_project_command_prefix" in ids) is offered
     assert "allow_project_command_executable" in ids

@@ -222,7 +222,7 @@ def test_write_sets_and_removes_keys_atomically(tmp_path, clean_env):
     assert json.loads(user_settings_path().read_text()) == {
         "llm": {"models": ["a", "b"]}, "session": {"auto_title": False},
     }
-    assert stat.S_IMODE(os.stat(user_settings_path()).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(user_settings_path()).st_mode) == 0o600
     assert json.loads(project_settings_path(project).read_text()) == {"llm": {"model": "p"}}
 
     service.update("user", "session.auto_title", None)

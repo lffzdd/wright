@@ -1,11 +1,12 @@
 """Bounded remembered command identities and HTTP target choices."""
 
 from dataclasses import replace
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
 
+from tests.runtime_helpers import posix_only
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.model.tool import ToolCall
 from wright.domain.policy.permission.resolver import PermissionPolicy
@@ -177,7 +178,7 @@ def resolve(tool, arguments, choice=None, *, backend=None, rules=(), settings=No
         ToolCall(tool.name, arguments, "call"),
         tool,
         backend=backend or Paths(),
-        scope=AccessScope(Path("/project")),
+        scope=AccessScope(PurePosixPath("/project")),
         identity=InvocationIdentity("session"),
         session_rules=rules,
     )
@@ -306,6 +307,7 @@ def test_named_search_grants_remain_operation_bounded():
     )
 
 
+@posix_only
 def test_local_program_resolution_observes_clean_path_and_cwd(tmp_path, monkeypatch):
     first = tmp_path / "first"
     second = tmp_path / "second"

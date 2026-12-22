@@ -1,9 +1,11 @@
+import os
 from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
+from tests.runtime_helpers import posix_only
 from wright.application.session.dispatch import _dispatch_attachment_command
 from wright.infrastructure.storage.attachments import (
     AttachmentError,
@@ -28,8 +30,8 @@ def test_store_validates_deduplicates_and_creates_private_thumbnail(tmp_path):
 
     assert duplicate == first
     assert store.read_bytes(first) == _png_bytes()
-    assert store.path_for(first).stat().st_mode & 0o777 == 0o600
-    assert store.thumbnail_path_for(first).stat().st_mode & 0o777 == 0o600
+    assert os.name == "nt" or store.path_for(first).stat().st_mode & 0o777 == 0o600
+    assert os.name == "nt" or store.thumbnail_path_for(first).stat().st_mode & 0o777 == 0o600
     assert len(list(store.session_root.glob("att_*"))) == 2
     assert not list(store.session_root.glob(".upload-*"))
 
@@ -61,6 +63,7 @@ def test_draft_detach_removes_unsubmitted_attachment(tmp_path):
     assert not store.session_root.exists()
 
 
+@posix_only
 def test_terminal_attachment_commands_accept_shell_escaped_paths(tmp_path):
     class Renderer:
         def __init__(self) -> None:

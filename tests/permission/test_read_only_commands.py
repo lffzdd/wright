@@ -1,6 +1,6 @@
 """Plainly read-only sandbox commands run without a prompt; anything else still asks."""
 
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -85,7 +85,7 @@ def test_host_mode_still_asks():
 
     result = AuthorizationWorkflow(PermissionPolicy(), execution_mode="host").resolve(
         ToolCall("shell", {"command": "ls"}, "call"), execute_command_tool, backend=Paths(),
-        scope=AccessScope(Path("/project")), identity=InvocationIdentity("session"),
+        scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"),
     )
 
     assert result.decision != "allow"
@@ -102,7 +102,7 @@ def test_host_mode_still_asks():
     ("bash", ("-c", "ls"), False),
 ])
 def test_read_only_program_table(name, args, expected):
-    assert read_only_program(str(Path("/usr/bin") / name), args) is expected
+    assert read_only_program(str(PurePosixPath("/usr/bin") / name), args) is expected
 
 
 def test_turned_off_in_settings_every_command_asks_again():

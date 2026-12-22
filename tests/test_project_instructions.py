@@ -1,5 +1,6 @@
 import subprocess
 
+from tests.runtime_helpers import posix_only
 from wright.application.composition.agent_factory import create_agent
 from wright.domain.model.llm.events import ContentDone
 from wright.domain.model.session import Session
@@ -50,6 +51,7 @@ def test_a_long_agents_md_is_cut(tmp_path):
     assert read_project_instructions(None) == ""
 
 
+@posix_only
 def test_instructions_in_subdirectories_are_pointed_out(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "AGENTS.md").write_text("Root rules.", encoding="utf-8")

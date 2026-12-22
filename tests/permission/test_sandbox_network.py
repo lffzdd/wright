@@ -1,6 +1,6 @@
 """Sandbox network is a capability grant, not a bypass default."""
 
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
@@ -117,7 +117,7 @@ def resolve(arguments, choice=None, *, rules=(), settings=None, execution_mode="
         ToolCall("shell", arguments, "call"),
         execute_command_tool,
         backend=FixturePaths(),
-        scope=AccessScope(Path("/project")),
+        scope=AccessScope(PurePosixPath("/project")),
         identity=InvocationIdentity("session"),
         session_rules=rules,
     )
@@ -194,7 +194,7 @@ def test_http_prompt_is_unchanged_by_sandbox_network_choices():
         ToolCall("http_request", {"url": "https://example.com/api", "method": "GET"}, "http"),
         http_request_tool,
         backend=FixturePaths(),
-        scope=AccessScope(Path("/project")),
+        scope=AccessScope(PurePosixPath("/project")),
         identity=InvocationIdentity("session"),
     )
     assert not any(choice.resource_kind == "sandbox_network" for choice in result.prompt.choices)

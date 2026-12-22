@@ -31,7 +31,7 @@ def test_a_key_is_written_privately_and_never_read_back(secrets):
     assert next(item for item in view["secrets"] if item["name"] == "TAVILY_API_KEY")["source"] == "file"
     text = store.path().read_text(encoding="utf-8")
     assert text == "# my keys\nOTHER=1\nTAVILY_API_KEY='tvly-new'\n"
-    assert stat.S_IMODE(os.stat(store.path()).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(store.path()).st_mode) == 0o600
     # The next session sees it without a restart.
     assert environ["TAVILY_API_KEY"] == "tvly-new"
 

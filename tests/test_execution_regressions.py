@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from wright.application.command.execution import CommandExecution
 from wright.application.execution.identity import bind_identity
 from wright.application.session_runtime.live_resources import RuntimeResources
@@ -91,6 +91,7 @@ def test_parent_exit_does_not_leave_owned_children(tmp_path):
     assert not _host_pids_matching(marker)
 
 
+@posix_only
 def test_ignored_sigterm_is_escalated_on_the_owned_group(tmp_path):
     session = _session(tmp_path)
     runtime = _runtime(session, tmp_path)

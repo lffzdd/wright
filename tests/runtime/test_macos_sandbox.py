@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime import sandbox, sandbox_profile
@@ -61,6 +62,7 @@ def test_macos_probe_runs_real_profile_with_temporary_authority(monkeypatch):
     assert not observed["scratch"].exists()
 
 
+@posix_only
 def test_macos_profile_resolves_runtime_and_scratch_without_retargeting_grants(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/sandbox-exec")
     roots = {}
