@@ -1,7 +1,8 @@
 """Run one prompt without a terminal session, print the result and exit.
 
-Standard output carries only the answer, or one JSON object, so scripts can
-read it; everything else goes to standard error. Nobody is there to approve
+Standard output carries only the answer, one JSON object, or one JSON object
+per line as the run goes, so scripts can read it; everything else goes to
+standard error. Nobody is there to approve
 anything: whatever would ask is refused and listed in the result.
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 from functools import partial
 from pathlib import Path
@@ -44,6 +46,46 @@ class RefusingHub(InteractionHub):
             return "deny"
         self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
         return None
+
+
+class ProgressLines:
+    """Writes what the run does as JSON lines, in a small format of its own.
+
+    Wright's interface events change with the interfaces; scripts need fields
+    that stay. Events of subagents carry the task they belong to.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._text: list[str] = []
+        self._closed = False
+
+    def write(self, kind: str, **fields: Any) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            try:
+                print(json.dumps({"type": kind, **fields}, ensure_ascii=False), flush=True)
+            except OSError:  # nobody reads any more; the run itself goes on
+                self._closed = True
+
+    def on_event(self, event: Any) -> None:
+        payload = event.payload
+        agent = {"agent": payload["agent_task_id"]} if payload.get("agent_task_id") else {}
+        if event.type == "content.delta" and not agent:
+            self._text.append(str(payload.get("piece", "")))
+        elif event.type == "content.final" and not agent:
+            self._text.clear()  # the result holds the answer
+        elif event.type == "tool.planned":
+            text = "" if agent else "".join(self._text).strip()
+            if text:
+                self._text.clear()
+                self.write("message", text=text)
+            self.write("tool_start", id=payload["call_id"], tool=payload["name"], arguments=payload["arguments"], **agent)
+        elif event.type == "tool.finished":
+            ok = bool(payload.get("ok"))
+            error = {} if ok else {"error": str(payload.get("err") or "")}
+            self.write("tool_end", id=payload["call_id"], tool=payload["name"], ok=ok, **error, **agent)
 
 
 def run_once(args: argparse.Namespace) -> int:
@@ -85,6 +127,10 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
         _allow_for_this_run(state, args.permission_mode)
     if args.max_steps:
         state.max_steps = args.max_steps
+    if args.output == "stream-json":
+        progress = ProgressLines()
+        progress.write("start", session_id=opened.session_id, workspace=str(opened.execution_root), model=state.model_name)
+        service.publisher.add_listener(progress.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     usage_before = vars(state.total_usage).copy()
     service.submit(prompt, references=[])
@@ -140,8 +186,9 @@ def _wait(service: Any) -> None:
 
 
 def _print(result: dict[str, Any], output: str) -> None:
-    if output == "json":
-        print(json.dumps(result, ensure_ascii=False))
+    if output != "text":
+        kind = {"type": "result"} if output == "stream-json" else {}
+        print(json.dumps({**kind, **result}, ensure_ascii=False))
         return
     if result["answer"]:
         print(result["answer"])
@@ -151,4 +198,4 @@ def _print(result: dict[str, Any], output: str) -> None:
         print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]), file=sys.stderr)
 
 
-__all__ = ["RefusingHub", "run_once"]
+__all__ = ["ProgressLines", "RefusingHub", "run_once"]

@@ -10,12 +10,13 @@ import pytest
 from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from wright.application.composition import runtime as composition
+from wright.domain.model.llm.events import ContentDelta
 from wright.domain.model.settings import SETTING_SPECS
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
-from wright.interfaces.oneshot import _answer, run_once
+from wright.interfaces.oneshot import ProgressLines, _answer, run_once
 
 
 class Model:
@@ -35,7 +36,10 @@ class Model:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        yield event(reply)
+        done = event(reply)
+        if done.content:
+            yield ContentDelta(done.content)
+        yield done
 
 
 class Quiet(Model):
@@ -88,6 +92,33 @@ def test_json_output_describes_the_run_and_permitted_edits_happen(once):
     assert [change["path"] for change in result["changes"]] == ["a.txt"]
     assert (once.workspace / "a.txt").read_text() == "hi\n"
     assert result["session_id"] and "total_tokens" in result["usage"]
+
+
+def test_stream_json_reports_progress_and_ends_with_the_result(once):
+    code, out, _err, _model = once(
+        "-p", "write it", "--output", "stream-json",
+        replies=[response(content="Writing the file.", calls=[WRITE]), response(content="could not write")],
+    )
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert code == 0
+    assert [line["type"] for line in lines] == ["start", "message", "tool_start", "tool_end", "result"]
+    start, message, planned, ended, result = lines
+    assert start["session_id"] == result["session_id"]
+    assert message["text"] == "Writing the file."
+    assert (planned["tool"], planned["arguments"]) == ("write", WRITE["arguments"])
+    assert (ended["id"], ended["ok"]) == (planned["id"], False) and ended["error"]
+    assert result["answer"] == "could not write" and result["refused"]
+
+
+def test_a_reader_that_goes_away_does_not_stop_the_run(monkeypatch):
+    class Closed(io.StringIO):
+        def write(self, _text):
+            raise BrokenPipeError
+
+    progress = ProgressLines()
+    monkeypatch.setattr(sys, "stdout", Closed())
+    progress.write("start")
+    progress.write("message", text="more")
 
 
 def test_what_needs_approval_is_refused_and_reported(once):

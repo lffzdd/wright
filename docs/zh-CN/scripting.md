@@ -32,4 +32,16 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 
 `--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话改过的文件，不含子 Agent 改的）和 `refused`。
 
+`--output stream-json` 会在运行过程中报告进度，每行一个 JSON 对象，都带有 `type`：
+
+| `type` | 其他字段 |
+|---|---|
+| `start` | `session_id`、`workspace`、`model` |
+| `message` | `text`：Agent 在调用工具前写的内容 |
+| `tool_start` | `id`、`tool`、`arguments` |
+| `tool_end` | `id`、`tool`、`ok`，失败时还有 `error` |
+| `result` | 与 `--output json` 的字段相同，总是最后一行 |
+
+子 Agent 产生的行还带有 `agent`。以后的版本可能增加类型和字段，遇到不认识的请忽略。
+
 运行完成时退出码是 0，失败是 1，被中断是 130。运行完成不代表没有操作被拒绝，也不代表任务一定做完，所以要检查 `refused` 并测试改动。

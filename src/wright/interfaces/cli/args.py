@@ -28,7 +28,7 @@ def parse_cli_args() -> argparse.Namespace:
     parser.add_argument("--execution-mode", choices=("sandbox", "host"), default=None, help="Shell isolation for a new conversation; resumed conversations keep their saved mode")
     once = parser.add_argument_group(t("cli.help.once"))
     once.add_argument("-p", "--prompt", metavar="TEXT", default=None, help=t("cli.help.prompt"))
-    once.add_argument("--output", choices=("text", "json"), default="text", help=t("cli.help.output"))
+    once.add_argument("--output", choices=("text", "json", "stream-json"), default="text", help=t("cli.help.output"))
     once.add_argument(
         "--permission-mode", choices=("default", "acceptEdits", "bypass"), default=None,
         help=t("cli.help.permission_mode"),

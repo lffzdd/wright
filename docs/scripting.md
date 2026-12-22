@@ -32,4 +32,16 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 
 `--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session changed, without those changed by subagents) and `refused`.
 
+`--output stream-json` reports progress as it happens, one JSON object per line. Every line has a `type`:
+
+| `type` | Other fields |
+|---|---|
+| `start` | `session_id`, `workspace`, `model` |
+| `message` | `text` the agent wrote before it used a tool |
+| `tool_start` | `id`, `tool`, `arguments` |
+| `tool_end` | `id`, `tool`, `ok`, and `error` when it failed |
+| `result` | The fields of `--output json`. Always the last line |
+
+Lines from a subagent also have `agent`. Ignore types and fields you do not know, because later versions can add some.
+
 The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.
