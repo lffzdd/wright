@@ -52,6 +52,13 @@ def main() -> None:
         result = control.status() if args.sandbox_status else control.initialize(cleanup=args.sandbox_cleanup)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
+    if args.doctor:
+        from .application.composition.doctor import ERROR, diagnose
+
+        checks = diagnose(Path(args.workspace or Path.cwd()).expanduser().resolve())
+        for check in checks:
+            print(f"{t('cli.doctor.' + check.status):<8} {check.name:<9} {check.detail}")
+        raise SystemExit(1 if any(check.status == ERROR for check in checks) else 0)
     if args.prompt is not None:
         from .interfaces.oneshot import run_once
 

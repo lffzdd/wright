@@ -1,0 +1,121 @@
+"""Checks behind ``wright --doctor``: is this installation ready to work, and if not, why.
+
+Everything here only reads: no model is called and no server is contacted.
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import shutil
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+from ... import __version__
+from ...core.paths import wright_home
+from ...domain.gateway.mcp_config import McpConfigUnreadable
+from ...domain.model.settings import SettingsError
+from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
+from ...infrastructure.runtime.sandbox import sandbox_status
+from .settings import settings_service
+
+OK, WARNING, ERROR = "ok", "warning", "error"
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    status: str
+    detail: str
+
+
+def diagnose(project_root: Path) -> list[Check]:
+    """Every check in order; one that breaks is reported and does not hide the others."""
+    results: list[Check] = []
+    for name, check in _CHECKS.items():
+        try:
+            results.extend(Check(name, status, detail) for status, detail in check(project_root))
+        except Exception as exc:
+            results.append(Check(name, ERROR, f"{type(exc).__name__}: {exc}"))
+    return results
+
+
+def _wright(_root: Path) -> Iterator[tuple[str, str]]:
+    yield OK, f"{__version__}, Python {platform.python_version()}, {platform.platform()}"
+
+
+def _data(_root: Path) -> Iterator[tuple[str, str]]:
+    home = wright_home()
+    existing = next(folder for folder in (home, *home.parents) if folder.exists())
+    writable = os.access(existing, os.W_OK | os.X_OK)
+    yield (OK, str(home)) if writable else (ERROR, f"{home} is not writable")
+
+
+def _settings(root: Path) -> Iterator[tuple[str, str]]:
+    try:
+        warnings = settings_service(root).resolve().warnings
+    except SettingsError as exc:
+        yield ERROR, str(exc)
+        return
+    for warning in warnings:
+        yield WARNING, str(warning)
+    if not warnings:
+        yield OK, "no problems in settings.json"
+
+
+def _models(root: Path) -> Iterator[tuple[str, str]]:
+    service = settings_service(root)
+    llm = service.load().llm
+    models = service.models.overview(llm, service.store.environment())
+    if models["config"]["error"]:
+        yield ERROR, f"{models['config']['path']}: {models['config']['error']}"
+    problems = models["problems"]
+    for key, problem in problems.items():
+        # Without its own model a session cannot start; the others have a fallback.
+        yield ERROR if key == "llm.model" else WARNING, f"{key}: {problem}"
+    if "llm.model" not in problems:
+        yield OK, f"{llm.model} (credential found, not tried)"
+
+
+def _sandbox(_root: Path) -> Iterator[tuple[str, str]]:
+    status = sandbox_status()
+    if status["available"]:
+        yield OK, status["provider"]
+    else:
+        yield ERROR, f"{status['provider']}: {status['detail'] or status['state']}"
+
+
+def _programs(_root: Path) -> Iterator[tuple[str, str]]:
+    git = shutil.which("git")
+    yield (OK, git) if git else (WARNING, "git is missing: no change review, worktrees or undo by commit")
+    rg = shutil.which("rg")
+    yield (OK, rg) if rg else (WARNING, "ripgrep (rg) is missing: searches are slower")
+
+
+def _mcp(root: Path) -> Iterator[tuple[str, str]]:
+    store = JsonMcpConfigStore(root)
+    names: set[str] = set()
+    for scope in ("user", "project"):
+        try:
+            names.update(store.servers(scope))
+        except McpConfigUnreadable as exc:
+            yield ERROR, str(exc)
+    yield OK, f"{len(names)} servers configured (not contacted)"
+
+
+def _project(root: Path) -> Iterator[tuple[str, str]]:
+    if not root.is_dir():
+        yield ERROR, f"{root} is not a directory"
+        return
+    yield OK, str(root)
+    if not any((folder / ".git").exists() for folder in (root, *root.parents)):
+        yield WARNING, "not a Git repository: changes cannot be compared with a commit"
+
+
+_CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
+    "wright": _wright, "data": _data, "settings": _settings, "model": _models,
+    "sandbox": _sandbox, "programs": _programs, "mcp": _mcp, "project": _project,
+}
+
+__all__ = ["ERROR", "OK", "WARNING", "Check", "diagnose"]

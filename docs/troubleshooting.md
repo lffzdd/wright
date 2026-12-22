@@ -2,6 +2,8 @@
 
 [User guide](README.md) · [简体中文](zh-CN/troubleshooting.md)
 
+Start with `wright --doctor`. It checks the installation, settings, model credentials, sandbox and MCP files, and says what needs fixing. It does not contact any provider, so a key it finds can still be wrong. The exit code is 1 when something must be fixed.
+
 ## Wright will not start
 
 - **Command not found.** Run `uv tool list`. If Wright is installed, run `uv tool update-shell` and open a new terminal. Otherwise repeat the [installation](getting-started.md).

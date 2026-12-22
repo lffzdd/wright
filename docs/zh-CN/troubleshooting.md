@@ -2,6 +2,8 @@
 
 [用户指南](README.md) · [English](../troubleshooting.md)
 
+先运行 `wright --doctor`。它检查安装、设置、模型凭据、沙箱和 MCP 文件，并指出需要修复的地方。它不会连接任何厂商，所以找到的 Key 仍可能是错的。有必须修复的问题时，退出码是 1。
+
 ## 启动失败
 
 - **找不到命令。** 运行 `uv tool list`。如果已安装 Wright，运行 `uv tool update-shell` 并重新打开终端。否则重新[安装](getting-started.md)。
