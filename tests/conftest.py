@@ -4,6 +4,8 @@ import os
 
 import pytest
 
+from wright.interfaces.i18n import set_locale
+
 
 @pytest.fixture(autouse=True)
 def isolated_permission_state(tmp_path, monkeypatch, request):
@@ -65,3 +67,10 @@ def clear_web_tool_caches():
     yield
     clear_web_fetch_cache()
     clear_web_search_cache()
+
+
+@pytest.fixture(autouse=True)
+def _english_interface():
+    """The interface language belongs to the process; a test that changes it must not affect the next one."""
+    yield
+    set_locale("en")
