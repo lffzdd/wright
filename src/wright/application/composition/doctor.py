@@ -13,11 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ... import __version__
-from ...core.paths import wright_home
+from ...core.paths import agent_directories, wright_home
 from ...domain.gateway.mcp_config import McpConfigUnreadable
 from ...domain.model.settings import SettingsError
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
+from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from .settings import settings_service
 
 OK, WARNING, ERROR = "ok", "warning", "error"
@@ -104,6 +105,15 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
     yield OK, f"{len(names)} servers configured (not contacted)"
 
 
+def _agents(root: Path) -> Iterator[tuple[str, str]]:
+    entries = FileAgentDefinitions(agent_directories(root)).entries()
+    for entry in entries:
+        if entry.error:
+            yield ERROR, f"{entry.path}: {entry.error}"
+    names = ", ".join(entry.name for entry in entries if not entry.error)
+    yield OK, f"subagents defined: {names or 'none'}"
+
+
 def _project(root: Path) -> Iterator[tuple[str, str]]:
     if not root.is_dir():
         yield ERROR, f"{root} is not a directory"
@@ -115,7 +125,7 @@ def _project(root: Path) -> Iterator[tuple[str, str]]:
 
 _CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
     "wright": _wright, "data": _data, "settings": _settings, "model": _models,
-    "sandbox": _sandbox, "programs": _programs, "mcp": _mcp, "project": _project,
+    "sandbox": _sandbox, "programs": _programs, "mcp": _mcp, "agents": _agents, "project": _project,
 }
 
 __all__ = ["ERROR", "OK", "WARNING", "Check", "diagnose"]

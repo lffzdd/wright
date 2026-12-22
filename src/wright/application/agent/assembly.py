@@ -83,11 +83,10 @@ def prepare_model_tools(
     tools: list[Tool],
     profile: AgentProfile | None = None,
 ) -> PreparedTools:
-    """Filter tools for this profile and attach the deferred-tool catalog."""
+    """Apply the profile's switches to already chosen tools and attach the deferred-tool catalog."""
     catalog = CapabilityCatalog(tools)
     resolved = profile or AgentProfile(
         "root",
-        catalog.names,
         allow_interaction=True,
         allow_background_tasks=True,
         allow_delegation=True,

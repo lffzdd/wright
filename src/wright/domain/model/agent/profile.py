@@ -25,15 +25,16 @@ class CapabilityError(ValueError):
 
 @dataclass(frozen=True)
 class AgentProfile:
-    """Requested capabilities; hosts still impose the final authorization."""
+    """How an agent runs. Its tools are chosen by ``execution.roles.tools_for_role``."""
 
     name: str
-    allowed_tools: frozenset[str]
     max_steps: int | None = None
     allow_interaction: bool = False
     allow_background_tasks: bool = False
     allow_delegation: bool = False
     role_instruction: str = ""
+    # A user-defined subagent's own instructions, added to Wright's rather than replacing them.
+    agent_instructions: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,13 +67,7 @@ class CapabilityCatalog:
         return frozenset(self._tools)
 
     def snapshot(self, profile: AgentProfile) -> CapabilitySnapshot:
-        unknown = profile.allowed_tools - self.names
-        if unknown:
-            raise CapabilityError(f"profile references unknown capabilities: {sorted(unknown)}")
-        return CapabilitySnapshot(
-            profile=profile,
-            tools=tuple(tool for name, tool in self._tools.items() if name in profile.allowed_tools),
-        )
+        return CapabilitySnapshot(profile=profile, tools=tuple(self._tools.values()))
 
 
 __all__ = [

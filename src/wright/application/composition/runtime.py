@@ -17,6 +17,7 @@ from wright.application.permission.workflow import AuthorizationWorkflow
 
 from ...core.logger import get_logger
 from ...core.paths import (
+    agent_directories,
     artifact_dir,
     attachment_dir,
     ensure_project_state,
@@ -49,6 +50,7 @@ from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
+from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import (
     AttachmentStore,
@@ -793,10 +795,15 @@ def assemble_runtime(
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露。McpManager.start() 已经
     # 在启动时连接服务器并发现工具，这里不是延迟初始化。
+    # 设置里关掉的工具在这里就去掉，子 Agent 不会拿到主 Agent 没有的工具。
     assembled_base = [
-        *active_base_tools,
-        *(replace(tool, defer_to_model=True) for tool in mcp_tools),
-        *knowledge_tools,
+        tool
+        for tool in (
+            *active_base_tools,
+            *(replace(tool, defer_to_model=True) for tool in mcp_tools),
+            *knowledge_tools,
+        )
+        if tool.name not in settings.tools.disabled
     ]
     # ask_user、manage_loop、记忆与 load_skill 只给主 Agent:都在 build_agent_tools 之后
     # 【单独追加】，不进 base_tools。子 Agent 不能绕过父 Agent 直接打断人；
@@ -835,6 +842,7 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
+            definitions=FileAgentDefinitions(agent_directories(workspace_dir)),
         ),
         ask_user_tool,
         manage_loop_tool,

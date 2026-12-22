@@ -13,6 +13,7 @@
 | `~/.wright/providers.json` | [厂商地址](models.md)和模型 ID |
 | `~/.wright/mcp.json` | [MCP 服务器](mcp.md) |
 | `~/.wright/skills/` | 各项目共用的[技能](skills.md) |
+| `~/.wright/agents/` | 各项目共用的[子 Agent](subagents.md) |
 | `~/.wright/projects/<id>/` | 会话、追踪记录和定时任务 |
 | `~/.wright/worktrees/<id>/<session>/` | [会话工作树](worktrees.md) |
 

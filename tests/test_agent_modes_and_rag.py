@@ -105,7 +105,6 @@ def test_create_agent_respects_profile_role_instruction(tmp_path):
     session = Session.create("test", tmp_path)
     profile = AgentProfile(
         name="researcher",
-        allowed_tools=frozenset({"read"}),
         role_instruction="You are a research analyst.",
     )
     create_agent(

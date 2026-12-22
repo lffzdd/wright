@@ -10,14 +10,16 @@ from typing import Any
 from wright.application.permission.workflow import AuthorizationWorkflow
 
 from ...core.logger import get_logger
+from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.request_log import RequestLog
-from ...domain.model.agent import AgentProfile
+from ...domain.model.agent import AgentProfile, CapabilityError
 from ...domain.model.agent.control import (
     AgentControlError,
     AgentTaskRecord,
     result_preview,
 )
+from ...domain.model.agent.definition import AgentDefinition
 from ...domain.model.llm import UsageRecord
 from ...domain.model.session import DelegatedTranscript, Session
 from ...domain.model.tool import ToolAccess, ToolResult
@@ -28,6 +30,7 @@ from ..command.execution import CommandExecution
 from ..execution.directory import current_directory_binding
 from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
+from ..models.selection import client_for_model
 from ..session_runtime.events import EventScope, SessionEvents
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import EventPublisher, open_session_events
@@ -98,6 +101,57 @@ SPAWN_AGENT_DESCRIPTION = (
     "history, long-term memory, or ask_user. "
     "run_in_background=true is root-only; completion notifies the parent session."
 )
+
+
+# Room for the descriptions of user-defined subagents on every request.
+_CATALOG_CHARS = 2_500
+_MIN_DESCRIPTION_CHARS = 20
+
+
+def _definition_catalog(
+    definitions: IAgentDefinitions | None, child_tools: Sequence[Tool],
+) -> str:
+    """The subagents spawn_agent can start by name; "" when none are defined.
+
+    Read once, when the tool is built, so the tool list stays the same for the
+    whole session. Broken ones are named too: asked for one, the model gets the
+    reason instead of quietly starting an ordinary subagent.
+    """
+    usable: list[tuple[str, str]] = []
+    broken: list[str] = []
+    for entry in definitions.entries() if definitions is not None else ():
+        try:
+            if entry.definition is None:
+                raise CapabilityError(entry.error)
+            tools_for_role(child_tools, "child", entry.definition.tools)
+        except CapabilityError as exc:
+            logger.warning("subagent %s cannot be used: %s", entry.path, exc)
+            broken.append(entry.name)
+            continue
+        usable.append((entry.name, entry.definition.description))
+    if not usable and not broken:
+        return ""
+    room = _CATALOG_CHARS // max(1, len(usable))
+    lines = [
+        (
+            " Set agent to give the subtask to one of the subagents defined by the user or the project, "
+            "when its description fits or the user names it; leave agent out for a general subagent."
+        ),
+        "<subagents>",
+    ]
+    for name, description in usable:
+        limit = max(_MIN_DESCRIPTION_CHARS, room - len(name))
+        lines.append(f"- {name}: {description if len(description) <= limit else description[: limit - 1] + '…'}")
+    if broken:
+        lines.append(f"Defined but not usable (asking for one returns the reason): {', '.join(broken)}")
+    lines.append("</subagents>")
+    return "\n".join(lines)
+
+
+_AGENT_PARAMETER = {
+    "type": "string",
+    "description": "Name of a defined subagent. Leave out for a general subagent.",
+}
 
 
 _PROGRESS_CHARS = 6_000
@@ -177,6 +231,7 @@ def make_spawn_agent_tool(
     publisher: EventPublisher | None = None,
     permission_service=None,
     request_log: RequestLog | None = None,
+    definitions: IAgentDefinitions | None = None,
 ) -> Tool:
     if depth < 0 or max_depth < 1 or depth >= max_depth:
         raise ValueError("spawn_agent requires 0 <= depth < max_depth")
@@ -184,6 +239,7 @@ def make_spawn_agent_tool(
         raise ValueError("child_max_steps must be > 0")
     if child_timeout <= 0:
         raise ValueError("child_timeout must be > 0")
+    catalog = _definition_catalog(definitions, base_tools)
 
     def _call(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         task = arguments["task"].strip()
@@ -199,6 +255,24 @@ def make_spawn_agent_tool(
             return ToolResult.fail("spawn_agent requires delegation capability")
         if run_in_background and capabilities.scope.agent_task_id is not None:
             return ToolResult.fail("Child Agents cannot launch background Agents")
+        # Checked before the task exists: a definition that cannot be honoured in
+        # full starts nothing, rather than a subagent with more tools than it allows.
+        name = str(arguments.get("agent") or "").strip()
+        definition: AgentDefinition | None = None
+        child_llm = llm
+        try:
+            if name:
+                if definitions is None:
+                    raise ValueError("no subagents are defined here")
+                definition = definitions.get(name)
+                if definition.model:
+                    child_llm = client_for_model(llm, definition.model)
+            child_base_tools = tools_for_role(base_tools, "child", definition.tools if definition else None)
+        except ValueError as exc:
+            return ToolResult.fail(
+                f"Subagent {name!r} was not started: {exc}. Tell the user; do not give this "
+                "task to a general subagent instead unless they agree, because it may have more tools."
+            )
         child_depth = depth + 1
         effective_max_depth = min(max_depth, delegation.limits()["max_depth"])
         root_turn_id = capabilities.scope.root_turn_id
@@ -242,8 +316,9 @@ def make_spawn_agent_tool(
         if record.status != "running":
             return ToolResult.fail(record.error, data=agent_execution_view(record))
 
-        child_base_tools = tools_for_role(base_tools, "child")
-        child_tools = build_agent_tools(
+        # A user-defined subagent does its own work: it cannot start others.
+        can_delegate = definition is None and child_depth < effective_max_depth
+        child_tools = child_base_tools if not can_delegate else build_agent_tools(
             llm,
             child_base_tools,
             depth=child_depth,
@@ -342,8 +417,8 @@ def make_spawn_agent_tool(
         child_assembly = delegation.assemble_child(child_session, child_resources, journal_factory) if delegation.assemble_child else assemble_tool_capabilities(
             child_session, None, child_resources, execution_journal_factory=journal_factory, permissions=permission_service)
         child_profile = AgentProfile(
-            "child", frozenset(tool.name for tool in child_tools),
-            max_steps=record.step_budget, allow_delegation=child_depth < max_depth,
+            "child", max_steps=record.step_budget, allow_delegation=can_delegate,
+            agent_instructions=definition.instructions if definition else "",
         )
         child_prepared = prepare_model_tools(child_session, child_tools, child_profile)
         ensure_system_prompt(child_session, child_prepared, None)
@@ -371,7 +446,7 @@ def make_spawn_agent_tool(
             execution_journal=child_journal,
         )
         child_agent = Agent(
-            llm,
+            child_llm,
             child_session,
             child_events_for_agent,
             child_prepared,
@@ -476,14 +551,20 @@ def make_spawn_agent_tool(
 
     return Tool(
         name=SPAWN_AGENT,
-        description=SPAWN_AGENT_DESCRIPTION,
-        parameters=SPAWN_AGENT_PARAMETERS,
+        description=SPAWN_AGENT_DESCRIPTION + catalog,
+        parameters=SPAWN_AGENT_PARAMETERS if not catalog else {
+            **SPAWN_AGENT_PARAMETERS,
+            "properties": {"agent": _AGENT_PARAMETER, **SPAWN_AGENT_PARAMETERS["properties"]},
+        },
         call=_call,
         access_descriptor=lambda args: ToolAccess(
             frozenset({"execution_control"}),
             subject=str(args.get("task") or ""),
             risk_flags=("starts_agent_execution",),
-            reason="start a child Agent execution",
+            reason=(
+                f"start the user-defined subagent {args['agent']}" if args.get("agent")
+                else "start a child Agent execution"
+            ),
         ),
         is_concurrency_safe=lambda args: True,
         execution_timeout=child_timeout,
@@ -542,6 +623,7 @@ def build_agent_tools(
     publisher: EventPublisher | None = None,
     permission_service=None,
     request_log: RequestLog | None = None,
+    definitions: IAgentDefinitions | None = None,
 ) -> list[Tool]:
     if depth < 0 or max_depth < 1 or depth > max_depth:
         raise ValueError("requires 0 <= depth <= max_depth and max_depth >= 1")
@@ -560,6 +642,7 @@ def build_agent_tools(
                 publisher=publisher,
                 permission_service=permission_service,
                 request_log=request_log,
+                definitions=definitions,
             )
         )
     # 只有 root 读取全树；子 Agent 只通过自己的 spawn 结果观察直接孩子。

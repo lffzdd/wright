@@ -143,6 +143,48 @@ running ──成功──→ completed
   后台任务完成并被吸收后再写入，避免把 `running` 状态固化成永久 episode。
 - 主会话退出时会向所有在途任务传播取消，等待短暂宽限期后关闭 executor。
 
+## 谁拿到哪些工具
+
+`application/execution/roles.py` 的 `tools_for_role(tools, role, only)` 是唯一决定某个 Agent 工具集的地方：
+
+- 工具只在 `Tool.roles` 上声明自己能给哪些角色，不声明就只给 root。
+- `only` 是自定义子 Agent 列出的工具名，在角色的工具里再挑一部分；列了角色拿不到的工具就报错，不忽略。
+- 传入的 `tools` 总是父 Agent 自己的那一份，所以每一层只会变少。定时任务先按 `durable` 选一次，它的子 Agent 再从
+  结果里选，因此也没有 `knowledge_search`。设置里关掉的工具（`tools.disabled`）在选择前就去掉了。
+- `AgentProfile` 不再列工具名，只放步数上限、能否提问、能否委派这类运行方式。选好的结果是 `CapabilitySnapshot`。
+- 会话里关掉的 MCP 服务器，父子共用同一份列表，运行中的子 Agent 也立即不能用。
+
+## 自定义子 Agent
+
+用户在 `~/.wright/agents/<name>.md` 或项目的 `.wright/agents/<name>.md` 里定义子 Agent，用法见
+[用户指南](../zh-CN/subagents.md)。
+
+```text
+agents/<name>.md
+  storage/agent_definitions.py   解析、校验、项目目录优先
+        │  IAgentDefinitions
+会话组装
+  make_spawn_agent_tool          读一次目录，把名称和描述写进 spawn_agent 的说明，并加上 agent 参数
+        │
+spawn_agent(agent="…")
+  再读一次文件 → tools_for_role(…, only) → 换模型 → 建立委派任务
+```
+
+- **只收窄。** 定义不能改权限、沙箱、步数或深度。授权仍继承父会话，子 Agent 的每次工具调用照常审批。
+  它也不能再委派。
+- **信任和项目 skill 一样。** 项目文件直接生效，同名时优先于用户的。正文作为单独一节放进子 Agent 的系统提示，排在
+  Wright 的规则之后，不替换规则；根 Agent 只看到名称和描述。项目可以指定模型，但只能是用户已配置的厂商，
+  和项目可以设置 `llm.model` 一致。
+- **有问题就不启动。** 坏文件、未知字段、未知工具、用不了的模型都在建立委派任务之前失败，错误里写明原因，并要求模型
+  告诉用户，不要改派工具更多的普通子 Agent。未知字段也算错误，因为把 `tools` 拼错就会变成不限制；`tools:` 留空
+  意思不明，同样拒绝。
+- **坏文件仍占住名字。** 项目里的坏文件不会让同名的用户定义顶上来，否则拿到的工具可能比文件想给的多。这一点和
+  skill 不同：skill 不决定工具，坏的跳过即可。
+- **会话内说明固定，文件实时读取。** 和 skill 目录一样，新增的定义下一个会话才列出来，改过的内容下次委派就生效。
+  没有任何定义时，`spawn_agent` 的说明和参数与原来完全相同。
+- 定时任务不提供自定义子 Agent，和它们没有 skill 的理由相同：流程应写进任务的 prompt。
+- `~/.wright/agents` 和 `~/.wright/skills` 一样受保护，沙箱里的命令不能改。
+
 ## 当前有意保留的边界
 
 - 所有 Agent 共享 workspace。文件工具有进程内路径锁，但控制面无法理解任意 shell 的

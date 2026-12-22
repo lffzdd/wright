@@ -188,7 +188,8 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
   父 Agent 应在 spawn 描述里写清流程。durable run 把步骤写进调度 prompt，避免
   用步数去发现和展开 skill。两者都没有技能目录。
 
-每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行。
+每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行
+（见 [Multi-Agent 控制面](multiagent-control-plane.md#谁拿到哪些工具)）。
 默认只有 root：新工具不写声明就不会进子 Agent 或 durable run。共享的基础
 工具（文件、shell、计划、网络、MCP）声明 `ALL_ROLES`，`knowledge_search`
 声明 `INTERACTIVE_ROLES`；`load_skill` 不声明，所以只留在 root。

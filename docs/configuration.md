@@ -13,6 +13,7 @@
 | `~/.wright/providers.json` | [Provider endpoints](models.md) and model IDs |
 | `~/.wright/mcp.json` | [MCP servers](mcp.md) |
 | `~/.wright/skills/` | [Skills](skills.md) shared across projects |
+| `~/.wright/agents/` | [Subagents](subagents.md) shared across projects |
 | `~/.wright/projects/<id>/` | Sessions, traces and scheduled tasks |
 | `~/.wright/worktrees/<id>/<session>/` | [Session worktrees](worktrees.md) |
 

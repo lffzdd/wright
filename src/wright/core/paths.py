@@ -87,6 +87,15 @@ def skill_directories(workspace: Path) -> list[Path]:
     return [project_skills_dir(workspace), user_skills_dir(), builtin_skills_dir()]
 
 
+def user_agents_dir() -> Path:
+    return wright_home() / "agents"
+
+
+def agent_directories(workspace: Path) -> list[Path]:
+    """Subagent definitions; the project's override the user's of the same name."""
+    return [workspace.expanduser().resolve() / ".wright" / "agents", user_agents_dir()]
+
+
 def user_permission_settings_path() -> Path:
     return wright_home() / "permission_settings.json"
 
