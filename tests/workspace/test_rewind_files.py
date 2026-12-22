@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
@@ -151,3 +152,21 @@ def test_a_change_after_the_preview_or_a_failed_write_restores_nothing(workspace
         rewind(journal, {"one"})
     assert (root / "a.txt").read_text() == "task\n" and (root / "z.txt").read_text() == "b\n"
     assert len(journal.projection()["changes"]) == 2
+
+
+def test_one_blocked_path_blocks_a_whole_chain_of_renames(workspace):
+    root, journal = workspace
+    (root / "z.txt").write_text("precious\n")
+    names = ["z.txt", "m.txt", "k.txt", "c.txt"]
+    for index, (source, target) in enumerate(pairwise(names)):
+        before = journal.capture()
+        (root / source).rename(root / target)
+        journal.commit_capture(before, call_id=f"mv{index}", tool_name="shell")
+    (root / "z.txt").write_text("by hand\n")
+    dropped = {"mv0", "mv1", "mv2"}
+
+    plan = journal.rewind_plan(dropped, set())["files"]
+    assert {row["path"]: row["action"] for row in plan}["c.txt"] == "blocked"
+    assert rewind(journal, dropped) == []
+    assert (root / "c.txt").read_text() == "precious\n"
+    assert (root / "z.txt").read_text() == "by hand\n"

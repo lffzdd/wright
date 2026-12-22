@@ -42,8 +42,8 @@ dialog lists the files those turns changed and offers to restore them.
   that wrote it, so edits made before that call stay, the user's own included.
 - A file is blocked when anything else wrote it since that call, when a call
   that stays wrote it later, when its path was committed since, or when its
-  bytes were not kept (binary, oversized, older journals). Both paths of a
-  rename share one outcome.
+  bytes were not kept (binary, oversized, older journals). All paths of a
+  rename, or of a chain of renames, share one outcome.
 - Blocked files are listed before the user confirms and do not stop the others.
   A stale revision or a failed write restores nothing and keeps the conversation.
 - Dropped calls leave the session view; earlier task edits stay undoable.
