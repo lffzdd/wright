@@ -38,6 +38,22 @@ def digest(cases: list[dict]) -> str:
     return hashlib.sha256(json.dumps(cases, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def validate_observations(rows: list[dict], cases: list[dict]) -> None:
+    """A missing worker or mixed revisions must not look like a passing suite."""
+    if not rows:
+        raise ValueError("No observations")
+    meta = rows[0]["evaluation"]
+    if any(row["evaluation"] != meta for row in rows):
+        raise ValueError("Inconsistent evaluation metadata")
+    ids = {case["id"] for case in cases}
+    if meta.get("subset"):
+        ids &= {row["id"] for row in rows}
+    expected = {(key, run) for key in ids for run in range(1, meta["runs"] + 1)}
+    actual = {(row["id"], row["run"]) for row in rows}
+    if expected != actual or len(actual) != len(rows):
+        raise ValueError("Missing, duplicate or unexpected observations")
+
+
 class AllowAll:
     """The workspace is a throwaway directory, so every tool may run."""
 

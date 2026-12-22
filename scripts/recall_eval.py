@@ -23,10 +23,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from live_episodes import digest
+from live_episodes import digest, validate_observations
 from live_recall import load_cases
 
-RUBRIC = "recall-v1"
+RUBRIC = "recall-v2"
 METRICS = (
     "passed", "targets", "injected", "retrieval_misses", "selection_misses", "extras",
     "empty_cases", "empty_passed", "expansions", "selector_failures",
@@ -48,7 +48,7 @@ def score_row(case: dict, row: dict, neutral: frozenset[str] = frozenset()) -> d
         "selection_misses": sum(key in offered for key in missing),
         "extras": len(extras),
         "empty_cases": int(not targets),
-        "empty_passed": int(not targets and not extras),
+        "empty_passed": int(not targets and not extras and not row["failed"]),
         "expansions": int(len(row["passes"]) > 1),
         "selector_failures": int(row["failed"]),
     }
@@ -79,11 +79,18 @@ def score(rows: list[dict], cases: list[dict], neutral: frozenset[str] = frozens
             seconds.append(row["seconds"])
         selector_calls += len(row["passes"])
     ordered = sorted(seconds)
+    metered = [row for row in rows if row.get("attempts") or row["passes"]]
     return {
         "rubric": RUBRIC,
         "runs_scored": len(rows),
         "metrics": metrics,
         "capabilities": {name: f"{passed}/{total}" for name, (passed, total) in sorted(capabilities.items())},
+        "cost": {
+            "attempts": sum(row.get("attempts", len(row["passes"])) for row in metered),
+            "skipped": len(rows) - len(metered),
+            "known_tokens": sum(row["tokens"] for row in metered if row.get("tokens") is not None),
+            "unknown_runs": sum(row.get("tokens") is None for row in metered),
+        },
         "latency": {
             "selector_calls": selector_calls,
             "median_seconds": round(statistics.median(ordered), 2) if ordered else None,
@@ -126,6 +133,7 @@ def main() -> None:
     meta = rows[0]["evaluation"] if rows else {}
     if meta.get("cases_sha256") != digest(suite):
         raise SystemExit("Observations were collected on different cases")
+    validate_observations(rows, suite["cases"])
     report = score(rows, suite["cases"], frozenset(suite["corpus"].get("neutral", ())))
     report.update({key: meta.get(key) for key in ("cases_sha256", "model", "runs", "revision", "src_dirty", "subset")})
     print(json.dumps(report, ensure_ascii=False, indent=1))

@@ -3,8 +3,12 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
+from live_episodes import validate_observations
+from live_recall import FACT_ID
 from recall_eval import compare, score, score_row
 
 NEED = {"id": "R1", "query": "发版前要过哪些关？", "targets": ["gate"], "allowed": ["checklist"], "capability": "paraphrase"}
@@ -59,3 +63,29 @@ def test_compare_refuses_different_cases_or_dirty_sources():
             continue
         raise AssertionError("compared incomparable reports")
     assert compare(report, report)["broken"] == []
+
+
+def test_cost_separates_skips_failed_calls_and_missing_usage():
+    ok = {**_row(NEED, offered=CORPUS, chosen=["gate"]), "attempts": 2, "tokens": 345}
+    failed = {**_row(NONE, failed=True), "attempts": 1, "tokens": None}
+    skipped = {**_row(NONE, run=2), "passes": [], "attempts": 0, "tokens": None}
+    cost = score([ok, failed, skipped], [NEED, NONE])["cost"]
+    assert cost == {"attempts": 3, "skipped": 1, "known_tokens": 345, "unknown_runs": 1}
+    assert not score_row(NONE, failed)["empty_passed"]
+
+
+def test_manifest_ids_ignore_references_in_the_body():
+    text = "- f-1234567890abcdef | fact | this project | see f-1111111111111111"
+    assert FACT_ID.findall(text) == ["f-1234567890abcdef"]
+
+
+def test_observations_refuse_missing_duplicate_and_mixed_runs():
+    meta = {"runs": 1, "subset": False, "model": "test"}
+    first = {**_row(NEED), "evaluation": meta}
+    second = {**_row(NONE), "evaluation": meta}
+    validate_observations([first, second], [NEED, NONE])
+    validate_observations([{**first, "evaluation": {**meta, "subset": True}}], [NEED, NONE])
+    for rows in ([first], [first, first], [first, second, second],
+                 [first, {**second, "evaluation": {**meta, "model": "other"}}]):
+        with pytest.raises(ValueError):
+            validate_observations(rows, [NEED, NONE])

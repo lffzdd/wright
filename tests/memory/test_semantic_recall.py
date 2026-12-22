@@ -67,7 +67,7 @@ def test_semantic_fallback_requires_new_candidates_and_rechecks_ids(archive):
         manager,
         {"selected_facts": [target.id], "search_terms": ["机票", "酒店"]},
         {
-            "selected_facts": [pinned.id, target.id, target.id, excluded.id],
+            "selected_facts": [pinned.id, "f-1", "f-1", excluded.id],
             "selected_episodes": ["ep-old", "ep-current"],
         },
     )
@@ -80,8 +80,8 @@ def test_semantic_fallback_requires_new_candidates_and_rechecks_ids(archive):
         session_id="now",
         exclude_fact_ids=[excluded.id],
     )
-    assert target.id not in requests[0]
-    assert len(requests) == 2 and target.id in requests[1] and "出差安排" in requests[1]
+    assert target.content not in requests[0]
+    assert len(requests) == 2 and target.content in requests[1] and "出差安排" in requests[1]
     assert "Logo" not in requests[1]
     for marker in ("private", "excluded", "pinned", "ep-current"):
         assert all(marker not in request for request in requests)
@@ -95,7 +95,7 @@ def test_both_selector_calls_are_metered_and_cached(archive, tmp_path):
     requests = _answers(
         manager,
         {"search_terms": ["酒店"]},
-        {"selected_facts": [target.id], "search_terms": ["more"]},
+        {"selected_facts": ["f-1"], "search_terms": ["more"]},
     )
     session = SimpleNamespace(
         workspace_dir=tmp_path / "proj",
@@ -127,7 +127,7 @@ def test_first_pass_pick_survives_second_pass_failure(archive):
     preference = write(manager.service, "出差住宿标准每晚不超过 600 元", space="global").fact
     requests = _answers(
         manager,
-        {"selected_facts": [preference.id], "search_terms": ["酒店"]},
+        {"selected_facts": ["f-1"], "search_terms": ["酒店"]},
         "bad json",
     )
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
@@ -141,7 +141,7 @@ def test_first_pass_pick_survives_second_pass_failure(archive):
 
 def test_no_repeat_for_a_direct_hit_or_routine_turn(archive):
     manager, target = archive
-    requests = _answers(manager, {"selected_facts": [target.id]})
+    requests = _answers(manager, {"selected_facts": ["f-1"]})
     manager._prepare_context("继续", project_id=manager.current_project_id)
     assert requests == []
     result = manager._prepare_context("机票", project_id=manager.current_project_id)
@@ -200,7 +200,7 @@ def test_second_pass_cannot_resurrect_first_pass_ids_or_inject_suggestions(archi
     )
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
     assert (
-        len(requests) == 2 and first.id in requests[0] and first.id not in requests[1]
+        len(requests) == 2 and first.content in requests[0] and first.content not in requests[1]
     )
     assert "synthetic_suggestion" not in requests[1]
     assert not result.fact_text and not result.selected_fact_ids
@@ -218,11 +218,11 @@ def test_terms_after_a_hit_search_the_rest_and_keep_the_hit(archive):
     )
     requests = _answers(
         manager,
-        {"selected_facts": [direct.id], "selected_episodes": ["ep-trip"], "search_terms": ["酒店"]},
-        {"selected_facts": [target.id]},
+        {"selected_facts": ["f-1"], "selected_episodes": ["ep-trip"], "search_terms": ["酒店"]},
+        {"selected_facts": ["f-1"]},
     )
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
-    assert len(requests) == 2 and target.id not in requests[0] and target.id in requests[1]
+    assert len(requests) == 2 and target.content not in requests[0] and target.content in requests[1]
     # The second look sees what was already chosen, as context it cannot pick again.
     assert direct.id not in requests[1] and "Already selected" in requests[1] and direct.content in requests[1]
     assert result.selected_fact_ids == (direct.id, target.id)
@@ -234,7 +234,7 @@ def test_a_hit_without_terms_needs_one_call(archive):
     direct = write(
         manager.service, "出差安排已经取消", space=manager.repo_space_id
     ).fact
-    requests = _answers(manager, {"selected_facts": [direct.id]})
+    requests = _answers(manager, {"selected_facts": ["f-1"]})
     result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
     assert result.selected_fact_ids == (direct.id,) and len(requests) == 1
 
@@ -245,7 +245,7 @@ def test_failed_confirmation_without_usage_does_not_hide_cost_or_touch_target(ar
     manager.usage_observer = seen.append
 
     def model(messages, **kwargs):
-        if target.id in messages[1]["content"]:
+        if target.content in messages[1]["content"]:
             raise TimeoutError
         yield UsageEvent({"prompt_tokens": 10, "completion_tokens": 5})
         yield ContentDone('{"search_terms":["酒店"]}')
@@ -296,3 +296,35 @@ def test_selector_knows_which_project_the_facts_belong_to(archive):
     # A follow-up list says how it was found and that choosing none is normal.
     assert "keyword search" in follow_up and "none" in follow_up
     assert "keyword search" not in first
+
+
+def test_forget_during_expansion_discards_the_first_episode_too(archive):
+    manager, target = archive
+    service = manager.service
+    prior = episode("ep-journey", project=manager.current_project_id, goal="出差安排")
+    service.save_episode(prior)
+    calls = []
+
+    def model(messages, **kwargs):
+        calls.append(messages)
+        if len(calls) == 1:
+            yield ContentDone(json.dumps({"selected_episodes": [prior.id], "search_terms": ["酒店"]}))
+        else:
+            service.forget(prior.id)
+            yield ContentDone('{"selected_facts": []}')
+
+    manager.selector_llm = model
+    result = manager._prepare_context("出差安排", project_id=manager.current_project_id)
+    assert len(calls) == 2 and not result.selector_failed
+    assert not result.episode_text and not result.selected_episode_ids and not result.episodes
+    assert service.get_fact(target.id).use_count == 0
+
+
+def test_fact_labels_are_request_local_and_do_not_rewrite_content(archive):
+    manager, target = archive
+    other = write(manager.service, f"酒店的旧编号是 {target.id}", space=manager.repo_space_id).fact
+    requests = _answers(manager, {"selected_facts": ["f-1", "f-999", target.id]})
+    result = manager._prepare_context("酒店的旧编号是什么", project_id=manager.current_project_id)
+    assert result.selected_fact_ids == (other.id,)
+    assert other.content in requests[0] and other.id not in requests[0]
+    assert other.id in result.fact_text and "f-1 |" not in result.fact_text

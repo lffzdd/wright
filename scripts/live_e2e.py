@@ -76,18 +76,25 @@ def _seed(manager, items) -> list[str]:
     from wright.application.memory.dto import WriteRequest
 
     ids = []
+    by_key = {}
     for item in items if isinstance(items, list) else [items]:
         confirmed = item.get("origin") == "user_confirmed"
         outcome = manager.service.write_fact(WriteRequest(
             content=item["content"], kind=item.get("kind", "fact"), subject=item.get("subject", "project"),
             space_id=_space(manager, item.get("space", "repo")), actor="agent" if confirmed else "user",
             pin=item.get("tier") == "pinned", external_texts=(item["content"],) if confirmed else (),
-            force_new=True,
+            force_new=True, overrides=by_key[item["overrides"]] if item.get("overrides") else "",
         ))
         if not outcome.ok or outcome.fact is None:
             raise ValueError(f"seed: {outcome.status} {outcome.message}")
         if confirmed:
             manager.service.confirm_fact(outcome.fact.id)
+        if item.get("tier") == "archived":
+            manager.service.update_fact(outcome.fact.id, actor="user", tier="archived")
+        if item.get("key"):
+            if item["key"] in by_key:
+                raise ValueError(f"Duplicate seed key: {item['key']}")
+            by_key[item["key"]] = outcome.fact.id
         ids.append(outcome.fact.id)
     return ids
 
@@ -102,7 +109,7 @@ def _facts(manager) -> list[dict]:
     return rows
 
 
-def _session_turn(runtime, data: dict) -> dict:
+def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
     """Run one user turn, keeping the store as the main agent left it."""
     from wright.domain.model.llm.request import ModelRequest
 
@@ -148,8 +155,8 @@ def _session_turn(runtime, data: dict) -> dict:
     manager.flush_extraction(session)
     record["final"] = _facts(manager)
     record["extraction"] = [item.to_dict() for item in manager.meter.extractions]
-    # Only the first context of each request matters for the judge; keep it short.
-    record["context"] = record["context"][:1]
+    if not all_contexts:
+        record["context"] = record["context"][:1]
     return record
 
 

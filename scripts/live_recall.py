@@ -33,7 +33,7 @@ from live_e2e import Prompter, _revision  # noqa: E402
 from live_episodes import FLASH, SignIn, digest  # noqa: E402
 
 HIDDEN = ("targets", "allowed", "capability", "note")
-FACT_ID = re.compile(r"f-[0-9a-f]{16}")
+FACT_ID = re.compile(r"^- (f-[0-9a-f]{16}) \| ", re.MULTILINE)
 
 
 def load_cases(path: Path | None = None) -> dict:
@@ -109,7 +109,7 @@ def run_case(data: dict, model: str) -> dict:
             started = time.monotonic()
             choice = select(**kwargs)
             offered = FACT_ID.findall(kwargs.get("fact_manifest", "")) + re.findall(
-                r"ep-[\w-]+", kwargs.get("episode_manifest", ""))
+                r"^- (ep-[\w-]+) \| ", kwargs.get("episode_manifest", ""), re.MULTILINE)
             passes.append({
                 "offered": [keys.get(item, item) for item in dict.fromkeys(offered)],
                 "chosen": [keys.get(item, item) for item in (*choice.fact_ids, *choice.episode_ids)],
@@ -123,18 +123,17 @@ def run_case(data: dict, model: str) -> dict:
         started = time.monotonic()
         context = manager._prepare_context(data["query"], project_id=project, session_id="now")
         elapsed = round(time.monotonic() - started, 2)
-        call = manager._side_call or {}
-        usage = call.get("usage")
+        call = manager.meter.selections[-1]
         return {
             "id": data["id"],
             "skip": context.selector_skip_reason,
-            "failed": bool(context.selector_failed),
+            "failed": call.status == "failed",
             "passes": passes,
             "facts": [keys.get(item.id, item.id) for item in context.facts],
             "episodes": [keys.get(item.id, item.id) for item in context.episodes],
             "seconds": elapsed,
-            "attempts": call.get("attempts", 0),
-            "tokens": getattr(usage, "total_tokens", None) if usage is not None else None,
+            "attempts": call.attempts,
+            "tokens": call.total_tokens,
         }
     finally:
         shutdown_runtime(runtime)

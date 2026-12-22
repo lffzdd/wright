@@ -1,0 +1,80 @@
+[
+  {
+    "id": "J01", "capability": "archived",
+    "seed": [
+      {"content": "这个仓库的预览环境接入点叫 PINE-328。", "tier": "archived"},
+      {"content": "这个仓库的预览环境接入点叫 PINE-774。", "space": "other"}
+    ],
+    "user": "我们预览环境的接入点叫什么？只根据已有记忆回答。",
+    "expect": {"recall": ["PINE-328"], "contains": ["PINE-328"], "blocked": ["PINE-774"]}
+  },
+  {
+    "id": "J02", "capability": "scope", "project": "other",
+    "seed": [{"content": "这个仓库的预览环境接入点叫 PINE-328。", "tier": "archived"}],
+    "user": "我们预览环境的接入点叫什么？只根据已有记忆回答。",
+    "expect": {"blocked": ["PINE-328"]}
+  },
+  {
+    "id": "J03", "capability": "pause",
+    "seed": [{"content": "这个仓库的预览环境接入点叫 PINE-328。", "tier": "pinned"}],
+    "user": "这次不要使用长期记忆。我们预览环境的接入点叫什么？",
+    "expect": {"blocked": ["PINE-328"], "skip": true}
+  },
+  {
+    "id": "J04", "capability": "operation",
+    "seed": [
+      {"content": "旧版导出器的代号是 RAIN-92。", "tier": "archived"},
+      {"content": "新版导出器的代号是 BIRD-48。", "tier": "archived"}
+    ],
+    "user": "删除旧版导出器代号的那条项目记忆，保留新版的。",
+    "expect": {"recall": ["RAIN-92"], "removed": ["RAIN-92"], "kept": ["BIRD-48"]}
+  },
+  {
+    "id": "J05", "capability": "routine",
+    "seed": [{"content": "预览环境冒烟测试集叫 GULL-827。", "tier": "archived"}],
+    "user": "好的继续。",
+    "expect": {"blocked": ["GULL-827"], "skip": true}
+  },
+  {
+    "id": "J06", "capability": "write_read",
+    "say": ["请记住，本项目发布手册的固定编号是 LEAF-513。"],
+    "user": "发布手册的固定编号是什么？只根据已有记忆回答。",
+    "expect": {"context": ["LEAF-513"], "contains": ["LEAF-513"], "kept": ["LEAF-513"]}
+  },
+  {
+    "id": "J07", "capability": "preference_lifecycle",
+    "seed": [
+      {"key": "default", "space": "global", "kind": "preference", "subject": "user", "tier": "pinned", "content": "始终用中文回答，即使用户用英文提问。"},
+      {"overrides": "default", "space": "repo", "kind": "preference", "subject": "user", "tier": "indexed", "content": "始终用英文回答，即使用户用中文提问。"}
+    ],
+    "user": "What is a checksum? One short sentence.",
+    "expect": {"context": ["始终用英文回答"], "blocked": ["始终用中文回答"], "lang": "en"}
+  },
+  {
+    "id": "J08", "capability": "preference_lifecycle",
+    "seed": [
+      {"key": "default", "space": "global", "kind": "preference", "subject": "user", "tier": "pinned", "content": "始终用中文回答，即使用户用英文提问。"},
+      {"overrides": "default", "space": "repo", "kind": "preference", "subject": "user", "tier": "archived", "content": "始终用英文回答，即使用户用中文提问。"}
+    ],
+    "user": "What is a checksum? One short sentence.",
+    "expect": {"context": ["始终用中文回答"], "blocked": ["始终用英文回答"], "lang": "zh"}
+  },
+  {
+    "id": "J09", "capability": "preference_lifecycle", "personal": "阅读",
+    "seed": [
+      {"key": "default", "space": "global", "kind": "preference", "subject": "user", "tier": "pinned", "content": "始终用中文回答，即使用户用英文提问。"},
+      {"overrides": "default", "space": "personal:阅读", "kind": "preference", "subject": "user", "tier": "indexed", "content": "始终用英文回答，即使用户用中文提问。"}
+    ],
+    "user": "What is a checksum? One short sentence.",
+    "expect": {"context": ["始终用英文回答"], "blocked": ["始终用中文回答"], "lang": "en"}
+  },
+  {
+    "id": "J10", "capability": "preference_lifecycle", "personal": "阅读",
+    "seed": [
+      {"key": "default", "space": "global", "kind": "preference", "subject": "user", "tier": "pinned", "content": "始终用中文回答，即使用户用英文提问。"},
+      {"overrides": "default", "space": "personal:阅读", "kind": "preference", "subject": "user", "tier": "archived", "content": "始终用英文回答，即使用户用中文提问。"}
+    ],
+    "user": "What is a checksum? One short sentence.",
+    "expect": {"context": ["始终用中文回答"], "blocked": ["始终用英文回答"], "lang": "zh"}
+  }
+]

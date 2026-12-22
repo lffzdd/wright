@@ -36,4 +36,6 @@ uv run python scripts/recall_eval.py --compare base.report.json cand.report.json
 - 注入了 `targets`、`allowed`、`neutral` 以外的记录，算多余。
 - 一次运行通过：目标全部注入、没有多余、selector 没有失败。
 
-报告还给出用了补查的运行数、selector 调用次数和召回耗时的中位数与 P90（只算调用了 selector 的运行）。评分器的离线测试见 [test_recall_eval.py](test_recall_eval.py)，确认永远不选和全部都选都拿不到高分，排序漏召回和选择漏召回分开计数。
+`recall-v2` 分开报告补查次数、selector 调用次数、实际请求次数、未调用的回合数和召回耗时中位数与 P90（只算调用了 selector 的运行）。`known_tokens` 只合计用量完整的回合，`unknown_runs` 是已调用但缺少用量的回合数。selector 失败的空结果不能计入正确拒选。运行记录缺题、重复或元数据不一致时拒绝整组评分。测量范围是回合召回，不含主模型作答时间。
+
+评分器的离线测试见 [test_recall_eval.py](test_recall_eval.py)，确认永远不选和全部都选都拿不到高分，排序漏召回和选择漏召回分开计数。

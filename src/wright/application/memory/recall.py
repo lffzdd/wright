@@ -403,18 +403,20 @@ def prepare_turn_context(
     current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
     excluded = set(exclude_fact_ids)
     active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
-    # A dedicated episode can repeat a suspended preference verbatim.
-    suspended = {item.id for item in active if not preference_in_scope(item, current_space)}
+    # A dedicated write episode repeats the fact. Only recall it while its
+    # source is active and readable, including after a correction.
+    visible = {item.id for item in active if preference_in_scope(item, current_space)}
     # Reply defaults are already standing instructions in the system prompt.
     shown = set(reply_defaults(active, current_space, overridden_preferences(service, active, current_space))[1])
     facts = [
         item for item in active
-        if item.tier != "pinned" and item.id not in excluded and item.id not in suspended and item.id not in shown
+        if item.tier != "pinned" and item.id not in excluded and item.id in visible and item.id not in shown
     ]
     # Episodes of this same conversation are already in its transcript.
     episodes = [
         item for item in (service.list_episodes(project_ids=[project_id]) if project_id else [])
-        if item.memory_fact_id not in suspended and not (session_id and item.session_id == session_id)
+        if (not item.memory_fact_id or item.memory_fact_id in visible)
+        and not (session_id and item.session_id == session_id)
     ]
     terms = tokenize(task)
     labels = {"current": repo_space_id(project_id) if project_id else current_space, "project_name": project_name}
@@ -443,6 +445,7 @@ def prepare_turn_context(
         service.refresh_forgets()
         if before_selection != service.resident_generation:
             chosen_facts.clear()
+            chosen_episodes.clear()
             break
         if choice.failed:
             break
@@ -543,12 +546,16 @@ def reproject_facts(
     current = [service.get_fact(item) for item in previous.selected_fact_ids]
     alive = [item for item in current if item is not None and item.is_active and not archived_override(item)]
     text, tokens, kept = render_facts(alive)
-    episodes = [
-        episode for item in previous.selected_episode_ids
-        if (episode := service.get_episode(item)) is not None
-        and not (episode.memory_fact_id and (linked := service.get_fact(episode.memory_fact_id))
-                 and archived_override(linked))
-    ]
+    episodes = []
+    for item in previous.selected_episode_ids:
+        episode = service.get_episode(item)
+        if episode is None:
+            continue
+        if episode.memory_fact_id:
+            linked = service.get_fact(episode.memory_fact_id)
+            if not linked or not linked.is_active or linked.space_id not in previous.space_ids or archived_override(linked):
+                continue
+        episodes.append(episode)
     episode_text, rendered, skipped, episode_tokens = render_episodes(episodes, policy or service.episode_policy)
     return replace(
         previous,

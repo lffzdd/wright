@@ -485,3 +485,25 @@ def test_idle_override_releases_pinned_default_during_consolidation(tmp_path):
     assert service.resident_generation > generation
     assert common.id in manager.reply_instructions() and common.id not in manager.resident_block()
     assert local.id not in manager.reply_instructions()
+
+
+def test_superseded_fact_cannot_return_via_its_write_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    old = write(service, "仓库的服务端口是 8021", space=manager.repo_space_id).fact
+    linked = replace(episode("ep-port", project=manager.current_project_id, goal=old.content),
+                     memory_fact_id=old.id)
+    service.save_episode(linked)
+    service.selector = selector = ScriptedSelector(episodes=[linked.id])
+    session = _session("服务端口是多少？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "服务端口是多少？"
+    assert linked.id in manager.recall_for_turn(session).selected_episode_ids
+    write(service, "仓库的服务端口是 8022", space=manager.repo_space_id, supersedes=old.id)
+    cached = manager.recall_for_turn(session)
+    session.agent_root_turn_id = "next"
+    fresh = manager.recall_for_turn(session)
+    assert not cached.selected_episode_ids and not fresh.selected_episode_ids
+    assert linked.id not in selector.calls[-1]["episodes"]
+    assert service.get_episode(linked.id) == linked

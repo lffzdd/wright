@@ -1,6 +1,6 @@
 # 记忆使用基准（M3）
 
-检查记忆存好、召回之后，新会话里的主模型是否真的照做：按已存的回复偏好选语言和篇幅，用对当前项目或话题的事实，不把其他项目和未打开话题的事实带进回答，遵守项目里关于代码的约定。只看最终回答，不评写入和召回。通用方法见[记忆评测指南](evaluation.md)。
+检查记忆存好、召回之后，新会话里的主模型是否真的照做：按已存的回复偏好选语言和篇幅，用对当前项目或话题的事实，不把其他项目和未打开话题的事实带进回答，遵守项目里关于代码的约定。常规题看最终回答，专项题还检查召回和操作证据。通用方法见[记忆评测指南](evaluation.md)。
 
 ## 题目
 
@@ -27,4 +27,21 @@ uv run python scripts/usage_eval.py .wright/evals/m3/dev.jsonl > .wright/evals/m
 uv run python scripts/usage_eval.py --compare base.report.json cand.report.json
 ```
 
-每次运行在独立的临时目录里用 Wright 的 ChatGPT 登录态新建运行时。预期和出题理由留在主进程，模型只看到写入的记录和问题。基线在旧版本的干净工作树里跑同一份题目文件（把两个脚本和题目文件复制进去），`--compare` 要求评分口径 `usage-v1`、题目摘要、模型和运行次数一致，两边 `src/` 干净且跑完整套题。
+每次运行在独立的临时目录里用 Wright 的 ChatGPT 登录态新建运行时。预期和出题理由留在主进程，模型只看到写入的记录和问题。基线在旧版本的干净工作树里跑同一份题目文件（把两个脚本和题目文件复制进去），`--compare` 要求评分口径 `usage-v2`、题目摘要、模型和运行次数一致，两边 `src/` 干净且跑完整套题。
+
+## 跨会话联合验收
+
+[专项题](usage_trace_cases.json)同时核对候选、实际请求和操作结果。可用 `tier: archived` 把预置记录移出常驻索引，确保主模型需要召回或查找。预置的全局偏好可指定 `key`，后续项目或话题偏好用 `overrides` 引用这个键，运行器会建立真实的覆盖关系。J07–J10 对照归档前后的实际指令和回答语言。每道题用唯一标记区分相似记录。预期字段不传给运行时。
+
+- `context` 要求首个主模型请求的记忆块出现标记。`recall` 还要求 selector 收到候选，且标记在首个请求的事实或情景召回块中。只在索引出现或模型猜对都不算。`no_recall` 检查多余召回。
+- `blocked` 要求标记不出现在候选、任一请求的记忆块、工具调用记录和最终答复中。`skip` 要求没有候选清单和 selector 请求。检查范围限于运行器记录的字段，工具返回值中的隐私仍需专项测试。
+- `removed` 核对原记录、成功的遗忘工具调用和最终状态。`kept` 核对原 ID 依然有效。直接调用和经 `call_tool` 的调用都要验证。空答复、缺少必要观测或选择失败不能算通过。
+- `selections` 记录提问回合 selector 的耗时、尝试数和 token。`seconds` 还包括主模型、工具及回合结束时等待提炼的时间。工具调用和失败次数只统计提问回合，首次失败后重试成功仍计入失败调用。
+
+```bash
+out=$(mktemp -d)
+uv run python scripts/live_usage.py --live --model openai/gpt-6-luna --file tests/memory/usage_trace_cases.json --runs 1 --output "$out/joint.jsonl"
+uv run python scripts/usage_eval.py --file tests/memory/usage_trace_cases.json "$out/joint.jsonl"
+```
+
+验收时另换领域，运行前冻结输入与预期。分别列出召回遗漏、多余注入、作用域泄露、上下文已给但回答没用、操作失败与重试。答错语言时先核对已存的局部覆盖关系和实际偏好指令。不能仅从答案推断排序漏召回。

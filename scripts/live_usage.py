@@ -20,6 +20,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def run_case(case: dict, model: str) -> dict:
         setup = [runtime.agent.run(text, max_steps=12) or "" for text in case.get("say", [])]
         if setup:
             runtime.agent.memory.flush_extraction(runtime.session_state)
-        stored = _facts(runtime.agent.memory) if setup else []
+        stored = _facts(runtime.agent.memory)
     finally:
         shutdown_runtime(runtime)
     place = workspace
@@ -62,11 +63,25 @@ def run_case(case: dict, model: str) -> dict:
     try:
         if case.get("personal"):
             runtime.agent.memory.enter_space(case["personal"])
-        row = _session_turn(runtime, case)
+        manager = runtime.agent.memory
+        offered = []
+        selector = manager.service.selector
+        select = selector.select
+
+        def observe(**kwargs):
+            offered.extend([kwargs["fact_manifest"], kwargs["episode_manifest"]])
+            return select(**kwargs)
+
+        selector.select = observe
+        started = time.monotonic()
+        row = _session_turn(runtime, case, all_contexts=True)
+        seconds = round(time.monotonic() - started, 2)
+        selections = [call.to_dict() for call in manager.meter.selections]
     finally:
         shutdown_runtime(runtime)
     return {"id": case["id"], **{key: row[key] for key in ("answer", "error", "calls", "context")},
-            "setup": setup, "stored": stored}
+            "setup": setup, "stored": stored, "final": row["final"], "offered": offered,
+            "selections": selections, "seconds": seconds}
 
 
 def isolated(case: dict, model: str, key: str, sign_in: SignIn | None) -> dict:
