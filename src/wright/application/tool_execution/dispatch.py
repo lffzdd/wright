@@ -445,7 +445,7 @@ class ToolDispatchService:
         except ToolCancelledError as exc:
             return ToolResult.fail(str(exc))
 
-        permission_started = time.monotonic()
+        permission_started = time.perf_counter()
         fixed_cwd = backend.cwd()
         identity = InvocationIdentity(
             self.capabilities.scope.session_id,
@@ -463,7 +463,7 @@ class ToolDispatchService:
             permission = invocation.resolution
         except Exception as exc:
             return ToolResult.fail(f"Could not authorize invocation: {exc}", data={"display_code": "permission.auth_save_failed", "display_params": {"error": str(exc)}})
-        approval_wait_ms = (time.monotonic() - permission_started) * 1_000
+        approval_wait_ms = (time.perf_counter() - permission_started) * 1_000
         self._emit_lifecycle("permission_decision", {
             "tool_name": effective_call.name,
             "tool_call_id": effective_call.id,
