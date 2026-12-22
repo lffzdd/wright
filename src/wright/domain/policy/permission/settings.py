@@ -6,8 +6,9 @@ import re
 import shlex
 from dataclasses import dataclass, field, fields
 from fnmatch import fnmatch
+from itertools import product
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from ...model.tool_names import SHELL, canonical_tool_name
@@ -161,11 +162,11 @@ def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> boo
     if any(fnmatch(segment, pattern) for segment in analysis.segments or (command,)):
         return True
     programs = _deny_candidates(command)
-    return programs is None or any(fnmatch(text, pattern) for text in programs)
+    return programs is None or any(_spelling_matches(text, pattern) for text in programs)
 
 
-_CONTROL_WORDS = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}", "!", "time"})
-_PREFIX_COMMANDS = frozenset({"env", "command", "builtin", "exec", "nohup", "nice", "ionice", "time", "timeout", "sudo", "doas", "su", "xargs", "stdbuf", "setsid", "caffeinate"})
+_CONTROL_WORDS = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}", "!"})
+_PREFIX_COMMANDS = frozenset({"env", "command", "builtin", "exec", "nohup", "nice", "ionice", "time", "timeout", "sudo", "doas", "su", "xargs", "stdbuf", "setsid", "caffeinate", "coproc"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _READS_COMMANDS = _SHELLS | {"eval", "source", ".", "ssh", "su", "sudo", "doas"}
 _GIT_VALUE_OPTIONS = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"})
@@ -176,228 +177,576 @@ def _program_name(word: str) -> str:
     return name[:-4] if name.lower().endswith(".exe") else name
 
 
-_HEREDOC = re.compile(r"<<(?P<tabs>-?)[ \t]*(?P<quote>['\"]?)(?P<end>[A-Za-z0-9_]+)(?P=quote)(?=[\s;|&<>]|$)")
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
+_HEREDOC = re.compile(r"<<(?P<tabs>-?)[ \t]*(?P<quote>['\"]?)(?P<end>[A-Za-z0-9_]+)(?P=quote)(?=[ \t\n;|&<>]|$)")
+# Stands in a word for text known only at runtime: any characters, or none.
+_UNKNOWN = "\ufdd0"
+# Arithmetic whose end is certain; its words are still read as commands.
+_ARITHMETIC = re.compile(
+    r"\(\((?:[^()'\"\\`#\n$]|\$[A-Za-z0-9_]+|\((?:[^()'\"\\`#\n$]|\$[A-Za-z0-9_]+)*\))*\)\)"
+)
+_PLAIN_PARAMETER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*?$!#-])\}")
+# No ${!x}, ${x@P} or computed subscript and offset: their values may run as code.
+_PARAMETER = re.compile(
+    r"\$\{(?:#[A-Za-z_][A-Za-z0-9_]*(?:\[[@*]\])?(?=\})"
+    r"|(?:[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[@*]|[0-9]+)\])?|[0-9]+|[@*])"
+    r"(?:(?=\})|:?[-=?+]|%%?|##?|/[/#%]?|\^\^?|,,?|:(?: ?-)?[0-9]+(?::[0-9]+)?(?=\})))"
+)
+_PARAMETER_TEXT = re.compile(r"[^'\"\\`$#{}()<>\n]*")
+_ANSI_QUOTED = re.compile(r"\$'((?:[^'\\]|\\[^'])*)'")
+_ANSI_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}
+_MAX_NESTING = 8
+_MAX_SUBSTITUTIONS = 100
 
 
-def _heredoc_body(command: str, index: int, heredoc: re.Match[str]) -> tuple[str, int] | None:
-    """The lines from ``index`` up to the end marker, and where the next line starts."""
-    start = index
-    while index < len(command):
-        newline = command.find("\n", index)
-        stop = len(command) if newline < 0 else newline
-        line = command[index:stop]
-        if (line.lstrip("\t") if heredoc["tabs"] else line) == heredoc["end"]:
-            body = command[start:index]
-            # Without quotes around the marker the shell runs substitutions in the text.
-            if not heredoc["quote"] and ("$(" in body or "`" in body or "\\\n" in body):
+class _Unclear(Exception):
+    """What the command runs cannot be told from its text."""
+
+
+class _Word(NamedTuple):
+    text: str
+    dynamic: bool = False  # changes at runtime
+    splits: bool = False  # has unknown text outside quotes: may be several words, or none
+
+
+@dataclass
+class _Commands:
+    """The commands of one shell and, in ``inner``, of the substitutions in them."""
+
+    entries: list[tuple[_Word, ...]] = field(default_factory=list)
+    # The text of here-documents and here-strings: input, not commands.
+    bodies: list[str] = field(default_factory=list)
+    inner: list[_Commands] = field(default_factory=list)
+
+    def nested(self) -> list[_Commands]:
+        return [level for child in self.inner for level in (child, *child.nested())]
+
+
+def _legacy_end(
+    text: str, index: int, opening: str, *, comments: bool, braces: bool, escapes: bool = True, depth: int = 0,
+) -> int | None:
+    """Where bash 3.2 sees the end of a quote or bracket opened before ``index``.
+
+    It counts quotes and brackets without reading the commands between them, so
+    an apostrophe in a here-document opens a quote. Whether it skips comments,
+    and ``${ }`` and ``$[ ]`` as a whole, differs between its passes over the
+    text. None if it finds no end, which it reports as a syntax error.
+    """
+    if depth > 4 * _MAX_NESTING:
+        raise _Unclear
+    closing = {"(": ")", "{": "}", "[": "]"}.get(opening, opening)
+    start, count, dollar = index, 1, False
+    while index < len(text):
+        char = text[index]
+        if comments and opening == "(" and char == "#" and (index == start or text[index - 1] in " \t\n"):
+            newline = text.find("\n", index)
+            if newline < 0:
                 return None
-            return body, stop
-        index = stop + 1
+            index = newline
+            continue
+        if char == "\\" and escapes:
+            index += 2
+            dollar = False
+            continue
+        if char == closing:
+            count -= 1
+            index += 1
+            if not count:
+                return index
+            dollar = False
+            continue
+        nests = (char in "'\"`" and opening != closing) or (char == "`" and opening == '"')
+        if nests or (dollar and char in ("({[" if braces else "(") and opening not in "'`"):
+            end = _legacy_end(
+                text, index + 1, char, comments=comments, braces=braces,
+                escapes=char != "'" or dollar, depth=depth + 1,
+            )
+            if end is None:
+                return None
+            index = end
+            dollar = False
+            continue
+        if char == opening and opening != "{":
+            count += 1
+        dollar = char == "$" and not dollar
+        index += 1
     return None
 
 
-def _shell_words(
-    command: str, bodies: list[str] | None = None,
-) -> tuple[tuple[tuple[str, bool], ...], ...] | None:
-    """Split as bash does into commands of (word, changes at runtime); None if unclear.
+class _ShellReader:
+    """Reads a command as bash does; raises ``_Unclear`` where versions or readings may differ."""
 
-    The text of here-documents and here-strings is input, not commands; it is
-    added to ``bodies``.
-    """
-    if "\r" in command:
-        return None
-    pending: list[re.Match[str]] = []
-    # Inside (( )), $[ ] and a[ ] the sign << shifts a number instead of starting a here-document.
-    brackets = False
-    commands: list[tuple[tuple[str, bool], ...]] = []
-    words: list[tuple[str, bool]] = []
-    word: list[str] = []
-    started = dynamic = skip_target = here_string = False
-    quote = ""
-    index, length = 0, len(command)
+    def __init__(self, text: str, nesting: int = 0, budget: list[int] | None = None) -> None:
+        if "\r" in text or _UNKNOWN in text or nesting > _MAX_NESTING:
+            raise _Unclear
+        self.text = text
+        self.index = 0
+        self.nesting = nesting
+        self.budget = [_MAX_SUBSTITUTIONS] if budget is None else budget
 
-    def end_word() -> None:
-        nonlocal started, dynamic, skip_target, here_string
-        if started:
-            if not skip_target:
-                words.append(("".join(word), dynamic))
-            elif here_string and bodies is not None:
-                bodies.append("".join(word))
-            skip_target = here_string = False
-        word.clear()
-        started = dynamic = False
+    def commands(self, *, substitution: bool = False) -> _Commands:
+        """The commands up to the end, or up to the ``)`` that ends a substitution."""
+        text, length = self.text, len(self.text)
+        level = _Commands()
+        pending: list[re.Match[str]] = []
+        # Inside (( )) and a[ ] the sign << shifts a number instead of starting a here-document.
+        brackets = False
+        parentheses = 0
+        words: list[_Word] = []
+        word: list[str] = []
+        started = dynamic = splits = skip_target = here_string = False
 
-    def end_operand() -> None:
-        """End the word before < or >; a number there is a file descriptor, unless it is a target."""
-        nonlocal started
-        if not skip_target and "".join(word).isdigit():
+        def end_word() -> None:
+            nonlocal started, dynamic, splits, skip_target, here_string
+            if started:
+                value = "".join(word)
+                if not skip_target:
+                    # A lone [ or [[ is a program, not a file pattern.
+                    words.append(_Word(value, dynamic and value not in ("[", "[["), splits))
+                elif here_string:
+                    level.bodies.append(value)
+                skip_target = here_string = False
             word.clear()
-            started = False
-        end_word()
+            started = dynamic = splits = False
 
-    def end_command() -> None:
-        end_word()
-        if words:
-            commands.append(tuple(words))
-            words.clear()
-
-    while index < length:
-        char = command[index]
-        following = command[index + 1] if index + 1 < length else ""
-        if pending and ((quote and char == "\n") or (char == "\\" and following == "\n")):
-            return None  # where the text of the here-document starts is unclear
-        brackets = brackets or (not quote and char in "([")
-        if quote == "'":
-            if char == "'":
-                quote = ""
-            else:
-                word.append(char)
-        elif char == "\\":
-            if not following:
-                return None
-            if following == "\n":  # the line goes on; this adds nothing to the word
-                index += 2
-                continue
-            if not quote or following in '"\\$`':
-                word.append(following)
-            elif quote:
-                word.append(char + following)
-            started = True
-            index += 2
-            continue
-        elif char == "`" or (char == "$" and following in "({"):
-            return None
-        elif char == "$":
-            dynamic = started = True
-            word.append(char)
-        elif quote == '"':
-            if char == '"':
-                quote = ""
-            else:
-                word.append(char)
-        elif char in "\"'":
-            quote = char
-            started = True
-        elif char.isspace() and char != "\n":
+        def end_operand() -> None:
+            """End the word before < or >; a number there is a file descriptor, unless it is a target."""
+            nonlocal started
+            if not skip_target and "".join(word).isdigit():
+                word.clear()
+                started = False
             end_word()
-        elif char == "#" and not started:
-            while index < length and command[index] != "\n":
-                index += 1
-            continue
-        elif char in "<>" or (char == "&" and following == ">"):
-            if following == "(" :
-                return None
-            if command.startswith("<<", index) and not command.startswith("<<<", index):
-                heredoc = _HEREDOC.match(command, index)
-                if heredoc is None or brackets:
-                    return None
+
+        def end_command() -> None:
+            end_word()
+            if words:
+                if substitution and any(item.text == "case" for item in words):
+                    raise _Unclear  # its patterns end in ) as well
+                level.entries.append(tuple(words))
+                words.clear()
+
+        def inside_brackets() -> bool:
+            """Whether a[ or [[ is still open, where ) and # may be plain text."""
+            current = [*(item.text for item in words), "".join(word)]
+            return any(re.match(r"[A-Za-z_][A-Za-z0-9_]*\[[^\]]*$", item) for item in current) or (
+                "[[" in current and "]]" not in current
+            )
+
+        while self.index < length:
+            begin = self.index
+            char = text[begin]
+            following = text[begin + 1] if begin + 1 < length else ""
+            brackets = brackets or char in "(["
+            if char == "\\":
+                if not following:
+                    raise _Unclear
+                self.index += 2
+                if following == "\n":  # the line goes on; this adds nothing to the word
+                    if pending or (begin and text[begin - 1] in "$<>({"):
+                        raise _Unclear  # it may join two signs into another one
+                    continue
+                word.append(following)
+                started = True
+            elif char == "'":
+                end = text.find("'", begin + 1)
+                if end < 0:
+                    raise _Unclear
+                word.append(text[begin + 1:end])
+                started = True
+                self.index = end + 1
+            elif char == '"':
+                self.index += 1
+                value = self.quoted(level, '"')
+                word.append(value)
+                started = True
+                dynamic = dynamic or "$" in value or _UNKNOWN in value
+            elif char in "$`":
+                value = self.expansion(level, quoted=False)
+                word.append(value)
+                started = True
+                dynamic = dynamic or "$" in value or _UNKNOWN in value
+                splits = splits or _UNKNOWN in value
+            elif char in " \t":
+                end_word()
+                self.index += 1
+            elif char == "#" and not started:
+                if substitution or parentheses or inside_brackets():
+                    raise _Unclear
+                while self.index < length and text[self.index] != "\n":
+                    self.index += 1
+            elif char in "<>" or (char == "&" and following == ">"):
+                if following == "(":
+                    raise _Unclear
+                if text.startswith("<<", begin) and not text.startswith("<<<", begin):
+                    heredoc = _HEREDOC.match(text, begin)
+                    if heredoc is None or brackets:
+                        raise _Unclear
+                    end_operand()
+                    pending.append(heredoc)
+                    self.index = heredoc.end()
+                    continue
                 end_operand()
-                pending.append(heredoc)
-                index = heredoc.end()
-                continue
-            end_operand()
-            here_string = command.startswith("<<<", index)
-            index += 1
-            while index < length and command[index] in "<>&|":
+                here_string = text.startswith("<<<", begin)
+                self.index += 1
+                while self.index < length and text[self.index] in "<>&|":
+                    self.index += 1
+                skip_target = True
+            elif char in ";&|()\n":
+                if char == "(":
+                    if following == "(" and not _ARITHMETIC.match(text, begin):
+                        raise _Unclear
+                    parentheses += 1
+                elif char == ")" and parentheses:
+                    parentheses -= 1
+                elif char == ")" and substitution:
+                    if pending or inside_brackets():
+                        raise _Unclear
+                    end_command()
+                    self.index += 1
+                    return level
+                end_command()
+                self.index += 1
+                if char == "\n" and pending:
+                    for heredoc in pending:
+                        self.heredoc(level, heredoc, substitution)
+                    pending.clear()
+            else:
+                if char in "*?[" or (char == "{" and following not in " \t\n"):
+                    dynamic = True
+                word.append(char)
+                started = True
+                self.index += 1
+            if pending and "\n" in text[begin:self.index]:
+                raise _Unclear  # where the text of the here-document starts is unclear
+        if pending or substitution:
+            raise _Unclear
+        end_command()
+        return level
+
+    def quoted(self, level: _Commands, end: str) -> str:
+        """The text up to the closing double quote, or all of a here-document when ``end`` is empty."""
+        text, parts = self.text, []
+        while self.index < len(text):
+            char = text[self.index]
+            if char == end:
+                self.index += 1
+                return "".join(parts)
+            if char == "\\":
+                following = text[self.index + 1:self.index + 2]
+                if following in ("$", "`", "\\") or (following and following == end):
+                    parts.append(following)
+                elif following != "\n":
+                    parts.append(char + following)
+                self.index += 2
+            elif char in "$`":
+                parts.append(self.expansion(level, quoted=True))
+            else:
+                parts.append(char)
+                self.index += 1
+        if end:
+            raise _Unclear
+        return "".join(parts)
+
+    def heredoc(self, level: _Commands, heredoc: re.Match[str], substitution: bool) -> None:
+        """Read the lines up to the end marker into ``level``."""
+        text, start = self.text, self.index
+        while self.index < len(text):
+            begin = self.index
+            newline = text.find("\n", begin)
+            stop = len(text) if newline < 0 else newline
+            line = text[begin:stop]
+            if heredoc["tabs"]:
+                line = line.lstrip("\t")
+            self.index = stop + 1
+            if line == heredoc["end"]:
+                body = text[start:begin]
+                # Without quotes around the marker the shell runs substitutions in the text.
+                if not heredoc["quote"]:
+                    if "\\\n" in body:
+                        raise _Unclear
+                    body = _ShellReader(body, self.nesting, self.budget).quoted(level, "")
+                level.bodies.append(body)
+                return
+            if substitution and line.startswith(heredoc["end"]):
+                raise _Unclear  # some versions end the text at "EOF)"
+        raise _Unclear
+
+    def expansion(self, level: _Commands, *, quoted: bool) -> str:
+        """Read what starts with $ or a backtick; the commands in it go to ``level.inner``."""
+        text, begin = self.text, self.index
+        following = text[begin + 1:begin + 2]
+        if text[begin] == "`":
+            return self.backticks(level, quoted)
+        if following == "(":
+            self.budget[0] -= 1
+            if self.budget[0] < 0 or self.nesting >= _MAX_NESTING or text.startswith("$((", begin):
+                raise _Unclear
+            self.index += 2
+            self.nesting += 1
+            level.inner.append(self.commands(substitution=True))
+            self.nesting -= 1
+            for comments, braces in product((False, True), repeat=2):
+                if _legacy_end(text, begin + 2, "(", comments=comments, braces=braces) not in (None, self.index):
+                    raise _Unclear
+            return _UNKNOWN
+        if following == "{":
+            plain = _PLAIN_PARAMETER.match(text, begin)
+            if plain:
+                self.index = plain.end()
+                return "$" + plain[1]
+            parameter = _PARAMETER.match(text, begin)
+            if parameter is None:
+                raise _Unclear
+            self.index = parameter.end()
+            while True:
+                operand = _PARAMETER_TEXT.match(text, self.index)
+                self.index = operand.end() if operand else self.index
+                char = text[self.index:self.index + 1]
+                if char == "}":
+                    self.index += 1
+                    return _UNKNOWN
+                if char not in ("$", "`") or text.startswith("$'", self.index) or text.startswith('$"', self.index):
+                    raise _Unclear
+                self.expansion(level, quoted=quoted)
+        if following == "[" or text.startswith("\\\n", begin + 1):
+            raise _Unclear
+        if following == "$":
+            if text[begin + 2:begin + 3] in ("(", "{", "["):
+                raise _Unclear
+            self.index += 2
+            return "$$"
+        if not quoted and following == "'":
+            ansi = _ANSI_QUOTED.match(text, begin)
+            if ansi is None:
+                raise _Unclear
+            self.index = ansi.end()
+            if any(escape not in _ANSI_ESCAPES for escape in re.findall(r"\\(.)", ansi[1], re.DOTALL)):
+                return _UNKNOWN
+            return re.sub(r"\\(.)", lambda escape: _ANSI_ESCAPES[escape[1]], ansi[1])
+        self.index += 1
+        if not quoted and following == '"':  # translated text
+            return _UNKNOWN
+        if following in ("#", "*", "?"):
+            self.index += 1
+            return "$" + following
+        return "$"
+
+    def backticks(self, level: _Commands, quoted: bool) -> str:
+        text, index, parts = self.text, self.index + 1, []
+        self.budget[0] -= 1
+        if self.budget[0] < 0:
+            raise _Unclear
+        while index < len(text) and text[index] != "`":
+            if text[index] == "\\":
+                following = text[index + 1:index + 2]
+                if quoted and following == '"':
+                    raise _Unclear
+                parts.append(following if following in ("$", "`", "\\") else "\\" + following)
+                index += 2
+            else:
+                parts.append(text[index])
                 index += 1
-            skip_target = True
-            continue
-        elif char in ";&|()\n":
-            end_command()
-            if char == "\n" and pending:
-                index += 1
-                for heredoc in pending:
-                    found = _heredoc_body(command, index, heredoc)
-                    if found is None:
-                        return None
-                    if bodies is not None:
-                        bodies.append(found[0])
-                    index = found[1] + 1
-                pending.clear()
-                continue
-        else:
-            if char in "*?[" or (char == "{" and not started and following not in " \t"):
-                dynamic = True
-            word.append(char)
-            started = True
-        index += 1
-    if quote or pending:
-        return None
-    end_command()
-    return tuple(commands)
+        if index >= len(text):
+            raise _Unclear
+        self.index = index + 1
+        level.inner.append(_ShellReader("".join(parts), self.nesting + 1, self.budget).commands())
+        return _UNKNOWN
 
 
-def _deny_candidates(command: str, depth: int = 0) -> tuple[str, ...] | None:
+def _deny_candidates(command: str) -> tuple[str, ...] | None:
     """Every spelling a deny rule should see; None when the program cannot be known.
 
-    Names programs through paths, quoting, wrappers and ``sh -c``. Code a program
-    runs for itself (``python -c``, or a here-document given to it) stays outside
-    what command text can show; one that a shell may run is searched as well.
+    Names programs through paths, quoting, wrappers, substitutions and ``sh -c``.
+    ``_UNKNOWN`` in a spelling stands for any text. Code a program runs for itself
+    (``python -c``, or a here-document given to it) stays outside what command
+    text can show; one that a shell may run is searched as well.
     """
-    bodies: list[str] = []
-    parsed = _shell_words(command, bodies)
-    if parsed is None or depth > 3:
+    try:
+        return tuple(_spellings(command, 0))
+    except _Unclear:
         return None
+
+
+def _spellings(command: str, depth: int) -> list[str]:
+    if depth > 3:
+        raise _Unclear
+    return _level_spellings(_ShellReader(command).commands(), depth)
+
+
+def _level_spellings(level: _Commands, depth: int) -> list[str]:
     result: list[str] = []
-    if any(_program_name(word) in _READS_COMMANDS or dynamic for entry in parsed for word, dynamic in entry):
-        for body in bodies:
-            nested = _deny_candidates(body, depth + 1)
-            if nested is None:
-                return None
-            result.extend(nested)
-    for entry in parsed:
+    nested = level.nested()
+    own = [word for entry in level.entries for word in entry]
+    bodies: list[str] = []
+    if any(_program_name(word.text).casefold() in _READS_COMMANDS for item in (level, *nested) for entry in item.entries for word in entry):
+        bodies = [body for item in (level, *nested) for body in item.bodies]
+    elif any(word.dynamic for word in own):
+        bodies = level.bodies
+    for body in bodies:
+        result.extend(_spellings(body, depth + 1))
+    # A shell that reads its commands from a pipe may be given the unknown text.
+    if any(_UNKNOWN in word.text for word in own) and any(_reads_input(entry) for entry in level.entries):
+        raise _Unclear
+    for entry in level.entries:
         index = 0
-        while index < len(entry) and (
-            entry[index][0] in _CONTROL_WORDS
-            or (not entry[index][1] and re.match(r"^[A-Za-z_][A-Za-z0-9_]*\+?=", entry[index][0]))
-        ):
+        while index < len(entry) and (entry[index].text in _CONTROL_WORDS or _ASSIGNMENT.match(entry[index].text)):
             index += 1
-        if index == len(entry):
+        if index < len(entry) and entry[index].text == "function":
+            index += 2
+            while index < len(entry) and entry[index].text in _CONTROL_WORDS:
+                index += 1
+        if index >= len(entry):
             continue
-        if entry[index][1]:
-            return None
-        nested = _command_spellings(tuple(item[0] for item in entry[index:]), depth)
-        if nested is None:
-            return None
-        result.extend(nested)
-    return tuple(result)
+        if entry[index].dynamic:
+            raise _Unclear
+        result.extend(_command_spellings(entry[index:], depth))
+    for child in level.inner:
+        result.extend(_level_spellings(child, depth))
+    return result
 
 
-def _command_spellings(argv: tuple[str, ...], depth: int) -> tuple[str, ...] | None:
-    name = _program_name(argv[0])
+def _reads_input(entry: tuple[_Word, ...]) -> bool:
+    """Whether this may be a shell without a script or ``-c``."""
+    names = [_program_name(word.text).casefold() for word in entry if word.text not in _CONTROL_WORDS and not _ASSIGNMENT.match(word.text)]
+    if not names or names[0] not in _SHELLS | _PREFIX_COMMANDS or not _SHELLS.intersection(names):
+        return False
+    operands = [name for name in names if not name.startswith("-")]
+    return operands[-1] in _SHELLS or "-s" in names
+
+
+def _join(name: str, arguments: tuple[_Word, ...]) -> str:
+    # A word that may vanish takes the space before it along.
+    return name + "".join(
+        word.text if word.splits and word.text.startswith(_UNKNOWN) else " " + word.text for word in arguments
+    )
+
+
+def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
+    if _UNKNOWN in argv[0].text:
+        raise _Unclear
+    name = _program_name(argv[0].text)
     arguments = argv[1:]
     if name == "git":
-        rest = list(arguments)
-        while rest and rest[0].startswith("-"):
-            rest = rest[2:] if rest[0] in _GIT_VALUE_OPTIONS else rest[1:]
-        arguments = tuple(rest)
-    joined = " ".join((name, *arguments))
-    # The trailing space lets `rm *` see a bare `rm`, whose arguments may come from a pipe.
-    result = [" ".join(argv), joined, joined + " "]
-    if name in _PREFIX_COMMANDS:
-        for start in range(1, len(argv)):
-            word = argv[start]
-            if not word.startswith("-") and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
-                nested = _command_spellings(argv[start:], depth)
-                if nested is None:
-                    return None
-                result.extend(nested)
-    if name == "eval":
-        nested = _deny_candidates(" ".join(arguments), depth + 1)
-        if nested is None:
-            return None
-        result.extend(nested)
-    if name in _SHELLS:
-        for position, word in enumerate(arguments):
-            if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word):
-                if position + 1 >= len(arguments):
-                    return None
-                nested = _deny_candidates(arguments[position + 1], depth + 1)
-                if nested is None:
-                    return None
-                result.extend(nested)
+        while arguments and arguments[0].text.startswith(("-", _UNKNOWN)):
+            takes_value = arguments[0].text in _GIT_VALUE_OPTIONS
+            if _UNKNOWN in arguments[0].text or (takes_value and len(arguments) > 1 and arguments[1].splits):
+                arguments = (_Word(_UNKNOWN, True, True),)  # any subcommand may follow
                 break
-    return tuple(result)
+            arguments = arguments[2 if takes_value else 1:]
+    joined = _join(name, arguments)
+    # The trailing space lets `rm *` see a bare `rm`, whose arguments may come from a pipe.
+    result = [_join(argv[0].text, argv[1:]), joined, joined + " "]
+    if name != name.casefold():  # macOS finds `rm` under `RM` as well
+        result.extend(_command_spellings((_Word(name.casefold()), *argv[1:]), depth))
+    if name in _PREFIX_COMMANDS:
+        result.extend(_prefixed_spellings(name, argv, depth))
+    if name == "eval":
+        text = arguments[1:] if arguments and arguments[0].text == "--" else arguments
+        result.extend(_spellings(" ".join(word.text for word in text), depth + 1))
+    if name == "trap":
+        handler = next((word.text for word in arguments if not word.text.startswith("-")), "")
+        result.extend(_spellings(handler, depth + 1))
+    if name in _SHELLS:
+        result.extend(_shell_spellings(arguments, depth))
+    return result
+
+
+def _prefixed_spellings(name: str, argv: tuple[_Word, ...], depth: int) -> list[str]:
+    """The program that ``env``, ``sudo`` and the like run may start at any word."""
+    result: list[str] = []
+    if name == "su" and any(_UNKNOWN in word.text for word in argv):
+        raise _Unclear
+    # Up to the word that is certainly the program, an unknown one could be it.
+    found = name == "command" and len(argv) > 1 and argv[1].text in ("-v", "-V")
+    variable = option = covered = False
+    operands = 1 if name in ("timeout", "coproc") else 0
+    for start in range(1, len(argv)):
+        word = argv[start]
+        unknown = _UNKNOWN in word.text
+        assignment = _ASSIGNMENT.match(word.text)
+        if unknown and not found and (word.splits or not assignment):
+            raise _Unclear
+        if word.text.startswith("-") or assignment:
+            option = not assignment
+            continue
+        if not unknown and not covered:
+            result.extend(_command_spellings(argv[start:], depth))
+            covered = _program_name(word.text) in _PREFIX_COMMANDS  # it spells the later ones itself
+        if word.dynamic and not found and not option and not operands:
+            raise _Unclear
+        variable = variable or word.dynamic
+        if not option and word.text not in _CONTROL_WORDS:
+            found = found or not operands
+            operands = 0
+        option = False
+    if variable and not found:
+        raise _Unclear
+    return result
+
+
+def _shell_spellings(arguments: tuple[_Word, ...], depth: int) -> list[str]:
+    result: list[str] = []
+    commands = option = False
+    for word in arguments:
+        if _UNKNOWN in word.text:
+            raise _Unclear  # may be -c, or the text after it
+        if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", word.text):
+            commands = True
+            option = word.text[-1] in "oO"
+            continue
+        if commands:
+            result.extend(_spellings(word.text, depth + 1))
+        if not word.text.startswith(("-", "+")) and not option:
+            return result  # a script, or the text of -c; the rest are its arguments
+        option = bool(re.fullmatch(r"[-+][A-Za-z]*[oO]", word.text)) or word.text in ("--rcfile", "--init-file")
+    if commands and not result:
+        raise _Unclear
+    return result
+
+
+def _pattern_items(pattern: str) -> list[str]:
+    """The pieces of an ``fnmatch`` pattern, each matching one character except ``*``."""
+    items: list[str] = []
+    index = 0
+    while index < len(pattern):
+        end = index + 1
+        if pattern[index] == "[":
+            close = index + 1
+            close += pattern.startswith("!", close)
+            close = pattern.find("]", close + pattern.startswith("]", close))
+            end = close + 1 if close >= 0 else end
+        items.append(pattern[index:end])
+        index = end
+    return items
+
+
+def _spelling_matches(text: str, pattern: str) -> bool:
+    """``fnmatch``, true as well when some value of the unknown parts would match."""
+    if _UNKNOWN not in text:
+        return fnmatch(text, pattern)
+    items = _pattern_items(pattern)
+
+    def skip_stars(positions: set[int]) -> set[int]:
+        reached = set(positions)
+        for position in sorted(positions):
+            while position < len(items) and items[position] == "*":
+                position += 1
+                reached.add(position)
+        return reached
+
+    positions = skip_stars({0})
+    for char in text:
+        if char == _UNKNOWN:
+            positions = set(range(min(positions), len(items) + 1))
+        else:
+            positions = skip_stars({
+                position if items[position] == "*" else position + 1
+                for position in positions
+                if position < len(items) and (items[position] == "*" or fnmatch(char, items[position]))
+            })
+        if not positions:
+            return False
+    return len(items) in positions
 
 
 def direct_command_argv(command: str, *, dialect: str = "posix") -> tuple[str, ...] | None:
