@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+from wright.infrastructure.runtime.orphan_guard import WATCH
+
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="a job object ends the commands on Windows")
 
 WRIGHT = textwrap.dedent('''
@@ -96,3 +98,25 @@ def test_what_a_finished_command_left_running_on_purpose_stays(tmp_path, killed_
         assert _alive(pid)
     finally:
         os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.parametrize("shell", ["/bin/sh", "/bin/dash", "/bin/bash"])
+def test_the_watcher_works_in_every_shell_that_may_be_bin_sh(shell):
+    """It is dash on Debian and Ubuntu, bash on Fedora and macOS."""
+    if not os.path.exists(shell):
+        pytest.skip(f"no {shell} here")
+    running, finished = (
+        subprocess.Popen(["/bin/sh", "-c", "trap '' TERM; while :; do sleep 0.1; done"], start_new_session=True)
+        for _ in range(2)
+    )
+    try:
+        watcher = subprocess.Popen([shell, "-c", WATCH], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        _, errors = watcher.communicate(f"+ {running.pid}\n+ {finished.pid}\n- {finished.pid}\n".encode(), timeout=10)
+        assert errors == b""
+        assert running.wait(5) == -signal.SIGKILL
+        assert finished.poll() is None
+    finally:
+        for process in (running, finished):
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()

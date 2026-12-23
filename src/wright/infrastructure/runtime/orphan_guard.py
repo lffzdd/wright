@@ -19,7 +19,8 @@ import threading
 logger = logging.getLogger(__name__)
 
 # "+ 123" adds a process group and "- 123" removes it; end of input ends the rest.
-_WATCH = """
+# ``-s`` is the only form that dash, /bin/sh on Debian and Ubuntu, takes together with ``--``.
+WATCH = """
 groups=' '
 while read -r change group; do
   case "$change" in
@@ -27,9 +28,9 @@ while read -r change group; do
     -) case "$groups" in *" $group "*) groups="${groups%% $group *} ${groups#* $group }" ;; esac ;;
   esac
 done
-for group in $groups; do kill -TERM -- "-$group"; done
+for group in $groups; do kill -s TERM -- "-$group"; done
 [ "$groups" = ' ' ] || sleep 1
-for group in $groups; do kill -KILL -- "-$group"; done
+for group in $groups; do kill -s KILL -- "-$group"; done
 """
 
 
@@ -60,7 +61,7 @@ class OrphanGuard:
                 self._watcher.stdin.write(change.encode())
                 return
             self._watcher = subprocess.Popen(
-                ["/bin/sh", "-c", _WATCH], cwd="/", bufsize=0, start_new_session=True,
+                ["/bin/sh", "-c", WATCH], cwd="/", bufsize=0, start_new_session=True,
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
             self._watcher.stdin.write("".join(f"+ {group}\n" for group in self._groups).encode())
