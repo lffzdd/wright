@@ -27,7 +27,11 @@ native = pytest.mark.native_sandbox
 @pytest.fixture
 def home(monkeypatch):
     # Not pytest's folder: on Linux that is in /tmp, which is hidden from commands anyway.
-    path = resolved(tempfile.mkdtemp(prefix="wright-home-", dir="/var/tmp"))
+    outer = resolved(tempfile.mkdtemp(prefix="wright-home-", dir="/var/tmp"))
+    # In a folder of its own: the search for .env files also looks beside the home,
+    # where tests running at the same time keep theirs.
+    path = outer / "home"
+    path.mkdir()
     for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "KUBECONFIG", "GH_CONFIG_DIR", "HISTFILE", "CARGO_HOME"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(path))
@@ -38,7 +42,7 @@ def home(monkeypatch):
         (path / name).parent.mkdir(parents=True, exist_ok=True)
         (path / name).write_text(f"content of {name}\n")
     yield path
-    shutil.rmtree(path, ignore_errors=True)
+    shutil.rmtree(outer, ignore_errors=True)
 
 
 def grant(home: Path, *, readable=(), writable=(), files=(), blocked=(), command=""):
@@ -95,6 +99,13 @@ def test_only_env_files_nobody_opened_are_covered(home):
     assert sandbox_profile.env_files(grant(home)) == (home / "other/.env",)
     assert sandbox_profile.env_files(grant(home, files=(home / "other/.env",))) == ()
     assert sandbox_profile.env_files(grant(home, readable=(home / "other",))) == ()
+
+
+def test_an_env_file_deleted_since_the_search_is_left_out(home):
+    assert sandbox_profile.env_files(grant(home)) == (home / "other/.env",)
+    # The search is remembered for minutes; on Linux a cover needs a file to lie on.
+    (home / "other/.env").unlink()
+    assert sandbox_profile.env_files(grant(home)) == ()
 
 
 def test_a_file_replaced_by_a_link_is_no_longer_the_authorized_one(home):

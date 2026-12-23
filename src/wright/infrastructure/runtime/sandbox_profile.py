@@ -231,7 +231,8 @@ def env_files(grant: InvocationGrant) -> tuple[Path, ...]:
     around = {resolved(Path.home()), *(root.parent for root in readable if len(root.parent.parts) > 2)}
     outermost = sorted(root for root in around if not _inside(root, around - {root}))
     found = _find_env_files(tuple(outermost), int(time.monotonic() // _ENV_SEARCH_EVERY))
-    return tuple(path for path in found if not _inside(path, (*readable, *authorized_files(grant))))
+    # A file deleted since the search has nothing to cover, and covering it would fail the command.
+    return tuple(path for path in found if path.is_file() and not _inside(path, (*readable, *authorized_files(grant))))
 
 
 @lru_cache(maxsize=8)
