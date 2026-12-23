@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.file_lock import FileLock, FileLockUnavailable
 from ...domain.model.agent.control import AgentControlPlane
 from ...domain.model.scheduling import JobRun
@@ -47,6 +48,7 @@ class ProjectHostBusyError(RuntimeError):
             f"another ApplicationHost already owns {workspace_dir}. "
             "Close the other Wright process using this project, then try again."
         )
+        coded(self, "error.project_in_use", path=workspace_dir)
 
 
 @dataclass(frozen=True)

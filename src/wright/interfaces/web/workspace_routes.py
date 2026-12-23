@@ -73,6 +73,7 @@ from ...application.workspace.skill_files import (
 from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
 from .auth import BootstrapAuth
+from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 
 
@@ -223,7 +224,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.register_workspace(body.path)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 400, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 400, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/select")
     def select_workspace(body: WorkspaceSelect, request: Request) -> dict[str, Any]:
@@ -231,7 +232,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.select_workspace(body.project_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.delete("/workspaces/{registered_id}")
     def unregister_workspace(registered_id: str, request: Request) -> dict[str, Any]:
@@ -239,7 +240,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.unregister_workspace(registered_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/sessions")
     def workspace_sessions(registered_id: str, request: Request) -> list[dict[str, Any]]:
@@ -247,7 +248,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.workspace_sessions(registered_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/sessions")
     async def workspace_create_session(registered_id: str, request: Request) -> dict[str, Any]:
@@ -281,7 +282,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return snapshot
         except (RuntimeManagerError, WorkspaceCatalogError) as exc:
             status = getattr(exc, "status_code", None) or 409
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            raise HTTPException(status_code=status, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/tree")
     def workspace_tree(registered_id: str, request: Request, path: str = "") -> dict[str, Any]:
@@ -315,7 +316,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return {"results": manager._directory_for(registered_id).search_references(q)}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/search")
     def workspace_search(
@@ -428,7 +429,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 execution_mode=body.execution_mode,
             )
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/grants")
     def grants(session_id: str, request: Request) -> dict[str, Any]:
@@ -727,7 +728,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return _handle(manager, session_id).upload_document(file.filename or "file", await file.read())
         except (RuntimeManagerError, DocumentError) as exc:
             status = getattr(exc, "status_code", None) or 400
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            raise HTTPException(status_code=status, detail=error_detail(exc)) from exc
         finally:
             await file.close()
 
@@ -736,7 +737,7 @@ def _handle(manager: RuntimeManager, session_id: str):
     try:
         return manager.get(session_id)
     except RuntimeManagerError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=error_detail(exc)) from exc
 
 
 def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | None):
@@ -744,7 +745,7 @@ def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | No
     try:
         return manager.read_root(session_id, registered_id=registered_id)
     except RuntimeManagerError as exc:
-        raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
 
 def resolve_project_root(manager: RuntimeManager, registered_id: str) -> Path:

@@ -80,6 +80,9 @@ def notice_display(event_type: str, payload: dict[str, Any]) -> tuple[str, dict[
     Shared Python/TS cases live in web/src/notice-contract.json.
     """
     if event_type == "turn.failed":
+        code, params = _own_code(payload)
+        if code:
+            return code, params
         detail = payload.get("error") or payload.get("status") or "unknown error"
         return "notice.turn_failed", {"detail": str(detail)}
     if event_type == "turn.cancelled":
@@ -90,6 +93,10 @@ def notice_display(event_type: str, payload: dict[str, Any]) -> tuple[str, dict[
         return "notice.completion_another", {}
     if payload.get("kind") == "context_compact":
         return "notice.context_compact", {"count": str(int(payload.get("folded_count") or 0))}
+    return _own_code(payload)
+
+
+def _own_code(payload: dict[str, Any]) -> tuple[str, dict[str, str]]:
     code = payload.get("code")
     params = payload.get("params")
     if isinstance(code, str) and code:

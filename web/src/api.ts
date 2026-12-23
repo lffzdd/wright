@@ -8,6 +8,7 @@ import type {
   SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
+import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
 
@@ -21,6 +22,13 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public latest?: Grants) { super(message); }
 }
 
+/** The reason in an error answer. A common failure has a code, explained in the interface language. */
+async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
+  const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
+  const message = String(detail?.message ?? detail ?? response.statusText);
+  return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -28,9 +36,8 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({ detail: response.statusText }));
-    const message = String(detail.detail?.message ?? detail.detail ?? response.statusText);
-    throw new ApiError(message, response.status, detail.detail?.latest);
+    const { message, latest } = await readFailure(response);
+    throw new ApiError(message, response.status, latest);
   }
   return response.json() as Promise<T>;
 }
@@ -174,10 +181,7 @@ export const api = {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/attachments`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json();
   },
   deleteAttachment: (id: string, attachmentId: string) => json(`/api/v1/sessions/${id}/attachments/${attachmentId}`, { method: "DELETE" }),
@@ -264,10 +268,7 @@ export const api = {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/documents`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json() as Promise<{ id: string; filename: string }>;
   },
 };

@@ -12,6 +12,7 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import AttachmentError
@@ -337,11 +338,20 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
     return False, None
 
 
+def _failure_text(failure: Exception) -> str:
+    return f"{type(failure).__name__}: {failure}"
+
+
+def _failure_code(code: str, params: dict[str, str]) -> dict[str, object]:
+    """The stable code of a common failure, as every other notice carries it."""
+    return {"code": code, "params": dict(params)} if code else {}
+
+
 def _publish_turn_terminal(
     rt: WrightRuntime,
     command_id: str,
     started_turn_id: str,
-    error: str | None = None,
+    failure: Exception | None = None,
 ) -> None:
     """Publish the terminal event after the session record exists.
 
@@ -357,8 +367,9 @@ def _publish_turn_terminal(
     if run is not None:
         payload.update(run_result_fields(run, session))
     payload["message_ids"] = turn_message_ids(session)
-    if error is not None:
-        payload["error"] = error
+    if failure is not None:
+        payload["error"] = _failure_text(failure)
+        payload.update(_failure_code(*error_display(failure)))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
         return
     if rt.cancellation_event.is_set():
@@ -371,6 +382,7 @@ def _publish_turn_terminal(
         detail = getattr(run, "error", "") if run is not None else ""
         if detail:
             payload["error"] = detail
+            payload.update(_failure_code(run.error_code, run.error_params))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
 
 
@@ -485,13 +497,12 @@ def process_session_event(
             # while preparing the Run). Record and report it, but keep the
             # session alive: one bad turn must not close the conversation.
             logger.warning("turn failed outside the agent loop", exc_info=True)
-            detail = f"{type(exc).__name__}: {exc}"
             if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
-                session_state.mark_failed(error=detail)
+                session_state.mark_failed(_failure_text(exc), *error_display(exc))
                 checkpoint = getattr(rt.agent, "checkpoint", None)
                 if callable(checkpoint):
                     checkpoint()
-            _publish_turn_terminal(rt, command_id, turn_id, error=detail)
+            _publish_turn_terminal(rt, command_id, turn_id, failure=exc)
         finally:
             if token is not None:
                 reset_directory_work(token)

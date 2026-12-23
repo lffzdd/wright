@@ -26,7 +26,7 @@ from ...core.logger import get_logger
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import open_error_text, session_saved_text
 from ..commands import control_text
-from ..i18n import language_label, set_locale, t
+from ..i18n import error_text, language_label, set_locale, t
 from ..interaction import InteractionRequest
 from .blocks import (
     AssistantBlock,
@@ -502,7 +502,7 @@ class WrightTUI(App):
             try:
                 result = apply_control(self.service, action)
             except (SessionServiceError, ValueError, OSError) as exc:
-                self.renderer.on_system_notice(str(exc))
+                self.renderer.on_system_notice(error_text(exc))
                 return
             if action.name == "document":
                 self._documents.append(str(result["id"]))
@@ -531,7 +531,7 @@ class WrightTUI(App):
         try:
             self.service.submit(value, **({"document_ids": self._documents} if self._documents else {}))
         except SessionServiceError as exc:
-            self.renderer.on_system_notice(str(exc))
+            self.renderer.on_system_notice(error_text(exc))
             composer.set_text(value)
             return
         self._documents = []
@@ -584,7 +584,7 @@ class WrightTUI(App):
                 interaction_broker=InteractionHub(),
             )
         except Exception as exc:
-            self.renderer.on_system_notice(str(exc))
+            self.renderer.on_system_notice(error_text(exc))
             return
         self._show(opened)
         self.renderer.on_system_notice(
@@ -687,7 +687,7 @@ class WrightTUI(App):
             else:
                 self.service.set_model(model)
         except SessionServiceError as exc:
-            self.renderer.on_system_notice(str(exc))
+            self.renderer.on_system_notice(error_text(exc))
             return
         if model != current:
             self.renderer.on_system_notice(t("tui.model_changed", current=current, model=model))
@@ -747,7 +747,7 @@ class WrightTUI(App):
             try:
                 self.service.stage_reference(path)
             except SessionServiceError as exc:
-                self.renderer.on_system_notice(str(exc))
+                self.renderer.on_system_notice(error_text(exc))
                 return
             composer.set_text(f"{before}{path} ")
         else:
@@ -996,7 +996,7 @@ def run_tui(args: Any) -> None:
             assemble=assemble_runtime,
         )
     except SessionDirectoryError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise SystemExit(error_text(exc)) from exc
     renderer = TUIRenderer()
     hub = InteractionHub()
     try:

@@ -185,6 +185,11 @@ def _turn_end(items: list[dict[str, Any]], end: int) -> int:
     return end
 
 
+def _failure_code(run: Any) -> dict[str, Any]:
+    code = getattr(run, "error_code", "")
+    return {"code": code, "params": dict(run.error_params)} if code else {}
+
+
 def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled user turn ended.
 
@@ -216,6 +221,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
             "status": status,
             "run_id": run.run_id,
             "text": str(getattr(run, "error", "") or "") if status != "cancelled" else "",
+            **_failure_code(run),
             "order": items[end_of[position] - 1].get("order", 0) if end_of[position] else 0,
         }
     if inserts:

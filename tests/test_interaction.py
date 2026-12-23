@@ -130,7 +130,7 @@ def test_hub_close_and_cancel_release_waiting_agents():
 
 def test_fulfill_exception_unblocks_the_waiting_agent():
     class Boom(ConsolePrompter):
-        def collect_permission(self, payload):
+        def collect_permission(self, payload, cancelled=None):
             raise RuntimeError("terminal failed")
 
     hub = InteractionHub()

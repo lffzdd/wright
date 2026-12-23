@@ -714,9 +714,11 @@ class Session:
         if self.active_run() is not None:
             self.active_run().finish("failed", error="max steps reached")
 
-    def mark_failed(self, error: str = "") -> None:
-        if self.active_run() is not None:
-            self.active_run().finish("failed", error=error)
+    def mark_failed(self, error: str = "", code: str = "", params: dict[str, str] | None = None) -> None:
+        run = self.active_run()
+        if run is not None and run.status not in TERMINAL_RUN_STATUSES:
+            run.finish("failed", error=error)
+            run.error_code, run.error_params = code, dict(params or {})
 
     def mark_interrupted(self, error: str = "") -> None:
         """A run whose process stopped before it reached a terminal state."""

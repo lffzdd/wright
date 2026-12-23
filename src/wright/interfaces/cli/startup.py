@@ -8,16 +8,17 @@ from pathlib import Path
 
 from ...application.composition.settings import load_settings, model_directory
 from ...application.session.directory import SessionDirectoryError
+from ...application.session_runtime.errors import SessionServiceError
 from ...core.paths import wright_home
-from ..i18n import t
+from ..i18n import error_text, t
 
 _SHOWN_CHOICES = 5
 
 
-def open_error_text(exc: SessionDirectoryError, workspace: Path) -> str:
+def open_error_text(exc: SessionDirectoryError | SessionServiceError, workspace: Path) -> str:
     """The reason, and for a missing model what to do about it."""
-    if exc.kind != "no_model":
-        return str(exc)
+    if getattr(exc, "kind", "") != "no_model":
+        return error_text(exc)
     choices = model_directory().choices(load_settings(workspace).llm)
     if not choices:
         return t("cli.no_model", env_file=str(wright_home() / ".env"))

@@ -30,7 +30,9 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`.
+
+`error` is written for people, in the interface language. Scripts should check `error_code`, which stays the same, such as `error.key_refused`, `error.model_unreachable` or `error.session_not_found`. It is empty for other errors.
 
 `--output stream-json` reports progress as it happens, one JSON object per line. Every line has a `type`:
 

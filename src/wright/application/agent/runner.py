@@ -14,7 +14,10 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.events import (
     ContentDone,
 )
-from ...domain.model.llm.model_errors import describe_model_error
+from ...domain.model.llm.model_errors import (
+    describe_model_error,
+    model_error_display,
+)
 from ...domain.model.session import Session
 from ...domain.policy.verifier import Verifier
 from ...utils.token_counter import estimate_message_tokens
@@ -594,7 +597,8 @@ class Agent:
         self.last_error = detail
         if self.session_state.current_run_status() in {"completed", "failed", "cancelled", "interrupted"}:
             return
-        self.session_state.mark_failed(error=detail)
+        code, params = model_error_display(exc, self.session_state.model_name or "")
+        self.session_state.mark_failed(error=detail, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)

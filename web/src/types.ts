@@ -216,6 +216,9 @@ export type TimelineItem = {
   run_id?: string;
   role?: string;
   text?: string;
+  /** On a failed turn: which common failure `text` is, to explain it in the interface language. */
+  code?: string;
+  params?: Record<string, string>;
   name?: string;
   phase?: string;
   call_id?: string;

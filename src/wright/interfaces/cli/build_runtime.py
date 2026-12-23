@@ -13,6 +13,7 @@ from ...application.composition.runtime import (
     WrightRuntime,
     assemble_runtime,
 )
+from ..i18n import error_text
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
 from .args import runtime_config_from_args
@@ -44,6 +45,6 @@ def build_runtime(
             **kwargs,
         )
     except RuntimeAssemblyError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise SystemExit(error_text(exc)) from exc
     attach_renderer(runtime.publisher, renderer, session=runtime.session_state)
     return runtime
