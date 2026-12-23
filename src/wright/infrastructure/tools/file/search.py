@@ -263,7 +263,7 @@ glob_tool = Tool(
     parameters={
         "type": "object",
         "properties": {
-            "pattern": {"type": "string", "description": "Glob such as **/*.py"},
+            "pattern": {"type": "string", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}"},
             "directory": {"type": "string", "default": "."},
             "include_hidden": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},

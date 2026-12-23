@@ -4,7 +4,7 @@
 so it can be neither cancelled nor timed there, and it cannot leave out hidden
 folders before it has read them. The patterns mean the same here, except that a
 last ``**`` names everything below a folder and a last ``/`` asks for folders
-only, on every Python version.
+only, on every Python version. ``{ts,tsx}`` stands for either, as in ripgrep.
 """
 
 from __future__ import annotations
@@ -16,6 +16,62 @@ from collections.abc import Callable, Iterator
 
 # Entries of one folder between two looks at the clock and the cancellation.
 _CHECK_ENTRIES = 256
+# Patterns that braces may stand for.
+_MOST_PATTERNS = 100
+
+
+def _braces(pattern: str) -> tuple[int, int, list[str]] | None:
+    """Where the first ``{a,b}`` starts and ends, and its choices. Without a comma, braces are plain text."""
+    index = 0
+    while index < len(pattern):
+        if pattern[index] == "[":
+            index = _after_set(pattern, index)
+            continue
+        if pattern[index] == "{":
+            depth, start, choices, position = 0, index + 1, [], index
+            while position < len(pattern):
+                char = pattern[position]
+                if char == "[":
+                    position = _after_set(pattern, position)
+                    continue
+                if char == "{":
+                    depth += 1
+                elif char == "," and depth == 1:
+                    choices.append(pattern[start:position])
+                    start = position + 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        if choices:
+                            return index, position + 1, [*choices, pattern[start:position]]
+                        break
+                position += 1
+        index += 1
+    return None
+
+
+def _after_set(pattern: str, index: int) -> int:
+    """The position after a set such as ``[!{,]``, or after the bracket if it opens none."""
+    first = index + 1 + (pattern[index + 1:index + 2] == "!")
+    end = pattern.find("]", first + 1)
+    return end + 1 if end >= 0 else index + 1
+
+
+def _expand(pattern: str) -> list[str]:
+    """The patterns that ``pattern`` stands for, each once."""
+    done: dict[str, None] = {}
+    waiting = [pattern]
+    while waiting:
+        current = waiting.pop()
+        found = _braces(current)
+        if found is None:
+            done[current] = None
+        else:
+            start, end, choices = found
+            waiting.extend(current[:start] + choice + current[end:] for choice in reversed(choices))
+        if len(done) + len(waiting) > _MOST_PATTERNS:
+            raise ValueError(f"The braces in the pattern stand for more than {_MOST_PATTERNS} patterns: {pattern!r}")
+    return list(done)
 
 
 def _parts(pattern: str) -> list[re.Pattern | str | None]:
@@ -57,10 +113,16 @@ def find_paths(
     ``check`` is called throughout and may raise to end the search, ``unreadable``
     for every folder that cannot be listed. For ``root`` itself that is an error.
     """
-    parts, folders_only = _parts(pattern), pattern.endswith("/")
-    last = len(parts) - 1
+    # The parts of all patterns in a row, so that one walk through the tree serves them all.
+    parts: list[re.Pattern | str | None] = []
+    starts: set[int] = set()
+    lasts: dict[int, bool] = {}  # the last part of each pattern, and whether it asks for folders only
+    for one in _expand(pattern):
+        starts.add(len(parts))
+        parts.extend(_parts(one))
+        lasts[len(parts) - 1] = one.endswith("/")
     # Folders to visit, each with the parts of the pattern that its entries may match.
-    waiting: list[tuple[str, set[int]]] = [(root, {0})]
+    waiting: list[tuple[str, set[int]]] = [(root, starts)]
     while waiting:
         check()
         folder, positions = waiting.pop()
@@ -69,18 +131,18 @@ def find_paths(
                 position += 1
                 positions.add(position)
         below: dict[str, set[int]] = {}
-        found: list[str] = []
+        found: set[str] = set()
         for position in positions:
             name = parts[position]
             if not isinstance(name, str) or (name.startswith(".") and not include_hidden):
                 continue
             # Asked of the file system, which decides whether case matters.
             path = os.path.join(folder, name)
-            if position < last:
+            if position not in lasts:
                 if os.path.isdir(path):
                     below.setdefault(name, set()).add(position + 1)
-            elif os.path.isdir(path) if folders_only else os.path.lexists(path):
-                found.append(name)
+            elif os.path.isdir(path) if lasts[position] else os.path.lexists(path):
+                found.add(name)
         patterns = [position for position in positions if not isinstance(parts[position], str)]
         if patterns:
             try:
@@ -97,9 +159,9 @@ def find_paths(
                                 if _is_folder(entry, follow=False):
                                     below.setdefault(name, set()).add(position)
                             elif expression.match(name):
-                                if position == last:
-                                    if not folders_only or _is_folder(entry, follow=True):
-                                        found.append(name)
+                                if position in lasts:
+                                    if not lasts[position] or _is_folder(entry, follow=True):
+                                        found.add(name)
                                 elif _is_folder(entry, follow=True):
                                     below.setdefault(name, set()).add(position + 1)
             except (FileNotFoundError, NotADirectoryError):

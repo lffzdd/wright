@@ -325,6 +325,37 @@ def test_glob_finds_what_pathlib_finds(tmp_path):
     assert everything == {path.value for path in backend.find_paths(backend.resolve_path("."), "src/**/*")}
 
 
+@pytest.mark.parametrize(("pattern", "expected"), [
+    ("**/*.{ts,tsx}", {"src/a.ts", "src/b.tsx", "src/deep/c.ts"}),
+    ("{src,docs}/*.{ts,md}", {"src/a.ts", "docs/d.md"}),
+    ("{docs,src/deep}/*", {"docs/d.md", "src/deep/c.ts"}),
+    ("src/{a,{b,none}}.ts{,x}", {"src/a.ts", "src/b.tsx"}),
+    ("{src,src/deep,sr[c]}/", {"src", "src/deep"}),
+    ("{src/,docs/d.md}", {"src", "docs/d.md"}),
+    ("src/{a.ts,a.ts,*.ts}", {"src/a.ts"}),
+    ("{src,**}/a.ts", {"src/a.ts"}),
+    ("odd/{x}.txt", {"odd/{x}.txt"}),  # no comma: the name itself
+    ("odd/[{]x[}].txt", {"odd/{x}.txt"}),
+    ("odd/{y", {"odd/{y"}),
+])
+def test_glob_takes_choices_in_braces(tmp_path, pattern, expected):
+    for name in ("src/a.ts", "src/b.tsx", "src/deep/c.ts", "src/e.py", "docs/d.md", "odd/{x}.txt", "odd/{y"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x")
+    backend = local.LocalExecutionBackend(tmp_path, lambda: tmp_path)
+    root = backend.resolve_path(".")
+    found = [os.path.relpath(path.value, root.value).replace(os.sep, "/") for path in backend.find_paths(root, pattern)]
+    assert len(found) == len(set(found))
+    assert set(found) == expected
+
+
+@pytest.mark.parametrize("pattern", ["{a,b}" * 7, "{src,..}/x", "{.,x}./x", "{/etc,src}/*"])
+def test_braces_do_not_get_a_glob_out_of_its_folder_or_out_of_hand(tmp_path, runtime, pattern):
+    result = glob_files(pattern, runtime=runtime)
+    assert not result.ok
+    assert "pattern" in result.err
+
+
 def test_a_text_file_too_large_to_load_is_refused_with_a_way_on(tmp_path, runtime, monkeypatch):
     (tmp_path / "huge.log").write_text("line\n" * 1000)
     monkeypatch.setattr(read_module, "MAX_TEXT_BYTES", 1000)
