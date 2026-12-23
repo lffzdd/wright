@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import errno
 import json
 import os
@@ -18,7 +20,6 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
-from itertools import islice
 from pathlib import Path
 
 from ...core.temp_files import private_directory
@@ -27,9 +28,22 @@ from ...domain.gateway.runtime_types import (
     ExecutionPath,
     FileMetadata,
     SearchMatch,
+    SearchSkips,
 )
 from .orphan_guard import orphan_guard
+from .path_glob import find_paths
 from .process_group import OwnedProcessGroup
+
+# Files searched by one rg. The first group is small, so that a common pattern
+# is answered at once; later ones save starting it hundreds of times.
+_FIRST_BATCH, _BATCH = 128, 512
+# Windows takes 32,767 characters for a whole command line.
+_BATCH_CHARS = 24_000 if os.name == "nt" else 200_000
+# One line of rg's output. It holds the whole matching line and every match in it,
+# which for a minified file can be hundreds of megabytes.
+_MAX_EVENT_BYTES = 32_000_000
+# As much as Git looks at to tell a binary file.
+_BINARY_HEAD = 8_000
 
 
 @lru_cache(maxsize=1024)
@@ -65,6 +79,19 @@ def _have_no_links(prefixes: tuple[str, ...]) -> bool:
         except ValueError:
             return False
     return True
+
+
+def _leads_straight(folder: str, known: dict[str, bool]) -> bool:
+    """Whether an absolute path is in plain form and has no link in it. ``known`` keeps the folders above for a group."""
+    if folder not in known:
+        above, slash, name = folder.rpartition("/")
+        known[folder] = bool(slash) and name not in {"", ".", ".."} and _leads_straight(above, known) and _have_no_links((folder,))
+    return known[folder]
+
+
+def _metadata_of(status: os.stat_result) -> FileMetadata:
+    kind = "file" if stat.S_ISREG(status.st_mode) else "directory" if stat.S_ISDIR(status.st_mode) else "other"
+    return FileMetadata(kind, status.st_size, status.st_mtime_ns)
 
 
 class LocalProcessHandle:
@@ -225,6 +252,29 @@ class LocalExecutionBackend:
             _shared_prefixes(tuple(path.value for path in paths))
         )
 
+    def look_at(self, paths: list[ExecutionPath]) -> list[DirectoryEntry]:
+        """``revalidate_path`` and ``metadata`` for a group, asking the disk once about a folder they share."""
+        known: dict[str, bool] = {"": True}
+        return [self._look_at(path, known) for path in paths]
+
+    def _look_at(self, path: ExecutionPath, known: dict[str, bool]) -> DirectoryEntry:
+        folder, _, name = path.value.rpartition("/")
+        if os.name != "nt" and path.environment_id == self.environment_id and name not in {"", ".", ".."} \
+                and _leads_straight(folder, known):
+            try:
+                status = os.lstat(path.value)
+                if not stat.S_ISLNK(status.st_mode):
+                    return DirectoryEntry(path, _metadata_of(status))
+            except FileNotFoundError:
+                return DirectoryEntry(path, FileMetadata("missing"))
+            except (OSError, ValueError):
+                pass
+        current = self.revalidate_path(path)
+        try:
+            return DirectoryEntry(current, self.metadata(current))
+        except OSError:
+            return DirectoryEntry(current, FileMetadata("other"))
+
     def display_path(self, path: ExecutionPath) -> str:
         resolved = self.revalidate_path(path)
         try:
@@ -269,17 +319,33 @@ class LocalExecutionBackend:
     def ensure_directory(self, path: ExecutionPath) -> None:
         self._local(path).mkdir(parents=True, exist_ok=True)
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]:
-        root = self._local(path)
-        for child in root.iterdir():
-            execution_path = self._path_from_local(child)
-            yield DirectoryEntry(execution_path, self.metadata(execution_path))
-
     def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]:
+        """What a deny rule covers, for the sandbox: without a time limit and with hidden files."""
         root = self._local(path)
         for child in root.glob(pattern):
             execution_path = self._path_from_local(child)
             yield DirectoryEntry(execution_path, self.metadata(execution_path))
+
+    def find_paths(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> Iterable[ExecutionPath]:
+        """Paths as they are spelled in the tree: a link is not followed to its target here."""
+        def unreadable():
+            if skips is not None:
+                skips.unreadable += 1
+
+        for found in find_paths(
+            str(self._local(path)), pattern, include_hidden=include_hidden, unreadable=unreadable,
+            check=lambda: _check_search_controls(deadline, cancellation_check),
+        ):
+            yield ExecutionPath(self.environment_id, found)
 
     def iter_search_candidates(
         self,
@@ -288,6 +354,7 @@ class LocalExecutionBackend:
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]:
         root = self._local(path)
         if root.is_file():
@@ -304,35 +371,19 @@ class LocalExecutionBackend:
             argv.extend(("--glob", glob))
         argv.extend(("--", str(root)))
         process = _start_rg(argv)
+        listed = False
         try:
-            pending = bytearray()
             stderr = bytearray()
-            for stream_name, chunk in _iter_rg_chunks(
-                process,
-                deadline=deadline,
-                cancellation_check=cancellation_check,
+            for raw in _iter_rg_records(
+                process, b"\0", stderr, deadline=deadline, cancellation_check=cancellation_check,
             ):
-                if stream_name == "stderr":
-                    stderr.extend(chunk)
-                    continue
-                pending.extend(chunk)
-                while b"\0" in pending:
-                    raw, _, pending = pending.partition(b"\0")
-                    if not raw:
-                        continue
-                    candidate = Path(os.fsdecode(bytes(raw)))
-                    if not candidate.is_absolute():
-                        candidate = root / candidate
-                    yield self._path_from_local(candidate)
-            if pending:
-                # Be tolerant of a compatible backend that omits the final
-                # NUL, while keeping all bytes in the filename intact.
-                candidate = Path(os.fsdecode(bytes(pending)))
-                if not candidate.is_absolute():
-                    candidate = root / candidate
-                yield self._path_from_local(candidate)
+                listed = True
+                # rg puts the folder it was given, which is resolved, before each name.
+                yield ExecutionPath(self.environment_id, os.path.join(root, os.fsdecode(raw)))
             returncode = _rg_returncode(process)
-            if returncode not in (0, 1):
+            _count_unreadable(stderr, skips)
+            # A folder that cannot be read also ends in an error code; the rest of the list is good.
+            if returncode not in (0, 1) and not (listed or _only_unreadable(stderr)):
                 raise RuntimeError(
                     "ripgrep candidate enumeration failed: "
                     f"{os.fsdecode(bytes(stderr)).strip()}"
@@ -349,55 +400,80 @@ class LocalExecutionBackend:
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]:
         """Search only the already-authorized candidate files with rg."""
         path_iterator = iter(paths)
-        process: subprocess.Popen | None = None
+        skips = skips if skips is not None else SearchSkips()
+        size = _FIRST_BATCH
         try:
             while True:
                 _check_search_controls(deadline, cancellation_check)
-                batch = list(islice(path_iterator, 128))
+                batch = _next_batch(path_iterator, size)
                 if not batch:
                     break
-                local_paths = [str(self._local(path)) for path in batch]
+                size = _BATCH
+                # Looked at once more just before rg opens them. One that became a
+                # link since it was authorized is left out, as is one that is gone.
+                local_paths = [
+                    path.value for path, entry in zip(batch, self.look_at(batch), strict=True)
+                    if entry.path == path and entry.metadata.kind == "file"
+                ]
+                if not local_paths:
+                    continue
                 argv = ["rg", "--json", "--color", "never", "--no-heading"]
                 if not case_sensitive:
                     argv.append("--ignore-case")
                 if fixed_string:
                     argv.append("--fixed-strings")
                 argv.extend(("-e", pattern, "--", *local_paths))
-                process = _start_rg(argv)
-                try:
-                    pending = bytearray()
-                    stderr = bytearray()
-                    for stream_name, chunk in _iter_rg_chunks(
-                        process,
-                        deadline=deadline,
-                        cancellation_check=cancellation_check,
-                    ):
-                        if stream_name == "stderr":
-                            stderr.extend(chunk)
-                            continue
-                        pending.extend(chunk)
-                        while b"\n" in pending:
-                            raw, _, pending = pending.partition(b"\n")
-                            yield from _parse_rg_json_matches(raw, self)
-                    if pending:
-                        yield from _parse_rg_json_matches(pending, self)
-                    returncode = _rg_returncode(process)
-                    if returncode not in (0, 1):
-                        raise RuntimeError(
-                            f"ripgrep search failed: {os.fsdecode(bytes(stderr)).strip()}"
-                        )
-                finally:
-                    _close_rg_process(process)
-                    process = None
+                yield from self._search_batch(argv, skips, deadline, cancellation_check)
         finally:
-            if process is not None:
-                _close_rg_process(process)
             close = getattr(path_iterator, "close", None)
             if callable(close):
                 close()
+
+    def _search_batch(
+        self, argv: list[str], skips: SearchSkips, deadline: float | None, cancellation_check: Callable[[], bool] | None,
+    ) -> Iterator[SearchMatch]:
+        process = _start_rg(argv)
+        try:
+            stderr = bytearray()
+            finished = False
+            binary: dict[str, bool] = {}
+            for raw in _iter_rg_records(
+                process, b"\n", stderr, limit=_MAX_EVENT_BYTES, deadline=deadline, cancellation_check=cancellation_check,
+            ):
+                event = _rg_event(raw)
+                if event is None:
+                    skips.oversized += len(raw) >= _MAX_EVENT_BYTES
+                    continue
+                finished = finished or event.get("type") == "summary"
+                if event.get("type") != "match":
+                    continue
+                name = _rg_bytes((event.get("data") or {}).get("path"))
+                path = Path(os.fsdecode(name))
+                if not name:
+                    continue
+                if not path.is_absolute():
+                    path = self.workspace_dir / path
+                value = str(path)
+                if value not in binary:
+                    # rg searches a binary file that is named to it, unlike one it finds itself.
+                    binary[value] = _is_binary(path)
+                    skips.binary += binary[value]
+                if not binary[value]:
+                    yield from _rg_matches(event["data"], self._path_from_local(path))
+            returncode = _rg_returncode(process)
+            # rg sums up after it has searched, also when some of the files could
+            # not be read. It does not get there with a pattern it rejects.
+            if returncode not in (0, 1) and not finished:
+                raise RuntimeError(
+                    f"ripgrep search failed: {os.fsdecode(bytes(stderr)).strip()}"
+                )
+            _count_unreadable(stderr, skips)
+        finally:
+            _close_rg_process(process)
 
     def resolve_executable(self, program: str, *, cwd: ExecutionPath) -> str | None:
         """Resolve the literal program using the same clean PATH as Shell launch."""
@@ -589,6 +665,11 @@ def _iter_rg_chunks(
     try:
         while pending or process.poll() is None:
             _check_search_controls(deadline, cancellation_check)
+            if not pending:
+                # Nothing more to read: it is about to end.
+                with suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=_selector_wait(deadline))
+                continue
             try:
                 name, chunk = chunks.get(timeout=_selector_wait(deadline))
             except queue.Empty:
@@ -599,6 +680,75 @@ def _iter_rg_chunks(
                 yield name, chunk
     finally:
         stop.set()
+
+
+def _iter_rg_records(
+    process: subprocess.Popen,
+    separator: bytes,
+    stderr: bytearray,
+    *,
+    limit: int | None = None,
+    deadline: float | None,
+    cancellation_check: Callable[[], bool] | None,
+) -> Iterator[bytes]:
+    """The parts of rg's output between separators. Of one longer than ``limit``, only its beginning is kept."""
+    parts: list[bytes] = []
+    size = 0
+    for stream_name, chunk in _iter_rg_chunks(process, deadline=deadline, cancellation_check=cancellation_check):
+        if stream_name == "stderr":
+            stderr.extend(chunk)
+            continue
+        for number, piece in enumerate(chunk.split(separator)):
+            if number:  # a separator came before this one
+                if parts:
+                    yield b"".join(parts)
+                parts, size = [], 0
+            if limit is not None:
+                piece = piece[:limit - size]
+            if piece:
+                parts.append(piece)
+                size += len(piece)
+    if parts:
+        # Be tolerant of a compatible backend that omits the final separator.
+        yield b"".join(parts)
+
+
+def _next_batch(paths: Iterator[ExecutionPath], size: int) -> list[ExecutionPath]:
+    batch: list[ExecutionPath] = []
+    characters = 0
+    for path in paths:
+        batch.append(path)
+        characters += len(path.value) + 3
+        # One more path, of any length the system allows, must still fit.
+        if len(batch) >= size or characters >= _BATCH_CHARS:
+            break
+    return batch
+
+
+def _unreadable_lines(stderr: bytes) -> list[bytes]:
+    """rg names each file or folder it could not read; these end with the system's error number."""
+    return [line for line in bytes(stderr).splitlines() if b"(os error " in line]
+
+
+def _only_unreadable(stderr: bytes) -> bool:
+    return bool(stderr) and len(_unreadable_lines(stderr)) == len(bytes(stderr).strip().splitlines())
+
+
+def _count_unreadable(stderr: bytes, skips: SearchSkips | None) -> None:
+    if skips is not None:
+        # 2 and 3: gone since it was listed, which is as if it had never been there.
+        skips.unreadable += sum(
+            not line.rstrip().endswith((b"(os error 2)", b"(os error 3)")) for line in _unreadable_lines(stderr)
+        )
+
+
+def _is_binary(path: Path) -> bool:
+    try:
+        with os.fdopen(_open_nofollow(path, os.O_RDONLY), "rb") as source:
+            head = source.read(_BINARY_HEAD)
+    except OSError:
+        return False
+    return b"\0" in head and not head.startswith((b"\xff\xfe", b"\xfe\xff"))  # UTF-16, which rg decodes
 
 
 def _selector_wait(deadline: float | None) -> float:
@@ -618,37 +768,44 @@ def _rg_returncode(process: subprocess.Popen) -> int:
         raise RuntimeError("ripgrep did not exit after closing its output") from exc
 
 
-def _parse_rg_json_matches(
-    raw: bytes, backend: LocalExecutionBackend
-) -> Iterator[SearchMatch]:
-    if not raw:
-        return
+def _rg_event(raw: bytes) -> dict | None:
+    """One line of rg's JSON. Of one that was cut short, what arrived, if that includes the matching line."""
     try:
-        event = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return
-    if event.get("type") != "match":
-        return
-    data = event.get("data") or {}
-    path_data = data.get("path") or {}
-    path_text = path_data.get("text")
-    lines_data = data.get("lines") or {}
-    line_text = str(lines_data.get("text", "")).rstrip("\r\n")
-    if not path_text:
-        return
-    match_path = Path(path_text)
-    if not match_path.is_absolute():
-        match_path = backend.workspace_dir / match_path
-    execution_path = backend._path_from_local(match_path)
-    line_number = int(data.get("line_number", 0))
+        return json.loads(raw)
+    except ValueError:
+        pass
+    # Quotes inside a string are escaped, so neither of these can be text of the file.
+    head, matches, rest = raw.partition(b'"submatches":[')
+    whole, more, _ = rest.rpartition(b'},{"match":')
+    if not more:
+        return None
+    try:
+        return json.loads(head + matches + whole + b"}]}}")
+    except ValueError:
+        return None
+
+
+def _rg_bytes(value: dict | None) -> bytes:
+    """rg gives text as such, and in base64 where it is not UTF-8."""
+    value = value or {}
+    if "text" in value:
+        return str(value["text"]).encode("utf-8", errors="surrogateescape")
+    try:
+        return base64.b64decode(value.get("bytes", ""))
+    except (binascii.Error, TypeError, ValueError):
+        return b""
+
+
+def _rg_matches(data: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
+    line = _rg_bytes(data.get("lines")).rstrip(b"\r\n")
+    text = line.decode("utf-8", errors="replace")
+    counted = column = 0
     for submatch in data.get("submatches") or ():
         start = int(submatch.get("start", 0))
-        yield SearchMatch(
-            execution_path,
-            line_number,
-            _utf8_column(line_text, start),
-            line_text,
-        )
+        # Only what lies between two matches is counted: a line can be long and have many.
+        column += len(line[counted:start].decode("utf-8", errors="replace"))
+        counted = start
+        yield SearchMatch(path, int(data.get("line_number", 0)), column + 1, text)
 
 
 def _close_rg_process(process: subprocess.Popen) -> None:
@@ -662,11 +819,6 @@ def _close_rg_process(process: subprocess.Popen) -> None:
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
             pass
-
-
-def _utf8_column(line: str, byte_offset: int) -> int:
-    prefix = line.encode("utf-8")[:byte_offset]
-    return len(prefix.decode("utf-8", errors="replace")) + 1
 
 
 def _terminate_process_tree(process: subprocess.Popen, *, grace_seconds: float = 2.0) -> None:

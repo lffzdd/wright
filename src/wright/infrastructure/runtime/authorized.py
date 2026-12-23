@@ -7,13 +7,16 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import lru_cache
+from itertools import islice
 
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
+    FoundEntries,
     SearchMatch,
+    SearchSkips,
 )
 from ...domain.policy.permission.scope import is_under
 from ...domain.policy.permission.settings import MatchContext
@@ -27,6 +30,8 @@ from ...domain.policy.permission.types import (
 # files, the same as for running commands. Asking for each of several thousand
 # files took most of the time of a search.
 _SEARCH_RECHECK_SECONDS = 0.1
+# Paths looked up on the disk together, so that a folder they share is asked about once.
+_SEARCH_GROUP = 128
 
 
 class AuthorizedExecution:
@@ -91,6 +96,11 @@ class AuthorizedExecution:
         if path.environment_id != self.environment_id:
             raise PermissionError("path belongs to another execution environment")
         current = self._backend.revalidate_path(path)
+        self._ensure_allowed(current, operation)
+        return current
+
+    def _ensure_allowed(self, current: ExecutionPath, operation: PermissionOperation) -> None:
+        """Whether the grant covers a path that was just looked up."""
         self._ensure_not_under_blocked(current)
         self._ensure_not_denied(current, operation)
         if operation == "file_write":
@@ -100,25 +110,50 @@ class AuthorizedExecution:
             for item in self.grant.targets
         ):
             raise PermissionError("path is outside this invocation grant")
-        return current
 
-    def _search_targets(self, paths: Iterable[ExecutionPath]) -> Iterable[ExecutionPath]:
+    def _look_at(self, paths: list[ExecutionPath]) -> list[DirectoryEntry]:
+        """Where each path leads now and what is there."""
+        look_at = getattr(self._backend, "look_at", None)
+        if callable(look_at):
+            return look_at(paths)
+        current = [self._backend.revalidate_path(path) for path in paths]
+        return [DirectoryEntry(path, self._backend.metadata(path)) for path in current]
+
+    def _search_targets(self, paths: Iterable[ExecutionPath]) -> Iterable[DirectoryEntry]:
         """The paths a search may read. Every path is checked, the policy at least every 0.1 s.
 
-        A match goes through :meth:`_target` before the caller sees it.
+        A match goes through :meth:`_target`, and the paths of a glob through
+        :meth:`_ensure_unchanged`, before the caller sees them.
         """
         checked: float | None = None
-        for path in paths:
+        remaining = iter(paths)
+        out_of_time: TimeoutError | None = None
+        while out_of_time is None:
+            group: list[ExecutionPath] = []
             try:
-                if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
-                    checked = None
-                    self._operation("file_read")
-                    self._ensure_blocked_roots_unchanged()
-                    checked = time.monotonic()
-                current = self._granted(path, "file_read")
-            except PermissionError:
-                continue
-            yield current
+                for path in islice(remaining, _SEARCH_GROUP):
+                    group.append(path)
+            except TimeoutError as exc:
+                out_of_time = exc  # what was found before it still counts
+            if not group:
+                break
+            for entry in self._look_at([path for path in group if path.environment_id == self.environment_id]):
+                try:
+                    if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
+                        checked = None
+                        self._ensure_unchanged()
+                        checked = time.monotonic()
+                    self._ensure_allowed(entry.path, "file_read")
+                except PermissionError:
+                    continue
+                yield entry
+        if out_of_time is not None:
+            raise out_of_time
+
+    def _ensure_unchanged(self) -> None:
+        """The part of :meth:`_target` for reading that is the same for every path."""
+        self._operation("file_read")
+        self._ensure_blocked_roots_unchanged()
 
     def cwd(self) -> ExecutionPath:
         self._ensure_open()
@@ -179,27 +214,54 @@ class AuthorizedExecution:
             raise PermissionError("directory is outside this invocation grant")
         self._backend.ensure_directory(current)
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]:
-        current = self._target(path, "file_read")
-        for entry in self._backend.iter_directory(current):
-            # Filter before the caller observes metadata/content.  The local
-            # backend itself also avoids following symlinked directories.
-            try:
-                yield DirectoryEntry(
-                    self._target(entry.path, "file_read"), entry.metadata
-                )
-            except PermissionError:
-                continue
+    def display_paths(self, paths: Iterable[ExecutionPath]) -> list[str | None]:
+        """Names for the results of a search, as its last step. None for a path that may not be shown (any more).
 
-    def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]:
-        current = self._target(path, "file_read")
-        for entry in self._backend.glob(current, pattern):
+        Every path is checked again, and after that the policy, once for all of
+        them: what changed while the search ran is seen here at the latest.
+        """
+        paths = list(paths)
+        named = [(path, self._backend.display_path(path)) for path in dict.fromkeys(paths)]
+        names: dict[ExecutionPath, str] = {}
+        for (path, name), entry in zip(named, self._look_at([path for path, _ in named]), strict=True):
             try:
-                yield DirectoryEntry(
-                    self._target(entry.path, "file_read"), entry.metadata
-                )
+                self._ensure_allowed(entry.path, "file_read")
             except PermissionError:
                 continue
+            if entry.path == path:  # not a link by now, whose target the name would give away
+                names[path] = name
+        self._ensure_unchanged()
+        return [names.get(path) for path in paths]
+
+    def glob(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> FoundEntries:
+        """Everything a pattern finds that may be read, given out only as a whole.
+
+        Asking for the policy takes far longer than finding a path. So it is not
+        asked for each one, but after the last one: a change at any time during
+        the search, or a protected folder that moved, leaves no result at all.
+        """
+        current = self._target(path, "file_read")
+        found: list[DirectoryEntry] = []
+        complete = True
+        try:
+            for entry in self._search_targets(self._backend.find_paths(
+                current, pattern, include_hidden=include_hidden, deadline=deadline,
+                cancellation_check=cancellation_check, skips=skips,
+            )):
+                found.append(entry)
+        except TimeoutError:
+            complete = False
+        self._ensure_unchanged()
+        return FoundEntries(tuple(found), complete)
 
     def iter_search_candidates(
         self,
@@ -208,6 +270,7 @@ class AuthorizedExecution:
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]:
         current = self._target(path, "file_read")
         metadata = self._backend.metadata(current)
@@ -218,14 +281,12 @@ class AuthorizedExecution:
             glob=glob,
             deadline=deadline,
             cancellation_check=cancellation_check,
+            skips=skips,
         )
         try:
-            for authorized in self._search_targets(candidates):
-                try:
-                    if self._backend.metadata(authorized).kind == "file":
-                        yield authorized
-                except PermissionError:
-                    continue
+            for entry in self._search_targets(candidates):
+                if entry.metadata.kind == "file":
+                    yield entry.path
         finally:
             close = getattr(candidates, "close", None)
             if callable(close):
@@ -240,9 +301,10 @@ class AuthorizedExecution:
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]:
         """Pass only revalidated candidates to the backend content search."""
-        candidates = self._search_targets(paths)
+        candidates = (entry.path for entry in self._search_targets(paths) if entry.metadata.kind == "file")
         matches = self._backend.search_files(
             candidates,
             pattern,
@@ -250,6 +312,7 @@ class AuthorizedExecution:
             fixed_string=fixed_string,
             deadline=deadline,
             cancellation_check=cancellation_check,
+            skips=skips,
         )
         try:
             for match in matches:

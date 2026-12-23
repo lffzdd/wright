@@ -160,28 +160,6 @@ class _MemoryExecutionBackend:
             value = parent
         self.directories.update(reversed(pending))
 
-    def _children(self, root):
-        root_value = self.revalidate_path(root).value.rstrip("/")
-        prefix = root_value + "/"
-        values = set(self.files) | self.directories
-        children = set()
-        for value in values:
-            if not value.startswith(prefix):
-                continue
-            tail = value[len(prefix):]
-            if "/" not in tail:
-                children.add(value)
-        return sorted(children)
-
-    def iter_directory(self, path):
-        from wright.infrastructure.runtime import DirectoryEntry
-
-        for value in self._children(path):
-            from wright.infrastructure.runtime import ExecutionPath
-
-            child = ExecutionPath(self.environment_id, value)
-            yield DirectoryEntry(child, self.metadata(child))
-
     def glob(self, path, pattern):
         from wright.infrastructure.runtime import DirectoryEntry, ExecutionPath
 
@@ -192,7 +170,10 @@ class _MemoryExecutionBackend:
                 child = ExecutionPath(self.environment_id, value)
                 yield DirectoryEntry(child, self.metadata(child))
 
-    def iter_search_candidates(self, path, *, glob=None, deadline=None, cancellation_check=None):
+    def find_paths(self, path, pattern, **_):
+        yield from (entry.path for entry in self.glob(path, pattern))
+
+    def iter_search_candidates(self, path, *, glob=None, deadline=None, cancellation_check=None, skips=None):
         from wright.infrastructure.runtime import ExecutionPath
 
         root = self.revalidate_path(path).value.rstrip("/")
@@ -208,7 +189,7 @@ class _MemoryExecutionBackend:
             yield ExecutionPath(self.environment_id, value)
 
     def search_files(self, paths, pattern, *, case_sensitive=False, fixed_string=False,
-                     deadline=None, cancellation_check=None):
+                     deadline=None, cancellation_check=None, skips=None):
         from wright.infrastructure.runtime import ExecutionPath, SearchMatch
 
         expression = re.compile(pattern, 0 if case_sensitive else re.IGNORECASE)

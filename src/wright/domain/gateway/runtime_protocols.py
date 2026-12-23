@@ -10,7 +10,9 @@ from .runtime_types import (
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
+    FoundEntries,
     SearchMatch,
+    SearchSkips,
 )
 
 
@@ -67,9 +69,18 @@ class ExecutionBackend(Protocol):
 
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]: ...
-
     def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]: ...
+
+    def find_paths(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> Iterable[ExecutionPath]: ...
 
     def iter_search_candidates(
         self,
@@ -78,6 +89,7 @@ class ExecutionBackend(Protocol):
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]: ...
 
     def search_files(
@@ -89,6 +101,7 @@ class ExecutionBackend(Protocol):
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
 
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant: InvocationGrant,
@@ -120,9 +133,18 @@ class AuthorizedExecutionPort(Protocol):
 
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]: ...
+    def display_paths(self, paths: Iterable[ExecutionPath]) -> list[str | None]: ...
 
-    def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]: ...
+    def glob(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> FoundEntries: ...
 
     def iter_search_candidates(
         self,
@@ -131,6 +153,7 @@ class AuthorizedExecutionPort(Protocol):
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]: ...
 
     def search_files(
@@ -142,6 +165,7 @@ class AuthorizedExecutionPort(Protocol):
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
 
     def start_shell(self, command: str) -> ProcessHandle: ...

@@ -32,6 +32,8 @@ pypdf_errors = lazy_module("pypdf.errors")
 
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 MAX_PDF_PAGES = 50
+# A text file is loaded whole, in several times its size of memory.
+MAX_TEXT_BYTES = 100_000_000
 
 
 def _is_image(head: bytes) -> bool:
@@ -148,6 +150,12 @@ def read_file(
 
         viewed = _remembered_file_view(runtime, safe_path)
         stat = _backend(runtime).metadata(safe_path)
+        if stat.size > MAX_TEXT_BYTES:
+            return ToolResult.fail(
+                f"File is {stat.size / 1_000_000:,.0f} MB and read takes text files up to {MAX_TEXT_BYTES / 1_000_000:,.0f} MB. "
+                "Use grep with this path to find what you need, or a shell command such as sed -n '1000,1200p' for a range of lines.",
+                data={"content": ""},
+            )
         encoding = _detect_encoding(safe_path, runtime)
         source_content = _backend(runtime).read_text(safe_path, encoding=encoding, errors="replace")
         digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
