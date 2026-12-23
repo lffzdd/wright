@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.runtime_helpers import free_port
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime.local import LocalExecutionBackend
@@ -226,8 +227,7 @@ def test_a_command_serves_on_its_approved_port_only(sandbox):
     from wright.core.local_ports import port_open_to_network, port_serves
 
     backend, grant, workspace, *_ = sandbox
-    with socket.create_server(("127.0.0.1", 0)) as spare:
-        port = spare.getsockname()[1]
+    port = free_port()
     with socket.create_server(("127.0.0.1", 0)) as other:
         script = workspace / "serve.py"
         script.write_text(f"""import http.server, socket

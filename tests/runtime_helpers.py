@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import random
+import socket
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import pytest
@@ -22,6 +24,22 @@ from wright.infrastructure.runtime import AuthorizedExecution
 
 # Shell syntax, file modes and signals that Windows does not have.
 posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX shell or file system semantics")
+
+
+def free_port() -> int:
+    """A port a program started later can still take.
+
+    One the system picks for port 0 it may also give to any connection made
+    meanwhile, by a test that runs at the same time. These it never picks.
+    """
+    while True:
+        port = random.randrange(20_000, 30_000)
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
 
 
 def tool_runtime_for_session(

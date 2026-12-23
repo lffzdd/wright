@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import free_port, tool_runtime_for_session
 from wright.application.command import execution as command_execution
 from wright.core.local_ports import port_serves
 from wright.domain.model.session import Session
@@ -60,11 +60,6 @@ def start(commands, ports, *, timeout=5, process=None, on_start=lambda: None):
         command="serve", timeout=timeout, run_in_background=False, execution=execution, allow_background=True,
         emit_output=None, is_cancelled=lambda: False, root_turn_id="", run_id="", access_scope=None, set_cwd=None,
     )
-
-
-def free_port():
-    with socket.create_server(("127.0.0.1", 0)) as sock:
-        return sock.getsockname()[1]
 
 
 def test_the_call_returns_once_the_server_answers(commands):
