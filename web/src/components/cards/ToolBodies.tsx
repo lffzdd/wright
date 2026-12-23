@@ -147,12 +147,15 @@ function Highlighted({ text, pattern }: { text: string; pattern: RegExp | null }
 }
 
 /** Search hits, one line each: file, line number, the line with the pattern marked. A hit opens its file there. */
-export function SearchResults({ matches, pattern, literal }: {
+export function SearchResults({ matches, pattern, literal, partial }: {
   matches: SearchMatch[]; pattern: string; literal: boolean;
+  /** Why there may be more: the search ran out of time, or it reached its limit of matches. */
+  partial?: "unfinished" | "limited";
 }) {
   const tr = useT();
   const openFile = useOpenFile();
-  if (!matches.length) return <p className="empty-small">{tr("web.steps.no_matches")}</p>;
+  const note = partial ? tr(partial === "unfinished" ? "web.steps.search_unfinished" : "web.steps.search_limited") : "";
+  if (!matches.length) return <p className="empty-small">{note || tr("web.steps.no_matches")}</p>;
   const regex = highlighter(pattern, literal);
   return <div className="search-results">
     {matches.map((hit, index) => {
@@ -170,6 +173,7 @@ export function SearchResults({ matches, pattern, literal }: {
         <span className="search-hit-text mono"><Highlighted text={textOf(hit.text).trim()} pattern={regex} /></span>
       </div>;
     })}
+    {note ? <p className="empty-small">{note}</p> : null}
   </div>;
 }
 

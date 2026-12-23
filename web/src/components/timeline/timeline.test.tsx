@@ -526,6 +526,20 @@ describe("real timeline projection", () => {
     expect(screen.getByText("2 entries")).toBeTruthy();
   });
 
+  it.each([
+    [{ matches: [], incomplete: true, truncated: true }, "The search ran out of time. There may be more matches."],
+    [{ matches: [{ path: "a.ts", line: 1, text: "x" }], truncated: true }, "Only the first matches are shown."],
+    [{ matches: [] }, "No matches."],
+  ])("says when a search did not find everything", (data, note) => {
+    let state = emit(fresh(), "turn.started", { prompt: "Look around" });
+    state = emit(state, "tool.planned", { call_id: "g", name: "grep", arguments: { pattern: "x" } });
+    state = emit(state, "tool.finished", { call_id: "g", ok: true, data });
+    const { container } = render(transcript(state));
+    if (!screen.queryByText(note)) fireEvent.click(container.querySelector(".tool-card button") as HTMLElement);
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByText("No matches.") !== null).toBe(note === "No matches.");
+  });
+
   it("keeps a run of steps visible while live and folds it once the turn ends", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Look around" });
     state = emit(state, "reasoning.delta", { piece: "Check the tree" });

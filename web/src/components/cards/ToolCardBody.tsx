@@ -82,7 +82,10 @@ function ResultView({ view }: { view: ToolView }) {
   }
   if (matches && phase === "succeeded") {
     const literal = view.metricSource?.fixed_string === true || view.args?.fixed_string === true;
-    return <SearchResults matches={matches} pattern={view.pattern} literal={literal} />;
+    const source = view.metricSource;
+    const limited = source?.truncated === true ? "limited" : undefined;
+    const partial = source?.incomplete === true ? "unfinished" : limited;
+    return <SearchResults matches={matches} pattern={view.pattern} literal={literal} partial={partial} />;
   }
   if (hits && phase === "succeeded") return <WebResults hits={hits} />;
   if (content !== null && isNumbered(content)) return <NumberedContent text={content} path={path} />;
