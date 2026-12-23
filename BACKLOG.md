@@ -33,16 +33,29 @@
 - 为什么没做：剩下的没有测试名，也没能复现
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
-### `glob` 仍对每个条目做完整策略检查
-- 现状：`grep` 已改为逐文件只查路径、策略至少每 0.1 秒复查；`glob` 和 `ls` 返回的每个条目仍各做一次完整检查。编程评测的 130 次 `glob` 最慢 1.4 秒
-- 为什么没做：条目名直接返回给模型，没有第二次检查，放宽前要先想清楚撤销授权后的行为；目前也不够慢
-- 什么时候做：大型仓库的评测里 `glob` 成为明显耗时时
-- 相关：`src/wright/infrastructure/runtime/authorized.py` 的 `glob`、`_search_targets`
+### `grep` 每返回一处匹配都做一次完整策略检查
+- 现状：每处约 6 毫秒，返回上千处匹配时要多花几秒；找文件的部分已经按批检查
+- 为什么没做：`test_a_match_is_not_returned_after_a_policy_change` 要求撤销授权后一处也不再返回，按批检查会放宽这一点
+- 什么时候做：大量匹配成为明显耗时时，先定好撤销授权后允许多长的延迟
+- 相关：`src/wright/infrastructure/runtime/authorized.py`
 
-### `grep` 超时会丢掉已找到的匹配
-- 现状：20 秒内没搜完就报 "search timed out"，已经找到的匹配不返回。旧版 281 次里有 5 次，主要因为逐文件检查太慢，提速后同样的搜索不到 2 秒
-- 为什么没做：提速后没有再见到
-- 什么时候做：大型仓库里再出现时，改为返回已有匹配并注明没有搜完
+### `read` 不能分段读超过 100 MB 的文本文件
+- 现状：直接拒绝，并提示改用 `grep` 或命令；分页参数也不起作用，因为要先把整个文件读进内存
+- 为什么没做：很少有人让 Agent 读这么大的文件，提示里的做法够用
+- 什么时候做：有人需要直接翻看大日志时，改为按行流式读取
+- 相关：`src/wright/infrastructure/tools/file/read.py`
+
+### macOS 上，规则与文件的大小写不同时，deny 规则不生效
+- 现状：文件名按磁盘上的写法比较，所以 `read(.env)` 拦得住用 `.ENV` 去读 `.env`；但磁盘上的文件本来就叫 `.ENV` 时，这条规则不匹配
+- 为什么没做：要改 `domain/policy/permission` 的匹配方式，会改变现有规则的范围，需要先确认
+- 什么时候做：用户确认后，在 macOS 上让 deny 和 ask 不分大小写，allow 仍按原样
+- 相关：`src/wright/core/true_paths.py`、`src/wright/domain/policy/permission/settings.py`
+
+### Claude Code 写法的规则没有提示就不生效
+- 现状：权限文件里写 `Read(.env)`（Claude Code 的大写工具名）不会报错，也不会拦任何文件；Wright 的写法是 `read(.env)`。其他拼错的工具名也一样
+- 为什么没做：是自动转换还是报错，会影响已有的权限文件，需要先确认
+- 什么时候做：下次改权限规则解析时，至少对不认识的工具名给出警告
+- 相关：`src/wright/domain/policy/permission/settings.py`（`PermissionRule.parse`）
 
 ### 默认推理强度下，gpt-6-luna 遇到难题常常不改代码就结束
 - 现状：外部题里默认强度有两到三成运行没有留下补丁，把计划步骤标成 skipped 后如实说明没做完；高强度的 26 次里没有出现
@@ -75,17 +88,23 @@
 - 什么时候做：下次改空闲提炼时，在恢复 `agent_idle` 之后发布一次空闲状态，或让提炼不占用这个标志
 - 相关：`src/wright/application/session/runner.py`
 
-### 页头的未提交文件数只在打开页面时读一次
-- 现状：页头分支旁的“N 个未提交”来自启动时的 `/api/v1/project`。Agent 改了文件后，没刷新的页面仍显示旧数字，刷新后才对；右侧的 Changes 计数是准的
-- 为什么没做：不影响会话恢复；要定好由谁触发刷新，避免每个事件都跑一次 `git status`
-- 什么时候做：下次改页头或 Changes 计数时，让两处共用同一份数据
-- 相关：`web/src/App.tsx`、`web/src/app/useConsoleBoot.ts`
-
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」
 - 为什么没做：截图要对齐的是完成勾、耗时和 tokens；建议芯片是另一档产品，模型或规则从哪来还没定
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
+
+### 窄屏下输入框的发送按钮超出边界
+- 现状：页面宽约 420 像素时，输入框底部一行放不下，发送按钮被挤出去
+- 为什么没做：做钩子页时看到的，与那次改动无关，没有查是从什么时候开始的
+- 什么时候做：下次改输入框布局或做手机适配时
+- 相关：`web/src/components/composer/`
+
+### 钩子文件有错时，打不开会话的提示只有英文
+- 现状：设置页会用界面语言说明错在哪里；因为钩子文件有错而打不开会话时，提示仍是英文原文
+- 为什么没做：`RuntimeAssemblyError` 没有带上错误代码，要改几种组装错误共用的传递方式
+- 什么时候做：下次整理会话打不开时的错误提示时
+- 相关：`src/wright/application/composition/runtime.py`、`src/wright/application/composition/lifecycle_loader.py`
 
 ## MCP
 
@@ -122,12 +141,6 @@
 - 为什么没做：这次重做设置页只处理了配置项的收口和界面，改 `.env` 加载方式会影响 CLI 启动行为，需要单独评估
 - 什么时候做：再给项目 `.env` 加变量时，或者 Web 控制台同时打开多个项目、出现一个项目的 `.env` 影响另一个项目时
 - 相关：`src/wright/application/composition/runtime.py`（`load_env`、`_PROJECT_ENV_KEYS`）、`src/wright/domain/policy/settings.py`
-
-### 设置页只能查看生命周期钩子，不能编辑
-- 现状：Tools → Lifecycle hooks 能设置 `hooks.config` 路径，并只读列出文件里的钩子
-- 为什么没做：钩子会以用户身份执行任意命令，网页能写钩子就等于网页能在本机执行命令，决定不做网页编辑器
-- 什么时候做：可以补三样小东西：“在编辑器中打开”按钮、“重新加载并校验”按钮、从 trace 的 `hook_result` / `hook_error` 接出执行记录。改钩子仍然编辑文件
-- 相关：`src/wright/application/composition/lifecycle_loader.py`（`read_hook_config`）、`web/src/components/panels/settings/ToolsSection.tsx`
 
 ## 代码理解与自定义
 
