@@ -442,6 +442,10 @@ class AuthorizationWorkflow:
         )
         if command and self.resolver.execution_mode == "host":
             shell_note = f"Approves this whole command on the host at {cwd.value}. No OS filesystem or network isolation applies; scripts and subprocesses have the host account access."
+        publication = (details or {}).get("publication")
+        if publication is not None:
+            # Nothing the user approves here may be cut off.
+            preview, preview_truncated = str((details or {}).get("preview", "")), False
         shown_subject = http_target or subject
         sandboxed = bool(command) and self.resolver.execution_mode == "sandbox"
         sandbox_readable = tuple(str(root) for root in scope.roots) if sandboxed else ()
@@ -473,6 +477,7 @@ class AuthorizationWorkflow:
             summary_code=summary_code,
             summary_params=_pairs(summary_params),
             preview_truncated=preview_truncated,
+            publication=publication,
             risk_level="elevated" if set(access.risk_flags) & {
                 "deletes_files", "recursive_delete", "moves_files", "modifies_git_state", "mutates_remote_state",
             } else "review",

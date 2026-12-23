@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.tool import ToolAccess, ToolCall
@@ -12,6 +13,7 @@ from ...model.tool_names import SHELL
 from .approval import (
     ResolvedTarget,
 )
+from .hosts import normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
 from .scope import AccessScope, PathClass, is_under, path_module
@@ -96,6 +98,26 @@ def _restrictions(call: _Call) -> _Outcome | None:
         return ("ask", f"Matched an ask rule and needs confirmation: {call.tool_name}({call.subject})",
                 "rule_config", "permission.ask_rule", params)
     return None
+
+
+def _publication(call: _Call) -> _Outcome | None:
+    """A push or pull request is the user's decision every time.
+
+    It runs with the user's sign-in outside the sandbox, so no rule, mode or
+    remembered approval answers it. Deny rules for the equivalent command and
+    for the host still refuse it.
+    """
+    if "publish" not in call.access.operations:
+        return None
+    deny = call.settings.deny if call.settings is not None else ()
+    for target in call.access.targets:
+        parts = urlsplit(target.value)
+        host = normalize_host(parts.hostname or "")
+        context = MatchContext(network_host=host or "", network_port=parts.port or 0)
+        if host is None or _matches(deny, SHELL, call.subject, effect="deny", context=context):
+            return ("deny", f"Matched a deny rule: {call.subject}", "rule_config", "permission.deny_rule",
+                    {"tool_name": call.tool_name, "subject": call.subject})
+    return "ask", "Every push and pull request needs your approval", "policy", "permission.publish", {}
 
 
 def _git_control(call: _Call) -> _Outcome | None:
@@ -195,7 +217,7 @@ def _default(call: _Call) -> _Outcome:
 
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
-_STAGES = (_ceiling, _restrictions, _git_control, _sandbox_network, _unknown_effects,
+_STAGES = (_ceiling, _restrictions, _publication, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _read_only_command, _mode_fallback)
 
 

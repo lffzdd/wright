@@ -137,6 +137,25 @@ export type AgentView = {
   };
 };
 
+/** What a push or pull request sends, resolved by the server before it asks. */
+export type Publication = {
+  kind: "push" | "pull_request";
+  remote: string;
+  url: string;
+  configured_url?: string;
+  branch: string;
+  new_branch?: boolean;
+  commit: string;
+  commit_count: number;
+  commits: Array<{ sha: string; subject: string }>;
+  repository?: string;
+  base?: string;
+  head?: string;
+  title?: string;
+  body?: string;
+  draft?: boolean;
+};
+
 export type Interaction = {
   request_id: string;
   /** The tool call it asks about. */
@@ -170,6 +189,7 @@ export type Interaction = {
   execution_mode?: ExecutionMode;
   sandbox_readable?: string[];
   sandbox_writable?: string[];
+  publication?: Publication;
   choices?: Array<{
     id: string;
     label: string;

@@ -66,7 +66,7 @@ def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
 
 
 
-def _git_dir(root: Path | str) -> Path | None:
+def git_dir(root: Path | str) -> Path | None:
     """The ``.git`` directory for ``root`` (a linked worktree's own one), or ``None``."""
     try:
         current = Path(root).expanduser().resolve()
@@ -94,11 +94,11 @@ def head_branch(root: Path | str) -> str | None:
     ``None`` outside a checkout and on a detached ``HEAD``. Cheap enough for
     session lists, and runs nothing from the repository's config.
     """
-    git_dir = _git_dir(root)
-    if git_dir is None:
+    found = git_dir(root)
+    if found is None:
         return None
     try:
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        head = (found / "HEAD").read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
         return None
     prefix = "ref: refs/heads/"
@@ -150,10 +150,10 @@ def branch_at(root: Path | str, when: float) -> str | None:
     running Git. ``None`` when that branch was a detached commit or cannot be
     known; the current branch when the record shows no switches at all.
     """
-    git_dir = _git_dir(root)
-    if git_dir is None:
+    found = git_dir(root)
+    if found is None:
         return None
-    switches = _branch_switches(git_dir / "logs" / "HEAD")
+    switches = _branch_switches(found / "logs" / "HEAD")
     if not switches:
         return head_branch(root)
     before = [to for at, _, to in switches if at <= when]

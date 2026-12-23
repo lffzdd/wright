@@ -25,6 +25,7 @@ from ...domain.gateway.tool_executor import IToolExecutor
 from ...domain.model.agent import CapabilitySnapshot
 from ...domain.model.mcp import mcp_server_of, mcp_tool_enabled
 from ...domain.model.memory import EgressHit, EgressVerdict
+from ...domain.model.publication import PublicationError
 from ...domain.model.tool import (
     ToolCall,
     ToolExecutionOutcome,
@@ -52,6 +53,7 @@ from ...domain.policy.permission import normalize_response
 from ..workspace.modes import mode_blocked_message, tool_visible
 from .capabilities import CapabilityAssembly
 from .executor import ConcurrentToolExecutor
+from .publication import publication_subject
 from .tool_search import (
     CALL_TOOL_NAME,
     unavailable_tool_result,
@@ -453,10 +455,20 @@ class ToolDispatchService:
             effective_call.id,
             self.capabilities.scope.agent_task_id,
         )
+        subject = PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
+            lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details)
         try:
-            invocation = self.permissions.authorize(self.session, effective_call,
-                PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
-                    lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details), backend=backend,
+            if tool.publication_request is not None:
+                publication = self.permissions.plan_publication(
+                    tool.publication_request(dict(effective_call.arguments)), cwd=Path(fixed_cwd.value), scope=scope)
+                subject = publication_subject(tool, effective_call.arguments, publication)
+        except PublicationError as exc:
+            return ToolResult.fail(str(exc))
+        except Exception as exc:
+            logger.exception("could not prepare %s", tool.name)
+            return ToolResult.fail(f"Could not read the repository: {type(exc).__name__}")
+        try:
+            invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
                 workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
                 requires_execution="execution" in tool.required_capabilities,
                 requires_network="network" in tool.required_capabilities)
@@ -519,7 +531,8 @@ class ToolDispatchService:
             )
         authorized = invocation.execution
         validate_permission = invocation.validator
-        runtime = replace(runtime, access_scope=invocation.scope, execution=authorized, network=invocation.network)
+        runtime = replace(runtime, access_scope=invocation.scope, execution=authorized, network=invocation.network,
+                          publication=invocation.publication)
         final_arguments = dict(permission.final_arguments)
         try:
             concurrency_safe = bool(tool.is_concurrency_safe(final_arguments))

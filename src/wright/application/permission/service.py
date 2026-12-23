@@ -10,6 +10,12 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from ...domain.gateway.permissions import PermissionRepository
+from ...domain.gateway.publisher import Publisher
+from ...domain.model.publication import (
+    Publication,
+    PublicationError,
+    PublicationRequest,
+)
 from ...domain.model.session.authorization import AuthorizationState
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolCall
 from ...domain.policy.permission.resolver import PermissionPolicy
@@ -26,6 +32,7 @@ from ...domain.policy.permission.types import (
 )
 from .checkpoint import CheckpointParticipant
 from .egress import ShellEgressPolicy
+from .publication import AuthorizedPublication, publication_roots
 from .resources import resource_change
 from .workflow import AuthorizationWorkflow
 
@@ -62,6 +69,7 @@ class PermissionService:
         self._checkpoints: dict[str, CheckpointParticipant] = {}
         self.policy_updated = None
         self.network_factory = network_factory
+        self.publisher: Publisher | None = None
         self.sandbox_network_policy = lambda: "ask"
         self.sandbox_egress_mode = lambda: "proxy"
 
@@ -410,7 +418,8 @@ class PermissionService:
             # commit. An issued invocation remains valid across additive grants,
             # but must still observe revocation and changed restrictions.
             validator = self.execution_guard(session, snapshot) if snapshot else None
-            grant = replace(resolution.grant, policy_version=snapshot.version if snapshot else "")
+            grant = replace(resolution.grant, policy_version=snapshot.version if snapshot else "",
+                            publication=getattr(subject, "publication", None))
             resolution = replace(resolution, grant=grant)
             execution = None
             if requires_execution:
@@ -426,7 +435,17 @@ class PermissionService:
                 if self.network_factory is None:
                     raise RuntimeError("An authorized network factory must be injected")
                 network = self.network_factory(grant, validator=validator)
-            return AuthorizedInvocation(resolution, snapshot, snapshot.scope if snapshot else scope, execution, network, validator)
+            final_scope = snapshot.scope if snapshot else scope
+            publication = None
+            if grant.publication is not None and self.publisher is not None:
+                publication = AuthorizedPublication(self.publisher, grant, final_scope, validator)
+            return AuthorizedInvocation(resolution, snapshot, final_scope, execution, network, validator, publication)
+
+    def plan_publication(self, request: PublicationRequest, *, cwd: Path, scope: AccessScope) -> Publication:
+        """What a push or pull request would send. Contacts nothing."""
+        if self.publisher is None:
+            raise PublicationError("Wright cannot push or open pull requests in this run")
+        return self.publisher.plan(request, cwd=cwd, roots=publication_roots(scope))
 
     def _egress_policy(self, session, grant, workflow, tool_call, scope) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""
@@ -490,3 +509,4 @@ class AuthorizedInvocation:
     execution: object = None
     network: object = None
     validator: object = None
+    publication: object = None

@@ -11,6 +11,7 @@ from ..gateway.tool_capabilities import ToolCapabilities
 from ..policy.permission.scope import AccessScope
 
 if TYPE_CHECKING:
+    from ..gateway.publisher import AuthorizedPublicationPort
     from ..gateway.runtime_protocols import (
         AuthorizedExecutionPort,
         AuthorizedNetworkPort,
@@ -31,6 +32,7 @@ class ToolRuntime:
     # Bound per invocation; None when the tool did not request the capability.
     execution: AuthorizedExecutionPort | None = None
     network: AuthorizedNetworkPort | None = None
+    publication: AuthorizedPublicationPort | None = None
     access_scope: AccessScope | None = None
     lifecycle: Any = None
     scratch_lock: RLock = field(default_factory=RLock, repr=False)

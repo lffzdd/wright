@@ -487,6 +487,7 @@ class WrightTUI(App):
                     http_method=str(payload.get("http_method", "")),
                     http_target=str(payload.get("http_target", "")),
                     shell_note=str(payload.get("shell_note", "")),
+                    publication=payload.get("publication"),
                 )
             )
         if request.kind == "ask_user":

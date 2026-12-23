@@ -14,6 +14,7 @@ PermissionOperation = Literal[
     "shell",
     "network_read",
     "network_write",
+    "publish",
     "external_unknown",
     "internal_read",
     "plan_update",

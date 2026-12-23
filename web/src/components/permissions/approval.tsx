@@ -18,6 +18,7 @@ import { useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
+import { PublicationSummary } from "./PublicationSummary";
 import { SubagentBadge } from "../timeline/SubagentBadge";
 import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
@@ -56,6 +57,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const tasks = batch?.resource?.tasks ?? [];
   let ask = tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" });
   if (batch) ask = tr("web.approval.ask.subagents", { count: tasks.length });
+  else if (interaction.publication) ask = tr(`permission.publication.ask_${interaction.publication.kind}`);
   else if (delegation) ask = tr("web.approval.ask.subagent");
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
@@ -96,7 +98,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const selected = remembered.find((choice) => choice.id === picked && usable(choice)) ?? defaultPick;
 
   const reason = approvalReason(interaction, risks, outsideScope);
-  const badges = [
+  // A push or pull request shows all it does, so flags would only repeat it.
+  const badges = interaction.publication ? [] : [
     ...(outsideScope ? ["path_outside_scope"] : []),
     ...risks.filter((flag) => !IMPLIED_FLAGS.has(flag) && !(delegation && flag === "starts_agent_execution") && flag !== "path_outside_scope"),
   ];
@@ -187,7 +190,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         {batch && <ol className="approval-tasks">{tasks.map((task, index) => <li key={index}>{task}</li>)}</ol>}
         {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}
         {!batch && delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
-        {!batch && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
+        {interaction.publication && <PublicationSummary publication={interaction.publication} />}
+        {!batch && !interaction.publication && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")}
@@ -201,7 +205,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <span title={tr("web.sandbox.scope_note")}>{tr("web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
-        {interaction.preview && <details className="permission-preview approval-preview" open={action === "file_write"}>
+        {interaction.preview && !interaction.publication && <details className="permission-preview approval-preview" open={action === "file_write"}>
           <summary>{tr("web.content_preview")}</summary>
           <pre>{interaction.preview}</pre>
           {interaction.preview_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}

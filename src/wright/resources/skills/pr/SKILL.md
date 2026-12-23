@@ -12,7 +12,7 @@ Run each command on its own: plain read-only Git commands need no approval, comb
 - `git status --short --branch` and `git remote -v`.
 - `git rev-parse --abbrev-ref origin/HEAD` names the default branch. If that fails, it is usually `main` or `master`. The base is the default branch unless the input names another.
 - `git log --oneline origin/<base>..HEAD` and `git diff origin/<base>...HEAD`: everything the pull request will contain, not only the last commit.
-- `gh pr view --json number,url,state,title,baseRefName` shows whether the branch has a pull request, and whether `gh` works here. Whatever it says, also when `gh` cannot run, go on and push: a failing `gh` is not a refusal.
+- In the sandbox `gh` looks signed out and `git push` cannot sign in. That is expected: the `git_push` and `create_pull_request` tools work there.
 
 ## 2. Get the branch ready
 
@@ -23,32 +23,23 @@ Run each command on its own: plain read-only Git commands need no approval, comb
 
 ## 3. Push
 
-`git push -u origin <branch>`, on its own, also when a pull request exists already, `gh` does not work or the remote is not on GitHub. Skip it only when the remote has every commit. Wright asks the user to approve every push. If the remote rejects it because it has other commits, stop and report: no force, no pull or rebase on your own.
+Call `git_push`, also when a pull request exists already. Never use `git push` in the shell. Wright shows the user the address, branch and commits, and every push needs their approval. If the remote has other commits, stop and report: no force, no pull or rebase on your own. If the result says that the approval did not list every commit, call it once more. If the tools are not listed, find them with `tool_search`.
 
 ## 4. Open or update
 
-- The branch has an open pull request: the push updated it. Do not create another or rewrite its text. Give its link and say that it was updated. A merged or closed one does not count.
-- Otherwise look for a template with `git ls-files -- ':(icase)*pull_request_template*'`; other searches skip the hidden `.github` folder. Keep its headings, fill them in, and tick only what is true. Without one, write what changes and why, and how it was tested. Never claim a check that you did not see pass.
-- Follow the project's rules and the style of its commit messages for the title. Pass the text on standard input. Avoid `$(...)` and backticks in the command itself, which Wright may refuse; inside the quoted text they are fine:
-
-```
-gh pr create --base <base> --head <branch> --title 'Title' --body-file - <<'EOF'
-Text
-EOF
-```
-
-Add `--draft` when the user asks for a draft.
+- Look for a template with `git ls-files -- ':(icase)*pull_request_template*'`; other searches skip the hidden `.github` folder. Keep its headings, fill them in, and tick only what is true. Without one, write what changes and why, and how it was tested. Never claim a check that you did not see pass.
+- Follow the project's rules and the style of its commit messages for the title. Then call `create_pull_request` with `title`, `body` and `base`, and `draft` when the user asks for one. When the branch is on a fork, name the original repository's remote in `base_remote`.
+- The result says that the branch already has an open pull request: the push updated it. Give its link and say so. Do not rewrite its text.
 
 ## 5. When it does not work
 
-- `gh` is missing or not signed in, or the remote is not on GitHub: once the branch is pushed, give the user the title, the text and the next step: the `gh pr create` command to run, or opening the request on their Git host.
-- Wright's sandbox does not see the user's sign-in for GitHub, SSH keys or Git credentials, so `gh` can look signed out and a push can fail although both work in the user's own terminal. `echo $HOME` shows a temporary folder there. Do not tell the user to sign in again. Give them the `git push` and `gh pr create` commands to run in their terminal, or let them start a session with `--execution-mode host`.
-- A command is refused: do not try another way around it. Stop and report.
+- `gh` is missing or not signed in, or the remote is not on GitHub: once the branch is pushed, give the user the title, the text and the link from the result, or tell them to open the request on their Git host.
+- A call is refused: do not try another way around it. Stop and report.
 
 ## 6. Report
 
-Give the link of the pull request, or begin with the fact that there is none, and what is missing. If you did not open it, always include the commands left to run, `git push` and `gh pr create`, complete with title and text, ready to paste.
+Give the link of the pull request, or begin with the fact that there is none, and what is missing. If you did not open it, always include the title and text, ready to paste, and say whether the branch was pushed.
 
-If a command was refused, add this hint in your words: the request has to be approved in an interactive session, and in script mode (`wright -p`) nobody can approve, so a push never runs there.
+If a call was refused, add this hint in your words: the request has to be approved in an interactive session, and in script mode (`wright -p`) nobody can approve, so nothing is pushed or opened there.
 
 Name anything left uncommitted. Answer in the user's language.

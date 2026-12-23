@@ -36,6 +36,12 @@ Wright 在修改文件、运行可能有副作用的命令或联网之前会先�
 
 如果某次工具调用会把[个人记忆](how-memory-works.md#哪些信息可能离开本机)写进文件、提交或网络请求，Wright 会先问你。放行前请看一眼预览。
 
+## 推送和拉取请求
+
+沙箱里的命令用不了你的 Git 和 GitHub 登录。Agent 想推送当前分支或创建拉取请求时，由 Wright 在你批准后到沙箱外完成。审批卡会列出地址、分支和提交；创建拉取请求时还会列出仓库、目标分支、标题和完整正文。发送前其中任何一项变了，就什么都不发。
+
+无论哪一档权限，每次推送和每个拉取请求都会询问，答案不能保存，[脚本](scripting.md)里会直接拒绝。Wright 不强推、不删除远程分支、不推送标签，只推送到 `https://` 和 SSH 地址。创建拉取请求需要安装 [`gh`](https://cli.github.com/)，并用 `gh auth login` 登录。
+
 ## 确认沙箱可用
 
 运行 `wright --sandbox-status`。在[支持 MXC ProcessContainer 的 Windows 11](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md) 上，ARM64 需要 PowerShell 7，x64 优先使用 PowerShell 7，未安装时可使用通过初始化检查的 Windows PowerShell 5.1。准备带 npm 的 Node.js 24.21 以上的 24.x 版本或 26.8 及以上版本。运行 `wright --sandbox-setup` 安装微软 SDK 并检查 PowerShell。旧版沙箱账户请先用 `wright --sandbox-cleanup` 清理。初始化成功前，命令无法运行。在 Windows 上允许沙箱联网会开放全部网络。其他问题见[故障排查](troubleshooting.md)。

@@ -266,6 +266,12 @@ ModalScreen {
     margin: 1 0;
 }
 
+.dialog-publication {
+    height: auto;
+    max-height: 40vh;
+    margin: 1 0;
+}
+
 .dialog-actions {
     height: auto;
     margin-top: 1;

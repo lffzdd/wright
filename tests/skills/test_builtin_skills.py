@@ -4,8 +4,6 @@ import json
 import re
 from importlib.resources import files
 
-import pytest
-
 import wright.infrastructure.config as config
 from wright.application.composition.settings import skill_switches
 from wright.application.session.dispatch import SLASH_COMMANDS
@@ -31,11 +29,10 @@ def test_a_project_skill_replaces_the_builtin_one(tmp_path, monkeypatch):
     assert skill_switches(tmp_path).get("review").body.strip() == "Our steps."
 
 
-@pytest.mark.parametrize("skill", ["commit", "pr"])
-def test_the_command_a_skill_shows_is_not_refused(skill):
-    body = (builtin_skills_dir() / skill / "SKILL.md").read_text(encoding="utf-8")
+def test_the_command_a_skill_shows_is_not_refused():
+    body = (builtin_skills_dir() / "commit" / "SKILL.md").read_text(encoding="utf-8")
     (command,) = re.findall(r"```\n(.*?)\n```", body, re.DOTALL)
-    # Commit messages and pull requests quote code.
+    # Commit messages quote code.
     command = command.replace("\nEOF", "\nUse `total` instead of $(sum).\nEOF")
     defaults = json.loads((files(config) / "permission_settings.json").read_text(encoding="utf-8"))["permissions"]
     for effect in ("deny", "ask"):

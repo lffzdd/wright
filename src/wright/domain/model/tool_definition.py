@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from .tool import ToolAccess
 
 if TYPE_CHECKING:
+    from .publication import PublicationRequest
     from .tool import ToolResult
 
 
@@ -58,6 +59,9 @@ class Tool:
     roles: frozenset[ExecutionRole] = ROOT_ONLY
     required_capabilities: frozenset[str] = frozenset()
     approval_details: Callable[[dict, str], dict] | None = None
+    # Pushes and pull requests: what the arguments ask for. Wright resolves it
+    # against the repository before the approval, which shows the result.
+    publication_request: Callable[[dict[str, Any]], PublicationRequest] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {

@@ -6,10 +6,12 @@ from typing import Any, ClassVar
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
+
+from ..rendering.publication import publication_lines
 
 
 class PermissionModal(ModalScreen[str]):
@@ -34,6 +36,7 @@ class PermissionModal(ModalScreen[str]):
         http_method: str = "",
         http_target: str = "",
         shell_note: str = "",
+        publication: dict[str, Any] | None = None,
     ) -> None:
         super().__init__()
         self.tool_name = tool_name
@@ -51,6 +54,7 @@ class PermissionModal(ModalScreen[str]):
         self.http_method = http_method
         self.http_target = http_target
         self.shell_note = shell_note
+        self.publication = publication
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -76,7 +80,11 @@ class PermissionModal(ModalScreen[str]):
                     classes="dialog-meta",
                     markup=False,
                 )
-            if self.preview:
+            if self.publication:
+                # Scrolls by itself, so a long text never pushes the buttons out of the dialog.
+                with VerticalScroll(classes="dialog-publication"):
+                    yield Static(publication_lines(self.publication), markup=False)
+            elif self.preview:
                 yield Static(self.preview, classes="dialog-reason", markup=False)
             if self.targets:
                 yield Static("targets  " + "; ".join(self.targets), classes="dialog-meta", markup=False)

@@ -14,6 +14,7 @@ from prompt_toolkit.formatted_text import HTML
 
 from ...domain.policy.permission.types import PermissionPrompt
 from ..i18n import t
+from ..rendering.publication import publication_lines
 from .console_renderer import ConsoleRenderer
 
 
@@ -40,6 +41,7 @@ class ConsolePrompter:
 
     def collect_permission(self, payload: dict[str, Any]) -> str:
         choices = payload.get("choices") or ()
+        publication = payload.get("publication")
         self._renderer.present_permission(
             tool_name=str(payload.get("tool_name", "")),
             subject=str(payload.get("subject", "")),
@@ -50,7 +52,7 @@ class ConsolePrompter:
             principal=str(payload.get("principal", "")),
             operation=str(payload.get("operation", "")),
             grant_summary=str(payload.get("grant_summary", "")),
-            preview=str(payload.get("preview", "")),
+            preview=publication_lines(publication) if publication else str(payload.get("preview", "")),
             cwd=str(payload.get("cwd", "")),
             command=str(payload.get("command", "")),
             http_method=str(payload.get("http_method", "")),

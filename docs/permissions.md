@@ -36,6 +36,12 @@ On macOS, tests that start a local server fail in the sandbox. Turn on **Setting
 
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
 
+## Pushes and pull requests
+
+Sandboxed commands cannot use your Git or GitHub sign-in. When the agent wants to push the current branch or open a pull request, Wright does it outside the sandbox after you approve. The approval shows the address, branch and commits, and for a pull request also the repository, base, title and full text. If any of that changes before it is sent, nothing is sent.
+
+Every push and pull request asks, in every mode. You cannot save the answer, and [scripts](scripting.md) are refused. Wright never force-pushes, deletes branches or pushes tags. It pushes to `https://` and SSH addresses only. Pull requests need [`gh`](https://cli.github.com/), signed in with `gh auth login`.
+
 ## Check that the sandbox works
 
 Run `wright --sandbox-status`. On Windows 11 with [MXC ProcessContainer support](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md), use PowerShell 7 (required on ARM64, with Windows PowerShell 5.1 as a fallback on x64 if it passes setup). Install Node.js 24.21 or later in the 24.x line, or Node.js 26.8 or later, with npm. Run `wright --sandbox-setup` to install the Microsoft SDK and check PowerShell. If you have legacy sandbox accounts, run `wright --sandbox-cleanup` first. Commands stay blocked until setup succeeds. On Windows, allowing sandbox network access opens the whole network. For other problems, see [Troubleshooting](troubleshooting.md).

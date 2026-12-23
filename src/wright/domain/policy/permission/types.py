@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from ...gateway.execution import ExecutionPath
+from ...model.publication import Publication
 from ...model.tool import (  # noqa: F401
     AccessTarget,
     PermissionOperation,
@@ -28,6 +29,7 @@ class PermissionSubject:
     describe_access: Callable[[dict], ToolAccess]
     validate: Callable[[dict], ToolResult | None]
     approval_details: Callable[[dict, str], dict] | None = None
+    publication: Publication | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,8 @@ class InvocationGrant:
     # Deny rules that also bind resources this invocation reaches on its own.
     denied_rules: tuple[PermissionRule, ...] = ()
     origin: str = ""
+    # The one push or pull request this grant allows, exactly as approved.
+    publication: Publication | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,8 @@ class PermissionPrompt:
     risk_level: Literal["review", "elevated"] = "review"
     sandbox_readable: tuple[str, ...] = ()
     sandbox_writable: tuple[str, ...] = ()
+    # A push or pull request in structured form; ``preview`` has the same as text.
+    publication: Mapping[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -180,6 +186,8 @@ class PermissionPrompt:
             "sandbox_readable": list(self.sandbox_readable),
             "sandbox_writable": list(self.sandbox_writable),
         }
+        if self.publication is not None:
+            payload["publication"] = dict(self.publication)
         if self.reason_code:
             payload["reason_code"] = self.reason_code
             payload["reason_params"] = dict(self.reason_params)

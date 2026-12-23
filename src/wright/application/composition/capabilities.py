@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ...domain.model.session import Session
 from ...infrastructure.config.permission_store import FilePermissionRepository
+from ...infrastructure.publishing import GitPublisher
 from ...infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from ...infrastructure.runtime.network import AuthorizedNetwork
 from ...infrastructure.runtime.sandbox import egress_mode
@@ -19,6 +20,7 @@ from .settings import sandbox_egress, sandbox_local_servers, sandbox_network_pol
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.execution_factory = permissions.execution_factory or AuthorizedExecution
     permissions.network_factory = permissions.network_factory or AuthorizedNetwork
+    permissions.publisher = permissions.publisher or GitPublisher()
     permissions.sandbox_network_policy = sandbox_network_policy
     permissions.sandbox_egress_mode = lambda: egress_mode(sandbox_egress())
     permissions.backend_factory = permissions.backend_factory or partial(
