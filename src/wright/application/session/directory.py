@@ -454,7 +454,7 @@ class SessionDirectory:
         return {
             "view_only": True,
             "history": project_history(saved, turn_ids, run_ids),
-            "timeline": project_timeline(saved, []),
+            "timeline": project_timeline(saved, [], stopped=True),
             "subagents": project_subagents(saved),
             "accessed_files": project_accessed_files(saved),
             "plan": plan,

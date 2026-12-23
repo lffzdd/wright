@@ -230,3 +230,15 @@ def test_a_tool_card_gets_how_long_the_tool_itself_ran(tmp_path):
 
     item = next(item for item in project_timeline(session) if item.get("name") == "slow")
     assert item["duration_ms"] is not None and 40 <= item["duration_ms"] < 5_000
+
+
+def test_a_turn_cut_off_with_its_process_is_not_shown_as_done(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "first", answer="Partly there.")
+
+    assert not [item for item in project_timeline(session) if item["kind"] == "status"]
+    last = project_timeline(session, stopped=True)[-1]
+    assert (last["kind"], last["status"]) == ("status", "interrupted")
+
+    session.mark_completed()
+    assert not [item for item in project_timeline(session, stopped=True) if item["kind"] == "status"]

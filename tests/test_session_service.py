@@ -503,3 +503,26 @@ def test_idle_session_flushes_memory_on_its_worker_and_checkpoints_once():
         assert calls == [("session", service.runner.thread)]
     finally:
         assert service.close(wait_timeout=1)
+
+
+def test_a_message_waiting_for_the_directory_stays_listed_and_can_be_cancelled(tmp_path):
+    runtime = _interjection_runtime(tmp_path)
+    waiting = ["waiting for session other"]
+    runtime.directory_coordinator = SimpleNamespace(waiting_reason=lambda _session_id: waiting[0])
+    seen = []
+
+    def process(_runtime, _kind, _payload):
+        # Taken off the queue, but its turn cannot start yet.
+        seen.append([item["command_id"] for item in service.snapshot()["queued_commands"]])
+        seen.append(service.cancel_queued("cancel-a", "a")["type"])
+        seen.append(runtime.cancellation_event.is_set())
+        waiting[0] = None
+        seen.append(service.snapshot()["queued_commands"])
+        return False
+
+    service = SessionService(runtime, event_processor=process, shutdown=lambda _: None)
+    service.submit("after the other session", "a")
+    service._consume("USER_INPUT", runtime.event_queue.get_nowait()[1])
+
+    assert seen == [["a"], "command.accepted", True, []]
+    assert runtime.autonomy_store.get_command("session:session", "a")["status"] == "cancelled"

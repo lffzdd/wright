@@ -58,11 +58,11 @@
 - 什么时候做：下次改空闲提炼时，在恢复 `agent_idle` 之后发布一次空闲状态，或让提炼不占用这个标志
 - 相关：`src/wright/application/session/runner.py`
 
-### 刷新页面后，子 Agent 并行调用的完成状态会晚一步
-- 现状：运行中刷新，服务端记录里同一步的并行调用要等这一步结束才标完成
-- 为什么没做：只影响刷新后的几秒，流式更新不受影响
-- 什么时候做：改子 Agent 时间线接口时一起处理
-- 相关：`src/wright/application/workspace/timeline.py`、`web/src/components/timeline/subagentSteps.ts`
+### 页头的未提交文件数只在打开页面时读一次
+- 现状：页头分支旁的“N 个未提交”来自启动时的 `/api/v1/project`。Agent 改了文件后，没刷新的页面仍显示旧数字，刷新后才对；右侧的 Changes 计数是准的
+- 为什么没做：不影响会话恢复；要定好由谁触发刷新，避免每个事件都跑一次 `git status`
+- 什么时候做：下次改页头或 Changes 计数时，让两处共用同一份数据
+- 相关：`web/src/App.tsx`、`web/src/app/useConsoleBoot.ts`
 
 ### 回合结束后没有 follow-up 建议芯片
 - 现状：时间线脚 `TurnFooter` 预留了 `suggestions`，点一下会填进输入框。前端类型注明服务端还没发，后端也不会生成「接下来可以问什么」

@@ -203,6 +203,7 @@ class SessionService:
         self._absorbed: set[str] = set()
         self._interjected: dict[str, dict[str, Any]] = {}
         self._active_command: str | None = None
+        self._active_message: dict[str, Any] | None = None
         self._active_attachment_ids: set[str] = set()
         self._staged_references: list[dict[str, Any]] = []
         self._title_attempted = False
@@ -761,6 +762,17 @@ class SessionService:
                 if command_id not in self._cancelled
             ]
 
+    def _directory_wait(self) -> str:
+        """Why this session waits for its directory, or "" while it does not."""
+        coordinator = getattr(self.runtime, "directory_coordinator", None)
+        return (coordinator.waiting_reason(self.session_id) or "") if coordinator is not None else ""
+
+    def _waiting_message(self) -> dict[str, Any] | None:
+        """The message taken off the queue whose turn waits for the directory and has not started."""
+        with self._lock:
+            message = self._active_message
+        return message if message is not None and self._directory_wait() else None
+
     def cancel_queued(self, command_id: str, target_command_id: str) -> dict[str, Any]:
         self._require_accepting_input()
         if not command_id or not target_command_id:
@@ -772,6 +784,11 @@ class SessionService:
             queued = target_command_id in self._queued
             if fresh and queued:
                 self._cancelled.add(target_command_id)
+        waiting = self._waiting_message() if fresh and not queued else None
+        ends_wait = waiting is not None and waiting["command_id"] == target_command_id
+        if ends_wait:
+            # Its turn has not started; ending the wait drops it, and _consume records that.
+            self.runtime.cancellation_event.set()
         if fresh:
             store = getattr(self.runtime, "autonomy_store", None)
             if store is not None:
@@ -781,9 +798,10 @@ class SessionService:
                     )
                 store.complete_command(
                     self._command_scope, command_id,
-                    {"target_command_id": target_command_id, "cancelled": queued},
-                    status="completed" if queued else "failed",
+                    {"target_command_id": target_command_id, "cancelled": queued or ends_wait},
+                    status="completed" if queued or ends_wait else "failed",
                 )
+        queued = queued or ends_wait
         event_type = "command.accepted" if queued or not fresh else "command.rejected"
         return self.publisher.publish(event_type, {
             "command_id": command_id,
@@ -1094,11 +1112,9 @@ class SessionService:
     def _execution(self, lifecycle: str) -> tuple[str, str | None]:
         if lifecycle != "open":
             return "idle", None
-        coordinator = getattr(self.runtime, "directory_coordinator", None)
-        if coordinator is not None:
-            reason = coordinator.waiting_reason(self.session_id)
-            if reason:
-                return "queued", reason
+        reason = self._directory_wait()
+        if reason:
+            return "queued", reason
         if self._interaction_snapshot():
             return "waiting_for_input", "waiting for permission or a reply"
         if not self.runtime.agent_idle.is_set():
@@ -1164,7 +1180,8 @@ class SessionService:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            queued = self.queued_messages()
+            waiting = self._waiting_message()
+            queued = [*([waiting] if waiting else []), *self.queued_messages()]
             active_command = self._active_command
         run = getattr(self.runtime.session_state, "active_run", lambda: None)()
         active_run = None
@@ -1280,6 +1297,7 @@ class SessionService:
                 self._cancelled.discard(command_id)
                 if not cancelled:
                     self._active_command = command_id
+                    self._active_message = {"command_id": command_id, **item} if item else None
                     self._active_attachment_ids = {
                         str(attachment["id"])
                         for attachment in ((item or {}).get("attachments") or [])
@@ -1339,6 +1357,7 @@ class SessionService:
                 with self._lock:
                     if self._active_command == command_id:
                         self._active_command = None
+                        self._active_message = None
                         self._active_attachment_ids = set()
 
     def _schedule_title(self) -> None:
