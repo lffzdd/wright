@@ -38,6 +38,7 @@ from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.references import capture_turn_references
 from ..workspace.timeline import project_subagent_timeline
+from .history_projection import project_history, seed_ids
 from .runner import RuntimeShutdown, SessionRunner
 from .title import first_user_request, generate_title, is_unlabeled
 
@@ -203,6 +204,10 @@ class SessionService:
         self._absorbed: set[str] = set()
         self._interjected: dict[str, dict[str, Any]] = {}
         self._active_command: str | None = None
+        # The message being taken up, until its run begins; it may wait for the directory.
+        self._starting: dict[str, Any] | None = None
+        # Turns and runs on record before the message being worked on.
+        self._settled: tuple[set[str], set[str]] = (set(), set())
         self._active_attachment_ids: set[str] = set()
         self._staged_references: list[dict[str, Any]] = []
         self._title_attempted = False
@@ -218,6 +223,7 @@ class SessionService:
                 existing_run_started(run_id)
             with self._lock:
                 command_id = self._active_command
+                self._starting = None
             store = getattr(self.runtime, "autonomy_store", None)
             if command_id and store is not None:
                 try:
@@ -1119,11 +1125,31 @@ class SessionService:
         return list(store.list_recent_sessions(limit=limit))
 
     def history(self) -> list[dict[str, Any]]:
-        from .history_projection import project_history, seed_ids
-
         state = self.runtime.session_state
         turn_ids, run_ids = seed_ids(state)
         return project_history(state, turn_ids, run_ids)
+
+    def rejoin(self, attach: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        """What to draw for a session that may be working: past turns, the one in progress, the queue.
+
+        ``attach`` gets the same view and starts listening. No event can fall
+        between the two, so nothing is missing or shown twice.
+        """
+
+        def build(_seq: int, _stream: str) -> dict[str, Any]:
+            state = self.runtime.session_state
+            active = self.publisher.display.view()["active_turn"]
+            starting = [self._starting] if self._starting is not None and active is None else []
+            view = {
+                "history": project_history(state, *(seed_ids(state) if active is None else self._settled)),
+                "active_turn": active,
+                "queued": [*starting, *self.queued_messages()],
+            }
+            attach(view)
+            return view
+
+        self.touch()
+        return self.capture(build)
 
     def view(self) -> dict[str, Any]:
         """Stable status snapshot for a terminal or browser status line."""
@@ -1280,6 +1306,8 @@ class SessionService:
                 self._cancelled.discard(command_id)
                 if not cancelled:
                     self._active_command = command_id
+                    self._starting = item
+                    self._settled = seed_ids(self.runtime.session_state)
                     self._active_attachment_ids = {
                         str(attachment["id"])
                         for attachment in ((item or {}).get("attachments") or [])
@@ -1339,6 +1367,7 @@ class SessionService:
                 with self._lock:
                     if self._active_command == command_id:
                         self._active_command = None
+                        self._starting = None
                         self._active_attachment_ids = set()
 
     def _schedule_title(self) -> None:

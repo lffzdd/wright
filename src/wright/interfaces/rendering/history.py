@@ -20,9 +20,11 @@ class AttachmentLabel:
     height: int
 
 
-def _items(session_state: Any, *, max_turns: int | None) -> list[dict[str, Any]]:
-    turn_ids, run_ids = seed_ids(session_state)
-    items = project_history(session_state, turn_ids, run_ids)
+def _items(
+    session_state: Any, *, max_turns: int | None, items: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if items is None:
+        items = project_history(session_state, *seed_ids(session_state))
     if max_turns is None:
         return items
     return items[-max_turns:]
@@ -48,11 +50,12 @@ def collect_history_entries(
     session_state: Any,
     *,
     max_turns: int | None = 5,
+    items: list[dict[str, Any]] | None = None,
 ) -> list[tuple[str, str, tuple[AttachmentLabel, ...]]]:
-    """History pairs plus safe attachment labels. No storage paths."""
+    """History pairs plus safe attachment labels. No storage paths. ``items`` is a projection already made."""
 
     entries: list[tuple[str, str, tuple[AttachmentLabel, ...]]] = []
-    for item in _items(session_state, max_turns=max_turns):
+    for item in _items(session_state, max_turns=max_turns, items=items):
         labels = tuple(
             AttachmentLabel(
                 filename=str(attachment.get("filename") or "image"),

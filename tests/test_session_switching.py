@@ -1,0 +1,363 @@
+"""Going back to a session that stayed open, in the TUI and the console."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import io
+import queue
+import subprocess
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+from rich.console import Console
+
+from tests.model_helpers import use_local_provider
+from tests.responses import response
+from wright.application.composition import runtime as assembly
+from wright.application.composition.host import ProjectHostBusyError
+from wright.application.session.directory import SessionDirectory
+from wright.domain.model.llm.events import ContentDelta
+from wright.interfaces.cli.console_renderer import ConsoleRenderer
+from wright.interfaces.cli.input import CliInputController
+from wright.interfaces.cli.repl import Repl
+from wright.interfaces.i18n import set_locale
+from wright.interfaces.interaction import InteractionHub
+from wright.interfaces.rendering.attach import attach_renderer
+from wright.interfaces.tui.app import WrightTUI
+from wright.interfaces.tui.messages import SystemNotice
+from wright.interfaces.tui.modals import AskUserModal
+from wright.interfaces.tui.renderer import TUIRenderer
+
+
+class Model:
+    """Answers each request by its last message; ``release`` lets a held answer finish."""
+
+    model = "offline"
+    transport_name = "chat"
+    context_limit = 128_000
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+
+    def __call__(self, messages, **kwargs):
+        if kwargs.get("response_format") == {"type": "json_object"}:
+            yield response(content='{"declined":[],"facts":[]}')
+            return
+        last = messages[-1]
+        text = str(last.get("content") or "")
+        if last["role"] == "tool":
+            yield response(content=f"noted {'blue' if 'blue' in text else 'nothing'}")
+        elif "ask me" in text:
+            yield response(content="Let me ask.", calls=[{"name": "ask_user", "arguments": {"question": "Which color?"}}])
+        elif "slow" in text:
+            yield ContentDelta("half of ")
+            assert self.release.wait(10)
+            yield ContentDelta("the answer")
+            yield response(content="half of the answer")
+        else:
+            said = next(word for word in ("earlier", "queued", "hello") if word in text)
+            yield response(content=f"answer to {said}")
+
+
+@pytest.fixture
+def model(monkeypatch, tmp_path):
+    set_locale("en")
+    fake = Model()
+    monkeypatch.setenv("OPENAI_MODEL", "offline")
+    use_local_provider(monkeypatch, models=("offline",))
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setattr(assembly, "load_env", lambda: None)
+    monkeypatch.setattr(assembly, "LLMClient", lambda **_: fake)
+    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
+    monkeypatch.setattr(
+        assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+    )
+    return fake
+
+
+@pytest.fixture
+def directory(model, tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    # Sessions in one checkout take turns; a worktree lets two work at once.
+    for command in (("init", "-q"), ("commit", "-q", "--allow-empty", "-m", "start")):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", *command], cwd=root, check=True,
+        )
+    opened = SessionDirectory(root, base_args=argparse.Namespace())
+    yield opened
+    model.release.set()
+    opened.shutdown()
+
+
+@pytest.fixture
+def tui(directory):
+    first = directory.open(environment="local", interaction_broker=InteractionHub())
+    renderer = TUIRenderer()
+    listener = attach_renderer(first.publisher, renderer, session=first.runtime.session_state)
+    return WrightTUI(
+        first.runtime, renderer=renderer, service=first.service, directory=directory, listener_id=listener,
+    )
+
+
+async def _until(pilot, condition, message="condition"):
+    deadline = time.monotonic() + 8
+    while not condition():
+        assert time.monotonic() < deadline, f"timed out waiting for {message}"
+        await pilot.pause()
+        await asyncio.sleep(0.01)
+    await pilot.pause()
+
+
+async def _say(pilot, text):
+    pilot.app.query_one("#composer").set_text(text)
+    await pilot.press("enter")
+    await pilot.pause()
+
+
+def _blocks(app) -> list[str]:
+    shown = []
+    for block in app.query_one("#transcript").children:
+        console = Console(file=io.StringIO(), width=200)
+        console.print(getattr(block, "content", type(block).__name__))
+        shown.append(console.file.getvalue())
+    return shown
+
+
+def _count(app, text) -> int:
+    return sum(text in block for block in _blocks(app))
+
+
+# --- TUI
+
+
+@pytest.mark.anyio
+async def test_resume_shows_a_running_session_with_its_text_and_queue(tui, model):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        await _say(pilot, "earlier")
+        await _until(pilot, lambda: _count(tui, "answer to earlier") and tui.rt.agent_idle.is_set())
+        await _say(pilot, "slow one")
+        await _until(pilot, lambda: _count(tui, "half of"))
+        await _say(pilot, "queued one")
+        await _say(pilot, "/new")
+        assert tui.service.session_id != first
+        assert not _count(tui, "half of")
+
+        await _say(pilot, f"/resume {first}")
+
+        assert tui.service.session_id == first
+        for text in ("answer to earlier", "slow one", "half of", "queued one"):
+            assert _count(tui, text) == 1, (text, _blocks(tui))
+        assert [item["prompt"] for item in tui.service.queued_messages()] == ["queued one"]
+        model.release.set()
+        await _until(pilot, lambda: _count(tui, "answer to queued"), "the queued message")
+        assert _count(tui, "half of the answer") == 1
+        assert _count(tui, "half of") == 1
+
+
+@pytest.mark.anyio
+async def test_a_request_made_out_of_view_is_answered_after_going_back(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service
+        await _say(pilot, "/new worktree")
+        second = tui.service
+        first.submit("ask me")
+        await _until(pilot, lambda: first.interactions.has_pending(), "the request")
+        await _say(pilot, "hello")
+        await _until(pilot, lambda: _count(tui, "answer to hello") and tui.rt.agent_idle.is_set())
+        assert not isinstance(tui.screen, AskUserModal)
+        assert first.interactions.has_pending()
+
+        await _say(pilot, f"/resume {first.session_id}")
+        await _until(pilot, lambda: isinstance(tui.screen, AskUserModal), "the question")
+        await pilot.press(*"blue", "enter")
+        await _until(pilot, lambda: _count(tui, "noted blue"), "the answer")
+        assert not first.interactions.has_pending() and not second.interactions.has_pending()
+        assert not _count(tui, "answer to hello")
+
+
+@pytest.mark.anyio
+async def test_an_answer_goes_to_the_session_that_asked(tui, directory):
+    """Even when another session comes into view while the question is open."""
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service
+        second = directory.open(environment="worktree", interaction_broker=InteractionHub())
+        await _say(pilot, "ask me")
+        await _until(pilot, lambda: isinstance(tui.screen, AskUserModal), "the question")
+        second.service.submit("ask me")
+        await _until(pilot, second.interactions.has_pending, "the other request")
+        tui._show(second)
+        await pilot.press(*"blue", "enter")
+        await _until(pilot, lambda: not first.interactions.has_pending(), "the first answer")
+        assert second.interactions.has_pending()
+        await _until(pilot, lambda: isinstance(tui.screen, AskUserModal), "the second question")
+        await pilot.press(*"blue", "enter")
+        await _until(pilot, lambda: _count(tui, "noted blue"), "the second answer")
+
+
+@pytest.mark.anyio
+async def test_what_another_session_still_had_to_draw_is_dropped(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        previous = tui.renderer
+        late = SystemNotice("from the other session")
+        late.source = previous
+        await _say(pilot, "/new")
+        tui.post_message(late)
+        await pilot.pause()
+        assert not _count(tui, "from the other session")
+
+
+@pytest.mark.anyio
+async def test_resuming_the_session_in_view_says_so_and_documents_stay_with_theirs(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        tui._documents.append("doc-1")
+        await _say(pilot, f"/resume {first}")
+        assert first in tui.renderer.notices[-1] and "you are in" in tui.renderer.notices[-1]
+        await _say(pilot, "/new")
+        assert tui._documents == []
+        await _say(pilot, f"/resume {first}")
+        assert tui._documents == ["doc-1"]
+
+
+@pytest.mark.anyio
+async def test_closing_returns_to_the_session_still_working(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        await _say(pilot, "slow one")
+        await _until(pilot, lambda: _count(tui, "half of"))
+        await _say(pilot, "/new")
+        second = tui.service.session_id
+        await _say(pilot, "/close")
+        assert tui.service.session_id == first
+        assert _count(tui, "half of") == 1
+        assert _count(tui, f"Closed {second}") == 1
+
+
+@pytest.mark.anyio
+async def test_a_session_another_process_holds_is_still_refused(tui, directory, monkeypatch):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        await _say(pilot, "hello")
+        await _until(pilot, lambda: _count(tui, "answer to hello") and tui.rt.agent_idle.is_set())
+        await _say(pilot, "/new")
+        shown = tui.service.session_id
+        directory.close(first)
+
+        def busy(*_args, **_kwargs):
+            raise ProjectHostBusyError(directory.project_root)
+
+        monkeypatch.setattr(directory, "_assemble", busy)
+        await _say(pilot, f"/resume {first}")
+        assert tui.service.session_id == shown
+        assert "Another Wright is already using" in tui.renderer.notices[-1]
+
+
+# --- the console
+
+
+class Terminal:
+    """Feeds lines to the console and collects what it asks and prints."""
+
+    def __init__(self, directory) -> None:
+        self.directory = directory
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        self.asked: list[str] = []
+        self.renderer = ConsoleRenderer()
+        self.output = io.StringIO()
+        self.renderer._console = Console(file=self.output, width=200, highlight=False)
+        self.hub = InteractionHub()
+        self.opened = directory.open(environment="local", interaction_broker=self.hub)
+        self.controller = CliInputController(
+            service=self.opened.service, agent_idle=self.opened.runtime.agent_idle, renderer=self.renderer,
+            prompter=self, hub=self.hub, directory=directory, read_main=self._read,
+            resume_chooser=lambda recent: recent[-1]["session_id"],
+            listener_id=attach_renderer(
+                self.opened.publisher, self.renderer, session=self.opened.runtime.session_state,
+            ),
+        )
+
+    def _read(self, _session, _queueing):
+        try:
+            return self.lines.get(timeout=0.02)
+        except queue.Empty:
+            return ""
+
+    def collect_user(self, payload, _cancelled):
+        self.asked.append(f"{self.controller.service.session_id}:{payload['question']}")
+        return "blue"
+
+    def wait(self, condition, message):
+        deadline = time.monotonic() + 8
+        while not condition():
+            assert time.monotonic() < deadline, f"timed out waiting for {message}"
+            time.sleep(0.01)
+
+
+@pytest.fixture
+def terminal(directory):
+    return Terminal(directory)
+
+
+def test_the_console_goes_back_to_a_running_session(terminal, model):
+    first = terminal.opened
+    terminal.controller.start()
+    terminal.lines.put("slow one")
+    terminal.wait(lambda: "half of " in terminal.renderer._content, "the answer's start")
+    terminal.lines.put("queued one")
+    terminal.lines.put("/new")
+    terminal.wait(lambda: terminal.controller.service is not first.service, "the new session")
+    assert terminal.renderer._content == ""
+    terminal.lines.put(f"/resume {first.session_id}")
+    terminal.wait(lambda: terminal.controller.service is first.service, "the first session")
+    terminal.wait(lambda: "Queued: queued one" in terminal.output.getvalue(), "the queue")
+    assert terminal.renderer._content == "half of "
+    model.release.set()
+    terminal.wait(lambda: "answer to queued" in terminal.output.getvalue(), "the queued message")
+    assert "half of the answer" in terminal.output.getvalue()
+    terminal.lines.put("/exit")
+
+
+def test_the_console_asks_only_for_the_session_in_view(terminal):
+    first = terminal.opened.service
+    terminal.controller.start()
+    terminal.lines.put("/new worktree")
+    terminal.wait(lambda: terminal.controller.service is not first, "the new session")
+    second = terminal.controller.service
+    first.submit("ask me")
+    terminal.wait(first.interactions.has_pending, "the first request")
+    terminal.lines.put("ask me")
+    terminal.wait(lambda: "noted blue" in terminal.output.getvalue(), "the second answer")
+    assert terminal.asked == [f"{second.session_id}:Which color?"]
+    assert first.interactions.has_pending()
+    # Without an id, the chooser picks; here the oldest session, which is the first.
+    terminal.lines.put("/resume")
+    terminal.wait(lambda: not first.interactions.has_pending(), "the first answer")
+    assert terminal.asked[1:] == [f"{first.session_id}:Which color?"]
+    terminal.lines.put("/exit")
+
+
+@pytest.mark.parametrize("leave", ["/exit", "/close"])
+def test_the_console_ends_or_goes_back_after_switching(terminal, directory, monkeypatch, leave):
+    first = terminal.opened
+    repl = Repl(
+        first.runtime, prompter=terminal, renderer=terminal.renderer, service=first.service, directory=directory,
+    )
+    monkeypatch.setattr("wright.interfaces.cli.repl.CliInputController", lambda **_kwargs: terminal.controller)
+    main = threading.Thread(target=repl.run, daemon=True)
+    main.start()
+    terminal.lines.put("/new")
+    terminal.wait(lambda: terminal.controller.service is not first.service, "the new session")
+    terminal.lines.put(leave)
+    if leave == "/close":
+        terminal.wait(lambda: terminal.controller.service is first.service, "the first session")
+        time.sleep(0.3)
+        assert main.is_alive()
+        terminal.lines.put("/close")
+    main.join(8)
+    assert not main.is_alive()

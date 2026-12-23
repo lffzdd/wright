@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import replace
+from functools import wraps
 from pathlib import Path
 from typing import Any, ClassVar
 from uuid import uuid4
@@ -27,7 +30,8 @@ from ..cli.resume_select import choose_resume_session
 from ..cli.startup import open_error_text, session_saved_text
 from ..commands import control_text
 from ..i18n import error_text, language_label, set_locale, t
-from ..interaction import InteractionRequest
+from ..interaction import InteractionHub, InteractionRequest
+from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from .blocks import (
     AssistantBlock,
     ReasoningBlock,
@@ -69,6 +73,17 @@ from .view_models import ToolView
 logger = get_logger(__name__)
 
 _QUIT_SECONDS = 2.0
+
+
+def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
+    """Skip what another session's renderer drew before this one was shown."""
+
+    @wraps(handler)
+    def handle(self: Any, event: Any) -> None:
+        if not event.outdated:
+            handler(self, event)
+
+    return handle
 
 
 def require_interactive_tty() -> None:
@@ -122,6 +137,8 @@ class WrightTUI(App):
         self._mentions: list[dict[str, Any]] = []
         self._mention_index = 0
         self._documents: list[str] = []
+        # Documents added to sessions that are open but not shown, by session id.
+        self._other_documents: dict[str, list[str]] = {}
         self._quit_until = 0.0
 
     def compose(self) -> ComposeResult:
@@ -161,7 +178,8 @@ class WrightTUI(App):
         if self.directory is None and self.service is not None:
             self.service.close(wait_timeout=0)
 
-    def _seed_history(self) -> None:
+    def _seed_history(self, view: dict[str, Any] | None = None) -> None:
+        """Draw what is on record. ``view`` also has the turn in progress and the queue."""
         transcript = self.query_one("#transcript", VerticalScroll)
         if self.rt.resumed:
             sid = self.rt.session_state.session_id
@@ -172,12 +190,20 @@ class WrightTUI(App):
         positions = {record.id: index for index, record in enumerate(records)}
         shown_turn: str | None = None
         restored = False
-        history = self.service.history() if self.service is not None else []
+        if view is not None:
+            history = view["history"]
+        else:
+            history = self.service.history() if self.service is not None else []
+        active = view["active_turn"] if view is not None else None
+        queued = view["queued"] if view is not None else []
         sent: dict[str, str] = {}
         for item in history:
             sent.setdefault(str(item.get("turn_id") or ""), str(item.get("user") or ""))
-        self.query_one("#composer", MultilineComposer).set_history(list(sent.values()))
-        if history:
+        waiting = [active, *queued] if active else queued
+        self.query_one("#composer", MultilineComposer).set_history(
+            [*sent.values(), *(text for item in waiting if (text := str(item.get("prompt") or "")))]
+        )
+        if history or active:
             for item in history:
                 turn_id = str(item.get("turn_id") or "")
                 user_text = str(item.get("user") or "")
@@ -216,6 +242,9 @@ class WrightTUI(App):
                     restored = True
             if restored:
                 transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
+            if active:
+                self._seed_active_turn(active)
+            self._seed_queue(queued)
             self._follow_output()
             return
         for turn in session.turns:
@@ -285,7 +314,35 @@ class WrightTUI(App):
                         ),
                     ))
             transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
+        self._seed_queue(queued)
         self._follow_output()
+
+    def _seed_active_turn(self, turn: dict[str, Any]) -> None:
+        """Draw the turn in progress so that its next events continue the same blocks."""
+        transcript = self._transcript()
+        unfinished = f"{turn['turn_id']}:{{kind}}:{turn['segment']}"
+        tools = {tool.key: tool for tool in self.renderer.tools}
+        for item in turn["timeline"]:
+            text = str(item.get("text") or "")
+            if item["kind"] == "tool":
+                block = ToolBlock(replace(tools[item["call_id"]]))
+                self._tools[item["call_id"]] = block
+                transcript.mount(block)
+            elif item["kind"] == "reasoning":
+                reasoning = ReasoningBlock(text)
+                transcript.mount(reasoning)
+                if item["id"] == unfinished.format(kind="reasoning"):
+                    self._reasoning = reasoning
+            elif item.get("role") == "user":
+                transcript.mount(UserBlock(_message_text(item)))
+            elif item["id"] == unfinished.format(kind="assistant"):
+                self._ensure_draft().set_draft(text)
+            else:
+                transcript.mount(AssistantBlock(text))
+
+    def _seed_queue(self, queued: list[dict[str, Any]]) -> None:
+        for item in queued:
+            self._transcript().mount(UserBlock(_message_text({**item, "text": item.get("prompt")})))
 
     @staticmethod
     def _history_user_before(records: list[Any], assistant_index: int) -> tuple[str, list[str]]:
@@ -341,11 +398,13 @@ class WrightTUI(App):
         """
         self._transcript().anchor()
 
+    @_of_shown_session
     def on_turn_begin(self, _event: TurnBegin) -> None:
         self._close_draft()
         self._reasoning = None
         self._refresh_status()
 
+    @_of_shown_session
     def on_stream_refresh(self, _event: StreamRefresh) -> None:
         reasoning, content = self.renderer.consume_stream()
         if reasoning:
@@ -354,9 +413,11 @@ class WrightTUI(App):
             self._ensure_draft().set_draft(content)
         self._refresh_status()
 
+    @_of_shown_session
     def on_draft_freeze(self, event: DraftFreeze) -> None:
         self._close_draft(event.text)
 
+    @_of_shown_session
     def on_final_answer(self, event: FinalAnswer) -> None:
         if self._draft is None:
             block = AssistantBlock(event.text)
@@ -365,12 +426,15 @@ class WrightTUI(App):
             self._close_draft(event.text)
         self._refresh_status()
 
+    @_of_shown_session
     def on_request_usage(self, event: RequestUsage) -> None:
         self._transcript().mount(UsageBlock(event.text))
 
+    @_of_shown_session
     def on_task_usage(self, event: TaskUsage) -> None:
         self._transcript().mount(TaskUsageBlock(event.summary, event.detail))
 
+    @_of_shown_session
     def on_tool_upsert(self, event: ToolUpsert) -> None:
         tool = event.tool
         existing = self._tools.get(tool.key)
@@ -381,12 +445,15 @@ class WrightTUI(App):
         else:
             existing.apply(tool)
 
+    @_of_shown_session
     def on_system_notice(self, event: SystemNotice) -> None:
         self._transcript().mount(SystemBlock(event.text))
 
+    @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
         self._transcript().mount(SubagentBlock(event.data, event.text))
 
+    @_of_shown_session
     def on_status_changed(self, _event: StatusChanged) -> None:
         self._refresh_status()
 
@@ -395,7 +462,7 @@ class WrightTUI(App):
 
     def on_interaction_needed(self, _event: InteractionNeeded) -> None:
         if self._draining:
-            return
+            return  # it goes on with the requests of whichever session is shown
         self.run_worker(
             self._drain_interactions,
             exclusive=False,
@@ -404,13 +471,13 @@ class WrightTUI(App):
         )
 
     async def _drain_interactions(self) -> None:
-        hub = getattr(self.rt, "interaction_broker", None)
-        if hub is None or not hasattr(hub, "poll"):
-            return
         self._draining = True
         try:
             while True:
-                request = hub.poll()
+                hub = getattr(self.rt, "interaction_broker", None)
+                # The answer goes to the session that asked, whichever is shown by then.
+                service = self.service
+                request = hub.poll() if hasattr(hub, "poll") else None
                 if request is None:
                     break
                 self._active_request = request
@@ -419,9 +486,9 @@ class WrightTUI(App):
                 except Exception:
                     logger.exception("tui interaction failed")
                     result = None if request.kind == "ask_user" else "deny"
-                assert self.service is not None
+                assert service is not None
                 try:
-                    self.service.respond_interaction(uuid4().hex, request.request_id, result)
+                    service.respond_interaction(uuid4().hex, request.request_id, result)
                 except SessionServiceError:
                     # Closing cancels the modal's request on its own control
                     # channel; a late UI answer is deliberately ignored.
@@ -430,7 +497,8 @@ class WrightTUI(App):
         finally:
             self._draining = False
             self._active_request = None
-            if hub.has_pending():
+            hub = getattr(self.rt, "interaction_broker", None)
+            if hasattr(hub, "has_pending") and hub.has_pending():
                 self.run_worker(
                     self._drain_interactions,
                     exclusive=False,
@@ -568,21 +636,27 @@ class WrightTUI(App):
             pass
 
     def _open_other(self, *, environment: str | None = None, resume: str | None = None) -> None:
-        """Open or resume a session and show it. The previous session stays open."""
+        """Open or resume a session and show it. The previous session stays open.
+
+        One that is still open here is shown as it is, with the work it is doing.
+        """
 
         directory = self.directory
         if directory is None or self.service is None:
             self.renderer.on_system_notice(t("tui.no_sessions"))
             return
-        from ..interaction import InteractionHub
-
+        if resume is not None and resume == self.service.session_id:
+            self.renderer.on_system_notice(t("session.already_shown", session_id=resume))
+            return
         try:
-            opened = directory.open(
-                environment=environment,
-                resume=resume,
-                model=str(self.service.summary().get("model") or "") or None,
-                interaction_broker=InteractionHub(),
-            )
+            opened = directory.active(resume) if resume is not None else None
+            if opened is None:
+                opened = directory.open(
+                    environment=environment,
+                    resume=resume,
+                    model=str(self.service.summary().get("model") or "") or None,
+                    interaction_broker=InteractionHub(),
+                )
         except Exception as exc:
             self.renderer.on_system_notice(error_text(exc))
             return
@@ -593,20 +667,21 @@ class WrightTUI(App):
 
     def _show(self, opened: Any) -> None:
         previous = self.rt
-        publisher = getattr(previous, "publisher", None)
-        if self._listener_id and publisher is not None and hasattr(publisher, "remove_listener"):
-            publisher.remove_listener(self._listener_id)
-            self._listener_id = None
+        if self._listener_id:
+            detach_renderer(previous.publisher, self._listener_id)
         hub = getattr(previous, "interaction_broker", None)
         if hub is not None and hasattr(hub, "bind_collector"):
             hub.bind_collector(interrupt=lambda: None)
+        self._other_documents[previous.session_state.session_id] = self._documents
+        self._documents = self._other_documents.pop(opened.session_id, [])
         self.rt = opened.runtime
         self.service = opened.service
-        from ..rendering.attach import attach_renderer
-
-        self._listener_id = attach_renderer(
-            opened.publisher, self.renderer, session=opened.runtime.session_state,
-        )
+        # A renderer of its own: what the previous one still has queued is not drawn here.
+        renderer = TUIRenderer()
+        renderer.attach(self)
+        self.renderer.detach()
+        self.renderer = renderer
+        self._listener_id, view = rejoin_renderer(opened.service, renderer)
         viewed = getattr(self.rt, "interaction_broker", None)
         if viewed is not None and hasattr(viewed, "bind_collector"):
             viewed.bind_collector(interrupt=self._interrupt_for_interaction)
@@ -617,7 +692,7 @@ class WrightTUI(App):
         self._draft = None
         self._reasoning = None
         self._tools = {}
-        self._seed_history()
+        self._seed_history(view)
         self._refresh_status()
         if viewed is not None and getattr(viewed, "has_pending", lambda: False)():
             self.post_message(InteractionNeeded())
@@ -629,15 +704,13 @@ class WrightTUI(App):
             return
         current = self.service.session_id
         directory.close(current)
+        other = directory.other_active(current)
+        if other is not None:
+            self._show(other)
+        else:
+            self._open_other(environment="local")
+        self._other_documents.pop(current, None)
         self.renderer.on_system_notice(t("tui.session_closed", session_id=current))
-        active = [
-            item for item in directory.list_sessions()
-            if item.get("active") and item.get("session_id") != current
-        ]
-        if active:
-            self._show(directory.get(str(active[0]["session_id"])))
-            return
-        self._open_other(environment="local")
 
     async def _choose_resume(self) -> None:
         if self.service is None:
@@ -964,6 +1037,15 @@ class WrightTUI(App):
             pass
 
 
+def _message_text(item: dict[str, Any]) -> str:
+    """A message on its way, with its images named."""
+    labels = [
+        f"[{index}] {image.get('filename')} ({image.get('width')}×{image.get('height')})"
+        for index, image in enumerate(item.get("attachments") or [], 1)
+    ]
+    return str(item.get("text") or "") + ("\n🖼 " + "  ".join(labels) if labels else "")
+
+
 def _plan_brief(session_state: Any) -> str:
     manager = getattr(session_state, "plan_manager", None)
     if manager is None or not getattr(manager, "has_plan", False):
@@ -984,8 +1066,6 @@ def _plan_brief(session_state: Any) -> str:
 def run_tui(args: Any) -> None:
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
-    from ..interaction import InteractionHub
-    from ..rendering.attach import attach_renderer
 
     workspace = Path(getattr(args, "workspace", None) or Path.cwd()).expanduser().resolve()
     try:

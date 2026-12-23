@@ -577,6 +577,21 @@ class SessionDirectory:
             raise SessionDirectoryError("session is not active", kind="not_found")
         return opened
 
+    def active(self, session_id: str) -> OpenSession | None:
+        """The session if it is open here and can still be used, so not while it closes."""
+        with self._lock:
+            opened = self._sessions.get(session_id)
+        if opened is None or not opened.service.summary()["active"]:
+            return None
+        return opened
+
+    def other_active(self, session_id: str) -> OpenSession | None:
+        """Another session still open here, the last used first."""
+        with self._lock:
+            open_ids = [key for key in self._sessions if key != session_id]
+        others = [opened for key in open_ids if (opened := self.active(key)) is not None]
+        return max(others, key=lambda opened: opened.service.last_activity, default=None)
+
     def close(self, session_id: str) -> dict[str, Any]:
         with self._lock:
             opened = self._sessions.get(session_id)

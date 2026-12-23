@@ -428,9 +428,10 @@ class EventPublisher:
             self._listeners[listener_id] = listener
         return listener_id
 
-    def remove_listener(self, listener_id: str) -> None:
+    def remove_listener(self, listener_id: str) -> Callable[[UiEventEnvelope], None] | None:
+        """Take the listener off. An event being delivered right now may still reach it."""
         with self._lock:
-            self._listeners.pop(listener_id, None)
+            return self._listeners.pop(listener_id, None)
 
     def close(self) -> None:
         with self._lock:

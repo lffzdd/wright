@@ -18,10 +18,12 @@ from prompt_toolkit.formatted_text import HTML
 
 from ...application.session.controls import interpret_control
 from ...application.session_runtime.errors import SessionServiceError
+from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..commands import control_text, help_text, session_commands
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
+from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
 
@@ -55,8 +57,17 @@ class CliInputController:
         self._listener_id = listener_id
         self._prompt_session: Any = None
         self._documents: list[str] = []
+        # Documents added to sessions that are open but not shown, by session id.
+        self._other_documents: dict[str, list[str]] = {}
+        # Set when the person leaves; sessions they switched away from may still be open.
+        self.finished = threading.Event()
         # What was being typed when a request took over the terminal.
         self._draft = ""
+
+    @property
+    def service(self) -> Any:
+        """The session in view."""
+        return self._service
 
     def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
@@ -126,14 +137,10 @@ class CliInputController:
                 self._switch_session(action.name, action.argument)
                 return True
             if action.name == "close":
-                closer = getattr(self._service, "close", None)
-                if callable(closer):
-                    closer(wait_timeout=0)
-                if renderer is not None:
-                    renderer.on_system_notice("session closed")
+                self._close_viewed()
                 return True
             result = apply_control(self._service, action)
-        except (SessionDirectoryError, SessionServiceError, WorktreeError, ValueError, OSError) as exc:
+        except (SessionDirectoryError, SessionServiceError, CheckpointError, WorktreeError, ValueError, OSError) as exc:
             if renderer is not None:
                 renderer.on_system_notice(error_text(exc))
             return True
@@ -154,12 +161,37 @@ class CliInputController:
             renderer.on_system_notice(text)
         return True
 
+    def _close_viewed(self) -> None:
+        """Close this session. Another one still open comes into view; without one the program ends."""
+        closing = self._service
+        directory = self._directory
+        other = directory.other_active(closing.session_id) if directory is not None else None
+        if other is not None:
+            # Switch first: the program ends when the session in view has closed.
+            self._show(other, other.interactions, rejoin=True)
+            directory.close(closing.session_id)
+            self._other_documents.pop(closing.session_id, None)
+        else:
+            closing.close(wait_timeout=0)
+        if self._renderer is not None:
+            self._renderer.on_system_notice("session closed")
+
     def _switch_session(self, kind: str, argument: str) -> None:
+        """Show a new or saved session. One still open here is shown as it is, with the work it is doing."""
         directory = getattr(self, "_directory", None)
         if directory is None:
             raise RuntimeError("this process has no session directory")
-        from ..interaction import InteractionHub
-
+        if kind == "resume":
+            if not argument and self._resume_chooser is not None:
+                argument = self._resume_chooser(self._service.list_saved_sessions())
+            if argument == getattr(self._service, "session_id", None):
+                if self._renderer is not None:
+                    self._renderer.on_system_notice(t("session.already_shown", session_id=argument))
+                return
+            still_open = directory.active(argument)
+            if still_open is not None:
+                self._show(still_open, still_open.interactions, rejoin=True)
+                return
         hub = InteractionHub()
         if kind == "new":
             opened = directory.open(
@@ -172,26 +204,34 @@ class CliInputController:
                 interaction_broker=hub,
                 resume_chooser=getattr(self, "_resume_chooser", None),
             )
-        previous_publisher = getattr(self._service, "publisher", None)
+        self._show(opened, hub, rejoin=False)
+
+    def _show(self, opened: Any, hub: InteractionHub, *, rejoin: bool) -> None:
+        previous = self._service
+        previous_publisher = getattr(previous, "publisher", None)
         previous_hub = self._hub
+        self._other_documents[getattr(previous, "session_id", "")] = self._documents
+        self._documents = self._other_documents.pop(opened.session_id, [])
         self._service = opened.service
         self._agent_idle = opened.runtime.agent_idle
         self._hub = hub
         if previous_hub is not None and previous_hub is not hub and hasattr(previous_hub, "bind_collector"):
             previous_hub.bind_collector(interrupt=lambda: None)
         hub.bind_collector(interrupt=self.interrupt_main_prompt)
-        if previous_publisher is not None and self._listener_id and hasattr(previous_publisher, "remove_listener"):
-            previous_publisher.remove_listener(self._listener_id)
+        if previous_publisher is not None and self._listener_id:
+            detach_renderer(previous_publisher, self._listener_id)
             self._listener_id = None
         renderer = self._renderer
         if renderer is not None:
-            from ..rendering.attach import attach_renderer
-
-            self._listener_id = attach_renderer(
-                opened.publisher, renderer, session=opened.runtime.session_state,
-            )
-            if getattr(opened.runtime, "resumed", False):
-                renderer.render_session_history(opened.runtime.session_state)
+            renderer.leave_session()
+            if rejoin:
+                self._listener_id, _view = rejoin_renderer(opened.service, renderer)
+            else:
+                self._listener_id = attach_renderer(
+                    opened.publisher, renderer, session=opened.runtime.session_state,
+                )
+                if getattr(opened.runtime, "resumed", False):
+                    renderer.render_session_history(opened.runtime.session_state)
             renderer.on_system_notice(
                 f"viewing {opened.session_id} ({opened.runtime.session_state.environment})"
             )
@@ -262,6 +302,8 @@ class CliInputController:
             if hub is not None:
                 hub.bind_collector(interrupt=self.interrupt_main_prompt)
             while True:
+                # The session in view, and its requests with it, changes with /new and /resume.
+                hub = self._hub
                 if hub is not None:
                     request = hub.poll()
                     if request is not None:
@@ -288,7 +330,13 @@ class CliInputController:
                     else:
                         self._service.put(("USER_INPUT", value))
 
-        thread = threading.Thread(target=read, name="wright-input", daemon=True)
+        def read_until_left() -> None:
+            try:
+                read()
+            finally:
+                self.finished.set()
+
+        thread = threading.Thread(target=read_until_left, name="wright-input", daemon=True)
         thread.start()
         return thread
 
