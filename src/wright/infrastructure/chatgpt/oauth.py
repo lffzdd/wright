@@ -12,12 +12,13 @@ import webbrowser
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from ...core.lazy_import import lazy_module
+from ...core.loopback import LoopbackHTTPServer
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import (
     APP_NAME,
@@ -296,7 +297,7 @@ class LoopbackListener:
             def log_message(self, format: str, *args: Any) -> None:
                 return
 
-        self._httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self._httpd = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.redirect_uri = f"http://127.0.0.1:{self._httpd.server_port}{CALLBACK_PATH}"
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 

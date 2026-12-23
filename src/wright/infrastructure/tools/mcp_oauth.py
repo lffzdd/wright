@@ -8,13 +8,14 @@ import json
 import queue
 import threading
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 from ...core.file_lock import FileLock
 from ...core.lazy_import import lazy_module
+from ...core.loopback import ThreadingLoopbackHTTPServer
 from ...core.paths import wright_home
 from ..permission_transaction import atomic_write
 
@@ -100,7 +101,7 @@ class OAuthBrowser:
                 self.end_headers()
                 self.wfile.write(b"Return to Wright to see the authorization result." if valid else b"Invalid callback.")
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Callback)
+        self.server = ThreadingLoopbackHTTPServer(("127.0.0.1", 0), Callback)
         self.redirect_uri = f"http://127.0.0.1:{self.server.server_port}/callback"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()

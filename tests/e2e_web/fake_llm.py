@@ -35,8 +35,10 @@ import os
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+
+from wright.core.loopback import ThreadingLoopbackHTTPServer
 
 QUEUE = Path(os.environ.get("FAKE_LLM_QUEUE", "queue.json"))
 LOG = Path(os.environ.get("FAKE_LLM_LOG", "requests.jsonl"))
@@ -167,4 +169,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+    ThreadingLoopbackHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
