@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from typing import TypeVar
+
 from ....domain.model.command import CommandOutcome
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
@@ -10,6 +14,9 @@ from .permissions import (
     describe_execute_command_access,
     is_execute_command_concurrency_safe,
 )
+
+logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
 
 
 def execute_command(
@@ -28,7 +35,7 @@ def execute_command(
     if runtime.execution is None:
         return ToolResult.fail("command tool requires an invocation authorization")
     journal = getattr(runtime, "file_journal", None)
-    before = journal.capture() if journal is not None else None
+    before = _journaled(lambda: journal.capture()) if journal is not None else None
     outcome = commands.execute(
         command=command,
         timeout=timeout,
@@ -45,18 +52,23 @@ def execute_command(
     if journal is not None and before is not None:
         data = outcome.data or {}
         if "returncode" in data:
-            try:
-                journal.commit_capture(
-                    before,
-                    call_id=getattr(runtime, "tool_call_id", ""),
-                    tool_name="shell",
-                )
-            except Exception:
-                import logging
-                logging.getLogger(__name__).exception("change journal missed a command")
+            _journaled(lambda: journal.commit_capture(
+                before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
+            ))
         elif data.get("command_id"):
-            journal.hold(str(data["command_id"]), before, call_id=getattr(runtime, "tool_call_id", ""))
+            _journaled(lambda: journal.hold(
+                str(data["command_id"]), before, call_id=getattr(runtime, "tool_call_id", ""),
+            ))
     return _project(outcome)
+
+
+def _journaled(record: Callable[[], _T]) -> _T | None:
+    """The journal only serves undo; a damaged one or a full disk must not stop the command."""
+    try:
+        return record()
+    except Exception as exc:
+        logger.warning("change_journal_missed_a_command reason=%s", exc)
+        return None
 
 
 def _project(outcome: CommandOutcome) -> ToolResult:
