@@ -281,7 +281,7 @@ class LocalExecutionBackend:
             if returncode not in (0, 1):
                 raise RuntimeError(
                     "ripgrep candidate enumeration failed: "
-                    f"{os.fsdecode(stderr).strip()}"
+                    f"{os.fsdecode(bytes(stderr)).strip()}"
                 )
         finally:
             _close_rg_process(process)
@@ -333,7 +333,7 @@ class LocalExecutionBackend:
                     returncode = _rg_returncode(process)
                     if returncode not in (0, 1):
                         raise RuntimeError(
-                            f"ripgrep search failed: {os.fsdecode(stderr).strip()}"
+                            f"ripgrep search failed: {os.fsdecode(bytes(stderr)).strip()}"
                         )
                 finally:
                     _close_rg_process(process)

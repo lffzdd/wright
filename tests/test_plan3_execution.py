@@ -645,3 +645,11 @@ def test_protected_and_external_symlink_candidates_never_reach_search_backend(
     assert result.ok
     assert [item["path"] for item in result.data["matches"]] == ["allowed.txt"]
     assert all(path.value not in {str(protected.resolve()), str(external.resolve())} for path in backend.seen)
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+def test_a_pattern_ripgrep_rejects_is_explained(tmp_path):
+    (tmp_path / "a.txt").write_text("needle\n", encoding="utf-8")
+    backend = LocalExecutionBackend(tmp_path, lambda: tmp_path)
+    with pytest.raises(RuntimeError, match=r"ripgrep search failed: .*regex parse error"):
+        list(backend.search_files([_local_path(tmp_path / "a.txt")], "("))
