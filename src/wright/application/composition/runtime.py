@@ -56,6 +56,7 @@ from ...domain.policy import (
 from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import get_role_instruction
 from ...infrastructure.browser import PlaywrightEngine, browser_available
+from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.ipc.links import FileSessionLinks
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -68,6 +69,7 @@ from ...infrastructure.storage.attachments import (
     AttachmentStore,
     DraftAttachments,
 )
+from ...infrastructure.storage.plugins import PluginLibrary
 from ...infrastructure.storage.project_instructions import read_project_instructions
 from ...infrastructure.storage.saved_results import discard_saved_results
 from ...infrastructure.storage.skill_registry import SkillRegistry
@@ -766,6 +768,7 @@ def assemble_runtime(
         opened.mcp_manager = mcp_manager
         opened.publisher = publisher
         opened.abort()
+    plugins = PluginLibrary()
     try:
         lifecycle = load_lifecycle_manager(
             workspace_dir,
@@ -776,6 +779,7 @@ def assemble_runtime(
                 else Path(settings.hooks.config).expanduser() if settings.hooks.config else None
             ),
             trace_dir=trace_dir(project_root),
+            plugins=plugins,
         )
     except LifecycleConfigError as exc:
         abort_assembly()
@@ -800,8 +804,12 @@ def assemble_runtime(
         mcp_configs = load_mcp_configs(mcp_paths)
         supplied = parse_mcp_servers(config.mcp_servers, include_invalid=True)
         names = {server.name for server in supplied}
+        # The person's own entry of a name wins over a plugin's, and what the client brings over both.
+        servers = [*(server for server in mcp_configs if server.name not in names), *supplied]
+        names |= {server.name for server in servers}
+        of_plugins = parse_mcp_servers(plugins.mcp_servers(), plugin_list_path(), include_invalid=True)
         mcp_manager = McpManager(
-            [*(server for server in mcp_configs if server.name not in names), *supplied],
+            [*(server for server in of_plugins if server.name not in names), *servers],
             artifact_store=artifact_store,
         )
         opened.mcp_manager = mcp_manager
@@ -875,7 +883,7 @@ def assemble_runtime(
     services.egress_guard = egress_guard(store_manager)
     memory_manager = store_manager if settings.memory.enabled else None
     skill_registry = EnabledSkills(
-        SkillRegistry(skill_directories(workspace_dir)),
+        SkillRegistry(skill_directories(workspace_dir), plugins),
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
     )
@@ -893,7 +901,7 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
-            definitions=FileAgentDefinitions(agent_directories(workspace_dir)),
+            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins),
         ),
         ask_user_tool,
         manage_loop_tool,

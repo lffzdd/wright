@@ -23,7 +23,7 @@ from ...application.session_runtime.events import (
 )
 from ...core.logger import get_logger
 from ..cli.startup import joined_text
-from ..commands import mcp_prompt_commands
+from ..command_names import mcp_prompt_commands
 from ..i18n import error_text, failure_text, present, t
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ...domain.model.lifecycle import (
@@ -19,7 +20,8 @@ class CommandHook:
     """Run a configured argv command with the lifecycle event on stdin."""
 
     def __init__(
-        self, command: Sequence[str], *, cwd: Path, timeout: float = 5.0
+        self, command: Sequence[str], *, cwd: Path, timeout: float = 5.0,
+        environment: Mapping[str, str] | None = None,
     ) -> None:
         if not command or not all(isinstance(part, str) and part for part in command):
             raise LifecycleConfigError("hook command must be a non-empty argv array")
@@ -28,12 +30,15 @@ class CommandHook:
         self.command = tuple(command)
         self.cwd = cwd.resolve()
         self.timeout = float(timeout)
+        # Added to Wright's own, such as where the plugin of this hook is.
+        self.environment = dict(environment or {})
 
     def __call__(self, event: LifecycleEvent) -> HookDecision:
         try:
             completed = subprocess.run(
                 self.command,
                 cwd=self.cwd,
+                env={**os.environ, **self.environment} if self.environment else None,
                 input=json.dumps(event.to_dict(), ensure_ascii=False),
                 text=True,
                 capture_output=True,

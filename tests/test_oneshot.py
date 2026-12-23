@@ -389,3 +389,8 @@ def test_a_server_the_run_started_does_not_keep_it_open(once):
     assert (code, out) == (0, "It works.\n") and time.monotonic() - started < 20
     assert f"http://localhost:{port}" in results[0], results[0]
     assert not port_in_use(port)
+
+
+def test_a_command_that_does_not_exist_is_not_sent_to_the_model(once):
+    with pytest.raises(SystemExit, match="/no-such:skill"):
+        once("-p", "/no-such:skill now", replies=[])

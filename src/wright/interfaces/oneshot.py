@@ -31,6 +31,7 @@ from ..domain.policy.permission.settings import PermissionRule
 from ..domain.policy.verifier import submitted_result
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
+from .command_names import unknown_session_command
 from .i18n import present, queue_text, t
 from .interaction import InteractionHub
 from .run_report import report_runs
@@ -173,6 +174,8 @@ def run_once(args: argparse.Namespace) -> int:
             continue_latest=config.continue_latest, interaction_broker=hub,
             fork=bool(getattr(args, "fork_session", False)),
         )
+        if unknown := unknown_session_command(prompt, opened.service):
+            raise SystemExit(t("cli.once.unknown", command=unknown))
         result = _run_in_open_session(opened, prompt, args) if opened.attached else _run(opened, prompt, args, hub, allow, deny)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}

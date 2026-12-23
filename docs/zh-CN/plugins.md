@@ -1,0 +1,58 @@
+# 插件
+
+[English](../plugins.md)
+
+插件是一个文件夹，里面可以带技能、子 Agent、MCP 服务器和钩子，一次装好。Wright 采用 Claude Code 插件的目录结构，所以很多现成的插件可以直接用。
+
+## 安装
+
+```bash
+wright plugin install anthropics/claude-code commit-commands
+```
+
+来源可以是 GitHub 上的 `OWNER/REPO`、Git 仓库地址，或本机的一个文件夹。仓库里有多个插件时，在后面加上要装的名称；不加的话，Wright 会列出所有名称。`--ref` 用来指定分支、标签或完整的提交号。
+
+Wright 会显示插件包含什么。如果带有钩子或 MCP 服务器，会先列出这些程序和地址并询问，因为它们在沙箱外运行。脚本里用 `--yes` 表示同意。只安装你信任的插件：它的技能和子 Agent 同样会指挥模型做事。
+
+安装后，新会话就会使用：
+
+- **技能和命令**的名称是 `/插件:技能`，例如 `/commit-commands:commit`。合适的时候 Wright 也会自己使用。
+- **子 Agent** 的名称是 `插件:Agent`，可以点名要求使用。
+- **MCP 服务器**的名称是 `插件-服务器`。你自己的 `mcp.json` 里有同名服务器时，以你的为准。见 [MCP 服务器](mcp.md)。
+- **钩子**在每个会话里运行，和你自己的钩子文件一起生效。
+
+## 管理
+
+```bash
+wright plugin list
+```
+
+```bash
+wright plugin update
+```
+
+`update` 可以加一个名称，不加就更新全部。新版本要运行别的程序时会再次询问。`disable 名称` 和 `enable 名称` 用来停用和启用，`remove 名称` 用来删除。`wright --doctor` 会指出已安装插件里用不了的部分。
+
+插件保存在 `~/.wright/plugins`。Agent 可以读取里面的文件，也可以按平常的权限运行脚本，但永远不能修改。
+
+## 自己写一个
+
+```text
+my-plugin/
+  .claude-plugin/plugin.json    {"name": "my-plugin", "version": "0.1.0", "description": "..."}
+  skills/review/SKILL.md        一个技能，见 skills.md
+  commands/ship.md              只有一个文件的技能
+  agents/tester.md              一个子 Agent，见 subagents.md
+  .mcp.json                     格式和 mcp.json 相同
+  hooks/hooks.json              格式和 Wright 的钩子文件相同
+```
+
+除了 `plugin.json`，其余都可以不写。也可以用 `.wright-plugin/plugin.json`，两个都有时以它为准。在技能、MCP 服务器和钩子里，`${CLAUDE_PLUGIN_ROOT}` 表示插件所在的文件夹，`${CLAUDE_PLUGIN_DATA}` 表示更新后仍会保留的数据文件夹；把前缀换成 `WRIGHT_` 也可以。
+
+用 `wright plugin install ./my-plugin` 安装自己的文件夹。它会在原处使用，所以改动对每个新会话立即生效。
+
+## 和 Claude Code 的区别
+
+- 为 Claude Code 写的钩子不会运行，`wright plugin list` 会说明。钩子要用 [Wright 的格式](configuration.md)。
+- 子 Agent 里 `sonnet` 之类的 `model` 会被忽略，使用和其他子 Agent 相同的模型。用 `disallowedTools` 限制自己的子 Agent 不能使用。
+- 输出风格、语言服务器和状态栏会被忽略。

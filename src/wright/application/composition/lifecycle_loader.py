@@ -18,6 +18,8 @@ from ...domain.model.lifecycle import (
 from ...domain.model.mcp import mask_mcp_args
 from ...infrastructure.lifecycle import CommandHook, TraceRecorder, recent_hook_runs
 from ...infrastructure.runtime.file_opener import SystemFileOpener
+from ...infrastructure.storage.plugin_files import expand, plugin_variables
+from ...infrastructure.storage.plugins import PluginLibrary, plugin_data_dir
 from ..lifecycle.manager import LifecycleManager
 from ..settings.config_files import ConfigFiles
 
@@ -143,24 +145,30 @@ def load_lifecycle_manager(
     *,
     config_path: Path | None = None,
     trace_dir: Path | None = None,
+    plugins: PluginLibrary | None = None,
 ) -> LifecycleManager:
-    """Create tracing and load only an explicitly selected command-hook file."""
+    """Create tracing and load the hooks of the explicitly selected file and of the installed plugins."""
     workspace = workspace_dir.resolve()
     traces = (trace_dir or (workspace / ".wright_traces")).resolve()
     manager = LifecycleManager(
         session_id,
         TraceRecorder(traces / f"{session_id}.jsonl"),
     )
-    if config_path is None:
-        return manager
-    manager.loaded_hooks = tuple(read_hook_config(config_path))
-    for hook in manager.loaded_hooks:
+    def register(hook: HookEntry, name: str, variables: dict[str, str]) -> None:
         manager.register(
             HookRegistration(
                 event=hook.event,
-                callback=CommandHook(list(hook.command), cwd=workspace, timeout=hook.timeout),
+                callback=CommandHook(expand(list(hook.command), variables), cwd=workspace, timeout=hook.timeout, environment=variables),
                 matcher=hook.matcher,
-                name=hook.name,
+                name=name,
             )
         )
+
+    if config_path is not None:
+        manager.loaded_hooks = tuple(read_hook_config(config_path))
+        for hook in manager.loaded_hooks:
+            register(hook, hook.name, {})
+    for plugin, path in plugins.hooks() if plugins is not None else ():
+        for hook in read_hook_config(path):
+            register(hook, f"{plugin.name}:{hook.name}", plugin_variables(plugin.root, plugin_data_dir(plugin.name)))
     return manager

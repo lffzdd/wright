@@ -207,3 +207,14 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
   tool result 里；请求投影从那里保留最新全文。
 - **不做按任务检索技能。** 当前规模下，目录给出全部 id；超预算只截描述。
 - **不把技能发现塞进 `tool_search`。** 目录和常驻 `load_skill` 是同一条路径。
+
+## 插件
+
+插件把技能、子 Agent、MCP 服务器和钩子放在一个文件夹里，沿用 Claude Code 的目录结构。
+
+- `infrastructure/config/plugin_list.py` 管 `~/.wright/plugins/installed.json`；`storage/plugins.py` 负责下载、安装和 `PluginLibrary`；`storage/plugin_files.py` 读文件夹。
+- 技能和子 Agent 以 `插件:名称` 出现，MCP 服务器以 `插件-名称` 出现，所以不会替换用户自己写的。
+- 只有插件文件用宽松的读法（缺名称、描述里有冒号、Claude Code 的工具名）。放宽的只是写法：工具范围看不懂（如 `disallowedTools`）或一个工具都不剩时，子 Agent 不能启动，不会得到更多工具。
+- `PluginLibrary` 按文件时间判断变化，技能随改随用；MCP 服务器和钩子只在会话启动时读取。启用的插件钩子文件损坏时会话不启动，因为钩子可能是一道拦截。
+- 安装和更新只下载和读取，不运行插件里的任何东西。会在沙箱外运行的程序（MCP 命令、钩子）要先得到同意；更新时，只有出现新的程序才再问。
+- 整个 `~/.wright/plugins` 和原处使用的文件夹是 `AccessScope.extensions`：可读，任何授权都不能写。它们不进 `shell_fingerprint`，装插件不会让记住的命令失效。

@@ -11,7 +11,8 @@ from ...application.session.dispatch import (
     SlashCommand,
     slash_command_matches,
 )
-from ..commands import help_text, session_commands
+from ..command_names import session_commands
+from ..commands import help_text
 from ..i18n import t
 
 

@@ -12,7 +12,8 @@ from wright.domain.model.mcp import (
     mcp_prompt_command,
     mcp_prompt_usage,
 )
-from wright.interfaces.commands import mcp_prompt_commands, mcp_text
+from wright.interfaces.command_names import mcp_prompt_commands
+from wright.interfaces.commands import mcp_text
 from wright.interfaces.i18n import error_text
 from wright.interfaces.tui.slash import SlashCompletion
 

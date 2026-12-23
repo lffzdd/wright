@@ -22,7 +22,9 @@ from ...infrastructure.browser import INSTALL_HINT, browser_available
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
+from ...infrastructure.storage.plugins import PluginLibrary
 from ...infrastructure.tools.mcp_stdio import program_in
+from .plugins import PluginService
 from .settings import permission_defaults, settings_service
 
 OK, WARNING, ERROR = "ok", "warning", "error"
@@ -148,12 +150,20 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
 
 
 def _agents(root: Path) -> Iterator[tuple[str, str]]:
-    entries = FileAgentDefinitions(agent_directories(root)).entries()
+    entries = FileAgentDefinitions(agent_directories(root), PluginLibrary()).entries()
     for entry in entries:
         if entry.error:
             yield ERROR, f"{entry.path}: {entry.error}"
     names = ", ".join(entry.name for entry in entries if not entry.error)
     yield OK, f"subagents defined: {names or 'none'}"
+
+
+def _plugins(_root: Path) -> Iterator[tuple[str, str]]:
+    rows = PluginService().rows()
+    for row in rows:
+        for problem in row["problems"]:
+            yield WARNING, f"{row['name']}: {problem}"
+    yield OK, f"plugins installed: {', '.join(row['name'] for row in rows) or 'none'}"
 
 
 def _project(root: Path) -> Iterator[tuple[str, str]]:
@@ -167,7 +177,7 @@ def _project(root: Path) -> Iterator[tuple[str, str]]:
 
 _CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
     "wright": _wright, "data": _data, "settings": _settings, "permissions": _permissions, "model": _models,
-    "sandbox": _sandbox, "browser": _browser, "programs": _programs, "mcp": _mcp, "agents": _agents, "project": _project,
+    "sandbox": _sandbox, "browser": _browser, "programs": _programs, "mcp": _mcp, "agents": _agents, "plugins": _plugins, "project": _project,
 }
 
 __all__ = ["ERROR", "OK", "WARNING", "Check", "diagnose"]

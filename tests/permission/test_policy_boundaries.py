@@ -27,6 +27,7 @@ from wright.infrastructure.config.permission_store import (
     FilePermissionRepository,
     load_permission_settings,
 )
+from wright.infrastructure.config.plugin_list import plugins_dir
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import read_file_tool, write_file_tool
@@ -101,8 +102,8 @@ def test_read_only_grant_on_an_ancestor_keeps_the_workspace_writable(setup, tmp_
     grant = command.resolution.grant
     assert str(session.workspace_dir) in {path.value for path in grant.shell_writable}
     assert str(tmp_path) in {path.value for path in grant.shell_readable}
-    # Only the skills that come with Wright are, not the workspace.
-    assert [path.value for path in grant.shell_readonly] == [str(resolved(builtin_skills_dir()))]
+    # Only the folders of skills and plugins are, not the workspace.
+    assert {path.value for path in grant.shell_readonly} == {str(resolved(path)) for path in (builtin_skills_dir(), plugins_dir())}
 
 
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "bypass"])

@@ -4,6 +4,7 @@ Keep the imports here light: ``wright --version`` and ``--help`` run nothing els
 """
 
 import errno
+import sys
 from pathlib import Path
 
 from .common.errors import storage_failure
@@ -34,6 +35,10 @@ def _within(name: str, home: Path) -> bool:
 
 def _run() -> None:
     activate_saved_locale()
+    if sys.argv[1:2] == ["plugin"]:
+        from .interfaces.cli.plugins import run_plugin_command
+
+        raise SystemExit(run_plugin_command(sys.argv[2:]))
     args = parse_cli_args()
     if getattr(args, "interface_language", None):
         set_locale(args.interface_language, persist=True)

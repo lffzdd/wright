@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-from ...core.paths import user_permission_settings_path
+from ...core.paths import extension_directories, user_permission_settings_path
 from ...domain.policy.permission.auto_review import STOCK_ASK_RULES
 from ...domain.policy.permission.settings import PermissionRule, PermissionSettings
 from ..permission_transaction import (
@@ -24,6 +24,7 @@ from ..permission_transaction import (
     transaction,
     unit_of_work,
 )
+from .plugin_list import plugin_folders, plugins_dir
 
 # Older installs copied these as user-level deny. They are now ask, except
 # cleartext HTTP which follows the same origin approval as HTTPS.
@@ -200,7 +201,7 @@ class FilePermissionRepository:
         # Materialize protected boundaries before issuing any execution permit.
         # This also prevents creating a previously absent permission file via Shell.
         from ...core.paths import wright_home
-        for directory in (wright_home() / "projects", wright_home() / "sandbox"):
+        for directory in (wright_home() / "projects", wright_home() / "sandbox", plugins_dir()):
             _ensure_directory(directory)
         if not default_settings_path().exists():
             _update_settings(lambda _: None, None)
@@ -238,9 +239,7 @@ class FilePermissionRepository:
         return settings, self.protected_paths()
 
     def extension_paths(self) -> tuple[str, ...]:
-        from ...core.paths import extension_directories
-
-        return tuple(str(path) for path in extension_directories())
+        return tuple(str(path) for path in (*extension_directories(), *plugin_folders()))
 
     def protected_paths(self) -> tuple[str, ...]:
         return tuple(str(path) for path in protected_permission_paths(self.project))

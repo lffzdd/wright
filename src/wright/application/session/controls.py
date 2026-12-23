@@ -65,7 +65,7 @@ def unknown_command(text: str, known: Iterable[str]) -> str:
     A message may start with a path, so only a single word that names no file counts.
     """
     head = text.split(maxsplit=1)[0] if text.strip() else ""
-    if not re.fullmatch(r"/[A-Za-z][\w-]*", head) or head.lower() in {*_IMMEDIATE, *known} or os.path.exists(head):
+    if not re.fullmatch(r"/[A-Za-z][\w:.-]*", head) or head.lower() in {*_IMMEDIATE, *known} or os.path.exists(head):
         return ""
     return head
 

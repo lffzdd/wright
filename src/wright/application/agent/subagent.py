@@ -110,6 +110,17 @@ _CATALOG_CHARS = 2_500
 _MIN_DESCRIPTION_CHARS = 20
 
 
+def _tools_of(definition: AgentDefinition | None, tools: Sequence[Tool]) -> list[Tool]:
+    """The tools a subagent gets, never more than its definition names."""
+    if definition is None or definition.tools is None:
+        return tools_for_role(tools, "child")
+    only = set(definition.tools)
+    if definition.tools_optional:
+        # None left would be a subagent that cannot do its work; then the reason below is better.
+        only = only & {tool.name for tool in tools_for_role(tools, "child")} or only
+    return tools_for_role(tools, "child", only)
+
+
 def _definition_catalog(
     definitions: IAgentDefinitions | None, child_tools: Sequence[Tool],
 ) -> str:
@@ -125,7 +136,7 @@ def _definition_catalog(
         try:
             if entry.definition is None:
                 raise CapabilityError(entry.error)
-            tools_for_role(child_tools, "child", entry.definition.tools)
+            _tools_of(entry.definition, child_tools)
         except CapabilityError as exc:
             logger.warning("subagent %s cannot be used: %s", entry.path, exc)
             broken.append(entry.name)
@@ -271,7 +282,7 @@ def make_spawn_agent_tool(
                 definition = definitions.get(name)
                 if definition.model:
                     child_llm = client_for_model(llm, definition.model)
-            child_base_tools = tools_for_role(base_tools, "child", definition.tools if definition else None)
+            child_base_tools = _tools_of(definition, base_tools)
         except ValueError as exc:
             return ToolResult.fail(
                 f"Subagent {name!r} was not started: {exc}. Tell the user; do not give this "

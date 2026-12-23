@@ -88,8 +88,8 @@ def build_skill_tools(registry: ISkillCatalog) -> list[Tool]:
                     "skill_id": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 64,
-                        "pattern": r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+                        "maxLength": 129,
+                        "pattern": r"^(?:[a-z0-9]+(?:[-_.][a-z0-9]+)*:)?[a-z0-9]+(?:-[a-z0-9]+)*$",
                     },
                 },
                 "required": ["skill_id"],

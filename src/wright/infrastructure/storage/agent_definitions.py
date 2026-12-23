@@ -20,6 +20,7 @@ from ...domain.model.agent.definition import (
 )
 from ...domain.model.tool_names import canonical_tool_name
 from .frontmatter import FrontmatterError, parse_frontmatter
+from .plugins import PluginLibrary
 
 logger = get_logger(__name__)
 
@@ -106,7 +107,8 @@ class FileAgentDefinitions:
     definition could run one with more tools than the file meant to allow.
     """
 
-    def __init__(self, directories: Sequence[Path]) -> None:
+    def __init__(self, directories: Sequence[Path], plugins: PluginLibrary | None = None) -> None:
+        self._plugins = plugins
         self.directories = tuple(directories)
 
     def entries(self) -> list[AgentEntry]:
@@ -114,9 +116,17 @@ class FileAgentDefinitions:
         for directory in self.directories:
             for entry in self._scan(directory):
                 found.setdefault(entry.name, entry)
+        found.update((entry.name, entry) for entry in self._of_plugins())
         return sorted(found.values(), key=lambda entry: entry.name)
 
+    def _of_plugins(self) -> list[AgentEntry]:
+        return self._plugins.agents() if self._plugins is not None else []
+
     def get(self, name: str) -> AgentDefinition:
+        if entry := next((item for item in self._of_plugins() if item.name == name), None):
+            if entry.definition is None:
+                raise AgentDefinitionError(f"{entry.path}: {entry.error}")
+            return entry.definition
         for directory in self.directories if _valid_name(name) else ():
             path = directory / f"{name}.md"
             try:

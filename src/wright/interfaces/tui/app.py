@@ -45,7 +45,8 @@ from ..cli.startup import (
     session_saved_text,
     still_running_elsewhere,
 )
-from ..commands import control_text, mcp_prompt_commands
+from ..command_names import mcp_prompt_commands
+from ..commands import control_text
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer

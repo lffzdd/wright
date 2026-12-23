@@ -1,0 +1,130 @@
+"""Plugins for the interfaces: what is installed, and what a new one would bring."""
+
+from __future__ import annotations
+
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ...domain.model.lifecycle import LifecycleConfigError
+from ...domain.model.mcp import mask_mcp_args
+from ...domain.model.plugin import InstalledPlugin, PluginContents, PluginError
+from ...infrastructure.config.plugin_list import plugins_dir
+from ...infrastructure.storage.plugin_files import expand, plugin_variables
+from ...infrastructure.storage.plugins import (
+    Candidate,
+    PluginStore,
+    plugin_data_dir,
+)
+from .lifecycle_loader import read_hook_config
+
+
+@dataclass(frozen=True)
+class PluginChange:
+    """A plugin that was fetched. ``apply`` installs it, ``cancel`` throws it away."""
+
+    store: PluginStore
+    candidate: Candidate
+    view: dict[str, Any]
+    # Programs it would run outside the sandbox that nobody agreed to yet.
+    new_programs: tuple[str, ...]
+
+    def apply(self) -> None:
+        self.store.install(self.candidate)
+
+    def cancel(self) -> None:
+        self.store.discard(self.candidate)
+
+
+class PluginService:
+    def __init__(self) -> None:
+        self._store = PluginStore()
+
+    def rows(self) -> list[dict[str, Any]]:
+        return [self._row(plugin) for plugin in self._store.installed()]
+
+    def prepare(self, source: str, name: str = "", ref: str = "") -> PluginChange:
+        candidate = self._store.fetch(source, name, ref)
+        known = {plugin.name for plugin in self._store.installed()}
+        try:
+            if candidate.plugin.name in known:
+                raise PluginError(f"{candidate.plugin.name} is already installed; update it, or remove it first")
+            return self._change(candidate, ())
+        except BaseException:
+            self._store.discard(candidate)
+            raise
+
+    def prepare_update(self, name: str) -> PluginChange | None:
+        """The newer version of a plugin, or nothing when it is current."""
+        plugin = self._store.get(name)
+        candidate = self._store.fetch_update(plugin)
+        try:
+            if candidate.plugin.commit == plugin.commit:
+                self._store.discard(candidate)
+                return None
+            try:
+                agreed = programs(plugin, self._store.contents(plugin))
+            except PluginError:
+                agreed = ()
+            return self._change(candidate, agreed)
+        except BaseException:
+            self._store.discard(candidate)
+            raise
+
+    def set_enabled(self, name: str, enabled: bool) -> None:
+        self._store.set_enabled(name, enabled)
+
+    def remove(self, name: str) -> dict[str, Any]:
+        plugin = self._store.remove(name)
+        return {"name": plugin.name, "kept": "" if plugin.commit else str(plugin.root)}
+
+    def _change(self, candidate: Candidate, agreed: tuple[str, ...]) -> PluginChange:
+        found = programs(candidate.plugin, candidate.contents)
+        return PluginChange(self._store, candidate, _view(candidate.plugin, candidate.contents, found),
+                            tuple(line for line in found if line not in agreed))
+
+    def _row(self, plugin: InstalledPlugin) -> dict[str, Any]:
+        try:
+            contents = self._store.contents(plugin)
+            return _view(plugin, contents, programs(plugin, contents))
+        except PluginError as exc:
+            return {**_view(plugin, PluginContents(plugin.name), ()), "problems": [str(exc)]}
+
+
+def programs(plugin: InstalledPlugin, contents: PluginContents) -> tuple[str, ...]:
+    """What a plugin starts or connects to by itself, outside the sandbox, one line each.
+
+    Raises ``PluginError`` for hooks that could not run: a guard that is quietly
+    missing would be worse than a plugin that is not installed.
+    """
+    lines = []
+    for name, entry in contents.mcp_servers.items():
+        entry = entry if isinstance(entry, dict) else {}
+        what = entry.get("url") or shlex.join(mask_mcp_args([str(entry.get("command", "")), *map(str, entry.get("args") or ())]))
+        lines.append(f"MCP server {name}: {what}")
+    try:
+        hooks = read_hook_config(contents.hooks_file) if contents.hooks_file is not None else []
+    except LifecycleConfigError as exc:
+        raise PluginError(str(exc)) from exc
+    variables = plugin_variables(plugin.root, plugin_data_dir(plugin.name))
+    lines.extend(f"hook {hook.event}: {shlex.join(mask_mcp_args(expand(list(hook.command), variables)))}" for hook in hooks)
+    # A version that was only fetched is in another folder than it will be.
+    return tuple(line.replace(str(plugin.root), str(_installed_root(plugin))) for line in lines)
+
+
+def _installed_root(plugin: InstalledPlugin) -> Path:
+    return plugins_dir() / "content" / plugin.name if plugin.commit else plugin.root
+
+
+def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ...]) -> dict[str, Any]:
+    return {
+        "name": plugin.name, "version": contents.version, "description": contents.description, "enabled": plugin.enabled,
+        "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
+        "skills": [skill.id for skill in contents.skills],
+        "agents": [entry.name for entry in contents.agents if entry.definition is not None],
+        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "problems": list(contents.problems),
+    }
+
+
+__all__ = ["PluginChange", "PluginService", "programs"]

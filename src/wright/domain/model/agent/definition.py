@@ -32,6 +32,8 @@ class AgentDefinition:
     path: Path
     # None: every tool an ordinary subagent gets. An empty tuple: none at all.
     tools: tuple[str, ...] | None = None
+    # Do without the tools that are not available here, as long as one is left.
+    tools_optional: bool = False
     # Empty: the model ordinary subagents use.
     model: str = ""
 

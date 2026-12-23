@@ -21,7 +21,8 @@ from ...application.session.controls import interpret_control
 from ...application.session_runtime.errors import SessionServiceError
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
-from ..commands import control_text, help_text, mcp_prompt_commands, session_commands
+from ..command_names import session_commands, unknown_session_command
+from ..commands import control_text, help_text
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
@@ -185,10 +186,7 @@ class CliInputController:
             pass  # closing the session cancels its requests; a late answer changes nothing
 
     def _dispatch_control(self, value: str) -> bool:
-        from ...application.session.controls import (
-            apply_control,
-            unknown_command,
-        )
+        from ...application.session.controls import apply_control
         from ...application.session.directory import SessionDirectoryError
 
         action = interpret_control(value)
@@ -196,14 +194,9 @@ class CliInputController:
         if renderer is not None and value == "/help":
             renderer.on_system_notice(help_text(session_commands()))
             return True
-        skills = getattr(self._service, "skills", None)
-        if renderer is not None and callable(skills) and value.startswith("/"):
-            known = [command.name for command in session_commands()]
-            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in skills()),
-                                             *(command.name for command in mcp_prompt_commands(getattr(self._service, "mcp_servers", list)()))])
-            if unknown:
-                renderer.on_system_notice(t("cli.command.unknown", command=unknown))
-                return True
+        if renderer is not None and (unknown := unknown_session_command(value, self._service)):
+            renderer.on_system_notice(t("cli.command.unknown", command=unknown))
+            return True
         if action is None or action.name == "exit":
             return False
         try:

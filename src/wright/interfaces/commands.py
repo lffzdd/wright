@@ -9,55 +9,9 @@ from rich.text import Text
 
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
-from ..application.settings.command import USAGE as SETTINGS_USAGE
-from ..domain.model.mcp import mcp_prompt_usage
+from .command_names import mcp_prompt_commands
 from .i18n import effort_notice, queue_text, t
 from .rendering.diff import diff_text
-
-
-def session_commands() -> tuple[SlashCommand, ...]:
-    """Commands every terminal interface understands, in the interface language."""
-    return (
-        SlashCommand("/help", t("tui.command.help"), "/help"),
-        SlashCommand("/status", t("tui.command.status"), "/status"),
-        SlashCommand("/context", t("tui.command.context"), "/context"),
-        SlashCommand("/diff", t("tui.command.diff"), "/diff [NUMBER|PATH|all]"),
-        SlashCommand("/history", t("tui.command.history"), "/history [all|N]"),
-        SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
-        SlashCommand("/loop", t("tui.command.loop"), "/loop <interval|list|stop>"),
-        SlashCommand("/event", t("tui.command.event"), "/event <name> [JSON]"),
-        SlashCommand("/settings", t("tui.command.settings"), SETTINGS_USAGE),
-        SlashCommand("/attach", t("tui.command.attach"), "/attach PATH..."),
-        SlashCommand("/attachments", t("tui.command.attachments"), "/attachments"),
-        SlashCommand("/detach", t("tui.command.detach"), "/detach INDEX|all"),
-        SlashCommand("/send", t("tui.command.send"), "/send [prompt]"),
-        SlashCommand("/new", t("tui.command.new"), "/new [local|worktree]"),
-        SlashCommand("/resume", t("tui.command.resume"), "/resume [session_id]"),
-        SlashCommand("/close", t("tui.command.close"), "/close"),
-        SlashCommand("/stop", t("tui.command.stop"), "/stop"),
-        SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
-        SlashCommand("/cancel", t("tui.command.cancel"), "/cancel [NUMBER]"),
-        SlashCommand("/rewind", t("tui.command.rewind"), "/rewind [NUMBER [files|chat]]"),
-        SlashCommand("/model", t("tui.command.model"), "/model [name]"),
-        SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
-        SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
-        SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|auto|plan|bypass"),
-        SlashCommand("/allow", t("tui.command.allow"), "/allow [write|remove] PATH"),
-        SlashCommand("/mcp", t("tui.command.mcp"), "/mcp [on|off|reconnect NAME]"),
-        SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),
-        SlashCommand("/doc", t("tui.command.doc"), "/doc PATH"),
-        SlashCommand("/env", t("tui.command.env"), "/env"),
-        SlashCommand("/exit", t("tui.command.exit"), "/exit"),
-        SlashCommand("/quit", t("tui.command.exit"), "/quit"),
-    )
-
-
-def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand, ...]:
-    """The prompts of the session's MCP servers."""
-    return tuple(
-        SlashCommand(prompt["command"], prompt["description"] or server["name"], mcp_prompt_usage(prompt))
-        for server in servers for prompt in server.get("prompts") or ()
-    )
 
 
 def help_text(commands: Iterable[SlashCommand]) -> str:
@@ -317,4 +271,4 @@ def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line", "session_commands"]
+__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line"]
