@@ -1,3 +1,8 @@
+import os
+from pathlib import Path
+
+import pytest
+
 from wright.core.paths import (
     builtin_skills_dir,
     ensure_project_state,
@@ -65,3 +70,9 @@ def test_mcp_config_paths_user_then_project(tmp_path, monkeypatch):
     assert paths[1] == project_mcp_config_path(workspace)
     assert paths[0] == (tmp_path / "home" / "mcp.json").resolve()
     assert paths[1] == (workspace / ".wright" / "mcp.json").resolve()
+
+
+@pytest.mark.skipif(os.name == "nt" and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1", reason="uses the installed sandbox")
+def test_a_test_that_undoes_its_patches_does_not_reach_the_real_home(monkeypatch):
+    monkeypatch.undo()
+    assert wright_home() != (Path.home() / ".wright").resolve()

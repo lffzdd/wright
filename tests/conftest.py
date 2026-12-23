@@ -9,9 +9,20 @@ import pytest
 from wright.interfaces.i18n import set_locale
 
 
+@pytest.fixture(scope="session", autouse=True)
+def never_the_real_home(tmp_path_factory):
+    """What a test falls back to when ``monkeypatch.undo()`` also takes its own Wright home away."""
+    if os.name == "nt" and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("WRIGHT_HOME", str(tmp_path_factory.mktemp("wright-state")))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def isolated_permission_state(tmp_path, monkeypatch, request):
-    if request.node.get_closest_marker("native_sandbox") and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
+    if os.name == "nt" and request.node.get_closest_marker("native_sandbox") and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
         return
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "wright-state"))
     monkeypatch.delenv("WRIGHT_PERMISSION_CONFIG", raising=False)
@@ -26,13 +37,15 @@ def asks_first(monkeypatch):
     monkeypatch.setattr(permission_store, "packaged_permission_document", lambda: {**shipped(), "mode": "default"})
 
 
-@pytest.fixture(autouse=True)
-def isolated_temporary_folders(tmp_path_factory, monkeypatch):
+@pytest.fixture(scope="session", autouse=True)
+def isolated_temporary_folders(tmp_path_factory):
     """Sessions of a test leave nothing in the account's real temporary folder."""
     from wright.core import temp_files
 
     root = tmp_path_factory.getbasetemp().resolve()
-    monkeypatch.setattr(temp_files, "_parent", lambda: root)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(temp_files, "_parent", lambda: root)
+        yield
 
 
 @pytest.fixture(autouse=True)
