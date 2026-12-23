@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,8 +16,8 @@ class CatalogManager:
     def __init__(self, root):
         self.root = root
 
-    def _catalog(self):
-        return SimpleNamespace(get=lambda _registered_id: {"root": str(self.root)})
+    def project_root_for(self, _registered_id):
+        return self.root
 
     def shutdown(self):
         pass

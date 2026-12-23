@@ -349,10 +349,13 @@ class RuntimeManager:
         if catalog is None:
             catalog = WorkspaceCatalog()
             self._workspace_catalog = catalog
+            # Once: the person may take the project off the list while the console runs.
+            if self.project_root.is_dir():
+                catalog.open(self.project_root)
         return catalog
 
     def workspaces(self) -> dict[str, Any]:
-        return self._catalog().bootstrap(self.project_root)
+        return self._catalog().list_projects()
 
     def register_workspace(self, root: str) -> dict[str, Any]:
         from ...application.workspace.catalog import WorkspaceCatalogError
@@ -381,16 +384,21 @@ class RuntimeManager:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
         return {**selected, "running_sessions_unchanged": True}
 
-    def _directory_for(self, registered_id: str) -> SessionDirectory:
+    def project_root_for(self, registered_id: str) -> Path:
+        """The directory of a listed project, or of the one this console was started in."""
         from ...application.workspace.catalog import WorkspaceCatalogError
 
         if registered_id == project_id(self.project_root):
-            return self.directory
+            return self.project_root
         try:
-            record = self._catalog().get(registered_id)
+            return Path(str(self._catalog().get(registered_id)["root"]))
         except WorkspaceCatalogError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
-        root = Path(str(record["root"]))
+
+    def _directory_for(self, registered_id: str) -> SessionDirectory:
+        if registered_id == project_id(self.project_root):
+            return self.directory
+        root = self.project_root_for(registered_id)
         with self._lock:
             directories = getattr(self, "_directories", None)
             if directories is None:

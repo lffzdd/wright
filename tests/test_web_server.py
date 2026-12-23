@@ -6,7 +6,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from wright.application.session_runtime.publisher import EventPublisher
-from wright.application.workspace.catalog import WorkspaceCatalogError
 from wright.core.paths import user_instructions_path
 from wright.domain.model.tool import ArtifactRef
 from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
@@ -448,16 +447,10 @@ class WorkspaceManager(FakeManager):
     def session_hooks(self):
         return []
 
-    def _catalog(self):
-        root = self.root
-
-        class Catalog:
-            def get(self, registered_id):
-                if registered_id != "ws":
-                    raise WorkspaceCatalogError("unknown workspace")
-                return {"root": str(root)}
-
-        return Catalog()
+    def project_root_for(self, registered_id):
+        if registered_id != "ws":
+            raise RuntimeManagerError("unknown workspace", status_code=404)
+        return self.root
 
 
 def _workspace_client(tmp_path):

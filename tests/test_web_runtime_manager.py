@@ -1182,3 +1182,35 @@ def test_new_session_without_a_choice_starts_on_the_cli_model(tmp_path):
 
     # The composer shows project()["default_model"]; an unpicked session must start on it.
     assert seen == [manager.project()["default_model"], "picked"]
+
+
+def test_the_console_lists_and_selects_the_project_it_starts_in(offline_manager, tmp_path):
+    """Only the very first console did so: a directory used with -p alone answered 404 for its files and skills."""
+    from wright.application.workspace.catalog import WorkspaceCatalog
+    from wright.core.paths import project_id
+
+    manager, _ = offline_manager
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    WorkspaceCatalog().open(earlier)
+    launched = project_id(manager.project_root)
+
+    listed = manager.workspaces()
+    assert listed["selected_project_id"] == launched
+    assert {item["project_id"] for item in listed["projects"]} == {launched, project_id(earlier)}
+
+    # What the person changes afterwards stays, and the running project keeps answering.
+    manager.select_workspace(project_id(earlier))
+    manager.unregister_workspace(launched)
+    assert [item["project_id"] for item in manager.workspaces()["projects"]] == [project_id(earlier)]
+    assert manager.project_root_for(launched) == manager.project_root
+
+
+def test_an_unlisted_project_is_explained_by_its_code(offline_manager):
+    from wright.interfaces.web.errors import error_detail
+
+    manager, _ = offline_manager
+    with pytest.raises(RuntimeManagerError) as error:
+        manager.project_root_for("nowhere")
+    assert error.value.status_code == 404
+    assert error_detail(error.value)["code"] == "error.project_unlisted"

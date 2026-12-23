@@ -750,10 +750,9 @@ def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | No
 
 def resolve_project_root(manager: RuntimeManager, registered_id: str) -> Path:
     try:
-        record = manager._catalog().get(registered_id)
-    except WorkspaceCatalogError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return Path(str(record["root"]))
+        return manager.project_root_for(registered_id)
+    except RuntimeManagerError as exc:
+        raise HTTPException(status_code=404, detail=error_detail(exc)) from exc
 
 
 def _files(root: Path, path: str, *, listing: bool) -> dict[str, Any]:
