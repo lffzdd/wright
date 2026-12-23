@@ -144,6 +144,16 @@ server 给的 schema 不合法或含远程 `$ref` 时，发给模型的是不限
 - 本地 server 在自己的进程组里运行，关闭会话时结束整个组。stdout 上的杂讯丢弃，stderr 只留
   末尾一段，用来说明启动失败的原因。
 
+## MCP 参数的本地校验
+
+schema 由 server 提供，所以校验不能被它拖住（`application/tool_execution/validation.py`）：
+
+- 模型看到原样的 schema；其中的正则在本地既不编译也不执行，因为 Python 的 `re` 不能中途停。
+- 只有正则能判断的部分放行，由 server 自己检查。`not`、`oneOf`、`if`、`contains` 里含正则时整个关键字放行，
+  所以本地报出的错误一定是真的。类型、必填、枚举、长度等照常检查。
+- 校验步数有上限，超过就交给 server，避免层层引用的 schema 算不完。
+- 内置工具的 schema 不受影响。
+
 ## 过长的 MCP 结果
 
 超过 60000 字符的文本和所有二进制内容由 `infrastructure/storage/saved_results.py` 存进会话的临时文件夹

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ...core.lazy_import import lazy_module
+from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.tool import ToolResult
 from ...domain.model.tool_definition import Tool
 
@@ -21,22 +22,44 @@ if TYPE_CHECKING:
 jsonschema = lazy_module("jsonschema")
 referencing = lazy_module("referencing")
 
+# Keywords that run a regular expression of the schema, here or inside the library.
+_REGEX_KEYWORDS = frozenset({"pattern", "patternProperties", "unevaluatedProperties", "unevaluatedItems"})
+# Keywords that can fail because a schema inside them passed.
+_REVERSING_KEYWORDS = frozenset({"not", "oneOf", "if", "contains", "disallow"})
+# A second or two of work. Nested references can multiply a small schema without end.
+_MAX_SERVER_STEPS = 50_000
+
 
 def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult | None:
     """Return ``None`` when valid, otherwise a structured failed result.
 
     Schema validation deliberately happens before permission resolution: an
     invalid call must neither prompt the user nor reach tool-specific policy.
+
+    The schema of an MCP tool comes from its server, which checks the arguments
+    itself. What could take for ever to decide here is left to the server.
     """
+    schema = tool.parameters
     try:
-        validator_cls = jsonschema.validators.validator_for(tool.parameters)
-        validator_cls.check_schema(tool.parameters)
+        validator_cls = jsonschema.validators.validator_for(schema)
+        if tool.name.startswith(MCP_TOOL_PREFIX):
+            # Without the format checker, which would compile every pattern.
+            validator_cls.check_schema(schema, format_checker=None)
+            if _changes_dialect(schema):
+                return None
+            validator_cls = _bounded(validator_cls)
+            # Naming its dialect again would bring the library's own keywords back.
+            schema = {key: value for key, value in schema.items() if key != "$schema"}
+        else:
+            validator_cls.check_schema(schema)
         errors = sorted(
             # An explicit registry: without one, a $ref to a URL would be fetched
             # here, before any permission check.
-            validator_cls(tool.parameters, registry=referencing.Registry()).iter_errors(arguments),
+            validator_cls(schema, registry=referencing.Registry()).iter_errors(arguments),
             key=_error_sort_key,
         )
+    except _LeftToServer:
+        return None
     except jsonschema.SchemaError as exc:
         return _configuration_error(tool, exc)
     except Exception as exc:
@@ -69,6 +92,58 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
             }
         },
     )
+
+
+class _LeftToServer(Exception):
+    """Checking took too many steps."""
+
+
+def _bounded(validator_cls: Any) -> Any:
+    """The validator without regular expressions and with a limit on its steps, for one check.
+
+    Python cannot stop a regular expression, so none of the schema's is run or
+    compiled. A keyword that needs one passes; where that could turn into an
+    error, as in ``not``, the enclosing keyword passes as well. An error that is
+    reported is therefore always a real one.
+    """
+    steps = 0
+    undecided = False
+
+    def bounded(name: str, original: Any) -> Any:
+        def keyword(validator: Any, value: Any, instance: Any, schema: Any) -> list[ValidationError]:
+            nonlocal steps, undecided
+            steps += 1
+            if steps > _MAX_SERVER_STEPS:
+                raise _LeftToServer
+            if name in _REGEX_KEYWORDS or (name == "additionalProperties" and "patternProperties" in schema):
+                undecided = True
+                return []
+            before, undecided = undecided, False
+            errors = list(original(validator, value, instance, schema) or ())
+            if undecided and name in _REVERSING_KEYWORDS:
+                errors = []
+            undecided = undecided or before
+            return errors
+
+        return keyword
+
+    return jsonschema.validators.extend(
+        validator_cls, {name: bounded(name, original) for name, original in validator_cls.VALIDATORS.items()},
+    )
+
+
+def _changes_dialect(schema: dict[str, Any]) -> bool:
+    """Whether a part of the schema names a dialect; the library would then switch to its own validator."""
+    pending: list[Any] = list(schema.values())
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if isinstance(item.get("$schema"), str):
+                return True
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
 
 
 def _configuration_error(tool: Tool, error: SchemaError) -> ToolResult:

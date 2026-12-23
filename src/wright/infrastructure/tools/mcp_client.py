@@ -549,7 +549,8 @@ def usable_schema(schema: Any) -> dict[str, Any]:
         return {"type": "object"}
     try:
         kind = jsonschema.validators.validator_for(schema)
-        kind.check_schema(schema)
+        # 不带格式检查:它会编译 server 给的每个正则。正则在本地既不编译也不执行,见 validation.py。
+        kind.check_schema(schema, format_checker=None)
         registry = referencing.Registry()
         resource = referencing.Resource.from_contents(
             schema, default_specification=referencing.jsonschema.DRAFT202012,
