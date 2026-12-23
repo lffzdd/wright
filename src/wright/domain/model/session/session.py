@@ -717,7 +717,10 @@ class Session:
 
     def mark_max_steps(self) -> None:
         if self.active_run() is not None:
-            self.active_run().finish("failed", error="max steps reached")
+            run = self.active_run()
+            if run.status not in TERMINAL_RUN_STATUSES:
+                run.finish("failed", error="max steps reached")
+                run.error_code, run.error_params = "error.step_limit", {"max_steps": str(self.max_steps)}
 
     def mark_failed(self, error: str = "", code: str = "", params: dict[str, str] | None = None) -> None:
         run = self.active_run()

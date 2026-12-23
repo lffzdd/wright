@@ -60,5 +60,21 @@ class UsageEvent:
     cost_usd: float | None = None
 
 
+
+@dataclass
+class ModelWaiting:
+    """暂时没有新内容。消费方借它检查是否要停止；不关心的可以忽略。"""
+
+
+@dataclass
+class ModelRetry:
+    """上一次请求在产生任何内容之前失败，``wait_seconds`` 秒后开始第 ``attempt`` 次。"""
+
+    error: Exception
+    wait_seconds: float
+    attempt: int
+    attempts: int
+
+
 # 所有事件的联合类型，方便类型标注与 isinstance 判断
-LLMEvent = ReasoningDelta | ContentDelta | ContentDone | UsageEvent
+LLMEvent = ReasoningDelta | ContentDelta | ContentDone | UsageEvent | ModelWaiting | ModelRetry

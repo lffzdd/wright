@@ -24,6 +24,12 @@ class ParsedTurn:
     tool_calls: list[ToolCall] = field(default_factory=list)
 
 
+def reply_was_cut(finish_reason: str | None) -> bool:
+    """The reply stopped without the provider ending it, so the connection broke."""
+    reason = finish_reason or ""
+    return reason == "incomplete" or reason.startswith("incomplete:missing_")
+
+
 def parse_turn(response: ContentDone) -> ParsedTurn:
     # "function_call" is the legacy name some compatible servers still send.
     if response.finish_reason not in {None, "stop", "tool_calls", "function_call"}:
@@ -82,4 +88,4 @@ def parse_turn(response: ContentDone) -> ParsedTurn:
     return ParsedTurn("final", parsed, message, final_answer=response.content)
 
 
-__all__ = ["ParsedTurn", "TurnAbort", "parse_turn"]
+__all__ = ["ParsedTurn", "TurnAbort", "parse_turn", "reply_was_cut"]

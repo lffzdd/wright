@@ -13,8 +13,15 @@ from ...domain.model.llm import ModelRequest, UsageRecord
 from ...domain.model.llm.events import (
     ContentDelta,
     ContentDone,
+    ModelRetry,
+    ModelWaiting,
     ReasoningDelta,
     UsageEvent,
+)
+from ...domain.model.llm.model_errors import (
+    ReplyInterrupted,
+    describe_model_error,
+    model_error_detail,
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import Session
@@ -31,9 +38,13 @@ from .context import (
     since_last_summary,
     view_from_request,
 )
+from .parse import reply_was_cut
 from .prompt import AgentPromptManager
 
 logger = get_logger(__name__)
+
+# When a silent model is mentioned, so that nobody wonders whether Wright hangs.
+SILENCE_NOTICE_SECONDS = 60.0
 
 
 class ModelTurnRunner:
@@ -407,6 +418,23 @@ class ModelTurnRunner:
                 "over_budget": view.over_budget,
             })
 
+    def _notice_retry(self, event: ModelRetry) -> None:
+        detail = model_error_detail(event.error)
+        seconds = max(1, round(event.wait_seconds))
+        logger.info("model request retry %d/%d in %.1fs: %s", event.attempt, event.attempts, event.wait_seconds, detail)
+        self.ui.on_system_notice(
+            f"The model request failed: {detail}. Trying again in {seconds} s ({event.attempt}/{event.attempts}).",
+            code="notice.model_retry",
+            params={"detail": detail, "seconds": seconds, "attempt": event.attempt, "attempts": event.attempts},
+        )
+
+    def _notice_silence(self) -> None:
+        seconds = round(SILENCE_NOTICE_SECONDS)
+        self.ui.on_system_notice(
+            f"The model has sent nothing for {seconds} s. Still waiting; stop the turn if you do not want to.",
+            code="notice.model_silent", params={"seconds": seconds},
+        )
+
     def _stream_model_response(
         self,
         view,
@@ -421,6 +449,8 @@ class ModelTurnRunner:
         # Thinking runs from its first piece to the first piece of anything else.
         reasoning_started: float | None = None
         reasoning_ended: float | None = None
+        quiet_since: float | None = None
+        silence_noticed = False
         try:
             run_config = (
                 self.session_state.active_run().model_config
@@ -456,7 +486,17 @@ class ModelTurnRunner:
                         finish_reason="cancelled",
                     )
                     break
-                if isinstance(event, ReasoningDelta):
+                if isinstance(event, ModelWaiting):
+                    if quiet_since is None:
+                        quiet_since = time.monotonic()
+                    elif not silence_noticed and time.monotonic() - quiet_since >= SILENCE_NOTICE_SECONDS:
+                        silence_noticed = True  # once per silence
+                        self._notice_silence()
+                    continue
+                quiet_since, silence_noticed = None, False
+                if isinstance(event, ModelRetry):
+                    self._notice_retry(event)
+                elif isinstance(event, ReasoningDelta):
                     if reasoning_started is None:
                         reasoning_started = time.monotonic()
                     self._partial_reasoning.append(event.piece)
@@ -473,6 +513,13 @@ class ModelTurnRunner:
                 elif isinstance(event, UsageEvent):
                     usage_record = usage_from_provider(event.usage, cost_usd=event.cost_usd)
 
+        except ReplyInterrupted as exc:
+            # Keep what arrived. The loop asks again, as for any reply that is not whole.
+            logger.warning("model reply interrupted: %s", describe_model_error(exc.__cause__ or exc))
+            response = ContentDone(
+                "".join(self._partial_content), reasoning="".join(self._partial_reasoning),
+                finish_reason="incomplete",
+            )
         except Exception as exc:
             if usage_record is not None:
                 self._record_auxiliary_usage(usage_record)
@@ -481,6 +528,10 @@ class ModelTurnRunner:
                 "duration_ms": round((time.monotonic() - started) * 1_000, 3),
             })
             raise
+        if reply_was_cut(response.finish_reason):
+            self.ui.on_system_notice(
+                "The connection broke during the model's reply; nothing in it was run.", code="notice.model_reply_cut",
+            )
         if reasoning_started is not None and response.reasoning:
             ended = reasoning_ended if reasoning_ended is not None else time.monotonic()
             response = replace(response, reasoning_ms=round((ended - reasoning_started) * 1_000))

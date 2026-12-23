@@ -20,6 +20,7 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
   const modelsItem = runtime.item("llm.models");
   const effort = runtime.item("llm.reasoning_effort");
   const output = runtime.item("llm.output_limit");
+  const idle = runtime.item("llm.idle_timeout");
   const providerTerms = [
     tr("web.settings.group.connection"), tr("web.providers.add"),
     ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
@@ -38,6 +39,9 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     }, "reasoning"),
     output && ctx.row(output.key, {
       showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
+    }, "reasoning"),
+    idle && ctx.row(idle.key, {
+      control: (props) => <TextSetting item={idle} {...props} suffix={tr("web.unit.seconds")} />,
     }, "reasoning"),
   ]);
 }

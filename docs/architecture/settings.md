@@ -85,6 +85,10 @@ estimates. When the cap is active, a request pauses if Wright cannot establish
 its maximum cost. This currently includes the Anthropic Messages transport,
 whose cache write prices are outside the available bound.
 
+`llm.idle_timeout` is how many seconds a model connection may stay silent
+(300 by default). It is not a limit on the whole reply: any data, a keep-alive
+included, starts it again.
+
 Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
 optional named models. Use `llm.disabled_models` for provider-qualified
 exclusions. `llm.reasoning_effort` applies to OpenAI's GPT-5 and later and to its o series;

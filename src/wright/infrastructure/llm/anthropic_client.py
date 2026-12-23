@@ -22,6 +22,7 @@ from ...domain.model.llm.events import (
     ReasoningDelta,
     UsageEvent,
 )
+from ...domain.model.llm.model_errors import ReplyEnded
 
 # Only the Messages transport needs this SDK, and it takes longest to load.
 anthropic = lazy_module("anthropic")
@@ -32,6 +33,7 @@ anthropic = lazy_module("anthropic")
 THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 STREAM_MAX_TOKENS = 64_000
 ONCE_MAX_TOKENS = 16_000
+CONNECT_TIMEOUT = 10.0
 
 
 def sdk_base_url(base_url: str) -> str:
@@ -48,17 +50,18 @@ class AnthropicMessagesClient:
         base_url: str,
         api_key: str,
         *,
-        max_attempts: int = 3,
+        idle_timeout: float = 300.0,
         http_client: Any = None,
     ) -> None:
         self.base_url = base_url
         self.api_key = api_key
+        self.idle_timeout = idle_timeout
         options: dict[str, Any] = {
             "api_key": api_key,
             "base_url": sdk_base_url(base_url),
-            # The SDK retries 408/409/429/5xx and connection errors before the
-            # first event, which is the same boundary LLMClient retries at.
-            "max_retries": max(0, max_attempts - 1),
+            # LLMClient retries, so that the wait is visible and can be stopped.
+            "max_retries": 0,
+            "timeout": anthropic.Timeout(idle_timeout, connect=CONNECT_TIMEOUT),
         }
         if http_client is not None:
             options["http_client"] = http_client
@@ -107,7 +110,9 @@ class AnthropicMessagesClient:
             yield done
             return
         with self.client.beta.messages.stream(**params) as events:
+            started = False
             for event in events:
+                started = True
                 if getattr(event, "type", "") != "content_block_delta":
                     continue
                 delta = event.delta
@@ -116,6 +121,8 @@ class AnthropicMessagesClient:
                     yield ContentDelta(delta.text)
                 elif kind == "thinking_delta" and delta.thinking:
                     yield ReasoningDelta(delta.thinking)
+            if not started:
+                raise ReplyEnded("The Messages stream ended without a message")
             message = events.get_final_message()
         if getattr(message, "usage", None) is not None:
             yield UsageEvent(_dump(message.usage))

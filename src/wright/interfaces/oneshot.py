@@ -20,12 +20,13 @@ from typing import Any
 from ..application.composition.runtime import assemble_runtime
 from ..application.session.directory import SessionDirectory, SessionDirectoryError
 from ..application.session.service import SessionServiceError
+from ..application.session_runtime.events import notice_display, notice_text
 from ..application.workspace.journal import SessionChangeJournal
 from ..common.errors import error_display
 from ..domain.model.session.authorization import SessionAuthorization
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
-from .i18n import failure_text, t
+from .i18n import failure_text, present, t
 from .interaction import InteractionHub
 
 EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
@@ -48,6 +49,31 @@ class RefusingHub(InteractionHub):
             return "deny"
         self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
         return None
+
+
+# What went wrong on the way and may explain a wait or lost work.
+_TROUBLE = frozenset({"notice.model_retry", "notice.model_silent", "notice.model_reply_cut"})
+
+
+def _trouble(event: Any) -> str:
+    """The text of an event that tells of trouble during the run, else an empty string."""
+    code, params = notice_display(event.type, event.payload)
+    if event.type != "system.checkpoint_error" and (event.type != "system.notice" or code not in _TROUBLE):
+        return ""
+    return present(code, params, fallback=notice_text(event.type, event.payload))
+
+
+class TroubleLines:
+    """Tells on standard error what goes wrong while the run goes on, each thing once in a row."""
+
+    def __init__(self) -> None:
+        self._last = ""
+
+    def on_event(self, event: Any) -> None:
+        text = _trouble(event)
+        if text and text != self._last:
+            self._last = text
+            print(text, file=sys.stderr, flush=True)
 
 
 class ProgressLines:
@@ -88,6 +114,8 @@ class ProgressLines:
             ok = bool(payload.get("ok"))
             error = {} if ok else {"error": str(payload.get("err") or "")}
             self.write("tool_end", id=payload["call_id"], tool=payload["name"], ok=ok, **error, **agent)
+        elif text := _trouble(event):
+            self.write("notice", text=text, **agent)
 
 
 def run_once(args: argparse.Namespace) -> int:
@@ -133,6 +161,8 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
         progress = ProgressLines()
         progress.write("start", session_id=opened.session_id, workspace=str(opened.execution_root), model=state.model_name)
         service.publisher.add_listener(progress.on_event)
+    else:
+        service.publisher.add_listener(TroubleLines().on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     usage_before = vars(state.total_usage).copy()
     service.submit(prompt, references=[])

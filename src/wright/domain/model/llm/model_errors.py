@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from urllib.parse import urlparse
 
 from ....common.errors import error_display
@@ -25,6 +26,66 @@ _QUOTED_KEY = re.compile(
 )
 # In an answer about the key itself, any longer word with a digit may be the key.
 _KEY_LIKE = re.compile(r"(?<![\w*.-])(?=[\w*.-]*\d)[\w*.-]{8,}")
+
+
+_RATE_CODES = {"rate_limit_exceeded", "rate_limit_error", "rate_limit_reached"}
+_SERVER_CODES = {
+    "server_error", "internal_server_error", "internal_error", "api_error", "overloaded_error", "overloaded",
+    "server_is_overloaded", "server_overloaded", "service_unavailable", "slow_down", "timeout_error",
+}
+_FILTER_CODES = {"content_filter", "content_policy_violation"}
+_CONTEXT_CODES = {"context_length_exceeded", "string_above_max_length", "request_too_large"}
+# Providers have no common code for this one.
+_CONTEXT_FULL = re.compile(
+    r"context (?:length|window|size)|maximum context|(?:prompt|input|request)\b.{0,40}\btoo (?:long|large|many tokens)"
+    r"|exceeds? .{0,40}\b(?:token|context)\b.{0,20}\blimit",
+    re.IGNORECASE,
+)
+# Answers worth asking for again: a timeout, a lock, a limit that passes.
+_TRANSIENT_STATUS = {408, 409, 429}
+
+
+class ModelReplyError(RuntimeError):
+    """The provider reported a failure inside its reply instead of as an HTTP status."""
+
+    def __init__(self, message: str, error: object = None) -> None:
+        super().__init__(message)
+        self.body = {"error": error} if isinstance(error, dict) else None
+
+
+class ReplyEnded(RuntimeError):
+    """The connection closed, or what came was no model reply, before anything usable arrived."""
+
+
+class ReplyInterrupted(RuntimeError):
+    """The connection failed after a part of the reply had arrived."""
+
+
+def error_chain(exception: BaseException | None) -> Iterator[BaseException]:
+    """``exception`` and the errors it came from, outermost first."""
+    seen: set[int] = set()
+    while exception is not None and id(exception) not in seen:
+        seen.add(id(exception))
+        yield exception
+        exception = exception.__cause__ or exception.__context__
+
+
+def is_silence(exception: BaseException) -> bool:
+    """The connection stood, but nothing came for as long as a request waits."""
+    return any(type(item).__name__ == "ReadTimeout" for item in error_chain(exception))
+
+
+def is_transient(exception: BaseException) -> bool:
+    """Whether the same request may well succeed a moment later."""
+    if isinstance(exception, (ReplyEnded, ReplyInterrupted)) or _is_connection_error(exception):
+        return True
+    _message, codes = _provider_answer(exception)
+    if codes & (_USAGE_LIMIT_CODES | _SHARING_LIMIT_CODES):
+        return False
+    status = getattr(exception, "status_code", None)
+    if isinstance(status, int) and (status in _TRANSIENT_STATUS or status >= 500):
+        return True
+    return bool(codes & (_RATE_CODES | _SERVER_CODES))
 
 
 def _without_keys(text: str, *, about_key: bool = False) -> str:
@@ -75,6 +136,16 @@ def _describe(exception: BaseException) -> str:
     return f"{type(exception).__name__}: {text}"
 
 
+def model_error_detail(exception: BaseException) -> str:
+    """The cause in the provider's or the network's own words, short and without keys."""
+    message = _provider_answer(exception)[0]
+    if _is_connection_error(exception):
+        message = str(exception.__cause__ or "") or message
+    status = getattr(exception, "status_code", None)
+    text = _without_keys(" ".join(message.split()), about_key=status == 401)[:300]
+    return f"HTTP {status}: {text}" if isinstance(status, int) and status >= 400 else text
+
+
 def model_error_display(exception: BaseException, model: str) -> tuple[str, dict[str, str]]:
     """The stable code of a common model failure. Empty when the original text says it best."""
     code, params = error_display(exception)
@@ -85,20 +156,34 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
     status = getattr(exception, "status_code", None)
     if codes & _SHARING_LIMIT_CODES or (status is None and any(item in message for item in _SHARING_LIMIT_CODES)):
         return "error.chatgpt_limit", {"url": USAGE_URL}
-    if status is None:
-        if not _is_connection_error(exception):
-            return "", {}
-        cause = str(exception.__cause__ or "") or str(exception) or type(exception).__name__
-        return "error.model_unreachable", {"model": model, "detail": _without_keys(cause)[:300]}
+    if isinstance(exception, ReplyInterrupted):
+        return "error.reply_cut", {"model": model}
+    if isinstance(exception, ReplyEnded):
+        return "error.reply_unreadable", {"model": model}
+    if is_silence(exception):
+        return "error.model_silent", {"model": model}
+    if status is None and _is_connection_error(exception):
+        return "error.model_unreachable", {"model": model, "detail": model_error_detail(exception)}
+    if status is None and not codes:
+        return "", {}
     if status == 401 or "invalid_api_key" in codes:
         return "error.key_refused", {"model": model}
+    named = {"model": model, "detail": detail}
     if status == 402 or codes & _USAGE_LIMIT_CODES or "credit balance" in message.lower():
-        return "error.usage_limit", {"model": model, "detail": detail}
-    if status == 429:
-        return "error.rate_limited", {"model": model, "detail": detail}
+        return "error.usage_limit", named
+    if status == 429 or codes & _RATE_CODES:
+        return "error.rate_limited", named
     if "model_not_found" in codes or (status == 404 and "model" in message.lower()):
         return "error.model_unknown", {"model": model}
-    return "", {}
+    if codes & _CONTEXT_CODES or status == 413 or (status in {400, 422, None} and _CONTEXT_FULL.search(message)):
+        return "error.context_full", named
+    if codes & _FILTER_CODES:
+        return "error.model_refused", {"model": model}
+    if status == 403:
+        return "error.model_denied", named
+    if codes & _SERVER_CODES or (isinstance(status, int) and status >= 500):
+        return "error.model_server", {"model": model, "detail": model_error_detail(exception)}
+    return "error.request_refused", {"model": model, "detail": model_error_detail(exception)}
 
 
 def resolve_transport(base_url: str, requested: str | None) -> str:

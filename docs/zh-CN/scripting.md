@@ -42,6 +42,7 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 | `message` | `text`：Agent 在调用工具前写的内容 |
 | `tool_start` | `id`、`tool`、`arguments` |
 | `tool_end` | `id`、`tool`、`ok`，失败时还有 `error` |
+| `notice` | `text`：途中出现的问题，例如模型请求失败后正在重试、会话没能保存 |
 | `result` | 与 `--output json` 的字段相同，总是最后一行 |
 
 子 Agent 产生的行还带有 `agent`。以后的版本可能增加类型和字段，遇到不认识的请忽略。

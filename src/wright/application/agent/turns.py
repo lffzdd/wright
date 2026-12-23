@@ -20,7 +20,7 @@ from ...domain.policy.verifier import Verifier
 from ...domain.protocol import build_tool_results_messages
 from ..session_runtime.events import SessionEvents
 from ..tool_execution.dispatch import ToolDispatchService
-from .parse import TurnAbort
+from .parse import TurnAbort, reply_was_cut
 
 
 @dataclass
@@ -105,6 +105,7 @@ def handle_final_turn(
                     "failed",
                     reason="completion verification retry limit",
                     message="The final answer failed the completion check repeatedly, so the task stopped.",
+                    code="error.check_limit",
                 )
                 return None, "terminated"
             return None, "retry"
@@ -138,6 +139,7 @@ def handle_final_turn(
                 "failed",
                 reason="agent_stop hook retry limit",
                 message="The final answer failed the lifecycle hook repeatedly, so the task stopped.",
+                code="error.hook_limit",
             )
             return None, "terminated"
         return None, "retry"
@@ -226,6 +228,7 @@ def handle_tool_calls_turn(
             "failed",
             reason="tool execution outcome unknown",
             message="The tool ran, but the result could not be saved reliably. Side effects will not be retried automatically.",
+            code="error.result_not_saved",
         )
         return False
     return True
@@ -266,23 +269,44 @@ def handle_invalid_turn(
     if control.stop_if_cancelled():
         return "cancelled"
 
-    if counters.invalid >= control.max_consecutive_invalid:
+    code, feedback = _unusable_reply(response.finish_reason)
+    if code == "error.model_refused" or counters.invalid >= control.max_consecutive_invalid:
         control.terminate(
             "failed",
-            reason="invalid output retry limit",
-            message=f"{counters.invalid} outputs in a row could not be parsed, so the task stopped.",
+            reason="invalid output retry limit" if code != "error.model_refused" else "the model refused",
+            message=f"{counters.invalid} replies in a row could not be used, so the task stopped. The last one: {error}",
+            code=code,
+            params={"count": str(counters.invalid), "detail": str(error)[:300]},
         )
         return "terminated"
 
     control.session.append_message({
         "role": "user",
         "content": json.dumps(
-            {"error": f"LLM output could not be parsed or routed: {error}"},
+            {"error": feedback or f"LLM output could not be parsed or routed: {error}"},
             ensure_ascii=False,
         ),
     }, source="system_feedback")
     control.checkpoint()
     return "retry"
+
+
+def _unusable_reply(finish_reason: str | None) -> tuple[str, str]:
+    """What to call a reply that cannot be acted on, and what to tell the model when that needs saying."""
+    reason = finish_reason or ""
+    if reason == "refusal" or reason.endswith("content_filter"):
+        return "error.model_refused", ""
+    if reason in {"length", "incomplete:max_output_tokens"}:
+        return "error.reply_too_long", (
+            "Your reply reached the output limit and was cut off; no tool call in it ran. "
+            "Reply again more briefly, or do the work in smaller steps, such as writing a long file in parts."
+        )
+    if reply_was_cut(reason):
+        return "error.reply_cut", (
+            "The connection broke during your reply; only the text above arrived and no tool call in it ran. "
+            "Reply again in full."
+        )
+    return "error.reply_invalid", ""
 
 
 def _usage_payload(usage_record: UsageRecord | None) -> dict[str, int]:

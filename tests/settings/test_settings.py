@@ -60,6 +60,7 @@ _LEGACY = {
     "WRIGHT_LLM_MONTHLY_BUDGET": ("llm.monthly_budget", "50", 50),
     "WRIGHT_LLM_BUDGET_ALERT": ("llm.budget_alert", "0", False),
     "WRIGHT_LLM_OUTPUT_LIMIT": ("llm.output_limit", "4096", 4096),
+    "WRIGHT_LLM_IDLE_TIMEOUT": ("llm.idle_timeout", "600", 600),
     "WRIGHT_FAST_MODEL": ("llm.fast_model", "fast", "fast"),
     "WRIGHT_PLAN_MODEL": ("llm.plan_model", "plan", "plan"),
     "WRIGHT_FALLBACK_MODEL": ("llm.fallback_model", "backup", "backup"),

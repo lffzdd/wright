@@ -259,15 +259,12 @@ def test_budget_failure_reports_that_instructions_were_not_folded(tmp_path: Path
     agent = create_agent(
         llm, resident_skill_tools(registry), session, skills=registry,
     )
-    notices: list[str] = []
-    agent.ui.publisher.add_listener(
-        lambda event: notices.append(str(event.payload.get("content", "")))
-        if event.type == "content.final" else None
-    )
 
     assert agent.run("load it") is None
-    assert any("required instruction content" in text for text in notices)
-    assert any("could not be built inside the budget" in text for text in notices)
+    run = session.current_run()
+    assert run.error_code == "error.context_full"
+    assert "could not be built inside the budget" in run.error
+    assert "required instruction content" in run.error_params["detail"]
     sent = json.dumps(llm.seen_messages, ensure_ascii=False)
     assert "BUDGET-STEP" not in sent
     assert "[older tool result folded for this request]" not in sent

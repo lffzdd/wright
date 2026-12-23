@@ -502,6 +502,7 @@ def _create_llm_clients(
         client.session_id = session_state.session_id
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
+        client.idle_timeout = float(llm.idle_timeout)
         client.reasoning_effort = llm.reasoning_effort
         client.session_attachments = session_state.attachments
     if session_state.reasoning_effort in REASONING_EFFORTS:

@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from .events import ContentDelta, ContentDone, LLMEvent, ReasoningDelta, UsageEvent
+from .events import (
+    ContentDelta,
+    ContentDone,
+    LLMEvent,
+    ModelRetry,
+    ModelWaiting,
+    ReasoningDelta,
+    UsageEvent,
+)
 from .request import ModelRequest
 from .usage import UsageRecord
 
@@ -11,6 +19,8 @@ __all__ = [
     "ContentDone",
     "LLMEvent",
     "ModelRequest",
+    "ModelRetry",
+    "ModelWaiting",
     "ReasoningDelta",
     "UsageEvent",
     "UsageRecord",

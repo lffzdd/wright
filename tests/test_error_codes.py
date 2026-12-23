@@ -21,6 +21,9 @@ from wright.common.errors import coded, error_display
 from wright.domain.gateway.credentials import CredentialError
 from wright.domain.model.llm.catalog import ModelRouteError
 from wright.domain.model.llm.model_errors import (
+    ModelReplyError,
+    ReplyEnded,
+    ReplyInterrupted,
     describe_model_error,
     model_error_display,
 )
@@ -66,11 +69,21 @@ def _unreachable():
     (_unreachable(), "error.model_unreachable"),
     (openai.APITimeoutError(request=REQUEST), "error.model_unreachable"),
     (httpx.ReadError("connection reset"), "error.model_unreachable"),
-    # The provider's own words say more than a guess would.
-    (_status(400, "context length exceeded"), ""),
-    (_status(403, "country not supported"), ""),
-    (_status(404, "no such route"), ""),
-    (_status(500, "overloaded"), ""),
+    # Named, and the provider's own words come along as the detail.
+    (_status(400, "context length exceeded"), "error.context_full"),
+    (_status(400, "prompt is too long: 210000 tokens > 200000 maximum"), "error.context_full"),
+    (_status(400, "This model's maximum context length is 8192 tokens", code="context_length_exceeded"), "error.context_full"),
+    (_status(400, "blocked", code="content_filter"), "error.model_refused"),
+    (_status(400, "temperature must be at most 2"), "error.request_refused"),
+    (_status(400, "messages: text content blocks must be non-empty"), "error.request_refused"),
+    (_status(403, "country not supported"), "error.model_denied"),
+    (_status(404, "no such route"), "error.request_refused"),
+    (_status(500, "boom"), "error.model_server"),
+    (_status(200, "Overloaded", type="overloaded_error"), "error.model_server"),
+    (ModelReplyError("x", {"code": "rate_limit_exceeded", "message": "slow"}), "error.rate_limited"),
+    (ModelReplyError("x", {"code": "context_length_exceeded", "message": "long"}), "error.context_full"),
+    (ReplyEnded("nothing"), "error.reply_unreadable"),
+    (ReplyInterrupted("cut"), "error.reply_cut"),
     (ValueError("odd"), ""),
 ])
 def test_model_failures_get_a_code_only_when_it_is_certain(error, code):
