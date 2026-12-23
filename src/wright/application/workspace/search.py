@@ -44,11 +44,14 @@ def search_files(root: Path, query: str, *, limit: int = 50) -> list[dict[str, s
     needle = query.strip().lower()
     matches: list[dict[str, str]] = []
     root_resolved = root.expanduser().resolve()
-    for path in _iter_files(root_resolved):
-        relative = path.relative_to(root_resolved).as_posix()
-        if needle and needle not in relative.lower() and needle not in path.name.lower():
+    listed = _git_paths(root_resolved)
+    if listed is None:
+        listed = (path.relative_to(root_resolved).as_posix() for path in _iter_files(root_resolved))
+    for relative in listed:
+        # Names first: asking the disk about every file is what takes long in a large repository.
+        if needle not in relative.lower() or not (root_resolved / relative).is_file():
             continue
-        matches.append({"path": relative, "name": path.name, "kind": "file"})
+        matches.append({"path": relative, "name": relative.rpartition("/")[2], "kind": "file"})
         if len(matches) >= limit:
             break
     return matches
@@ -129,8 +132,8 @@ def search_within(root: Path, relative_root: str = "") -> Path:
     return resolve_inside(root, relative_root)
 
 
-def _git_files(root: Path, *, limit: int) -> list[Path] | None:
-    """Return non-ignored files in a git checkout, or None outside git / on failure."""
+def _git_paths(root: Path) -> list[str] | None:
+    """Return non-ignored paths in a git checkout, or None outside git / on failure."""
     try:
         result = subprocess.run(
             git_command(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"),
@@ -142,11 +145,16 @@ def _git_files(root: Path, *, limit: int) -> list[Path] | None:
         return None
     if result.returncode != 0:
         return None
+    return [path for path in result.stdout.decode("utf-8", errors="surrogateescape").split("\0") if path]
+
+
+def _git_files(root: Path, *, limit: int) -> list[Path] | None:
+    """The first ``limit`` files of a git checkout, or None outside git / on failure."""
+    paths = _git_paths(root)
+    if paths is None:
+        return None
     files: list[Path] = []
-    for raw in result.stdout.split(b"\0"):
-        if not raw:
-            continue
-        rel = raw.decode("utf-8", errors="surrogateescape")
+    for rel in paths:
         candidate = root / rel
         if candidate.is_file():
             files.append(candidate)
