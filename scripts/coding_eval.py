@@ -1,20 +1,25 @@
 """Measure how well Wright fixes real problems from the history of this and other repositories.
 
 Not part of pytest: it needs network and uses the ChatGPT plan. Each task in
-``coding_tasks.json`` (Wright itself) and ``coding_tasks_external.json`` (larger
-open-source projects) names a commit that fixed something. Wright gets the tree
-before that commit, without history, and a description of the problem. The
-tests of the commit are added only after it has finished.
+``coding_tasks*.json`` names a commit that fixed something: in Wright itself
+(``own``), in four Python projects (``external``), in TypeScript projects
+(``frontend``) and in repositories with more than ten thousand source files
+(``large``). Wright gets the tree before that commit, without history, and a
+description of the problem. The tests of the commit are added only after it has
+finished.
 
     uv run python scripts/coding_eval.py --check       # no model: are the tasks sound?
     uv run python scripts/coding_eval.py               # Wright's own tasks once on GPT-6 Luna
     uv run python scripts/coding_eval.py --set external
+    uv run python scripts/coding_eval.py --set frontend,large --jobs 2
     uv run python scripts/coding_eval.py --tasks archive-fork,tool-duration --runs 3
 
 Results go to ``.wright/evals/coding/``: one JSON file per call of this script,
 with the patch and the answer of every run, and next to it a folder with the
 requests of each run, to find out where the tokens went. The commits and the
-Python environments of other projects are kept in ``.wright/evals/repos/``.
+dependencies of other projects are kept in ``.wright/evals/repos/``; the
+``frontend`` and ``large`` sets need a few GB there, Node 24 with corepack, and
+Go 1.27. ``coding_projects.py`` says how these projects are installed and tested.
 """
 
 from __future__ import annotations
@@ -37,9 +42,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from coding_projects import (  # noqa: E402
+    IGNORED,
+    PROJECTS,
+    TEST_FILE,
+    clean_environment,
+    drop_downloads,
+)
 from live_episodes import SignIn, _revision  # noqa: E402
 
-TASKS = {"own": ROOT / "scripts" / "coding_tasks.json", "external": ROOT / "scripts" / "coding_tasks_external.json"}
+TASKS = {"own": ROOT / "scripts" / "coding_tasks.json",
+         **{name: ROOT / "scripts" / f"coding_tasks_{name}.json" for name in ("external", "frontend", "large")}}
 REPOS = ROOT / ".wright" / "evals" / "repos"
 # What the tests of each project need besides its own dependencies.
 TEST_PACKAGES = {
@@ -58,11 +71,20 @@ PROMPT = """{task}
 
 Notes on this environment:
 - Nobody can answer questions or confirm a plan. Make the change now.
-- There is no network. The project's Python is `.venv/bin/python`; run tests with `.venv/bin/python -m pytest -q -n0 <file>`.
+{note}
 - Do not commit."""
+NOTE = ("- There is no network. The project's Python is `.venv/bin/python`; "
+        "run tests with `.venv/bin/python -m pytest -q -n0 <file>`.")
+
+
+def _project(task: dict):
+    """How to handle the project, for those that need more than a plain Python environment."""
+    return PROJECTS.get(task.get("repo", ""))
 
 
 def _repo(task: dict) -> Path:
+    if project := _project(task):
+        return REPOS / project.folder
     return REPOS / task["repo"].split("/")[1] if "repo" in task else ROOT
 
 
@@ -75,13 +97,17 @@ def fetch(tasks: list[dict]) -> None:
     for task in tasks:
         if "repo" not in task:
             continue
-        repo, venv = _repo(task), _venv(task)
+        repo = _repo(task)
         if not repo.is_dir():
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
         known = subprocess.run(["git", "cat-file", "-e", task["fix"] + "^^{tree}"], cwd=repo, capture_output=True)
         if known.returncode:
             url = f"https://github.com/{task['repo']}.git"
             subprocess.run(["git", "fetch", "-q", "--depth=2", url, task["fix"]], cwd=repo, check=True)
+        if project := _project(task):
+            project.install(REPOS, task, lambda target, task=task: _tree(_repo(task), task["fix"] + "^", target))
+            continue
+        venv = _venv(task)
         if (venv / "ready").is_file():
             continue
         with tempfile.TemporaryDirectory(prefix="wright-coding-") as source:
@@ -95,11 +121,13 @@ def fetch(tasks: list[dict]) -> None:
         # Each run imports the project from its own directory; its metadata stays, some projects read it.
         shutil.rmtree(next(venv.glob(f"lib/python*/site-packages/{task['repo'].split('/')[1]}")))
         (venv / "ready").touch()
+    drop_downloads(REPOS)
 
 
 def _tree(repo: Path, revision: str, target: Path, *paths: str) -> None:
     archive = subprocess.run(["git", "archive", revision, *paths], cwd=repo, capture_output=True, check=True).stdout
-    subprocess.run(["tar", "x", "-C", str(target)], input=archive, check=True)
+    # ``m``: with the time of extraction. Svelte's tests reuse output that is newer than its source.
+    subprocess.run(["tar", "xm", "-C", str(target)], input=archive, check=True)
 
 
 def _git(work: Path, *args: str) -> str:
@@ -110,6 +138,14 @@ def _git(work: Path, *args: str) -> str:
 
 
 def prepare(task: dict, work: Path) -> None:
+    if project := _project(task):
+        project.place(REPOS, task, work)
+        _tree(_repo(task), task["fix"] + "^", work)
+        project.finish(work)
+        with (work / ".gitignore").open("a") as ignored:
+            ignored.write(IGNORED)
+        _start(work)
+        return
     work.mkdir()
     _tree(_repo(task), task["fix"] + "^", work)
     # A copy inside the project, because the sandbox does not read this checkout.
@@ -122,11 +158,15 @@ def prepare(task: dict, work: Path) -> None:
         (packages / "project.pth").write_text(str(work))
         with (work / ".gitignore").open("a") as ignored:
             ignored.write("\n.venv\n")
+    _start(work)
+    if "repo" in task:
+        _git(work, "tag", f"{_repo(task).name}-99.0")  # SymPy reads its version from such a tag.
+
+
+def _start(work: Path) -> None:
     _git(work, "init", "-q")
     _git(work, "add", "-A")
     _git(work, "commit", "-qm", "start")
-    if "repo" in task:
-        _git(work, "tag", f"{_repo(task).name}-99.0")  # SymPy reads its version from such a tag.
 
 
 def _changed(task: dict) -> list[str]:
@@ -135,8 +175,47 @@ def _changed(task: dict) -> list[str]:
     return names.splitlines()
 
 
+def _restore_tests(task: dict, work: Path) -> None:
+    """Undo what the run did to test files, then add the commit's versions."""
+    _git(work, "add", "-A")
+    start = _git(work, "rev-list", "--max-parents=0", "HEAD").strip()
+    # Without renames, so that a moved test file counts as one removed and one added.
+    changes = _git(work, "diff", "--cached", "--no-renames", "--name-status", "-z", start).split("\0")
+    for state, name in zip(changes[::2], changes[1::2], strict=False):
+        if TEST_FILE.search(name):
+            if state == "A":
+                (work / name).unlink(missing_ok=True)
+            else:
+                _git(work, "checkout", "-q", start, "--", name)
+    _tree(_repo(task), task["fix"], work, *(name for name in _changed(task) if TEST_FILE.search(name)))
+
+
+def _test(command: list[str], cwd: Path, env: dict[str, str], seconds: int) -> str | None:
+    """The output of the tests, or None when they took too long."""
+    # A group of its own: servers that the tests started end with them.
+    process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               text=True, errors="replace", start_new_session=True)
+    try:
+        return process.communicate(timeout=seconds)[0]
+    except subprocess.TimeoutExpired:
+        return None
+    finally:
+        _kill_group(process)
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 def outcomes(task: dict, work: Path) -> tuple[dict[str, str], str]:
     """The result of every test in the commit's version of the test files."""
+    if project := _project(task):
+        _restore_tests(task, work)
+        with tempfile.TemporaryDirectory(prefix="wright-coding-home-") as home:
+            output = _test(project.command(task, work), project.directory(task, work), clean_environment(HOME=home), project.grade_seconds)
+        return ({}, "tests timed out") if output is None else (project.results(output, work), output[-3_000:])
     if (work / "tests").is_dir():
         shutil.rmtree(work / "tests")
         _tree(_repo(task), task["fix"], work, "tests")
@@ -148,17 +227,9 @@ def outcomes(task: dict, work: Path) -> tuple[dict[str, str], str]:
                "--tb=short", "-rA", *(["--timeout=60"] if "repo" in task else []),
                # Tests of details the task text does not mention.
                *(f"--deselect={name}" for name in task.get("deselect", ())), *task["files"]]
-    # A group of its own: servers that the tests started end with them.
-    process = subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               text=True, start_new_session=True)
-    try:
-        output, _ = process.communicate(timeout=GRADE_SECONDS)
-    except subprocess.TimeoutExpired:
+    output = _test(command, work, env, GRADE_SECONDS)
+    if output is None:
         return {}, "tests timed out"
-    finally:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
     lines = {}
     for line in output.splitlines():
         match = re.match(r"(PASSED|FAILED|ERROR) \S+?\.py(?:::(.*))?$", line.split(" - ")[0])
@@ -180,7 +251,7 @@ def grade(task: dict, work: Path) -> tuple[bool, str]:
 
 def check(task: dict) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-coding-", ignore_cleanup_errors=True) as root:
-        work = Path(root) / "work"
+        work = Path(root).resolve() / "work"  # Vite mixes up a path with symbolic links and its target.
         prepare(task, work)
         before, _ = outcomes(task, work)
         if "repo" in task:
@@ -198,7 +269,7 @@ def check(task: dict) -> dict:
 
 def run(task: dict, model: str, max_steps: int, effort: str, sign_in: SignIn, logs: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="wright-coding-", ignore_cleanup_errors=True) as root:
-        work, home = Path(root) / "work", Path(root) / "home"
+        work, home = Path(root).resolve() / "work", Path(root) / "home"
         prepare(task, work)
         sign_in.copy_to(home)
         env = {key: value for key, value in os.environ.items()
@@ -206,17 +277,27 @@ def run(task: dict, model: str, max_steps: int, effort: str, sign_in: SignIn, lo
         env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
                                       if not part.startswith(str(ROOT)))
         env.update(WRIGHT_HOME=str(home), WRIGHT_AUTO_TITLE="0", WRIGHT_REASONING_EFFORT=effort,
+                   # The fixes are public: without this, a run could look them up.
+                   WRIGHT_DISABLED_TOOLS="web_search,web_fetch,http_request", WRIGHT_SANDBOX_NETWORK_POLICY="deny",
                    WRIGHT_SANDBOX_LOCAL_SERVERS="1")  # some projects test against servers they start
         command = [str(ROOT / ".venv/bin/python"), "-m", "wright.main", "-p", "-", "--model", model, "--output", "json",
                    "--permission-mode", "bypass", "--max-steps", str(max_steps), "--workspace", str(work)]
+        project = _project(task)
+        note = project.note if project else NOTE
         started = time.monotonic()
+        process = subprocess.Popen(command, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
         try:
-            done = subprocess.run(command, input=PROMPT.format(task=task["task"]), cwd=work, env=env,
-                                  capture_output=True, text=True, timeout=RUN_SECONDS)
-            result = json.loads(done.stdout.splitlines()[-1]) if done.stdout.strip() else {
-                "status": "crashed", "error": done.stderr[-2_000:]}
+            output, errors = process.communicate(PROMPT.format(task=task["task"], note=note), timeout=RUN_SECONDS)
+            result = json.loads(output.splitlines()[-1]) if output.strip() else {
+                "status": "crashed", "error": errors[-2_000:]}
         except subprocess.TimeoutExpired:
             result = {"status": "timeout", "seconds": time.monotonic() - started}
+            process.terminate()  # Wright ends its own commands, which have groups of their own.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=10)
+        finally:
+            _kill_group(process)
         for number, log in enumerate(home.glob("projects/*/requests/*.jsonl")):
             shutil.copyfile(log, logs / f"{task['id']}-{time.time_ns()}-{number}.jsonl")
         _git(work, "add", "-A")
@@ -228,7 +309,7 @@ def run(task: dict, model: str, max_steps: int, effort: str, sign_in: SignIn, lo
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="only verify that each fix makes its tests pass")
-    parser.add_argument("--set", choices=[*TASKS, "all"], default="own", help="which tasks")
+    parser.add_argument("--set", default="own", help=f"which tasks: {', '.join(TASKS)} or all; several with commas")
     parser.add_argument("--tasks", default="", help="comma-separated task ids")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=4)
@@ -236,7 +317,10 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=100)
     parser.add_argument("--effort", default="default", help="reasoning effort: default, low, medium, high or max")
     args = parser.parse_args()
-    sets = [path for name, path in TASKS.items() if args.set in {name, "all"}]
+    chosen = set(TASKS) if args.set == "all" else set(args.set.split(","))
+    if unknown := chosen - set(TASKS):
+        parser.error(f"unknown sets: {sorted(unknown)}")
+    sets = [path for name, path in TASKS.items() if name in chosen]
     tasks = [task for path in sets for task in json.loads(path.read_text())]
     if args.tasks:
         wanted = args.tasks.split(",")
