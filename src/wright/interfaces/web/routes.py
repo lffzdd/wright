@@ -21,7 +21,7 @@ from ...core.preferences import load_preferences, save_preference
 from ...domain.model.workspace.worktree import WorktreeError
 from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
-from .auth import COOKIE_NAME, BootstrapAuth
+from .auth import BootstrapAuth
 from .diff import DiffError, change_patch, list_changes
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -119,7 +119,7 @@ class ChangeActionRequest(BaseModel):
 
 
 def _require_auth(request: Request, auth: BootstrapAuth) -> None:
-    if not auth.valid(request.cookies.get(COOKIE_NAME)):
+    if not auth.valid(request.cookies.get(auth.cookie_name)):
         raise HTTPException(status_code=401, detail="authentication required")
 
 
@@ -137,7 +137,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         if session_token is None:
             raise HTTPException(status_code=401, detail="invalid bootstrap token")
         response.set_cookie(
-            COOKIE_NAME,
+            auth.cookie_name,
             session_token,
             httponly=True,
             samesite="strict",

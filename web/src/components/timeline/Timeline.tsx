@@ -303,6 +303,7 @@ export function Timeline({
   };
   const renderTurnGroups = () => {
     const nodes: ReactNode[] = [];
+    const shown = new Set<string>();
     let index = 0;
     while (index < segments.length) {
       const segment = segments[index];
@@ -321,7 +322,10 @@ export function Timeline({
         index += 1;
       }
       const last = group[group.length - 1];
-      nodes.push(<div className="turn" key={key}>
+      // A message sent mid-turn splits the turn in two; each part needs a key of its own.
+      const nodeKey = shown.has(key) ? `${key}:${segmentId(group[0].segment)}` : key;
+      shown.add(key);
+      nodes.push(<div className="turn" key={nodeKey}>
         {renderTurnBody(key, group)}
         {last ? footerAt(last.segment, last.index) : null}
       </div>);

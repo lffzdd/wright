@@ -114,6 +114,24 @@ describe("revealing a subagent", () => {
 });
 
 describe("real timeline projection", () => {
+  it("does not repeat a turn's steps when a turn that took a message midway ends", () => {
+    let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });
+    state = emit(state, "tool.planned", { call_id: "c1", name: "read", arguments: { file: "a.txt" } });
+    state = emit(state, "tool.finished", { call_id: "c1", name: "read", ok: true });
+    const { container, rerender } = render(transcript(state));
+    state = emit(state, "turn.interjected", { command_id: "c2", prompt: "Skip B", message_index: 4 });
+    rerender(transcript(state));
+    state = emit(state, "content.delta", { piece: "Skipping B" });
+    rerender(transcript(state));
+    // The saved ids replace the live ones, so React has to match the parts by key.
+    state = emit(state, "turn.completed", { status: "completed", message_ids: [
+      { id: "msg_1", role: "user" }, { id: "msg_2", role: "user" }, { id: "msg_3", role: "assistant" },
+    ] });
+    rerender(transcript(state));
+    expect(container.querySelectorAll(".tool-card")).toHaveLength(1);
+    expect(container.textContent?.match(/Skipping B/g)).toHaveLength(1);
+  });
+
   it("shows a message sent mid-turn inside the running turn, marked as added while working", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });
     state = emit(state, "content.delta", { piece: "Editing A" });

@@ -31,6 +31,10 @@ def rejoin_renderer(service: SessionService, renderer: Renderer) -> tuple[str, d
     listener_ids: list[str] = []
 
     def attach(view: dict[str, Any]) -> None:
+        turn = view["active_turn"]
+        if turn is not None:
+            # Lines for answered approvals are the web console's; a terminal showed the answer when it was given.
+            turn["timeline"] = [item for item in turn["timeline"] if item["kind"] != "approval"]
         renderer.on_rejoin(session, view)
         listener_ids.append(attach_renderer(service.publisher, renderer, session=session))
 

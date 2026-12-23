@@ -191,9 +191,7 @@ class ScheduleBody(BaseModel):
 
 def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: BootstrapAuth) -> None:
     def require(request: Request) -> None:
-        from .auth import COOKIE_NAME
-
-        if not auth.valid(request.cookies.get(COOKIE_NAME)):
+        if not auth.valid(request.cookies.get(auth.cookie_name)):
             raise HTTPException(status_code=401, detail="authentication required")
 
     @router.get("/commands")

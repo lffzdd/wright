@@ -28,8 +28,10 @@ _LIST = frozenset({"ls", "glob"})
 
 def project_timeline(
     session: Any, pending: list[dict[str, Any]] | None = None,
-    *, live_turn: dict[str, Any] | None = None,
+    *, live_turn: dict[str, Any] | None = None, stopped: bool = False,
 ) -> list[dict[str, Any]]:
+    """``stopped`` says no process is working on the session, so a Run still marked
+    running was cut off when its process ended."""
     records = getattr(session, "message_records", None)
     if not isinstance(records, list):
         return []
@@ -107,7 +109,7 @@ def project_timeline(
         if call_id in seen_calls:
             continue
         items.append(_tool_item(execution, len(records) + offset))
-    items = _with_run_outcomes(session, items)
+    items = _with_run_outcomes(session, items, stopped=stopped)
     # The live fold owns this turn until its terminal event. Records may already
     # contain a completed model step, so replace the suffix rather than append
     # another copy of its reasoning and tools. The boundary is captured before
@@ -190,7 +192,14 @@ def _failure_code(run: Any) -> dict[str, Any]:
     return {"code": code, "params": dict(run.error_params)} if code else {}
 
 
-def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _run_status(run: Any, stopped: bool) -> str:
+    status = str(getattr(run, "status", ""))
+    return "interrupted" if stopped and status not in TERMINAL_RUN_STATUSES else status
+
+
+def _with_run_outcomes(
+    session: Any, items: list[dict[str, Any]], *, stopped: bool = False,
+) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled user turn ended.
 
     Runs are created in the order people sent messages, so the n-th user Run
@@ -212,7 +221,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
     boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
     end_of = dict(zip(user_positions, boundaries, strict=True))
     for position, run in pairs:
-        status = str(getattr(run, "status", ""))
+        status = _run_status(run, stopped)
         if status not in _UNSUCCESSFUL:
             continue
         inserts[end_of[position]] = {

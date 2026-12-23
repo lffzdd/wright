@@ -31,7 +31,6 @@ from ...application.session.service import (
     SessionService,
     SessionServiceError,
 )
-from ...application.session_runtime.events import notice_display, notice_text
 from ...application.session_runtime.publisher import EventPublisher
 from ...application.session_runtime.tool_projection import tool_phase
 from ...common.errors import coded
@@ -324,23 +323,6 @@ class SessionHandle:
                 }
                 for item in service_snapshot["queued_commands"]
             ]
-            notices = []
-            for event in self.publisher.retained_events():
-                if event.type not in {"system.notice", "system.checkpoint_error", "command.rejected"}:
-                    continue
-                code, params = notice_display(event.type, event.payload)
-                item = {
-                    "id": event.event_id,
-                    "type": event.type,
-                    "text": notice_text(event.type, event.payload),
-                }
-                if isinstance(event.payload.get("kind"), str):
-                    item["kind"] = event.payload["kind"]
-                if code:
-                    item["code"] = code
-                    item["params"] = params
-                notices.append(item)
-            notices = notices[-50:]
             return {
                 "stream_id": stream_id,
                 "last_seq": seq,
@@ -357,7 +339,7 @@ class SessionHandle:
                     owner_task_id=state.agent_task_id or "", owner_session_id=state.session_id,
                 ),
                 "pending_interactions": service_snapshot["pending_interactions"],
-                "notices": notices,
+                "notices": view["notices"],
                 "queued_commands": queued_commands,
                 "queue_depth": len(queued_commands),
                 "usage": {
@@ -387,6 +369,7 @@ class SessionHandle:
                 "context_breakdown": breakdown,
                 "timeline": project_timeline(
                     state, service_snapshot["pending_interactions"], live_turn=view["active_turn"],
+                    stopped=view["active_turn"] is None and idle is not None and idle.is_set(),
                 ),
                 "subagents": project_subagents(state),
                 "accessed_files": project_accessed_files(state),

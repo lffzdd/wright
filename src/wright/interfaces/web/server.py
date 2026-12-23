@@ -18,7 +18,7 @@ from ...application.composition.settings import chatgpt_service, model_directory
 from ...application.composition.terminals import user_terminals
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
-from .auth import COOKIE_NAME, BootstrapAuth
+from .auth import BootstrapAuth
 from .routes import create_api_router
 from .runtime_manager import RuntimeManager
 from .terminal_routes import create_terminal_router, handle_terminal_stream
@@ -76,7 +76,7 @@ def create_app(
     app.include_router(create_api_router(manager, auth))
 
     def require(request: Request) -> None:
-        if not auth.valid(request.cookies.get(COOKIE_NAME)):
+        if not auth.valid(request.cookies.get(auth.cookie_name)):
             raise HTTPException(status_code=401, detail="authentication required")
 
     app.include_router(create_terminal_router(
@@ -176,7 +176,7 @@ def run_web(args: Any) -> None:
         capacity=args.web_capacity,
         base_args=args,
     )
-    auth = BootstrapAuth()
+    auth = BootstrapAuth(port=listener.getsockname()[1])
     server = uvicorn.Server(uvicorn.Config(
         create_app(manager, auth),
         # Request access lines would bury the URL and real warnings.

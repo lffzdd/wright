@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { parseEvent } from "../protocol";
+import { t } from "../i18n";
 import { applyEvent } from "../reducer";
 import type { SessionSummary, Snapshot, ViewState } from "../types";
 import { emptyDraft, type Draft } from "../components/composer/draft";
@@ -14,6 +15,9 @@ export type CommandOutcome = "accepted" | "rejected" | "unknown";
 function sessionGone(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
+
+/** A stream that stayed up this long was working, so the next drop starts over with short waits. */
+const STEADY_MS = 5_000;
 
 const initialView = (snapshot: Snapshot): ViewState => ({
   ...snapshot,
@@ -56,7 +60,8 @@ export function useSessionStream({
   const activeSent = useRef(new Set<string>());
 
   // The event stream carries text and tool progress; derived inspector data
-  // (context categories, accessed files, subagents) lives in the snapshot.
+  // (context categories, accessed files, subagents) lives in the snapshot, and so does a
+  // message whose turn waits for another session to leave the directory.
   const hasState = state !== null;
   const lastSeq = state?.last_seq;
   const resync = state?.resync;
@@ -73,6 +78,8 @@ export function useSessionStream({
           context_breakdown: snapshot.context_breakdown,
           accessed_files: snapshot.accessed_files,
           subagents: snapshot.subagents,
+          queued_commands: snapshot.queued_commands ?? [],
+          queue_depth: snapshot.queued_commands?.length ?? 0,
         } : current);
       }).catch(() => undefined);
     }, 200);
@@ -98,10 +105,18 @@ export function useSessionStream({
       pendingDeltas = [];
     };
     const owned = () => epoch.current === generation;
+    // The server no longer knows this page, usually because it was restarted. Said once, until it is back.
+    let signedOut = false;
+    const reportSignedOut = (error: unknown) => {
+      if (signedOut || !(error instanceof ApiError) || error.status !== 401) return;
+      signedOut = true;
+      setFatal(t("web.signed_out"));
+    };
     const connect = (snapshot: Snapshot, attempt = 0) => {
       if (!owned()) return;
       streamId.current = snapshot.stream_id;
       const sentHere = new Set<string>();
+      let openedAt = 0;
       activeSent.current = sentHere;
       const protocol = location.protocol === "https:" ? "wss" : "ws";
       const ws = new WebSocket(`${protocol}://${location.host}/api/v1/sessions/${sessionId}/stream?stream_id=${snapshot.stream_id}&last_seq=${snapshot.last_seq}`);
@@ -123,6 +138,11 @@ export function useSessionStream({
       };
       ws.onopen = () => {
         if (!owned()) { ws.close(); return; }
+        openedAt = Date.now();
+        if (signedOut) {
+          signedOut = false;
+          setFatal("");
+        }
         setState((current) => current && current.session.session_id === sessionId ? { ...current, connection: "connected" } : current);
         const pending = draftsRef.current[sessionId];
         if (pending?.commandId && (pending.phase === "awaiting" || pending.phase === "unknown")) {
@@ -150,20 +170,22 @@ export function useSessionStream({
         }
         if (!owned()) return;
         setState((current) => current && current.session.session_id === sessionId ? { ...current, connection: "reconnecting" } : current);
+        const tries = openedAt && Date.now() - openedAt >= STEADY_MS ? 0 : attempt;
         retryTimer = window.setTimeout(() => {
           if (!owned()) return;
           api.snapshot(sessionId).then((fresh) => {
             if (!owned()) return;
             setState({ ...initialView(fresh), connection: "reconnecting" });
-            connect(fresh, attempt + 1);
+            connect(fresh, tries + 1);
           }).catch((error) => {
             if (!owned()) return;
             // The session was closed (for example to make room). Its history is
             // still on disk: show it instead of reconnecting forever.
             if (sessionGone(error)) { setBrowsing("preview"); refreshSessions().catch(() => undefined); return; }
-            connect(snapshot, attempt + 1);
+            reportSignedOut(error);
+            connect(snapshot, tries + 1);
           });
-        }, Math.min(10_000, 500 * (2 ** Math.min(attempt, 5))));
+        }, Math.min(10_000, 500 * (2 ** Math.min(tries, 5))));
       };
       ws.onmessage = (message) => {
         if (!owned()) return;

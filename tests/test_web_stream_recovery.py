@@ -1,9 +1,11 @@
+import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 from wright.application.session.history_projection import project_history
-from wright.application.session_runtime.events import notice_text
-from wright.application.session_runtime.publisher import EventPublisher
+from wright.application.session_runtime.events import UiEventEnvelope, notice_text
+from wright.application.session_runtime.publisher import DisplayFold, EventPublisher
 from wright.interfaces.web.websocket import opening_frames
 
 
@@ -183,3 +185,33 @@ def test_frontend_contract_matches_backend_event_types():
     payload = json.loads((Path(__file__).resolve().parents[1] / "web/src/ui-event-contract.json").read_text())
     assert payload["version"] == UI_EVENT_VERSION == 2
     assert set(payload["types"]) == UI_EVENT_TYPES
+
+
+def _includes(actual, expected) -> None:
+    """Every expected field is there with its value; extra fields are fine."""
+    assert {key: actual.get(key) for key in expected} == expected
+
+
+def test_a_reload_mid_turn_shows_what_the_open_page_shows():
+    """Shared with web/src/live-fold-contract.test.ts, which folds the same events in the page."""
+    contract = json.loads((Path(__file__).parents[1] / "web/src/live-fold-contract.json").read_text(encoding="utf-8"))
+    fold = DisplayFold()
+    for index, item in enumerate(contract["events"], start=1):
+        fold.apply(UiEventEnvelope(
+            version=2, stream_id="stream", event_id=f"event-{index}", seq=index, emitted_at=item["at"],
+            project_id="project", session_id="session", type=item["type"], payload=item["payload"], turn_id="turn-1",
+        ))
+    view, expected = fold.view(), contract["expected"]
+    timeline = view["active_turn"]["timeline"]
+    assert [item["id"] for item in timeline] == [item["id"] for item in expected["timeline"]]
+    (agent,) = view["agents"]
+    _includes(agent, expected["agent"])
+    for actual, wanted in (
+        (timeline, expected["timeline"]),
+        (view["active_turn"]["tools"], expected["tools"]),
+        (agent["tools"], expected["agent_tools"]),
+    ):
+        assert len(actual) == len(wanted)
+        for item, fields in zip(actual, wanted, strict=True):
+            _includes(item, fields)
+    assert [notice["text"] for notice in view["notices"]] == expected["notices"]

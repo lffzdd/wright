@@ -34,12 +34,45 @@ def tool_call(call_id: str, name: str, arguments: dict | str) -> dict:
     return {"id": call_id, "name": name, "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments)}
 
 
+class WebServer:
+    """The `wright --ui web` process; restarting it keeps the port and the saved sessions."""
+
+    def __init__(self, root: Path, workspace: Path) -> None:
+        self.log = root / "web.log"
+        self.port = _free_port()
+        self.command = [
+            sys.executable, "-m", "wright.main", "--ui", "web", "--no-open",
+            "--web-port", str(self.port), "--workspace", str(workspace),
+        ]
+        self.env = {**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
+                    "WRIGHT_HOME": str(root / "home")}
+        self.process: subprocess.Popen | None = None
+
+    def start(self) -> str:
+        """Start the server and return the sign-in URL it prints."""
+        with self.log.open("w") as output:
+            self.process = subprocess.Popen(self.command, env=self.env, stdout=output, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if match := re.search(r"Wright Web: (\S+)", self.log.read_text()):
+                return match.group(1)
+            time.sleep(0.2)
+        raise AssertionError(self.log.read_text())
+
+    def stop(self) -> None:
+        if self.process is not None:
+            self.process.terminate()
+            self.process.wait(timeout=10)
+            self.process = None
+
+
 @dataclass
 class Stack:
     url: str
     root: Path
     workspace: Path
     queue_file: Path
+    web: WebServer
 
     @property
     def base(self) -> str:
@@ -48,6 +81,14 @@ class Stack:
     def script(self, replies: list[dict]) -> None:
         """Replace whatever the model will answer next."""
         self.queue_file.write_text(json.dumps(replies))
+
+    def release(self, name: str) -> None:
+        """Let a reply scripted with ``hold`` finish."""
+        (self.root / name).touch()
+
+    def restart_web(self) -> None:
+        self.web.stop()
+        self.url = self.web.start()
 
 
 @pytest.fixture(scope="module")
@@ -62,10 +103,9 @@ def stack(tmp_path_factory):
     subprocess.run(["git", "-c", "user.email=e2e@test", "-c", "user.name=e2e", "commit", "-qm", "init"], cwd=workspace, check=True)
     queue = root / "queue.json"
     queue.write_text("[]")
-    llm_port, web_port = _free_port(), _free_port()
+    llm_port = _free_port()
     env = {**os.environ, "FAKE_LLM_QUEUE": str(queue), "FAKE_LLM_LOG": str(root / "requests.jsonl")}
     model = subprocess.Popen([sys.executable, str(HERE / "fake_llm.py"), str(llm_port)], env=env)
-    web_log = (root / "web.log").open("w")
     # The fake endpoint is a user provider that lists fake-model.
     home = root / "home"
     (home / "cache" / "models").mkdir(parents=True)
@@ -75,28 +115,13 @@ def stack(tmp_path_factory):
     (home / "cache" / "models" / "fake.json").write_text(json.dumps(
         {"models": ["fake-model"], "fetched_at": time.time(), "error": ""}
     ))
-    web = subprocess.Popen(
-        [sys.executable, "-m", "wright.main", "--ui", "web", "--no-open",
-         "--web-port", str(web_port), "--workspace", str(workspace)],
-        env={**os.environ, "FAKE_API_KEY": "sk-e2e", "OPENAI_MODEL": "fake-model",
-             "WRIGHT_HOME": str(home)},
-        stdout=web_log, stderr=subprocess.STDOUT,
-    )
-    url = ""
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline and not url:
-        match = re.search(r"Wright Web: (\S+)", (root / "web.log").read_text())
-        url = match.group(1) if match else ""
-        time.sleep(0.2)
+    web = WebServer(root, workspace)
     try:
-        assert url, (root / "web.log").read_text()
-        yield Stack(url=url, root=root, workspace=workspace, queue_file=queue)
+        yield Stack(url=web.start(), root=root, workspace=workspace, queue_file=queue, web=web)
     finally:
-        web.terminate()
+        web.stop()
         model.terminate()
-        web.wait(timeout=10)
         model.wait(timeout=10)
-        web_log.close()
 
 
 @pytest.fixture(scope="module")

@@ -25,7 +25,7 @@ from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.cli.repl import Repl
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.interaction import InteractionHub
-from wright.interfaces.rendering.attach import attach_renderer
+from wright.interfaces.rendering.attach import attach_renderer, rejoin_renderer
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.messages import StreamRefresh, SystemNotice, TaskUsage
 from wright.interfaces.tui.modals import AskUserModal
@@ -283,6 +283,26 @@ async def test_a_session_another_process_holds_is_still_refused(tui, directory, 
         await _say(pilot, f"/resume {first}")
         assert tui.service.session_id == shown
         assert "Another Wright is already using" in tui.renderer.notices[-1]
+
+
+# --- both
+
+
+def test_answers_to_approvals_are_not_redrawn_as_text(terminal):
+    """The web view keeps a line for each answered approval; a terminal showed it when it was asked."""
+    asked = {"id": "r", "kind": "approval", "phase": "approved", "decision": "allow", "interaction": {}}
+    said = {"id": "t:assistant:0", "kind": "text", "role": "assistant", "text": "working"}
+    service = terminal.opened.service
+    turn = {"turn_id": "t", "segment": 0, "timeline": [said, asked], "tools": []}
+    drawn = []
+    fake = SimpleNamespace(
+        runtime=service.runtime, publisher=service.publisher,
+        rejoin=lambda attach: (view := {"history": [], "active_turn": turn, "queued": []}, attach(view))[0],
+    )
+    listener, view = rejoin_renderer(fake, SimpleNamespace(on_rejoin=lambda _session, view: drawn.append(view)))
+    service.publisher.remove_listener(listener)
+    assert [item["kind"] for item in view["active_turn"]["timeline"]] == ["text"]
+    assert drawn == [view]
 
 
 # --- the console

@@ -19,6 +19,13 @@ Quirks reproduce what real OpenAI-compatible servers do:
 
 Requests without tools (Wright's memory selector) get a neutral JSON reply
 and do not consume the queue, unless the next scripted reply sets ``aux``.
+
+Two optional keys make concurrent and half-finished turns repeatable:
+
+- ``when``: only answer a request whose latest user message contains this text,
+  so parallel subagents each get their own reply.
+- ``hold``: name of a file next to the queue; the reply ends (text) or starts
+  (no text) only once that file exists.
 """
 
 from __future__ import annotations
@@ -51,13 +58,35 @@ def _chunk(delta: dict, finish: str | None = None, usage: dict | None = None) ->
     return f"data: {json.dumps(body)}\n\n".encode()
 
 
+def _latest_user_text(request: dict) -> str:
+    for message in reversed(request.get("messages", [])):
+        if message.get("role") == "user":
+            return json.dumps(message.get("content"), ensure_ascii=False)
+    return ""
+
+
+def _take(queue: list[dict], request: dict) -> dict | None:
+    """Remove and return the first scripted reply meant for this request."""
+    asked = _latest_user_text(request)
+    for position, reply in enumerate(queue):
+        if reply.get("when", "") in asked:
+            return queue.pop(position)
+    return None
+
+
+def _wait_for(name: str) -> None:
+    deadline = time.monotonic() + 60
+    while name and time.monotonic() < deadline and not (QUEUE.parent / name).exists():
+        time.sleep(0.05)
+
+
 def _next_reply(request: dict) -> dict:
     with _LOCK:
         queue = json.loads(QUEUE.read_text()) if QUEUE.exists() else []
         if not request.get("tools") and not (queue and queue[0].get("aux")):
             reply = _AUX_REPLY
         else:
-            reply = queue.pop(0) if queue else {"content": "SCRIPT EXHAUSTED", "finish_reason": "stop"}
+            reply = _take(queue, request) or {"content": "SCRIPT EXHAUSTED", "finish_reason": "stop"}
             QUEUE.write_text(json.dumps(queue))
         with LOG.open("a") as handle:
             handle.write(json.dumps(request) + "\n")
@@ -110,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
             if quirk == "drop_mid_stream" and start >= 8:
                 self.connection.shutdown(2)
                 return
+        self.wfile.flush()
+        _wait_for(reply.get("hold", ""))
         for position, call in enumerate(reply.get("tool_calls", [])):
             arguments = call.get("arguments", "{}")
             index = {} if quirk == "no_index" else {"index": position}
