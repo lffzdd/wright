@@ -16,6 +16,7 @@ from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
 from .settings import (
     TemporaryRoots,
+    sandbox_cache_limit,
     sandbox_egress,
     sandbox_local_servers,
     sandbox_network_policy,
@@ -33,6 +34,7 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.backend_factory = permissions.backend_factory or partial(
         LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
         local_servers=sandbox_local_servers,
+        cache_limit_gb=sandbox_cache_limit,
     )
     return permissions
 

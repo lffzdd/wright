@@ -223,6 +223,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "sandbox.shared_tmp", "bool", True, env=("WRIGHT_SANDBOX_SHARED_TMP",),
         description="Commands and file tools may write to /tmp, where other programs keep files too. Off leaves each session its own temporary folder.",
     ),
+    SettingSpec(
+        "sandbox.cache_limit_gb", "int", 10, env=("WRIGHT_SANDBOX_CACHE_LIMIT_GB",), minimum=0,
+        description="Gigabytes that the downloads kept for sandboxed commands may take, all projects together. Zero sets no limit.",
+    ),
     SettingSpec("ui.send_key", "choice", "enter", env=("WRIGHT_UI_SEND_KEY",), choices=("enter", "mod"), description="Key that sends a message in Web."),
     SettingSpec("ui.restore_session", "bool", True, env=("WRIGHT_UI_RESTORE_SESSION",), description="Restore the last Web conversation and scroll position."),
     SettingSpec("ui.notifications", "bool", False, env=("WRIGHT_UI_NOTIFICATIONS",), description="Browser notifications for completion and approval."),
@@ -372,6 +376,7 @@ class SandboxSettings:
     network_policy: str = "ask"
     local_servers: bool = True
     shared_tmp: bool = True
+    cache_limit_gb: int = 10
 
 
 @dataclass(frozen=True)

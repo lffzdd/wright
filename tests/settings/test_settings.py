@@ -46,6 +46,7 @@ _LEGACY = {
     "WRIGHT_SANDBOX_NETWORK_POLICY": ("sandbox.network_policy", "deny", "deny"),
     "WRIGHT_SANDBOX_LOCAL_SERVERS": ("sandbox.local_servers", "true", True),
     "WRIGHT_SANDBOX_SHARED_TMP": ("sandbox.shared_tmp", "0", False),
+    "WRIGHT_SANDBOX_CACHE_LIMIT_GB": ("sandbox.cache_limit_gb", "5", 5),
     "WRIGHT_UI_SEND_KEY": ("ui.send_key", "mod", "mod"),
     "WRIGHT_UI_RESTORE_SESSION": ("ui.restore_session", "false", False),
     "WRIGHT_UI_NOTIFICATIONS": ("ui.notifications", "on", True),

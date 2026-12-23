@@ -64,6 +64,7 @@ sessions.
 | `sandbox.network_policy` | `deny\|ask\|allow` | `ask` | `WRIGHT_SANDBOX_NETWORK_POLICY` | no |
 | `sandbox.local_servers` | bool | `true` | `WRIGHT_SANDBOX_LOCAL_SERVERS` | no |
 | `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
+| `sandbox.cache_limit_gb` | integer | `10` | `WRIGHT_SANDBOX_CACHE_LIMIT_GB` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table

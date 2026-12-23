@@ -214,6 +214,7 @@ class LocalExecutionBackend:
         egress_setting: Callable[[], str] = lambda: "proxy",
         network_policy: Callable[[], str] = lambda: "ask",
         local_servers: Callable[[], bool] = lambda: False,
+        cache_limit_gb: Callable[[], int] = lambda: 0,
     ):
         self.workspace_dir = resolved(workspace_dir)
         self._cwd_provider = cwd_provider
@@ -221,6 +222,7 @@ class LocalExecutionBackend:
         self._egress_setting = egress_setting
         self._network_policy = network_policy
         self._local_servers = local_servers
+        self._cache_limit_gb = cache_limit_gb
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         value = str(path)
@@ -532,7 +534,7 @@ class LocalExecutionBackend:
                     write_git_identity,
                 )
                 write_git_identity(scratch, Path(cwd.value))
-                cache = project_cache(Path(grant.project or grant.origin or cwd.value))
+                cache = project_cache(Path(grant.project or grant.origin or cwd.value), limit_gb=self._cache_limit_gb())
                 if cache is not None:
                     link_into_home(scratch, cache)
                     rust = "cargo" in command or any(Path(folder, "Cargo.toml").is_file() for folder in (cwd.value, grant.origin or cwd.value))

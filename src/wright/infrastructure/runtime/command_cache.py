@@ -21,11 +21,16 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from ...core.paths import project_id, wright_home
 from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 
 _UNUSED_SECONDS = 30 * 24 * 3600
+_RECENT_SECONDS = 24 * 3600
+_PRUNE_EVERY = 6 * 3600
+_REMOVING = ".removing-"
+_ADDED = "added"
 _FOLDER_FLAGS = getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 # Folder in a command's home -> its name in the project's cache. Only folders of
@@ -38,16 +43,19 @@ _KEPT = {
     **({"Library/Caches": "library-caches", "Library/pnpm": "pnpm"} if sys.platform == "darwin" else {}),
 }
 
-_prune_once = threading.Lock()
-_pruned = False
+_prune_lock = threading.Lock()
+_next_prune = 0.0
 
 
 def caches_dir() -> Path:
     return wright_home() / "caches"
 
 
-def project_cache(project: Path) -> Path | None:
-    """The project's folder, created when missing; None when there cannot be one."""
+def project_cache(project: Path, *, limit_gb: int = 0) -> Path | None:
+    """The project's folder, created when missing; None when there cannot be one.
+
+    ``limit_gb`` is how much the folders of all projects may take, 0 for any amount.
+    """
     if not SHELL_READS_OPENLY:
         return None
     path = caches_dir() / project_id(project)
@@ -60,7 +68,7 @@ def project_cache(project: Path) -> Path | None:
         os.utime(path)
     except OSError:
         return None
-    _prune_in_background()
+    _prune_in_background(limit_gb)
     return path
 
 
@@ -118,7 +126,7 @@ def _add_registry(cache: Path, registry: Path, name: str) -> None:
     archives = registry / "cache" / name
     changed = str(archives.stat().st_mtime_ns)
     with _folder(cache, ("cargo", "registry", "cache", name)) as folder:
-        with _folder(cache, ("added",)) as added:
+        with _folder(cache, (_ADDED,)) as added:
             if _read_link(added, name) == changed:
                 return
         for entry in os.listdir(folder):
@@ -138,7 +146,7 @@ def _add_registry(cache: Path, registry: Path, name: str) -> None:
         with _folder(cache, ("cargo", "registry", "index", name)) as folder:
             _copy_newer(index / "config.json", folder, "config.json")
     # Last, so an interrupted run is repeated.
-    with _folder(cache, ("added",)) as added:
+    with _folder(cache, (_ADDED,)) as added:
         _replace_link(added, name, Path(changed))
 
 
@@ -203,18 +211,24 @@ def _copy_newer(source: Path, folder: int, name: str) -> None:
         shutil.copyfileobj(original, copy)
 
 
-def _prune_in_background() -> None:
-    global _pruned
-    with _prune_once:
-        if _pruned:
+def _prune_in_background(limit_gb: int) -> None:
+    global _next_prune
+    with _prune_lock:
+        now = time.monotonic()
+        if now < _next_prune:
             return
-        _pruned = True
-    threading.Thread(target=prune, name="wright-cache-prune", daemon=True).start()
+        _next_prune = now + _PRUNE_EVERY
+    threading.Thread(target=prune, args=(limit_gb,), name="wright-cache-prune", daemon=True).start()
 
 
-def prune() -> None:
-    """Remove the caches of projects that nobody worked in for a month."""
-    limit = time.time() - _UNUSED_SECONDS
+def prune(limit_gb: int = 0) -> None:
+    """Remove what nobody used for a month, then what was used longest ago until the rest fits.
+
+    ``limit_gb`` is for all projects together; 0 sets none. What the last day
+    brought stays in any case: a command may be working with it.
+    """
+    now = time.time()
+    caches: dict[Path, float] = {}
     try:
         entries = list(caches_dir().iterdir())
     except OSError:
@@ -224,8 +238,96 @@ def prune() -> None:
             info = path.lstat()
         except OSError:
             continue
-        if stat.S_ISDIR(info.st_mode) and info.st_mtime < limit:
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        if path.name.startswith(_REMOVING):
+            _delete(path)  # Wright ended before it was done
+        elif info.st_mtime < now - _UNUSED_SECONDS:
+            _remove(path)
+        else:
+            caches[path] = info.st_mtime
+    if limit_gb > 0:
+        _shrink(caches, limit_gb * 1024**3, now - _RECENT_SECONDS)
+
+
+def _shrink(caches: dict[Path, float], limit: int, recent: float) -> None:
+    # Per project and tool: how much there is, and when the last of it came.
+    parts = {(cache, name): _measure(cache / name) for cache in caches for name in _names(cache)}
+    total = sum(size for size, _ in parts.values())
+    # Projects at rest go first and whole, the one used longest ago before the others.
+    for cache in sorted(caches, key=lambda path: caches[path]):
+        if total <= limit or caches[cache] >= recent:
+            break
+        _remove(cache)
+        for key in [key for key in parts if key[0] == cache]:
+            total -= parts.pop(key)[0]
+    # Then, in projects in use, the tools that downloaded nothing for longest.
+    for (cache, name), (size, changed) in sorted(parts.items(), key=lambda item: item[1][1]):
+        if total <= limit or changed >= recent:
+            break
+        if name == _ADDED or not size:
+            continue
+        _remove(cache / name)
+        if name == "cargo":
+            # It says which of the user's crates are linked there already.
+            _remove(cache / _ADDED)
+        total -= size
+
+
+def _names(cache: Path) -> list[str]:
+    try:
+        return os.listdir(cache)
+    except OSError:
+        return []
+
+
+def _measure(path: Path) -> tuple[int, float]:
+    """The space a folder takes on the disk and when something in it was last written."""
+    size, changed = 0, 0.0
+    seen: set[int] = set()
+    waiting = [str(path)]
+    while waiting:
+        folder = waiting.pop()
+        try:
+            if stat.S_ISLNK(os.lstat(folder).st_mode):
+                continue
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISDIR(info.st_mode):
+                        waiting.append(entry.path)
+                    else:
+                        if info.st_nlink > 1:
+                            if info.st_ino in seen:
+                                continue
+                            seen.add(info.st_ino)
+                        size += info.st_blocks * 512
+                    # Unpacked files keep the date they were made, so the date of the entry counts.
+                    changed = max(changed, info.st_ctime)
+        except OSError:
+            continue
+        time.sleep(0)  # the interface shares the interpreter with this thread
+    return size, changed
+
+
+def _remove(path: Path) -> None:
+    """Take a folder out of the reach of commands in one step, then delete it."""
+    away = caches_dir() / f"{_REMOVING}{uuid4().hex}"
+    try:
+        os.rename(path, away)
+    except OSError:
+        return
+    _delete(away)
+
+
+def _delete(path: Path) -> None:
+    try:
+        if stat.S_ISDIR(path.lstat().st_mode):
             shutil.rmtree(path, onerror=_retry_writable)
+        else:
+            path.unlink()
+    except OSError:
+        return
 
 
 def _retry_writable(remove, path, _error) -> None:

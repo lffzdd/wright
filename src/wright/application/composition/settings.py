@@ -283,6 +283,14 @@ def sandbox_local_servers() -> bool:
         return False
 
 
+def sandbox_cache_limit() -> int:
+    """``sandbox.cache_limit_gb`` from the user layer; nothing is removed for size when the file cannot be read."""
+    try:
+        return settings_service(None).load().sandbox.cache_limit_gb
+    except (SettingsError, OSError):
+        return 0
+
+
 def sandbox_shared_tmp() -> bool:
     """``sandbox.shared_tmp`` from the user layer; off when the file cannot be read."""
     try:
@@ -367,6 +375,7 @@ __all__ = [
     "model_directory",
     "permission_defaults",
     "provider_config_service",
+    "sandbox_cache_limit",
     "sandbox_egress",
     "sandbox_local_servers",
     "sandbox_shared_tmp",

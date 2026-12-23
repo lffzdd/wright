@@ -103,6 +103,78 @@ def test_only_caches_nobody_used_for_a_month_are_removed(home, cache):
     assert cache.is_dir() and not old.exists()
 
 
+def _fill(cache, name, megabytes=600):
+    """A file that takes the space only on paper; see ``sizes``."""
+    folder = cache / name
+    folder.mkdir(exist_ok=True)
+    (folder / "download").write_text(str(megabytes))
+    return folder
+
+
+@pytest.fixture
+def ages(monkeypatch):
+    """What each folder holds, and how many days ago the last of it came."""
+    days = {}
+
+    def measure(path):
+        file = path / "download"
+        size = int(file.read_text()) * 1024**2 if file.exists() else 0
+        return size, time.time() - days.get(path, 0) * 24 * 3600
+
+    monkeypatch.setattr(command_cache, "_measure", measure)
+    return days
+
+
+def test_over_the_limit_the_project_used_longest_ago_goes_first(home, cache, ages):
+    projects = [command_cache.project_cache(home / name) for name in ("older", "old")]
+    for path, days in zip((*projects, cache), (9, 5, 0), strict=True):
+        ages[_fill(path, "npm")] = days
+        os.utime(path, (time.time() - days * 24 * 3600,) * 2)
+    command_cache.prune(0)
+    command_cache.prune(2)
+    assert projects[0].exists()
+    command_cache.prune(1)
+    assert not projects[0].exists() and not projects[1].exists() and (cache / "npm/download").exists()
+    assert os.listdir(command_cache.caches_dir()) == [cache.name]
+
+
+def test_in_a_project_in_use_only_tools_without_a_recent_download_are_emptied(home, cache, scratch, ages):
+    crates = home / ".cargo/registry/cache/index"
+    crates.mkdir(parents=True)
+    (crates / "serde-1.crate").write_text("one")
+    command_cache.add_installed(cache, rust=True)
+    for name, days in (("cargo", 9), ("npm", 5), ("uv", 0), ("go", 0)):
+        ages[_fill(cache, name)] = days
+    os.utime(cache)
+    command_cache.prune(1)
+    # Over the limit still, but today's downloads may be in use.
+    assert sorted(name for name in os.listdir(cache) if (cache / name / "download").exists()) == ["go", "uv"]
+    command_cache.link_into_home(scratch, cache)
+    command_cache.add_installed(cache, rust=True)
+    assert (scratch / ".cargo/registry/cache/index/serde-1.crate").read_text() == "one"
+
+
+def test_the_size_counts_a_file_once_and_follows_no_link(home, cache):
+    (home / "big").mkdir()
+    (home / "big/file").write_bytes(b"x" * 1024**2)
+    folder = cache / "npm"
+    folder.mkdir()
+    (folder / "a").write_bytes(b"x" * 1024**2)
+    os.link(folder / "a", folder / "b")
+    (folder / "out").symlink_to(home / "big", target_is_directory=True)
+    size, changed = command_cache._measure(folder)
+    assert 1024**2 <= size < 1.5 * 1024**2 and time.time() - changed < 60
+    (cache / "uv").symlink_to(home / "big", target_is_directory=True)
+    assert command_cache._measure(cache / "uv")[0] == 0
+
+
+def test_what_an_ended_wright_had_begun_to_remove_is_finished(home, cache):
+    left = command_cache.caches_dir() / ".removing-1"
+    (left / "npm").mkdir(parents=True)
+    command_cache.prune()
+    assert not left.exists() and cache.is_dir()
+
+
 def test_a_link_in_place_of_the_cache_is_refused(home):
     (home / "outside").mkdir()
     command_cache.caches_dir().mkdir(parents=True)

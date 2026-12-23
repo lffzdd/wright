@@ -161,7 +161,7 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 
 沙箱命令的 `HOME` 是每条命令各自的临时目录。Wright 只把用户全局 Git 配置里的 `user.name` 和 `user.email` 写进去，让提交有作者；其余配置可能含凭据或要运行的程序，不带入。`RUSTUP_HOME` 指向用户已安装的工具链，`GOPROXY` 先查本机已下载的模块，两者都只读。
 
-下载缓存跨命令保留（`infrastructure/runtime/command_cache.py`）：`HOME` 里的 `.npm`、`.cache`、`.cargo`、`go/pkg` 等目录链接到 `~/.wright/caches/<项目>`，一个月没用就删除。
+下载缓存跨命令保留（`infrastructure/runtime/command_cache.py`）：`HOME` 里的 `.npm`、`.cache`、`.cargo`、`go/pkg` 等目录链接到 `~/.wright/caches/<项目>`，一个月没用就删除。所有项目合计超过 `sandbox.cache_limit_gb`（默认 10）时，先整个删掉最久没用的项目，再在使用中的项目里删掉最久没有新下载的工具目录，直到够小。最近一天用过的项目不会整个删掉，最近一天有新下载的工具目录也会保留，因为可能有命令正在用，所以可能暂时超出。每个进程在首次运行命令时检查，之后最多每 6 小时一次。删除前先把目录改名移出命令能碰到的范围。
 
 * 按项目分开，同一项目的会话和 worktree 共用。命令可以改缓存，后面的命令又会执行其中的内容，所以不能跨项目共用。
 * 用户的 `~/.cargo` 不可写。已下载的 crate 以链接提供，索引复制一份，因为 Cargo 会原地更新它；uv 安装的 Python 也以链接提供。

@@ -55,7 +55,7 @@ If a task needs one of your credentials, allow it by name. Use the button on the
 
 Wright recognizes credentials by their usual locations. A key you keep elsewhere is an ordinary file to it. On Linux, a `.env` file deep in your folders can also be missed.
 
-What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use, and you can delete the folder at any time. Windows does not keep them.
+What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use. When all of them together pass 10 GB, it removes what was unused for longest. `/settings set sandbox.cache_limit_gb 20` changes that, and `0` lifts the limit. You can also delete the folder at any time. Windows does not keep them.
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
