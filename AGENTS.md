@@ -8,7 +8,7 @@ Wright 是一个终端编程 Agent，提供 CLI、TUI、本地 Web 控制台、h
 ```bash
 uv sync                           # 安装依赖
 uv run pytest -q                  # Python 测试
-uv run ruff check src tests       # Lint
+uv run ruff check src tests action  # Lint
 uv run pytest -q tests/test_tui.py  # 只跑一个测试文件
 uv run lint-imports --no-cache    # 分层检查
 uv run python scripts/smoke_agent.py     # 离线运行时测试

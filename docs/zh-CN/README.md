@@ -26,6 +26,7 @@
 - [自定义子 Agent](subagents.md)
 - [在编辑器中使用](editors.md)
 - [在脚本中运行](scripting.md)
+- [在 GitHub Actions 中运行](github-action.md)
 - [定时任务](schedules.md)
 
 ## 帮助
