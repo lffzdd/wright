@@ -24,6 +24,7 @@ from ..core.logger import get_logger
 from ..core.paths import project_id
 from ..domain.model.attachment import AttachmentError, AttachmentRecord
 from ..domain.model.tool import ArtifactRef
+from .typed_input import send_typed
 
 
 def _tool_state(item: dict[str, Any]) -> dict[str, Any]:
@@ -166,8 +167,9 @@ class SessionHandle:
         if not command_id:
             raise RuntimeManagerError("command_id is required")
         try:
-            return self.service.submit(
-                prompt, command_id, attachment_ids, document_ids, references,
+            return send_typed(
+                self.service, prompt, command_id,
+                attachment_ids=attachment_ids, document_ids=document_ids, references=references,
             )
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
@@ -307,6 +309,7 @@ class SessionHandle:
                 "active_turn": active,
                 "timeline": project_timeline(
                     state, service_snapshot["pending_interactions"], live_turn=view["active_turn"],
+                    live_command=view["user_command"],
                     stopped=view["active_turn"] is None and idle is not None and idle.is_set(),
                 ),
             } if transcript else {}

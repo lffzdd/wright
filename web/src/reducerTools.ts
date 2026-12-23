@@ -51,5 +51,5 @@ const READ_ONLY = new Set(["read", "read_file", "ls", "list_directory", "glob", 
 /** Whether files on disk may differ after this event, a subagent's or a background command's included. */
 export function mayChangeFiles(event: UiEvent): boolean {
   if (event.type === "tool.finished") return !READ_ONLY.has(String(event.payload.name ?? ""));
-  return TURN_ENDS.has(event.type) || event.type === "task.updated";
+  return TURN_ENDS.has(event.type) || event.type === "task.updated" || event.type === "user_command.finished";
 }

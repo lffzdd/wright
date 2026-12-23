@@ -556,6 +556,19 @@ class LocalExecutionBackend:
             return process
         return LocalProcessHandle(process, self, cwd_path, lease)
 
+    def start_own_shell(self, command: str, *, cwd: ExecutionPath) -> LocalProcessHandle:
+        from .host import launch_own
+
+        self._local(cwd)
+        scratch = private_directory("wright-command-")
+        cwd_path = scratch / "cwd"
+        try:
+            process = launch_own(command, Path(cwd.value), scratch, cwd_path)
+        except Exception:
+            shutil.rmtree(scratch)
+            raise
+        return process if hasattr(process, "read_output") else LocalProcessHandle(process, self, cwd_path)
+
 
 def _open_nofollow(path: Path, flags: int) -> int:
     """Open a canonical path; a link swapped in after resolving it is refused."""

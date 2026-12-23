@@ -16,6 +16,7 @@ from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import AttachmentError
+from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
@@ -39,6 +40,7 @@ from .history_projection import (
     latest_turn_history_id,
     public_attachment,
 )
+from .user_command import run_user_command
 
 logger = get_logger(__name__)
 
@@ -416,6 +418,14 @@ def process_session_event(
     if event_type == "USER_INPUT":
         agent_idle.clear()
         rt.cancellation_event.clear()
+        if isinstance(payload, dict) and payload.get("shell"):
+            _publish_execution(rt, "running")
+            try:
+                run_user_command(rt, typed_command(str(payload["prompt"])), str(payload.get("command_id", "")))
+            finally:
+                agent_idle.set()
+                _publish_execution(rt, "idle")
+            return False
         if isinstance(payload, dict):
             user_input = str(payload.get("prompt", ""))
             command_id = str(payload.get("command_id", ""))

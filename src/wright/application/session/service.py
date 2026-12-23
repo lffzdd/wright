@@ -31,6 +31,7 @@ from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_promp
 from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
+from ...domain.model.session.user_command import USER_COMMAND_PREFIX
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
@@ -169,6 +170,10 @@ def set_session_effort(runtime: WrightRuntime, effort: str) -> str:
     if publisher is not None:
         publisher.publish("session.status_changed", session_status(state.session_id, reasoning_effort=cleaned))
     return cleaned
+
+
+def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
+    return {name: True for name in ("own_turn", "shell") if payload.get(name)}
 
 
 def _joins_a_turn(item: dict[str, Any]) -> bool:
@@ -328,7 +333,7 @@ class SessionService:
                     "prompt": str(payload.get("prompt", "")),
                     "attachments": attachments,
                     "references": list(payload.get("references") or []),
-                    **({"own_turn": True} if payload.get("own_turn") else {}),
+                    **_queue_flags(payload),
                 }
             self.runtime.event_queue.put((
                 "USER_INPUT",
@@ -337,6 +342,7 @@ class SessionService:
                     "command_id": command_id,
                     "attachment_ids": attachment_ids,
                     "references": list(payload.get("references") or []),
+                    **_queue_flags(payload),
                 },
             ))
 
@@ -376,7 +382,7 @@ class SessionService:
         attachment_ids: list[str],
         attachments: list[dict[str, object]],
         references: list[dict[str, Any]] | None = None,
-        own_turn: bool = False,
+        flags: dict[str, bool] | None = None,
     ) -> None:
         references = list(references or [])
         store = getattr(self.runtime, "autonomy_store", None)
@@ -401,7 +407,7 @@ class SessionService:
                     "prompt": prompt,
                     "attachments": attachments,
                     "references": references,
-                    **({"own_turn": True} if own_turn else {}),
+                    **(flags or {}),
                 }
         if already:
             return
@@ -412,6 +418,7 @@ class SessionService:
                 "command_id": command_id,
                 "attachment_ids": attachment_ids,
                 "references": references,
+                **(flags or {}),
             },
         ))
 
@@ -568,19 +575,47 @@ class SessionService:
             raise SessionServiceError(str(exc)) from exc
         if not cleaned and not attachments and not prepared:
             raise SessionServiceError("prompt or attachment is required")
+        accepted = self._accept_input(
+            command_id, cleaned, attachment_ids, attachments, prepared, {"own_turn": True} if own_turn else {},
+        )
+        if references is None and not accepted["payload"]["duplicate"]:
+            with self._lock:
+                self._staged_references.clear()
+        return accepted
+
+    def run_user_command(self, command: str, command_id: str | None = None) -> dict[str, Any]:
+        """Queue a shell command the person typed. It runs as them, unsandboxed, and starts no model request.
+
+        Only an interface may call this, and only with what a person typed there.
+        """
+        self._require_accepting_input()
+        self.touch()
+        cleaned = command.strip()
+        if not cleaned:
+            raise SessionServiceError("command is required")
+        return self._accept_input(
+            command_id, f"{USER_COMMAND_PREFIX}{cleaned}", [], [], [], {"own_turn": True, "shell": True},
+        )
+
+    def _accept_input(
+        self,
+        command_id: str | None,
+        cleaned: str,
+        attachment_ids: list[str],
+        attachments: list[dict[str, object]],
+        prepared: list[dict[str, Any]],
+        flags: dict[str, bool],
+    ) -> dict[str, Any]:
         command_id = command_id or uuid4().hex
         record, fresh = self._accept_command(command_id, {
             "command": "turn.submit", "prompt": cleaned,
             "attachment_ids": attachment_ids,
             "references": prepared,
-            **({"own_turn": True} if own_turn else {}),
+            **flags,
         })
         queued = not self.runtime.agent_idle.is_set() or not self.runtime.event_queue.empty()
         if fresh or record.get("status") == "accepted":
-            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, own_turn)
-            with self._lock:
-                if references is None:
-                    self._staged_references.clear()
+            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, flags)
         return self.publisher.publish(
             "command.accepted",
             {
@@ -1526,6 +1561,7 @@ class SessionService:
 
     def _consume(self, event_type: str, payload: object) -> bool:
         self.last_activity = time.monotonic()
+        shell = event_type == "USER_INPUT" and isinstance(payload, dict) and bool(payload.get("shell"))
         command_id = (
             str(payload.get("command_id", ""))
             if event_type == "USER_INPUT" and isinstance(payload, dict)
@@ -1567,15 +1603,21 @@ class SessionService:
                 claimed = store.claim_command(
                     self._command_scope, command_id, self._consumer_id
                 )
-                if claimed is None:
+                # The person's own command has effects at once, so a crash must not run it again.
+                if claimed is None or (shell and not store.start_command(
+                    self._command_scope, command_id, self._consumer_id, run_id=""
+                )):
                     return False
+            if shell:
+                with self._lock:
+                    self._starting = None
         try:
             stop = self._event_processor(self.runtime, event_type, payload)
             if command_id:
                 try:
                     store = getattr(self.runtime, "autonomy_store", None)
                     if store is not None:
-                        run = getattr(self.runtime.session_state, "active_run", lambda: None)()
+                        run = None if shell else getattr(self.runtime.session_state, "active_run", lambda: None)()
                         result = {
                             "run_id": getattr(run, "run_id", ""),
                             "run_status": getattr(run, "status", "completed"),
@@ -1587,7 +1629,7 @@ class SessionService:
                         store.complete_command(self._command_scope, command_id, result, status=status)
                 except Exception:
                     logger.warning("could not persist command completion", exc_info=True)
-                if not stop:
+                if not stop and not shell:
                     self._schedule_title()
             return stop
         except Exception as exc:

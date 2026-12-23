@@ -219,3 +219,32 @@ def test_fork_session_leaves_the_running_one_alone(project):
     owners = {path.stem for path in (project.root / "home").glob("projects/*/live/*.json")}
     assert session in owners and len(owners) == 2
     assert "Only in the copy." not in project.checkpoint(session)
+
+
+@pytest.mark.parametrize("ui", ["cli", "tui"])
+def test_a_command_the_person_runs_is_seen_in_every_window_and_by_the_model(project, ui):
+    owner = project.terminal(ui)
+    session = first_session(project, owner)
+    guest = project.terminal("tui", "--resume", session)
+    guest.wait_for(JOINED)
+
+    # Typed where the session does not run: it runs once, at the owner, and both see it.
+    guest.send("!echo made-$((40 + 2)) >> made.txt; cat made.txt")
+    for terminal in (owner, guest):
+        terminal.wait_for("made-42")
+    assert (project.workspace / "made.txt").read_text() == "made-42\n"
+    before = len(project.model_requests())
+
+    project.script({"content": "It says 42."})
+    owner.send("what did it say")
+    guest.wait_for("It says 42.")
+    [request] = project.model_requests()[before:]
+    texts = [str(message["content"]) for message in request["messages"] if message["role"] == "user"]
+    assert "made-42" in texts[-2] and "ran this command themselves" in texts[-2]
+    assert "what did it say" in texts[-1]
+
+    # Opened again, the conversation still has it.
+    leave(guest)
+    again = project.terminal("tui", "--resume", session)
+    again.wait_for("!echo made-")
+    again.wait_for("It says 42.")

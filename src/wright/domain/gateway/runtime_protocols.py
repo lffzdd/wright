@@ -107,6 +107,10 @@ class ExecutionBackend(Protocol):
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant: InvocationGrant,
                     egress: EgressDecider | None = None) -> ProcessHandle: ...
 
+    def start_own_shell(self, command: str, *, cwd: ExecutionPath) -> ProcessHandle:
+        """Run a command the person typed, in their shell and environment. Never for the agent's commands."""
+        ...
+
 
 @runtime_checkable
 class AuthorizedExecutionPort(Protocol):

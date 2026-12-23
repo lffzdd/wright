@@ -18,6 +18,7 @@ from ...domain.model.session import (
     DelegatedTranscript,
     compact_summary_text,
 )
+from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 
@@ -28,7 +29,7 @@ _LIST = frozenset({"ls", "glob"})
 
 def project_timeline(
     session: Any, pending: list[dict[str, Any]] | None = None,
-    *, live_turn: dict[str, Any] | None = None, stopped: bool = False,
+    *, live_turn: dict[str, Any] | None = None, live_command: dict[str, Any] | None = None, stopped: bool = False,
 ) -> list[dict[str, Any]]:
     """``stopped`` says no process is working on the session, so a Run still marked
     running was cut off when its process ended."""
@@ -56,6 +57,10 @@ def project_timeline(
                 "text": compact_summary_text(_text(message)),
                 "order": index,
             })
+        elif source == USER_COMMAND_SOURCE:
+            command = parse_user_command(message.get("content"))
+            if command is not None:
+                items.append({**command.item(), "order": index})
         elif role == "user" and source in USER_AUTHORED_SOURCES:
             item = {
                 "id": getattr(record, "id", f"user:{index}"),
@@ -125,6 +130,8 @@ def project_timeline(
                 start = session_start
             items = [item for item in items if item.get("order", 0) < start]
             items.extend(timeline)
+    if live_command is not None and all(item["id"] != live_command["id"] for item in items):
+        items.append({**live_command, "order": len(records)})
     for offset, interaction in enumerate(pending or []):
         items.append({
             "id": str(interaction.get("request_id") or f"approval:{offset}"),
@@ -185,8 +192,8 @@ def _user_positions(items: list[dict[str, Any]]) -> list[int]:
 
 
 def _turn_end(items: list[dict[str, Any]], end: int) -> int:
-    """A turn ends before any compaction marker that follows it; the marker belongs to no turn."""
-    while end > 0 and items[end - 1].get("kind") == "compaction":
+    """A turn ends before a compaction marker or a command of the person that follows it; those belong to no turn."""
+    while end > 0 and items[end - 1].get("kind") in {"compaction", "command"}:
         end -= 1
     return end
 

@@ -30,6 +30,8 @@ uv tool install git+https://github.com/lffzdd/wright
 
 `/rewind` 回到之前某条消息之前。这条消息及之后的内容会从对话中移除，原文放回输入框供你修改。如果这些回合改过文件，Wright 会列出来，问你要不要一起恢复。在对话以外也改过、或者已经提交的文件会保持现状。
 
+以 `!` 开头可以自己运行一条 Shell 命令，例如 `!git status`。它在你自己的 Shell 里运行，不需要审批，也不进沙箱，不会启动 Agent。命令和输出会留在对话里，下一条消息可以直接提到它们。回合进行中它会排队，`Ctrl+X` 可以停止它。`vim` 这类需要键盘操作的程序请在终端里运行。Web 控制台里也可以这样用 `!`。
+
 `/diff` 列出这个会话改过的文件，`/diff 2` 查看 2 号文件的改动，`/diff all` 查看全部。`/context` 查看上下文被什么占用，以及到目前为止的 token 和费用。
 
 终端在后台时，回合结束或需要你答复会发通知：iTerm2、Ghostty、kitty、WezTerm 和 Warp 弹桌面通知，其他终端和 tmux 里响铃。用 `/settings set ui.terminal_notifications off` 关闭，或设为 `bell` 只响铃，下次启动时生效。

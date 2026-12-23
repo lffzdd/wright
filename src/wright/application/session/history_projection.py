@@ -11,6 +11,12 @@ from typing import Any
 
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.session import CUT_OFF_REPLY
+from ...domain.model.session.user_command import (
+    USER_COMMAND_PREFIX,
+    USER_COMMAND_SOURCE,
+    UserCommand,
+    parse_user_command,
+)
 from ..session_runtime.tool_projection import tool_phase
 
 _USER_SOURCE = "user_input"
@@ -81,6 +87,7 @@ def project_history(
         records = []
     id_to_index = {record.id: index for index, record in enumerate(records)}
     history: list[dict[str, Any]] = []
+    positions: list[int] = []  # where in the conversation each item ends
     covered_runs: set[str] = set()
     for turn in getattr(session, "turns", None) or []:
         if turn.route == "tool_calls":
@@ -126,6 +133,7 @@ def project_history(
         if tools:
             item["tools"] = tools
         history.append(item)
+        positions.append(id_to_index.get(turn.message_id, 0))
     for run in getattr(session, "runs", {}).values():
         run_id = str(run.run_id)
         if run_id in covered_runs or run_id not in published_runs:
@@ -144,7 +152,38 @@ def project_history(
         if tools:
             item["tools"] = tools
         history.append(item)
+        positions.append(len(records))
+    for index, record in enumerate(records):
+        command = parse_user_command(record.message.get("content")) if record.source == USER_COMMAND_SOURCE else None
+        if command is not None:
+            place = next((at for at, position in enumerate(positions) if position > index), len(positions))
+            history.insert(place, _command_entry(command))
+            positions.insert(place, index)
     return history
+
+
+def command_result(item: dict[str, Any]) -> dict[str, Any]:
+    """How a command of the person ended, in the shape of a shell call's result."""
+    ok = item.get("status") == "completed"
+    code = item.get("exit_code")
+    error = f"Command exited with code {code}" if code else str(item.get("note") or item.get("status") or "")
+    return {
+        "ok": ok, "err": "" if ok else error,
+        "data": {"output": item.get("output") or "", "returncode": code},
+    }
+
+
+def _command_entry(command: UserCommand) -> dict[str, Any]:
+    """A command the person ran, as an entry with one shell call and no answer."""
+    result = command_result(command.item())
+    return {
+        "turn_id": command.id, "run_id": "", "status": "completed",
+        "user": f"{USER_COMMAND_PREFIX}{command.command}", "assistant": "",
+        "tools": [{
+            "call_id": command.id, "name": "shell", "arguments": {"command": command.command},
+            "phase": "succeeded" if result["ok"] else "failed", **result,
+        }],
+    }
 
 
 def _user_text(records: list[Any], start: int) -> dict[str, Any]:

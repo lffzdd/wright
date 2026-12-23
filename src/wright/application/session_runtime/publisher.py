@@ -78,6 +78,7 @@ class DisplayFold:
 
     def __init__(self) -> None:
         self.root: dict[str, Any] | None = None
+        self.user_command: dict[str, Any] | None = None
         self.agents: dict[str, dict[str, Any]] = {}
         self.request_usage: dict[str, Any] | None = None
         self.task_usage: dict[str, Any] | None = None
@@ -103,6 +104,9 @@ class DisplayFold:
             self._resolve_interaction(event)
         elif depth > 0 or task_id:
             self._apply_agent(event, task_id or "child", depth)
+            return
+        if event.type.startswith("user_command."):
+            self._fold_user_command(event.type, payload)
             return
         if event.type in _NOTICE_EVENTS:
             self._add_notice(event)
@@ -156,6 +160,18 @@ class DisplayFold:
 
         if self.root is not None:
             self._fold_timeline(event)
+
+    def _fold_user_command(self, event_type: str, payload: dict[str, Any]) -> None:
+        """The command the person is running. Once it ends, the session's records have it."""
+        if event_type == "user_command.started":
+            self.user_command = {
+                "id": payload.get("id"), "kind": "command", "command": payload.get("command"),
+                "status": "running", "output": "",
+            }
+        elif event_type == "user_command.finished":
+            self.user_command = None
+        elif self.user_command is not None:
+            self.user_command["output"] += str(payload.get("piece") or "")
 
     def _fold_timeline(self, event: UiEventEnvelope) -> None:
         """Keep active transcript order independently of the bounded replay ring."""
@@ -362,6 +378,7 @@ class DisplayFold:
             agents.append(deepcopy({**agent, "tools": list(agent["tools"].values())}))
         return {
             "active_turn": root,
+            "user_command": deepcopy(self.user_command),
             "agents": agents,
             "notices": deepcopy(self.notices),
             "request_usage": self.request_usage,

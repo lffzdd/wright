@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from ...application.session.history_projection import command_result
 from ...application.session_runtime.events import (
     UiEventEnvelope,
     model_turn_started,
@@ -68,7 +69,9 @@ class RendererEventSubscriber:
         if event.type == "command.accepted":
             self._project_command(payload)
             return
-        if event.type == "reasoning.delta":
+        if event.type.startswith("user_command."):
+            self._project_user_command(event.type, payload)
+        elif event.type == "reasoning.delta":
             self.renderer.on_reasoning_delta(str(payload.get("piece", "")))
         elif event.type == "content.delta":
             self.renderer.on_content_delta(str(payload.get("piece", "")))
@@ -148,6 +151,20 @@ class RendererEventSubscriber:
             if len(preview) > 80:
                 preview = preview[:77] + "..."
             self.renderer.on_system_notice(t("cli.interjected_preview", preview=preview))
+
+    def _project_user_command(self, event_type: str, payload: dict[str, Any]) -> None:
+        """The person's own command, drawn as a shell call."""
+        identity = str(payload.get("id") or "")
+        if event_type == "user_command.output":
+            self.renderer.on_tool_output(identity, str(payload.get("piece") or ""))
+            return
+        call = ToolCall(name="shell", arguments={"command": str(payload.get("command") or "")}, id=identity)
+        if event_type == "user_command.started":
+            self.renderer.on_tool_call(call)
+            self.renderer.on_tool_phase(call, "running")
+            return
+        entry = command_result(payload)
+        self.renderer.on_tool_result(call, ToolResult(ok=entry["ok"], err=entry["err"], data=entry["data"]))
 
     def _project_command(self, payload: dict[str, Any]) -> None:
         """What was typed here is on screen already; show what came from another window."""

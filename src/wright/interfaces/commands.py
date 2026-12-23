@@ -17,6 +17,7 @@ from .rendering.diff import diff_text
 def help_text(commands: Iterable[SlashCommand]) -> str:
     lines = [t("tui.help.header") + ":"]
     lines.extend(f"  {command.usage:<28} {command.description}" for command in slash_command_matches("/", tuple(commands)))
+    lines.append(f"  {t('tui.command.own_usage'):<28} {t('tui.command.own')}")
     return "\n".join(lines)
 
 

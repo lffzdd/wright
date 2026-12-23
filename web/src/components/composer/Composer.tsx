@@ -76,6 +76,7 @@ export function ComposerHints() {
     <span><kbd>⇧↵</kbd>{tr("web.hint.newline")}</span>
     <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
     <span><kbd>@</kbd>{tr("web.hint.files")}</span>
+    <span><kbd>!</kbd>{tr("web.hint.own_command")}</span>
     <span><kbd>⇧Tab</kbd>{tr("web.hint.mode")}</span>
     <span><kbd>{tr("web.shortcut_key", { key: "K" })}</kbd>{tr("web.hint.search")}</span>
   </div>;

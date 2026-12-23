@@ -54,6 +54,7 @@ from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
+from ..typed_input import send_typed
 from .blocks import (
     AssistantBlock,
     ReasoningBlock,
@@ -683,7 +684,7 @@ class WrightTUI(App):
 
     def _send(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
         try:
-            service.submit(value, own_command_id(), **({"document_ids": documents} if documents else {}))
+            send_typed(service, value, own_command_id(), **({"document_ids": documents} if documents else {}))
         except SessionServiceError as exc:
             self._not_sent(exc, value, documents, block)
         self._refresh_status()
@@ -692,7 +693,7 @@ class WrightTUI(App):
         async with self._sending:  # in the order they were typed
             try:
                 await asyncio.to_thread(
-                    service.submit, value, own_command_id(), **({"document_ids": documents} if documents else {}),
+                    send_typed, service, value, own_command_id(), **({"document_ids": documents} if documents else {}),
                 )
             except SessionServiceError as exc:
                 self._not_sent(exc, value, documents, block)

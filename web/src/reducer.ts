@@ -6,6 +6,7 @@ import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
 import { eventOutput, knownNumber, mayChangeFiles, toolPhase, toolResult, upsertTool } from "./reducerTools";
 import { applyAgent, applyAgentTask, childIdentity } from "./reducerAgents";
+import { applyOwnCommand } from "./reducerOwnCommand";
 
 function turnKey(state: ViewState, event: UiEvent): string {
   return state.active_turn?.turn_id || event.turn_id || event.event_id;
@@ -139,6 +140,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     resync: false,
   };
   if (agentTask) return applyAgentTask(next, event.payload);
+  if (event.type.startsWith("user_command.")) return applyOwnCommand(next, event);
   if (child && event.type !== "interaction.requested" && event.type !== "interaction.resolved") {
     return applyAgent(next, event, child);
   }

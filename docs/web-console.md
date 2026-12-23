@@ -11,6 +11,8 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
 4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
 
+To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
+
 ## Take a turn back
 
 Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.

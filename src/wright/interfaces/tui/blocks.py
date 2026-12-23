@@ -12,6 +12,7 @@ from rich.text import Text
 from textual.content import Content
 from textual.widgets import Collapsible, Static
 
+from ...domain.model.session.user_command import is_user_command_id
 from ..i18n import agent_failure_text, t
 from .format import (
     _display_diff,
@@ -105,7 +106,9 @@ class TaskUsageBlock(UsageBlock):
         self.tooltip = detail
 
 def _shows_change(tool: ToolView) -> bool:
-    """Whether the card opens by itself: a short file change is worth seeing at once."""
+    """Whether the card opens by itself: a short file change, or what the person asked to see with ``!``."""
+    if is_user_command_id(tool.key):
+        return True
     patch = _display_diff(tool)
     return tool.status == "done" and bool(patch) and patch.count("\n") <= _OPEN_DIFF_LINES
 

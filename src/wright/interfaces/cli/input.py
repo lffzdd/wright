@@ -28,6 +28,7 @@ from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
+from ..typed_input import send_typed
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
 from .startup import joined_text
@@ -398,8 +399,8 @@ class CliInputController:
             return
         try:
             # Documents were stored by /doc and go out with this message.
-            self._service.submit(
-                value, own_command_id(), **({"document_ids": self._documents} if self._documents else {}),
+            send_typed(
+                self._service, value, own_command_id(), **({"document_ids": self._documents} if self._documents else {}),
             )
         except SessionServiceError as exc:
             self._draft = value  # nothing typed is lost

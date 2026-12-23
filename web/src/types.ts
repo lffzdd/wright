@@ -243,8 +243,12 @@ export type TimelineItem = {
   interjection?: boolean;
   attachments?: Attachment[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command";
   status?: string;
+  /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
+  command?: string;
+  exit_code?: number | null;
+  note?: string;
   /** Set on a resolved approval record in the transcript. */
   decision?: ApprovalDecision;
   /** Client-only, on a call: see ToolState.approval. */

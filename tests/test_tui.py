@@ -1,3 +1,4 @@
+import io
 import json
 import queue
 import sys
@@ -6,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from rich.console import Console
 
 from wright.application.composition.runtime import _trusted_mcp_config_paths
 from wright.application.session.directory import SessionDirectory
@@ -824,3 +826,24 @@ def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
     process_session_event(rt, "TASK_DONE", "job_1")
     assert woken == [notice]
     assert rt.agent_idle.is_set()
+
+
+def test_a_shell_result_shows_its_output_and_the_persons_own_command_is_open():
+    from wright.interfaces.tui.blocks import ToolBlock
+    from wright.interfaces.tui.format import _tool_body
+    from wright.interfaces.tui.view_models import ToolView
+
+    def text(tool):
+        console = Console(width=100, file=io.StringIO())
+        console.print(_tool_body(tool))
+        return console.file.getvalue()
+
+    data = {"output": "line one", "returncode": 0, "cwd": "."}
+    restored = ToolView(key="call_1", name="shell", arguments={"command": "ls"}, status="done", result=data)
+    assert "line one" in text(restored) and "returncode" not in text(restored)
+    failed = ToolView(
+        key="own_1", name="shell", arguments={"command": "ls"}, status="error", error="Command exited with code 2",
+        failure={"ok": False, "err": "Command exited with code 2", "data": {**data, "returncode": 2}},
+    )
+    assert "line one" in text(failed) and "code 2" in text(failed)
+    assert ToolBlock(restored).collapsed and not ToolBlock(failed).collapsed

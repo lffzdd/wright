@@ -6,6 +6,7 @@ import { CompactionDivider } from "./CompactionDivider";
 import { HistoryTurns } from "./HistoryTurns";
 import { LatestPlanContext } from "./latestPlan";
 import { StepGroup } from "./StepGroup";
+import { OwnCommand } from "./OwnCommand";
 import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
 import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBlock";
 import { TurnProcess } from "./TurnProcess";
@@ -24,9 +25,9 @@ const isUserText = (item: { kind: string; role?: string }) => item.kind === "tex
 
 type ItemSegment = Extract<Segment, { type: "item" }>;
 
-/** A user message or a compaction marker stands between turns, never inside one. */
+/** A user message, a command the person ran or a compaction marker stands between turns, never inside one. */
 const standsAlone = (segment: Segment): segment is ItemSegment => (
-  segment.type === "item" && (isUserText(segment.item) || segment.item.kind === "compaction")
+  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command"].includes(segment.item.kind))
 );
 
 /** What the transcript needs to know about each settled or running turn, read off the timeline once. */
@@ -131,9 +132,10 @@ export const Transcript = memo(function Transcript({
     return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id}
       interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit} />;
   };
-  const renderAlone = ({ item }: ItemSegment) => (
-    isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />
-  );
+  const renderAlone = ({ item }: ItemSegment) => {
+    if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
+    return isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />;
+  };
   const renderTurn = (key: string, nodeKey: string, first: number, group: Segment[]) => {
     const running = key === openKey || key === activeTurn;
     const reply = replies.get(key);

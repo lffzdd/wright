@@ -60,6 +60,7 @@
 .timeline .tl-indent,
 .timeline .turn-outcome,
 .timeline .compaction-divider,
+.timeline .own-command,
 .timeline .working-indicator,
 .timeline .turn,
 .timeline .system-notice,
@@ -210,3 +211,13 @@
 .compaction-divider[open] .compaction-caret { transform: rotate(90deg); }
 .compaction-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text-primary); }
 .compaction-body > .hint { margin: 0 0 6px; }
+
+/* ── .own-command ── */
+.own-command { margin: 10px 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
+.own-command > header { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 10px; }
+.own-command-mark { color: var(--accent); font: 600 var(--text-sm)/1 var(--font-mono); }
+.own-command code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: var(--text-sm)/1.5 var(--font-mono); color: var(--text-primary); }
+.own-command-outcome { flex: none; font-size: var(--text-xs); color: var(--muted); }
+.own-command.failed .own-command-outcome { color: var(--danger); }
+.own-command > pre { max-height: 320px; margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border-subtle); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-xs)/1.55 var(--font-mono); color: var(--text-secondary); }
+.own-command > .hint { margin: 0; padding: 0 12px 8px; font-size: var(--text-xs); }

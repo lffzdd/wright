@@ -123,6 +123,12 @@ def _display_diff(tool: ToolView) -> str | None:
     return None
 
 
+def _shell_data(tool: ToolView) -> dict[str, Any] | None:
+    """The result of a shell call that ended, whether it succeeded or not."""
+    data = tool.result if tool.result is not None else (tool.failure or {}).get("data")
+    return data if tool.name == "shell" and isinstance(data, dict) and "output" in data else None
+
+
 def _tool_body(tool: ToolView) -> Any:
     parts: list[Any] = []
     args = tool.arguments
@@ -158,8 +164,10 @@ def _tool_body(tool: ToolView) -> Any:
             except Exception:
                 parts.append(Text(_json_text(args), style="dim"))
 
-    if tool.output and patch is None:
-        lines = tool.output.splitlines()
+    shell = _shell_data(tool)
+    output = tool.output or str((shell or {}).get("output") or "")
+    if output and patch is None:
+        lines = output.splitlines()
         clipped = lines[-_COMMAND_OUTPUT_LINES:]
         prefix = "" if len(lines) <= _COMMAND_OUTPUT_LINES else "…\n"
         body_txt = prefix + "\n".join(clipped)
@@ -173,6 +181,10 @@ def _tool_body(tool: ToolView) -> Any:
             tool_error_text(tool.failure or {}, fallback=t("tool.error_line", error=tool.error)),
             style="bold red",
         ))
+    elif shell is not None:
+        # The rest of the result only repeats the output and the status in the title.
+        if shell.get("message"):
+            parts.append(Text(str(shell["message"]), style="dim"))
     elif tool.result is not None and patch is None:
         if isinstance(tool.result, (dict, list)):
             try:
