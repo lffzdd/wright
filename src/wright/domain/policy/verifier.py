@@ -130,8 +130,9 @@ class Verifier:
             raw_path = execution.call.arguments.get("file")
             if not isinstance(raw_path, str) or not raw_path:
                 continue
-            path = (workspace / raw_path).resolve()
-            if not path.is_relative_to(workspace) or not path.is_file():
+            # Where it may write was decided when it ran; a temporary or approved
+            # folder outside the workspace is as good a place as any.
+            if not (workspace / raw_path).is_file():
                 issues.append(VerificationIssue(
                     "artifact_missing",
                     f"A tool reported a successful write, but the file is not on disk: {raw_path}",

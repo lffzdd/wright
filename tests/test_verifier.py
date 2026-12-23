@@ -152,3 +152,18 @@ def test_plan_carried_from_an_earlier_turn_does_not_block_until_updated(tmp_path
 
     session.plan_manager.apply_steps([{"title": "implement", "status": "in_progress"}])
     assert not Verifier().verify(session, "too early").approved
+
+
+def test_a_file_written_outside_the_workspace_counts_when_it_is_there(tmp_path):
+    workspace, elsewhere = tmp_path / "work", tmp_path / "temporary"
+    workspace.mkdir()
+    elsewhere.mkdir()
+    session = Session.create("goal", workspace)
+    target = elsewhere / "note.txt"
+    session.begin_user_turn("write a note")
+    call = ToolCall("write", {"file": str(target), "content": "x"}, "w1")
+    session.record_assistant_turn("tool call", {"tool_calls": []}, "tool_calls", [call])
+    session.record_tool_execution("w1", ToolResult.success({"file": str(target)}))
+    assert Verifier().verify(session, "done").issues[0].code == "artifact_missing"
+    target.write_text("x")
+    assert Verifier().verify(session, "done").approved
