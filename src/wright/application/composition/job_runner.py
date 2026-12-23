@@ -14,6 +14,7 @@ from typing import Any
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
@@ -200,6 +201,7 @@ def _commit_job_run(
     final_answer: str | None,
     task_status: str,
     error: str,
+    failure: tuple[str, dict[str, str]] = ("", {}),
 ) -> JobRun:
     current = execution.get_run(run_id)
     if current.terminal:
@@ -225,6 +227,8 @@ def _commit_job_run(
         steps_used=session.step_count,
         result=finished.result if finished.terminal else "",
         error=finished.error,
+        error_code=failure[0] if finished.status == "failed" else "",
+        error_params=failure[1] if finished.status == "failed" else {},
     )
     return finished
 
@@ -439,6 +443,7 @@ def launch_job_run(
         final_answer: str | None = None
         task_status = "failed"
         error = ""
+        failure: tuple[str, dict[str, str]] = ("", {})
         token = None
         if directory_lease is not None and directory_coordinator is not None:
             token = bind_directory_work(directory_coordinator, directory_lease)
@@ -462,6 +467,7 @@ def launch_job_run(
                     "autonomous Agent ended with session status="
                     f"{child_session.current_run_status()}"
                 )
+                failure = child_session.run_failure()
             else:
                 task_status, error = "completed", ""
         except Exception as exc:
@@ -470,6 +476,7 @@ def launch_job_run(
                 "failed",
                 f"{type(exc).__name__}: {exc}",
             )
+            failure = error_display(exc)
         finally:
             if token is not None:
                 reset_directory_work(token)
@@ -485,6 +492,7 @@ def launch_job_run(
                 final_answer=final_answer,
                 task_status=task_status,
                 error=error,
+                failure=failure,
             )
             try:
                 root_journal.record_event(

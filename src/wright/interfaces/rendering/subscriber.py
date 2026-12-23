@@ -7,6 +7,7 @@ after the application has opened one.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -38,8 +39,20 @@ class RendererEventSubscriber:
         self.renderer = renderer
         self._calls: dict[str, ToolCall] = {}
         self._session_provider = session_provider
+        self._gate = threading.RLock()
+        self._stopped = False
+
+    def stop(self) -> None:
+        """Show nothing more. An event being drawn is finished first."""
+        with self._gate:
+            self._stopped = True
 
     def __call__(self, event: UiEventEnvelope) -> None:
+        with self._gate:
+            if not self._stopped:
+                self._project(event)
+
+    def _project(self, event: UiEventEnvelope) -> None:
         payload = event.payload
         if _agent_depth(payload) > 0:
             self._project_child(event)

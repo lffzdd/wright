@@ -269,6 +269,11 @@ class Session:
         run = self.current_run()
         return run.status if run is not None else "idle"
 
+    def run_failure(self) -> tuple[str, dict[str, str]]:
+        """The code and parameters of the common failure that ended the current run, if one did."""
+        run = self.current_run()
+        return (run.error_code, dict(run.error_params)) if run is not None and run.status == "failed" else ("", {})
+
     def current_goal(self) -> str:
         """Project the current/most-recent Run goal without duplicating it."""
         run = self.current_run()

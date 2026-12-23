@@ -597,7 +597,9 @@ class Agent:
         self.last_error = detail
         if self.session_state.current_run_status() in {"completed", "failed", "cancelled", "interrupted"}:
             return
-        code, params = model_error_display(exc, self.session_state.model_name or "")
+        # A subagent's session does not record its model; the client knows it.
+        model = self.session_state.model_name or str(getattr(self.llm, "model", "") or "")
+        code, params = model_error_display(exc, model)
         self.session_state.mark_failed(error=detail, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:

@@ -1,4 +1,4 @@
-import type { useT } from "../../i18n";
+import { present, type useT } from "../../i18n";
 import { toolLabel } from "../cards/toolKinds";
 import { arg } from "../cards/values";
 import { formatElapsed, formatTokens } from "../composer/RunStatus";
@@ -24,7 +24,7 @@ export type SubagentTone = "running" | "ok" | "stopped" | "warn" | "failed";
 
 /** The runtime calls a subagent that used up its steps "failed"; only the budget and this error tell them apart. */
 function ranOutOfSteps(agent: SubagentInfo) {
-  return agent.status === "failed" && Boolean(agent.step_budget) && (agent.steps ?? 0) >= agent.step_budget!
+  return agent.status === "failed" && !agent.error_code && Boolean(agent.step_budget) && (agent.steps ?? 0) >= agent.step_budget!
     && agent.error.startsWith("Child Agent did not finish");
 }
 
@@ -109,7 +109,7 @@ export function stopReason(agent: SubagentInfo, tr: Tr): string {
   if (agent.status === "running" || agent.status === "completed") return "";
   if (ranOutOfSteps(agent)) return tr("web.subagent.reason.out_of_steps", { budget: agent.step_budget ?? 0 });
   const key = REASONS[agent.error.trim()];
-  return key ? tr(key) : agent.error;
+  return key ? tr(key) : present(agent.error_code, agent.error_params, agent.error);
 }
 
 /** The final answer. One that stopped early has none: its note on work done so far is for the parent model. */

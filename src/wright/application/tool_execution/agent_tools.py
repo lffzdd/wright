@@ -49,6 +49,13 @@ def agent_execution_view(record: AgentTaskRecord) -> dict[str, Any]:
     return view
 
 
+def agent_failure_display(record: AgentTaskRecord) -> dict[str, Any] | None:
+    """``ToolResult.display`` of a common failure: interfaces explain its code, the model never sees it."""
+    if not record.error_code:
+        return None
+    return {"error": {"code": record.error_code, "params": dict(record.error_params)}}
+
+
 def public_agent_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Rename control-plane ids at the model boundary."""
     projected: list[dict[str, Any]] = []
@@ -57,7 +64,7 @@ def public_agent_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
         row = {
             key: value
             for key, value in node.items()
-            if key not in {"id", "parent_id", "children"}
+            if key not in {"id", "parent_id", "children", "error_code", "error_params"}
         }
         row["agent_task_id"] = node.get("id", "")
         row["parent_agent_task_id"] = node.get("parent_id")
@@ -91,7 +98,7 @@ def get_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         record = _agents(runtime).get(agent_task_id)
     except (RuntimeError, ExecutionKindMismatch, ExecutionNotFound) as exc:
         return _observe(exc, agent_task_id=agent_task_id)
-    return ToolResult.success(agent_execution_view(record))
+    return ToolResult.success(agent_execution_view(record), display=agent_failure_display(record))
 
 
 def wait_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
@@ -114,7 +121,7 @@ def wait_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
     data = agent_execution_view(record)
     data["wait_completed"] = data["terminal"]
     data["wait_timed_out"] = not data["terminal"]
-    return ToolResult.success(data)
+    return ToolResult.success(data, display=agent_failure_display(record))
 
 
 def cancel_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
@@ -126,7 +133,7 @@ def cancel_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         return _observe(exc, agent_task_id=agent_task_id)
     data = agent_execution_view(record)
     data["already_terminal"] = already
-    return ToolResult.success(data)
+    return ToolResult.success(data, display=agent_failure_display(record))
 
 
 def _describe_read(arguments: dict[str, Any]) -> ToolAccess:

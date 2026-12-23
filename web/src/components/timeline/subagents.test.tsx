@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
+import { setLocale } from "../../i18n";
+import { applyAgentTask } from "../../reducerAgents";
 import type { SubagentTimeline, TimelineItem, ViewState } from "../../types";
 import { OpenSubagentContext } from "./subagentIndex";
 import { Timeline } from "./Timeline";
@@ -230,5 +232,33 @@ describe("controls on the card", () => {
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
     rerender(<Timeline state={running(false)} />);
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  });
+});
+
+describe("a subagent that failed for a common reason", () => {
+  afterEach(() => setLocale("en"));
+  const failed = {
+    status: "failed", error: "Child Agent did not finish (status=failed, steps=20/20)", steps_used: 20, result: "",
+  };
+  const coded = { ...failed, error_code: "error.key_refused", error_params: { model: "local/m" } };
+  const note = (item: Saved, live?: Record<string, unknown>) => {
+    let state = view(true, [item], turn([spawnCall("call-spawn")]));
+    if (live) state = applyAgentTask(state, live);
+    const { container } = render(<Timeline state={state} />);
+    return container.querySelector(".subagent-note")?.textContent;
+  };
+
+  it("says why and what to do, in the interface language", () => {
+    setLocale("zh-CN");
+    expect(note(agent(coded))).toMatch(/^厂商拒绝了 local\/m 的 Key 或登录。在“设置 > 模型”/);
+  });
+
+  it("says it as soon as the parent reports the failure", () => {
+    expect(note(agent({ status: "running" }), { ...coded, task_id: "task-1", tool_call_id: "call-spawn" }))
+      .toMatch(/^The provider refused the key or sign-in for local\/m\./);
+  });
+
+  it("keeps the words of a session saved before there were codes", () => {
+    expect(note(agent({ ...failed, error: "odd reason" }))).toBe("odd reason");
   });
 });

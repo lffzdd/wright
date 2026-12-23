@@ -311,6 +311,8 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "cache_read_tokens": usage.get("cache_read_tokens"),
             "cost_usd": usage.get("cost_usd"),
             "error": str(item.get("error") or "")[:500],
+            # Only for a common failure, which interfaces explain in their language.
+            **({"error_code": item["error_code"], "error_params": item["error_params"]} if item.get("error_code") else {}),
             "result": result_preview(str(item.get("result") or "")),
         })
     return projected

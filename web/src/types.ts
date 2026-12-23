@@ -132,6 +132,9 @@ export type AgentView = {
   prompt_tokens?: number | null;
   cache_read_tokens?: number | null;
   error?: string;
+  /** The stable code of a common failure, to explain it in the interface language. */
+  error_code?: string;
+  error_params?: Record<string, string>;
   /** The child's final answer, once it has one. */
   result?: string;
   parent_id?: string;
@@ -506,7 +509,8 @@ export type Snapshot = {
     started_at?: number | null; ended_at?: string | number | null;
     steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;
-    error?: string; result?: string; cost_usd?: number | null;
+    error?: string; error_code?: string; error_params?: Record<string, string>;
+    result?: string; cost_usd?: number | null;
   }>;
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;

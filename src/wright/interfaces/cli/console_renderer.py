@@ -19,7 +19,8 @@ from rich.panel import Panel
 from rich.rule import Rule
 from rich.text import Text
 
-from ..i18n import format_issues, present, t
+from ...domain.model.tool import ToolCall
+from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import choice_text, request_rows
@@ -40,10 +41,7 @@ def _format_diff(diff_text: str) -> Text:
 
 
 def _tool_error(result: dict) -> str:
-    data = result.get("data") if isinstance(result.get("data"), dict) else {}
-    code = str(data.get("display_code") or "")
-    params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
-    return present(code, params, fallback=str(result.get("err") or t("error.unknown")))
+    return tool_error_text(result, fallback=str(result.get("err") or t("error.unknown")))
 
 
 _COMMAND_OUTPUT_LINES = 24
@@ -306,7 +304,42 @@ class ConsoleRenderer(Renderer):
         ]
         return running[-1] if running else None
 
+    def leave_session(self) -> None:
+        """Freeze what is on screen; the next events come from another session."""
+        with self._prompt_lock:
+            self._commit(settled=False)
+            self._reset_all()
+
     # ----- Renderer 接口实现 -----
+
+    def on_rejoin(self, session: Any, view: dict[str, Any]) -> None:
+        self.render_session_history(session, items=view["history"])
+        turn = view["active_turn"]
+        previous = ""
+        for item in turn["timeline"] if turn is not None else ():
+            text = str(item.get("text") or "")
+            if item.get("role") == "user":
+                self._show_question(text)
+            elif item["kind"] == "tool":
+                self._replay_tool(item)
+            else:
+                if previous == "text":
+                    self.on_turn_begin()
+                (self.on_reasoning_delta if item["kind"] == "reasoning" else self.on_content_delta)(text)
+            previous = item["kind"]
+        for item in view["queued"]:
+            self.show_submitted_input(str(item.get("prompt") or ""), queued=True)
+
+    def _replay_tool(self, item: dict[str, Any]) -> None:
+        call = ToolCall(
+            name=str(item.get("name") or "tool"), arguments=dict(item.get("arguments") or {}), id=str(item["call_id"]),
+        )
+        self.on_tool_call(call)
+        self.on_tool_phase(call, str(item.get("phase") or "planned"))
+        if item.get("output"):
+            self.on_command_output(str(item["output"]))
+        if item.get("result") is not None:
+            self.on_tool_result(call, item["result"])
 
     def on_turn_begin(self) -> None:
         with self._prompt_lock:
@@ -380,6 +413,8 @@ class ConsoleRenderer(Renderer):
             line = Text(f"agent {task_id} · d{depth} · {status}", style=style)
             if task:
                 line.append(f" {task}", style="dim")
+            if reason := agent_failure_text(event):
+                line.append(f"\n  {reason}", style="red")
             self._console.print(line)
             self._ensure_live()
 
@@ -568,21 +603,25 @@ class ConsoleRenderer(Renderer):
                 return
             sys.stdout.write("\033[A\033[2K\033[A\033[2K\r")
             sys.stdout.flush()
-            self._console.print(
-                Panel(
-                    Markdown(text),
-                    title=f"[bold]{t('cli.your_question')}[/bold]",
-                    title_align="left",
-                    border_style="cyan",
-                    padding=(1, 2),
-                )
+            self._show_question(text)
+
+    def _show_question(self, text: str) -> None:
+        self._console.print(
+            Panel(
+                Markdown(text),
+                title=f"[bold]{t('cli.your_question')}[/bold]",
+                title_align="left",
+                border_style="cyan",
+                padding=(1, 2),
             )
+        )
 
     def render_session_history(
         self,
         session_state: Any,
         max_turns: int = 5,
         pager: bool = False,
+        items: list[dict[str, Any]] | None = None,
     ) -> None:
         """Resume 时展示历史对话摘要；/history all 时以 pager 全量展示。
 
@@ -592,7 +631,7 @@ class ConsoleRenderer(Renderer):
         """
         final_turns = [t for t in session_state.turns if t.route == "final"]
         entries = collect_history_entries(
-            session_state, max_turns=None if pager else max_turns
+            session_state, max_turns=None if pager else max_turns, items=items,
         )
         if not entries:
             return

@@ -66,4 +66,6 @@ MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkp
 
 - 产生错误的地方用 `common/errors.py` 的 `coded()` 标上代码，`error_display()` 沿 `raise ... from` 链读取，中间层不用转抄。模型请求的失败由 `domain/model/llm/model_errors.py` 归类，只在能确定原因时给代码；原文先去掉 Key 和请求头。
 - 回合失败时，代码随 `RunRecord` 保存，并写进 `turn.failed` 的 `code` 和 `params`，与其他通知相同，由 `web/src/notice-contract.json` 约束。HTTP 错误的 `detail` 是 `{message, code, params}`。
+- 子 Agent 失败时，代码随 `AgentTaskRecord` 的 `error_code`、`error_params` 保存，供卡片和终端显示；工具卡片从 `ToolResult.display` 读取，这个字段不发给模型。主 Agent 读到的仍是 `error` 的英文原文，不含代码。
+- ACP 编辑器只收到一段文字，`interfaces/acp` 在发送前按代码换成界面语言的说明。
 - 终端和 Web 的下一步不同（`.env` 和命令行，或“设置 > 模型”），所以 `i18n/catalog.py` 和 `web/src/i18n.ts` 各写一份。新增代码时两边都要加，`tests/test_error_codes.py` 会检查。

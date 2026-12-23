@@ -10,7 +10,7 @@ import threading
 from typing import Any
 
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import format_issues, t
+from ..i18n import agent_failure_text, format_issues, t
 from ..rendering.contracts import Renderer
 from .messages import (
     AgentEventNotice,
@@ -30,6 +30,7 @@ from .view_models import (
     tool_call_args,
     tool_call_id,
     tool_call_name,
+    tool_view,
 )
 
 
@@ -80,6 +81,7 @@ class TUIRenderer(Renderer):
         target = self._target
         if self._closed or target is None:
             return
+        message.source = self
         try:
             target.post_message(message)
         except Exception:
@@ -96,6 +98,21 @@ class TUIRenderer(Renderer):
         with self._lock:
             self._refresh_posted = False
             return self.reasoning, self.content
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def on_rejoin(self, session: Any, view: dict[str, Any]) -> None:
+        """Continue the text and tools of the turn in progress; the App draws them."""
+        del session
+        turn = view["active_turn"] or {}
+        with self._lock:
+            self.reasoning = str(turn.get("reasoning") or "")
+            self.content = str(turn.get("content") or "")
+            self.tools = [
+                tool_view(item) for item in turn.get("timeline") or [] if item.get("kind") == "tool"
+            ]
 
     def on_turn_begin(self) -> None:
         with self._lock:
@@ -198,20 +215,7 @@ class TUIRenderer(Renderer):
                     status="running",
                 )
                 self.tools.append(block)
-            ok = bool(tool_result.get("ok")) if isinstance(tool_result, dict) else False
-            block.status = "done" if ok else "error"
-            if isinstance(tool_result, dict):
-                block.display = tool_result.get("display")
-                if ok:
-                    block.result = tool_result.get("data")
-                    block.error = ""
-                else:
-                    data = tool_result.get("data") if isinstance(tool_result.get("data"), dict) else {}
-                    block.display_code = str(data.get("display_code") or "")
-                    params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
-                    block.display_params = {str(key): str(value) for key, value in params.items()}
-                    block.error = str(tool_result.get("err") or "Unknown error")
-                    block.result = None
+            block.settle(tool_result)
             view = block
         self._emit(ToolUpsert(view))
 
@@ -300,6 +304,8 @@ class TUIRenderer(Renderer):
         line = f"agent {task_id[:8]} · d{depth} · {status}"
         if task:
             line += f"  {task}"
+        if reason := agent_failure_text(event):
+            line += f"\n  {reason}"
         with self._lock:
             self.notices.append(line)
         self._emit(AgentEventNotice(event, line))

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { setLocale } from "../../i18n";
-import { ToolCard } from "./ToolCard";
+import { ToolCard, toolCardFromTimeline } from "./ToolCard";
 
 beforeEach(() => setLocale("en"));
 afterEach(() => { cleanup(); setLocale("en"); });
@@ -43,4 +43,19 @@ it("shows a running spawn's note and leaves other tools' JSON alone", () => {
   cleanup();
   const other = open("get_memory", { agent_task_id: "x", status: "completed" });
   expect(other.querySelector(".agent-output")).toBeNull();
+});
+
+it("explains a common failure on the call that waited for it and on the one that started it", () => {
+  setLocale("zh-CN");
+  const record = { ...finished, status: "failed", result: "", error: "Child Agent did not finish" };
+  const display = { error: { code: "error.key_refused", params: { model: "local/m" } } };
+  for (const [name, ok] of [["wait_agent", true], ["spawn_agent", false]] as const) {
+    const { container, unmount } = render(toolCardFromTimeline({
+      id: name, call_id: name, kind: "tool", name, phase: ok ? "succeeded" : "failed",
+      result: { ok, err: ok ? "" : record.error, data: record, display },
+    }));
+    fireEvent.click(container.querySelector(".tool-head") as HTMLElement);
+    expect(container.textContent).toContain("厂商拒绝了 local/m 的 Key");
+    unmount();
+  }
 });

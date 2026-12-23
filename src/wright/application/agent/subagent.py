@@ -9,6 +9,7 @@ from typing import Any
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.agent_definitions import IAgentDefinitions
 from ...domain.gateway.llm_gateway import ILLMProvider
@@ -36,6 +37,7 @@ from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import EventPublisher, open_session_events
 from ..tool_execution.agent_tools import (
     agent_execution_view,
+    agent_failure_display,
     agent_tools,
     public_agent_tree,
 )
@@ -214,6 +216,8 @@ def _emit(runtime: ToolRuntime, record: AgentTaskRecord) -> None:
             "cache_read_tokens": record.cache_read_tokens,
             "cost_usd": record.cost_usd,
             "error": record.error[:500],
+            "error_code": record.error_code,
+            "error_params": dict(record.error_params),
             "result": result_preview(record.result),
         })
 
@@ -470,6 +474,7 @@ def make_spawn_agent_tool(
                 release_child_lease()
 
         def _run_child_body() -> ToolResult:
+            error_code, error_params = "", {}
             try:
                 final_answer = child_agent.run(task, max_steps=record.step_budget)
                 cancellation_reason = delegation.cancellation_reason(record.id)
@@ -483,11 +488,13 @@ def make_spawn_agent_tool(
                     task_status = "failed"
                     error = (f"Child Agent did not finish (status={child_session.current_run_status()}, "
                              f"steps={child_session.step_count}/{record.step_budget})")
+                    error_code, error_params = child_session.run_failure()
                 else:
                     task_status, error = "completed", ""
             except Exception as exc:
                 final_answer = None
                 task_status, error = "failed", f"Child Agent error: {type(exc).__name__}: {exc}"
+                error_code, error_params = error_display(exc)
 
             if task_status != "completed" and not final_answer:
                 final_answer = _progress_note(child_session.messages)
@@ -498,12 +505,12 @@ def make_spawn_agent_tool(
             child_commands.close()
             finished = delegation.finish_task(
                 record.id, status=task_status, steps_used=child_session.step_count,
-                result=final_answer or "", error=error,
+                result=final_answer or "", error=error, error_code=error_code, error_params=error_params,
             )
             _emit(runtime, finished)
             view = agent_execution_view(finished)
             if finished.status != "completed":
-                return ToolResult.fail(error or finished.error, data=view)
+                return ToolResult.fail(error or finished.error, data=view, display=agent_failure_display(finished))
             return ToolResult.success(view)
 
         binding = current_directory_binding()

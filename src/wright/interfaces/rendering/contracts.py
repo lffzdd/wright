@@ -28,6 +28,9 @@ class Renderer(ABC):
     @abstractmethod
     def on_final(self, answer: Any) -> None: ...
 
+    def on_rejoin(self, session: Any, view: dict[str, Any]) -> None:
+        """Show again a session that stayed open; ``view`` is ``SessionService.rejoin``'s. Default: no-op."""
+
     def on_turn_begin(self) -> None:
         """A new LLM turn is starting. Default: no-op."""
 

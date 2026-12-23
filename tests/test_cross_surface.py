@@ -279,6 +279,9 @@ def test_cli_session_switch_moves_the_renderer_listener():
         def on_system_notice(self, text: str, **_kwargs) -> None:
             notices.append(text)
 
+        def leave_session(self) -> None:
+            pass
+
         def render_session_history(self, _state) -> None:
             notices.append("history")
 
@@ -297,6 +300,9 @@ def test_cli_session_switch_moves_the_renderer_listener():
     )
 
     class Directory:
+        def active(self, _session_id):
+            return None
+
         def open(self, **_kwargs):
             return opened
 

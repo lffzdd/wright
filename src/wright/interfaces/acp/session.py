@@ -22,7 +22,7 @@ from ...application.session_runtime.events import (
     notice_text,
 )
 from ...core.logger import get_logger
-from ..i18n import present, t
+from ..i18n import error_text, failure_text, present, t
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form
 from .updates import (
@@ -85,6 +85,8 @@ class _Prompt:
     turn_started: bool = False
     interjected: bool = False
     error: str = ""
+    # ``error`` in the interface language, with the next step when the failure is a common one.
+    explained: str = ""
 
 
 @dataclass
@@ -171,7 +173,7 @@ class AcpSession:
             self.service.submit(text, prompt.command_id, attachments, references=[])
         except SessionServiceError as exc:
             self._prompt = None
-            raise invalid(str(exc)) from exc
+            raise invalid(error_text(exc)) from exc
         except BaseException:
             self._prompt = None
             raise
@@ -212,14 +214,14 @@ class AcpSession:
             try:
                 self.service.set_model(value)
             except Exception as exc:  # a route, key or checkpoint problem; the message says which
-                raise RpcError(INVALID_REQUEST, str(exc)) from exc
+                raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
             self._show_options()
 
     def _apply(self, **modes: str) -> None:
         try:
             self.service.set_execution_policy(**modes)
         except SessionServiceError as exc:
-            raise RpcError(INVALID_REQUEST, str(exc)) from exc
+            raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
         self._show_options()
 
     # Modes and options
@@ -282,7 +284,7 @@ class AcpSession:
             result = exc
         except Exception as exc:
             logger.exception("prompt of session %s failed", self.session_id)
-            result = RpcError(INTERNAL_ERROR, str(exc))
+            result = RpcError(INTERNAL_ERROR, error_text(exc))
         cut_off: list[str] = []
         with self._lock:
             if not self._running():  # otherwise the calls belong to a turn that background work started
@@ -320,7 +322,7 @@ class AcpSession:
         if error == "max steps reached":
             return {"stopReason": "max_turn_requests"}
         if error:
-            raise RpcError(INTERNAL_ERROR, error)
+            raise RpcError(INTERNAL_ERROR, prompt.explained or error)
         return {"stopReason": "end_turn"}
 
     def _running(self) -> bool:
@@ -387,6 +389,9 @@ class AcpSession:
                 stop = prompt.cancelled  # a new turn clears a stop that came before it
             elif kind == "turn.failed" and (mine or prompt.interjected):
                 prompt.error = str(payload.get("error") or payload.get("status") or "the turn failed")
+                prompt.explained = failure_text(
+                    str(payload.get("code") or ""), payload.get("params") or {}, fallback=prompt.error,
+                )
         if stop:
             self.service.stop_all()
 

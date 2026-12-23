@@ -10,6 +10,8 @@ import time
 
 import pytest
 
+from wright.core.preferences import save_preference
+
 from ..runtime_helpers import posix_only
 from .client import allow
 
@@ -246,6 +248,26 @@ def test_model_failure_is_an_error_response(acp):
     session = client.new_session()
     acp.script({"quirk": "http400"})
     assert "fake bad request" in client.prompt(session, "hello")["error"]["message"]
+
+
+def test_a_common_failure_says_the_next_step_in_the_interface_language(acp):
+    save_preference("interface_language", "zh-CN", acp.root / "home" / "preferences.json")
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    acp.script({"quirk": "http401"})
+    message = client.prompt(session, "hello")["error"]["message"]
+    assert message.startswith("厂商拒绝了") and "wright --chatgpt-login" in message
+    assert "sk-test" not in message
+
+    # The parent goes on, so the failure is on the call that started the subagent.
+    acp.script(tool("spawn_agent", task="look around"), {"quirk": "http401"}, {"content": "it failed"})
+    client.prompt(session, "delegate")
+    shown = json.dumps(client.call_state("call-1"), ensure_ascii=False)
+    assert "厂商拒绝了" in shown and "sk-test" not in shown
+
+    missing = client.error("session/load", sessionId="nope", cwd=str(acp.workspace), mcpServers=[])
+    assert missing["code"] == -32002 and "没有已保存的会话 nope" in missing["message"]
 
 
 def test_questions_use_a_form_when_the_client_has_one(acp):

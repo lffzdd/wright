@@ -58,7 +58,7 @@ class Repl:
             ))
             self.renderer.render_session_history(session_state)
         self.service.start()
-        CliInputController(
+        controller = CliInputController(
             renderer=self.renderer,
             prompter=self.prompter,
             hub=rt.interaction_broker,
@@ -67,8 +67,15 @@ class Repl:
             directory=getattr(self, "directory", None),
             resume_chooser=getattr(self, "resume_chooser", None),
             listener_id=getattr(self, "listener_id", None),
-        ).start()
+        )
+        controller.start()
         try:
+            # Another session may be in view by the time the person leaves, or this one closes.
+            while not controller.finished.is_set():
+                viewed = controller.service
+                if viewed.runner.join(timeout=0.1) and controller.service is viewed:
+                    break
+            self.service = controller.service
             self.service.runner.join()
         finally:
             if not self.service.closed:

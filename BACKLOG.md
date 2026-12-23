@@ -403,20 +403,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
-## 终端界面
-
-### TUI 里不能用 `/resume` 切换到仍打开的会话
-- 现状：`/new` 之后原会话仍在后台打开，再用 `/resume` 选它会提示“已经打开”，只能用 `/close` 逐个关闭当前会话退回去
-- 为什么没做：整理错误提示时发现，切换会话不在那次范围内；提示里已写明 `/close` 的办法
-- 什么时候做：下次改 TUI 会话切换时，对已打开的会话直接显示它
-- 相关：`src/wright/interfaces/tui/app.py`（`_open_other`）
-
-### 子 Agent 和编辑器里的常见错误仍是英文原文
-- 现状：Key 错误、连不上模型等在 CLI、TUI、`-p` 和 Web 里按代码显示中英文和下一步；子 Agent 卡片（Web 和终端）以及 ACP 编辑器收到的仍是英文原文
-- 为什么没做：子 Agent 的错误同时会交给主 Agent 阅读，要另加字段传代码；ACP 错误的显示由编辑器决定
-- 什么时候做：下次改子 Agent 卡片或 ACP 错误时，沿用 `common/errors.py` 的 `error_display`
-- 相关：`src/wright/common/errors.py`、`web/src/components/timeline/subagentText.ts`、`src/wright/interfaces/acp/session.py`
-
 ## 文档与界面用词
 
 ### 记忆层级在界面里有两套叫法

@@ -17,6 +17,7 @@ from wright.application.execution.services import RuntimeServices
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.scheduling.scheduler import JobScheduler
 from wright.application.tool_execution.schedule import schedule_tools
+from wright.common.errors import coded
 from wright.domain.model.agent import AgentProfile
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session
@@ -149,6 +150,29 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
     assert run.status == "completed"
     assert run.result == "autonomous result"
     assert run.root_turn_id == f"durable:{run_id}"
+    background.shutdown(session.control_plane)
+    store.close()
+
+
+def test_a_durable_run_that_fails_for_a_common_reason_keeps_its_code(tmp_path):
+    class Unready(ScriptLLM):
+        model = "local/m"
+
+        def __call__(self, messages, **kwargs):
+            raise coded(RuntimeError("Set X"), "error.key_missing", model="local/m")
+            yield
+
+    workspace, store, session, scheduler, events, background, services = _runtime(tmp_path)
+    launch = launch_job_run(
+        run_id=_claim_run(store), execution=store, root_session=session, scheduler=scheduler, llm=Unready([]),
+        base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
+        background_runtime=background, services=services,
+    )
+    events.get(timeout=2)
+    record = session.control_plane.get(launch.task_id)
+    assert (record.status, record.error_code, record.error_params) == (
+        "failed", "error.key_missing", {"model": "local/m"},
+    )
     background.shutdown(session.control_plane)
     store.close()
 

@@ -62,6 +62,8 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     prompt_tokens: count(payload.prompt_tokens),
     cache_read_tokens: count(payload.cache_read_tokens),
     error: String(payload.error ?? ""),
+    error_code: String(payload.error_code ?? ""),
+    error_params: (payload.error_params ?? {}) as Record<string, string>,
     result: String(payload.result ?? ""),
     parent_id: typeof payload.parent_id === "string" ? payload.parent_id : "",
     cost_usd: count(payload.cost_usd),
@@ -76,6 +78,7 @@ export function applyAgentTask(state: ViewState, payload: Record<string, unknown
     task_id: taskId, parent_id: fields.parent_id || null, tool_call_id: fields.tool_call_id,
     depth, status: fields.status, task: fields.task, title: fields.title, steps_used: fields.steps ?? 0,
     step_budget: fields.step_budget ?? 0, total_tokens: fields.total_tokens, error: fields.error,
+    error_code: fields.error_code, error_params: fields.error_params,
     prompt_tokens: fields.prompt_tokens, cache_read_tokens: fields.cache_read_tokens,
     result: fields.result, cost_usd: fields.cost_usd, started_at: fields.started_at, ended_at: fields.ended_at,
   };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 from ...common.errors import error_display
 from ...core.paths import wright_home
@@ -51,6 +52,28 @@ def error_text(error: BaseException) -> str:
     return failure_text(*error_display(error), fallback=str(error))
 
 
+def tool_error_text(result: Mapping[str, Any], *, fallback: str) -> str:
+    """Why a tool call failed. ``result`` is a ``ToolResult`` in its dict form."""
+    display = result.get("display")
+    failure = display.get("error") if isinstance(display, dict) else None
+    if isinstance(failure, dict):
+        return failure_text(str(failure.get("code") or ""), failure.get("params") or {}, fallback=fallback)
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return fallback
+    params = data.get("display_params")
+    return present(str(data.get("display_code") or ""), params if isinstance(params, dict) else {}, fallback=fallback)
+
+
+def agent_failure_text(event: Mapping[str, Any]) -> str:
+    """Why a subagent failed, for the line that says so. Empty in every other state."""
+    if event.get("status") not in {"failed", "timed_out"}:
+        return ""
+    return failure_text(
+        str(event.get("error_code") or ""), event.get("error_params") or {}, fallback=str(event.get("error") or ""),
+    )
+
+
 def effort_notice(state: Mapping[str, object]) -> str:
     """What ``/effort`` answers, in the CLI and the TUI."""
     return t("effort.current" if state["takes_effort"] else "effort.unsupported", effort=state["reasoning_effort"])
@@ -84,6 +107,7 @@ __all__ = [
     "DEFAULT_LOCALE",
     "SUPPORTED_LOCALES",
     "activate_saved_locale",
+    "agent_failure_text",
     "error_text",
     "failure_text",
     "format_issues",
@@ -94,4 +118,5 @@ __all__ = [
     "present",
     "set_locale",
     "t",
+    "tool_error_text",
 ]

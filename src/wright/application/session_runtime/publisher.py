@@ -207,6 +207,8 @@ class DisplayFold:
             "step_budget": payload.get("step_budget"),
             "total_tokens": payload.get("usage"),
             "error": str(payload.get("error") or ""),
+            "error_code": str(payload.get("error_code") or ""),
+            "error_params": dict(payload.get("error_params") or {}),
         })
 
     def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:
@@ -428,9 +430,10 @@ class EventPublisher:
             self._listeners[listener_id] = listener
         return listener_id
 
-    def remove_listener(self, listener_id: str) -> None:
+    def remove_listener(self, listener_id: str) -> Callable[[UiEventEnvelope], None] | None:
+        """Take the listener off. An event being delivered right now may still reach it."""
         with self._lock:
-            self._listeners.pop(listener_id, None)
+            return self._listeners.pop(listener_id, None)
 
     def close(self) -> None:
         with self._lock:
