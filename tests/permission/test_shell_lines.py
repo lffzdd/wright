@@ -2,7 +2,11 @@
 
 import pytest
 
-from wright.domain.policy.permission.settings import shell_rule_matches
+from wright.domain.policy.permission.settings import (
+    PermissionSettings,
+    shell_rule_matches,
+)
+from wright.infrastructure.config.permission_store import packaged_permission_document
 
 
 def denied(command: str) -> bool:
@@ -166,3 +170,48 @@ def test_deep_nesting_counts_as_a_match():
     assert denied("echo " + "$(" * 5000)
     assert denied("echo " + "$(echo " * 20 + ")" * 20)
     assert not denied("env " * 200 + "ls")
+
+
+STOCK_ASKS = [rule.pattern for rule in PermissionSettings.from_dict(packaged_permission_document()).ask]
+
+
+def asked(command):
+    return any(shell_rule_matches(pattern, command, effect="ask") for pattern in STOCK_ASKS)
+
+
+@pytest.mark.parametrize("command", [
+    'echo "$(date)"',
+    "printf '%s' \"$(cat \"$TMPDIR/tool.txt\")\"",
+    "git commit -m \"$(cat <<'E'\nfix: a thing\nE\n)\"",
+    "for f in $(ls); do wc -l \"$f\"; done",
+    "kill $(cat server.pid)",
+    "echo `git rev-parse HEAD`",
+])
+def test_a_substitution_alone_needs_no_question(command):
+    assert not asked(command)
+
+
+@pytest.mark.parametrize("command", [
+    'echo "$(rm notes.txt)"',
+    "rm $(cat list)",
+    'echo "$(sudo id)"',
+    "sudo $(cat command)",
+    "env A=1 sudo $(cat command)",
+    'echo "$(git push origin main)"',
+    "git $(cat subcommand)",
+    "git push $(cat remote)",
+    'sh -c "git push $(cat remote)"',
+    # What runs is unknown.
+    "$(cat command)",
+    "env $(cat command)",
+    'bash -c "$(cat command)"',
+    "find . -exec $(cat command) {} +",
+    "echo $((x)) <(ls)",
+])
+def test_a_program_worth_asking_about_is_found_around_a_substitution(command):
+    assert asked(command)
+
+
+def test_deny_rules_still_count_unknown_text_as_a_match():
+    assert shell_rule_matches("* sudo *", 'echo "$(date)"', effect="deny")
+    assert shell_rule_matches("*git push*", 'echo "$(date)"', effect="deny")

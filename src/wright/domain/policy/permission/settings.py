@@ -30,6 +30,12 @@ ANY_TOOL = "*"
 # In every new permission file. It is about Shell commands, whose text says little
 # about what they send; a push by Wright itself has its own question.
 STOCK_PUSH_ASK = "*git push*"
+# These find a program anywhere in the text. Output of a substitution could be any
+# text, so the ask rules are compared with each program the line runs instead:
+# otherwise every `echo "$(date)"` would need an approval.
+_ASKS_ABOUT_PROGRAM = {STOCK_PUSH_ASK: "git push*", "* sudo *": "sudo *"}
+# Programs that run what their arguments say, so unknown ones may be anything.
+_RUN_ARGUMENTS = frozenset({"find", "fd", "parallel", "watch", "ssh", "entr", "script", "flock", "strace", "chroot", "doas"})
 _HTTP_SCHEMES = frozenset({"http", "https"})
 
 
@@ -176,7 +182,14 @@ def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> boo
     if any(fnmatch(segment, pattern) for segment in analysis.segments or (command,)):
         return True
     programs = _deny_candidates(command)
-    return programs is None or any(_spelling_matches(text, pattern) for text in programs)
+    if programs is None:
+        return True
+    program = _ASKS_ABOUT_PROGRAM.get(pattern) if effect == "ask" else None
+    return any(
+        _spelling_matches(text, program if program and _UNKNOWN in text
+                          and _program_name(text.split(" ", 1)[0]) not in _RUN_ARGUMENTS else pattern)
+        for text in programs
+    )
 
 
 _CONTROL_WORDS = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}", "!"})
