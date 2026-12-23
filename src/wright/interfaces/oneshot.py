@@ -173,9 +173,21 @@ def _allow_for_this_run(state: Any, mode: str) -> None:
 
 
 def _answer(turns: list[Any]) -> str:
-    """Every final answer in order: finished background work wakes the agent, and its remark must not hide the answer."""
-    answers = [turn.parsed.get("final_answer") for turn in turns if isinstance(turn.parsed, dict)]
-    return "\n\n".join(text for text in answers if text)
+    """Every final answer in order: finished background work wakes the agent, and its remark must not hide the answer.
+
+    An answer that was sent back because work was left gives way to the next one.
+    """
+    answers: list[str] = []
+    sent_back = False
+    for turn in turns:
+        text = turn.parsed.get("final_answer") if isinstance(turn.parsed, dict) else ""
+        if not text:
+            continue
+        if sent_back:
+            answers.pop()
+        answers.append(text)
+        sent_back = turn.verification is not None and not turn.verification.approved
+    return "\n\n".join(answers)
 
 
 def _wait(service: Any) -> None:

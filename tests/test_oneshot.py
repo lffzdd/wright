@@ -11,6 +11,7 @@ from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from wright.application.composition import runtime as composition
 from wright.domain.model.llm.events import ContentDelta
+from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
@@ -163,10 +164,21 @@ def test_options_that_make_no_sense_are_rejected(monkeypatch, argv):
 
 
 def test_a_remark_after_background_work_does_not_replace_the_answer():
-    turns = [SimpleNamespace(parsed=parsed) for parsed in (
+    turns = [SimpleNamespace(parsed=parsed, verification=None) for parsed in (
         {"final_answer": ""}, None, {"final_answer": "Fixed calc.py."}, {"final_answer": "The tests finished."},
     )]
     assert _answer(turns) == "Fixed calc.py.\n\nThe tests finished."
+
+
+@pytest.mark.parametrize(("later", "shown"), [
+    ([None, "Fixed, all steps done."], "Before.\n\nFixed, all steps done."),
+    ([None, ""], "Before.\n\nFixed."),  # the run ended without a better answer
+])
+def test_an_answer_sent_back_for_completion_is_shown_only_without_a_later_one(later, shown):
+    def turn(answer, approved=True):
+        return SimpleNamespace(parsed={"final_answer": answer}, verification=VerificationRecord(approved, []))
+
+    assert _answer([turn("Before."), turn("Fixed.", approved=False), *map(turn, later)]) == shown
 
 
 @pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])
