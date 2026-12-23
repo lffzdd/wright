@@ -1,5 +1,8 @@
 """A long output shows its beginning and its end; what is left out can still be read."""
 
+import random
+import re
+
 import pytest
 
 from wright.application.command.output_log import CommandOutputLog
@@ -40,9 +43,60 @@ def test_characters_are_not_split(tmp_path, limit):
     assert "\ufffd" not in page.text
 
 
-def test_a_full_store_is_still_marked(tmp_path):
-    page = _log(tmp_path, b"x" * 100, max_bytes=50).read_ends(10)
-    assert page.storage_truncated and page.ends
+def test_more_than_fits_the_store_keeps_the_real_end(tmp_path):
+    log = CommandOutputLog(tmp_path, "c", max_bytes=2_000)
+    for number in range(5_000):
+        log.append(b"line %d\n" % number)
+    log.append(b"error: the build failed\n")
+
+    page = log.read_ends(400)
+    assert page.text.startswith("line 0\n") and page.text.endswith("line 4999\nerror: the build failed\n")
+    assert page.storage_truncated and "that were not kept" in page.text
+    assert log.path.stat().st_size == 2_000
+
+    everything = log.read_ends(8_000)  # all that is stored fits, so there is nothing to page to
+    assert everything.next_offset is None and everything.truncated
+    assert "bytes were not kept: the output is too long" in everything.text
+
+
+def test_pages_step_over_what_was_not_kept(tmp_path):
+    log = _log(tmp_path, b"".join(b"line %d\n" % number for number in range(5_000)), max_bytes=2_000)
+    first = log.read(0, 5_000)
+    assert first.text.startswith("line 0\n") and "were not kept" in first.text
+    second = log.read(first.next_offset, 5_000)
+    assert second.text.endswith("line 4999\n") and "were not kept" not in second.text
+    assert second.next_offset is None
+    inside = log.read(10_000, 50)
+    assert inside.offset == first.next_offset and "were not kept" in inside.text
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_whatever_the_sizes_what_is_kept_is_true_to_the_output(tmp_path, seed):
+    rng = random.Random(seed)
+    log = CommandOutputLog(tmp_path, "c", max_bytes=rng.randint(1, 300))
+    whole = b""
+    while len(whole) < rng.randint(1, 1_500):
+        data = "".join(rng.choice(["a", "漢", "é", "\n", "b", "😀"]) for _ in range(rng.randint(1, 200))).encode()
+        log.append(data)
+        whole += data
+    limit, offset, pages = rng.randint(8, 400), 0, 0
+    while offset is not None:
+        page = log.read(offset, limit)
+        text = re.sub(r"\n\[\d+ bytes were not kept[^]]*\]\n", "", page.text).encode()
+        assert whole[page.offset:page.offset + len(text)] == text
+        assert page.next_offset is None or page.next_offset > page.offset
+        offset, pages = page.next_offset, pages + 1
+    assert page.offset + len(text) == len(whole)
+    ends = log.read_ends(limit).text
+    assert "\ufffd" not in ends
+    assert whole.decode().endswith(ends.rsplit("]\n", 1)[-1])
+
+
+def test_a_discarded_log_does_not_come_back(tmp_path):
+    log = _log(tmp_path, b"one")
+    log.discard()
+    log.append(b"two")  # the reader may still be draining the pipe
+    assert not log.path.exists()
 
 
 @pytest.mark.parametrize("limit", range(8, 80))

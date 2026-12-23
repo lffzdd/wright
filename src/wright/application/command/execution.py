@@ -48,9 +48,6 @@ _MESSAGE_GRACE_SECONDS = 10.0
 # How long to wait for the end of the output once every process has exited. A
 # child that left the process group can hold the pipe open, so it is bounded.
 _DRAIN_SECONDS = 1.0
-_STORAGE_NOTE = (
-    "\n[stored output truncated; earlier bytes remain readable from offset 0]"
-)
 
 
 class CommandCancelled(RuntimeError):
@@ -682,11 +679,8 @@ class CommandExecution:
 
     @staticmethod
     def _output_fields(page: OutputSlice) -> dict:
-        text = page.text
-        if page.storage_truncated and (page.next_offset is None or page.ends):
-            text += _STORAGE_NOTE
         return {
-            "output": text,
+            "output": page.text,
             "offset": page.offset,
             "next_offset": page.next_offset,
             "truncated": page.truncated,

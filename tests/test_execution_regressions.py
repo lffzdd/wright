@@ -111,7 +111,7 @@ def test_ignored_sigterm_is_escalated_on_the_owned_group(tmp_path):
 
 
 @posix_only
-def test_output_pages_keep_a_prefix_and_mark_truncation(tmp_path):
+def test_output_pages_keep_both_ends_and_mark_truncation(tmp_path):
     session = _session(tmp_path)
     identity = bind_identity(session)
     commands = CommandExecution(session, identity, max_output_bytes=32)
@@ -131,15 +131,17 @@ def test_output_pages_keep_a_prefix_and_mark_truncation(tmp_path):
     large = execute_command(f"printf {shlex.quote(payload)}", runtime=runtime)
     assert large.ok
     assert large.data["storage_truncated"] is True
-    assert "stored output truncated" in large.data["output"]
+    assert "[48 bytes were not kept" in large.data["output"]
     command_id = large.data["command_id"]
     first = shell_output(command_id, offset=0, limit=10, runtime=runtime)
     assert first.data["output"] == "x" * 10
     assert first.data["next_offset"] == 10
     rest = shell_output(command_id, offset=first.data["next_offset"], limit=100, runtime=runtime)
-    assert rest.data["output"].startswith("x")
-    assert "stored output truncated" in rest.data["output"]
-    assert rest.data["next_offset"] is None
+    assert rest.data["output"].startswith("x" * 6 + "\n[48 bytes were not kept")
+    assert rest.data["next_offset"] == 64
+    end = shell_output(command_id, offset=64, limit=100, runtime=runtime)
+    assert end.data["output"] == "x" * 16
+    assert end.data["next_offset"] is None
 
 
 def test_cancel_waits_for_the_running_transition(tmp_path):

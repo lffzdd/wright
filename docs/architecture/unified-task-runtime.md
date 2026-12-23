@@ -37,6 +37,8 @@ Model
   前台命令运行满 10 秒后转后台。没有后台的 Agent 不受影响
 - 输出太长时，`shell` 和不带 `offset` 的 `shell_output` 返回开头和结尾，中间用一行注明省略的字节数；
   从 `next_offset` 起按页读取被省略的部分
+- 每条命令最多保存 1 MB（`tools.shell_output` 可调）：一半是开头，一半是最新的结尾，中间没保存的部分会写明字节数。
+  偏移按完整输出计算，读到没保存的部分时跳到其后
 - `shell_kill` 终止命令及其进程组
 - `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
   `include_all_turns=true` 只扩展到当前 session
