@@ -31,5 +31,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     setupFiles: ["src/test-setup.ts"],
+    // CI machines take several times as long as a computer someone works on.
+    testTimeout: 20_000,
   },
 });

@@ -143,8 +143,8 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
     console.send("delegate this", wait_ms=0)
     _wait_text(console.page, "Allow Once")
     console.page.locator(".approval-card button.primary").first.click()
-    _wait_text(console.page, "Sandboxed to this project")
-    _open(stack, other, "Sandboxed to this project")
+    _wait_text(console.page, "Can read files except credentials")
+    _open(stack, other, "Can read files except credentials")
     for page in (console.page, other):
         page.locator(".subagent-card .tool-card-head").first.click()
         _wait_text(page, "Two at once.")
