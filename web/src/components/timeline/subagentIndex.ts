@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import type { AgentView, ApprovalDecision, PermissionAudit, ToolState, ViewState } from "../../types";
+import { useStableList } from "./stable";
 
 /** One delegation as the transcript shows it: its summary plus what it did live. */
 export type SubagentInfo = {
@@ -158,15 +159,18 @@ export function useSubagentView(state: ViewState): SubagentView {
   const { agents, subagents, pending_interactions: pending, timeline } = state;
   const tools = state.active_turn?.tools;
   const { session_id: sessionId, active: open, project_id: project } = state.session;
+  // The timeline is a new array on every streamed piece; readers of this view are in every turn.
+  const spawns = useStableList(useMemo(() => (
+    [...(timeline ?? []), ...(tools ?? [])].filter((call: SpawnCall) => call.name === "spawn_agent")
+  ), [timeline, tools]));
   return useMemo(() => {
-    const spawns = [...(timeline ?? []), ...(tools ?? [])].filter((call: SpawnCall) => call.name === "spawn_agent");
     return {
       index: subagentIndex(agents, subagents, pending),
       calls: new Map(spawns.map((call: SpawnCall) => [call.call_id ?? "", call])),
       taskTitles: spawnTitles(spawns),
       scope: { sessionId, projectId: open ? undefined : project, open: Boolean(open) },
     };
-  }, [agents, subagents, pending, timeline, tools, sessionId, open, project]);
+  }, [agents, subagents, pending, spawns, sessionId, open, project]);
 }
 
 export function useSubagents() {

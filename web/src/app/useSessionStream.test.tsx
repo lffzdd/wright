@@ -84,3 +84,11 @@ it("says once how to sign in again when a restarted server no longer knows this 
   expect(setFatal).toHaveBeenLastCalledWith("");
   expect(result.current.state?.connection).toBe("connected");
 });
+
+it("refreshes the panels without fetching the conversation again", async () => {
+  await openStream();
+  await advance(500);
+  const urls = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/snapshot"));
+  expect(urls.length).toBeGreaterThan(1);
+  expect(urls.slice(1).every((url) => url.endsWith("?transcript=false"))).toBe(true);
+});

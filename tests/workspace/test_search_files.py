@@ -1,5 +1,7 @@
 import subprocess
+from pathlib import Path
 
+from wright.application.workspace import search
 from wright.application.workspace.search import resolve_file_references, search_files
 
 
@@ -58,3 +60,16 @@ def test_resolve_file_references_skips_ignored_worktrees_and_disambiguates_conte
         "index.html": "web/index.html",
         "App.tsx": "web/src/App.tsx",
     }
+
+
+def test_search_files_reaches_the_end_of_a_large_checkout_and_stats_only_matches(tmp_path, monkeypatch):
+    names = [f"src/file_{number:05d}.py" for number in range(6_000)]
+    (tmp_path / "src").mkdir()
+    (tmp_path / names[-1]).write_text("x", encoding="utf-8")
+    monkeypatch.setattr(search, "_git_paths", lambda root: names)
+    asked = []
+    is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: asked.append(self) or is_file(self))
+
+    assert [item["path"] for item in search_files(tmp_path, "FILE_05999")] == [names[-1]]
+    assert len(asked) == 1

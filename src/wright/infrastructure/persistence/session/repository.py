@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+import weakref
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,9 +32,7 @@ from .codec import (
 from .codec import (
     _deserialize_session as _decode_session,
 )
-from .codec import (
-    _serialize_session as _encode_session,
-)
+from .encoder import CheckpointEncoder, dump_checkpoint
 
 logger = get_logger(__name__)
 
@@ -78,6 +77,8 @@ class FileSessionRepository(ISessionRepository):
     def __init__(self, directory: Path) -> None:
         self.directory = directory.resolve()
         self._save_lock = threading.RLock()
+        # One encoder per live session object; a reloaded session is a new object.
+        self._encoders: dict[int, tuple[weakref.ref[Session], CheckpointEncoder]] = {}
         register_checkpoint_root(self.directory)
         with transaction():
             pass
@@ -99,10 +100,15 @@ class FileSessionRepository(ISessionRepository):
             raise _CheckpointError(
                 f"cannot save an unrecoverable session; workspace_dir does not exist: {session.workspace_dir}"
             )
-        payload = _encode_session(session)
-
-        atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=2).encode())
+        atomic_write(path, self._encoder_for(session).encode(session))
         return path
+
+    def _encoder_for(self, session: Session) -> CheckpointEncoder:
+        self._encoders = {key: kept for key, kept in self._encoders.items() if kept[0]() is not None}
+        kept = self._encoders.get(id(session))
+        if kept is None:
+            kept = self._encoders[id(session)] = (weakref.ref(session), CheckpointEncoder())
+        return kept[1]
 
     def relabel(self, session_id: str, label: str) -> dict[str, Any]:
         """Write a display name onto a checkpoint without requiring a live workspace."""
@@ -121,7 +127,7 @@ class FileSessionRepository(ISessionRepository):
             if not isinstance(session, dict):
                 raise _CheckpointError(f"cannot read checkpoint: {session_id}")
             session["session_label"] = label
-            atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+            atomic_write(path, dump_checkpoint(data))
         return {"session_id": session_id, "user_goal": label, "active": False}
 
     def set_archived(self, session_id: str, archived: bool) -> None:
@@ -141,7 +147,7 @@ class FileSessionRepository(ISessionRepository):
                 data["archived_at"] = datetime.now().astimezone().isoformat()
             elif data.pop("archived_at", None) is None:
                 return
-            atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+            atomic_write(path, dump_checkpoint(data))
 
     def delete(self, session_id: str) -> None:
         """Remove a checkpoint for good."""

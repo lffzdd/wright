@@ -9,6 +9,7 @@ import pytest
 from tests.model_helpers import use_local_provider
 from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.session_runtime.publisher import EventPublisher
+from wright.application.workspace import timeline as timeline_module
 from wright.domain.model.llm import UsageRecord
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
@@ -94,6 +95,23 @@ def test_a_snapshot_during_a_permission_change_does_not_deadlock(monkeypatch, tm
         worker.join(timeout=5)
     assert not [worker for worker in workers if worker.is_alive()]
     handle.service.close(wait_timeout=5)
+
+
+def test_a_snapshot_without_the_transcript_does_not_build_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    runtime = _fake_runtime("panels", tmp_path)
+    runtime.session_state = Session.create("goal", tmp_path, session_id="panels")
+    handle = SessionHandle(runtime)
+    whole = handle.snapshot()
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("the conversation was projected")
+
+    monkeypatch.setattr(runtime_module, "project_history", unexpected)
+    monkeypatch.setattr(timeline_module, "project_timeline", unexpected)
+    panels = handle.snapshot(transcript=False)
+    assert whole.keys() - panels.keys() == {"history", "timeline", "active_turn"}
+    assert panels["last_seq"] == whole["last_seq"]
 
 
 def test_snapshot_uses_live_response_projection_after_event_ring_eviction(

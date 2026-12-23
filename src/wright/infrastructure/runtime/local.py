@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import replace
+from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 
@@ -29,6 +30,41 @@ from ...domain.gateway.runtime_types import (
 )
 from .orphan_guard import orphan_guard
 from .process_group import OwnedProcessGroup
+
+
+@lru_cache(maxsize=1024)
+def _prefixes(value: str) -> tuple[str, ...]:
+    """Every folder on the way to a path, and the path itself. Empty when it is not in plain form."""
+    if os.name == "nt" or not value.startswith("/") or value.startswith("//") or os.path.normpath(value) != value:
+        return ()
+    ends = [index for index, char in enumerate(value) if char == "/" and index]
+    return *(value[:end] for end in ends), value
+
+
+@lru_cache(maxsize=64)
+def _shared_prefixes(values: tuple[str, ...]) -> tuple[str, ...]:
+    """The prefixes of several paths, each named once. Empty when one of the paths is not in plain form."""
+    found = [_prefixes(value) for value in values]
+    return tuple(dict.fromkeys(prefix for prefixes in found for prefix in prefixes)) if all(found) else ()
+
+
+def _have_no_links(prefixes: tuple[str, ...]) -> bool:
+    """Whether ``Path.resolve`` would give the same paths back, asked of the disk every time.
+
+    Resolving looks at the same folders. It builds each path anew, and for
+    several paths it looks at the folders they share once for each of them.
+    """
+    if not prefixes:
+        return False
+    for prefix in prefixes:
+        try:
+            if stat.S_ISLNK(os.lstat(prefix).st_mode):
+                return False
+        except OSError:
+            continue  # as in a path that does not exist yet; resolving keeps the rest of it as it is
+        except ValueError:
+            return False
+    return True
 
 
 class LocalProcessHandle:
@@ -156,7 +192,10 @@ class LocalExecutionBackend:
         self._local_servers = local_servers
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
-        return ExecutionPath(self.environment_id, str(path.resolve()))
+        value = str(path)
+        if not _have_no_links(_prefixes(value)):
+            value = str(path.resolve())
+        return ExecutionPath(self.environment_id, value)
 
     def _local(self, path: ExecutionPath) -> Path:
         if path.environment_id != self.environment_id:
@@ -179,6 +218,12 @@ class LocalExecutionBackend:
         if path.environment_id != self.environment_id:
             raise ValueError("execution path belongs to another environment")
         return self._path_from_local(Path(path.value))
+
+    def paths_unchanged(self, paths: tuple[ExecutionPath, ...]) -> bool:
+        """Whether ``revalidate_path`` would give every one of these back. False may only mean it must be asked."""
+        return all(path.environment_id == self.environment_id for path in paths) and _have_no_links(
+            _shared_prefixes(tuple(path.value for path in paths))
+        )
 
     def display_path(self, path: ExecutionPath) -> str:
         resolved = self.revalidate_path(path)

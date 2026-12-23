@@ -49,24 +49,28 @@ export function useFocusRequests(selected: string | null) {
   };
 }
 
-/** What the conversation can open in the inspector: a file, a subagent's details, or a tab. */
-export function inspectorLinks(
-  selected: string | null, focus: ReturnType<typeof useFocusRequests>, openInspector: () => void,
+/**
+ * What the conversation can open in the inspector: a file, a subagent's details, or a tab.
+ * Every message reads these, so they keep their identity while the page around them renders.
+ */
+export function useInspectorLinks(
+  selected: string | null,
+  { focusFile, focusSubagent, showTab }: ReturnType<typeof useFocusRequests>,
+  openInspector: () => void,
 ) {
-  return {
-    openFileAt: (path: string, line?: number) => {
-      if (!selected) return;
-      focus.focusFile(selected, path, line);
-      openInspector();
-    },
-    openSubagent: (taskId: string) => {
-      if (!selected) return;
-      focus.focusSubagent(selected, taskId);
-      openInspector();
-    },
-    showInspectorTab: (tab: "task" | "changes" | "context") => {
-      focus.showTab(tab);
-      openInspector();
-    },
-  };
+  const openFileAt = useCallback((path: string, line?: number) => {
+    if (!selected) return;
+    focusFile(selected, path, line);
+    openInspector();
+  }, [selected, focusFile, openInspector]);
+  const openSubagent = useCallback((taskId: string) => {
+    if (!selected) return;
+    focusSubagent(selected, taskId);
+    openInspector();
+  }, [selected, focusSubagent, openInspector]);
+  const showInspectorTab = useCallback((tab: "task" | "changes" | "context") => {
+    showTab(tab);
+    openInspector();
+  }, [showTab, openInspector]);
+  return { openFileAt, openSubagent, showInspectorTab };
 }

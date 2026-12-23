@@ -5,7 +5,7 @@ import type {
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
-  SessionSummary,
+  SessionPanels, SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
 import { present } from "./i18n";
@@ -159,6 +159,8 @@ export const api = {
     `/api/v1/sessions?all_projects=${allProjects}${archived ? "&archived=true" : ""}`,
   ),
   snapshot: (id: string) => json<Snapshot>(`/api/v1/sessions/${id}/snapshot`),
+  /** What the panels beside the conversation show; without the conversation, which grows with the session. */
+  sessionPanels: (id: string) => json<SessionPanels>(`/api/v1/sessions/${id}/snapshot?transcript=false`),
   contextDetail: (id: string, query: ContextDetailQuery) => json<ContextDetail>(`/api/v1/sessions/${id}/context/detail?${"category" in query ? `category=${encodeURIComponent(query.category)}` : `turn=${query.turn}`}`),
   create: (body: Record<string, unknown>) => json<Snapshot & { submit_error?: string }>("/api/v1/sessions", { method: "POST", body: JSON.stringify(body) }),
   preview: (id: string, projectId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/preview${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),

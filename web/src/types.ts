@@ -490,6 +490,9 @@ export type Grants = {
   effective_policy: EffectivePolicy[];
 };
 
+/** A snapshot without the conversation, for a page that already follows the event stream. */
+export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn">;
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
