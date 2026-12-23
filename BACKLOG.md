@@ -89,16 +89,11 @@
 
 ## MCP
 
-### 过长的 MCP 结果被截断后找不回来
-- 现状：工具结果超过 60000 字符时截断并说明原长度，二进制内容只写类型和大小。完整内容没有保存
-- 为什么没做：保存到哪里、模型用哪个工具分段读、何时清理，要和命令输出的保存方式一起定
-- 什么时候做：有常用服务器一次返回很多内容且不支持分页时。先看能否复用命令输出的保存和读取方式
-- 相关：`src/wright/infrastructure/tools/mcp_result.py`
-
-### MCP 的 Windows 传输等 CI 确认
-- 现状：2026-12-23 第一次在 Windows 上跑 `tests/mcp_servers`，发现拿不到服务器的退出码，坏字符会让调用一直等到超时。现在三个系统共用一套收发代码，Windows 只用 SDK 的函数启动进程和结束 Job Object。改完后只在 macOS 上用同一条代码路径测过，Job Object 本身要看下一次 Windows CI
-- 什么时候做：下一次 Windows CI 通过后删掉这条
-- 相关：`src/wright/infrastructure/tools/mcp_stdio.py`
+### `-p --permission-mode bypass` 不能调用 MCP 工具
+- 现状：MCP 调用的外部影响未知，任何模式都要用户批准；脚本模式没有人可问，所以一律拒绝。脚本里只能用 `auto`，由审核模型决定，它也可能拒绝用户点名要求的调用
+- 为什么没做：放行会改变现有权限行为，要用户决定
+- 什么时候做：用户确认后。可以像 Claude Code 的 `--allowedTools` 那样，让脚本明确写出允许哪些服务器或工具
+- 相关：`src/wright/domain/policy/permission/`、`docs/architecture/permissions.md`
 
 ### 取消 MCP 调用依赖 SDK 的私有字段
 - 现状：SDK 在超时和取消时不通知服务器，Wright 读 `ClientSession._request_id` 得到请求编号后自己发 `notifications/cancelled`。`pyproject.toml` 把 `mcp` 限制在 2 以下，真实服务器的取消测试会发现字段变化
@@ -111,18 +106,6 @@
 - 为什么没做：子 Agent 通常很短，且角色会筛选工具，中途换列表要重新筛选
 - 什么时候做：出现长时间运行、又依赖晚连上的服务器的子 Agent 时
 - 相关：`src/wright/application/composition/mcp_tools.py`
-
-### 本地 MCP 服务器的工作目录是 Wright 的启动目录
-- 现状：`mcp.json` 里的相对路径按 Wright 进程的当前目录解析。网页控制台能打开多个项目，项目 `.wright/mcp.json` 里写 `./server.py` 会找错位置
-- 为什么没做：改工作目录会影响已经能用的配置，而且用户级和项目级条目该用哪个目录要先定
-- 什么时候做：有人用相对路径写项目配置时。建议项目条目用项目根目录，用户条目不变
-- 相关：`src/wright/infrastructure/tools/mcp_stdio.py`、`mcp_client.py`
-
-### 服务器给的 schema 里的正则没有时间限制
-- 现状：工具参数按服务器给的 schema 在本地校验，恶意或写得差的 `pattern` 遇到特定参数可能算很久
-- 为什么没做：`mcp.json` 里的服务器本来就能在本机执行程序，远程服务器才有额外风险；Python 的 `re` 不能中途停
-- 什么时候做：允许不受信任的远程服务器之前。可以在校验前去掉 MCP schema 里的 `pattern`，由服务器自己检查
-- 相关：`src/wright/application/tool_execution/validation.py`
 
 ## 编辑器接入（ACP）
 
@@ -510,7 +493,7 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 相关：`src/wright/infrastructure/persistence/memory/sqlite_store.py`
 
 ### Windows 上的会话连接只在 CI 里跑过
-- 现状：2026-12-23 的 Windows CI 上，真实命名管道的连接、审批、接手和 `-p` 接入都走通了。失败的几项是测试把 venv 启动器的进程号当成了 Wright 的，已改，等下一次 CI 确认。没有人在真的 Windows 桌面上用过
+- 现状：2026-12-23 的 Windows CI 上，真实命名管道的连接、审批、接手和 `-p` 接入都走通了。没有人在真的 Windows 桌面上用过
 - 为什么没做：开发机没有 Windows
 - 什么时候做：有 Windows 11 机器时，用两个终端和浏览器走一遍双开
 - 相关：`src/wright/infrastructure/ipc/windows.py`、`tests/shared_sessions/`

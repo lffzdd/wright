@@ -144,6 +144,8 @@ server 给的 schema 不合法或含远程 `$ref` 时，发给模型的是不限
 - 本地 server 在自己的进程组里运行，关闭会话时结束整个组。stdout 上的杂讯丢弃，stderr 只留
   末尾一段，用来说明启动失败的原因。
 
+旧 checkpoint 里的 `active_deferred_tools` 字段在加载时忽略。
+
 ## MCP 参数的本地校验
 
 schema 由 server 提供，所以校验不能被它拖住（`application/tool_execution/validation.py`）：
@@ -164,8 +166,6 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 - 写入前替换服务器自己的凭据；二进制内容里有凭据就不保存。
 - 路径同时放在 `data.saved_files`，旧结果在请求里折叠后仍保留它。
 - 分叉出来的会话读原会话的文件要询问；文件清理后，旧对话里的路径会失效。
-
-旧 checkpoint 里的 `active_deferred_tools` 字段在加载时忽略。
 
 ## system prompt 每次请求重新渲染
 

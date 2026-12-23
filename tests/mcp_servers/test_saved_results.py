@@ -77,7 +77,7 @@ def test_the_model_finds_and_reads_what_was_cut_without_being_asked_for_permissi
         shown = report.data["content"]
         assert "line 0:" in shown and "the vault code is" not in shown and len(shown) < MAX_RESULT_CHARS
         path = report.data["saved_files"][0]
-        assert path in shown[:1_000] and path in report.summary
+        assert path in shown[:1_000]
         assert Path(path).parent == session_temp(service.session.session_id)
 
         found = run("grep", pattern="vault code", path=path)

@@ -117,7 +117,7 @@ def to_tool_result(
     result: Any, *, artifact_store: ArtifactStore | None = None,
     run_id: str = "", call_id: str = "", secrets: Sequence[str] = (), saved: SavedResults | None = None,
 ) -> ToolResult:
-    """Text blocks are joined, images become managed artifacts, other binary content becomes a file.
+    """Text blocks are joined in ``data.content``, and only there: the model reads every field. Images become managed artifacts, other binary content becomes a file.
 
     A text that is too long is saved whole with ``saved``; the result shows its
     beginning and end and says how to read the rest.
@@ -136,7 +136,6 @@ def to_tool_result(
         if text is not None:
             cleaned = _clean(text, secrets)
             parts.append(cleaned)
-            content.append({"type": "text", "text": cleaned})
         elif block_type == "image":
             data = getattr(block, "data", "")
             mime = str(getattr(block, "mimeType", "image/*"))
@@ -182,7 +181,6 @@ def to_tool_result(
     error = _shorten(text, MAX_ERROR_CHARS)
     if len(text) > MAX_RESULT_CHARS:
         full, (where, text) = text, _fit(text, saved)
-        content = [item for item in content if item["type"] != "text"]
     else:
         full = text
     data: dict[str, Any] = {"content": text}
@@ -200,6 +198,8 @@ def to_tool_result(
                 path, why = _keep(cleaned.encode("utf-8"), ".json", saved)
                 omitted += f"; saved in {path}" if path else f"; {why}"
             data["structured_content_omitted"] = omitted
+        elif _same(structured, full):
+            pass  # servers repeat it as text for clients that only read text
         elif cleaned == encoded:
             data["structured_content"] = structured
         else:
@@ -216,11 +216,13 @@ def to_tool_result(
         # artifact.  Keep those references available to the caller/UI while
         # preserving the failure status; do not turn a partial result into
         # success just because it has content.
+        if data["content"] == error:
+            del data["content"]
         return ToolResult.fail(
             "\n".join(filter(None, (where, error))) or "MCP tool returned an error", data,
             content=content, artifacts=artifacts,
         )
-    return ToolResult.success(data, summary=text[:1_000], content=content, artifacts=artifacts)
+    return ToolResult.success(data, content=content, artifacts=artifacts)
 
 
 __all__ = ["MAX_RESULT_CHARS", "to_tool_result"]
