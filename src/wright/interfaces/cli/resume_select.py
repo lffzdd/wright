@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from prompt_toolkit import prompt
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.session.errors import CheckpointError
 from ..i18n import t
+
+# The TUI passes this chooser along but asks through it only for a bare --resume.
+prompt_toolkit = lazy_module("prompt_toolkit")
 
 
 def choose_resume_session(recent: list[dict]) -> str:
@@ -22,7 +24,7 @@ def choose_resume_session(recent: list[dict]) -> str:
             f'| "{goal}" (status: {item["status"]})'
         )
     print()
-    choice = prompt(t("cli.choice_prompt")).strip()
+    choice = prompt_toolkit.prompt(t("cli.choice_prompt")).strip()
     selected = 0
     if choice:
         try:

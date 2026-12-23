@@ -11,7 +11,7 @@ import argparse
 from pathlib import Path
 
 from ... import __version__
-from ...application.composition.runtime import RuntimeConfig
+from ...application.composition.runtime_config import RuntimeConfig
 from ..i18n import t
 
 

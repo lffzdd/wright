@@ -8,12 +8,17 @@ structured tool results so the model can repair its next call.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from jsonschema import SchemaError, ValidationError, validators
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.tool import ToolResult
 from ...domain.model.tool_definition import Tool
+
+if TYPE_CHECKING:
+    from jsonschema import SchemaError, ValidationError
+
+# Loaded by the first tool call.
+jsonschema = lazy_module("jsonschema")
 
 
 def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult | None:
@@ -23,13 +28,13 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
     invalid call must neither prompt the user nor reach tool-specific policy.
     """
     try:
-        validator_cls = validators.validator_for(tool.parameters)
+        validator_cls = jsonschema.validators.validator_for(tool.parameters)
         validator_cls.check_schema(tool.parameters)
         errors = sorted(
             validator_cls(tool.parameters).iter_errors(arguments),
             key=_error_sort_key,
         )
-    except SchemaError as exc:
+    except jsonschema.SchemaError as exc:
         return _configuration_error(tool, exc)
     except Exception as exc:
         # Invalid/unresolvable references and custom schema failures are tool

@@ -28,6 +28,8 @@ cancel scope:进入(__aenter__)和退出(__aexit__)必须在【同一个 anyio �
 (call_tool)从工作线程另起任务投递是安全的(只是收发流,不碰 cancel scope)。
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import threading
@@ -38,13 +40,9 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.sse import sse_client
-from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
-
+from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
 from ...domain.model.tool import ArtifactRef, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
@@ -52,7 +50,16 @@ from ...domain.model.tool_runtime import ToolRuntime
 from ..storage.artifacts import ArtifactStore
 from .mcp_oauth import OAuthBrowser, OAuthStorage, oauth_provider
 
+if TYPE_CHECKING:
+    from mcp import ClientSession
+
 logger = get_logger(__name__)
+
+# 没有配置 MCP server 时用不到这个 SDK,连接第一个 server 时才加载。
+mcp = lazy_module("mcp")
+mcp_sse = lazy_module("mcp.client.sse")
+mcp_stdio = lazy_module("mcp.client.stdio")
+mcp_http = lazy_module("mcp.client.streamable_http")
 
 _SUPPORTED_IMAGE_MEDIA_TYPES = frozenset({
     "image/png", "image/jpeg", "image/webp", "image/gif",
@@ -328,25 +335,25 @@ class McpManager:
                 auth = oauth_provider(cfg.url, storage)
         if cfg.transport == "stdio":
             assert cfg.command is not None  # load_mcp_config 已保证 stdio 必有 command
-            params = StdioServerParameters(
+            params = mcp.StdioServerParameters(
                 command=cfg.command, args=cfg.args, env=cfg.env
             )
-            read, write = await stack.enter_async_context(stdio_client(params))
+            read, write = await stack.enter_async_context(mcp_stdio.stdio_client(params))
         elif cfg.transport == "sse":
             assert cfg.url is not None  # 远端 transport 必有 url
             read, write = await stack.enter_async_context(
-                sse_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
+                mcp_sse.sse_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
             )
         elif cfg.transport == "http":
             assert cfg.url is not None
             # streamable http 产出 3 元组,第三个是 get_session_id,本系统用不到。
             read, write, _ = await stack.enter_async_context(
-                streamablehttp_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
+                mcp_http.streamablehttp_client(url=cfg.url, headers=cfg.headers, **({"auth": auth} if auth is not None else {}))
             )
         else:
             raise ValueError(f"unknown transport: {cfg.transport!r}")
 
-        session = await stack.enter_async_context(ClientSession(read, write))
+        session = await stack.enter_async_context(mcp.ClientSession(read, write))
         await session.initialize()
         return session
 

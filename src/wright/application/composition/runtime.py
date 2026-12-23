@@ -102,6 +102,7 @@ from .memory_assembly import (
     egress_guard,
     memory_tools,
 )
+from .runtime_config import RuntimeConfig
 from .settings import (
     disabled_skills,
     load_settings,
@@ -164,23 +165,6 @@ class WrightRuntime:
 
 class RuntimeAssemblyError(RuntimeError):
     """A runtime could not be opened; CLI exits, Web returns the message."""
-
-
-@dataclass(frozen=True)
-class RuntimeConfig:
-    """Explicit runtime inputs shared by CLI, TUI and Web assembly."""
-
-    workspace: Path | None = None
-    resume: str | None = None
-    continue_latest: bool = False
-    no_session_persistence: bool = False
-    hooks_config: Path | None = None
-    model: str | None = None
-    transport: str | None = None
-    trust_project_mcp: bool = False
-    with_rag: bool = False
-    mode: str = "coding"
-    execution_mode: str | None = None
 
 
 def _make_interaction_handler(prompter: UserPrompter):
