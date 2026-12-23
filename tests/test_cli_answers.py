@@ -37,9 +37,13 @@ def terminal(monkeypatch):
     renderer = ConsoleRenderer()
     renderer._console = Console(file=io.StringIO(), width=120)
     with create_pipe_input() as keys, create_app_session(input=keys, output=DummyOutput()):
+        typing: list[threading.Thread] = []
         yield SimpleNamespace(
-            keys=keys, prompter=ConsolePrompter(renderer), said=lambda: renderer._console.file.getvalue(),
+            keys=keys, prompter=ConsolePrompter(renderer), said=lambda: renderer._console.file.getvalue(), typing=typing,
         )
+        # A late key would go to the next test's pipe, which may get the same file descriptor.
+        for thread in typing:
+            thread.join()
 
 
 def _type(terminal, *texts, first=0.4, pause=0.1):
@@ -49,7 +53,9 @@ def _type(terminal, *texts, first=0.4, pause=0.1):
             terminal.keys.send_text(text)
             time.sleep(pause)
 
-    threading.Thread(target=write, daemon=True).start()
+    thread = threading.Thread(target=write, daemon=True)
+    terminal.typing.append(thread)
+    thread.start()
 
 
 @pytest.mark.parametrize(("typed", "answer"), [
