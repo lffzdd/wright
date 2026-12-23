@@ -236,7 +236,7 @@ jobs:
         shell: pwsh
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(); assert result['available'], result"
       - name: Real native isolation tests
-        run: uv run pytest -q tests/runtime/test_native_sandbox.py tests/runtime/test_credential_reads.py tests/runtime/test_command_cache.py
+        run: uv run pytest -q tests/runtime/test_native_sandbox.py tests/runtime/test_credential_reads.py tests/runtime/test_command_cache.py tests/language
       # The runners come with Chrome.
       - name: The agent's browser against misbehaving pages
         if: runner.os != 'Windows'

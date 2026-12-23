@@ -401,9 +401,10 @@ class _OwnServers:
 _PROCESS_OWNER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wright-sandbox-owner")
 
 
-def _spawn(argv, cwd, env, *, pass_fds=()):
+def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
     return _PROCESS_OWNER.submit(subprocess.Popen, argv, cwd=cwd,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, bufsize=0,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
+        env=env, bufsize=-1 if interactive else 0,
         start_new_session=True, pass_fds=pass_fds).result()
 
 
@@ -419,14 +420,19 @@ def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
 def launch(
     command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, *,
     egress: EgressDecider | None = None, egress_setting: str = "proxy",
-    local_servers: bool = False, cache: Path | None = None,
+    local_servers: bool = False, cache: Path | None = None, interactive: bool = False,
 ):
     """Start the command; returns ``(process, egress lease or None)``.
 
     In proxy mode the command reaches the network only through a lease that
     ``egress`` decides for; without a decider it runs offline. ``local_servers``
     opens localhost on macOS; on Linux a command has a localhost of its own.
+    An ``interactive`` command has a pipe as its input and never gets the network.
     """
+    if interactive:
+        if sys.platform == "win32" or grant.network_enabled or egress is not None:
+            raise SandboxUnavailable("An interactive command runs offline, on macOS or Linux")
+        return _spawn_offline(command, grant, scratch, cwd_file, cache, interactive=True), None
     if grant.listen_ports and egress_mode(egress_setting) != "proxy":
         raise SandboxUnavailable("Listening on a port needs macOS or Linux and the sandbox.egress setting at its default")
     if sys.platform == "win32":
@@ -446,6 +452,22 @@ def launch(
             argv[1:1] = ["--seccomp", str(descriptor.fileno())]
             return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),)), None
     return _spawn(argv, grant.cwd.value, env), None
+
+
+def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, cache: Path | None, *,
+                   interactive: bool = False):
+    env = _sandbox_environment(scratch, grant.temporary)
+    if sys.platform == "darwin":
+        argv = macos_argv(command, grant, scratch, cwd_file, cache=cache)
+        return _spawn(argv, grant.cwd.value, env, interactive=interactive)
+    filter_path = scratch / "socket-filter.bpf"
+    filter_path.write_bytes(offline_socket_filter())
+    with filter_path.open("rb") as descriptor:
+        argv = linux_argv(command, grant, scratch, cwd_file, cache=cache)
+        if "--unshare-net" not in argv:
+            argv[1:1] = ["--unshare-net"]
+        argv[1:1] = ["--seccomp", str(descriptor.fileno())]
+        return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),), interactive=interactive)
 
 
 def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
@@ -468,18 +490,12 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
             argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers,
                               cache=cache)
             return _spawn(argv, grant.cwd.value, env), lease
+        if decider is None:
+            # Offline: the same launcher and confinement, with nothing behind the bridge.
+            return _spawn_offline(command, grant, scratch, cwd_file, cache), None
         bridge = scratch / "egress"
         bridge.mkdir(mode=0o700)
         filter_path = bridge / "socket-filter.bpf"
-        if decider is None:
-            # Offline: the same launcher and confinement, with nothing behind the bridge.
-            filter_path.write_bytes(offline_socket_filter())
-            with filter_path.open("rb") as descriptor:
-                argv = linux_argv(command, grant, scratch, cwd_file, cache=cache)
-                if "--unshare-net" not in argv:
-                    argv[1:1] = ["--unshare-net"]
-                argv[1:1] = ["--seccomp", str(descriptor.fileno())]
-                return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),)), None
         filter_path.write_bytes(egress_socket_filter())
         # A command that serves on a port takes it over inside its namespace.
         reachable = tuple(port for port in grant.reachable_ports if port not in (*grant.listen_ports, NAMESPACE_EGRESS_PORT))

@@ -35,6 +35,20 @@
 
 字段类型和环境变量见[技术配置表（英文）](../architecture/settings.md#keys)。
 
+## 看到修改引入的错误
+
+装有对应语言的语言服务器时，Wright 会用它检查每次修改。模型能看到这次修改引入的错误，包括它改过的其他文件里的，可以马上修复。原来就有的错误不会报告。这些错误也会显示在修改卡片上。
+
+| 语言 | 语言服务器 |
+|---|---|
+| Python | `basedpyright` 或 `pyright` |
+| TypeScript、JavaScript | `typescript` 7 或更新版本；更早的版本用 `typescript-language-server` |
+| Go | `gopls` |
+| Rust | `rust-analyzer` |
+| C、C++ | `clangd`，并且有 `compile_commands.json` |
+
+可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭。
+
 ## 写下长期有效的说明
 
 把 Agent 应该始终知道的事写进 `AGENTS.md`：怎么跑测试、遵循什么风格、哪些内容不要动。Wright 在会话开始时读取这些文件，顺序从通用到具体：

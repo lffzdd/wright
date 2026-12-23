@@ -7,6 +7,7 @@ from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
 from .common import (
     _backend,
+    _caused_errors,
     _describe_file_write,
     _detect_encoding,
     _path_lock,
@@ -65,6 +66,7 @@ def write_file(
                 "message": "File written",
                 "file": relative,
                 "chars": len(content),
+                **_caused_errors(safe_path, before if existing.kind == "file" else None, content, runtime),
             },
             display=edit_diff(before, content, relative),
         )
@@ -78,7 +80,8 @@ write_file_tool = Tool(
     approval_details=lambda args, cwd: {"preview": str(args.get("content", ""))},
     description=(
         "Create or overwrite a workspace file. Creates parent directories. "
-        "Overwriting an existing file requires a complete read first."
+        "Overwriting an existing file requires a complete read first. new_errors in the "
+        "result lists errors this caused, also in other files."
     ),
     parameters={
         "type": "object",

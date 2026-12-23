@@ -82,6 +82,12 @@ def no_session_title_queries(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_language_servers(monkeypatch):
+    """Whether a computer has pyright must not change what a test sees."""
+    monkeypatch.setenv("WRIGHT_CHECK_EDITS", "0")
+
+
+@pytest.fixture(autouse=True)
 def no_background_model_lists(monkeypatch, request):
     """Stale model lists are fetched in the background; tests never reach real providers."""
     if request.node.get_closest_marker("background_model_lists"):

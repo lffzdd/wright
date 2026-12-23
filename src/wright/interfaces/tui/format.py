@@ -15,7 +15,7 @@ from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 
 from ..i18n import t, tool_error_text
-from ..rendering.diff import diff_text
+from ..rendering.diff import caused_errors_text, diff_text
 from .view_models import ToolView
 
 _COMMAND_OUTPUT_LINES = 24
@@ -138,6 +138,8 @@ def _tool_body(tool: ToolView) -> Any:
             parts.append(diff_text(patch))
         else:
             parts.append(Text("(no changes)", style="dim italic"))
+        if caused := caused_errors_text(tool.result):
+            parts.append(Text(caused, style="red"))
     elif args:
         if isinstance(args, dict) and "command" in args and isinstance(args["command"], str):
             parts.append(Text(f"$ {args['command']}", style="bold cyan"))

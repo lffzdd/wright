@@ -80,6 +80,17 @@ function TextOutput({ view, structured }: { view: ToolView; structured: boolean 
   return <PlainOutput body={body} failed={exitFailed(view)} structured={structured} live={view.phase === "running"} />;
 }
 
+/** What a language server found broken after the edit and not before it. */
+function CausedErrors({ data }: { data?: Record<string, unknown> | null }) {
+  const tr = useT();
+  const errors = Array.isArray(data?.new_errors) ? data.new_errors.map(String) : [];
+  if (!errors.length) return null;
+  const more = typeof data?.more_new_errors === "number" ? data.more_new_errors : 0;
+  const lines = [tr("web.edit.new_errors", { count: errors.length + more }), ...errors];
+  if (more) lines.push(tr("web.edit.more_errors", { count: more }));
+  return <ToolError tone="warning" text={lines.join("\n")} />;
+}
+
 /** The richest view the result supports: a tree, matches, links, file lines, a diff or text. */
 function ResultView({ view }: { view: ToolView }) {
   const { directory, matches, hits, content, body, path, phase } = view;
@@ -103,7 +114,9 @@ function ResultView({ view }: { view: ToolView }) {
   if (isBrowserTool(view.name) && view.metricSource) return <BrowserOutput data={view.metricSource} />;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
   if (agent) return <AgentOutput name={view.name} record={agent} display={view.display} />;
-  if (view.family === "edit") return <DiffBody text={body} limit={DIFF_PREVIEW_ROWS} path={path} />;
+  if (view.family === "edit") {
+    return <><DiffBody text={body} limit={DIFF_PREVIEW_ROWS} path={path} /><CausedErrors data={view.metricSource} /></>;
+  }
   return <TextOutput view={view} structured />;
 }
 

@@ -54,6 +54,7 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
       control: (props) => <TextSetting item={timeoutItem} {...props} suffix={tr("web.settings.unit_seconds")} />,
     }, "shell"),
     ctx.row("tools.shell_output", {}, "shell"),
+    ctx.row("tools.check_edits", {}, "edit"),
     ctx.row("tools.web_search", {}, "search"),
     ...searchKeys.map((name): Entry => ({
       id: name, group: "search", terms: `${name} ${tr("web.tools.search_key")}`,

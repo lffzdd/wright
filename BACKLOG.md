@@ -122,11 +122,17 @@
 
 ## 代码理解与自定义
 
-### 没有语言服务器
-- 现状：找定义、引用和类型错误只靠搜索、读文件和运行项目自己的检查命令
+### 语言服务器只用来检查修改
+- 现状：修改文件后会报告新出现的错误（`infrastructure/language`）。找定义和引用仍靠搜索和读文件，模型不能直接问语言服务器
 - 为什么没做：评测没有显示需要。2026-12-22 在 Kubernetes（约 1.4 万个 Go 文件）和 Home Assistant（约 2.1 万个 Python 文件）上跑 6 题，luna 有 5 题在前 5 步就打开了要改的文件，另一题用了 15 步，也通过了；没通过的 2 题都找对了地方，是改法不对。每题只跑一次，题目描述里也有线索
 - 什么时候做：看到步数或失败集中在找代码上时
 - 相关：`scripts/coding_eval.py` 的 `large` 题集
+
+### 修改检查在 Windows 上不运行，也不读插件里的语言服务器
+- 现状：Windows 的沙箱启动器不能给进程接标准输入，所以不启动语言服务器。支持的语言是固定的五组，Claude Code 插件的 `.lsp.json` 和 `lspServers` 会被忽略
+- 为什么没做：Windows 需要先改沙箱启动器并在真机上验证；五组语言已覆盖大部分项目
+- 什么时候做：Windows 沙箱支持交互进程后；或有人需要其他语言时先做插件部分
+- 相关：`src/wright/infrastructure/language/catalog.py`、`src/wright/infrastructure/runtime/windows_sandbox.py`
 
 ### `/init` 写 AGENTS.md 时会被出口检查拦一次
 - 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒

@@ -12,6 +12,7 @@ from .common import (
     _EDIT_PREVIEW_LINE_CHARS,
     _EDIT_PREVIEW_RADIUS,
     _backend,
+    _caused_errors,
     _describe_file_edit,
     _path_lock,
     _read_text,
@@ -185,6 +186,7 @@ def edit_file(
                 "additions": patch["additions"],
                 "deletions": patch["deletions"],
                 **({"edits": len(planned)} if batched else {}),
+                **_caused_errors(safe_path, content, updated, runtime),
             },
             display=patch,
         )
@@ -214,7 +216,8 @@ edit_file_tool = Tool(
         "that view, read it again. Failed matches return nearby file context in "
         "data.occurrences so you can widen old_text or re-read. For several changes "
         "to one file, pass edits (applied in order, all or nothing) instead of "
-        "old_text/new_text. Prefer this for in-place edits. Use write to create a "
+        "old_text/new_text. new_errors in the result lists errors this edit caused, also in other "
+        "files: fix them, unless a later edit will. Prefer this for in-place edits. Use write to create a "
         "file or rewrite it whole."
     ),
     parameters={

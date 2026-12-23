@@ -7,7 +7,7 @@ import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
@@ -23,6 +23,8 @@ _MAX_FILE_VIEWS = 100
 _MAX_FILE_VIEW_CHARS = 8_000_000
 FileViewOrigin = Literal["read", "write"]
 
+_MAX_ERRORS = 10
+_ERROR_CHARS = 400
 _path_locks_guard = threading.Lock()
 _path_locks: dict[Path, threading.RLock] = {}
 
@@ -86,6 +88,24 @@ def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolR
         )
     except Exception as exc:
         logging.getLogger(__name__).warning("change_journal_missed_a_file_write reason=%s", exc)
+
+
+def _caused_errors(path: ExecutionPath, before: str | None, after: str, runtime: ToolRuntime) -> dict[str, Any]:
+    """What an edit broke, for its result. Empty when nothing did or nobody can tell."""
+    if before == after:
+        return {}
+    try:
+        found = _backend(runtime).check_edit(path, before, after, cancelled=runtime.is_cancelled)
+        lines = [
+            f"{_relative_file(place, runtime)}:{problem.line}:{problem.column} {' '.join(problem.message.split())[:_ERROR_CHARS]}"
+            + (f" ({problem.code})" if problem.code else "")
+            for place, problem in found[:_MAX_ERRORS]
+        ]
+    except Exception as exc:  # the edit itself is done
+        logging.getLogger(__name__).warning("edit not checked: %s", exc)
+        return {}
+    more = {"more_new_errors": len(found) - _MAX_ERRORS} if len(found) > _MAX_ERRORS else {}
+    return {"new_errors": lines, **more} if lines else {}
 
 
 @dataclass(frozen=True)

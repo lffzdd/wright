@@ -25,6 +25,7 @@ from pathlib import Path
 from ...core.temp_files import private_directory
 from ...core.true_paths import is_true_name, resolved, stored, true_path
 from ...domain.gateway.runtime_types import (
+    CodeProblem,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -215,6 +216,7 @@ class LocalExecutionBackend:
         network_policy: Callable[[], str] = lambda: "ask",
         local_servers: Callable[[], bool] = lambda: False,
         cache_limit_gb: Callable[[], int] = lambda: 0,
+        edit_checker: Callable[..., list[tuple[Path, CodeProblem]]] | None = None,
     ):
         self.workspace_dir = resolved(workspace_dir)
         self._cwd_provider = cwd_provider
@@ -223,6 +225,7 @@ class LocalExecutionBackend:
         self._network_policy = network_policy
         self._local_servers = local_servers
         self._cache_limit_gb = cache_limit_gb
+        self._edit_checker = edit_checker
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         value = str(path)
@@ -514,6 +517,19 @@ class LocalExecutionBackend:
         if sys.platform == "win32":
             return str(resolved)
         return str(candidate.absolute()) if os.access(resolved, os.X_OK) else None
+
+    def check_edit(
+        self, path: ExecutionPath, before: str | None, after: str, *,
+        hidden: tuple[ExecutionPath, ...] = (), cancelled: Callable[[], bool] = lambda: False,
+    ) -> list[tuple[ExecutionPath, CodeProblem]]:
+        """Errors that a written edit caused, when a language server for the file is installed."""
+        if self._edit_checker is None:
+            return []
+        found = self._edit_checker(
+            Path(path.value), before, after, workspace=self.workspace_dir, cancelled=cancelled,
+            hidden=[Path(place.value) for place in hidden],
+        )
+        return [(ExecutionPath(self.environment_id, str(place)), problem) for place, problem in found]
 
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant, egress=None) -> LocalProcessHandle:
         if grant.execution_mode not in {"sandbox", "host"}:

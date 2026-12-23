@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 
 from ..policy.permission.types import InvocationGrant
 from .runtime_types import (
+    CodeProblem,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -134,6 +135,10 @@ class AuthorizedExecutionPort(Protocol):
     def read_text(self, path: ExecutionPath, *, encoding: str, errors: str = "strict") -> str: ...
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None: ...
+
+    def check_edit(
+        self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = ...,
+    ) -> list[tuple[ExecutionPath, CodeProblem]]: ...
 
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 

@@ -20,6 +20,7 @@ from ...domain.model.mcp import mcp_entry_problem, mcp_transport
 from ...domain.model.settings import SettingsError
 from ...infrastructure.browser import INSTALL_HINT, browser_available
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
+from ...infrastructure.language.catalog import LANGUAGE_SERVERS, installed_command
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.plugins import PluginLibrary
@@ -126,6 +127,13 @@ def _programs(_root: Path) -> Iterator[tuple[str, str]]:
     yield (OK, rg) if rg else (WARNING, "ripgrep (rg) is missing: searches are slower")
 
 
+def _language_servers(root: Path) -> Iterator[tuple[str, str]]:
+    found = [f"{server.name}: {command[0]}" for server in LANGUAGE_SERVERS
+             if (command := installed_command(server, root, root)) is not None]
+    # Optional, so their absence is nothing to fix.
+    yield OK, ", ".join(found) or "none installed; with one, such as pyright, the model sees which errors an edit causes"
+
+
 def _mcp(root: Path) -> Iterator[tuple[str, str]]:
     store = JsonMcpConfigStore(root)
     names: set[str] = set()
@@ -179,7 +187,8 @@ def _project(root: Path) -> Iterator[tuple[str, str]]:
 
 _CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
     "wright": _wright, "data": _data, "settings": _settings, "permissions": _permissions, "model": _models,
-    "sandbox": _sandbox, "browser": _browser, "programs": _programs, "mcp": _mcp, "agents": _agents, "plugins": _plugins, "project": _project,
+    "sandbox": _sandbox, "browser": _browser, "programs": _programs,
+    "language servers": _language_servers, "mcp": _mcp, "agents": _agents, "plugins": _plugins, "project": _project,
 }
 
 __all__ = ["ERROR", "OK", "WARNING", "Check", "diagnose"]

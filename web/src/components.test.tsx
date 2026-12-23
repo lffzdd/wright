@@ -237,6 +237,15 @@ describe("ToolCard", () => {
 });
 
 describe("ToolCard states", () => {
+  it("shows the errors an edit caused below its diff", () => {
+    const data = { file: "a.py", new_errors: ["b.py:1:15 \"add\" is unknown (rule)"], more_new_errors: 2 };
+    render(<ToolCard name="edit" phase="succeeded" args={{ file: "a.py" }} data={data} callId="edit1"
+      display={{ diff: "@@ -1 +1 @@\n-a\n+b", additions: 1, deletions: 1 }} />);
+    fireEvent.click(screen.getByRole("button", { name: /a\.py/ }));
+    expect(screen.getByRole("status").textContent).toContain("Errors this edit caused (3)");
+    expect(screen.getByRole("status").textContent).toContain("b.py:1:15");
+  });
+
   it("labels a denied call without expanding it", () => {
     render(<ToolCard name="shell" phase="failed" args={{ command: "rm a" }} data={{ permission: { decision: "deny" } }} output="Permission denied" />);
     expect(screen.getByText(/Denied/)).toBeTruthy();

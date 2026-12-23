@@ -292,6 +292,14 @@ def sandbox_cache_limit() -> int:
         return 0
 
 
+def check_edits() -> bool:
+    """``tools.check_edits`` from the user layer; off when the file cannot be read."""
+    try:
+        return settings_service(None).load().tools.check_edits
+    except (SettingsError, OSError):
+        return False
+
+
 def sandbox_shared_tmp() -> bool:
     """``sandbox.shared_tmp`` from the user layer; off when the file cannot be read."""
     try:

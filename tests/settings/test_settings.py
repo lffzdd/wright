@@ -39,6 +39,7 @@ _LEGACY = {
         "knowledge.rerank_model", "siliconflow/BAAI/bge-reranker-v2-m3", "siliconflow/BAAI/bge-reranker-v2-m3",
     ),
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
+    "WRIGHT_CHECK_EDITS": ("tools.check_edits", "0", False),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),
     "WRIGHT_SANDBOX_EGRESS": ("sandbox.egress", "legacy", "legacy"),

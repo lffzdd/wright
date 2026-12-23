@@ -35,6 +35,20 @@ Start a new session to check the result. Set `logging.request_days` to `0` to st
 
 See the [settings table](architecture/settings.md#keys) for types and environment overrides.
 
+## See the errors an edit causes
+
+When a language server for a file is installed, Wright checks every edit with it. The model sees the errors the edit caused, also in other files it has edited, and can fix them right away. Errors that were there before are not reported. The errors also appear on the edit's card.
+
+| Language | Language server |
+|---|---|
+| Python | `basedpyright` or `pyright` |
+| TypeScript, JavaScript | `typescript` 7 or newer, or `typescript-language-server` with an older one |
+| Go | `gopls` |
+| Rust | `rust-analyzer` |
+| C, C++ | `clangd`, with a `compile_commands.json` |
+
+Install it in the project (`.venv` or `node_modules`) or anywhere in `PATH`. `wright --doctor` lists what it finds. The server runs in the sandbox without network access and cannot change your project. On Windows this does not work yet. Set `tools.check_edits` to `false` to turn it off.
+
 ## Give standing instructions
 
 Write what the agent should always know in an `AGENTS.md` file: how to run the tests, which style to follow, what to leave alone. Wright reads these files when a session starts, from general to specific:

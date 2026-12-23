@@ -12,6 +12,7 @@ from itertools import islice
 from ...core.true_paths import FOLDS_NAMES, alike
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
+    CodeProblem,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -197,6 +198,16 @@ class AuthorizedExecution:
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None:
         self._backend.write_text(self._target(path, "file_write"), content, encoding=encoding)
+
+    def check_edit(
+        self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = lambda: False,
+    ) -> list[tuple[ExecutionPath, CodeProblem]]:
+        """Errors that an edit caused, also in other files; see the backend."""
+        check = getattr(self._backend, "check_edit", None)
+        if check is None:
+            return []
+        current = self._target(path, "file_write")
+        return check(current, before, after, hidden=self.grant.blocked_paths, cancelled=cancelled)
 
     def ensure_directory(self, path: ExecutionPath) -> None:
         """Create only a parent explicitly covered by a file-write grant."""

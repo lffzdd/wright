@@ -22,7 +22,7 @@ from rich.text import Text
 from ...domain.model.tool import ToolCall
 from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
-from ..rendering.diff import diff_text
+from ..rendering.diff import caused_errors_text, diff_text
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import choice_text, request_rows
 
@@ -142,6 +142,8 @@ class ConsoleRenderer(Renderer):
                     if display["diff"].strip()
                     else Text("(no changes)", style="dim italic")
                 )
+                if caused := caused_errors_text(block.result.get("data")):
+                    body = Group(body, Text(caused, style="red"))
             else:
                 body = self._json_body(block.result.get("data"))
             return Panel(

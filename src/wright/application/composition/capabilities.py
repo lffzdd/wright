@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from functools import partial
 from pathlib import Path
+from typing import Any
 
+from ...domain.gateway.runtime_types import CodeProblem
 from ...domain.model.session import Session
 from ...infrastructure.config.permission_store import FilePermissionRepository
+from ...infrastructure.language.pool import language_servers
 from ...infrastructure.publishing import GitPublisher
 from ...infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from ...infrastructure.runtime.network import AuthorizedNetwork
@@ -16,11 +19,16 @@ from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
 from .settings import (
     TemporaryRoots,
+    check_edits,
     sandbox_cache_limit,
     sandbox_egress,
     sandbox_local_servers,
     sandbox_network_policy,
 )
+
+
+def _check_edit(*arguments: Any, **options: Any) -> list[tuple[Path, CodeProblem]]:
+    return language_servers.check_edit(*arguments, **options) if check_edits() else []
 
 
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
@@ -34,7 +42,7 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.backend_factory = permissions.backend_factory or partial(
         LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
         local_servers=sandbox_local_servers,
-        cache_limit_gb=sandbox_cache_limit,
+        cache_limit_gb=sandbox_cache_limit, edit_checker=_check_edit,
     )
     return permissions
 

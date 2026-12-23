@@ -10,6 +10,7 @@ from .execution import ExecutionPath
 FileKind = Literal["file", "directory", "symlink", "other", "missing"]
 
 __all__ = [
+    "CodeProblem",
     "CompletedProcess",
     "DirectoryEntry",
     "EditorUnavailable",
@@ -24,6 +25,16 @@ __all__ = [
 
 class EditorUnavailable(OSError):
     """The person's text editor does not start. Carries the command that was tried."""
+
+
+@dataclass(frozen=True)
+class CodeProblem:
+    """An error a language server found. Lines and columns count from 1."""
+
+    line: int
+    column: int
+    message: str
+    code: str = ""
 
 
 @dataclass(frozen=True)

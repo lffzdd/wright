@@ -194,6 +194,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("auto", "tavily", "brave", "off"),
         description="Search provider for web_search; auto uses the first one with a key, off removes the tool.",
     ),
+    SettingSpec(
+        "tools.check_edits", "bool", True, env=("WRIGHT_CHECK_EDITS",),
+        description="After an edit, tell the model which errors it caused. Needs a language server for the file, such as pyright.",
+    ),
     # Trust and sandbox keys stay user-only. Their invalid values fall back to
     # the default, which is the strictest choice, so they need not fail closed.
     SettingSpec(
@@ -359,6 +363,7 @@ class KnowledgeSettings:
 @dataclass(frozen=True)
 class ToolsSettings:
     web_search: str = "auto"
+    check_edits: bool = True
     disabled: tuple[str, ...] = ()
     shell_timeout: int = 0
     shell_output: str = "default"
