@@ -20,6 +20,7 @@ from ...model.tool_names import (
     GIT_PUSH,
     SHELL,
     canonical_tool_name,
+    names_tool,
 )
 from .hosts import format_authority, host_matches, is_private_literal, normalize_host
 from .scope import path_module
@@ -1623,7 +1624,7 @@ class PermissionRule:
     ) -> bool:
         if self.is_host_rule:
             return tool_name in HOST_RULE_TOOLS and _host_rule_matches(self, effect, context)
-        if (self.tool_name != tool_name and not (self.kind in {"file", "directory"} and self.tool_name == "*")
+        if (not names_tool(self.tool_name, tool_name) and not (self.kind in {"file", "directory"} and self.tool_name == "*")
                 and not (self.kind == "tool" and _mcp_name_matches(self.tool_name, tool_name, subject, effect))):
             return False
         if self.unresolved:

@@ -9,6 +9,7 @@ from .common import (
     _remembered_file_view,
 )
 from .edit import edit_file, edit_file_tool
+from .notebook_edit import edit_notebook, notebook_edit_tool
 from .read import read_file, read_file_tool
 from .search import (
     glob_files,
@@ -27,6 +28,7 @@ file_tools = [
     read_file_tool,
     write_file_tool,
     edit_file_tool,
+    notebook_edit_tool,
 ]
 
 __all__ = [
@@ -36,6 +38,7 @@ __all__ = [
     "_remembered_file_view",
     "edit_file",
     "edit_file_tool",
+    "edit_notebook",
     "file_tools",
     "glob_files",
     "glob_tool",
@@ -43,6 +46,7 @@ __all__ = [
     "grep_tool",
     "list_directory",
     "list_directory_tool",
+    "notebook_edit_tool",
     "read_file",
     "read_file_tool",
     "write_file",

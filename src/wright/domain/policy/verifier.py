@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..model.session import Session
-from ..model.tool_names import SUBMIT_RESULT
+from ..model.tool_names import FILE_CHANGE_TOOLS, SUBMIT_RESULT, called_tool
 
 _RETRY_INSTRUCTION = (
     "Do not repeat the same final answer. Use the available tools to supply "
@@ -131,13 +131,14 @@ class Verifier:
         issues: list[VerificationIssue] = []
         workspace = session.workspace_dir.resolve()
         for execution in session.tool_executions.values():
+            name, arguments = called_tool(execution.call.name, execution.call.arguments)
             if (
                 execution.step <= session.active_turn_start_step
                 or execution.status != "succeeded"
-                or execution.call.name not in {"write", "edit"}
+                or name not in FILE_CHANGE_TOOLS
             ):
                 continue
-            raw_path = execution.call.arguments.get("file")
+            raw_path = arguments.get("file")
             if not isinstance(raw_path, str) or not raw_path:
                 continue
             # Where it may write was decided when it ran; a temporary or approved

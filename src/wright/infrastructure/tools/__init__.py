@@ -22,6 +22,7 @@ from .file import (
     glob_tool,
     grep_tool,
     list_directory_tool,
+    notebook_edit_tool,
     read_file_tool,
     write_file_tool,
 )
@@ -42,6 +43,7 @@ tools = [
     read_file_tool,
     write_file_tool,
     edit_file_tool,
+    notebook_edit_tool,
     execute_command_tool,
     *plan_tools,
     web_fetch_tool,
@@ -69,6 +71,7 @@ __all__ = [
     "list_directory_tool",
     "loop_tools",
     "mcp_client",
+    "notebook_edit_tool",
     "plan_tools",
     "publish_tools",
     "read_file_tool",

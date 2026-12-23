@@ -18,11 +18,10 @@ from ...domain.model.session import (
     DelegatedTranscript,
     compact_summary_text,
 )
-from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
+from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 
 _SHELL = frozenset({"shell"})
-_EDIT = frozenset({"edit", "write"})
 # Directory-level tools: their target is a folder, not a file to preview.
 _LIST = frozenset({"ls", "glob"})
 
@@ -264,16 +263,10 @@ def _with_run_outcomes(
 
 def _tool_item(execution: Any, order: int) -> dict[str, Any]:
     call = execution.call
-    name = str(call.name)
-    arguments = dict(call.arguments)
-    # A tool past the stub limit is recorded as call_tool(name, arguments); show the tool it ran.
-    if name == CALL_TOOL and isinstance(arguments.get("name"), str) and arguments["name"].strip():
-        inner = arguments.get("arguments")
-        name = canonical_tool_name(arguments["name"].strip())
-        arguments = dict(inner) if isinstance(inner, dict) else {}
+    name, arguments = called_tool(str(call.name), call.arguments)
     if name in _SHELL:
         kind = "shell"
-    elif name in _EDIT:
+    elif name in FILE_CHANGE_TOOLS:
         kind = "edit"
     else:
         kind = "tool"
@@ -371,13 +364,13 @@ def project_accessed_files(session: Any) -> list[dict[str, Any]]:
         call = getattr(execution, "call", None)
         if call is None:
             continue
-        paths = _paths(dict(getattr(call, "arguments", {}) or {}))
-        name = str(call.name)
+        name, arguments = called_tool(str(call.name), getattr(call, "arguments", None) or {})
+        paths = _paths(arguments)
         # Incomplete or failed tools have not successfully touched workspace files.
         if tool_phase(getattr(execution, "status", "")) != "succeeded":
             continue
         access = (
-            "write" if name in _EDIT
+            "write" if name in FILE_CHANGE_TOOLS
             else "read" if name in {"read", "grep"}
             else "list" if name in _LIST
             else "touch"

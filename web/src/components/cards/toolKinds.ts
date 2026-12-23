@@ -48,7 +48,7 @@ export function referenceToolCompact(kind: string): boolean {
 export function toolFamily(name: string, kind?: string): "shell" | "edit" | "read" | "tool" {
   const normalized = name.toLowerCase();
   if (kind === "shell" || normalized === "execute_command" || normalized === "shell") return "shell";
-  if (kind === "edit" || ["write", "edit", "write_file", "edit_file", "search_replace", "apply_patch", "strreplace"].includes(normalized)) return "edit";
+  if (kind === "edit" || ["write", "edit", "notebook_edit", "write_file", "edit_file", "search_replace", "apply_patch", "strreplace"].includes(normalized)) return "edit";
   if (kind === "tool" && (normalized.startsWith("read") || isDirectoryTool(normalized) || normalized === "grep")) return "read";
   if (normalized.startsWith("read") || isDirectoryTool(normalized)) return "read";
   return "tool";

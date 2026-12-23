@@ -48,7 +48,12 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.tool_definition import Tool
-from ...domain.model.tool_names import BROWSER_OPEN
+from ...domain.model.tool_names import (
+    BROWSER_OPEN,
+    FILE_CHANGE_TOOLS,
+    SHELL,
+    names_tool,
+)
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
@@ -467,9 +472,10 @@ def _select_base_tools(
     )
     active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
     if config.mode == "general":
-        coding_only = {"edit", "write", "shell"}
+        coding_only = FILE_CHANGE_TOOLS | {SHELL}
         active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
-    return [tool for tool in active_base_tools if tool.name not in settings.tools.disabled], knowledge_tools
+    disabled = settings.tools.disabled
+    return [tool for tool in active_base_tools if not any(names_tool(off, tool.name) for off in disabled)], knowledge_tools
 
 
 def _create_llm_clients(

@@ -30,7 +30,7 @@ from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.loop_tools import manage_loop_tool
 from wright.infrastructure.tools.skill_tools import build_skill_tools
 
-BASE = {"read", "ls", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "http_request"}
+BASE = {"read", "ls", "glob", "grep", "edit", "write", "shell", "update_plan", "web_fetch", "http_request", "notebook_edit"}
 
 
 class RecordingLLM:
@@ -100,9 +100,9 @@ def test_durable_run_and_its_child_tools(tmp_path, every_tool):
     store.close()
 
     durable, child = llm.requests[:2]
-    assert set(durable) == BASE | {"spawn_agent"}
+    assert set(durable) == BASE | {"spawn_agent", "tool_search"}
     # A durable run's child gets no more than the run itself, so no knowledge_search.
-    assert set(child) == BASE
+    assert set(child) == BASE | {"tool_search"}
     assert _shell_is_foreground_only(durable["shell"]) and _shell_is_foreground_only(child["shell"])
 
 

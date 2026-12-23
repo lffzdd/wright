@@ -18,7 +18,7 @@ from .settings import ANY_TOOL, PermissionRule, mcp_name_prefix
 
 # Names other coding agents use for the same work.
 _ELSEWHERE = {
-    "agent": "spawn_agent", "bash": "shell", "multiedit": "edit", "task": "spawn_agent",
+    "agent": "spawn_agent", "bash": "shell", "multiedit": "edit", "notebookedit": "notebook_edit", "task": "spawn_agent",
     "webfetch": "web_fetch", "websearch": "web_search",
 }
 _MCP = "mcp__"

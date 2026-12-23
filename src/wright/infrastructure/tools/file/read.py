@@ -6,6 +6,7 @@ import hashlib
 import re
 from io import BytesIO
 from pathlib import PurePath
+from typing import Any
 
 from ....core.lazy_import import lazy_module
 from ....domain.model.tool import ToolResult
@@ -25,6 +26,7 @@ from .common import (
     _stamp_read_view,
     _unchanged_read_view,
 )
+from .notebook import MAX_IMAGES, Notebook, parse_notebook, show_cell
 
 # Loaded by the first PDF.
 pypdf = lazy_module("pypdf")
@@ -68,9 +70,9 @@ def _read_image(safe_path, runtime: ToolRuntime) -> ToolResult:
     )
 
 
-def _page_range(pages: str | None, count: int) -> range:
+def _page_range(pages: str | None, count: int, limit: int = MAX_PDF_PAGES) -> range:
     if not pages:
-        return range(min(count, MAX_PDF_PAGES))
+        return range(min(count, limit))
     match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", str(pages))
     if match is None:
         raise ValueError('pages must look like "3" or "1-5"')
@@ -78,8 +80,8 @@ def _page_range(pages: str | None, count: int) -> range:
     last = int(match.group(2) or first)
     if first < 1 or last < first:
         raise ValueError("pages must be a valid 1-based range")
-    if last - first + 1 > MAX_PDF_PAGES:
-        raise ValueError(f"read at most {MAX_PDF_PAGES} pages at a time")
+    if last - first + 1 > limit:
+        raise ValueError(f"read at most {limit} pages at a time")
     return range(first - 1, min(last, count))
 
 
@@ -110,6 +112,59 @@ def _read_pdf(safe_path, runtime: ToolRuntime, pages: str | None, max_chars: int
     if selected.stop < len(reader.pages):
         data["next_pages"] = f"{selected.stop + 1}-{min(selected.stop + len(selected), len(reader.pages))}"
     return ToolResult.success(data)
+
+
+def _read_notebook(safe_path, runtime: ToolRuntime, notebook: Notebook, pages: str | None, max_chars: int) -> ToolResult:
+    """Whole cells with their outputs, as many as fit; at least one, cut short if it has to be."""
+    capabilities = runtime.capabilities
+    artifacts = capabilities.artifacts if capabilities is not None else None
+    count = len(notebook.cells)
+    selected = _page_range(pages, count, max(count, MAX_PDF_PAGES))
+    shown: list[str] = []
+    kept: list[tuple[bytes, str, str]] = []
+    size, truncated = 0, False
+
+    def keep(content: bytes, name: str, media_type: str) -> bool:
+        if artifacts is None or len(content) > MAX_ATTACHMENT_BYTES or len(kept) >= MAX_IMAGES:
+            return False
+        kept.append((content, name, media_type))
+        return True
+
+    for index in selected:
+        runtime.raise_if_cancelled()
+        before = len(kept)
+        text = show_cell(notebook.cells[index], index, keep)
+        if shown and size + len(text) > max_chars:
+            del kept[before:]
+            break
+        if len(text) > max_chars:
+            truncated = True
+            text = f"{text[:max_chars]}\n[cell cut short; read it alone with a larger max_chars]"
+        shown.append(text)
+        size += len(text)
+    end = selected.start + len(shown)
+    whole = end == count and selected.start == 0 and not truncated
+    _stamp_read_view(
+        safe_path, runtime, content=notebook.raw, source_content=notebook.raw, start_line=1, start_column=1, end_line=None,
+        max_chars=max_chars, truncated=not whole, last_line=0, next_start_line=None, next_start_column=None,
+    )
+    data: dict[str, Any] = {
+        "type": "notebook",
+        "content": "\n\n".join(shown),
+        "language": notebook.language,
+        "cell_count": count,
+        "pages": f"{selected.start + 1}-{end}" if shown else "",
+        "truncated": truncated or end < selected.stop,
+    }
+    if end < count:
+        data["next_pages"] = f"{end + 1}-{count}"
+    # Its schema is not loaded until asked for, so models reach for a script instead.
+    data["note"] = "To change cells, use notebook_edit with these ids rather than a script; tool_search gives its parameters."
+    refs = tuple(
+        artifacts.register(content, name=name, media_type=media_type, run_id=capabilities.scope.run_id, call_id=runtime.tool_call_id)
+        for content, name, media_type in kept
+    ) if artifacts is not None and capabilities is not None else ()
+    return ToolResult.success(data, artifacts=refs)
 
 
 def read_file(
@@ -158,6 +213,11 @@ def read_file(
             )
         encoding = _detect_encoding(safe_path, runtime)
         source_content = _backend(runtime).read_text(safe_path, encoding=encoding, errors="replace")
+        if str(safe_path.value).lower().endswith(".ipynb") and start_line == 1 and end_line is None:
+            # Lines asked for by number are those of the file itself.
+            notebook = parse_notebook(source_content)
+            if notebook is not None:
+                return _read_notebook(safe_path, runtime, notebook, pages, max_chars)
         digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
         if (viewed is not None and viewed.digest == digest) and _unchanged_read_view(
             viewed,
@@ -247,7 +307,8 @@ read_file_tool = Tool(
         "Read a workspace file. Each returned line is prefixed with N| for reference; "
         "do not copy those prefixes into edit. An identical unchanged re-read "
         "returns a short stub. PNG, JPEG and WebP images are shown to you as images. "
-        "PDFs return extracted text per page; use pages (e.g. \"1-5\") for long documents."
+        "PDFs return extracted text per page; use pages (e.g. \"1-5\") for long documents. "
+        "Jupyter notebooks return their cells with ids and outputs; pages then means cells."
     ),
     parameters={
         "type": "object",
@@ -260,7 +321,7 @@ read_file_tool = Tool(
             "start_column": {"type": "integer", "minimum": 1, "default": 1},
             "end_line": {"type": "integer", "minimum": 1},
             "max_chars": {"type": "integer", "minimum": 0, "maximum": MAX_READ_CHARS, "default": 8000},
-            "pages": {"type": "string", "description": "PDF only: 1-based page or range, e.g. \"3\" or \"1-5\""},
+            "pages": {"type": "string", "description": "PDF pages or notebook cells: a 1-based number or range, e.g. \"3\" or \"1-5\""},
         },
         "required": ["file"],
     },

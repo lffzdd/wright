@@ -7,7 +7,7 @@ import {
 import { BrowserOutput, isBrowserTool, ServedPorts, ToolImages } from "./BrowserOutput";
 import type { ArtifactRef } from "../../types";
 import { AGENT_TOOLS, AgentOutput, agentRecord } from "./AgentOutput";
-import { parseJsonOutput } from "./StructuredOutput";
+import { Expandable, parseJsonOutput } from "./StructuredOutput";
 import { isDirectoryTool } from "./toolKinds";
 
 /** What a tool card's body draws from, worked out once by the card. */
@@ -36,6 +36,9 @@ export type ToolView = {
   sessionId?: string;
   images: ArtifactRef[];
 };
+
+/** Files `read` shows as text it drew out of them. */
+const EXTRACTED = new Set(["notebook", "pdf"]);
 
 const exitFailed = (view: ToolView) => view.code !== null && view.code !== 0;
 
@@ -92,6 +95,10 @@ function ResultView({ view }: { view: ToolView }) {
   }
   if (hits && phase === "succeeded") return <WebResults hits={hits} />;
   if (content !== null && isNumbered(content)) return <NumberedContent text={content} path={path} />;
+  // Cells and pages come as marked-up text, whose lines and tags must stay as they are.
+  if (content && EXTRACTED.has(String(view.metricSource?.type))) {
+    return <Expandable><pre className="term-body">{content}</pre></Expandable>;
+  }
   if (!body) return null;
   if (isBrowserTool(view.name) && view.metricSource) return <BrowserOutput data={view.metricSource} />;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;

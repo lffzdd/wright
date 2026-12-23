@@ -44,6 +44,12 @@ def changed(session, call_id, path, ok=True, name="edit"):
     session.tool_executions[call_id] = ToolExecutionRecord(ToolCall(name, {"file": path}, call_id), result, 1, "completed")
 
 
+def test_a_file_changed_through_call_tool_is_named(session):
+    arguments = {"name": "notebook_edit", "arguments": {"file": "a.ipynb", "cell_id": "c"}}
+    session.tool_executions["n"] = ToolExecutionRecord(ToolCall("call_tool", arguments, "n"), ToolResult.success("ok"), 1, "completed")
+    assert "a.ipynb" in carried_over(session, 100_000)
+
+
 def test_the_users_messages_stay_word_for_word_in_order(session):
     session.append_user_message("Rename foo to bar; keep the CLI flag --old-name.")
     session.append_message({"role": "user", "content": "a reminder of Wright's own"}, source="system_feedback")

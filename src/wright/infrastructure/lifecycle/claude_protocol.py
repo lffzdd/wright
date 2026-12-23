@@ -30,6 +30,9 @@ _FIELDS: dict[str, dict[str, str]] = {
     "shell": {"command": "command", "timeout": "timeout", "run_in_background": "run_in_background"},
     "write": {"file_path": "file", "content": "content"},
     "edit": {"file_path": "file", "old_string": "old_text", "new_string": "new_text", "replace_all": "replace_all"},
+    "notebook_edit": {
+        "notebook_path": "file", "cell_id": "cell_id", "new_source": "new_source", "cell_type": "cell_type", "edit_mode": "edit_mode",
+    },
     "read": {"file_path": "file", "offset": "start_line"},
     "glob": {"pattern": "pattern", "path": "directory"},
     "grep": {"pattern": "pattern", "path": "path", "glob": "glob"},
@@ -40,13 +43,13 @@ _FIELDS: dict[str, dict[str, str]] = {
 }
 # The first name is the usual one; the others are what older or newer hooks look for.
 _NAMES: dict[str, tuple[str, ...]] = {
-    "shell": ("Bash",), "write": ("Write",), "edit": ("Edit", "MultiEdit"), "read": ("Read",), "glob": ("Glob",), "grep": ("Grep",),
+    "shell": ("Bash",), "write": ("Write",), "edit": ("Edit", "MultiEdit"), "notebook_edit": ("NotebookEdit",), "read": ("Read",), "glob": ("Glob",), "grep": ("Grep",),
     "ls": ("LS",), "web_fetch": ("WebFetch",), "web_search": ("WebSearch",), "spawn_agent": ("Agent", "Task"),
     "ask_user": ("AskUserQuestion",), "load_skill": ("Skill",), "update_plan": ("TodoWrite",),
     "shell_output": ("BashOutput", "TaskOutput"), "shell_kill": ("KillShell", "TaskStop"),
     "git_push": ("Bash",), "create_pull_request": ("Bash",),
 }
-_PATHS = frozenset({"file_path", "path"})
+_PATHS = frozenset({"file_path", "notebook_path", "path"})
 _PLAIN_CONTEXT = frozenset({"SessionStart", "UserPromptSubmit"})
 _BLOCKING = frozenset({"PreToolUse", "UserPromptSubmit", "Stop", "SubagentStop"})
 
@@ -104,8 +107,9 @@ def claude_call(tool: str, arguments: Mapping[str, Any], cwd: Path, plugin: str 
         # A hook that only knows single edits still finds all of the new text.
         shown.update(edits=edits, old_string="\n".join(item["old_string"] for item in edits),
                      new_string="\n".join(item["new_string"] for item in edits))
-    if "file_path" in shown:
-        path = Path(shown["file_path"])
+    file = shown.get("file_path") or shown.get("notebook_path")
+    if file:
+        path = Path(file)
         subjects = [str(path), path.name]
         if path.is_relative_to(cwd):
             subjects += [relative := path.relative_to(cwd).as_posix(), f"./{relative}", f"/{relative}"]

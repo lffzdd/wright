@@ -214,7 +214,8 @@ def test_without_a_tools_line_it_gets_what_any_subagent_gets(project, project_ag
     for arguments in ({}, {"agent": ""}, {"agent": "reviewer"}, {"agent": "thinker"}):
         assert _spawn(project, llm, arguments)[0].ok
     general, blank, defined, thinker = (names for _, names, _ in llm.seen)
-    assert general == blank == defined == {tool.name for tool in base_tools}
+    # tool_search comes along for the tools whose parameters are only looked up when needed.
+    assert general == blank == defined == {tool.name for tool in base_tools} | {"tool_search"}
     assert thinker == set()
 
 

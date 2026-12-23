@@ -115,6 +115,11 @@ def test_arguments_go_there_and_back(tmp_path):
         "command": "ls -a", "timeout": 7, "network": True,
     }
 
+    cell = {"file": "a.ipynb", "cell_id": "c1", "new_source": "x"}
+    call = claude_call("notebook_edit", cell, tmp_path)
+    assert call.names == ("NotebookEdit",) and call.arguments["notebook_path"] == str(tmp_path / "a.ipynb")
+    assert _hook(condition="NotebookEdit(*.ipynb)").condition_holds(call.names, call.subjects)
+
     several = {"file": "a.py", "edits": [{"old_text": "1", "new_text": "2"}, {"old_text": "3", "new_text": "eval(x)"}]}
     call = claude_call("edit", several, tmp_path)
     assert "eval(" in call.arguments["new_string"] and "MultiEdit" in call.names

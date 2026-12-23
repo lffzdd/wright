@@ -53,7 +53,7 @@ _MAX_JSON_BYTES = 1_000_000
 
 _TOOLS = {
     "Agent": "spawn_agent", "AskUserQuestion": "ask_user", "Bash": "shell", "BashOutput": "shell_output", "Edit": "edit",
-    "Glob": "glob", "Grep": "grep", "KillShell": "shell_kill", "LS": "ls", "MultiEdit": "edit", "Read": "read",
+    "Glob": "glob", "Grep": "grep", "KillShell": "shell_kill", "LS": "ls", "MultiEdit": "edit", "NotebookEdit": "notebook_edit", "Read": "read",
     "Skill": "load_skill", "Task": "spawn_agent", "TodoWrite": "update_plan", "WebFetch": "web_fetch",
     "WebSearch": "web_search", "Write": "write",
 }

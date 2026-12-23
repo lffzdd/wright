@@ -48,6 +48,14 @@ To go a different way without changing the original, add `--fork-session` to `--
 
 Use `--workspace DIR` to select a project and `--model MODEL` to override the default model. Try [checking a saved rule in a new session](memory.md).
 
+## Notebooks, PDFs and images
+
+Name the file in your request, for example *“Plot the monthly totals in `sales.ipynb` and explain the result.”*
+
+- **Jupyter notebooks**: Wright sees each cell with its output, charts included, and changes, adds or removes single cells. The rest of the file stays as it was. Replacing a code cell clears its old output. Ask Wright to run the notebook if you want new results; that needs Jupyter in your project's environment. Permission rules for `edit` hold for notebooks too.
+- **PDFs**: Wright reads the text, page by page.
+- **PNG, JPEG and WebP images**: the model sees the picture, if it can take images.
+
 ## Update or remove Wright
 
 Run `uv tool upgrade wright` to install the latest version, and `uv tool uninstall wright` to remove the command. Sessions, memories and settings stay in `~/.wright`. Delete that folder as well to remove them.

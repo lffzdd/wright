@@ -37,6 +37,7 @@ def _write(**rules):
     ("Bash(git push:*)", "shell(git push *)"),
     ("Bash", "shell"),
     ("MultiEdit(src/*)", "edit(src/*)"),
+    ("NotebookEdit", "notebook_edit"),
     ("WebFetch", "web_fetch"),
     ("WebFetch(domain:example.com)", "network(example.com)"),
     ("WebFetch(https://example.com/*)", ""),  # Wright has no such rule

@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 SKILL = "---\nname: notes\ndescription: Write release notes\n---\nRead ${CLAUDE_PLUGIN_ROOT}/style.md first.\n"
-AGENT = "---\nname: counter\ndescription: Counts: files, and folders\ntools: Glob, WebSearch, NotebookEdit\nmodel: haiku\ncolor: red\n---\nCount them.\n"
+AGENT = "---\nname: counter\ndescription: Counts: files, and folders\ntools: Glob, WebSearch, ExitPlanMode\nmodel: haiku\ncolor: red\n---\nCount them.\n"
 
 
 @pytest.fixture

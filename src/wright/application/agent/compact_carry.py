@@ -17,6 +17,7 @@ from typing import Any
 from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
 from ...domain.model.session.user_text import user_words
+from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...utils.token_counter import estimate_tokens
 
 # Upper bounds in tokens. A small window gets a tenth of itself for each group.
@@ -102,8 +103,9 @@ def _skills(session: Session, budget: int) -> str:
 def _changed_files(session: Session) -> str:
     paths: dict[str, None] = {}
     for record in reversed(list(session.tool_executions.values())):
-        if record.call.name in {"write", "edit"} and record.result is not None and record.result.ok:
-            path = str(record.call.arguments.get("file") or "")
+        name, arguments = called_tool(record.call.name, record.call.arguments)
+        if name in FILE_CHANGE_TOOLS and record.result is not None and record.result.ok:
+            path = str(arguments.get("file") or "")
             if path:
                 paths.setdefault(path)
         if len(paths) == _FILES:

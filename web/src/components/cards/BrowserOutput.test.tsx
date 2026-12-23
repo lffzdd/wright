@@ -32,6 +32,12 @@ it("shows a screenshot right away and says when its file is gone", () => {
   expect(view.textContent).toContain("screenshot.png is no longer available.");
 });
 
+it("keeps the cells of a notebook as they were read", () => {
+  const content = '<cell number="1" id="a" type="code">\nx = 1\ny = 2\n</cell>';
+  const view = card("read", { file: "a.ipynb" }, { type: "notebook", content });
+  expect(view.querySelector("pre")?.textContent).toBe(content);
+});
+
 it("shows the address, problems, blocked addresses and text of a page instead of JSON", () => {
   const view = card("browser_open", { url: "http://localhost:5173/" }, {
     url: "http://localhost:5173/", title: "Shop", size: "390x844", page: "- heading Cart", problems: ["[error] boom"],

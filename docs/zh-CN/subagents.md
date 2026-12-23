@@ -35,8 +35,8 @@ model: openai/gpt-6-luna
 
 定义文件只能减少工具，不会让子 Agent 拥有会话没有的工具。[审批和 Shell 隔离](permissions.md)照常生效。自定义的子 Agent 不能再启动其他子 Agent，不能向你提问，也不能使用记忆。
 
-- 常用工具有 `read`、`ls`、`glob`、`grep`、`edit`、`write`、`shell`、`web_fetch` 和 `http_request`。[MCP 服务器](mcp.md)的工具写作 `mcp__<服务器>__<工具>`；开启文档检索后还可以用 `knowledge_search`。
-- `shell` 也能修改文件。想要只读的子 Agent，就不要写 `edit`、`write` 和 `shell`。
+- 常用工具有 `read`、`ls`、`glob`、`grep`、`edit`、`write`、`notebook_edit`、`shell`、`web_fetch` 和 `http_request`。[MCP 服务器](mcp.md)的工具写作 `mcp__<服务器>__<工具>`；开启文档检索后还可以用 `knowledge_search`。
+- `shell` 也能修改文件。想要只读的子 Agent，就不要写 `edit`、`write`、`notebook_edit` 和 `shell`。
 - 仓库里的定义和仓库里的技能、`AGENTS.md` 一样，由仓库作者编写。在不信任的项目中工作前，请先看一遍。
 
 ## 没有启动时

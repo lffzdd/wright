@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
 from ...model.tool import APPROVED_SITE, ToolAccess, ToolCall
-from ...model.tool_names import SHELL
+from ...model.tool_names import SHELL, names_tool
 from .approval import (
     ResolvedTarget,
 )
@@ -687,7 +687,7 @@ class PermissionResolver:
                                                 _private_allowed(str(item.declaration.value), allow_rules))
                                   for item in targets if item.declaration.kind == "url"),
             denied_rules=tuple(rule for rule in (self.policy.settings.deny if self.policy.settings else ())
-                               if rule.kind in {"file", "directory"} and rule.tool_name in {"*", tool_name}),
+                               if rule.kind in {"file", "directory"} and (rule.tool_name == "*" or names_tool(rule.tool_name, tool_name))),
             origin=str(scope.origin),
             project=str(scope.project_root or scope.origin),
             temporary=str(scope.temporary[0]) if scope.temporary else "",

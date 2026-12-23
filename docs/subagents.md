@@ -35,8 +35,8 @@ Start a new session and ask *“Use bug-hunter on src/parser.py.”* Wright can 
 
 A definition can only take tools away. It never gives a subagent more than the session has, and [approvals and shell isolation](permissions.md) work as they do without it. A defined subagent cannot start other subagents, ask you questions or use memory.
 
-- Common tools are `read`, `ls`, `glob`, `grep`, `edit`, `write`, `shell`, `web_fetch` and `http_request`. A tool from an [MCP server](mcp.md) is named `mcp__<server>__<tool>`, and `knowledge_search` works when document search is on.
-- `shell` can change files. For a subagent that only reads, leave out `edit`, `write` and `shell`.
+- Common tools are `read`, `ls`, `glob`, `grep`, `edit`, `write`, `notebook_edit`, `shell`, `web_fetch` and `http_request`. A tool from an [MCP server](mcp.md) is named `mcp__<server>__<tool>`, and `knowledge_search` works when document search is on.
+- `shell` can change files. For a subagent that only reads, leave out `edit`, `write`, `notebook_edit` and `shell`.
 - Definitions in a repository come from its authors, like its skills and `AGENTS.md`. Read them before you work in a project you do not trust.
 
 ## When it does not start

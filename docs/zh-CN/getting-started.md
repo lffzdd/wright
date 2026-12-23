@@ -48,6 +48,14 @@ uv tool install git+https://github.com/lffzdd/wright
 
 用 `--workspace DIR` 指定项目，用 `--model MODEL` 覆盖默认模型。接下来可以试试[在新会话中验证一条记忆](memory.md)。
 
+## 笔记本、PDF 和图片
+
+在任务里写上文件名就行，例如「在 `sales.ipynb` 里画出每月总额，并解释结果」。
+
+- **Jupyter 笔记本**：Wright 能看到每个单元格和它的输出，包括图表，也能单独修改、新增或删除某个单元格，文件的其余部分保持原样。替换代码单元格会清掉它的旧输出。想要新结果，就让 Wright 运行笔记本，这需要项目环境里装有 Jupyter。针对 `edit` 的权限规则对笔记本同样有效。
+- **PDF**：Wright 按页读取文字。
+- **PNG、JPEG 和 WebP 图片**：模型支持图片输入时，能直接看到画面。
+
 ## 更新或卸载 Wright
 
 运行 `uv tool upgrade wright` 升级到最新版本，运行 `uv tool uninstall wright` 卸载命令。会话、记忆和设置保存在 `~/.wright`，要一并清除就删掉这个目录。

@@ -22,6 +22,7 @@ from .common import (
     _write_text,
 )
 from .diff import edit_diff
+from .notebook import parse_notebook
 
 
 def _line_count(content: str) -> int:
@@ -92,6 +93,7 @@ def _ambiguous_data(content: str, old_text: str, count: int) -> dict[str, Any]:
 
 
 MAX_EDITS = 50
+_NOTEBOOK_HINT = "a notebook is stored as JSON: change its cells with notebook_edit"
 
 
 def _normalized_edits(
@@ -142,6 +144,7 @@ def edit_file(
                 return unread
 
             content, encoding = _read_text(safe_path, runtime)
+            is_notebook = str(safe_path.value).lower().endswith(".ipynb") and parse_notebook(content) is not None
             updated = content
             replacements = 0
             # Apply in order to the in-memory text; any failure writes nothing.
@@ -154,7 +157,8 @@ def edit_file(
                     data = _not_found_data(updated, old)
                     if batched:
                         data["edit_index"] = index
-                    return ToolResult.fail(f"{prefix}old_text not found", data=data)
+                    hint = f"; {_NOTEBOOK_HINT}" if is_notebook else ""
+                    return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
                 if count > 1 and not every:
                     data = _ambiguous_data(updated, old, count)
                     if batched:
@@ -166,6 +170,8 @@ def edit_file(
                 applied = count if every else 1
                 updated = updated.replace(old, new, applied)
                 replacements += applied
+            if is_notebook and parse_notebook(updated) is None:
+                return ToolResult.fail(f"this would break the notebook, so nothing was written; {_NOTEBOOK_HINT}")
             _write_text(safe_path, updated, encoding, runtime)
             _stamp_write_view(safe_path, runtime, updated)
 

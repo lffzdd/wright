@@ -38,7 +38,7 @@ def test_what_cannot_be_used_is_named(make, tmp_path):
     root = make(**{
         "skills/empty/SKILL.md": "---\nname: empty\n---\n",
         "agents/careful.md": "---\nname: careful\ndisallowedTools: Bash\n---\nBe careful.",
-        "agents/lost.md": "---\nname: lost\ntools: NotebookEdit\n---\nEdit.",
+        "agents/lost.md": "---\nname: lost\ntools: ExitPlanMode\n---\nEdit.",
         "hooks/hooks.json": {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "check"}]}]}},
         ".claude-plugin/plugin.json": {"name": "release", "commands": ["../../outside.md", "./gone.md"]},
     })

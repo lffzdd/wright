@@ -18,6 +18,7 @@ from typing import Any
 
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
 from ...domain.model.session.user_text import user_words
+from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ...domain.policy.permission.approval import PermissionRequest
 from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 from ...domain.policy.permission.scope import is_under
@@ -31,7 +32,7 @@ _CALLS_SHOWN = 40
 _CALL_LIMIT = 1_500
 # A file the agent wrote and this action names, such as a script it now runs.
 _USED_FILE_LIMIT = 12_000
-_FILE_TOOLS = {"write": "file", "edit": "file"}
+_FILE_TOOLS = dict.fromkeys(FILE_CHANGE_TOOLS, "file")
 
 
 class ActionTooLarge(ValueError):
@@ -155,7 +156,7 @@ def _call(session: Session, identity: str, action: str) -> dict[str, Any] | None
         return None
     arguments = json.dumps(execution.call.arguments, ensure_ascii=False)
     limit = _CALL_LIMIT
-    written = _written_file(name, execution.call.arguments)
+    written = _written_file(*called_tool(name, execution.call.arguments))
     if written and written in action:
         limit = _USED_FILE_LIMIT
     if len(arguments) > limit:
