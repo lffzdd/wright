@@ -15,7 +15,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ...application.composition.lifecycle_loader import describe_hooks
+from ...application.composition.lifecycle_loader import (
+    describe_hooks,
+    hook_runs,
+    open_hooks_file,
+)
 from ...application.composition.settings import (
     chatgpt_service,
     check_mcp_connection,
@@ -158,7 +162,11 @@ def add_settings_routes(
     router: APIRouter,
     require: Callable[[Request], None],
     resolve_root: Callable[[str], Path],
+    hooks_option: Path | None = None,
+    session_hooks: Callable[[], list[tuple[Any, ...]]] = list,
 ) -> None:
+    """``hooks_option`` is ``--hooks-config``; ``session_hooks`` gives what each open session loaded."""
+
     def no_project() -> Path | None:
         return None
 
@@ -168,6 +176,7 @@ def add_settings_routes(
     for prefix, root_of in (("", no_project), ("/workspaces/{registered_id}", workspace)):
         _add_project_routes(router, prefix, Depends(require), Depends(root_of))
     _add_user_routes(router, Depends(require))
+    _add_hook_routes(router, Depends(require), hooks_option, session_hooks)
 
 
 def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependency: Any) -> None:
@@ -209,6 +218,10 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
             return bundle.apply(body.categories, body.document if body.operation == "import" else None, body.revision)
         except (ValueError, TypeError, OSError) as exc:
             raise _refused(exc) from exc
+
+    @router.get(f"{base}/hooks/runs")
+    def read_hook_runs(_: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        return hook_runs(root)
 
     @router.get(f"{base}/release")
     def release(_: None = auth) -> dict[str, Any]:
@@ -342,6 +355,29 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
             raise _refused(exc) from exc
 
 
+def _add_hook_routes(
+    router: APIRouter, auth: Any, option: Path | None, session_hooks: Callable[[], list[tuple[Any, ...]]],
+) -> None:
+    """Look at the hooks file, or open it in the editor. The page never writes one: a hook runs commands."""
+
+    def setting() -> str:
+        try:
+            return load_settings(None).hooks.config
+        except SettingsError as exc:
+            raise _refused(exc, 409) from exc
+
+    @router.get("/settings/hooks")
+    def read_hooks(_: None = auth) -> dict[str, Any]:
+        return describe_hooks(setting(), option, session_hooks())
+
+    @router.post("/settings/hooks/open")
+    def open_hooks(_: None = auth) -> dict[str, Any]:
+        try:
+            return open_hooks_file(setting(), option)
+        except ConfigFileError as exc:
+            raise _refused(exc, 404 if isinstance(exc, UnknownConfigFile) else 400) from exc
+
+
 def _add_user_routes(router: APIRouter, auth: Any) -> None:
     @router.get("/settings/secrets")
     def read_secrets(_: None = auth) -> dict[str, Any]:
@@ -360,14 +396,6 @@ def _add_user_routes(router: APIRouter, auth: Any) -> None:
             return secrets_service().set(name, None)
         except SettingsError as exc:
             raise _refused(exc) from exc
-
-    @router.get("/settings/hooks")
-    def read_hooks(_: None = auth) -> dict[str, Any]:
-        try:
-            path = load_settings(None).hooks.config
-        except SettingsError as exc:
-            raise _refused(exc, 409) from exc
-        return describe_hooks(path)
 
     @router.post("/settings/chatgpt/login")
     def chatgpt_login(request: Request, _: None = auth) -> dict[str, Any]:

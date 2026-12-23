@@ -75,6 +75,19 @@ class ConfigFiles:
         except FileOpenError as exc:
             raise ConfigFileError(f"Could not open {path}: {exc}") from exc
 
+    def open_existing(self, key: str, *, suffix: str) -> dict[str, Any]:
+        """Opens a file whose path is a setting, so may name anything.
+
+        Some systems run what they open. Only an existing ``suffix`` file is opened, also
+        after following links, and never a folder in its place.
+        """
+        path = self._path(key)
+        if not path.is_file():
+            raise ConfigFileError(f"{path} does not exist")
+        if any(item.suffix.lower() != suffix for item in (path, path.resolve())):
+            raise ConfigFileError(f"Only a {suffix} file can be opened from here: {path}")
+        return self.open(key)
+
     def _path(self, key: str) -> Path:
         path = self._paths.get(key)
         if path is None:

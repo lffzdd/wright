@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
-  HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, SettingScope, SkillSwitchesView,
+  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, SettingScope, SkillSwitchesView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
 
@@ -11,6 +11,8 @@ export type Resource<T> = {
   error: string;
   apply: (edit: () => Promise<T>) => Promise<boolean>;
   reload: () => void;
+  /** Loads again and says when that is done: the failure, or an empty string. */
+  refetch: () => Promise<string>;
 };
 
 export function messageOf(reason: unknown): string {
@@ -20,17 +22,23 @@ export function messageOf(reason: unknown): string {
 function useResource<T>(load: () => Promise<T>, key: string, run: Run): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
-  const [nonce, setNonce] = useState(0);
   const generation = useRef(0);
   // `load` is rebuilt every render; `key` names what it reads.
   const loader = useRef(load);
   loader.current = load;
-  useEffect(() => {
+  const refetch = useCallback(async () => {
     const request = ++generation.current;
-    loader.current()
-      .then((next) => { if (request === generation.current) { setData(next); setError(""); } })
-      .catch((reason: unknown) => { if (request === generation.current) setError(messageOf(reason)); });
-  }, [key, nonce]);
+    try {
+      const next = await loader.current();
+      if (request === generation.current) { setData(next); setError(""); }
+      return "";
+    } catch (reason) {
+      const failure = messageOf(reason);
+      if (request === generation.current) setError(failure);
+      return failure;
+    }
+  }, []);
+  useEffect(() => { void refetch(); }, [key, refetch]);
   const apply = async (edit: () => Promise<T>) => {
     const request = ++generation.current;
     const next = await run(edit);
@@ -38,8 +46,8 @@ function useResource<T>(load: () => Promise<T>, key: string, run: Run): Resource
     if (request === generation.current) setData(next);
     return true;
   };
-  const reload = useCallback(() => setNonce((value) => value + 1), []);
-  return { data, error, apply, reload };
+  const reload = useCallback(() => { void refetch(); }, [refetch]);
+  return { data, error, apply, reload, refetch };
 }
 
 export function useSecrets(run: Run) {
@@ -95,7 +103,10 @@ export function useMcpConfig(projectId: string | null, run: Run) {
 }
 export type McpConfigState = ReturnType<typeof useMcpConfig>;
 
-export function useHooks(run: Run) {
-  return useResource<HooksView>(() => api.hooks(), "hooks", run);
+/** `path` is the saved setting: choosing another file reads that one. */
+export function useHooks(projectId: string | null, path: string, run: Run) {
+  const file = useResource<HooksView>(() => api.hooks(), `hooks:${path}`, run);
+  const runs = useResource<{ runs: HookRun[] }>(() => api.hookRuns(projectId), `hook-runs:${projectId}`, run);
+  return { ...file, runs };
 }
 export type HooksState = ReturnType<typeof useHooks>;

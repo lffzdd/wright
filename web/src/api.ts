@@ -1,7 +1,7 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
   ChangePatch,
-  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HooksView,
+  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
@@ -155,6 +155,8 @@ export const api = {
     ),
   removeMcpServer: (projectId: string | null, scope: SettingScope, name: string) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}`, { method: "DELETE" }),
   hooks: () => json<HooksView>("/api/v1/settings/hooks"),
+  openHooksFile: () => json<{ opened: "file" }>("/api/v1/settings/hooks/open", { method: "POST" }),
+  hookRuns: (projectId: string | null) => json<{ runs: HookRun[] }>(`${settingsPath(projectId)}/hooks/runs`),
   sessions: (allProjects = false, archived = false) => json<SessionSummary[]>(
     `/api/v1/sessions?all_projects=${allProjects}${archived ? "&archived=true" : ""}`,
   ),

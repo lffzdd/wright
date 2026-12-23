@@ -445,6 +445,9 @@ class WorkspaceManager(FakeManager):
         super().__init__()
         self.root = root
 
+    def session_hooks(self):
+        return []
+
     def _catalog(self):
         root = self.root
 
@@ -637,6 +640,8 @@ def test_settings_routes_require_auth(tmp_path):
         ("get", "/api/v1/settings/mcp"),
         ("get", "/api/v1/settings/skills"),
         ("get", "/api/v1/settings/hooks"),
+        ("post", "/api/v1/settings/hooks/open"),
+        ("get", "/api/v1/workspaces/ws/settings/hooks/runs"),
         ("post", "/api/v1/settings/chatgpt/login"),
         ("delete", "/api/v1/settings/chatgpt"),
         ("get", "/api/v1/workspaces/ws/settings/permissions"),

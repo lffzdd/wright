@@ -816,9 +816,25 @@ export type McpServerForm = {
   previous?: string;
 };
 
+export type HookRun = {
+  id: string; time: number; event: string; hook: string;
+  result: "allowed" | "denied" | "changed" | "failed" | "failed_blocked";
+  /** Null for runs recorded before durations were. */
+  duration_ms: number | null;
+  /** Why it was denied, or the error; empty otherwise. */
+  detail: string;
+};
 export type HooksView = {
+  /** The file sessions opened from now on will read; empty for none. */
   path: string;
+  /** Named by --hooks-config rather than by the setting. */
+  from_option?: boolean;
   error: string | null;
+  code?: string;
+  params?: Record<string, string>;
+  /** Sessions open in this console, and those whose loaded hooks differ from the file. */
+  open_sessions?: number;
+  outdated_sessions?: number;
   hooks: Array<{ event: string; name: string; matcher: string; command: string[]; timeout: number }>;
 };
 

@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from ...common.errors import coded, error_display
+from ...core.paths import trace_dir as project_trace_dir
 from ...domain.model.lifecycle import (
     HOOKABLE_EVENT_NAMES,
     HookRegistration,
     LifecycleConfigError,
 )
-from ...infrastructure.lifecycle import CommandHook, TraceRecorder
+from ...domain.model.mcp import mask_mcp_args
+from ...infrastructure.lifecycle import CommandHook, TraceRecorder, recent_hook_runs
+from ...infrastructure.runtime.file_opener import SystemFileOpener
 from ..lifecycle.manager import LifecycleManager
+from ..settings.config_files import ConfigFiles
 
 
 @dataclass(frozen=True)
@@ -24,40 +31,55 @@ class HookEntry:
     timeout: float
 
 
+def _invalid(message: str, code: str, **params: object) -> LifecycleConfigError:
+    return coded(LifecycleConfigError(message), code, **params)
+
+
 def read_hook_config(config_path: Path) -> list[HookEntry]:
     """Parse a hooks file. Raises LifecycleConfigError on anything unusable."""
     path = config_path.expanduser().resolve()
     if not path.exists():
-        raise LifecycleConfigError(f"hook config does not exist: {path}")
+        raise _invalid(f"hook config does not exist: {path}", "error.hooks_missing", path=path)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise LifecycleConfigError(f"cannot load hook config {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise _invalid(
+            f"cannot load hook config {path}: {exc}", "error.hooks_json",
+            path=path, line=exc.lineno, column=exc.colno, reason=exc.msg,
+        ) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = getattr(exc, "strerror", None) or exc
+        raise _invalid(
+            f"cannot load hook config {path}: {exc}", "error.hooks_unreadable", path=path, reason=reason,
+        ) from exc
     hooks = raw.get("hooks") if isinstance(raw, dict) else None
     if not isinstance(hooks, dict):
-        raise LifecycleConfigError("hook config requires an object field 'hooks'")
+        raise _invalid("hook config requires an object field 'hooks'", "error.hooks_shape", path=path)
     entries: list[HookEntry] = []
     for event, rows in hooks.items():
         if event not in HOOKABLE_EVENT_NAMES:
-            raise LifecycleConfigError(f"unknown hook event: {event}")
+            raise _invalid(f"unknown hook event: {event}", "error.hooks_event", path=path, event=event)
         if not isinstance(rows, list):
-            raise LifecycleConfigError(f"hooks.{event} must be an array")
+            raise _invalid(f"hooks.{event} must be an array", "error.hooks_list", path=path, where=f"hooks.{event}")
         for index, row in enumerate(rows):
+            where = f"hooks.{event}[{index}]"
             if not isinstance(row, dict):
-                raise LifecycleConfigError(f"hooks.{event}[{index}] must be an object")
+                raise _invalid(f"{where} must be an object", "error.hooks_entry", path=path, where=where)
             command = row.get("command")
             if not isinstance(command, list) or not command or not all(isinstance(part, str) and part for part in command):
-                raise LifecycleConfigError(
-                    f"hooks.{event}[{index}].command must be a non-empty argv array"
+                raise _invalid(
+                    f"{where}.command must be a non-empty argv array", "error.hooks_command", path=path, where=where,
                 )
             try:
                 timeout = float(row.get("timeout", 5))
             except (TypeError, ValueError) as exc:
-                raise LifecycleConfigError(
-                    f"hooks.{event}[{index}].timeout must be a number"
+                raise _invalid(
+                    f"{where}.timeout must be a number", "error.hooks_timeout", path=path, where=where,
                 ) from exc
-            if timeout <= 0 or timeout > 60:
-                raise LifecycleConfigError(f"hooks.{event}[{index}].timeout must be in (0, 60] seconds")
+            if not 0 < timeout <= 60:  # also refuses NaN
+                raise _invalid(
+                    f"{where}.timeout must be in (0, 60] seconds", "error.hooks_timeout", path=path, where=where,
+                )
             entries.append(HookEntry(
                 event=event,
                 name=str(row.get("name") or f"{event}[{index}]")[:100],
@@ -68,23 +90,51 @@ def read_hook_config(config_path: Path) -> list[HookEntry]:
     return entries
 
 
-def describe_hooks(config_path: str) -> dict:
-    """The hooks file named by ``hooks.config``, for the Settings page."""
-    if not config_path:
-        return {"path": "", "hooks": [], "error": None}
+def describe_hooks(
+    setting: str, option: Path | None = None, sessions: Iterable[tuple[HookEntry, ...]] = (),
+) -> dict[str, Any]:
+    """The hooks file as it is on disk now, for the Settings page. Reading it runs and registers nothing.
+
+    ``option`` is ``--hooks-config``, which wins over the ``hooks.config`` ``setting``.
+    ``sessions`` are the hooks each open session loaded when it was opened; those stay
+    in effect there, so a difference is counted, not applied.
+    """
+    path = _hooks_path(setting, option)
+    loaded = list(sessions)
+    view: dict[str, Any] = {
+        "path": str(path or ""), "from_option": option is not None, "hooks": [], "error": None,
+        "open_sessions": len(loaded), "outdated_sessions": 0,
+    }
     try:
-        entries = read_hook_config(Path(config_path))
+        entries = read_hook_config(path) if path is not None else []
     except LifecycleConfigError as exc:
-        return {"path": config_path, "hooks": [], "error": str(exc)}
+        code, params = error_display(exc)
+        return {**view, "error": str(exc), "code": code, "params": params}
     return {
-        "path": config_path,
-        "error": None,
+        **view,
+        "outdated_sessions": sum(hooks != tuple(entries) for hooks in loaded),
         "hooks": [
             {"event": item.event, "name": item.name, "matcher": item.matcher,
-             "command": list(item.command), "timeout": item.timeout}
+             "command": mask_mcp_args(item.command), "timeout": item.timeout}
             for item in entries
         ],
     }
+
+
+def open_hooks_file(setting: str, option: Path | None = None) -> dict[str, Any]:
+    """Open the configured hooks file in the desktop's text editor. The caller names no path."""
+    files = ConfigFiles({"hooks": _hooks_path(setting, option)}, SystemFileOpener())
+    return files.open_existing("hooks", suffix=".json")
+
+
+def hook_runs(project_root: Path | None) -> dict[str, Any]:
+    """What hooks did lately in this project's sessions, newest first, from their traces."""
+    return {"runs": recent_hook_runs(project_trace_dir(project_root)) if project_root is not None else []}
+
+
+def _hooks_path(setting: str, option: Path | None) -> Path | None:
+    path = option if option is not None else Path(setting) if setting else None
+    return path.expanduser().resolve() if path is not None else None
 
 
 def load_lifecycle_manager(
@@ -103,7 +153,8 @@ def load_lifecycle_manager(
     )
     if config_path is None:
         return manager
-    for hook in read_hook_config(config_path):
+    manager.loaded_hooks = tuple(read_hook_config(config_path))
+    for hook in manager.loaded_hooks:
         manager.register(
             HookRegistration(
                 event=hook.event,

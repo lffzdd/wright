@@ -476,6 +476,13 @@ class RuntimeManager:
                 first = first or exc
         raise RuntimeManagerError(str(first or "session not found"), status_code=404) from first
 
+    def session_hooks(self) -> list[tuple[Any, ...]]:
+        """The lifecycle hooks each session running in this console loaded when it was opened."""
+        with self._lock:
+            handles = [item for item in self._handles.values() if isinstance(item, SessionHandle) and not item.closed]
+        loaded = [getattr(getattr(item.runtime, "lifecycle", None), "loaded_hooks", None) for item in handles]
+        return [hooks for hooks in loaded if hooks is not None]
+
     def relabel(self, session_id: str, label: str, *, registered_id: str | None = None) -> dict[str, Any]:
         with self._lock:
             handle = self._handles.get(session_id)
