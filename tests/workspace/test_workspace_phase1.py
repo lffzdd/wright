@@ -24,6 +24,7 @@ from wright.application.agent.context import (
 )
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.stores import open_autonomy_store, skill_store
+from wright.application.lifecycle import LifecycleManager
 from wright.application.memory.service import MemoryService
 from wright.application.permission.resources import resource_change
 from wright.application.permission.service import PermissionService
@@ -945,7 +946,7 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
     monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
     monkeypatch.setattr(
-        assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+        assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"),
     )
     launch = tmp_path / "launch"
     other = tmp_path / "other"

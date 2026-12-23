@@ -164,7 +164,7 @@ function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
           {values.map((value) => <dd key={value}><code>{value}</code></dd>)}
         </div>)}</dl>
       </details>
-      {plugin.foreign_hooks && <span className="hint">{tr("web.plugins.foreign_hooks")}</span>}
+      {plugin.unsupported_hooks.map((reason) => <span key={reason} className="hint">{tr("web.plugins.unsupported_hook", { reason })}</span>)}
       {plugin.problems.map((reason) => <span key={reason} className="hint">{tr("web.plugins.unused", { reason })}</span>)}
     </div>
   </li>;

@@ -551,6 +551,17 @@ def process_session_event(
             agent_idle.set()
         return False
 
+    if event_type == "HOOK_FEEDBACK":
+        # Heard already when a request went out since; otherwise it starts a turn of its own.
+        state = rt.session_state
+        if rt.lifecycle.has_context() and state.active_run_id and state.current_run_status() not in {"failed", "cancelled"}:
+            agent_idle.clear()
+            try:
+                rt.agent.run_runtime_event({"type": "hook_feedback"})
+            finally:
+                agent_idle.set()
+        return False
+
     if event_type == "DURABLE_RUN_DUE":
         if job_scheduler is None or background_runtime is None or services.durable_store is None:
             logger.error("durable run dispatch missing scheduler/runtime: %s", payload)

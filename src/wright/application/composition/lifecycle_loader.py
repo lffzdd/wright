@@ -3,20 +3,31 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from ...common.errors import coded, error_display
+from ...core.paths import hook_transcript_path
 from ...core.paths import trace_dir as project_trace_dir
+from ...domain.model.claude_hooks import CLAUDE_EVENTS, ClaudeHook
 from ...domain.model.lifecycle import (
     HOOKABLE_EVENT_NAMES,
     HookRegistration,
     LifecycleConfigError,
 )
 from ...domain.model.mcp import mask_mcp_args
-from ...infrastructure.lifecycle import CommandHook, TraceRecorder, recent_hook_runs
+from ...domain.model.plugin import InstalledPlugin
+from ...domain.model.session import Session
+from ...infrastructure.lifecycle import (
+    ClaudeCommandHook,
+    ClaudeTranscript,
+    CommandHook,
+    HookSession,
+    TraceRecorder,
+    recent_hook_runs,
+)
 from ...infrastructure.runtime.file_opener import SystemFileOpener
 from ...infrastructure.storage.plugin_files import expand, plugin_variables
 from ...infrastructure.storage.plugins import PluginLibrary, plugin_data_dir
@@ -146,6 +157,9 @@ def load_lifecycle_manager(
     config_path: Path | None = None,
     trace_dir: Path | None = None,
     plugins: PluginLibrary | None = None,
+    session: Session | None = None,
+    permission_mode: Callable[[], str] = lambda: "default",
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> LifecycleManager:
     """Create tracing and load the hooks of the explicitly selected file and of the installed plugins."""
     workspace = workspace_dir.resolve()
@@ -168,7 +182,38 @@ def load_lifecycle_manager(
         manager.loaded_hooks = tuple(read_hook_config(config_path))
         for hook in manager.loaded_hooks:
             register(hook, hook.name, {})
-    for plugin, path in plugins.hooks() if plugins is not None else ():
-        for hook in read_hook_config(path):
-            register(hook, f"{plugin.name}:{hook.name}", plugin_variables(plugin.root, plugin_data_dir(plugin.name)))
+    surroundings: HookSession | None = None
+    for plugin, contents in plugins.hooks() if plugins is not None else ():
+        variables = plugin_variables(plugin.root, plugin_data_dir(plugin.name))
+        for hook in read_hook_config(contents.hooks_file) if contents.hooks_file is not None else ():
+            register(hook, f"{plugin.name}:{hook.name}", variables)
+        if contents.claude_hooks and surroundings is None:
+            transcript = ClaudeTranscript(
+                hook_transcript_path(session_id), session_id, lambda: session.message_records if session is not None else (),
+            )
+            manager.when_closed(transcript.delete)
+            surroundings = HookSession(workspace, session.get_cwd if session is not None else lambda: workspace, permission_mode, transcript)
+        for claude_hook in contents.claude_hooks:
+            assert surroundings is not None
+            _register_claude_hook(manager, claude_hook, plugin, variables, surroundings, cancelled)
     return manager
+
+
+def _register_claude_hook(
+    manager: LifecycleManager, hook: ClaudeHook, plugin: InstalledPlugin, variables: dict[str, str], session: HookSession,
+    cancelled: Callable[[], bool],
+) -> None:
+    def stopped() -> bool:
+        # What runs beside the turn goes on when only the turn is stopped.
+        return manager.is_closed() or (not hook.background and hook.event != "SessionStart" and cancelled())
+
+    callback = ClaudeCommandHook(
+        hook, session, plugin=plugin.name, variables=variables, data_dir=plugin_data_dir(plugin.name), cancelled=stopped,
+        closed=manager.is_closed,
+    )
+    for event in CLAUDE_EVENTS[hook.event]:
+        manager.register(HookRegistration(
+            event=event, callback=callback, name=f"{plugin.name}:{hook.event}", wants=callback.wants, fail_closed=hook.blocks_on_failure,
+            # A session opens at once, and its first model request waits for what these say.
+            run="wake" if hook.wakes else "background" if hook.background else "wait" if hook.event == "SessionStart" else "inline",
+        ))

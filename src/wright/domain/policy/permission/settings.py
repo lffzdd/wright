@@ -76,6 +76,8 @@ class MatchContext:
     read_only: bool = False
     # Ports of this computer the command asks to listen on.
     ports: tuple[str, ...] = ()
+    # What a hook answered for this call ("allow" or "ask"), and why.
+    hook_answer: tuple[str, str] = ("", "")
 
 
 @dataclass(frozen=True)

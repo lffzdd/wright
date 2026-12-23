@@ -46,7 +46,7 @@ def test_what_cannot_be_used_is_named(make, tmp_path):
     assert [skill.id for skill in found.skills] == ["release:notes"] and found.hooks_file is None
     # Fewer tools than it gets here must not become more: such a subagent does not start.
     assert all(entry.definition is None for entry in found.agents)
-    assert found.foreign_hooks
+    assert [(hook.event, hook.command) for hook in found.claude_hooks] == [("PreToolUse", "check")]
     told = "\n".join(found.problems)
     for reason in ("skill empty", "disallowedTools", "none of its tools", "outside the plugin", "gone.md is missing"):
         assert reason in told

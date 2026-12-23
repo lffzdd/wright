@@ -117,8 +117,7 @@ def _describe(row: dict[str, Any]) -> str:
         lines.append(f"  {t('cli.plugin.servers')}: {', '.join(row['mcp_servers'])}")
     if hooks := sum(line.startswith("hook ") for line in row["programs"]):
         lines.append(f"  {t('cli.plugin.hooks')}: {hooks}")
-    if row["foreign_hooks"]:
-        lines.append(f"  {t('cli.plugin.foreign_hooks')}")
+    lines.extend(f"  {t('cli.plugin.unsupported_hook')}: {reason}" for reason in row["unsupported_hooks"])
     lines.extend(f"  {t('cli.plugin.unused', reason=problem)}" for problem in row["problems"])
     return "\n".join(lines)
 

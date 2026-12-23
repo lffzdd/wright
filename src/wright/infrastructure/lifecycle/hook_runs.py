@@ -71,7 +71,7 @@ def _run(row: dict[str, Any]) -> dict[str, Any] | None:
     duration = payload.get("duration_ms")
     if kind == "hook_error":
         # Only the gate before a tool call fails closed; elsewhere the work went on.
-        result = "failed_blocked" if event == "pre_tool_use" else "failed"
+        result = "failed_blocked" if payload.get("blocked", event == "pre_tool_use") else "failed"
     elif payload.get("decision") == "deny":
         result = "denied"
     else:

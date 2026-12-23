@@ -57,7 +57,7 @@ def readable(text: str, environ: Mapping[str, str], limit: int = 2000) -> str:
     return _CONTROL.sub("", text).strip()[-limit:]
 
 
-def _stop(process: subprocess.Popen) -> None:
+def stop_program(process: subprocess.Popen) -> None:
     """End the program and whatever it started, such as ssh."""
     try:
         if os.name != "nt" and OwnedProcessGroup(process.pid, reap=process.poll).terminate():
@@ -82,11 +82,11 @@ def run(argv: list[str], *, env: dict[str, str], cwd: Path, stdin: str = "", tim
     while reader.is_alive():
         reader.join(0.05)
         if reader.is_alive() and (cancelled() or time.monotonic() > deadline):
-            _stop(process)
+            stop_program(process)
             reader.join(5)
             raise Interrupted(f"{Path(argv[0]).name} was stopped before it finished")
     out, err = output or (b"", b"")
     return Completed(process.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"))
 
 
-__all__ = ["Completed", "Interrupted", "find_program", "readable", "run", "trusted_path"]
+__all__ = ["Completed", "Interrupted", "find_program", "readable", "run", "stop_program", "trusted_path"]

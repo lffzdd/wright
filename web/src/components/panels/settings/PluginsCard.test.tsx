@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
   name: "release", version: "1.0", description: "Ship it", enabled: true, source: "me/release", commit: "abc", ref: "",
-  skills: ["release:notes"], agents: [], mcp_servers: [], programs: [], foreign_hooks: false, problems: [], ...patch,
+  skills: ["release:notes"], agents: [], mcp_servers: [], programs: [], unsupported_hooks: [], problems: [], ...patch,
 });
 
 function Page({ changed }: { changed: () => void }) {
@@ -55,11 +55,11 @@ it("asks which plugin and whether its programs may run, then installs exactly th
 });
 
 it("shows what a plugin brings, updates it and switches it off", async () => {
-  const { sent } = show([row({ foreign_hooks: true, problems: ["skill x: the text is empty"] })], [
+  const { sent } = show([row({ unsupported_hooks: ["Setup: Wright has no such event"], problems: ["skill x: the text is empty"] })], [
     { status: "current" }, { plugins: [row({ enabled: false })] },
   ]);
   await screen.findByText("/release:notes");
-  expect(screen.getByText(/written for Claude Code/)).toBeTruthy();
+  expect(screen.getByText(/Setup: Wright has no such event/)).toBeTruthy();
   expect(screen.getByText("Not used: skill x: the text is empty")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /release/ }));
   fireEvent.click(await screen.findByText("Update"));

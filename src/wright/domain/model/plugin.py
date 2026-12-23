@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent.definition import AgentEntry
+from .claude_hooks import ClaudeHook
 from .skills import SkillDefinition
 
 PLUGIN_NAME_RE = re.compile(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*")
@@ -63,15 +64,17 @@ class PluginContents:
     agents: tuple[AgentEntry, ...] = ()
     # In the form of ``mcp.json``, by the name a session gives them.
     mcp_servers: Mapping[str, Any] = field(default_factory=dict)
+    # Hooks in Wright's own format, or in the one of Claude Code.
     hooks_file: Path | None = None
-    # It has hooks, in the format of Claude Code, which do not run here.
-    foreign_hooks: bool = False
+    claude_hooks: tuple[ClaudeHook, ...] = ()
+    # Hooks that cannot run here, and why.
+    unsupported_hooks: tuple[str, ...] = ()
     # Parts that cannot be used, in words for the person.
     problems: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
-        return not (self.skills or self.agents or self.mcp_servers or self.hooks_file)
+        return not (self.skills or self.agents or self.mcp_servers or self.hooks_file or self.claude_hooks)
 
 
 __all__ = [

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.model_helpers import use_local_provider
+from wright.application.lifecycle import LifecycleManager
 from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace import timeline as timeline_module
@@ -534,7 +535,7 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
     monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
-    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None))
+    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"))
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     manager = RuntimeManager(workspace, base_args=argparse.Namespace())
@@ -658,7 +659,7 @@ def offline_manager(monkeypatch, tmp_path):
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
     monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
-    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None))
+    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"))
     root = tmp_path / "project"
     root.mkdir()
     manager = RuntimeManager(root, capacity=1, base_args=argparse.Namespace())

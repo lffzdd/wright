@@ -233,6 +233,7 @@ class _OpenedRuntime:
         self.autonomy_store: AutonomyStore | None = None
         self.created_host: ApplicationHost | None = None
         self.mcp_manager: McpManager | None = None
+        self.lifecycle: Any = None
         self.publisher: EventPublisher | None = None
         self.owns_publisher = False
         self._aborted = False
@@ -242,6 +243,8 @@ class _OpenedRuntime:
             return
         self._aborted = True
         self.cancellation_event.set()
+        if self.lifecycle is not None:
+            self.lifecycle.close()
         session_state = self.session_state
         resources = self.runtime_resources
         if resources is not None and session_state is not None:
@@ -780,7 +783,11 @@ def assemble_runtime(
             ),
             trace_dir=trace_dir(project_root),
             plugins=plugins,
+            session=session_state,
+            permission_mode=lambda: permissions.snapshot(session_state).mode,
+            cancelled=cancellation_event.is_set,
         )
+        opened.lifecycle = lifecycle
     except LifecycleConfigError as exc:
         abort_assembly()
         raise RuntimeAssemblyError(f"Could not load lifecycle hooks: {exc}") from exc
@@ -831,6 +838,8 @@ def assemble_runtime(
         publisher,
         runtime_resources=runtime_resources,
     )
+    lifecycle.on_notice = event_renderer.on_system_notice
+    lifecycle.on_wake = lambda: event_queue.put(("HOOK_FEEDBACK", ""))
     user_prompter = RoutedPrompter(interaction_target, fallback=prompter)
     coordinator = directory_coordinator or DirectoryExecutionCoordinator(FileDirectoryTurns())
 
@@ -1077,6 +1086,8 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.unsubscribe_reminders()
         rt.unsubscribe_reminders = None
     rt.cancellation_event.set()
+    if rt.lifecycle is not None:
+        rt.lifecycle.close()
     if rt.interaction_broker is not None:
         rt.interaction_broker.close()
     cancelled_tasks = rt.runtime_resources.close()

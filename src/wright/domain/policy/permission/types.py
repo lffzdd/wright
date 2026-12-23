@@ -30,6 +30,8 @@ class PermissionSubject:
     validate: Callable[[dict], ToolResult | None]
     approval_details: Callable[[dict, str], dict] | None = None
     publication: Publication | None = None
+    # A hook that judged this call: "allow" or "ask", and why.
+    hook_answer: tuple[str, str] = ("", "")
 
 
 @dataclass(frozen=True)

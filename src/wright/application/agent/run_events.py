@@ -8,9 +8,17 @@ from ...domain.model.session import Session
 logger = get_logger(__name__)
 
 
+def append_hook_context(session: Session, text: str) -> None:
+    """Tell the model what a hook adds."""
+    session.append_message(
+        {"role": "user", "content": f"<hook-additional-context>\n{text}\n</hook-additional-context>"}, source="system_feedback",
+    )
+
+
 class AgentRunEvents:
-    def __init__(self, session_state: Session, *, lifecycle=None, journal=None) -> None:
+    def __init__(self, session_state: Session, *, lifecycle=None, journal=None, agent_type: str = "") -> None:
         self.session_state = session_state
+        self.agent_type = agent_type
         self.lifecycle = lifecycle
         self.journal = journal
 
@@ -66,6 +74,7 @@ class AgentRunEvents:
             "resumed": resumed,
             "source": source,
             "max_steps": self.session_state.max_steps,
+            **({"agent_type": self.agent_type} if self.agent_type else {}),
         })
 
     def agent_stop(
@@ -74,6 +83,7 @@ class AgentRunEvents:
         *,
         final_answer: str | None = None,
         reason: str = "",
+        stop_hook_active: bool = False,
     ):
         event = (
             "subagent_stop"
@@ -84,6 +94,8 @@ class AgentRunEvents:
             "status": status,
             "final_answer": final_answer or "",
             "reason": reason,
+            **({"stop_hook_active": True} if stop_hook_active else {}),
+            **({"agent_type": self.agent_type} if self.agent_type else {}),
             "steps": self.session_state.step_count,
             "usage": {
                 "prompt_tokens": self.session_state.total_usage.prompt_tokens,

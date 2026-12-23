@@ -9,6 +9,7 @@ import pytest
 
 from tests.model_helpers import use_local_provider
 from tests.runtime_helpers import tool_runtime_for_session
+from wright.application.lifecycle import LifecycleManager
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.planning.projection import bind_plan_events, project_plan
@@ -615,7 +616,7 @@ def test_scripted_web_session_projects_diff_wait_policy_and_history(
     monkeypatch.setattr(
         assembly,
         "load_lifecycle_manager",
-        lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+        lambda *args, **kwargs: LifecycleManager("test"),
     )
     root = tmp_path / "workspace"
     root.mkdir()

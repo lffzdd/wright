@@ -475,6 +475,7 @@ def make_spawn_agent_tool(
             execution_journal_factory=journal_factory,
             # The parent's log: each child request is kept beside the parent's, under its own id.
             request_log=request_log,
+            agent_type=definition.name if definition else "",
         )
 
         def run_child() -> ToolResult:

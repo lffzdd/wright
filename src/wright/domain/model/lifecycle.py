@@ -59,7 +59,11 @@ LIFECYCLE_EVENT_NAMES = frozenset(
 )
 HOOKABLE_EVENT_NAMES = LIFECYCLE_EVENT_NAMES - {"hook_result", "hook_error"}
 
-BLOCKING_EVENTS = frozenset({"user_prompt_submit", "pre_tool_use", "agent_stop"})
+BLOCKING_EVENTS = frozenset({"user_prompt_submit", "pre_tool_use", "agent_stop", "subagent_stop"})
+
+
+# Of one hook; what several say is kept side by side.
+MAX_HOOK_CONTEXT = 8_000
 
 
 class LifecycleConfigError(ValueError):
@@ -76,6 +80,13 @@ class HookDecision:
     reason: str = ""
     updated_input: dict[str, Any] | None = None
     additional_context: str = ""
+    # For a tool call that may run: whether the hook answers the question of
+    # approval itself, or wants the person asked. Deny and ask rules still hold.
+    permission: Literal["", "allow", "ask"] = ""
+    # For the person, not for the model.
+    notice: str = ""
+    # The turn ends here, with ``reason``.
+    stop: bool = False
 
     @classmethod
     def from_value(cls, value: Any) -> HookDecision:
@@ -95,8 +106,15 @@ class HookDecision:
             decision=decision,
             reason=str(value.get("reason") or "")[:2_000],
             updated_input=dict(updated_input) if updated_input is not None else None,
-            additional_context=str(value.get("additional_context") or "")[:8_000],
+            additional_context=str(value.get("additional_context") or "")[:MAX_HOOK_CONTEXT],
         )
+
+
+@dataclass(frozen=True)
+class HookLater:
+    """A hook that goes on beside the work. ``finish`` waits for what it says in the end."""
+
+    finish: Callable[[], HookDecision]
 
 
 @dataclass(frozen=True)
@@ -134,8 +152,17 @@ class HookRegistration:
     callback: HookCallback
     matcher: str = "*"
     name: str = "hook"
+    # Replaces ``matcher`` for hooks with rules of their own.
+    wants: Callable[[str, Mapping[str, Any]], bool] | None = None
+    # A hook that fails stops the tool call it was to judge.
+    fail_closed: bool = True
+    # ``wait``: runs beside the work, and the next model request waits for it.
+    # ``background``: nobody waits. ``wake``: the same, but a denial starts a turn with what it says.
+    run: Literal["inline", "wait", "background", "wake"] = "inline"
 
     def matches(self, payload: Mapping[str, Any]) -> bool:
+        if self.wants is not None:
+            return self.wants(self.event, payload)
         subject = str(payload.get("tool_name") or payload.get("agent_type") or "")
         if self.matcher == "*":
             return True
@@ -158,7 +185,7 @@ class TraceSink(Protocol):
 def _join_context(left: str, right: str) -> str:
     if not right:
         return left
-    return f"{left}\n{right}".strip()[:8_000]
+    return f"{left}\n{right}".strip()
 
 
 def _bounded_value(value: Any, *, depth: int = 0) -> Any:

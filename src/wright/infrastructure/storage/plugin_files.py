@@ -24,6 +24,7 @@ from ...domain.model.agent.definition import (
     AgentDefinition,
     AgentEntry,
 )
+from ...domain.model.claude_hooks import ClaudeHook, read_claude_hooks
 from ...domain.model.lifecycle import HOOKABLE_EVENT_NAMES
 from ...domain.model.mcp import mcp_entry_problem
 from ...domain.model.plugin import (
@@ -100,10 +101,11 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
     manifest = read_manifest(root, entry)
     reader = _Reader(root, manifest, data)
     skills = tuple(reader.skills())
+    hooks_file, claude_hooks, unsupported_hooks = reader.read_hooks()
     return PluginContents(
         name=manifest["name"], version=_text(manifest.get("version"), 100), description=_text(manifest.get("description"), 500),
-        skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(), hooks_file=reader.hooks_file(),
-        foreign_hooks=reader.foreign_hooks, problems=tuple(reader.problems),
+        skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(), hooks_file=hooks_file,
+        claude_hooks=claude_hooks, unsupported_hooks=unsupported_hooks, problems=tuple(reader.problems),
     )
 
 
@@ -128,7 +130,6 @@ class _Reader:
         self.root, self.manifest, self.name = root, manifest, str(manifest["name"])
         self.variables = plugin_variables(root, data)
         self.problems: list[str] = []
-        self.foreign_hooks = False
 
     def _places(self, key: str) -> Iterator[Path]:
         """The usual folder of one kind of file, and the further places the manifest names."""
@@ -284,21 +285,35 @@ class _Reader:
             raise PluginError("mcpServers must be an object")
         return servers
 
-    def hooks_file(self) -> Path | None:
+    def read_hooks(self) -> tuple[Path | None, tuple[ClaudeHook, ...], tuple[str, ...]]:
+        """A file in Wright's format, or the hooks of Claude Code and which of them cannot run."""
         named = self.manifest.get("hooks")
-        path = (self.root / (named if isinstance(named, str) else "hooks/hooks.json")).resolve()
-        self.foreign_hooks = isinstance(named, dict)
-        if not path.is_relative_to(self.root.resolve()) or not path.is_file():
-            return None
-        try:
-            hooks = read_json(path).get("hooks")
-        except PluginError as exc:
-            self.problems.append(f"hooks: {exc}")
-            return None
-        if isinstance(hooks, dict) and hooks and not set(hooks) & HOOKABLE_EVENT_NAMES:
-            self.foreign_hooks = True
-            return None
-        return path
+        sources = ["hooks/hooks.json", *(named if isinstance(named, list) else [named] if named else [])]
+        hooks: list[ClaudeHook] = []
+        unsupported: list[str] = []
+        read: set[Path] = set()
+        for source in sources:
+            try:
+                events = source
+                if isinstance(source, str):
+                    path = (self.root / source).resolve()
+                    if not path.is_relative_to(self.root.resolve()):
+                        raise PluginError(f"{source} is outside the plugin")
+                    if path in read or (source == sources[0] and not path.is_file()):
+                        continue
+                    read.add(path)
+                    events = read_json(path).get("hooks")
+                    if isinstance(events, dict) and set(events) & HOOKABLE_EVENT_NAMES:
+                        return path, (), ()
+                elif isinstance(source, dict):
+                    events = source.get("hooks", source)
+                found, left_out = read_claude_hooks(events)
+            except PluginError as exc:
+                self.problems.append(f"hooks: {exc}")
+                continue
+            hooks.extend(found)
+            unsupported.extend(left_out)
+        return None, tuple(hooks), tuple(dict.fromkeys(unsupported))
 
 
 def lenient_frontmatter(text: str) -> tuple[dict[str, Any], str]:

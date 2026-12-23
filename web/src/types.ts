@@ -811,7 +811,7 @@ export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;
   source: string; commit: string; ref: string;
   skills: string[]; agents: string[]; mcp_servers: string[];
-  programs: string[]; foreign_hooks: boolean; problems: string[];
+  programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
 /** What came of installing or updating: done, or a question to answer first. */
 export type PluginOutcome =

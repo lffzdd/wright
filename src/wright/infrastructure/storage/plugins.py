@@ -146,7 +146,7 @@ class PluginStore:
     def _candidate(self, plugin: InstalledPlugin, contents: PluginContents, fetched: Path | None = None) -> Candidate:
         if contents.is_empty:
             reason = "; ".join(contents.problems) or (
-                "its hooks are written for Claude Code" if contents.foreign_hooks else "it has no skills, subagents, MCP servers or hooks"
+                "none of its hooks can run in Wright" if contents.unsupported_hooks else "it has no skills, subagents, MCP servers or hooks"
             )
             raise coded(PluginError(f"nothing in {plugin.name} can be used: {reason}"), "error.plugin_empty", name=plugin.name, reason=reason)
         return Candidate(plugin, contents, fetched)
@@ -295,8 +295,8 @@ class PluginLibrary:
             servers.update(contents.mcp_servers)
         return servers
 
-    def hooks(self) -> list[tuple[InstalledPlugin, Path]]:
-        return [(plugin, contents.hooks_file) for plugin, contents in self.loaded() if contents.hooks_file is not None]
+    def hooks(self) -> list[tuple[InstalledPlugin, PluginContents]]:
+        return [(plugin, contents) for plugin, contents in self.loaded() if contents.hooks_file is not None or contents.claude_hooks]
 
 
 def _stamps(root: Path) -> list[tuple]:

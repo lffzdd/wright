@@ -19,7 +19,7 @@ New sessions use the plugin:
 - **Skills and commands** are called `/plugin:skill`, for example `/commit-commands:commit`. Wright also uses them by itself when they fit.
 - **Subagents** are called `plugin:agent`. Ask for one by name.
 - **MCP servers** are called `plugin-server`. A server of the same name in your own `mcp.json` wins. See [MCP servers](mcp.md).
-- **Hooks** run in every session, beside the ones in your hooks file.
+- **Hooks** run in every session, beside the ones in your hooks file. What a hook tells you appears as a notice; what it tells the model is added to the conversation.
 
 ## Manage them
 
@@ -46,7 +46,7 @@ my-plugin/
   commands/ship.md              a skill in a single file
   agents/tester.md              a subagent, see subagents.md
   .mcp.json                     the format of mcp.json
-  hooks/hooks.json              the format of Wright's hooks file
+  hooks/hooks.json              the format of Claude Code, or of Wright's hooks file
 ```
 
 Every part except `plugin.json` is optional. `.wright-plugin/plugin.json` works too and wins over the other. In skills, MCP servers and hooks, `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` a folder that survives updates; the same names with `WRIGHT_` work as well.
@@ -55,6 +55,9 @@ Install your folder with `wright plugin install ./my-plugin`. It is used where i
 
 ## What differs from Claude Code
 
-- Hooks written for Claude Code do not run. `wright plugin list` says so. Hooks need [Wright's format](configuration.md).
+- Hooks written for Claude Code run for these events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact` and `PostCompact`. They see Wright's tools under the names they know, such as `Bash` and `Edit`. A push or a pull request looks like a `git push` or `gh pr create` command.
+- Hooks for other events, and hooks that are a prompt, an agent, an HTTP request or an MCP tool, do not run. `wright plugin list` and **Settings › Plugins** name them. A `PreCompact` hook cannot stop the summary.
+- A hook that answers "allow" saves you a question only inside the session's scope. It does not lift your own rules, a sandbox's network limit or the confirmation of a push.
+- On Windows, hooks run in Git Bash when Git for Windows is installed, otherwise in PowerShell.
 - A subagent's `model` such as `sonnet` is ignored; it uses the same model as other subagents. A subagent that limits itself with `disallowedTools` cannot be used.
 - Output styles, language servers and status lines are ignored.

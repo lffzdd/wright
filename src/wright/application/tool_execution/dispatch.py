@@ -163,6 +163,8 @@ class ToolDispatchService:
                 self.runtime,
                 file_journal=SessionChangeJournal(session),
             )
+        # What hooks answered to the question of approval, by call.
+        self._hook_answers: dict[str, tuple[str, str]] = {}
         self.executor = executor or ConcurrentToolExecutor(journal=execution_journal)
 
     def replace_tools(self, tools: list[Tool], snapshot: CapabilitySnapshot) -> None:
@@ -272,6 +274,8 @@ class ToolDispatchService:
                         }
                     },
                 )
+            if hook_decision.permission:
+                self._hook_answers[tool_call.id] = (hook_decision.permission, hook_decision.reason)
             if hook_decision.updated_input is not None:
                 arguments = dict(hook_decision.updated_input)
                 updated_validation_error = validate_tool_arguments(tool, arguments)
@@ -477,6 +481,7 @@ class ToolDispatchService:
         except Exception as exc:
             logger.exception("could not prepare %s", tool.name)
             return ToolResult.fail(f"Could not read the repository: {type(exc).__name__}")
+        subject = replace(subject, hook_answer=self._hook_answers.pop(effective_call.id, ("", "")))
         try:
             invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
                 workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
@@ -675,6 +680,7 @@ class ToolDispatchService:
                 {
                     "tool_name": call.name,
                     "tool_call_id": call.id,
+                    "arguments": dict(call.arguments),
                     "status": "failed",
                     "duration_ms": 0,
                     "result": result.to_dict(),
@@ -689,6 +695,7 @@ class ToolDispatchService:
                 {
                     "tool_name": outcome.call.name,
                     "tool_call_id": outcome.call.id,
+                    "arguments": dict(outcome.call.arguments),
                     "status": outcome.status,
                     "total_duration_ms": metrics.get("total_duration_ms", 0.0),
                     "approval_wait_ms": metrics.get("approval_wait_ms", 0.0),

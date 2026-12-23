@@ -136,11 +136,11 @@
 
 ## 插件
 
-### 为 Claude Code 写的插件钩子不会运行
-- 现状：安装时会说明，不影响插件的其他部分
-- 为什么没做：它的事件、匹配名、输入字段和退出码含义都和 Wright 的不同，只做一半会让拦截类钩子看起来生效、实际放行
-- 什么时候做：常用插件有明显的钩子依赖时，整套翻译（PreToolUse、PostToolUse、UserPromptSubmit、Stop、SessionStart），并按原格式逐项测试
-- 相关：`src/wright/application/composition/lifecycle_loader.py`、`src/wright/infrastructure/lifecycle/command_hook.py`
+### Claude Code 钩子还有几种不支持
+- 现状：命令类钩子的常用事件都能运行。`prompt`、`agent`、`http`、`mcp_tool` 类型，以及 `PermissionRequest`、`Notification`、`UserPromptExpansion`、`StopFailure`、`SessionEnd` 等事件不运行，插件列表会列出来；`PreCompact` 不能阻止压缩
+- 为什么没做：官方插件里很少用到
+- 什么时候做：有常用插件靠它们工作时
+- 相关：`src/wright/domain/model/claude_hooks.py`、`src/wright/infrastructure/lifecycle/claude_protocol.py`
 
 ## 模型厂商
 

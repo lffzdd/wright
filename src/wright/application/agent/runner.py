@@ -36,7 +36,7 @@ from .interjections import InterjectionInbox, deliver_interjections
 from .model_turn import ModelTurnRunner
 from .parse import TurnAbort, parse_turn
 from .prompt import AgentPromptManager
-from .run_events import AgentRunEvents
+from .run_events import AgentRunEvents, append_hook_context
 from .system_prompt import describe_environment, render_system_prompt
 from .turns import (
     RetryCounters,
@@ -82,6 +82,7 @@ class Agent:
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
         tool_source: ToolSource | None = None,
+        agent_type: str = "",
     ):
         self.llm = llm
         self.session_state = session_state
@@ -115,7 +116,7 @@ class Agent:
             self._recover_pending_episodes()
         self.lifecycle = lifecycle
         self._run_events = AgentRunEvents(
-            session_state, lifecycle=lifecycle, journal=execution_journal
+            session_state, lifecycle=lifecycle, journal=execution_journal, agent_type=agent_type,
         )
         self._memory_finalized_turns: set[str] = set()
         if max_verification_retries < 1:
@@ -205,7 +206,7 @@ class Agent:
 
     def compact(self, instructions: str = "") -> dict:
         """Summarize the conversation now; see ``ModelTurnRunner.compact``."""
-        result = self._model_turn.compact(instructions)
+        result = self._model_turn.compact(instructions, trigger="manual")
         self._checkpoint()
         return result
 
@@ -370,14 +371,7 @@ class Agent:
             event_key=f"user:{active_run.run_id}" if active_run is not None else "",
         )
         if prompt_decision is not None and prompt_decision.additional_context:
-            self.session_state.append_message({
-                "role": "user",
-                "content": (
-                    "<hook-additional-context>\n"
-                    f"{prompt_decision.additional_context}\n"
-                    "</hook-additional-context>"
-                ),
-            }, source="system_feedback")
+            append_hook_context(self.session_state, prompt_decision.additional_context)
 
         # Recall is projected onto the current user turn only. It is not appended
         # to the transcript, so later turns do not accumulate old recall blocks.
@@ -711,6 +705,24 @@ class Agent:
             counters,
         )
 
+    def _take_hook_feedback(self, *, record_memory: bool) -> bool:
+        """Add what hooks said to the conversation. False when the turn is over, by a hook or by the person."""
+        if self.lifecycle is None:
+            return True
+        feedback = self.lifecycle.take_feedback(self.session_state.agent_task_id, self._is_cancelled)
+        if feedback.context:
+            append_hook_context(self.session_state, feedback.context)
+            self._checkpoint()
+        if self._stop_if_cancelled(record_memory=record_memory):
+            return False
+        if feedback.stop is not None:
+            self._terminate(
+                "failed", reason="stopped by a hook", message=f"A lifecycle hook ended the turn: {feedback.stop}",
+                record_memory=record_memory, code="error.hook_stopped", params={"reason": feedback.stop},
+            )
+            return False
+        return True
+
     def _deliver_interjections(self) -> None:
         # A cancelled turn leaves the messages queued for a turn of their own.
         if self._is_cancelled():
@@ -786,6 +798,8 @@ class Agent:
         for _ in range(max_steps):
             if self._stop_if_cancelled(record_memory=record_memory):
                 return None
+            if not self._take_hook_feedback(record_memory=record_memory):
+                return None
             self._refresh_tools()
             reminders = self._ephemeral_reminders()
             transient = sum(
@@ -855,6 +869,7 @@ class Agent:
                         record_memory=record_memory,
                     ):
                         return None
+                    counters.hook = 0
                     self._deliver_interjections()
             except TurnAbort as error:
                 outcome = self._handle_invalid_turn(

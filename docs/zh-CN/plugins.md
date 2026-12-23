@@ -19,7 +19,7 @@ Wright 会显示插件包含什么。如果带有钩子或 MCP 服务器，会�
 - **技能和命令**的名称是 `/插件:技能`，例如 `/commit-commands:commit`。合适的时候 Wright 也会自己使用。
 - **子 Agent** 的名称是 `插件:Agent`，可以点名要求使用。
 - **MCP 服务器**的名称是 `插件-服务器`。你自己的 `mcp.json` 里有同名服务器时，以你的为准。见 [MCP 服务器](mcp.md)。
-- **钩子**在每个会话里运行，和你自己的钩子文件一起生效。
+- **钩子**在每个会话里运行，和你自己的钩子文件一起生效。钩子给你的话显示为提示，给模型的话会加进对话。
 
 ## 管理
 
@@ -46,7 +46,7 @@ my-plugin/
   commands/ship.md              只有一个文件的技能
   agents/tester.md              一个子 Agent，见 subagents.md
   .mcp.json                     格式和 mcp.json 相同
-  hooks/hooks.json              格式和 Wright 的钩子文件相同
+  hooks/hooks.json              Claude Code 的格式，或 Wright 钩子文件的格式
 ```
 
 除了 `plugin.json`，其余都可以不写。也可以用 `.wright-plugin/plugin.json`，两个都有时以它为准。在技能、MCP 服务器和钩子里，`${CLAUDE_PLUGIN_ROOT}` 表示插件所在的文件夹，`${CLAUDE_PLUGIN_DATA}` 表示更新后仍会保留的数据文件夹；把前缀换成 `WRIGHT_` 也可以。
@@ -55,6 +55,9 @@ my-plugin/
 
 ## 和 Claude Code 的区别
 
-- 为 Claude Code 写的钩子不会运行，`wright plugin list` 会说明。钩子要用 [Wright 的格式](configuration.md)。
+- 为 Claude Code 写的钩子支持这些事件：`SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`Stop`、`SubagentStart`、`SubagentStop`、`PreCompact` 和 `PostCompact`。它们看到的是自己认识的工具名，例如 `Bash` 和 `Edit`；推送和创建 PR 会显示成 `git push` 和 `gh pr create` 命令。
+- 其他事件的钩子，以及提示词、Agent、HTTP 请求、MCP 工具类型的钩子不会运行，`wright plugin list` 和**设置 › 插件**会列出来。`PreCompact` 钩子不能阻止压缩。
+- 钩子回答“允许”只会在会话范围内省去一次询问，不能越过你自己的规则、沙箱的联网限制和推送前的确认。
+- 在 Windows 上，装了 Git for Windows 时用 Git Bash 运行钩子，否则用 PowerShell。
 - 子 Agent 里 `sonnet` 之类的 `model` 会被忽略，使用和其他子 Agent 相同的模型。用 `disallowedTools` 限制自己的子 Agent 不能使用。
 - 输出风格、语言服务器和状态栏会被忽略。

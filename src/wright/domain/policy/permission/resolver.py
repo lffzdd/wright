@@ -212,6 +212,21 @@ def _allow_rules(call: _Call) -> _Outcome | None:
             "rule_config", "permission.allow_rule", {"tool_name": call.tool_name, "subject": call.subject})
 
 
+def _hook_asks(call: _Call) -> _Outcome | None:
+    """A hook of the person's wants them to decide, whatever a rule or the mode would allow."""
+    if call.context is None or call.context.hook_answer[0] != "ask":
+        return None
+    reason = call.context.hook_answer[1]
+    return "ask", f"A hook wants you to decide: {reason}".rstrip(": "), "hook", "permission.hook_ask", {"reason": reason}
+
+
+def _hook_allows(call: _Call) -> _Outcome | None:
+    """A hook answers for the person, inside the session's scope and after every rule that asks or refuses."""
+    if call.context is None or call.context.hook_answer[0] != "allow" or not call.in_scope:
+        return None
+    return "allow", "A hook allowed this call", "hook", "permission.hook_allow", {}
+
+
 def _read_only_command(call: _Call) -> _Outcome | None:
     """A sandboxed, offline command made only of known readers needs no prompt.
 
@@ -303,8 +318,8 @@ def _default(call: _Call) -> _Outcome:
 
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
-_STAGES = (_ceiling, _restrictions, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _read_only_command, _session_temp, _mode_fallback)
+_STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
+           _allow_rules, _hook_allows, _read_only_command, _session_temp, _mode_fallback)
 
 
 class PermissionPolicy:
@@ -510,7 +525,7 @@ class PermissionResolver:
         if publication is not None:
             context = replace(context, destination=publication.destination, own_destination=publication.own)
         ports = _listen_ports(access)
-        context = replace(context, ports=tuple(map(str, ports)))
+        context = replace(context, ports=tuple(map(str, ports)), hook_answer=getattr(subject, "hook_answer", ("", "")))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))

@@ -141,6 +141,7 @@ def programs(plugin: InstalledPlugin, contents: PluginContents) -> tuple[str, ..
         raise PluginError(str(exc)) from exc
     variables = plugin_variables(plugin.root, plugin_data_dir(plugin.name))
     lines.extend(f"hook {hook.event}: {shlex.join(mask_mcp_args(expand(list(hook.command), variables)))}" for hook in hooks)
+    lines.extend(dict.fromkeys(f"hook {hook.event}: {expand(hook.line, variables)}" for hook in contents.claude_hooks))
     # A version that was only fetched is in another folder than it will be.
     return tuple(line.replace(str(plugin.root), str(_installed_root(plugin))) for line in lines)
 
@@ -155,7 +156,7 @@ def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ..
         "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
         "skills": [skill.id for skill in contents.skills],
         "agents": [entry.name for entry in contents.agents if entry.definition is not None],
-        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "foreign_hooks": contents.foreign_hooks, "problems": list(contents.problems),
+        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "unsupported_hooks": list(contents.unsupported_hooks), "problems": list(contents.problems),
     }
 
 

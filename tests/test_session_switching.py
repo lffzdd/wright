@@ -18,6 +18,7 @@ from tests.model_helpers import use_local_provider
 from tests.responses import response
 from wright.application.composition import runtime as assembly
 from wright.application.composition.stores import project_session_links
+from wright.application.lifecycle import LifecycleManager
 from wright.application.session import directory as directory_module
 from wright.application.session.directory import SessionDirectory
 from wright.domain.model.llm.events import ContentDelta
@@ -75,7 +76,7 @@ def model(monkeypatch, tmp_path):
     monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
     monkeypatch.setattr(
-        assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+        assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"),
     )
     return fake
 

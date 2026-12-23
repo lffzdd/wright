@@ -62,6 +62,11 @@ def trace_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "traces"
 
 
+def hook_transcript_path(session_id: str) -> Path:
+    """The copy of an open session's conversation that its plugins' hooks read."""
+    return wright_home() / "cache" / "hook-transcripts" / f"{session_id}.jsonl"
+
+
 def request_log_dir(workspace: Path) -> Path:
     """Each session's model requests, for the timeline's request view."""
     return project_state_dir(workspace) / "requests"

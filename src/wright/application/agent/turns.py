@@ -28,6 +28,11 @@ class RetryCounters:
     invalid: int = 0
     verifier: int = 0
     hook: int = 0
+    hook_continued: bool = False
+
+
+# In a row, without a tool call between them. A hook that never agrees would go on forever.
+MAX_STOP_HOOK_REJECTIONS = 8
 
 
 @dataclass
@@ -115,10 +120,11 @@ def handle_final_turn(
     control.session.mark_completed()
     control.checkpoint()
     stop_decision = control.emit_agent_stop(
-        "completed", final_answer=turn.final_answer
+        "completed", final_answer=turn.final_answer, stop_hook_active=counters.hook_continued,
     )
     if stop_decision is not None and stop_decision.decision == "deny":
         counters.hook += 1
+        counters.hook_continued = True
         active_run = control.session.active_run()
         if active_run is not None:
             active_run.resume_after_rejection()
@@ -134,7 +140,7 @@ def handle_final_turn(
             ),
         }, source="system_feedback")
         control.checkpoint()
-        if counters.hook >= control.max_verification_retries:
+        if counters.hook >= MAX_STOP_HOOK_REJECTIONS:
             control.terminate(
                 "failed",
                 reason="agent_stop hook retry limit",

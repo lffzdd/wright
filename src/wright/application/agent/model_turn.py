@@ -219,7 +219,7 @@ class ModelTurnRunner:
 
         return response, usage_record
 
-    def compact(self, instructions: str = "") -> dict:
+    def compact(self, instructions: str = "", *, trigger: str = "auto") -> dict:
         """Summarize the conversation so far; later requests start from the summary.
 
         Raises ``CompactionError`` when there is nothing to summarize or the
@@ -232,7 +232,7 @@ class ModelTurnRunner:
         before = self.session_state.request_context_tokens
         self._emit_lifecycle("pre_compact", {
             "kind": "summary", "context_tokens": before, "context_limit": self.context_limit,
-            "instructions": instructions,
+            "instructions": instructions, "trigger": trigger,
         })
         llm = getattr(self.llm, "compact_client", None) or self.llm
         summary = summarize(
@@ -241,7 +241,7 @@ class ModelTurnRunner:
         )
         record_id = append_summary(self.session_state, summary, self.context_limit)
         self._emit_lifecycle("post_compact", {
-            "kind": "summary", "summarized_messages": len(messages), "summary_record_id": record_id,
+            "kind": "summary", "trigger": trigger, "summarized_messages": len(messages), "summary_record_id": record_id,
             "summary_chars": len(summary),
         })
         return {"record_id": record_id, "summarized_messages": len(messages), "context_tokens_before": before}
