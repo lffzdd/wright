@@ -23,7 +23,9 @@ class ExecutionNotFound(LookupError):
     def __init__(self, kind: ExecutionKind, identifier: str) -> None:
         self.kind = kind
         self.identifier = identifier
-        super().__init__(f"Unknown {_LABELS[kind]}: {identifier}")
+        # After a restart the model still knows the id of a command that ended with Wright.
+        hint = ". A command ends with the Wright process that started it" if kind == "command" else ""
+        super().__init__(f"Unknown {_LABELS[kind]}: {identifier}{hint}")
 
 
 class ExecutionKindMismatch(ValueError):

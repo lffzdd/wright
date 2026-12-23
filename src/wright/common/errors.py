@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TypeVar
 
 _Error = TypeVar("_Error", bound=BaseException)
@@ -44,6 +45,13 @@ def coded(error: _Error, code: str, **params: object) -> _Error:
     error.display_code = code  # type: ignore[attr-defined]
     error.display_params = {name: str(value) for name, value in params.items()}  # type: ignore[attr-defined]
     return error
+
+
+def storage_failure(error: BaseException) -> str:
+    """Why something could not be stored, naming the directory rather than a temporary file in it."""
+    if not isinstance(error, OSError) or not error.strerror:
+        return f"{type(error).__name__}: {error}"
+    return f"{error.strerror} ({os.path.dirname(str(error.filename))})" if error.filename else error.strerror
 
 
 def error_display(error: BaseException | None) -> tuple[str, dict[str, str]]:

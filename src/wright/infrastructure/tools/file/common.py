@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,9 +84,8 @@ def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolR
             call_id=getattr(runtime, "tool_call_id", ""),
             tool_name=getattr(runtime, "tool_name", ""),
         )
-    except Exception:
-        import logging
-        logging.getLogger(__name__).exception("change journal missed a file write")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("change_journal_missed_a_file_write reason=%s", exc)
 
 
 @dataclass(frozen=True)

@@ -386,7 +386,7 @@ class ConsoleRenderer(Renderer):
             self._console.print()
             self._console.print(
                 Panel(
-                    Text(error, style="red"),
+                    Text(t("notice.checkpoint_failed", detail=error), style="red"),
                     title=f"[bold]{t('checkpoint.failed_title')}[/bold]",
                     border_style="red",
                     padding=(0, 1),

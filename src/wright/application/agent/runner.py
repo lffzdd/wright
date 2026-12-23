@@ -2,6 +2,7 @@ import json
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
+from ...common.errors import storage_failure
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.request_log import RequestLog
@@ -514,8 +515,10 @@ class Agent:
         except Exception as exc:
             # Persistence is a reliability sidecar: surface the failure for
             # callers/tests, but do not destroy an otherwise valid agent turn.
+            repeated = self.last_checkpoint_error is not None
             self.last_checkpoint_error = exc
-            self.ui.on_checkpoint_error(f"{type(exc).__name__}: {exc}")
+            if not repeated:  # every step saves; one notice covers a disk that stays full
+                self.ui.on_checkpoint_error(storage_failure(exc))
 
     def checkpoint(self) -> None:
         """Persist process-local orchestration fields changed outside Agent."""

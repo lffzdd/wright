@@ -154,7 +154,10 @@ class SessionRunner:
                 checkpoint()
             self.runtime.publisher.publish(
                 "system.notice",
-                {"text": "The previous run was interrupted. Send a message to continue."},
+                {
+                    "text": "The previous run was interrupted. Send a message to continue.",
+                    "code": "notice.run_interrupted",
+                },
             )
 
     def _finish(self) -> None:

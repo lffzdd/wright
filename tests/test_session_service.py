@@ -380,10 +380,15 @@ def test_resumed_running_checkpoint_is_marked_interrupted_not_continued():
     runtime.session_state.mark_interrupted = lambda error="": marks.append(error)
     runtime.agent.continue_run = lambda: continued.append(True)
     runtime.agent.checkpoint = lambda: saved.append(True)
+    notices = []
+    runtime.publisher.add_listener(
+        lambda event: notices.append(event.payload.get("code")) if event.type == "system.notice" else None
+    )
     service = SessionService(runtime, shutdown=lambda _: None)
     service.start()
     assert service.close(wait_timeout=1)
     assert continued == []
+    assert notices == ["notice.run_interrupted"]
     assert len(marks) == 1 and saved == [True]
 
 

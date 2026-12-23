@@ -250,8 +250,9 @@ class ModelTurnRunner:
                 "tools": list(view.tools),
                 "numbers": request_numbers(view),
             })
-        except Exception:
-            logger.warning("request_log record failed", exc_info=True)
+        except Exception as exc:
+            # A full disk fails every request: one line, not a traceback each time.
+            logger.warning("request_log record failed: %s", exc, exc_info=not isinstance(exc, OSError))
             return ""
 
     def _log_response(self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float) -> None:
