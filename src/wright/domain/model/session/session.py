@@ -43,6 +43,8 @@ from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
 INTERACTIVE_SESSION_LABEL = "(interactive session)"
 # Model calls one user turn may take. A fuse against runaway loops, not a cap on the work.
 DEFAULT_MAX_STEPS = 500
+# ``parsed["finish_reason"]`` of a reply whose process stopped while it was arriving.
+CUT_OFF_REPLY = "interrupted"
 
 
 class HistoryRewriteError(ValueError):
@@ -461,6 +463,42 @@ class Session:
                 self.tool_executions[call_id].run_id = run.run_id
                 self.tool_executions[call_id].step_id = turn.step_id
         return turn
+
+    def record_cut_off_reply(self, text: str) -> None:
+        """Keep the visible part of a reply whose process stopped while it was arriving.
+
+        The model is told that it is not a finished answer. Two sources may know
+        the same reply up to different points; the longer one stays.
+        """
+        if not text.strip():
+            return
+        last = self.turns[-1] if self.turns else None
+        if last is not None and last.run_id == (self.active_run_id or ""):
+            record = next((item for item in reversed(self.message_records) if item.id == last.message_id), None)
+            kept = str(record.message.get("content") or "") if record is not None else ""
+            if kept.strip() == text.strip():
+                return
+            if record is not None and last.parsed.get("finish_reason") == CUT_OFF_REPLY:
+                if text.startswith(kept):
+                    self.context_tokens -= estimate_message_tokens(record.message)
+                    record.message = {**record.message, "content": text}
+                    last.parsed = {**last.parsed, "content": text}
+                    self.context_tokens += estimate_message_tokens(record.message)
+                    return
+                if kept.startswith(text):
+                    return
+        self.record_assistant_turn(
+            assistant_raw=text,
+            parsed={
+                "content": text, "reasoning": "", "tool_calls": [], "final_answer": None,
+                "finish_reason": CUT_OFF_REPLY,
+            },
+            route="final",
+        )
+        self.append_message({"role": "user", "content": json.dumps({
+            "error": "Wright stopped while you were writing the reply above. It is unfinished: only this text "
+                     "was kept, and no tool call in it ran.",
+        })}, source="system_feedback")
 
     def record_invalid_turn(
         self,
