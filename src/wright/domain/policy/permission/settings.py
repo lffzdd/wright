@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from fnmatch import fnmatch
 from itertools import product
@@ -11,6 +12,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
+from ....core.true_paths import FOLDS_NAMES, alike
 from ...model.mcp import MCP_TOOL_PREFIX
 from ...model.tool_names import (
     BROWSER_OPEN,
@@ -1614,23 +1616,40 @@ def _network_matches(rule: PermissionRule, subject: str, context: MatchContext |
     return True
 
 
-def _file_matches(
+def _as_written(name: str) -> str:
+    return name
+
+
+def _file_matches(rule: PermissionRule, subject: str, effect: str, context: MatchContext | None) -> bool:
+    """Whether a file rule covers the call.
+
+    macOS keeps one file for ``.env`` and ``.ENV``, so a rule that forbids or asks
+    about either holds for both. What a rule allows stays what it says.
+    """
+    if _file_matches_spelled(rule, subject, effect, context, _as_written):
+        return True
+    return FOLDS_NAMES and effect != "allow" and _file_matches_spelled(rule, subject, effect, context, alike)
+
+
+def _file_matches_spelled(
     rule: PermissionRule,
     subject: str,
     effect: str,
     context: MatchContext | None,
+    spelled: Callable[[str], str],
 ) -> bool:
+    files = [(spelled(path), operation) for path, operation in context.files] if context is not None else []
     if rule.kind == "directory":
-        if context is None or not context.files:
+        if context is None or not files:
             return False
-        root = rule.resource_root(context.session_origin)
+        root = spelled(rule.resource_root(context.session_origin))
         matches = [
             (path_module(root).normcase(path) == path_module(root).normcase(root) or (relative_to_root(path, root) is not None and (rule.recursive or path_module(root).dirname(path) == root)))
             and (not rule.operations or operation in rule.operations)
-            for path, operation in context.files
+            for path, operation in files
         ]
         return all(matches) if effect == "allow" else any(matches)
-    pattern = rule.pattern or rule.subject_glob or ""
+    pattern = spelled(rule.pattern or rule.subject_glob or "")
     if not pattern or ".." in PurePosixPath(pattern).parts:
         return effect != "allow"
     if "**" in pattern and (effect == "allow" or any("**" in part and part != "**" for part in PurePosixPath(pattern).parts)):
@@ -1640,8 +1659,9 @@ def _file_matches(
     if root:
         if context is None:
             return False
+        root = spelled(root)
         matches = []
-        for path, operation in context.files:
+        for path, operation in files:
             relative = relative_to_root(path, root)
             matches.append(bool((not rule.operations or operation in rule.operations) and relative and (
                 path_module(root).normcase(relative) == path_module(root).normcase(pattern) if rule.exact else component_match(pattern, relative)
@@ -1649,16 +1669,17 @@ def _file_matches(
         return bool(matches) and (all(matches) if effect == "allow" else any(matches))
     if effect == "allow":
         return False
-    if context is not None and context.files and context.session_origin:
-        for path, _operation in context.files:
+    if context is not None and files and context.session_origin:
+        for path, _operation in files:
             if pattern.startswith("/"):
                 if path == pattern:
                     return True
                 continue
-            relative = relative_to_root(path, context.session_origin)
+            relative = relative_to_root(path, spelled(context.session_origin))
             if relative and component_match(pattern, relative):
                 return True
         return False
+    subject = spelled(subject)
     if pattern.startswith("/"):
         return subject == pattern
     relative = lexical_relative(subject)

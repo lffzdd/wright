@@ -8,6 +8,8 @@ import pytest
 
 from wright.core.true_paths import resolved, true_path
 from wright.domain.gateway.runtime_types import ExecutionPath
+from wright.domain.policy.permission import settings as rules
+from wright.domain.policy.permission.settings import MatchContext, PermissionRule
 from wright.domain.policy.permission.types import (
     GrantTarget,
     InvocationGrant,
@@ -91,3 +93,36 @@ def test_a_hard_link_keeps_the_name_it_was_asked_by(folder):
 def test_the_root_of_a_volume_keeps_its_folder_name():
     for path in ("/System/Volumes/Data", "/private/var", "/Users"):
         assert true_path(Path(path)) == Path(path)
+
+
+def _covers(rule, path, effect):
+    context = MatchContext(files=((path, "file_read"),), session_origin="/work/Project")
+    return PermissionRule.parse(rule, effect=effect).matches("read", path, effect=effect, context=context)
+
+
+@pytest.mark.parametrize("rule, path", [
+    ("read(.env)", "/work/Project/.ENV"),
+    ("read(**/.env)", "/work/Project/api/.Env"),
+    ("read(Secrets/*)", "/work/Project/secrets/a.txt"),
+    ("read(caf\u00e9/*)", "/work/Project/CAFE\u0301/a.txt"),
+    ("read([A-C]*.key)", "/work/Project/b1.key"),
+])
+def test_a_rule_that_forbids_or_asks_holds_for_every_spelling_on_macos(monkeypatch, rule, path):
+    for folds in (True, False):
+        monkeypatch.setattr(rules, "FOLDS_NAMES", folds)
+        if sys.platform != "win32":  # where names are compared without case anyway
+            assert [_covers(rule, path, effect) for effect in ("deny", "ask")] == [folds, folds]
+    monkeypatch.setattr(rules, "FOLDS_NAMES", True)
+    assert _covers(rule, path, "deny")
+
+
+def test_folding_never_loses_a_match_nor_widens_what_is_allowed(monkeypatch):
+    monkeypatch.setattr(rules, "FOLDS_NAMES", True)
+    # One accented letter is two characters once folded, and ``?`` stands for one.
+    assert _covers("read(caf?)", "/work/Project/caf\u00e9", "deny")
+    assert not _covers("read(.env)", "/work/Project/api.env", "deny")
+    if sys.platform != "win32":
+        allow = PermissionRule(tool_name="read", kind="file", pattern="Notes.md", root_kind="workspace", exact=True)
+        for path, covered in (("/work/Project/Notes.md", True), ("/work/Project/notes.md", False)):
+            context = MatchContext(files=((path, "file_read"),), session_origin="/work/Project")
+            assert allow.matches("read", path, effect="allow", context=context) is covered

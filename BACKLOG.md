@@ -45,12 +45,6 @@
 - 什么时候做：有人需要直接翻看大日志时，改为按行流式读取
 - 相关：`src/wright/infrastructure/tools/file/read.py`
 
-### macOS 上，规则与文件的大小写不同时，deny 规则不生效
-- 现状：文件名按磁盘上的写法比较，所以 `read(.env)` 拦得住用 `.ENV` 去读 `.env`；但磁盘上的文件本来就叫 `.ENV` 时，这条规则不匹配
-- 为什么没做：要改 `domain/policy/permission` 的匹配方式，会改变现有规则的范围，需要先确认
-- 什么时候做：用户确认后，在 macOS 上让 deny 和 ask 不分大小写，allow 仍按原样
-- 相关：`src/wright/core/true_paths.py`、`src/wright/domain/policy/permission/settings.py`
-
 ### 默认推理强度下，gpt-6-luna 遇到难题常常不改代码就结束
 - 现状：外部题里默认强度有两到三成运行没有留下补丁，把计划步骤标成 skipped 后如实说明没做完；高强度的 26 次里没有出现
 - 为什么没做：试过在提示里要求做完（7/26 对 8/26，多用 23% token），也试过改计划工具和完成检查里关于 skipped 的说法（同四题 3/12 对 2/12，没有补丁的都是 7 次），都没有用；默认强度按约定不改
