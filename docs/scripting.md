@@ -10,7 +10,7 @@ wright -p "Which command runs the tests? Answer with the command only."
 
 Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
-If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
+If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--json-schema` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
 
 ## Permissions
 
@@ -50,6 +50,21 @@ A run ends when its work is done, commands in the background included. A server 
 
 `error` is written for people, in the interface language. Scripts should check `error_code`, which stays the same, such as `error.key_refused`, `error.model_unreachable` or `error.session_not_found`. It is empty for other errors.
 
+### Get data of a fixed shape
+
+`--json-schema` takes a [JSON Schema](https://json-schema.org), written out or as a file. The run then ends with a result that fits it, and standard output holds only that JSON:
+
+```bash
+wright -p "Which packages does this project need at run time?" --json-schema deps.schema.json | jq '.dependencies'
+```
+
+- With `--output json` or `stream-json` the result is in `structured_output`, next to the other fields.
+- If the agent does not hand in a fitting result, the run fails with `error.result_missing` and exit code 1.
+- The top level must be `"type": "object"`, and `$ref` can only point inside the schema.
+- Wright checks the shape, not whether the values are right. A `description` on each field helps the model.
+
+### Follow the progress
+
 `--output stream-json` reports progress as it happens, one JSON object per line. Every line has a `type`:
 
 | `type` | Other fields |
@@ -62,5 +77,7 @@ A run ends when its work is done, commands in the background included. A server 
 | `result` | The fields of `--output json`. Always the last line |
 
 Lines from a subagent also have `agent`. Ignore types and fields you do not know, because later versions can add some.
+
+### Exit code
 
 The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.

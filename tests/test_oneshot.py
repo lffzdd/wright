@@ -299,6 +299,54 @@ def test_a_rule_that_would_do_nothing_stops_the_run(once, option, rule, told):
     assert told in str(caught.value) and rule in str(caught.value)
 
 
+SCHEMA = {
+    "type": "object", "properties": {"tests": {"type": "integer"}, "ok": {"type": "boolean"}},
+    "required": ["tests", "ok"], "additionalProperties": False,
+}
+
+
+def _submit(**values):
+    return response(calls=[{"name": "submit_result", "arguments": values}])
+
+
+def test_a_result_of_the_asked_shape_is_all_that_is_printed(once, tmp_path):
+    path = tmp_path / "schema.json"
+    path.write_text(json.dumps(SCHEMA))
+    code, out, _err, model = once("-p", "count", "--json-schema", str(path), replies=[
+        response(content="There are three."),  # Sent back: the script gets no data from it.
+        _submit(tests="three", ok=True),  # Refused: it does not fit.
+        _submit(tests=3, ok=True),
+        response(content="Done."),
+    ])
+    assert (code, json.loads(out)) == (0, {"tests": 3, "ok": True})
+    assert any("submit_result" in text for text in model.prompts[1]) and model.replies == []
+
+
+def test_the_report_holds_only_the_result_of_this_run(once):
+    options = ("--output", "json", "--json-schema", json.dumps(SCHEMA))
+    code, out, _err, _model = once("-p", "count", *options, replies=[_submit(tests=3, ok=True), response(content="Done.")])
+    first = json.loads(out)
+    assert (code, first["structured_output"], first["answer"]) == (0, {"tests": 3, "ok": True}, "Done.")
+    code, out, _err, _model = once(
+        "-p", "again", *options, "--resume", first["session_id"], replies=[response(content=f"no {n}") for n in range(3)],
+    )
+    second = json.loads(out)
+    assert (code, second["status"], second["error_code"], second["structured_output"]) == (1, "failed", "error.result_missing", None)
+
+
+@pytest.mark.parametrize(("schema", "told"), [
+    ("no-such-file.json", "no-such-file.json"),
+    ("{", "Expecting"),
+    ('{"type": "array"}', '"type": "object"'),
+    ('{"type": "object", "properties": {"a": {"type": "text"}}}', "'text' is not valid"),
+    ('{"type": "object", "properties": {"a": {"$ref": "https://example.com/a.json"}}}', "another document"),
+])
+def test_a_schema_that_cannot_be_used_stops_the_run(once, schema, told):
+    with pytest.raises(SystemExit) as caught:
+        once("-p", "go", "--json-schema", schema, replies=[])
+    assert told in str(caught.value)
+
+
 @pytest.mark.parametrize("kept", [True, False])
 def test_saved_tool_results_go_with_a_session_that_is_not_kept(once, kept):
     folders = []

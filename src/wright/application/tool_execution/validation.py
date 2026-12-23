@@ -94,6 +94,27 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
     )
 
 
+def schema_problem(schema: Any) -> str:
+    """Why ``schema`` cannot describe the arguments of a tool, or an empty string."""
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return 'its top level must have "type": "object"'
+    try:
+        jsonschema.validators.validator_for(schema).check_schema(schema)
+    except jsonschema.SchemaError as exc:
+        return f"{_json_path(exc.absolute_path)} {exc.message}"
+    pending: list[Any] = [schema]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            target = item.get("$ref")
+            if isinstance(target, str) and not target.startswith("#"):
+                return f"it refers to another document: {target}"
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return ""
+
+
 class _LeftToServer(Exception):
     """Checking took too many steps."""
 

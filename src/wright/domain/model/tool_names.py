@@ -20,6 +20,7 @@ SPAWN_AGENT = "spawn_agent"
 GIT_PUSH = "git_push"
 CREATE_PULL_REQUEST = "create_pull_request"
 BROWSER_OPEN = "browser_open"
+SUBMIT_RESULT = "submit_result"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -40,7 +41,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
     "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
     "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "pause_schedule", "read",
-    "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "tool_search", "update_plan",
+    "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "tool_search", "update_plan",
     "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
 })
 
@@ -65,6 +66,7 @@ __all__ = [
     "LIST",
     "READ",
     "SHELL",
+    "SUBMIT_RESULT",
     "WRITE",
     "canonical_tool_name",
     "legacy_tool_names",

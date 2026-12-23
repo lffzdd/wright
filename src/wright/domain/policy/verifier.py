@@ -12,10 +12,12 @@ agent's job to substantiate with tool results.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..model.session import Session
+from ..model.tool_names import SUBMIT_RESULT
 
 _RETRY_INSTRUCTION = (
     "Do not repeat the same final answer. Use the available tools to supply "
@@ -70,6 +72,14 @@ class VerificationResult:
                 ensure_ascii=False,
             ),
         }
+
+
+def submitted_result(session: Session, before: Collection[str] = ()) -> dict[str, Any] | None:
+    """The last result handed in as data, apart from the calls ``before`` this run."""
+    return next((
+        execution.call.arguments for call_id, execution in reversed(session.tool_executions.items())
+        if call_id not in before and execution.call.name == SUBMIT_RESULT and execution.status == "succeeded"
+    ), None)
 
 
 class Verifier:
@@ -139,3 +149,19 @@ class Verifier:
                     {"path": raw_path},
                 ))
         return issues
+
+
+class ResultVerifier(Verifier):
+    """Also asks for the result as data, which a script waits for."""
+
+    def __init__(self, session: Session) -> None:
+        # A resumed session may hold the result of an earlier run.
+        self._before = frozenset(session.tool_executions)
+
+    def verify(self, session: Session, final_answer: str = "") -> VerificationResult:
+        found = super().verify(session, final_answer)
+        if not found.approved or submitted_result(session, self._before) is not None:
+            return found
+        return VerificationResult.reject([VerificationIssue(
+            "result_missing", f"The result has not been handed in. Call {SUBMIT_RESULT} with it before the final answer",
+        )])

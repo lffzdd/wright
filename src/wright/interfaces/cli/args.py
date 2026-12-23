@@ -30,6 +30,7 @@ def parse_cli_args() -> argparse.Namespace:
     once = parser.add_argument_group(t("cli.help.once"))
     once.add_argument("-p", "--prompt", metavar="TEXT", default=None, help=t("cli.help.prompt"))
     once.add_argument("--output", choices=("text", "json", "stream-json"), default="text", help=t("cli.help.output"))
+    once.add_argument("--json-schema", metavar="SCHEMA", default=None, help=t("cli.help.json_schema"))
     once.add_argument(
         "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
         help=t("cli.help.permission_mode"),
@@ -143,8 +144,8 @@ def parse_cli_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.max_steps is not None and args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
-    if args.prompt is None and (args.output != "text" or args.permission_mode or args.allow or args.deny or args.max_steps):
-        parser.error("--output, --permission-mode, --allow, --deny and --max-steps need --prompt")
+    if args.prompt is None and (args.output != "text" or args.json_schema is not None or args.permission_mode or args.allow or args.deny or args.max_steps):
+        parser.error("--output, --json-schema, --permission-mode, --allow, --deny and --max-steps need --prompt")
     if args.fork_session and args.resume is None and not args.continue_latest:
         parser.error(t("cli.fork_needs_resume"))
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:

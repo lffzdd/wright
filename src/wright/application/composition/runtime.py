@@ -53,7 +53,7 @@ from ...domain.policy import (
     PermissionRequest,
     PermissionResponse,
 )
-from ...domain.policy.verifier import Verifier
+from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import get_role_instruction
 from ...infrastructure.browser import PlaywrightEngine, browser_available
 from ...infrastructure.ipc.links import FileSessionLinks
@@ -82,6 +82,7 @@ from ...infrastructure.tools.mcp_client import (
     parse_mcp_servers,
 )
 from ...infrastructure.tools.publish_tools import publish_tools
+from ...infrastructure.tools.result_tool import result_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
 from ...infrastructure.tools.web_search import optional_web_search_tools
 from ..agent import (
@@ -634,11 +635,13 @@ def assemble_runtime(
     directory_coordinator: DirectoryExecutionCoordinator | None = None,
     resume_chooser: Callable[[list[dict]], str] | None = None,
     wait_for_mcp: bool = False,
+    result_schema: dict[str, Any] | None = None,
 ) -> WrightRuntime:
     """Build one session's runtime.
 
     ``wait_for_mcp``: a run that answers one prompt waits for slow MCP servers;
     a session a person opened starts and takes their tools up when they arrive.
+    ``result_schema``: the run has to hand in its result as data of this shape.
     """
     load_env()
 
@@ -941,6 +944,8 @@ def assemble_runtime(
     )
 
     tools = [tool for tool in tools if tool.name not in settings.tools.disabled]
+    if result_schema is not None:
+        tools.append(result_tool(result_schema))
     prepared = prepare_model_tools(session_state, tools)
     # The general tools come first in both lists; build_agent_tools starts from assembled_base.
     session_mcp = SessionMcpTools(
@@ -980,7 +985,7 @@ def assemble_runtime(
         assembly,
         components=components,
         memory=memory_manager,
-        verifier=Verifier(),
+        verifier=Verifier() if result_schema is None else ResultVerifier(session_state),
         checkpoint_store=(
             None
             if config.no_session_persistence

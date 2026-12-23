@@ -23,10 +23,12 @@ from ..application.session.directory import SessionDirectory, SessionDirectoryEr
 from ..application.session.service import SessionServiceError
 from ..application.session_runtime.errors import SessionClosedError
 from ..application.session_runtime.events import notice_display, notice_text
+from ..application.tool_execution.validation import schema_problem
 from ..common.errors import coded, error_display
 from ..domain.model.session.authorization import SessionAuthorization
 from ..domain.policy.permission.rule_names import rule_for_run
 from ..domain.policy.permission.settings import PermissionRule
+from ..domain.policy.verifier import submitted_result
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
 from .i18n import present, queue_text, t
@@ -152,6 +154,7 @@ def run_once(args: argparse.Namespace) -> int:
         raise SystemExit(t("cli.once.empty"))
     if args.resume == "":
         raise SystemExit(t("cli.once.resume_id"))
+    schema = _result_schema(args.json_schema)
     allow, deny = _rules(args.allow, "allow"), _rules(args.deny, "deny")
     config = runtime_config_from_args(args)
     workspace = Path(config.workspace or Path.cwd())
@@ -162,7 +165,7 @@ def run_once(args: argparse.Namespace) -> int:
         directory = SessionDirectory(
             workspace, base_args=args,
             # Due schedules belong to a host that stays open, not to this run.
-            assemble=partial(assemble_runtime, start_automation=False, wait_for_mcp=True),
+            assemble=partial(assemble_runtime, start_automation=False, wait_for_mcp=True, result_schema=schema),
             interface="-p", operations=session_operations, automation=False, answers=False, takes_over=False,
         )
         opened = directory.open(
@@ -179,6 +182,20 @@ def run_once(args: argparse.Namespace) -> int:
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
+
+
+def _result_schema(text: str | None) -> dict[str, Any] | None:
+    """The schema of ``--json-schema``, written out or in a file. One that cannot be used ends the run before it starts."""
+    if text is None:
+        return None
+    try:
+        schema = json.loads(text if text.lstrip().startswith("{") else Path(text).expanduser().read_text(encoding="utf-8"))
+        problem = schema_problem(schema)
+    except (OSError, ValueError) as exc:
+        problem = str(exc)
+    if problem:
+        raise SystemExit(t("cli.once.bad_schema", reason=problem))
+    return schema
 
 
 def _rules(texts: list[str], effect: str) -> tuple[PermissionRule, ...]:
@@ -210,6 +227,7 @@ def _run(
     service.publisher.add_listener(_WaitNotice())
     service.publisher.add_listener(hub.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
+    calls_before = frozenset(state.tool_executions)
     usage_before = vars(state.total_usage).copy()
     command_id = uuid4().hex
     others = _OtherTurns(state, command_id)
@@ -229,7 +247,17 @@ def _run(
     result = report_runs(state, runs, state.turns[turns_before:others.turns], usage)
     if interrupted:
         result["status"] = "cancelled"
+    if args.json_schema is not None:
+        _add_result(result, submitted_result(state, calls_before))
     return result
+
+
+def _add_result(result: dict[str, Any], data: dict[str, Any] | None) -> None:
+    """Whoever asked for data cannot use a run without it, however well it went otherwise."""
+    result["structured_output"] = data
+    if data is None and (result["status"] == "completed" or result["error_code"] == "error.check_limit"):
+        code = "error.result_missing"
+        result.update(status="failed", error=t(code), error_code=code)
 
 
 def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
@@ -240,7 +268,7 @@ def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> 
     """
     refused = [
         flag for flag, value in (
-            ("--model", args.model), ("--permission-mode", args.permission_mode),
+            ("--model", args.model), ("--json-schema", args.json_schema), ("--permission-mode", args.permission_mode),
             ("--allow", args.allow), ("--deny", args.deny), ("--max-steps", args.max_steps),
         ) if value
     ]
@@ -378,7 +406,9 @@ def _print(result: dict[str, Any], output: str) -> None:
         kind = {"type": "result"} if output == "stream-json" else {}
         print(json.dumps({**kind, **result}, ensure_ascii=False))
         return
-    if result["answer"]:
+    if result.get("structured_output") is not None:
+        print(json.dumps(result["structured_output"], ensure_ascii=False))
+    elif result["answer"] and "structured_output" not in result:
         print(result["answer"])
     if result["error"]:
         print(t("cli.once.failed", error=result["error"]), file=sys.stderr)

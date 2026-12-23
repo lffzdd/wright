@@ -10,7 +10,7 @@ wright -p "用什么命令运行测试？只回答命令。"
 
 用 `-p -` 从标准输入读取提示。`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
 
-如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny` 和 `--max-steps` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
+如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--json-schema` 和 `--max-steps` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
 
 ## 权限
 
@@ -50,6 +50,21 @@ wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --all
 
 `error` 是给人看的说明，使用界面语言。脚本请检查固定不变的 `error_code`，例如 `error.key_refused`、`error.model_unreachable` 或 `error.session_not_found`。其他错误的 `error_code` 为空。
 
+### 取得固定结构的数据
+
+`--json-schema` 接受一份 [JSON Schema](https://json-schema.org)，可以直接写出，也可以给文件名。运行结束时会交出符合它的结果，标准输出里只有这份 JSON：
+
+```bash
+wright -p "这个项目运行时需要哪些包？" --json-schema deps.schema.json | jq '.dependencies'
+```
+
+- 使用 `--output json` 或 `stream-json` 时，结果在 `structured_output` 里，和其他字段放在一起。
+- Agent 没有交出符合要求的结果时，运行失败，`error_code` 是 `error.result_missing`，退出码是 1。
+- 最外层必须是 `"type": "object"`，`$ref` 只能指向这份 schema 内部。
+- Wright 只检查结构，不检查值是否正确。给每个字段写上 `description`，模型更不容易填错。
+
+### 查看进度
+
 `--output stream-json` 会在运行过程中报告进度，每行一个 JSON 对象，都带有 `type`：
 
 | `type` | 其他字段 |
@@ -62,5 +77,7 @@ wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --all
 | `result` | 与 `--output json` 的字段相同，总是最后一行 |
 
 子 Agent 产生的行还带有 `agent`。以后的版本可能增加类型和字段，遇到不认识的请忽略。
+
+### 退出码
 
 运行完成时退出码是 0，失败是 1，被中断是 130。运行完成不代表没有操作被拒绝，也不代表任务一定做完，所以要检查 `refused` 并测试改动。
