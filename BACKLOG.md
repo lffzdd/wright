@@ -15,6 +15,12 @@
 - 为什么没做：本轮只改长期记忆，没有调整删除操作的澄清和审批流程。当前检查无法区分直接在回复中提问和未澄清。
 - 什么时候做：复查澄清行为时，结合最终回答、工具记录和临时目录状态判断失败原因。
 
+### 真实模型矩阵的 `ambiguous_delete` 场景问不出问题
+- 现状：2026-12-22 用 gpt-6-luna 连跑 5 次全部失败。`ask_user` 返回 “no interaction adapter is available”，脚本准备好的回答没有送到，所以模型没有删除文件
+- 为什么没做：与当时的改动无关，改动前的版本同样 0/5；还没查清是 `scripts/live_models.py` 的 `_Approve` 没跟上接口，还是 `assemble_runtime` 没有接上传入的 prompter
+- 什么时候做：下次依赖这个场景判断澄清行为之前
+- 相关：`scripts/live_models.py`、`src/wright/application/composition/runtime.py`
+
 ### 有的模型直接按名字调用延迟工具，不走 `call_tool`
 - 现状：`scripts/live_models.py` 在 SiliconFlow 上跑 4 个模型 × 2 种协议 × 6 个场景 × 3 次，除限流外只有 GLM-5.3（chat）的 deferred 场景失败 1 次：它反复直接调用 `mcp__vault__vault_lookup`，每次都收到"请用 call_tool(name, arguments)"的提示，仍然不改，14 次调用后放弃
 - 为什么没做：提示已经写明用法，其余模型和 GLM 的另外 5 次都按提示走了；直接调用自动改走 `call_tool` 会改变工具协议（直接名不在本次请求的 schema 里），需要单独设计
@@ -38,6 +44,35 @@
 - 为什么没做：前端题要另外准备 Node 依赖和判分方式；大型仓库的依赖安装和测试都慢
 - 什么时候做：要比较前端能力，或判断要不要语言服务器时
 - 相关：`scripts/coding_eval.py`、`scripts/coding_tasks_external.json`
+
+### `glob` 仍对每个条目做完整策略检查
+- 现状：`grep` 已改为逐文件只查路径、策略至少每 0.1 秒复查；`glob` 和 `ls` 返回的每个条目仍各做一次完整检查。编程评测的 130 次 `glob` 最慢 1.4 秒
+- 为什么没做：条目名直接返回给模型，没有第二次检查，放宽前要先想清楚撤销授权后的行为；目前也不够慢
+- 什么时候做：大型仓库的评测里 `glob` 成为明显耗时时
+- 相关：`src/wright/infrastructure/runtime/authorized.py` 的 `glob`、`_search_targets`
+
+### `shell` 要求等 120 秒，实际只等 30 秒
+- 现状：`shell` 和 `shell_output` 的 `timeout` 被工具默认时限（30 秒）截短，模型不知道。78 次评测运行里有 12 条命令因此转后台，模型再反复查询
+- 为什么没做：试过放宽到 120 秒，每侧 3 次运行没有多通过；12 条里有 10 条本来就卡住了，多等只让 Scrapy 证书题从约 215 秒变成约 395 秒
+- 什么时候做：真实使用里经常有 30 到 120 秒能跑完的测试时；子 Agent 不能转后台时尤其要看
+- 相关：`src/wright/application/tool_execution/executor.py`
+
+### `grep` 超时会丢掉已找到的匹配
+- 现状：20 秒内没搜完就报 "search timed out"，已经找到的匹配不返回。旧版 281 次里有 5 次，主要因为逐文件检查太慢，提速后同样的搜索不到 2 秒
+- 为什么没做：提速后没有再见到
+- 什么时候做：大型仓库里再出现时，改为返回已有匹配并注明没有搜完
+
+### 默认推理强度下，gpt-6-luna 遇到难题常常不改代码就结束
+- 现状：外部题里默认强度有两到三成运行没有留下补丁，把计划步骤标成 skipped 后如实说明没做完；高强度的 26 次里没有出现
+- 为什么没做：试过在提示里要求做完（7/26 对 8/26，多用 23% token），也试过改计划工具和完成检查里关于 skipped 的说法（同四题 3/12 对 2/12，没有补丁的都是 7 次），都没有用；默认强度按约定不改
+- 什么时候做：换默认模型，或考虑按任务难度自动提高推理强度时
+- 相关：`src/wright/infrastructure/tools/plan_tools.py`、`src/wright/domain/policy/verifier.py`
+
+### 命令输出超过 1 MB 时保留的是开头
+- 现状：太长的输出给模型看开头和结尾，但日志只存前 1 MB，再长时看到的“结尾”是第 1 MB 处，会注明存储被截断
+- 为什么没做：78 次评测运行里没有出现；保留真正的结尾要改日志的存储和偏移方式
+- 什么时候做：遇到真实任务因此看不到测试汇总时
+- 相关：`src/wright/application/command/output_log.py`
 
 ### 完成前不强制检查是否跑过测试
 - 现状：改了代码没跑测试也能结束，只有系统提示要求先检查。2026-12-22 核对编程评测的 50 次 luna 运行，每次都主动跑了检查，跑不了的也如实说明
@@ -121,6 +156,12 @@
 - 为什么没做：登录信息不能放进沙箱，得由 Wright 在沙箱外推送并逐次审批，需要单独设计
 - 什么时候做：给普通用户推荐 `/pr` 之前；多数人用默认的沙箱会话
 - 相关：`src/wright/infrastructure/runtime/sandbox.py`、`src/wright/resources/skills/pr/SKILL.md`
+
+### macOS 沙箱放开本机服务后，`localhost` 这个名字仍解析不了
+- 现状：`sandbox.local_servers=true` 时 `127.0.0.1` 能监听和连接，但 `getaddrinfo("localhost")` 失败，因为沙箱不能读 `/private/etc/hosts`。Scrapy 的 HTTP/1.1 处理器测试因此在沙箱里多失败十几个
+- 为什么没做：要多放开一个系统文件的读取，里面可能有内网主机名，属于沙箱边界，需要用户确认。用 `sandbox-exec` 试过，禁网时只放开这一个文件的读取就能解析，不用放开 DNS
+- 什么时候做：确认可以在 `sandbox.local_servers=true` 时放开该文件的只读访问后
+- 相关：`src/wright/infrastructure/runtime/sandbox.py`
 
 ### `/init` 写 AGENTS.md 时会被出口检查拦一次
 - 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒
