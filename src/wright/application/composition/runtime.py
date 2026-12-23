@@ -7,7 +7,7 @@ import queue
 import sys
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +68,7 @@ from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.human_input import ask_user_tool
 from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
+    START_WAIT,
     McpManager,
     load_mcp_configs,
     parse_mcp_servers,
@@ -100,6 +101,7 @@ from .capabilities import local_permission_service
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import load_lifecycle_manager
+from .mcp_tools import SessionMcpTools
 from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
@@ -610,7 +612,13 @@ def assemble_runtime(
     application_host: ApplicationHost | None = None,
     directory_coordinator: DirectoryExecutionCoordinator | None = None,
     resume_chooser: Callable[[list[dict]], str] | None = None,
+    wait_for_mcp: bool = False,
 ) -> WrightRuntime:
+    """Build one session's runtime.
+
+    ``wait_for_mcp``: a run that answers one prompt waits for slow MCP servers;
+    a session a person opened starts and takes their tools up when they arrive.
+    """
     load_env()
 
     requested_model = config.model
@@ -760,15 +768,16 @@ def assemble_runtime(
             ignored_project_mcp,
         )
     try:
+        # Entries that cannot be used are included, so the interfaces list them with what to fix.
         mcp_configs = load_mcp_configs(mcp_paths)
-        supplied = parse_mcp_servers(config.mcp_servers)
+        supplied = parse_mcp_servers(config.mcp_servers, include_invalid=True)
         names = {server.name for server in supplied}
         mcp_manager = McpManager(
             [*(server for server in mcp_configs if server.name not in names), *supplied],
             artifact_store=artifact_store,
         )
         opened.mcp_manager = mcp_manager
-        mcp_tools = mcp_manager.start()
+        mcp_tools = mcp_manager.start(wait=None if wait_for_mcp else START_WAIT)
     except Exception:
         abort_assembly()
         raise
@@ -804,14 +813,14 @@ def assemble_runtime(
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
     active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, router)
 
-    # defer_to_model 只推迟 MCP 工具的 schema 暴露。McpManager.start() 已经
-    # 在启动时连接服务器并发现工具，这里不是延迟初始化。
+    # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
+    # 连得慢的服务器和之后的工具变化由 SessionMcpTools 在两次模型请求之间补进来。
     # 设置里关掉的工具在这里就去掉，子 Agent 不会拿到主 Agent 没有的工具。
     assembled_base = [
         tool
         for tool in (
             *active_base_tools,
-            *(replace(tool, defer_to_model=True) for tool in mcp_tools),
+            *SessionMcpTools.deferred(mcp_tools),
             *knowledge_tools,
         )
         if tool.name not in settings.tools.disabled
@@ -894,7 +903,14 @@ def assemble_runtime(
         permissions=permissions,
     )
 
-    prepared = prepare_model_tools(session_state, [tool for tool in tools if tool.name not in settings.tools.disabled])
+    tools = [tool for tool in tools if tool.name not in settings.tools.disabled]
+    prepared = prepare_model_tools(session_state, tools)
+    # The general tools come first in both lists; build_agent_tools starts from assembled_base.
+    session_mcp = SessionMcpTools(
+        mcp_manager, session_state, base=assembled_base, tools=tools,
+        slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
+        disabled=settings.tools.disabled,
+    )
     role_instruction = get_role_instruction(config.mode)
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
@@ -942,6 +958,7 @@ def assemble_runtime(
         project_instructions=project_instructions,
         request_log=request_log,
         summary_at=_summary_watermark(settings.llm),
+        tool_source=session_mcp,
     )
     bind_root_checkpoint(agent)
 

@@ -189,6 +189,10 @@ class SessionService:
         permissions = getattr(runtime, "permissions", None)
         if permissions is not None and permissions.policy_updated is None:
             permissions.policy_updated = lambda owner_id, payload: self.publisher.publish("session.policy_updated", payload)
+        manager = getattr(runtime, "mcp_manager", None)
+        if manager is not None:
+            # Servers connect late, drop out and come back on their own.
+            manager.on_change = lambda: self.publisher.publish("session.mcp_updated", {"mcp_servers": self.mcp_servers()})
         self.interactions = runtime.interaction_broker
         self._lock = threading.RLock()
         self._commands: set[str] = set()
@@ -902,6 +906,20 @@ class SessionService:
             rows = self.mcp_servers()
         self.publisher.publish("session.mcp_updated", {"mcp_servers": rows})
         return rows
+
+    def reconnect_mcp_server(self, name: str) -> list[dict[str, Any]]:
+        """Connect a server again. Returns at once; its new state follows as ``session.mcp_updated``."""
+        with self._lock:
+            self._require_accepting_input()
+            row = next((item for item in self.mcp_servers() if item["name"] == name), None)
+            if row is None:
+                raise SessionServiceError(f"unknown MCP server: {name}")
+            if row["reason"] == "config":
+                raise SessionServiceError(f"{row['error']}. Correct the file, then start a new session")
+            if row["status"] in {"connected", "disabled"} and not self.runtime.agent_idle.is_set():
+                raise SessionServiceError("a turn is still executing; reconnect MCP servers when the session is idle")
+        self.runtime.mcp_manager.reconnect(name, wait=False)
+        return self.mcp_servers()
 
     def skills(self) -> list[dict[str, Any]]:
         """Every skill on disk and whether the model is offered it."""

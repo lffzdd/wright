@@ -742,6 +742,28 @@ describe("SettingsPage tools", () => {
     expect(screen.getByRole("button", { name: "Authorize" })).toBeTruthy();
   });
 
+  it("connects the open session again once a failed server passes its check", async () => {
+    const row = {
+      name: "docs", scope: "user" as const, transport: "stdio" as const, command: "npx", args: [], url: "",
+      env: [], headers: [], enabled: true, problem: null, shadowed: false, active: true,
+    };
+    const calls = stubServer({ mcp: [mcp([row])], mcpCheck: [
+      { status: "failed", tool_count: 0, log: [], error: "exited with code 1" },
+      { status: "connected", tool_count: 3, log: [] },
+    ] });
+    render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId={null}
+      liveMcp={{ id: "live", servers: [{ name: "docs", status: "failed", tool_count: 0, error: "exited with code 1" }] }} />);
+    openSection("MCP servers");
+    const reconnects = () => writes(calls).filter((item) => item.url.includes("/sessions/")).map((item) => item.url);
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    await screen.findByRole("button", { name: "Retry" });
+    expect(reconnects()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(reconnects()).toEqual(["/api/v1/sessions/live/mcp/docs/reconnect"]));
+  });
+
   it("offers a contextual Trust project button only on untrusted project MCP cards", async () => {
     const confirm = vi.fn(() => true);
     vi.stubGlobal("confirm", confirm);

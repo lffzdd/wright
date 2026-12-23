@@ -15,7 +15,7 @@ from wright.domain.model.tool_definition import Tool
 from wright.domain.policy import ToolAccess
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.storage.artifacts import ArtifactStore
-from wright.infrastructure.tools.mcp_client import _to_tool_result
+from wright.infrastructure.tools.mcp_result import to_tool_result
 
 
 @pytest.mark.parametrize("data,media_type", [
@@ -25,7 +25,7 @@ from wright.infrastructure.tools.mcp_client import _to_tool_result
 ], ids=["not-an-image", "truncated", "wrong-mime"])
 def test_mcp_rejects_invalid_or_mislabeled_image_without_storing_it(tmp_path, data, media_type):
     store = ArtifactStore(tmp_path / "artifacts")
-    result = _to_tool_result(SimpleNamespace(
+    result = to_tool_result(SimpleNamespace(
         content=[SimpleNamespace(type="image", data=base64.b64encode(data).decode(), mimeType=media_type)],
         isError=False,
     ), artifact_store=store)
@@ -88,7 +88,7 @@ def test_agent_tool_images_reach_provider_and_survive_checkpoint(tmp_path, trans
         })
 
     def report(_args, runtime):
-        return _to_tool_result(SimpleNamespace(
+        return to_tool_result(SimpleNamespace(
             content=[SimpleNamespace(type="image", data=encoded, mimeType="image/png")],
             structuredContent={"count": 2}, isError=False,
         ), artifact_store=store, run_id=runtime.capabilities.scope.run_id, call_id=runtime.tool_call_id)

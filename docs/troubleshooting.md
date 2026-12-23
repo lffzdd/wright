@@ -19,6 +19,7 @@ Start with `wright --doctor`. It checks the installation, settings, model creden
 
 ## Something is missing
 
+- **MCP tools.** Enter `/mcp` to see why a server is not usable and what to do. See [MCP servers](mcp.md#see-the-state-and-connect-again).
 - **Local edits.** An isolated worktree starts from `HEAD`. Check the session directory before changing files.
 - **Model requests.** Check [logging.request_days](configuration.md). Increasing retention cannot recover expired requests.
 - **New skill or memory.** Verify its project and start a fresh session. For skills, check that the folder matches the name in [SKILL.md](skills.md).

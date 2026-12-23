@@ -21,7 +21,7 @@ from wright.infrastructure.runtime import LocalExecutionBackend
 from wright.infrastructure.storage.artifacts import ArtifactStore
 from wright.infrastructure.tools.command import execute_command
 from wright.infrastructure.tools.file import read_file_tool
-from wright.infrastructure.tools.mcp_client import _to_tool_result
+from wright.infrastructure.tools.mcp_result import to_tool_result
 
 
 def _png_base64():
@@ -68,12 +68,12 @@ def test_mcp_result_preserves_structured_content_images_and_errors():
         content=[SimpleNamespace(type="text", text="hello"), image],
         structuredContent={"count": 2}, isError=False,
     )
-    converted = _to_tool_result(result)
+    converted = to_tool_result(result)
     assert converted.ok
     assert converted.data["structured_content"] == {"count": 2}
     assert converted.content[1]["type"] == "image"
 
-    failed = _to_tool_result(SimpleNamespace(content=[SimpleNamespace(type="text", text="bad")], structuredContent={"code": "x"}, isError=True))
+    failed = to_tool_result(SimpleNamespace(content=[SimpleNamespace(type="text", text="bad")], structuredContent={"code": "x"}, isError=True))
     assert not failed.ok
     assert failed.data["structured_content"] == {"code": "x"}
 
@@ -85,7 +85,7 @@ def test_mcp_image_is_managed_as_an_artifact_not_kept_as_base64(tmp_path):
         structuredContent=None,
         isError=False,
     )
-    converted = _to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
+    converted = to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
     assert converted.ok
     assert len(converted.artifacts) == 1
     assert "data" not in converted.content[0]
@@ -102,7 +102,7 @@ def test_mcp_error_keeps_registered_artifacts_as_diagnostics(tmp_path):
         structuredContent={"code": "partial"},
         isError=True,
     )
-    converted = _to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
+    converted = to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
     assert not converted.ok
     assert converted.data["structured_content"] == {"code": "partial"}
     assert len(converted.artifacts) == 1
@@ -110,7 +110,7 @@ def test_mcp_error_keeps_registered_artifacts_as_diagnostics(tmp_path):
 
 def test_mcp_unsupported_image_type_is_explicit_and_not_stored(tmp_path):
     store = ArtifactStore(tmp_path / "managed")
-    converted = _to_tool_result(
+    converted = to_tool_result(
         SimpleNamespace(
             content=[SimpleNamespace(type="image", data="aGVsbG8=", mimeType="image/svg+xml")],
             structuredContent=None, isError=False,
@@ -127,7 +127,7 @@ def test_agent_mcp_artifact_survives_checkpoint_and_is_readable(tmp_path):
 
     def fake_mcp(_args, runtime):
         scope = runtime.capabilities.scope if runtime.capabilities else None
-        return _to_tool_result(
+        return to_tool_result(
             SimpleNamespace(
                 content=[
                     SimpleNamespace(type="text", text="count: 2"),

@@ -51,6 +51,16 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 - Changes 面板区分 Git 变更和会话写入，详见[变更审阅契约](changes-contract.md)。
 - 共用同一执行目录的会话复用同一个 `ApplicationHost`，job 定义仍各自独立。
 
+## MCP 服务器状态
+
+- 服务器状态变化时发布 `session.mcp_updated`，每行带 `status`、`error`、`reason`（短代码，界面据此给出
+  处理建议）和 `notes`（被略过的工具）。Context 面板据此更新，不轮询。
+- `POST /api/v1/sessions/<session>/mcp/<name>/reconnect` 立即返回，结果随后由同一事件送达。
+  正在执行回合时只能重连没连上的服务器。
+- 设置页的“检查连接”用单独的连接；检查通过后，如果当前会话里这个服务器没连上，页面再让会话重连。
+- 设置页读到的 `args` 和 `url` 里，凭据显示为 `[redacted]`。保存时原样送回的遮罩换回文件里的值；
+  对不上时要求重新输入，不会把遮罩写进文件。
+
 ## MCP 图片产物
 
 MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkpoint 只保存引用，不保存 base64。

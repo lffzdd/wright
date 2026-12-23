@@ -31,6 +31,7 @@ _IMMEDIATE = {
     "/permission": "permission",
     "/ref": "reference",
     "/doc": "document",
+    "/mcp": "mcp",
     "/env": "environment",
     "/environment": "environment",
     "/close": "close",
@@ -107,6 +108,8 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     if action.name == "document":
         path_text, data = _read_user_file(action.argument)
         return service.add_document(service.session_id, path_text, data)
+    if action.name == "mcp":
+        return _mcp(service, action.argument)
     if action.name == "environment":
         summary = service.summary()
         return {
@@ -116,6 +119,21 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
             "fixed": True,
         }
     raise ValueError(f"unsupported control {action.name}")
+
+
+def _mcp(service: Any, argument: str) -> dict[str, Any]:
+    """List the MCP servers, or turn one on or off, or connect it again."""
+    if not argument:
+        return {"mcp_servers": service.mcp_servers()}
+    verb, _, name = argument.partition(" ")
+    name = name.strip()
+    if verb not in {"on", "off", "reconnect"} or not name:
+        raise ValueError("use /mcp, /mcp on NAME, /mcp off NAME or /mcp reconnect NAME")
+    if verb == "reconnect":
+        rows = service.reconnect_mcp_server(name)
+    else:
+        rows = service.set_mcp_server(name, verb == "on")
+    return {"mcp_servers": rows}
 
 
 def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:

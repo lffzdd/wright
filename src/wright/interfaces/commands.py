@@ -35,6 +35,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|plan|bypass"),
+        SlashCommand("/mcp", t("tui.command.mcp"), "/mcp [on|off|reconnect NAME]"),
         SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),
         SlashCommand("/doc", t("tui.command.doc"), "/doc PATH"),
         SlashCommand("/env", t("tui.command.env"), "/env"),
@@ -65,6 +66,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return _queue_text(action.argument, result)
     if action.name == "effort":
         return effort_notice(result)
+    if action.name == "mcp":
+        return mcp_text(result["mcp_servers"])
     if action.name == "environment":
         return t(
             "control.environment", environment=result.get("environment"),
@@ -75,6 +78,28 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         listing = "  ".join(f"@{item.get('path')}" for item in paths)
         return t("control.reference", listing=listing) if listing else t("control.reference.none")
     return ""
+
+
+_MCP_ADVICE = frozenset({
+    "config", "command_not_found", "exited", "timeout", "unreachable", "auth_required", "protocol", "lost",
+})
+
+
+def mcp_text(servers: list[dict[str, Any]]) -> str:
+    """Every configured server: its state, why it is not usable, and what to do about it."""
+    if not servers:
+        return t("control.mcp.none")
+    lines = [t("control.mcp")]
+    for server in servers:
+        state = t(f"control.mcp.{server['status']}", count=server["tool_count"])
+        lines.append(f"  {server['name']}  {state}")
+        if server.get("error") and server["status"] != "connected":
+            lines.extend(f"    {line}" for line in str(server["error"]).splitlines())
+        if server.get("reason") in _MCP_ADVICE and server["status"] in {"failed", "auth_required"}:
+            lines.append("    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"]))
+        lines.extend(f"    {note}" for note in server.get("notes") or ())
+    lines.append(t("control.mcp.usage"))
+    return "\n".join(lines)
 
 
 def _queue_text(wanted: str, result: dict[str, Any]) -> str:
@@ -114,4 +139,4 @@ def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "session_commands"]
+__all__ = ["control_text", "help_text", "mcp_text", "session_commands"]

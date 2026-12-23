@@ -99,7 +99,32 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 
 代价是模型仍能看到被禁止工具的名字，偶尔会去试一次；安全性不受影响。关掉 server
 也不再省掉它的占位 token（MCP 页的 token 数照实计入）。于是 `tools` 在整个会话里
-保持逐字节不变。
+保持逐字节不变，唯一的例外是 MCP server 的工具真的变了。
+
+## MCP server 的工具可以中途变化
+
+连得慢的 server 不拖住会话启动（`START_WAIT`），之后连上、断线重连后工具不同，或收到
+`tools/list_changed` 时，`composition/mcp_tools.py` 的 `SessionMcpTools` 在两次模型请求
+之间换上新列表，从不在一次请求或一批工具调用中间换：
+
+- 只有名称、描述或 schema 真的变了才换，所以断线重连不影响缓存；换一次就损失一次缓存。
+- MCP 工具放回原来的位置，设置里关掉的工具仍然去掉，子 Agent 从同一份列表开始。
+  已在运行的子 Agent 不会中途换。
+- 有 server 连不上时，请求末尾有临时提醒 `<mcp-servers-unavailable>`，只含配置里的名字和
+  Wright 自己的状态词。server 给出的错误文字只给用户看，不进请求。
+
+server 给的 schema 不合法或含远程 `$ref` 时，发给模型的是不限制参数的对象，参数由 server
+自己检查。校验参数时从不联网取 `$ref`。权限和审批不受影响，仍按真实工具名执行。
+
+## MCP 调用的取消和重连
+
+`infrastructure/tools/mcp_connection.py` 的 `McpConnection` 为每个 server 保持一条连接：
+
+- 超时和用户停止都会发 `notifications/cancelled`（SDK 不会自己发），并立即返回。
+- 连接断开后，下一次调用先重连。只有确定请求没有送达时才重发一次；可能已送达的调用报告失败，
+  由模型决定是否重试，避免重复产生副作用。
+- 本地 server 在自己的进程组里运行，关闭会话时结束整个组。stdout 上的杂讯丢弃，stderr 只留
+  末尾一段，用来说明启动失败的原因。
 
 旧 checkpoint 里的 `active_deferred_tools` 字段在加载时忽略。
 
@@ -137,7 +162,7 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 
 - `tools` 按会话固定的顺序编码为 `name`/`description`/`input_schema`，不发 `strict`；
   延迟工具照样只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
-  `call_tool` 调用，请求里的工具数组整个会话不变。交互模式和 MCP 开关的临时提醒
+  `call_tool` 调用，请求里的工具数组只在 MCP server 的工具真的变了时才变。交互模式和 MCP 开关的临时提醒
   排在历史断点之后，不影响缓存。
 - 第一条 system 消息成为顶层 `system`；连续的 `role=tool` 合成一条带 `tool_result`
   的 user 消息，工具图片放在同一条消息里。

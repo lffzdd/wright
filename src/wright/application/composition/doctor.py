@@ -15,6 +15,7 @@ from pathlib import Path
 from ... import __version__
 from ...core.paths import agent_directories, wright_home
 from ...domain.gateway.mcp_config import McpConfigUnreadable
+from ...domain.model.mcp import mcp_entry_problem, mcp_transport
 from ...domain.model.settings import SettingsError
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
@@ -101,9 +102,20 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
     names: set[str] = set()
     for scope in ("user", "project"):
         try:
-            names.update(store.servers(scope))
+            servers = store.servers(scope)
         except McpConfigUnreadable as exc:
             yield ERROR, str(exc)
+            continue
+        names.update(servers)
+        for name, entry in servers.items():
+            where = f"{store.path(scope)}: mcpServers.{name}"
+            problem = mcp_entry_problem(entry)
+            if problem is not None:
+                yield WARNING, f"{where}: {problem}"
+            elif mcp_transport(entry) == "stdio" and entry.get("enabled") is not False:
+                command = entry["command"]
+                if shutil.which(command, path=(entry.get("env") or {}).get("PATH")) is None:
+                    yield WARNING, f"{where}: command not found: {command}"
     yield OK, f"{len(names)} servers configured (not contacted)"
 
 

@@ -32,16 +32,19 @@ def project_mcp_servers(
     """
     # Schemas carry API-safe aliases; ``tool_names`` maps them back.
     aliases = tool_names or {}
+    servers = list(servers)
+    known = [str(server.get("name") or "") for server in servers]
     by_server: dict[str, list[Mapping[str, Any]]] = {}
     for schema in tool_schemas:
         alias = _schema_name(schema)
-        server = mcp_server_of(aliases.get(alias, alias))
+        server = mcp_server_of(aliases.get(alias, alias), known)
         if server is not None:
             by_server.setdefault(server, []).append(schema)
     rows = []
     for server in servers:
         name = str(server.get("name") or "")
-        connected = server.get("status") == "connected"
+        # A server that dropped out keeps its tools: the next call connects again.
+        connected = server.get("status") in {"connected", "disconnected"}
         status = "disabled" if connected and name in disabled else str(server.get("status") or "failed")
         # A turned-off server keeps its stubs in the list (the prompt cache
         # survives the toggle), so they still count.
@@ -52,6 +55,9 @@ def project_mcp_servers(
             "tool_count": len(server.get("tools") or ()),
             "tokens": estimate_tools_tokens(list(loaded)) if loaded else 0,
             "error": server.get("error"),
+            # Why, as a short code interfaces have advice for, and tools that were left out.
+            "reason": str(server.get("reason") or ""),
+            "notes": list(server.get("notes") or ()),
             # A server that never connected has nothing to switch on.
             "toggleable": connected,
         })

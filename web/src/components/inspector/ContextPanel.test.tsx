@@ -340,6 +340,30 @@ describe("MCP servers", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("not supported");
   });
 
+  it("says why a server is not usable, what to do, and connects it again", async () => {
+    const onReconnect = vi.fn().mockResolvedValue({});
+    render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false}
+      onReconnectMcp={onReconnect} mcpServers={[
+      { name: "slow", status: "connecting", tool_count: 0 },
+      { name: "files", status: "failed", tool_count: 0, reason: "command_not_found", error: "command not found: npxx" },
+      { name: "typo", status: "failed", tool_count: 0, reason: "config", error: "mcp.json: args must be a list" },
+      { name: "gone", status: "disconnected", tool_count: 3, reason: "lost", error: "closed" },
+      { name: "twice", status: "connected", tool_count: 2, notes: ["left out a second tool named \"echo\""] },
+    ]} />);
+    const items = [...document.querySelectorAll(".mcp-item")].map((item) => item.textContent);
+    expect(items[0]).toBe("slow Connecting…");
+    expect(items[1]).toContain("command not found: npxx");
+    expect(items[1]).toContain("Install the program");
+    expect(items[2]).toContain("args must be a list");
+    expect(items[3]).toContain("3 tools · disconnected, connects again when used");
+    expect(items[4]).toContain("left out a second tool");
+    // A wrong entry is not read again by reconnecting, so it gets no button.
+    expect(screen.getAllByRole("button", { name: /^Reconnect / }).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["Reconnect files", "Reconnect gone"]);
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect files" }));
+    await waitFor(() => expect(onReconnect).toHaveBeenCalledWith("files"));
+  });
+
   it("has no switches for a session that is only being browsed", () => {
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly mcpServers={servers}
       onToggleMcp={vi.fn()} />);

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 # Loaded by the first tool call.
 jsonschema = lazy_module("jsonschema")
+referencing = lazy_module("referencing")
 
 
 def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult | None:
@@ -31,7 +32,9 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
         validator_cls = jsonschema.validators.validator_for(tool.parameters)
         validator_cls.check_schema(tool.parameters)
         errors = sorted(
-            validator_cls(tool.parameters).iter_errors(arguments),
+            # An explicit registry: without one, a $ref to a URL would be fetched
+            # here, before any permission check.
+            validator_cls(tool.parameters, registry=referencing.Registry()).iter_errors(arguments),
             key=_error_sort_key,
         )
     except jsonschema.SchemaError as exc:

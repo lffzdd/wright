@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from ...domain.gateway.skills import ISkillCatalog
     from ...domain.model.session import Session
     from ...domain.model.tool_definition import Tool
+    from .components import ToolSource
 
 
 class AgentPromptManager:
@@ -25,10 +26,12 @@ class AgentPromptManager:
         session_state: Session,
         skills: ISkillCatalog | None = None,
         schema_tools: Sequence[Tool] = (),
+        tool_source: ToolSource | None = None,
     ) -> None:
         self.session_state = session_state
         self.skills = skills
         self.schema_tools = schema_tools
+        self.tool_source = tool_source
         self._catalog: list | None = None
 
     def plan_reminder(self) -> dict | None:
@@ -84,11 +87,9 @@ class AgentPromptManager:
         return {"role": "user", "content": notice} if notice else None
 
     def mcp_reminder(self) -> dict | None:
-        servers = {mcp_server_of(tool.name) for tool in self.schema_tools}
-        off = [
-            name for name in dict.fromkeys(self.session_state.disabled_mcp_servers)
-            if name in servers
-        ]
+        disabled = dict.fromkeys(self.session_state.disabled_mcp_servers)
+        servers = {mcp_server_of(tool.name, disabled) for tool in self.schema_tools}
+        off = [name for name in disabled if name in servers]
         if not off:
             return None
         return {
@@ -98,6 +99,25 @@ class AgentPromptManager:
                 + ", ".join(off)
                 + ". Their tools (mcp__<server>__*) are refused; do not call them."
                 "</mcp-servers-off>"
+            ),
+        }
+
+    def mcp_unavailable_reminder(self) -> dict | None:
+        """Why a configured server's tools are missing, so the model says so instead of guessing.
+
+        Only names from the user's configuration and Wright's own words: error
+        texts come from the server and stay out of the request.
+        """
+        missing = self.tool_source.unavailable() if self.tool_source is not None else []
+        if not missing:
+            return None
+        words = {"connecting": "still connecting", "auth_required": "needs sign-in", "failed": "failed to connect"}
+        listing = ", ".join(f"{name} ({words.get(status, status)})" for name, status in missing)
+        return {
+            "role": "user",
+            "content": (
+                f"<mcp-servers-unavailable>{listing}. Their tools cannot be used now. Only if the task needs one, "
+                "tell the user; /mcp shows the reason.</mcp-servers-unavailable>"
             ),
         }
 
@@ -115,6 +135,9 @@ class AgentPromptManager:
         mcp = self.mcp_reminder()
         if mcp is not None:
             reminders.append(mcp)
+        unavailable = self.mcp_unavailable_reminder()
+        if unavailable is not None:
+            reminders.append(unavailable)
         mode = self.mode_reminder()
         if mode is not None:
             reminders.append(mode)

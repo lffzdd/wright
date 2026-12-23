@@ -70,7 +70,8 @@ const LEGACY_GROUPS: Record<string, ContextGroup> = {
 const groupOf = (category: ContextCategory): ContextGroup => category.group ?? LEGACY_GROUPS[category.id] ?? "conversation";
 
 export function ContextPanel({
-  breakdown, usage, historyOnly, model, mcpServers, onCommand, onToggleMcp, onShowCall, onShowMessage, loadDetail,
+  breakdown, usage, historyOnly, model, mcpServers, onCommand, onToggleMcp, onReconnectMcp,
+  onShowCall, onShowMessage, loadDetail,
   loadRequest, sessionId, loadSkills, onToggleSkill,
 }: {
   breakdown?: ContextBreakdown | null;
@@ -81,6 +82,7 @@ export function ContextPanel({
   /** Puts a slash command in the composer; the person still sends it. */
   onCommand?: (command: string) => void;
   onToggleMcp?: (name: string, enabled: boolean) => Promise<unknown>;
+  onReconnectMcp?: (name: string) => Promise<unknown>;
   /** Scrolls the conversation to a tool call. */
   onShowCall?: (callId: string) => void;
   /** Scrolls the conversation to a reply or reasoning, else to the turn's prompt. */
@@ -244,6 +246,7 @@ export function ContextPanel({
       </dl>
     </section>}
     {servers.length > 0 && <McpSection servers={servers} onToggle={historyOnly ? undefined : onToggleMcp}
+      onReconnect={historyOnly ? undefined : onReconnectMcp}
       onShow={openRequest && categories.some((item) => item.id === "mcp_schemas") ? (name) => setRequest({ focus: `mcp:${name}` }) : undefined} />}
     {loadSkills && !historyOnly ? <SkillsSection load={loadSkills} onToggle={onToggleSkill}
       loaded={new Set((categories.find((item) => item.id === "loaded_skills")?.items ?? []).map((item) => item.label))} /> : null}

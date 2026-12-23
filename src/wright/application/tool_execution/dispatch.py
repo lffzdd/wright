@@ -161,6 +161,11 @@ class ToolDispatchService:
             )
         self.executor = executor or ConcurrentToolExecutor(journal=execution_journal)
 
+    def replace_tools(self, tools: list[Tool], snapshot: CapabilitySnapshot) -> None:
+        """Serve another tool list from the next batch on. Call it between batches only."""
+        self.tool_registry = {tool.name: tool for tool in tools}
+        self.capability_snapshot = snapshot
+
     def bind_run(
         self,
         assembly: CapabilityAssembly,
@@ -277,7 +282,7 @@ class ToolDispatchService:
         if mcp_tool_enabled(name, getattr(self.session, "disabled_mcp_servers", ())):
             return None
         return ToolResult.fail(
-            f"MCP server {mcp_server_of(name)!r} is turned off for this conversation",
+            f"MCP server {mcp_server_of(name, self.session.disabled_mcp_servers)!r} is turned off for this conversation",
             data={"reason_code": "mcp.server_disabled"},
         )
 

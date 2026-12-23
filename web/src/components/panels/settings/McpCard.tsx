@@ -76,7 +76,11 @@ const MCP_STATUS_TONE: Record<string, string> = {
   auth_required: "warning",
   failed: "danger",
   checking: "busy",
+  connecting: "busy",
+  disconnected: "warning",
 };
+
+const MCP_DOWN = new Set(["failed", "auth_required", "disconnected"]);
 
 /** Shorten standalone absolute paths for the card preview only. */
 function shortCommandPart(value: string, index: number): string {
@@ -118,7 +122,12 @@ function McpServerCard({
   const connect = (authenticate: boolean) => {
     void run(async () => {
       setResult(null);
-      setResult(await check(server.scope, server.name, authenticate));
+      const checked = await check(server.scope, server.name, authenticate);
+      setResult(checked);
+      // The check used its own connection; the open session still holds the one that failed.
+      if (live && checked.status === "connected" && sessionServer && MCP_DOWN.has(sessionServer.status)) {
+        await api.reconnectMcpServer(live.id, server.name);
+      }
     });
   };
   const connectRef = useRef(connect);

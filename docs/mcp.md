@@ -13,3 +13,43 @@ MCP servers add tools to a session. A local server command runs software on your
 ## Project configuration
 
 Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. If connection fails, check executable paths and authentication before retrying.
+
+## Slow servers and long calls
+
+A session you open waits up to 5 seconds for its servers. A slower one keeps connecting, and its tools are offered from the next model request after it is ready. A `wright -p` run waits for every server. Two optional fields of an entry, both in seconds, change the limits:
+
+```json
+{
+  "mcpServers": {
+    "browser": {
+      "command": "npx",
+      "args": ["-y", "some-mcp-server"],
+      "startup_timeout": 120,
+      "timeout": 300
+    }
+  }
+}
+```
+
+- `startup_timeout`: how long connecting may take (30 by default). Raise it when the first start downloads a package.
+- `timeout`: how long one tool call may take (60 by default).
+
+When a call takes too long or you stop the turn, Wright tells the server to cancel it. If a server crashes, the call in progress fails and the next one connects again. Wright does not repeat a call that may have reached the server.
+
+## See the state and connect again
+
+`/mcp` in the CLI and TUI lists every server, why it is not usable and what to do. The web console shows the same in the **Context** panel.
+
+- `/mcp off NAME` and `/mcp on NAME` turn a connected server off and on for this session.
+- `/mcp reconnect NAME` connects again. Changes to `mcp.json` need a new session.
+- `wright --doctor` checks the files without starting a server and names the entry and field that are wrong.
+
+| Message | What to do |
+| --- | --- |
+| command not found | Install the program, or write its full path in `command`. |
+| exited with code N | Read what the server printed, shown below the message. A missing key in `env` is common. |
+| no answer within Ns | Connect again. If it is always slow, raise `startup_timeout`. |
+| cannot reach URL | Check `url` and that the server is running. |
+| needs sign-in | Sign in from **Settings → MCP servers**, or correct the token. |
+
+Values that look like credentials in `env`, `headers`, `args` and `url` are replaced with `[redacted]` in errors, results and settings. The replacement goes by the field name and the shape of the value, so keep credentials in `env` or `headers` under a name such as `API_KEY`.

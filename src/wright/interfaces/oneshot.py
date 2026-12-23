@@ -106,7 +106,7 @@ def run_once(args: argparse.Namespace) -> int:
         directory = SessionDirectory(
             workspace, base_args=args,
             # Due schedules belong to a host that stays open, not to this run.
-            assemble=partial(assemble_runtime, start_automation=False),
+            assemble=partial(assemble_runtime, start_automation=False, wait_for_mcp=True),
         )
         opened = directory.open(
             environment=args.environment, model=config.model, resume=args.resume,
