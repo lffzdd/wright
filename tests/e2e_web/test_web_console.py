@@ -93,8 +93,8 @@ def test_finished_sessions_never_block_a_new_task(stack, console):
     for index in range(5):
         console.new_task()
         stack.script([{"content": f"answer {index}", "finish_reason": "stop"}])
-        console.send(f"filler {index}", wait_ms=2500)
-        assert f"answer {index}" in console.timeline()
+        console.send(f"filler {index}", wait_ms=0)
+        console.page.locator("main").get_by_text(f"answer {index}").first.wait_for(timeout=20_000)
     sessions = console.sessions()
     assert sum(1 for item in sessions if item.get("active")) <= 4
     assert not any(item["session_id"] == "open_requests" for item in sessions)
