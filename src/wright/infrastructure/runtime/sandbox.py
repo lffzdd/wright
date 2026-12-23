@@ -127,11 +127,13 @@ def sandbox_status() -> dict:
 
 
 def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = ()) -> list[str]:
+               egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = (),
+               reachable: tuple[int, ...] = ()) -> list[str]:
     """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network.
 
     ``listeners`` are (port, descriptor) pairs of host sockets the launcher relays to the
-    command's own servers.
+    command's own servers. ``reachable`` are ports of this computer that the
+    launcher offers on the command's own localhost.
     """
     program = _provider()
     readable, writable = profile_paths(grant)
@@ -210,7 +212,7 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     if egress is not None:
         socket_path, filter_path, launcher = egress
         shell = [_interpreter(), "-I", "-S", str(launcher), str(NAMESPACE_EGRESS_PORT), str(socket_path),
-                 str(filter_path), *(f"{port}={descriptor}" for port, descriptor in listeners), "--", *shell]
+                 str(filter_path), *(f"{port}={descriptor}" for port, descriptor in listeners), *map(str, reachable), "--", *shell]
     return [*argv, "--", *shell]
 
 
@@ -305,9 +307,10 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         profile.append('(allow network-bind network-inbound (local ip "localhost:*"))')
         profile.append('(allow network-outbound (remote ip "localhost:*"))')
     else:
-        # Approved one by one: other programs' ports stay out of reach.
+        # Only what this command declared and what the session's commands serve.
         for port in grant.listen_ports:
             profile.append(f'(allow network-bind network-inbound (local ip "localhost:{int(port)}"))')
+        for port in (*grant.listen_ports, *(grant.reachable_ports if egress_port is not None else ())):
             profile.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
     script = bash_launch_script(command, scratch, cwd_file)
     return [program, "-p", "\n".join(profile), "/bin/bash", "--noprofile", "--norc", "-c", script]
@@ -364,6 +367,22 @@ def egress_socket_filter() -> bytes:
     jump = [(0x15, len(body), 0, socket_nr)]
     instructions = [*head, *jump, *body, *socket_check]
     return b"".join(struct.pack("<HBBI", *instruction) for instruction in instructions)
+
+
+class _OwnServers:
+    """Lets a command through to the servers of its session; everything else is up to the usual decider."""
+
+    def __init__(self, decider: EgressDecider, ports: frozenset[int]):
+        self._decider, self._ports = decider, ports
+
+    def _own(self, host: str, port: int) -> bool:
+        return port in self._ports and host in {"127.0.0.1", "localhost", "::1"}
+
+    def decide(self, host: str, port: int, *, private: bool) -> bool:
+        return self._own(host, port) or self._decider.decide(host, port, private=private)
+
+    def still_allowed(self, host: str, port: int, *, private: bool) -> bool:
+        return self._own(host, port) or self._decider.still_allowed(host, port, private=private)
 
 
 # Linux parent-death signals belong to the spawning thread. Tool workers are
@@ -450,6 +469,9 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 argv[1:1] = ["--seccomp", str(descriptor.fileno())]
                 return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),)), None
         filter_path.write_bytes(egress_socket_filter())
+        # A command that serves on a port takes it over inside its namespace.
+        reachable = tuple(port for port in grant.reachable_ports if port not in (*grant.listen_ports, NAMESPACE_EGRESS_PORT))
+        decider = _OwnServers(decider, frozenset(reachable)) if reachable else decider
         launcher = bridge / "launcher.py"
         shutil.copyfile(Path(__file__).with_name("sandbox_launcher.py"), launcher)
         lease = open_unix_lease(decider, bridge / "proxy.sock")
@@ -462,7 +484,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
             listeners.append((port, listen_on_loopback(port)))
         descriptors = tuple((port, listener.fileno()) for port, listener in listeners)
         argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher),
-                          listeners=descriptors)
+                          listeners=descriptors, reachable=reachable)
         return _spawn(argv, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors)), lease
     except BaseException:
         if lease is not None:

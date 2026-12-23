@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.runtime_helpers import free_port
+from wright.core.local_ports import port_open_to_network, port_serves
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime.local import LocalExecutionBackend
@@ -230,8 +231,6 @@ def test_local_servers_need_the_setting(sandbox, enabled, policy, own, mode):
 @proxy_only
 def test_a_command_serves_on_its_approved_port_only(sandbox):
     """The browser reaches the approved port; other ports stay closed in both directions."""
-    from wright.core.local_ports import port_open_to_network, port_serves
-
     backend, grant, workspace, *_ = sandbox
     port = free_port()
     with socket.create_server(("127.0.0.1", 0)) as other:
@@ -264,6 +263,40 @@ http.server.HTTPServer(("127.0.0.1", {port}), Page).serve_forever()
     while port_serves(port) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not port_serves(port)
+
+
+@proxy_only
+def test_a_later_command_reaches_the_servers_of_the_session_only(sandbox):
+    backend, grant, workspace, *_ = sandbox
+    own, other = free_port(), free_port()
+    (workspace / "serve.py").write_text(f"""
+import http.server
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"from the server")
+    def log_message(self, *args): pass
+http.server.HTTPServer(("127.0.0.1", {own}), Page).serve_forever()
+""")
+    server = backend.start_shell(command(workspace / "serve.py"), cwd=grant.cwd, grant=replace(grant, listen_ports=(own,)),
+                                 egress=AllowHosts())
+    try:
+        deadline = time.monotonic() + 15
+        while not port_serves(own) and server.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with socket.create_server(("127.0.0.1", other)):
+            client = (backend, replace(grant, reachable_ports=(own,)), workspace)
+            code, output, _ = run_script(client, f"""
+import socket, urllib.request
+print(urllib.request.urlopen("http://localhost:{own}/", timeout=5).read().decode())
+try:
+    socket.create_connection(("127.0.0.1", {other}), timeout=2).close()
+    print("reached another program")
+except OSError:
+    print("nothing else")
+""", egress=AllowHosts())
+        assert code == 0 and "from the server" in output and "nothing else" in output, output
+    finally:
+        server.terminate()
 
 
 def test_python_programs_that_guess_file_types_start(sandbox):

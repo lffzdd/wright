@@ -460,15 +460,13 @@ class AuthorizationWorkflow:
             elif remember_rule.kind == "network":
                 resource_scope = f"{', '.join(remember_rule.methods)} {remember_rule.scheme}://{remember_rule.host}:{remember_rule.port}"
             elif remember_rule.kind == "shell":
-                resource_scope = " · ".join((remember_rule.pattern, remember_rule.cwd, *(f"localhost:{port}" for port in remember_rule.ports)))
+                resource_scope = f"{remember_rule.pattern} · {remember_rule.cwd}"
             candidates = [("publication" if remember_rule.kind == "publication" else "rule", remember_rule, resource_scope)]
             if remember_rule.kind == "network":
                 path = urlsplit(next((str(item.declaration.value) for item in targets if item.declaration.kind == "url"), "")).path or "/"
                 path_rule = replace(remember_rule, path=path, path_match="exact")
                 candidates.insert(0, ("network_path", path_rule, f"{', '.join(path_rule.methods)} {path_rule.display_target(cwd.value)}"))
-            # Allowing the program would not cover the port, so that is not offered with one.
-            serves = bool(remember_rule.ports)
-            if remember_rule.kind == "shell" and executable and not serves:
+            if remember_rule.kind == "shell" and executable:
                 argv = direct_command_argv(subject, dialect=command_dialect(cwd.value))
                 if argv:
                     command_rule = PermissionRule(tool_name, kind="command", argv=(executable,), command_match="executable", cwd=cwd.value, sandbox_key=remember_rule.sandbox_key, execution_mode=self.resolver.execution_mode, operations=("shell",), executable_target=executable_target)
@@ -481,10 +479,10 @@ class AuthorizationWorkflow:
                             and argv[1] in {"status", "diff", "log", "show", "rev-parse", "ls-files"}):
                         prefix = replace(command_rule, argv=(executable, argv[1]), command_match="argv_prefix")
                         candidates.append(("command_prefix", prefix, prefix.describe()))
-            if remember_rule.kind == "shell" and len(missing_command_rules) == 1 and not serves:
+            if remember_rule.kind == "shell" and len(missing_command_rules) == 1:
                 only = missing_command_rules[0]
                 candidates.append(("command_executable", only, only.describe()))
-            elif remember_rule.kind == "shell" and missing_command_rules and not serves:
+            elif remember_rule.kind == "shell" and missing_command_rules:
                 programs = [rule.argv[0] for rule in missing_command_rules]
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
                     choices.append(PermissionChoice(f"allow_{lifetime}_command_set", label, ", ".join(programs), label, lifetime, "command", ("shell",),

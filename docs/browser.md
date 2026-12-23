@@ -26,12 +26,12 @@ Screenshots appear in the conversation. Select one to see it in full size.
 
 | What | Asked? |
 |---|---|
-| Starting a server on a port | Yes, with the port. You can allow the same command for the conversation or the project |
+| Starting a server on a port | Like any command. The question names the port |
 | Opening, clicking and typing in pages of a server that this conversation started | No |
 | Opening a page of any other program on this computer | Yes, every time, unless you allowed that address |
 | Websites outside this computer | Not supported |
 
-In the `bypass` setting, sandboxed commands may use a port without asking. Pages of other programs are still asked about.
+In the `bypass` setting, sandboxed commands start servers without asking. Pages of other programs are still asked about.
 
 ## What the browser can reach
 

@@ -331,7 +331,7 @@ class AuthorizedExecution:
             if callable(close):
                 close()
 
-    def start_shell(self, command: str) -> ProcessHandle:
+    def start_shell(self, command: str, *, reachable_ports: tuple[int, ...] = ()) -> ProcessHandle:
         """Run the approved command text in a local process.
 
         The platform backend must enforce the immutable sandbox profile.
@@ -346,7 +346,7 @@ class AuthorizedExecution:
                 raise PermissionError("Sandbox resource changed since approval")
         cwd = self.cwd()
         grant = replace(self.grant, cwd=cwd) if self._dynamic_cwd else self.grant
-        grant = self._with_denied_resources(grant)
+        grant = replace(self._with_denied_resources(grant), reachable_ports=reachable_ports)
         if grant.command_argv:
             import shlex
 

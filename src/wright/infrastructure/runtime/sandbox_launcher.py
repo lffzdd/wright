@@ -4,13 +4,15 @@ Runs inside Bubblewrap's private network namespace, where only ``lo``
 exists. It is copied into the command's scratch directory and started with
 the trusted interpreter, so it imports nothing from Wright:
 
-    python -I -S launcher.py PORT SOCKET FILTER [SERVED=FD ...] -- /bin/bash ...
+    python -I -S launcher.py PORT SOCKET FILTER [SERVED=FD | REACHED ...] -- /bin/bash ...
 
 1. listen on 127.0.0.1:PORT inside the namespace;
 2. fork a forwarder that relays each connection to the host proxy's Unix
    SOCKET. The forwarder is non-dumpable and dies with the shell. FD is a
    socket listening on the host's loopback; the forwarder passes what arrives
-   there to the command's own server on port SERVED in the namespace;
+   there to the command's own server on port SERVED in the namespace.
+   REACHED is a port of the host, served by another command of the session:
+   the forwarder listens on it here and asks the proxy for a tunnel;
 3. install the seccomp FILTER on this process (new sockets: AF_INET and
    AF_INET6 only, which here reach only ``lo``; no ptrace, no
    process_vm_*, no io_uring) and exec the command.
@@ -41,6 +43,34 @@ def _to_proxy(socket_path):
     except OSError:
         upstream.close()
         raise
+
+
+def _to_host(target):
+    socket_path, port = target
+    upstream = _to_proxy(socket_path)
+    try:
+        upstream.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        answer = b""
+        # One byte at a time: what follows the headers belongs to the client.
+        while not answer.endswith(b"\r\n\r\n"):
+            byte = upstream.recv(1)
+            if not byte or len(answer) > 65536:
+                raise OSError("the proxy hung up")
+            answer += byte
+        if answer.split(b" ", 2)[1:2] != [b"200"]:
+            raise OSError("the proxy refused")
+        return upstream
+    except OSError:
+        upstream.close()
+        raise
+
+
+def _listen(port):
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", port))
+    listener.listen(64)
+    return listener
 
 
 def _to_server(port):
@@ -96,7 +126,8 @@ def main(argv):
         _fail("launcher usage error")
     separator = argv.index("--")
     port, socket_path, filter_path = int(argv[0]), argv[1], argv[2]
-    served = [tuple(int(part) for part in item.split("=")) for item in argv[3:separator]]
+    served = [tuple(int(part) for part in item.split("=")) for item in argv[3:separator] if "=" in item]
+    reached = [int(item) for item in argv[3:separator] if "=" not in item]
     command = argv[separator + 1:]
     libc = ctypes.CDLL(None, use_errno=True)
     # prctl takes unsigned long arguments; untyped ints could carry garbage
@@ -107,10 +138,8 @@ def main(argv):
         program = handle.read()
     if not program or len(program) % 8:
         _fail("invalid seccomp program")
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind(("127.0.0.1", port))
-    listener.listen(64)
+    listener = _listen(port)
+    others = [(number, _listen(number)) for number in reached]
     parent = os.getpid()
     child = os.fork()
     if child == 0:
@@ -125,10 +154,13 @@ def main(argv):
             for number, descriptor in served:
                 server = socket.socket(fileno=descriptor)
                 threading.Thread(target=_forward, args=(server, _to_server, number), daemon=True).start()
+            for number, other in others:
+                threading.Thread(target=_forward, args=(other, _to_host, (socket_path, number)), daemon=True).start()
             _forward(listener, _to_proxy, socket_path)
         finally:
             os._exit(0)
-    listener.close()
+    for opened in (listener, *(other for _, other in others)):
+        opened.close()
     for _, descriptor in served:
         os.close(descriptor)
     buffer = ctypes.create_string_buffer(program)

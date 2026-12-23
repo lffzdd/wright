@@ -89,6 +89,8 @@ class InvocationGrant:
     shell_files: tuple[ExecutionPath, ...] = ()
     # Ports of this computer the command may listen on.
     listen_ports: tuple[int, ...] = ()
+    # Ports that commands of this session already serve on; this one may connect to them.
+    reachable_ports: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -51,10 +51,10 @@ def commands(tmp_path):
     owner.close()
 
 
-def start(commands, ports, *, timeout=5, process=None, on_start=lambda: None):
+def start(commands, ports, *, timeout=5, process=None, on_start=lambda: None, given=None):
     execution = SimpleNamespace(
         grant=SimpleNamespace(listen_ports=tuple(ports)), cwd=lambda: ".", display_path=str,
-        start_shell=lambda _command: (on_start(), process or Process())[1],
+        start_shell=lambda _command, **options: (on_start(), (given if given is not None else []).append(options), process or Process())[2],
     )
     return commands.execute(
         command="serve", timeout=timeout, run_in_background=False, execution=execution, allow_background=True,
@@ -70,6 +70,15 @@ def test_the_call_returns_once_the_server_answers(commands):
     assert commands.list(scope="session")["commands"][0]["ports"] == [port]
     commands.terminate(outcome.data["command_id"])
     assert commands.served_ports() == frozenset()
+    opened[0].close()
+
+
+def test_a_later_command_is_given_the_ports_served_when_it_starts(commands):
+    port, opened, given = free_port(), [], []
+    first = start(commands, [port], given=given, on_start=lambda: opened.append(socket.create_server(("127.0.0.1", port))))
+    start(commands, [free_port()], timeout=0.3, given=given)
+    assert given == [{}, {"reachable_ports": (port,)}]
+    commands.terminate(first.data["command_id"])
     opened[0].close()
 
 

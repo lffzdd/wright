@@ -120,12 +120,6 @@
 - 什么时候做：用户反映装依赖慢，或频繁遇到缓存写入被拒时
 - 相关：`src/wright/infrastructure/runtime/sandbox_profile.py` 的 `tool_environment`
 
-### 沙箱里的命令连不到自己启动的服务
-- 现状：Agent 启动服务后，用 `curl` 或测试脚本去连这个端口会被沙箱拒绝，只能用浏览器工具检查，或在 `browser_eval` 里用 `fetch()` 发请求
-- 为什么没做：这会放宽沙箱，需要用户先同意。做法可以是只放行本会话正在运行、已经批准过的端口
-- 什么时候做：用户同意后
-- 相关：`src/wright/infrastructure/runtime/sandbox.py`、`src/wright/application/command/execution.py`（`served_ports`）
-
 ## MCP
 
 ### `-p --permission-mode bypass` 不能调用 MCP 工具

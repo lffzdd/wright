@@ -105,9 +105,9 @@ execute_command_tool = Tool(
         "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
         "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
         "scheduled job, which have no background, they are stopped instead. "
-        "To start a server, such as a development server, name the ports it listens on in ports: without that the "
-        "sandbox stops it from listening. The command then runs in the background, the call returns once the "
-        "server answers, and the page can be opened with browser_open. "
+        "To start a server that others should reach, such as a development server, name the ports it listens on in "
+        "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
+        "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
         "Of a large output you get the beginning and the end; read what is left out with "
@@ -127,7 +127,7 @@ execute_command_tool = Tool(
                 "description": (
                     "Ports of this computer the command listens on. Make the program use exactly these (for example "
                     "vite --port 5173 --strictPort) and only localhost, not 0.0.0.0. Start servers that talk to each "
-                    "other in one command, with every port listed. Needs approval; not available on Windows"
+                    "other in one command, with every port listed. Not available on Windows"
                 ),
             },
             "timeout": {

@@ -216,8 +216,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Sandbox Shell network: deny, ask under existing permission rules, or allow public proxy destinations.",
     ),
     SettingSpec(
-        "sandbox.local_servers", "bool", False, env=("WRIGHT_SANDBOX_LOCAL_SERVERS",),
-        description="macOS: sandboxed commands may listen on localhost and reach every service on this computer; one on 0.0.0.0 may be open to your network.",
+        "sandbox.local_servers", "bool", True, env=("WRIGHT_SANDBOX_LOCAL_SERVERS",),
+        description="macOS: sandboxed commands may listen on localhost and reach every service on this computer. Off leaves the ports a command declares and the servers this session started.",
     ),
     SettingSpec(
         "sandbox.shared_tmp", "bool", True, env=("WRIGHT_SANDBOX_SHARED_TMP",),
@@ -368,7 +368,7 @@ class SandboxSettings:
     default_execution: str = "sandbox"
     egress: str = "proxy"
     network_policy: str = "ask"
-    local_servers: bool = False
+    local_servers: bool = True
     shared_tmp: bool = True
 
 

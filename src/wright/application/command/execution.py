@@ -143,7 +143,9 @@ class CommandExecution:
         if active is not None:
             run_id = active.run_id
         try:
-            process = execution.start_shell(command)
+            # A test or a request can reach the server an earlier command runs.
+            served = tuple(sorted(self.served_ports()))
+            process = execution.start_shell(command, **({"reachable_ports": served} if served else {}))
         except FileNotFoundError:
             program = command.split()[0] if command.split() else command
             return CommandOutcome(False, f"command not found: {program}")

@@ -57,9 +57,9 @@ Wright recognizes credentials by their usual locations. A key you keep elsewhere
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
-A server the agent starts for you, such as a development server, needs approval for its port. The agent can then [open its pages](browser.md).
+A server the agent starts for you, such as a development server, is approved like any other command. The question names its port. The agent can then [open its pages](browser.md), and its later commands can connect to it.
 
-On macOS, tests that start a local server fail in the sandbox. Turn on **Settings → Permissions → Local servers** to let sandboxed commands listen on `localhost`. They can then also reach every other service on your computer, so it is off by default.
+On macOS, sandboxed commands can also use `localhost` freely, so tests that start their own servers work. This lets them reach every other service on your computer, such as a database. To limit them to the servers the agent started, turn off **Settings → Permissions → Local servers**.
 
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
 

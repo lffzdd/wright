@@ -1,4 +1,4 @@
-"""Serving on a port of this computer is approved with its port, not with the command alone."""
+"""Serving on a port of this computer is approved like any command; the question names the port."""
 
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
@@ -39,29 +39,16 @@ def test_the_question_names_the_port_and_the_grant_carries_it():
     assert resolve({"command": "echo hi"}, choice="allow_once")[0].grant.listen_ports == ()
 
 
-def test_allowing_the_program_does_not_allow_a_port():
-    (program,) = resolve({"command": SERVE["command"]}, choice="allow_session_command_executable")[0].changes.session_rules
-    assert program.kind == "command" and resolve({"command": SERVE["command"]}, rules=(program,))[0].decision == "allow"
-    result, asked = resolve(SERVE, rules=(program,))
-    assert result.decision == "deny" and asked[0].reason_code == "permission.local_server"
-    # Nor is the program offered: the answer would not cover the next start.
-    assert not any("command" in choice.id for choice in asked[0].choices)
+def test_allowing_the_program_or_the_command_covers_its_servers():
+    for choice in ("allow_session_command_executable", "allow_session_rule"):
+        (rule,) = resolve(SERVE, choice=choice)[0].changes.session_rules
+        again, asked = resolve(SERVE, rules=(rule,))
+        assert again.decision == "allow" and not asked and again.grant.listen_ports == (5173,)
 
 
-def test_a_remembered_server_covers_its_own_ports_only():
-    first, (prompt,) = resolve(SERVE, choice="allow_session_rule")
-    (rule,) = first.changes.session_rules
-    assert rule.ports == ("5173",) and PermissionRule.from_mapping(rule.to_persistent()) == rule
-    assert "localhost:5173" in next(choice for choice in prompt.choices if choice.id == "allow_session_rule").scope
-    again, asked = resolve(SERVE, rules=(rule,))
-    assert again.decision == "allow" and not asked and again.grant.listen_ports == (5173,)
-    for ports in ([8000], [5173, 8000]):
-        assert resolve({**SERVE, "ports": ports}, rules=(rule,))[0].decision == "deny"
-
-
-def test_a_remembered_command_without_a_port_does_not_gain_one():
-    (rule,) = resolve({"command": SERVE["command"]}, choice="allow_session_rule")[0].changes.session_rules
-    assert resolve(SERVE, rules=(rule,))[0].decision == "deny"
+def test_a_rule_saved_with_ports_by_an_earlier_version_still_works():
+    (rule,) = resolve(SERVE, choice="allow_session_rule")[0].changes.session_rules
+    assert PermissionRule.from_mapping({**rule.to_persistent(), "ports": ["5173"]}) == rule
 
 
 def test_modes():

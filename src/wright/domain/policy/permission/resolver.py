@@ -150,21 +150,6 @@ def _sandbox_network(call: _Call) -> _Outcome | None:
     return None
 
 
-def _local_server(call: _Call) -> _Outcome | None:
-    """Listening on a port lets other programs of this computer in, so permission for the command alone is not enough."""
-    if "local_server" not in call.effective.operations or call.context is None:
-        return None
-    if call.mode == "bypass" and call.execution_mode == "sandbox":
-        return None
-    rules = [rule for rule in (*call.session_rules, *(call.settings.allow if call.settings else ()))
-             if rule.kind == "tool" or (rule.kind == "shell" and rule.exact and rule.ports)]
-    if _matches(rules, call.tool_name, call.subject, effect="allow", context=call.context):
-        return None
-    ports = ", ".join(call.context.ports)
-    return ("ask", f"This command wants to serve on this computer's port {ports}", "policy", "permission.local_server",
-            {"ports": ports})
-
-
 def _unknown_effects(call: _Call) -> _Outcome | None:
     if call.effective.operations & {"external_unknown", "unknown"}:
         return "ask", "Unknown or undeclared external effects need approval for this invocation", "policy", "permission.unknown_operation", {}
@@ -260,12 +245,17 @@ def _default(call: _Call) -> _Outcome:
                 {"url": call.subject})
     if call.in_scope and operations <= _DEFAULT_ALLOW:
         return "allow", "The default policy allows in-scope reads and internal queries", "default", "permission.default_allow", {}
+    if "local_server" in operations and call.context is not None:
+        # Approved like any command; the question only says what it will do.
+        ports = ", ".join(call.context.ports)
+        return ("ask", f"This command wants to serve on this computer's port {ports}", "policy", "permission.local_server",
+                {"ports": ports})
     return "ask", "This operation needs approval", "policy", "permission.needs_approval", {}
 
 
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
-_STAGES = (_ceiling, _restrictions, _publication, _git_control, _sandbox_network, _local_server, _unknown_effects,
+_STAGES = (_ceiling, _restrictions, _publication, _git_control, _sandbox_network, _unknown_effects,
            _allow_rules, _read_only_command, _session_temp, _mode_fallback)
 
 
@@ -515,7 +505,7 @@ class PermissionResolver:
             subject.name, arguments, effective_access, resolved, scope
         )
         if "shell" in effective_access.operations and not effective_access.operations & {"network_read", "network_write"}:
-            remember_rule = PermissionRule(subject.name, kind="shell", pattern=access_subject, exact=True, cwd=fixed_cwd.value, sandbox_key=sandbox_key, execution_mode=self.execution_mode, ports=context.ports)
+            remember_rule = PermissionRule(subject.name, kind="shell", pattern=access_subject, exact=True, cwd=fixed_cwd.value, sandbox_key=sandbox_key, execution_mode=self.execution_mode)
 
         if publication is not None:
             remember_rule = PermissionRule.publication_grant(subject.name, publication.destination)
