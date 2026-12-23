@@ -509,6 +509,12 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：用户确认后；也可以只对 Shell 禁止，文件工具仍询问
 - 相关：`src/wright/infrastructure/config/permission_store.py`
 
+### 终端粘贴图片只在 macOS 上读过真实剪贴板
+- 现状：Windows 和 WSL 用 PowerShell 读剪贴板，Linux 用 `wl-paste` 或 `xclip`。这几条命令只按文档写好，测试里用替身程序代替。拖入文件不经过剪贴板，不受影响
+- 为什么没做：开发机没有 Windows 和 Linux 桌面，CI 里也没有可用的剪贴板
+- 什么时候做：有 Windows 11 或 Linux 桌面时，各复制一张截图和一个图片文件试一遍
+- 相关：`src/wright/infrastructure/runtime/clipboard.py`
+
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

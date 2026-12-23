@@ -6,6 +6,7 @@ schedule, an editor or a tool goes to ``SessionService.submit`` as it is.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from ..application.session_runtime.errors import SessionServiceError
@@ -13,12 +14,20 @@ from ..common.errors import coded
 from ..domain.model.session.user_command import typed_command
 
 
-def send_typed(service: Any, text: str, command_id: str, **files: list[Any] | None) -> dict[str, Any]:
-    """Send ``text``. ``files`` are the attachments, documents and references that go with a message."""
+def send_typed(
+    service: Any, text: str, command_id: str, images: Sequence[tuple[str, bytes]] = (), **files: list[Any] | None,
+) -> dict[str, Any]:
+    """Send ``text``. ``files`` are the attachments, documents and references that go with a message.
+
+    ``images`` are names and contents of further attachments, stored now.
+    """
     command = typed_command(text)
     if not command:
+        if images:
+            stored = [str(service.add_attachment(service.session_id, name, data)["id"]) for name, data in images]
+            files["attachment_ids"] = list(dict.fromkeys([*(files.get("attachment_ids") or []), *stored]))
         return service.submit(text, command_id, **files)
-    if any(files.values()):
+    if images or any(files.values()):
         raise coded(
             SessionServiceError("a command after ! takes no files; remove them or send a message"),
             "error.command_takes_no_files",

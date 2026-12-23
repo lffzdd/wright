@@ -44,7 +44,7 @@ CALL_SECONDS = 20.0
 # These may run Git hooks, install a sandbox, read documents or contact servers.
 _SLOW_CALL_SECONDS = 600.0
 _SLOW = frozenset({
-    "add_document", "change_action", "reconnect_mcp_server", "review_action", "rewind", "sandbox", "set_mcp_server", "take_back",
+    "add_attachment", "add_document", "change_action", "reconnect_mcp_server", "review_action", "rewind", "sandbox", "set_mcp_server", "take_back",
     "upload_document",
 })
 # How long a call waits while the session moves to another process.

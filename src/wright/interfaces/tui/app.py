@@ -694,9 +694,10 @@ class WrightTUI(App):
         documents, self._documents = self._documents, []
         self._transcript().mount(block := UserBlock(value))
         self._follow_output()
-        # A prompt of an MCP server is asked for first, which may take a while.
-        if getattr(self.rt.session_state, "history_items", None) is not None or value.lower().startswith(f"/{MCP_TOOL_PREFIX}"):
-            self.run_worker(self._send_elsewhere(self.service, value, documents, block), exit_on_error=False)
+        images = composer.images.of(value)
+        # A prompt of an MCP server is asked for first, which may take a while. So may storing images.
+        if images or getattr(self.rt.session_state, "history_items", None) is not None or value.lower().startswith(f"/{MCP_TOOL_PREFIX}"):
+            self.run_worker(self._send_elsewhere(self.service, value, images, documents, block), exit_on_error=False)
             return
         self._send(self.service, value, documents, block)
 
@@ -721,11 +722,14 @@ class WrightTUI(App):
             self._not_sent(exc, value, documents, block)
         self._refresh_status()
 
-    async def _send_elsewhere(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
+    async def _send_elsewhere(
+        self, service: Any, value: str, images: list[tuple[str, bytes]], documents: list[str], block: UserBlock,
+    ) -> None:
         async with self._sending:  # in the order they were typed
             try:
                 await asyncio.to_thread(
-                    send_typed, service, value, own_command_id(), **({"document_ids": documents} if documents else {}),
+                    send_typed, service, value, own_command_id(), images,
+                    **({"document_ids": documents} if documents else {}),
                 )
             except SessionServiceError as exc:
                 self._not_sent(exc, value, documents, block)

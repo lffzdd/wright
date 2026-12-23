@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
-from ...domain.model.attachment import AttachmentError
+from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
@@ -451,10 +451,9 @@ def process_session_event(
         if dispatch_slash(user_input, rt):
             agent_idle.set()
             return False
-        if not attachment_ids:
-            drafts = getattr(rt, "draft_attachments", None)
-            if drafts is not None:
-                attachment_ids = drafts.consume()
+        drafts = getattr(rt, "draft_attachments", None)
+        if drafts is not None and len({*drafts.ids, *attachment_ids}) <= MAX_ATTACHMENTS_PER_TURN:
+            attachment_ids = list(dict.fromkeys([*drafts.consume(), *attachment_ids]))
         if not user_input.strip() and not attachment_ids and not references:
             _notice(
                 rt,

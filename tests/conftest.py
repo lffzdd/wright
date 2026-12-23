@@ -87,6 +87,7 @@ def the_clipboard_stays_as_it_is(monkeypatch):
     from wright.infrastructure.runtime import clipboard
 
     monkeypatch.setattr(clipboard, "_commands", lambda _environment: [])
+    monkeypatch.setattr(clipboard, "_image_commands", lambda _environment: [])
 
 
 @pytest.fixture(autouse=True)

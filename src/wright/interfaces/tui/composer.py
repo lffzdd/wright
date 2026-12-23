@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from collections.abc import Callable
+from typing import Any, ClassVar
 
-from textual.events import Key
+from textual.binding import Binding
+from textual.events import Key, Paste
 from textual.message import Message
 from textual.widgets import TextArea
+
+from ..i18n import error_text, t
+from ..pasted_images import PastedImages, dropped_images
 
 
 class MultilineComposer(TextArea):
     """A chat composer that grows with its content and submits on Enter."""
+
+    # Windows Terminal keeps ctrl+v for itself.
+    BINDINGS: ClassVar = [Binding("ctrl+v,alt+v", "paste", "Paste", show=False)]
 
     _MIN_VISIBLE_ROWS = 3
     _MAX_VISIBLE_ROWS = 6
@@ -42,6 +51,10 @@ class MultilineComposer(TextArea):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(show_line_numbers=False, **kwargs)
+        self.images = PastedImages()
+        self._images_in_order = asyncio.Lock()
+        self._images_awaited = 0
+        self._send_with_images = False
         self._slash_menu_open = False
         self._sent: list[str] = []
         self._recalled = 0  # index into _sent; its length means the unsent draft
@@ -82,6 +95,45 @@ class MultilineComposer(TextArea):
 
     def set_slash_menu_open(self, value: bool) -> None:
         self._slash_menu_open = value
+
+    async def _on_paste(self, event: Paste) -> None:
+        paths = dropped_images(event.text)
+        if event.text and not paths:
+            return  # text, which TextArea inserts
+        event.prevent_default()
+        event.stop()
+        if paths:
+            self._insert_images(lambda: self.images.drop(paths), event.text)
+        else:  # what some terminals send for a clipboard without text
+            self.action_paste()
+
+    def action_paste(self) -> None:
+        """Paste the image on the clipboard, or else the text that was copied in this window."""
+        self._insert_images(self.images.paste, self.app.clipboard)
+
+    def _insert_images(self, read: Callable[[], str], otherwise: str) -> None:
+        async def insert() -> None:
+            problem = ""
+            try:
+                async with self._images_in_order:
+                    text = await asyncio.to_thread(read)
+                if not text and not otherwise:
+                    problem = t("tui.paste.no_image")
+            except (ValueError, OSError) as exc:
+                text, problem = "", t("tui.paste.unusable", reason=error_text(exc))
+            text = f"{text} " if text else otherwise
+            if text:
+                self.move_cursor(self.replace(text, *self.selection).end_location)
+            if problem:
+                self._send_with_images = False
+                self.notify(problem, severity="warning", markup=False)
+            self._images_awaited -= 1
+            if self._send_with_images and not self._images_awaited:
+                self._send_with_images = False
+                self.submit_text()
+
+        self._images_awaited += 1
+        self.run_worker(insert(), exit_on_error=False)
 
     def on_mount(self) -> None:
         self._fit_height()
@@ -145,6 +197,9 @@ class MultilineComposer(TextArea):
         self.submit_text()
 
     def submit_text(self) -> None:
+        if self._images_awaited:  # they belong to this message
+            self._send_with_images = True
+            return
         value = self.text.strip()
         if not value:
             return

@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import asyncio
+import threading
+from collections.abc import Callable, Iterable
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import run_in_terminal
-from prompt_toolkit.filters import is_searching
+from prompt_toolkit.filters import Condition, is_searching
 from prompt_toolkit.history import History
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
+from prompt_toolkit.keys import Keys
 
 from ...application.composition.terminal_input import edit_text
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
-from ..i18n import t
+from ..i18n import error_text, t
+from ..pasted_images import PastedImages, dropped_images
 
 _LEAVING = {"/exit", "/quit"}
 
@@ -33,8 +37,68 @@ class _PastPrompts(History):
             self._prompts.add(string)
 
 
-def main_prompt(prompts: PromptHistory | None) -> PromptSession[str]:
+def main_prompt(prompts: PromptHistory | None, images: PastedImages | None = None) -> PromptSession[str]:
     keys = KeyBindings()
+    pasted = images if images is not None else PastedImages()
+    images_in_order = threading.Lock()  # every prompt has an event loop of its own
+    awaited: list[KeyPressEvent] = []
+    sending = False
+
+    async def insert(event: KeyPressEvent, read: Callable[[], str], otherwise: str) -> None:
+        """Put the markers of images into the line, or ``otherwise`` when there are none."""
+        nonlocal sending
+        problem = ""
+
+        def read_in_order() -> str:
+            with images_in_order:
+                return read()
+
+        try:
+            text = await asyncio.get_running_loop().run_in_executor(None, read_in_order)
+            if not text and not otherwise:
+                problem = t("tui.paste.no_image")
+        except (ValueError, OSError) as exc:
+            text, problem = "", t("tui.paste.unusable", reason=error_text(exc))
+        awaited.remove(event)
+        send, sending = sending and not awaited, sending and bool(awaited)
+        event.current_buffer.insert_text(f"{text} " if text else otherwise)
+        if problem:
+            sending = False
+            await run_in_terminal(lambda: print(problem))
+        elif send:
+            event.current_buffer.validate_and_handle()
+        event.app.invalidate()
+
+    def start(event: KeyPressEvent, read: Callable[[], str], otherwise: str = "") -> None:
+        def left(_task: asyncio.Task[None]) -> None:
+            """The line may be left before the image is there, even before the task has begun."""
+            nonlocal sending
+            if event in awaited:
+                awaited.remove(event)
+                sending = False
+
+        awaited.append(event)  # before the next key, which may be enter
+        event.app.create_background_task(insert(event, read, otherwise)).add_done_callback(left)
+
+    @keys.add("enter", filter=Condition(lambda: bool(awaited)) & ~is_searching)
+    def _send_with_images(_event: KeyPressEvent) -> None:
+        nonlocal sending
+        sending = True  # the images on their way belong to this message
+
+    @keys.add("c-v", filter=~is_searching)
+    @keys.add("escape", "v", filter=~is_searching)
+    def _paste_image(event: KeyPressEvent) -> None:
+        start(event, pasted.paste)
+
+    @keys.add(Keys.BracketedPaste, filter=~is_searching)
+    def _paste(event: KeyPressEvent) -> None:
+        text = event.data.replace("\r\n", "\n").replace("\r", "\n")
+        if not text:  # what some terminals send for a clipboard without text
+            start(event, pasted.paste)
+        elif paths := dropped_images(text):
+            start(event, lambda: pasted.drop(paths), text)
+        else:
+            event.current_buffer.insert_text(text)
 
     @keys.add("c-g", filter=~is_searching)
     async def _edit(event: KeyPressEvent) -> None:

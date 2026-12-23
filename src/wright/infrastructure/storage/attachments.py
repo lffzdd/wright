@@ -87,6 +87,15 @@ def supported_image(data: bytes) -> bytes:
         return first_frame(image)
 
 
+def checked_image(data: bytes) -> bytes:
+    """``data`` in a format that models read. Raises AttachmentError when it cannot be attached."""
+    if len(data) > MAX_ATTACHMENT_BYTES:
+        raise AttachmentError("image exceeds 20 MiB limit")
+    data = supported_image(data)
+    inspect_image(BytesIO(data))
+    return data
+
+
 class AttachmentStore:
     """Own image bytes for one project; records remain owned by a session."""
 
