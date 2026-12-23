@@ -203,6 +203,7 @@ def test_typescript_is_its_own_server_from_version_7(tmp_path, monkeypatch, vers
     assert Path(installed_command(servers_for(Path("a.ts"))[0], tmp_path, tmp_path)[0]).name == program
 
 
+@posix
 def test_a_plugin_adds_languages_and_goes_before_wrights_own(checker):
     check = checker("pull")
     swift = server_of_plugin("swift-lsp", PluginLanguageServer("sourcekit", "sourcekit-lsp", {".swift": "swift"}))
