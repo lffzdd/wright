@@ -33,6 +33,7 @@ from .codec import (
     _deserialize_session as _decode_session,
 )
 from .encoder import CheckpointEncoder, dump_checkpoint
+from .partial_reply import PartialReplyFiles
 
 logger = get_logger(__name__)
 
@@ -77,6 +78,7 @@ class FileSessionRepository(ISessionRepository):
     def __init__(self, directory: Path) -> None:
         self.directory = directory.resolve()
         self._save_lock = threading.RLock()
+        self._partial_replies = PartialReplyFiles(self.directory)
         # One encoder per live session object; a reloaded session is a new object.
         self._encoders: dict[int, tuple[weakref.ref[Session], CheckpointEncoder]] = {}
         register_checkpoint_root(self.directory)
@@ -104,7 +106,13 @@ class FileSessionRepository(ISessionRepository):
                 f"cannot save an unrecoverable session; workspace_dir does not exist: {session.workspace_dir}"
             )
         atomic_write(path, self._encoder_for(session).encode(session))
+        self._partial_replies.drop_outdated(session)
         return path
+
+    def save_partial_reply(self, session: Session, text: str) -> None:
+        self.path_for(session.session_id)  # refuses an id that is not a file name
+        with self._save_lock:
+            self._partial_replies.write(session, text)
 
     def _encoder_for(self, session: Session) -> CheckpointEncoder:
         self._encoders = {key: kept for key, kept in self._encoders.items() if kept[0]() is not None}
@@ -157,6 +165,8 @@ class FileSessionRepository(ISessionRepository):
 
         path = self.path_for(session_id)
         with transaction(), self._save_lock:
+            # First, so that a kill in between leaves nothing of the text without its session.
+            self._partial_replies.delete(session_id)
             try:
                 path.unlink()
             except FileNotFoundError as exc:
@@ -175,7 +185,10 @@ class FileSessionRepository(ISessionRepository):
                 raise _not_found(session_id) from exc
             except (OSError, json.JSONDecodeError) as exc:
                 raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
+            partial = self._partial_replies.read(session_id)
         session = _decode_session(data)
+        if partial is not None and partial.continues(session):
+            session.record_cut_off_reply(partial.text)
         try:
             saved_at = datetime.fromisoformat(data["saved_at"]).timestamp()
         except (KeyError, TypeError, ValueError) as exc:

@@ -70,6 +70,9 @@ def collect_history_entries(
         )
         user_text = str(item.get("user") or "")
         answer = str(item.get("assistant") or "")
+        # A run without any reply is listed under its own id, and its text already is the reason.
+        if answer and item.get("status") == "interrupted" and item.get("turn_id") != item.get("run_id"):
+            answer = f"{answer}\n\n{t('history.interrupted')}"
         if user_text or answer or labels:
             entries.append((user_text, answer, labels))
     return entries

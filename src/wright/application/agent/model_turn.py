@@ -43,6 +43,7 @@ from .context import (
 )
 from .parse import reply_was_cut
 from .prompt import AgentPromptManager
+from .reply_draft import ReplyDraft
 
 logger = get_logger(__name__)
 
@@ -70,6 +71,7 @@ class ModelTurnRunner:
         render_system_prompt: Callable[[], str] | None = None,
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
+        save_partial_reply: Callable[[str], None] | None = None,
     ) -> None:
         self.llm = llm
         self.session_state = session_state
@@ -93,6 +95,7 @@ class ModelTurnRunner:
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
         self._brake = CompactionBrake()
+        self._draft = ReplyDraft(save_partial_reply)
 
     @property
     def context_limit(self) -> int | None:
@@ -540,6 +543,7 @@ class ModelTurnRunner:
         usage_record: UsageRecord | None = None
         self._partial_content = []
         self._partial_reasoning = []
+        self._draft.begin()
         # Thinking runs from its first piece to the first piece of anything else.
         reasoning_started: float | None = None
         reasoning_ended: float | None = None
@@ -581,6 +585,7 @@ class ModelTurnRunner:
                     )
                     break
                 if isinstance(event, ModelWaiting):
+                    self._draft.keep(self._partial_content)
                     if quiet_since is None:
                         quiet_since = time.monotonic()
                     elif not silence_noticed and time.monotonic() - quiet_since >= SILENCE_NOTICE_SECONDS:
@@ -599,6 +604,7 @@ class ModelTurnRunner:
                     if reasoning_started is not None and reasoning_ended is None:
                         reasoning_ended = time.monotonic()
                     self._partial_content.append(event.piece)
+                    self._draft.keep(self._partial_content)
                     self.ui.on_content_delta(event.piece)
                 elif isinstance(event, ContentDone):
                     if reasoning_started is not None and reasoning_ended is None:

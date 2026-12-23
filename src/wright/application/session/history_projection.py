@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
+from ...domain.model.session.session import CUT_OFF_REPLY
 from ..session_runtime.tool_projection import tool_phase
 
 _USER_SOURCE = "user_input"
@@ -99,6 +100,8 @@ def project_history(
         run_status = getattr(getattr(session, "runs", {}).get(run_id), "status", "")
         if run_status in {"cancelled", "interrupted"}:
             status = run_status
+        elif parsed.get("finish_reason") == CUT_OFF_REPLY:
+            status = "interrupted"  # its process was killed, so its run was never closed
         assistant = answer.strip() or str(turn.error or "")
         user_text = _user_text(records, id_to_index.get(turn.message_id, 0))
         attachments = attachment_summaries(session, user_text["attachment_ids"])

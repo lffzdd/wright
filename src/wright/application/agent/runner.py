@@ -171,6 +171,7 @@ class Agent:
             record_auxiliary_usage=self._record_auxiliary_usage,
             request_log=request_log,
             summary_at=summary_at,
+            save_partial_reply=self._save_partial_reply if session_state.agent_task_id is None else None,
         )
 
     @property
@@ -544,6 +545,10 @@ class Agent:
             self.last_checkpoint_error = exc
             if not repeated:  # every step saves; one notice covers a disk that stays full
                 self.ui.on_checkpoint_error(storage_failure(exc))
+
+    def _save_partial_reply(self, text: str) -> None:
+        if self.checkpoint_store is not None:
+            self.checkpoint_store.save_partial_reply(self.session_state, text)
 
     def checkpoint(self) -> None:
         """Persist process-local orchestration fields changed outside Agent."""

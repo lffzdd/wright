@@ -153,7 +153,10 @@ class SessionRunner:
             return
         mark = getattr(session, "mark_interrupted", None)
         if callable(mark):
-            _keep_unsaved_reply(session, str(getattr(self.runtime, "unsaved_reply", "") or ""))
+            # Only a process that followed the stopped one can know more than what is on disk.
+            unsaved = str(getattr(self.runtime, "unsaved_reply", "") or "")
+            if unsaved:
+                session.record_cut_off_reply(unsaved)
             mark(error="The previous Wright process stopped before this run finished.")
             checkpoint = getattr(self.runtime.agent, "checkpoint", None)
             if callable(checkpoint):
@@ -181,24 +184,3 @@ class SessionRunner:
                 self._state = "closed"
                 self.runtime.session_state.lifecycle = "closed"
                 self._closed.set()
-
-
-def _keep_unsaved_reply(session, text: str) -> None:
-    """Record what the stopped process had said but not saved.
-
-    Only a process that followed it knows this text. A message saved after all
-    is not added twice.
-    """
-    if not text.strip():
-        return
-    last = session.message_records[-1].message if session.message_records else {}
-    if last.get("role") == "assistant" and str(last.get("content") or "").strip() == text.strip():
-        return
-    session.record_assistant_turn(
-        assistant_raw=text,
-        parsed={
-            "content": text, "reasoning": "", "tool_calls": [], "final_answer": None, "finish_reason": "cancelled",
-        },
-        route="final",
-        assistant_message={"role": "assistant", "content": text},
-    )

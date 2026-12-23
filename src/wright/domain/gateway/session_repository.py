@@ -14,6 +14,14 @@ class SessionRepository(ABC):
         """Persist session state."""
         ...
 
+    def save_partial_reply(self, session: Any, text: str) -> None:
+        """Keep the reply that is still arriving, so that a killed process does not lose it.
+
+        ``load`` adds it to the session, marked as cut off, if ``save`` has not
+        stored that step since. Cheap enough to call every second.
+        """
+        return None
+
     @abstractmethod
     def load(self, session_id: str) -> Any | None:
         """Load session state by identifier."""

@@ -59,11 +59,23 @@ SessionService ── EventPublisher ─┐        ┌─ EventPublisher（镜�
 | 拥有者怎样结束 | 进行中的回合 | 排队的消息 |
 |---|---|---|
 | 正常退出 | 标为中断（不是取消），已输出的部分写入历史 | 保留，新的拥有者继续执行 |
-| 崩溃或被杀 | 标为中断。工具结果以存档为准；还没存档的回复文字由接入方补进历史 | 保留，新的拥有者继续执行 |
+| 崩溃或被杀 | 标为中断。工具结果以存档为准；还没存档的回复文字取接入方看到的和磁盘上的（见下）中较长的一份 | 保留，新的拥有者继续执行 |
 
 中断的回合不会自动重跑：崩溃可能就是它引起的，它做过的外部操作也无法确认。界面会说明会话已由本进程接手，发一条消息就能继续。
 
 归档和删除由拥有者告知接入方，它们不会把会话重新打开。网页上没有任何页面在看的接入会话不接手。
+
+### 存档里有什么
+
+`sessions/<会话>.json` 是完整存档，每一步结束、每轮工具执行前后整份替换。已编码的记录会复用，所以替换一次的开销主要是写文件；与模型的一步相比很小，没有改成追加日志。
+
+正在输出的回答另存在 `sessions/<会话>.reply`，只有正文，不含思考和工具参数：第一段文字到达时写一次，之后最多每秒替换一次，磁盘慢时间隔更长。因此进程被杀时最多丢失最近约一秒的文字。
+
+- 它记着所属的运行和步数，只有存档里同一个运行还停在同一步时才算数。存下这一步的那次存档会删掉它，在两者之间被杀也不会重复。
+- 读取存档时把它并入历史，标为中断，并在后面附一条说明，告诉模型这不是完整的回答。预览、恢复和复制会话都能看到。
+- 文件损坏或残缺时忽略，不影响存档。
+- `--no-session-persistence` 和子 Agent 不写它，删除会话时一起删除，权限与存档相同（0600）。
+- 旧版 Wright 不认识这个文件：会话照常打开，只是看不到这段文字；用旧版删除会话时，这个文件会留下。
 
 ### `-p --resume`
 
@@ -104,5 +116,6 @@ SessionService ── EventPublisher ─┐        ┌─ EventPublisher（镜�
 | 拥有者一侧的服务 | `application/session/sharing.py` |
 | 接入一侧的会话 | `application/session/attached.py` |
 | 打开、接入、接手的流程 | `application/session/directory.py` |
+| 存档和正在输出的回答 | `infrastructure/persistence/session/`、`application/agent/reply_draft.py` |
 | 跨进程排队 | `domain/gateway/directory_turns.py`、`infrastructure/persistence/directory_turns.py` |
 | 定时任务的持有与待命 | `application/composition/host.py` |
