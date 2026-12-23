@@ -131,15 +131,23 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
             argv += ["--ro-bind", file, file]
     for root in readable:
         argv += ["--ro-bind", str(root), str(root)]
+    if grant.network_enabled and egress is None:
+        # Without the socket filter a command could reach the sockets that
+        # other programs keep in the shared /tmp; it gets a private one.
+        writable = [root for root in writable if root != Path("/tmp")]
     for root in writable:
         argv += ["--bind", str(root), str(root)]
     for root in runtime_roots():
         argv += ["--ro-bind", str(root), str(root)]
     for root in grant.shell_readonly:
         argv += ["--ro-bind", root.value, root.value]
-    for path in git_control_paths(grant):
-        if path.exists():
-            argv += ["--ro-bind", str(path), str(path)]
+    controls = [path for path in git_control_paths(grant) if path.exists()]
+    # A mount point cannot be renamed, so a repository's folder cannot be swapped
+    # for another one whose settings are not protected.
+    for folder in dict.fromkeys(path.parent for path in controls):
+        argv += ["--bind", str(folder), str(folder)]
+    for path in controls:
+        argv += ["--ro-bind", str(path), str(path)]
     hidden = []
     for blocked in sorted(grant.blocked_paths, key=lambda item: len(Path(item.value).parts)):
         path = Path(blocked.value)
@@ -288,10 +296,11 @@ def _spawn(argv, cwd, env, *, pass_fds=()):
         start_new_session=True, pass_fds=pass_fds).result()
 
 
-def _sandbox_environment(scratch: Path) -> dict[str, str]:
+def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
     env = clean_environment()
+    temporary = temporary or str(scratch)
     # Homebrew git reads <prefix>/etc/gitconfig, which stays outside the sandbox on purpose.
-    env.update(HOME=str(scratch), TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), GIT_CONFIG_NOSYSTEM="1")
+    env.update(HOME=str(scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
     return env
 
 
@@ -315,7 +324,7 @@ def launch(
         macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers)
         if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file)
     )
-    env = _sandbox_environment(scratch)
+    env = _sandbox_environment(scratch, grant.temporary)
     if sys.platform == "linux" and not grant.network_enabled:
         filter_file = scratch / "socket-filter.bpf"
         filter_file.write_bytes(offline_socket_filter())
@@ -330,7 +339,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
     # In proxy mode ``network_enabled`` only tells the decider that the command
     # was approved for every public host; the sandbox itself never opens up.
     grant = replace(grant, network_enabled=False)
-    env = _sandbox_environment(scratch)
+    env = _sandbox_environment(scratch, grant.temporary)
     lease = None
     try:
         if sys.platform == "darwin":

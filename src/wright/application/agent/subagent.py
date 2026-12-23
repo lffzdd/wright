@@ -425,7 +425,7 @@ def make_spawn_agent_tool(
             agent_instructions=definition.instructions if definition else "",
         )
         child_prepared = prepare_model_tools(child_session, child_tools, child_profile)
-        ensure_system_prompt(child_session, child_prepared, None)
+        ensure_system_prompt(child_session, child_prepared, None, permissions=child_assembly.permissions)
         child_events_for_agent = child_events or open_session_events(child_session)
         # Approvals go to the same person and rules, but on the child's stream and
         # labelled with it, so a prompt never looks like the parent's own call.

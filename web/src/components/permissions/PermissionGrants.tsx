@@ -278,6 +278,9 @@ export function describeGrant(grant: Grants["grants"][number]): string {
   if (grant.resource_kind === "command") return commandRuleLabel(grant.resource ?? grant, grant.target);
   if (grant.resource_kind === "sandbox_network") return t("web.grant_line.sandbox_network");
   if (grant.resource_kind === "network") return networkRuleLabel(grant.resource ?? grant, grant.target, grant.http_methods);
+  if (grant.resource_kind === "publication") {
+    return t(grant.tool === "git_push" ? "web.grant_line.push" : "web.grant_line.pull_request", { target: grant.target });
+  }
   if (grant.resource_kind === "tool") return t("web.grant_line.tool", { tool: grant.tool || grant.target });
   return grant.target;
 }

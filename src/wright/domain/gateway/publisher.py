@@ -12,7 +12,8 @@ from ..model.publication import Publication, PublicationRequest
 class Publisher(Protocol):
     """``roots`` are the directories the session may use; the repository must be inside one."""
 
-    def plan(self, request: PublicationRequest, *, cwd: Path, roots: tuple[Path, ...]) -> Publication:
+    def plan(self, request: PublicationRequest, *, cwd: Path, roots: tuple[Path, ...],
+             project_root: Path | None = None) -> Publication:
         """Resolve what would be sent, without contacting anything."""
         ...
 

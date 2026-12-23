@@ -36,7 +36,8 @@ def test_the_approval_shows_the_whole_request_and_the_link_comes_back(pushed):
     assert {key: shown[key] for key in TEXT} == TEXT and shown["draft"]
     assert (shown["repository"], shown["head"]) == ("example.test/team/app", "team:feature")
     assert [item["subject"] for item in shown["commits"]] == ["add the feature"]
-    assert [choice.id for choice in caller.prompts[0].choices] == ["allow_once", "deny"]
+    assert [choice.id for choice in caller.prompts[0].choices] == [
+        "allow_once", "allow_session_publication", "allow_project_publication", "deny"]
 
     [call] = pushed.gh_calls()
     assert json.loads(call["body"]) == {**TEXT, "head": "team:feature", "draft": True}
@@ -54,8 +55,22 @@ def test_a_long_text_is_shown_in_full(pushed):
 
 @pytest.mark.parametrize("answer", ["deny", None])
 def test_refusal_opens_nothing(pushed, answer):
-    assert not pushed.session(answer, mode="bypass").call("create_pull_request", **TEXT).ok
+    assert not pushed.session(answer).call("create_pull_request", **TEXT).ok
     assert not pushed.contacted
+
+
+def test_a_repository_can_be_remembered(pushed):
+    caller = pushed.session("allow_project_publication")
+    assert caller.call("create_pull_request", **TEXT).ok
+    later = pushed.session("deny")
+    assert later.call("create_pull_request", **{**TEXT, "title": "Another"}).ok
+    assert not later.prompts
+    pushed.commit("one more")
+    assert not later.call("git_push").ok and len(later.prompts) == 1
+
+
+def test_bypass_opens_it_in_the_projects_own_repository_only(pushed):
+    assert pushed.session(None, mode="bypass").call("create_pull_request", **TEXT).ok
 
 
 def test_the_branch_has_to_be_pushed_first(pushed):
@@ -89,6 +104,14 @@ def test_from_a_fork_to_the_original(pushed):
     assert caller.prompts[0].publication["repository"] == "example.test/original/app"
     [call] = pushed.gh_calls()
     assert "repos/original/app/pulls" in call["argv"] and json.loads(call["body"])["head"] == "team:feature"
+
+
+def test_bypass_asks_before_it_goes_to_another_repository(pushed):
+    pushed.git("remote", "add", "upstream", "https://example.test/original/app.git")
+    pushed.git("update-ref", "refs/remotes/upstream/main", "refs/remotes/origin/main")
+    caller = pushed.session("deny", mode="bypass")
+    assert not caller.call("create_pull_request", **TEXT, base_remote="upstream").ok
+    assert len(caller.prompts) == 1 and not pushed.contacted
 
 
 def test_an_existing_pull_request_is_named(pushed):

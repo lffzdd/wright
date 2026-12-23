@@ -55,6 +55,14 @@ class Publication:
     # Pull requests only: "host/owner/name" that receives it, and "owner:branch".
     repository: str = ""
     head: str = ""
+    # Whether this goes to ``origin`` of the project's own repository. Decided when
+    # planned; the comparison before sending covers the address itself.
+    own: bool = field(default=False, compare=False)
+
+    @property
+    def destination(self) -> str:
+        """What a remembered approval covers: any branch there, nothing elsewhere."""
+        return self.url if self.request.kind == "push" else self.repository
 
     @property
     def subject(self) -> str:

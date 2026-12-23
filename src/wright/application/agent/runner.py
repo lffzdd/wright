@@ -139,7 +139,9 @@ class Agent:
             has_live_agent_tasks=self._has_live_agent_tasks,
         )
         # Captured once: a prompt prefix that changes mid-session loses the provider's cache.
-        environment = describe_environment(session_state.workspace_dir)
+        environment = describe_environment(
+            session_state.workspace_dir, temporary=self.tool_dispatcher.permissions.temporary_folder(session_state),
+        )
         self._prompt_manager = AgentPromptManager(
             session_state,
             skills=skills,

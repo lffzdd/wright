@@ -18,6 +18,7 @@ from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
 from .scope import AccessScope, PathClass, is_under, path_module
 from .settings import (
+    STOCK_PUSH_ASK,
     MatchContext,
     PermissionConfiguration,
     PermissionRule,
@@ -101,11 +102,12 @@ def _restrictions(call: _Call) -> _Outcome | None:
 
 
 def _publication(call: _Call) -> _Outcome | None:
-    """A push or pull request is the user's decision every time.
+    """A push or pull request runs with the user's sign-in, outside the sandbox.
 
-    It runs with the user's sign-in outside the sandbox, so no rule, mode or
-    remembered approval answers it. Deny rules for the equivalent command and
-    for the host still refuse it.
+    Only an approval remembered for this exact destination, or bypass for the
+    project's own ``origin``, answers it; a general rule for the tool does not.
+    Deny and ask rules for the equivalent command, and deny rules for the host,
+    come first.
     """
     if "publish" not in call.access.operations:
         return None
@@ -117,7 +119,18 @@ def _publication(call: _Call) -> _Outcome | None:
         if host is None or _matches(deny, SHELL, call.subject, effect="deny", context=context):
             return ("deny", f"Matched a deny rule: {call.subject}", "rule_config", "permission.deny_rule",
                     {"tool_name": call.tool_name, "subject": call.subject})
-    return "ask", "Every push and pull request needs your approval", "policy", "permission.publish", {}
+    params = {"tool_name": call.tool_name, "subject": call.subject}
+    settings = call.settings
+    asks = [rule for rule in (settings.ask if settings is not None else ()) if rule.pattern != STOCK_PUSH_ASK]
+    if _matches(asks, SHELL, call.subject, effect="ask", context=call.context):
+        return "ask", f"Matched an ask rule and needs confirmation: {call.subject}", "rule_config", "permission.ask_rule", params
+    remembered = [rule for rule in (*call.session_rules, *(settings.allow if settings is not None else ()))
+                  if rule.kind == "publication"]
+    if _matches(remembered, call.tool_name, call.subject, effect="allow", context=call.context):
+        return "allow", f"You allowed this destination: {call.subject}", "rule_config", "permission.publish_rule", params
+    if call.mode == "bypass" and call.context is not None and call.context.own_destination:
+        return "allow", "Pushes and pull requests to the project's own repository are enabled", "mode", "permission.bypass_publish", {}
+    return "ask", "This push or pull request needs your approval", "policy", "permission.publish", {}
 
 
 def _git_control(call: _Call) -> _Outcome | None:
@@ -179,6 +192,15 @@ def _read_only_command(call: _Call) -> _Outcome | None:
     return "allow", "Read-only command in the sandbox", "default", "permission.read_only_command", {}
 
 
+def _session_temp(call: _Call) -> _Outcome | None:
+    """File tools may write to the session's own temporary folder without asking."""
+    if call.context is None or not call.context.session_temp or not call.in_scope:
+        return None
+    if not call.effective.operations <= {"file_read", "file_write"}:
+        return None
+    return "allow", "The session's temporary folder", "default", "permission.session_temp", {}
+
+
 # What each mode allows inside the session scope when no rule decided:
 # (modes, operations the call must stay within, reason, display code).
 _MODE_FALLBACK = (
@@ -218,7 +240,7 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _read_only_command, _mode_fallback)
+           _allow_rules, _read_only_command, _session_temp, _mode_fallback)
 
 
 class PermissionPolicy:
@@ -404,6 +426,9 @@ class PermissionResolver:
         executable_target = backend.resolve_path(executable, cwd=fixed_cwd).value if executable else ""
         context = replace(_match_context(arguments, resolved, scope), cwd=fixed_cwd.value, sandbox_key=sandbox_key,
                           operations=tuple(sorted(access.operations)), executable=executable or "", executable_target=executable_target, execution_mode=self.execution_mode)
+        publication = getattr(subject, "publication", None) if "publish" in access.operations else None
+        if publication is not None:
+            context = replace(context, destination=publication.destination, own_destination=publication.own)
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))
@@ -449,6 +474,9 @@ class PermissionResolver:
         )
         if "shell" in effective_access.operations and not effective_access.operations & {"network_read", "network_write"}:
             remember_rule = PermissionRule(subject.name, kind="shell", pattern=access_subject, exact=True, cwd=fixed_cwd.value, sandbox_key=sandbox_key, execution_mode=self.execution_mode)
+
+        if publication is not None:
+            remember_rule = PermissionRule.publication_grant(subject.name, publication.destination)
 
         if subject.requires_user_interaction and decision != "deny":
             decision = "ask"
@@ -530,6 +558,7 @@ class PermissionResolver:
             denied_rules=tuple(rule for rule in (self.policy.settings.deny if self.policy.settings else ())
                                if rule.kind in {"file", "directory"} and rule.tool_name in {"*", tool_name}),
             origin=str(scope.origin),
+            temporary=str(scope.temporary[0]) if scope.temporary else "",
         )
         return PermissionResolution(
             arguments,
@@ -698,8 +727,7 @@ def _rememberable_rule(
 
 
 def _containing_root(path: str, scope: AccessScope) -> str | None:
-    roots = [str(scope.origin)]
-    roots.extend(str(item) for item in scope.additional)
+    roots = [str(item) for item in scope.roots]
     containing = [root for root in roots if path == root or is_under(path, root)]
     if not containing:
         return None
@@ -730,6 +758,7 @@ def _match_context(
         files=files,
         url=url,
         method=str(method).upper() if isinstance(method, str) else "GET",
+        session_temp=bool(files and scope.temporary) and all(is_under(path, scope.temporary[0]) for path, _ in files),
     )
 
 

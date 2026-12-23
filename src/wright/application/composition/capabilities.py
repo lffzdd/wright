@@ -14,7 +14,12 @@ from ...infrastructure.runtime.sandbox import egress_mode
 from ..permission.service import PermissionService
 from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
-from .settings import sandbox_egress, sandbox_local_servers, sandbox_network_policy
+from .settings import (
+    TemporaryRoots,
+    sandbox_egress,
+    sandbox_local_servers,
+    sandbox_network_policy,
+)
 
 
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:
@@ -23,6 +28,8 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.publisher = permissions.publisher or GitPublisher()
     permissions.sandbox_network_policy = sandbox_network_policy
     permissions.sandbox_egress_mode = lambda: egress_mode(sandbox_egress())
+    if not isinstance(permissions.temporary_roots, TemporaryRoots):
+        permissions.temporary_roots = TemporaryRoots()
     permissions.backend_factory = permissions.backend_factory or partial(
         LocalExecutionBackend, egress_setting=sandbox_egress, network_policy=sandbox_network_policy,
         local_servers=sandbox_local_servers,

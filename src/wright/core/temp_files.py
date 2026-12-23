@@ -1,0 +1,120 @@
+"""Where Wright keeps temporary files, its own and each session's.
+
+``private_directory`` holds what Wright itself runs or trusts, such as launch
+scripts and logs, so it must stay out of reach of sandboxed commands. They may
+write to the shared ``/tmp``; Wright's folder is therefore never inside it when
+another place exists.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+_UNUSED_SECONDS = 7 * 24 * 3600
+_lock = threading.Lock()
+_fallbacks: dict[Path, Path] = {}
+
+
+def shared_temp() -> Path | None:
+    """The computer's ``/tmp``, or None where there is none."""
+    if sys.platform == "win32":
+        return None
+    path = Path("/tmp").resolve()
+    return path if path.is_dir() else None
+
+
+def _parent() -> Path:
+    usual, shared = Path(tempfile.gettempdir()).resolve(), shared_temp()
+    if shared is None or not usual.is_relative_to(shared):
+        return usual
+    other = Path("/var/tmp").resolve()
+    if other.is_dir() and os.access(other, os.W_OK | os.X_OK) and not other.is_relative_to(shared):
+        return other
+    return usual
+
+
+def _is_private(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode):
+        return False
+    return sys.platform == "win32" or (info.st_uid == os.getuid() and not info.st_mode & 0o077)
+
+
+def _make_private(path: Path) -> bool:
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    except OSError:
+        return False
+    return _is_private(path)
+
+
+def temp_base() -> Path:
+    """This account's folder. Another account may hold the usual name in a shared place."""
+    parent = _parent()
+    usual = parent / ("wright" if sys.platform == "win32" else f"wright-{os.getuid()}")
+    if _make_private(usual):
+        return usual
+    with _lock:
+        fallback = _fallbacks.get(parent)
+        if fallback is None or not _is_private(fallback):
+            fallback = _fallbacks[parent] = Path(tempfile.mkdtemp(prefix="wright-", dir=parent)).resolve()
+        return fallback
+
+
+def private_directory(prefix: str) -> Path:
+    """A new directory for Wright's own files."""
+    parent = temp_base() / "run"
+    if not _make_private(parent):
+        raise OSError(f"{parent} is not a private directory")
+    return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+
+
+def _folder_name(session_id: str) -> str:
+    if session_id and all(char.isascii() and (char.isalnum() or char in "-_") for char in session_id):
+        return session_id
+    return hashlib.sha256(session_id.encode()).hexdigest()[:16]
+
+
+def session_temp(session_id: str) -> Path:
+    """The session's temporary folder, created when missing. It lasts across commands and restarts."""
+    parent = temp_base() / "sessions"
+    path = parent / _folder_name(session_id)
+    if not _make_private(parent) or not _make_private(path):
+        raise OSError(f"{path} is not a private directory")
+    return path
+
+
+def delete_session_temp(session_id: str) -> None:
+    shutil.rmtree(temp_base() / "sessions" / _folder_name(session_id), ignore_errors=True)
+
+
+def prune_session_temps(*, keep: str = "") -> None:
+    """Remove folders of sessions that nobody used for a week."""
+    kept, limit = _folder_name(keep), time.time() - _UNUSED_SECONDS
+    try:
+        entries = list((temp_base() / "sessions").iterdir())
+    except OSError:
+        return
+    for path in entries:
+        try:
+            unused = path.name != kept and path.lstat().st_mtime < limit
+        except OSError:
+            continue
+        if unused:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+__all__ = ["delete_session_temp", "private_directory", "prune_session_temps", "session_temp", "shared_temp", "temp_base"]

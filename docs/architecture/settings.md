@@ -57,6 +57,7 @@ sessions.
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |
 | `sandbox.network_policy` | `deny\|ask\|allow` | `ask` | `WRIGHT_SANDBOX_NETWORK_POLICY` | no |
 | `sandbox.local_servers` | bool | `false` | `WRIGHT_SANDBOX_LOCAL_SERVERS` | no |
+| `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table

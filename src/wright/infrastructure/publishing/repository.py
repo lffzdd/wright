@@ -71,6 +71,18 @@ class SessionRepository:
                 )
         self.objects = self._checked_objects()
 
+    def belongs_to(self, project_root: Path) -> bool:
+        """Whether this is the project's own repository, not one nested in it.
+
+        Commands may write a nested repository's settings; the project's own are
+        protected, so only there does ``origin`` name what the user set.
+        """
+        for folder in (project_root.resolve(), *project_root.resolve().parents):
+            found = folder / ".git"
+            if found.is_symlink() or found.exists():
+                return found.is_dir() and not found.is_symlink() and found == self.common
+        return False
+
     def _checked_objects(self) -> Path:
         """Objects must live here: a link could lend files the session cannot read."""
         objects = self.common / "objects"

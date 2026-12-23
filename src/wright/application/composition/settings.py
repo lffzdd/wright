@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ...core.logger import set_configured_terminal_level
+from ...core.logger import get_logger, set_configured_terminal_level
 from ...core.paths import (
     builtin_skills_dir,
     memory_dir,
@@ -19,6 +20,7 @@ from ...core.paths import (
     user_skills_dir,
     wright_home,
 )
+from ...core.temp_files import prune_session_temps, session_temp, shared_temp
 from ...domain.model.llm.catalog import ModelRouter
 from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
@@ -60,6 +62,7 @@ from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
 from .knowledge import rebuild_knowledge, try_knowledge_search
 
+logger = get_logger(__name__)
 _chatgpt_lock = threading.Lock()
 _chatgpt: ChatGPTService | None = None
 
@@ -277,6 +280,49 @@ def sandbox_local_servers() -> bool:
         return False
 
 
+def sandbox_shared_tmp() -> bool:
+    """``sandbox.shared_tmp`` from the user layer; off when the file cannot be read."""
+    try:
+        return settings_service(None).load().sandbox.shared_tmp
+    except (SettingsError, OSError):
+        return False
+
+
+class TemporaryRoots:
+    """The folders for temporary files: the session's own, then ``/tmp`` when it is open."""
+
+    _SETTING_SECONDS = 1.0
+
+    def __init__(self) -> None:
+        self._shared = (float("-inf"), False)
+        self._pruned = False
+
+    def __call__(self, session_id: str, apart: tuple[Path, ...]) -> tuple[Path, ...]:
+        try:
+            own = session_temp(session_id)
+        except OSError:
+            logger.exception("no temporary folder for session %s", session_id)
+            return ()
+        if not self._pruned:
+            self._pruned = True
+            threading.Thread(target=prune_session_temps, kwargs={"keep": session_id}, daemon=True).start()
+        shared = shared_temp() if self._shared_allowed() else None
+        # A project in /tmp keeps its neighbours out of reach, and nothing Wright
+        # itself relies on may sit in a folder that commands can change.
+        if shared is None or any(path.resolve().is_relative_to(shared) for path in (own, *apart)):
+            return (own,)
+        return own, shared
+
+    def _shared_allowed(self) -> bool:
+        # Permissions are read many times a second while a command runs.
+        read_at, allowed = self._shared
+        now = time.monotonic()
+        if now - read_at >= self._SETTING_SECONDS:
+            allowed = sandbox_shared_tmp()
+            self._shared = (now, allowed)
+        return allowed
+
+
 def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) -> Callable[[], tuple[str, ...]]:
     """Read ``skills.disabled`` afresh on each call.
 
@@ -308,6 +354,7 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 
 
 __all__ = [
+    "TemporaryRoots",
     "chatgpt_service",
     "disabled_skills",
     "knowledge_status",
@@ -319,6 +366,7 @@ __all__ = [
     "provider_config_service",
     "sandbox_egress",
     "sandbox_local_servers",
+    "sandbox_shared_tmp",
     "secrets_service",
     "settings_service",
     "skill_switches",

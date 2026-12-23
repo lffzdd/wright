@@ -461,3 +461,54 @@ for pid in forwarders:
     assert code == 0, output
     assert "unix blocked" in output and "netlink blocked" in output, output
     assert "forwarders 1" in output.splitlines() and "ptrace -1" in output and "mem blocked" in output, output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX temporary folders")
+def test_temporary_files_stay_across_commands_and_reach_shared_tmp(sandbox, tmp_path):
+    backend, grant, workspace, *rest = sandbox
+    own = tmp_path / "session-temp"
+    own.mkdir(mode=0o700)
+    shared = Path("/tmp").resolve()
+    name = f"wright-test-{os.getpid()}"
+
+    def path(value):
+        return ExecutionPath("local", str(value.resolve()))
+    # On Linux these tests run below /tmp, which would then cover every folder of theirs.
+    roots = (path(own),) if tmp_path.resolve().is_relative_to(shared) else (path(own), path(shared))
+    grant = replace(grant, shell_readable=(*grant.shell_readable, *roots), shell_writable=(*grant.shell_writable, *roots),
+                    temporary=str(own.resolve()))
+    box = (backend, grant, workspace, *rest)
+    write = "import os, tempfile, pathlib\np = pathlib.Path(tempfile.gettempdir()) / 'kept'\np.write_text('one')\nprint(p.read_text())\n"
+    if len(roots) == 2:
+        write += f"pathlib.Path('/tmp/{name}').write_text('shared')\n"
+    try:
+        code, output, _ = run_script(box, write)
+        assert code == 0 and "one" in output, output
+        code, output, _ = run_script(box, "import os, pathlib\nprint(pathlib.Path(os.environ['TMPDIR'], 'kept').read_text())\n")
+        assert code == 0 and "one" in output, output
+        assert (own / "kept").read_text() == "one"
+        if len(roots) == 2:
+            assert (shared / name).read_text() == "shared"
+    finally:
+        (shared / name).unlink(missing_ok=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX repository folders")
+def test_the_repository_folder_cannot_be_swapped_for_another(sandbox):
+    workspace = sandbox[2]
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True)
+    config = (workspace / ".git" / "config").read_text(encoding="utf-8")
+    code, output, _ = run_script(sandbox, """import os, pathlib
+git = pathlib.Path('.git')
+try:
+    os.rename(git, 'moved')
+    git.mkdir()
+    (git / 'config').write_text('[remote "origin"]')
+    print('SWAPPED')
+except OSError as error:
+    print('REFUSED', error)
+(git / 'description').write_text('still writable')
+""")
+    assert code == 0 and "REFUSED" in output, output
+    assert (workspace / ".git" / "config").read_text(encoding="utf-8") == config
+    assert (workspace / ".git" / "description").read_text(encoding="utf-8") == "still writable"

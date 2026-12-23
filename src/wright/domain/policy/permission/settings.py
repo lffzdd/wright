@@ -11,7 +11,12 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
-from ...model.tool_names import SHELL, canonical_tool_name
+from ...model.tool_names import (
+    CREATE_PULL_REQUEST,
+    GIT_PUSH,
+    SHELL,
+    canonical_tool_name,
+)
 from .hosts import format_authority, host_matches, is_private_literal, normalize_host
 from .scope import path_module
 
@@ -20,7 +25,11 @@ _VALID_MODES = ("default", "acceptEdits", "bypass", "plan")
 _NETWORK_TOOLS = frozenset({"http_request", "web_fetch"})
 # Host rules bind every channel that names a host: HTTP tools and Shell egress.
 HOST_RULE_TOOLS = frozenset({*_NETWORK_TOOLS, SHELL})
+PUBLISH_TOOLS = frozenset({GIT_PUSH, CREATE_PULL_REQUEST})
 ANY_TOOL = "*"
+# In every new permission file. It is about Shell commands, whose text says little
+# about what they send; a push by Wright itself has its own question.
+STOCK_PUSH_ASK = "*git push*"
 _HTTP_SCHEMES = frozenset({"http", "https"})
 
 
@@ -47,6 +56,11 @@ class MatchContext:
     network_host: str = ""
     network_port: int = 0
     network_private: bool = False
+    # A push or pull request: where it goes, and whether that is the project's own origin.
+    destination: str = ""
+    own_destination: bool = False
+    # Every file of the call is in the session's own temporary folder.
+    session_temp: bool = False
     # Every program the shell command runs is a known reader (see read_only.py),
     # installed outside the session's directories. Only the sandbox trusts this.
     read_only: bool = False
@@ -989,7 +1003,7 @@ class PermissionRule:
 
     tool_name: str
     subject_glob: str | None = None
-    kind: Literal["tool", "file", "directory", "network", "shell", "command", "sandbox_network"] = "tool"
+    kind: Literal["tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"] = "tool"
     root: str = ""
     pattern: str = ""
     operations: tuple[str, ...] = ()
@@ -1047,7 +1061,7 @@ class PermissionRule:
         if (
             self.unresolved
             or not self.tool_name
-            or self.kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network"}
+            or self.kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"}
         ):
             raise ValueError("Session rules require a known, resolved resource")
         if self.execution_mode not in {"sandbox", "host"}:
@@ -1076,6 +1090,10 @@ class PermissionRule:
                 or self.operations != ("network_read", "network_write")
             ):
                 raise ValueError("Sandbox network grants apply to sandboxed shell only")
+        if self.kind == "publication" and (
+            self.tool_name not in PUBLISH_TOOLS or not self.pattern or not self.pattern.isprintable() or self.operations != ("publish",)
+        ):
+            raise ValueError("Publication grants name a push or pull request tool and one destination")
         if self.kind in {"file", "directory"}:
             if not self.operations or not set(self.operations) <= {
                 "file_read",
@@ -1151,7 +1169,7 @@ class PermissionRule:
         for key in ("recursive", "exact", "unresolved"):
             if key in data and not isinstance(data[key], bool):
                 raise ValueError(f"{key} must be a boolean")
-        if kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network"} or not tool_name:
+        if kind not in {"tool", "file", "directory", "network", "shell", "command", "sandbox_network", "publication"} or not tool_name:
             raise ValueError("a permission rule requires a known kind and a tool_name")
         lifetime = data.get("lifetime", "session")
         root_kind = data.get("root_kind", "absolute")
@@ -1164,7 +1182,7 @@ class PermissionRule:
             raise TypeError("argv must be an array of strings")
         if not isinstance(operations, (list, tuple)) or not isinstance(methods, (list, tuple)):
             raise TypeError("operations and methods must be arrays")
-        if any(op not in {"file_read", "file_write", "shell", "network_read", "network_write"} for op in operations):
+        if any(op not in {"file_read", "file_write", "shell", "network_read", "network_write", *(("publish",) if kind == "publication" else ())} for op in operations):
             raise ValueError("invalid permission operation")
         if kind in {"file", "directory"}:
             root = data.get("root", "")
@@ -1240,6 +1258,10 @@ class PermissionRule:
                 operations=tuple(str(item) for item in operations) or ("network_read", "network_write"),
                 **common,
             )
+            rule.validate_grant()
+            return rule
+        if kind == "publication":
+            rule = cls(tool_name, kind="publication", pattern=data.get("pattern", ""), operations=tuple(operations), **common)
             rule.validate_grant()
             return rule
         if kind == "shell":
@@ -1337,6 +1359,13 @@ class PermissionRule:
             execution_mode="sandbox",
         )
 
+    @classmethod
+    def publication_grant(cls, tool_name: str, destination: str) -> PermissionRule:
+        """Pushes, or pull requests, to one destination."""
+        rule = cls(tool_name, kind="publication", pattern=destination, operations=("publish",))
+        rule.validate_grant()
+        return rule
+
     def to_persistent(self) -> dict[str, object]:
         payload: dict[str, object] = {"kind": self.kind, "tool_name": self.tool_name}
         if self.kind in {"file", "directory"}:
@@ -1359,6 +1388,8 @@ class PermissionRule:
             payload.update(argv=list(self.argv), command_match=self.command_match, dialect=self.dialect, executable_target=self.executable_target, operations=list(self.operations))
         elif self.kind == "sandbox_network":
             payload.update(operations=list(self.operations))
+        elif self.kind == "publication":
+            payload.update(pattern=self.pattern, operations=list(self.operations))
         elif self.kind == "tool" and self.operations:
             payload.update(operations=list(self.operations))
         elif self.kind == "shell":
@@ -1390,7 +1421,7 @@ class PermissionRule:
             return shlex.join(self.argv)
         if self.kind == "sandbox_network":
             return "sandbox network"
-        if self.kind == "shell":
+        if self.kind in {"shell", "publication"}:
             return self.pattern
         return self.tool_name
 
@@ -1416,6 +1447,9 @@ class PermissionRule:
             )
         if self.kind == "shell" and self.subject_glob:
             return f"{self.tool_name} one simple command matching {self.subject_glob}"
+        if self.kind == "publication":
+            what = "push any branch, never with force," if self.tool_name == GIT_PUSH else "open pull requests"
+            return f"{what} to {self.pattern}"
         if self.kind == "sandbox_network":
             return "sandbox commands may use the network; file isolation remains"
         if self.kind == "tool":
@@ -1454,6 +1488,8 @@ class PermissionRule:
             # Capability only: evaluate() checks this separately so a network
             # grant cannot become a full-tool allow for every command.
             return False
+        if self.kind == "publication":
+            return context is not None and bool(context.destination) and context.destination == self.pattern
         if self.kind == "tool":
             return not self.operations or (context is not None and set(context.operations) <= set(self.operations))
         if self.kind == "command":

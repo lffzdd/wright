@@ -49,7 +49,7 @@ def render_system_prompt(
     )
 
 
-def describe_environment(workspace: Path, *, today: date | None = None) -> str:
+def describe_environment(workspace: Path, *, temporary: Path | None = None, today: date | None = None) -> str:
     """Where and when the session runs, as it was when the session started.
 
     Captured once so the prompt prefix stays the same for the whole session;
@@ -65,6 +65,8 @@ def describe_environment(workspace: Path, *, today: date | None = None) -> str:
         "",
         "As of when this session started:",
         f"- Working directory: {workspace}",
+        *([f"- Temporary folder: {temporary} (kept for this session; write there without asking, instead of in the project)"]
+          if temporary is not None else []),
         f"- Platform: {system}",
         f"- Date: {(today or date.today()).isoformat()}",
         f"- Git branch: {branch}" if branch else "- Not a git checkout",

@@ -90,6 +90,7 @@ def create_agent(
     ensure_system_prompt(
         session_state, prepared, memory,
         role_instruction=role_instruction, project_instructions=project_instructions,
+        permissions=assembly.permissions,
     )
     components = assemble_agent_components(
         session_state=session_state,

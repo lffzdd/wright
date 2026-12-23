@@ -18,6 +18,15 @@ def isolated_permission_state(tmp_path, monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def isolated_temporary_folders(tmp_path_factory, monkeypatch):
+    """Sessions of a test leave nothing in the account's real temporary folder."""
+    from wright.core import temp_files
+
+    root = tmp_path_factory.getbasetemp().resolve()
+    monkeypatch.setattr(temp_files, "_parent", lambda: root)
+
+
+@pytest.fixture(autouse=True)
 def installed_windows_sandbox(monkeypatch, isolated_permission_state):
     """CI installs Microsoft MXC once; each test otherwise has an empty Wright home."""
     home = os.getenv("WRIGHT_TEST_SANDBOX_HOME")

@@ -410,7 +410,7 @@ def launch_job_run(
         allow_delegation=max_depth > 1,
     )
     durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
-    ensure_system_prompt(child_session, durable_prepared, None)
+    ensure_system_prompt(child_session, durable_prepared, None, permissions=child_assembly.permissions)
     child_events = open_session_events(child_session)
     child_components = assemble_agent_components(
         session_state=child_session,

@@ -65,6 +65,9 @@ class AccessScope:
     # Directories granted for writing. Every other additional root is readable
     # only: a read grant adds reading and never takes writing away from another.
     writable: tuple[Path, ...] = ()
+    # Temporary folders every command and file tool may write to. The session's
+    # own folder comes first, a shared one after it.
+    temporary: tuple[Path, ...] = ()
 
     def __post_init__(self) -> None:
         origin = _absolute(self.origin)
@@ -92,6 +95,7 @@ class AccessScope:
             writable = [existing for existing in writable if not _is_under(str(existing), str(root))]
             writable.append(root)
         object.__setattr__(self, "writable", tuple(writable))
+        object.__setattr__(self, "temporary", tuple(_absolute(path) for path in self.temporary))
         if self.project_root is not None:
             object.__setattr__(self, "project_root", _absolute(self.project_root))
         object.__setattr__(self, "origin", origin)
@@ -99,11 +103,11 @@ class AccessScope:
 
     @property
     def roots(self) -> tuple[Path, ...]:
-        return (self.origin, *self.additional)
+        return tuple(dict.fromkeys((self.origin, *self.additional, *self.temporary)))
 
     @property
     def writable_roots(self) -> tuple[Path, ...]:
-        return (self.origin, *self.writable)
+        return tuple(dict.fromkeys((self.origin, *self.writable, *self.temporary)))
 
     @property
     def read_only(self) -> tuple[Path, ...]:
@@ -111,11 +115,15 @@ class AccessScope:
         return tuple(root for root in self.additional if not self.can_write(root))
 
     def shell_fingerprint(self, execution_mode: str) -> str:
-        parts = [execution_mode, *map(str, self.roots), "writable", *map(str, self.writable_roots), *map(str, self.protected)]
+        # Temporary folders are left out: they differ per session, and a
+        # remembered command would never match again.
+        parts = [execution_mode, str(self.origin), *map(str, self.additional), "writable", str(self.origin),
+                 *map(str, self.writable), *map(str, self.protected)]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     def with_additional(self, directories: tuple[Path, ...] | list[Path]) -> AccessScope:
-        return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable)
+        return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable,
+                           self.temporary)
 
     def contains(self, path: Path | str) -> bool:
         value = str(path)
@@ -131,7 +139,7 @@ class AccessScope:
             return PathClass.FORBIDDEN
         if _is_under(value, str(self.origin)):
             return PathClass.IN_ORIGIN
-        if any(_is_under(value, str(root)) for root in self.additional):
+        if any(_is_under(value, str(root)) for root in (*self.additional, *self.temporary)):
             return PathClass.IN_GRANTED
         return PathClass.OUTSIDE
 

@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from ...core.paths import attachment_dir, request_log_dir, session_dir, task_db_path
+from ...core.temp_files import delete_session_temp
 from ...domain.gateway.skills import ISkillStore
 from ...domain.model.attachment import AttachmentRecord
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -34,6 +35,7 @@ def copy_session_attachments(
 def delete_session_files(project_root: Path, session_id: str) -> None:
     """Remove what a session stored beside its checkpoint: images and request logs."""
     shutil.rmtree(AttachmentStore(attachment_dir(project_root), session_id).session_root, ignore_errors=True)
+    delete_session_temp(session_id)
     (request_log_dir(project_root) / f"{session_id}.jsonl").unlink(missing_ok=True)
 
 

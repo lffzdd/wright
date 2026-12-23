@@ -57,6 +57,7 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
       },
     }, "sandbox"),
     ctx.row("sandbox.local_servers", { dim: inHost, confirm: confirmRisky("sandbox.local_servers") }, "sandbox"),
+    ctx.row("sandbox.shared_tmp", {}, "sandbox"),
   ]);
 }
 

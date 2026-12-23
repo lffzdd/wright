@@ -393,7 +393,7 @@ class AuthorizationWorkflow:
                 resource_scope = f"{', '.join(remember_rule.methods)} {remember_rule.scheme}://{remember_rule.host}:{remember_rule.port}"
             elif remember_rule.kind == "shell":
                 resource_scope = f"{remember_rule.pattern} · {remember_rule.cwd}"
-            candidates = [("rule", remember_rule, resource_scope)]
+            candidates = [("publication" if remember_rule.kind == "publication" else "rule", remember_rule, resource_scope)]
             if remember_rule.kind == "network":
                 path = urlsplit(next((str(item.declaration.value) for item in targets if item.declaration.kind == "url"), "")).path or "/"
                 path_rule = replace(remember_rule, path=path, path_match="exact")
@@ -421,7 +421,8 @@ class AuthorizationWorkflow:
                         {"kind": "command", "command_match": "executable", "argv": programs[:1], "programs": programs}))
             for suffix, candidate, candidate_scope in candidates:
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
-                    if candidate.kind == "shell" and lifetime != "session":
+                    # A destination already names one repository, whatever the project.
+                    if (candidate.kind == "shell" and lifetime != "session") or (candidate.kind == "publication" and lifetime == "user"):
                         continue
                     record = replace(candidate, lifetime=lifetime)
                     choices.append(PermissionChoice(f"allow_{lifetime}_{suffix}", label, candidate_scope, label,

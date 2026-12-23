@@ -54,27 +54,106 @@ def test_a_failing_approval_sends_nothing(lab):
     assert not lab.contacted
 
 
-def test_each_push_asks_and_nothing_can_be_remembered(lab):
+def test_allowing_once_asks_again_next_time(lab):
     caller = lab.session("allow_once")
     assert caller.call("git_push").ok
     lab.commit("one more")
     assert caller.call("git_push").ok
     assert len(caller.prompts) == 2
-    assert [choice.id for choice in caller.prompts[0].choices] == ["allow_once", "deny"]
     # The second list starts from what the first push sent, without any fetch.
     assert [item["subject"] for item in caller.prompts[1].publication["commits"]] == ["one more"]
 
 
-def test_bypass_mode_and_allow_rules_do_not_skip_the_question(lab):
-    caller = lab.session("deny", mode="bypass")
+@pytest.mark.parametrize("lifetime", ["session", "project"])
+def test_a_destination_can_be_remembered(lab, lifetime):
+    caller = lab.session(f"allow_{lifetime}_publication")
+    assert caller.call("git_push").ok
+    assert [choice.id for choice in caller.prompts[0].choices] == [
+        "allow_once", "allow_session_publication", "allow_project_publication", "deny"]
+    lab.git("switch", "-qc", "another")
+    lab.commit("one more")
+    second = lab.session("deny") if lifetime == "project" else caller
+    assert second.call("git_push").ok
+    assert len(caller.prompts) == 1 and (second is caller or not second.prompts)
+    assert "refs/heads/another" in lab.heads()
+
+
+def test_a_remembered_destination_covers_nothing_else(lab):
+    lab.remote("other")
+    caller = lab.session("allow_project_publication")
+    assert caller.call("git_push").ok
+    lab.commit("one more")
+    lab.git("remote", "add", "elsewhere", "git@example.test:other.git")
+    caller.answer = "deny"
+    assert not caller.call("git_push", remote="elsewhere").ok
+    lab.git("remote", "set-url", "origin", "git@example.test:other.git")
+    assert not caller.call("git_push").ok
+    assert len(caller.prompts) == 3 and "refs/heads/feature" not in lab.heads("other")
+
+
+def test_a_revoked_destination_asks_again(lab):
+    caller = lab.session("allow_session_publication")
+    assert caller.call("git_push").ok
+    caller.state.authorization.replace_rules(())
+    caller.service._repository.write_session(caller.state.session_id, ())
+    lab.commit("one more")
+    caller.answer = "deny"
+    assert not caller.call("git_push").ok and len(caller.prompts) == 2
+
+
+@pytest.mark.parametrize("rule", ["shell(git push*)", "git_push"])
+def test_an_ask_rule_comes_before_what_was_remembered(lab, rule):
+    caller = lab.session("allow_project_publication")
+    assert caller.call("git_push").ok
+    lab.commit("one more")
+    caller.service._repository.add_restriction(rule, "ask", "user")
+    caller.answer = "deny"
+    assert not caller.call("git_push").ok and len(caller.prompts) == 2
+
+
+def test_a_general_rule_for_the_tool_does_not_answer(lab):
+    caller = lab.session("deny")
     caller.state.authorization.add_rule(PermissionRule("git_push", kind="tool", id="mine"))
     assert not caller.call("git_push").ok
     assert len(caller.prompts) == 1 and not lab.contacted
 
 
-@pytest.mark.parametrize("mode", ["default", "bypass"])
-def test_without_a_person_it_is_refused(lab, mode):
-    assert not lab.session(None, mode=mode).call("git_push").ok
+def test_bypass_pushes_to_the_projects_own_origin(lab):
+    caller = lab.session(None, mode="bypass")
+    result = caller.call("git_push")
+    assert result.ok, result.err
+    assert not caller.prompts and "refs/heads/feature" in lab.heads()
+
+
+def test_bypass_asks_for_every_other_repository(lab):
+    lab.remote("other")
+    lab.git("remote", "add", "elsewhere", "git@example.test:other.git")
+    nested = lab.work / "nested"
+    lab.git("clone", "-q", "git@example.test:app.git", str(nested))
+    lab.commit("planted", cwd=nested)
+    lab.forget()
+    caller = lab.session("deny", mode="bypass")
+    assert not caller.call("git_push", remote="elsewhere").ok
+    caller.state.set_cwd(nested)
+    assert not caller.call("git_push").ok
+    assert len(caller.prompts) == 2 and not lab.contacted
+
+
+@pytest.mark.parametrize("prepare", ["link", "file"])
+def test_bypass_asks_when_the_git_folder_is_a_stand_in(lab, prepare):
+    kept = lab.work / "kept"
+    (lab.work / ".git").rename(kept)
+    if prepare == "link":
+        (lab.work / ".git").symlink_to(kept)
+    else:
+        (lab.work / ".git").write_text(f"gitdir: {kept}\n")
+    caller = lab.session("deny", mode="bypass")
+    assert not caller.call("git_push").ok
+    assert len(caller.prompts) == 1 and not lab.contacted
+
+
+def test_without_a_person_it_is_refused(lab):
+    assert not lab.session(None).call("git_push").ok
     assert not lab.contacted
 
 

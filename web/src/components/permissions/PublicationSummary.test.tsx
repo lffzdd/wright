@@ -23,7 +23,7 @@ const request: Interaction = {
 beforeEach(() => setLocale("en"));
 afterEach(cleanup);
 
-it("shows the whole pull request and offers one-time answers only", async () => {
+it("shows the whole pull request and answers once", async () => {
   const respond = vi.fn().mockResolvedValue(true);
   render(<PermissionApproval sessionId="s" interaction={request} respond={respond} />);
   expect(screen.getByRole("heading", { name: "Wright wants to open a pull request" })).toBeTruthy();
@@ -45,4 +45,18 @@ it("describes a push in Chinese", () => {
   expect(screen.getByRole("heading", { name: "Wright 想推送一个分支" })).toBeTruthy();
   expect(document.querySelector(".approval-publication")?.textContent).toContain("远程还没有");
   expect(screen.queryByText("标题")).toBeNull();
+});
+
+it("remembers the destination", async () => {
+  const respond = vi.fn().mockResolvedValue(true);
+  const resource = { kind: "publication", tool_name: "create_pull_request", pattern: "github.com/team/app" };
+  const choices = [
+    request.choices![0],
+    { id: "allow_session_publication", label: "Session", scope: "", persistence: "", lifetime: "session", resource_kind: "publication", resource },
+    { id: "allow_project_publication", label: "Project", scope: "", persistence: "", lifetime: "project", resource_kind: "publication", resource },
+    request.choices![1],
+  ];
+  render(<PermissionApproval sessionId="s" interaction={{ ...request, choices }} respond={respond} />);
+  fireEvent.click(screen.getByRole("button", { name: /pull requests in this repository/i }));
+  await waitFor(() => expect(respond).toHaveBeenCalledWith("ask", "allow_session_publication"));
 });

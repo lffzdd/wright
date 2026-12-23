@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -72,6 +73,8 @@ class PermissionService:
         self.publisher: Publisher | None = None
         self.sandbox_network_policy = lambda: "ask"
         self.sandbox_egress_mode = lambda: "proxy"
+        # Given a session's id and the folders it must keep apart from /tmp.
+        self.temporary_roots: Callable[[str, tuple[Path, ...]], tuple[Path, ...]] = lambda _session, _apart: ()
 
     def for_background_execution(self):
         """A checkpoint-free lifecycle sharing the same authoritative repository."""
@@ -81,6 +84,7 @@ class PermissionService:
         )
         service.sandbox_network_policy = self.sandbox_network_policy
         service.sandbox_egress_mode = self.sandbox_egress_mode
+        service.temporary_roots = self.temporary_roots
         return service
 
     def sessionless_scope(self, workspace: Path) -> AccessScope:
@@ -200,6 +204,7 @@ class PermissionService:
             tuple(Path(path) for path in protected),
             session.project_root or session.workspace_dir,
             writable,
+            self._temporary(session, protected),
         )
         payload = {
             "session_revisions": session_versions,
@@ -224,9 +229,18 @@ class PermissionService:
         snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings), records, scope, version, mode, interaction, states)
         return snapshot
 
+    def temporary_folder(self, session) -> Path | None:
+        """The session's own temporary folder, for its prompt."""
+        return next((Path(path) for path in self.snapshot(session).scope.temporary), None)
+
+    def _temporary(self, session, protected) -> tuple[Path, ...]:
+        apart = (session.workspace_dir, session.project_root or session.workspace_dir, *map(Path, protected))
+        return self.temporary_roots(session.authorization.owner().session_id, tuple(map(Path, apart)))
+
     def _token(self, session):
         states = tuple(item.snapshot() for item in session.authorization.lineage())
-        return (self._repository.revision_token(tuple(state.session_id for state in states)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode)
+        return (self._repository.revision_token(tuple(state.session_id for state in states)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
+                self._temporary(session, self._repository.protected_paths()))
 
     def validate(self, session, version: str) -> None:
         if self.snapshot(session).version != version:
@@ -445,7 +459,8 @@ class PermissionService:
         """What a push or pull request would send. Contacts nothing."""
         if self.publisher is None:
             raise PublicationError("Wright cannot push or open pull requests in this run")
-        return self.publisher.plan(request, cwd=cwd, roots=publication_roots(scope))
+        return self.publisher.plan(request, cwd=cwd, roots=publication_roots(scope),
+                                   project_root=Path(scope.project_root) if scope.project_root else None)
 
     def _egress_policy(self, session, grant, workflow, tool_call, scope) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""

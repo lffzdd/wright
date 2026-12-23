@@ -236,10 +236,10 @@ def recover_leases() -> None:
         _write_leases(data)
 
 
-def _request(node, shell, command, cwd, scratch, cwd_file, readable, writable, denied, online):
+def _request(node, shell, command, cwd, scratch, cwd_file, readable, writable, denied, online, temporary=""):
     env = clean_environment()
     env.update(HOME=str(scratch), USERPROFILE=str(scratch), LOCALAPPDATA=str(scratch), APPDATA=str(scratch),
-               TEMP=str(scratch), TMP=str(scratch), GIT_CONFIG_NOSYSTEM="1", PSModulePath=str(shell.parent / "Modules"))
+               TEMP=temporary or str(scratch), TMP=temporary or str(scratch), GIT_CONFIG_NOSYSTEM="1", PSModulePath=str(shell.parent / "Modules"))
     script = powershell_launch_script(command, scratch, cwd_file)
     wrapper = scratch / "launch.ps1"
     wrapper.write_text("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n" + script, encoding="utf-8-sig")
@@ -291,7 +291,7 @@ def launch(command, grant, scratch: Path, cwd_file: Path):
         protected.extend(p for p in git_control_paths(grant) if p.exists())
         denied = [Path(p.value) for p in grant.blocked_paths if Path(p.value).exists()]
         request = _request(node, shell, command, Path(grant.cwd.value).resolve(), scratch.resolve(), cwd_file.resolve(),
-                           readable + protected, [p for p in writable if p not in protected], denied, grant.network_enabled)
+                           readable + protected, [p for p in writable if p not in protected], denied, grant.network_enabled, grant.temporary)
         return WindowsProcessHandle(_start(node, request, scratch), scratch, cwd_file)
 
 

@@ -83,6 +83,8 @@ class InvocationGrant:
     origin: str = ""
     # The one push or pull request this grant allows, exactly as approved.
     publication: Publication | None = None
+    # The session's temporary folder, which commands get as TMPDIR.
+    temporary: str = ""
 
 
 @dataclass(frozen=True)

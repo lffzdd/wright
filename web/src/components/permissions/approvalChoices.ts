@@ -88,6 +88,9 @@ export function describeChoice(choice: Choice, root?: string): string {
     const target = choice.scope.replace(/^[A-Z]+(?:, [A-Z]+)* /, "");
     return `${networkRuleLabel(choice.resource ?? {}, target)} · ${lifetime}`;
   }
+  if (kind === "publication") {
+    return t(choice.resource?.tool_name === "git_push" ? "web.approval.rule_push" : "web.approval.rule_pull_request", { lifetime });
+  }
   if (kind === "tool") return t("web.approval.rule_tool", { tool: choice.resource?.tool_name || choice.scope, lifetime });
   return `${choice.label} · ${lifetime}`;
 }

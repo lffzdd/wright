@@ -8,7 +8,7 @@ import os
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -30,6 +30,11 @@ _TITLE_LIMIT, _BODY_LIMIT = 256, 60_000
 _COMPARED_BRANCHES = 50
 _DEBUG_VARIABLES = frozenset({"GH_DEBUG", "DEBUG", "GH_HOST", "GH_REPO", "GH_FORCE_TTY"})
 _ENTERPRISE_TOKENS = frozenset({"GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"})
+
+
+def _own_slug(publication: Publication) -> str:
+    address = parse_address(publication.url)
+    return f"{address.web_host}/{address.slug}"
 
 
 @dataclass(frozen=True)
@@ -57,14 +62,18 @@ class GitPublisher:
     def _repository(self, cwd: Path, roots: tuple[Path, ...]) -> SessionRepository:
         return SessionRepository(cwd, roots, dict(os.environ if self._environ is None else self._environ))
 
-    def plan(self, request: PublicationRequest, *, cwd: Path, roots: tuple[Path, ...]) -> Publication:
+    def plan(self, request: PublicationRequest, *, cwd: Path, roots: tuple[Path, ...],
+             project_root: Path | None = None) -> Publication:
         repository = self._repository(cwd, roots)
         if request.kind == "pull_request":
             _check_text(request)
             _github_cli(repository)
         branch, commit = repository.branch()
         with repository.clean_copy(commit=commit) as clean:
-            return self._plan(request, repository, clean, branch, commit).publication
+            publication = self._plan(request, repository, clean, branch, commit).publication
+        own = (request.remote == "origin" and project_root is not None and repository.belongs_to(project_root)
+               and (request.kind == "push" or publication.repository == _own_slug(publication)))
+        return replace(publication, own=own)
 
     def publish(
         self, publication: Publication, *, cwd: Path, roots: tuple[Path, ...],

@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
 from ...core.logger import get_logger
+from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
 from ...domain.gateway.runtime_types import ExecutionPath
 from ...domain.model.command import CommandOutcome, CommandRecord
@@ -84,7 +83,7 @@ class CommandExecution:
         self._hard_timeout = hard_timeout
         self._live: dict[str, _LiveCommand] = {}
         self._lock = threading.RLock()
-        self._log_dir = Path(tempfile.mkdtemp(prefix=f"wright-cmd-{session.session_id}-"))
+        self._log_dir = private_directory(f"wright-cmd-{session.session_id}-")
         os.chmod(self._log_dir, 0o700)
         self._closed = False
         self._coordinator = None

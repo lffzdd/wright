@@ -17,6 +17,7 @@ from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.protocol import call_tool_only, encode_tools
 from ..memory import MemoryManager
+from ..permission.service import PermissionService
 from ..session_runtime.events import SessionEvents
 from ..tool_execution.capabilities import CapabilityAssembly
 from ..tool_execution.dispatch import ToolDispatchService
@@ -116,6 +117,8 @@ def ensure_system_prompt(
     memory: MemoryManager | None,
     role_instruction: str = "",
     project_instructions: str = "",
+    *,
+    permissions: PermissionService,
 ) -> None:
     """Store the first system prompt as history; requests render a fresh one."""
     if session.message_records:
@@ -124,7 +127,7 @@ def ensure_system_prompt(
         "role": "system",
         "content": render_system_prompt(
             prepared, memory, role_instruction, project_instructions,
-            environment=describe_environment(session.workspace_dir),
+            environment=describe_environment(session.workspace_dir, temporary=permissions.temporary_folder(session)),
         ),
     })
 

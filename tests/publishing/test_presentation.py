@@ -74,11 +74,19 @@ def test_a_long_text_leaves_the_buttons_on_screen():
 
 
 @posix_only
-@pytest.mark.parametrize("mode", [(), ("--permission-mode", "bypass")])
-def test_a_script_run_cannot_push(once, lab, mode):  # noqa: F811
+def test_a_script_run_cannot_push_by_default(once, lab):  # noqa: F811
     push = {"name": "git_push", "arguments": {}}
-    code, out, err, _model = once("-p", "push it", "--workspace", str(lab.work), *mode,
+    code, out, err, _model = once("-p", "push it", "--workspace", str(lab.work),
                                  replies=[response(calls=[push]), response(content="not pushed")])
     assert "not pushed" in out, json.dumps([code, err])
     assert "nobody to approve it: git_push" in err
     assert not lab.contacted and "refs/heads/feature" not in lab.heads()
+
+
+@posix_only
+def test_a_script_run_with_bypass_pushes_to_its_own_repository(once, lab):  # noqa: F811
+    push = {"name": "git_push", "arguments": {}}
+    code, out, err, _model = once("-p", "push it", "--workspace", str(lab.work), "--permission-mode", "bypass",
+                                 replies=[response(calls=[push]), response(content="pushed")])
+    assert code == 0 and "pushed" in out, json.dumps([code, err])
+    assert "refs/heads/feature" in lab.heads()

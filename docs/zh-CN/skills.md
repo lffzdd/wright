@@ -29,9 +29,9 @@ description: 检查发布说明中是否缺少升级步骤。
 命令在[沙箱](permissions.md#命令在哪里运行)里运行，沙箱看不到你自己的 Git 和 GitHub 配置：
 
 - 如果 `/commit` 提示作者未知，运行一次 `git config --global user.name "你的名字"` 和 `git config --global user.email "you@example.com"`。沙箱里的命令只能看到 Git 配置中的姓名和邮箱。
-- `/pr` 照常可用。每次推送和创建拉取请求都要你批准，批准后由 Wright 自己[在沙箱外完成](permissions.md#推送和拉取请求)。
+- `/pr` 照常可用。推送和创建拉取请求需要你批准，之后由 Wright 自己[在沙箱外完成](permissions.md#推送和拉取请求)。
 
-在[脚本](scripting.md)里，`/commit` 需要加 `--permission-mode bypass`。`/pr` 无法推送，因为每次推送都要你批准。
+在[脚本](scripting.md)里，`/commit` 需要加 `--permission-mode bypass`。`/pr` 也一样，除非你已为这个仓库保存过许可。
 
 想改流程，就在项目或 `~/.wright/skills` 里放一个同名技能。想隐藏，就在 **设置 › 工具** 中关掉。
 

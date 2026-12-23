@@ -10,7 +10,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -18,6 +17,7 @@ from dataclasses import replace
 from itertools import islice
 from pathlib import Path
 
+from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_types import (
     DirectoryEntry,
     ExecutionPath,
@@ -383,7 +383,7 @@ class LocalExecutionBackend:
         if grant.execution_mode not in {"sandbox", "host"}:
             raise ValueError("execution_mode must be sandbox or host")
         self._local(cwd)
-        scratch = Path(tempfile.mkdtemp(prefix="wright-command-"))
+        scratch = private_directory("wright-command-")
         cwd_path = scratch / "cwd"
         lease = None
         try:

@@ -17,6 +17,8 @@ SHELL = "shell"
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
 SPAWN_AGENT = "spawn_agent"
+GIT_PUSH = "git_push"
+CREATE_PULL_REQUEST = "create_pull_request"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -41,7 +43,9 @@ def legacy_tool_names(name: str) -> tuple[str, ...]:
 
 
 __all__ = [
+    "CREATE_PULL_REQUEST",
     "EDIT",
+    "GIT_PUSH",
     "LEGACY_TOOL_NAMES",
     "LIST",
     "READ",
