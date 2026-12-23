@@ -49,6 +49,7 @@ from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ...domain.model.tool_runtime import ToolCancelledError, ToolRuntime
 from ..storage.artifacts import ArtifactStore
+from ..storage.saved_results import SavedResults
 from .mcp_connection import (
     McpCallCancelled,
     McpConnection,
@@ -410,12 +411,15 @@ class McpManager:
                     data={"reason_code": "mcp.protocol"},
                 )
             scope = runtime.capabilities.scope if runtime.capabilities is not None else None
+            # 会话自己的临时文件夹:本会话读它不用询问,别的会话读不到,删除会话时一起删除。
+            folders = runtime.access_scope.temporary if runtime.access_scope is not None else ()
             return to_tool_result(
                 result,
                 artifact_store=self.artifact_store,
                 run_id=scope.run_id if scope is not None else "",
                 call_id=runtime.tool_call_id,
                 secrets=cfg.secrets(),
+                saved=SavedResults(Path(folders[0]), f"{cfg.name}-{item.name}") if folders else None,
             )
 
         def describe_access(args: dict[str, Any]) -> ToolAccess:

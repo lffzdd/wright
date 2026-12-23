@@ -191,10 +191,12 @@ def _folded_content(message: dict[str, Any], content: Any) -> str | None:
             "retention_key": instruction,
         }
     else:
+        data = raw.get("data")
+        files = data.get("saved_files") if isinstance(data, dict) else None
         body = {
             "ok": raw.get("ok", True),
             "err": raw.get("err", ""),
-            "data": "[older tool result folded for this request]",
+            "data": "[older tool result folded for this request" + (f"; saved in {', '.join(files)}]" if files else "]"),
             "folded": True,
         }
     replacement = json.dumps(body, ensure_ascii=False)

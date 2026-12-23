@@ -228,3 +228,20 @@ def test_the_folder_named_in_the_prompt_is_the_one_the_agent_may_write_to(once, 
     assert code == 0 and "Refused" not in err, err
     [folder] = (temp_files.temp_base() / "sessions").iterdir()
     assert (folder / "note.txt").read_text() == "kept\n"
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_saved_tool_results_go_with_a_session_that_is_not_kept(once, kept):
+    folders = []
+
+    def reply(_messages):
+        folder = max((temp_files.temp_base() / "sessions").iterdir(), key=lambda path: path.stat().st_mtime_ns)
+        folders.append(folder)
+        (folder / "mcp-result-x.txt").write_text("saved")
+        (folder / "notes.txt").write_text("the model's own file")
+        return response(content="done")
+
+    code, *_ = once("-p", "hi", *(() if kept else ("--no-session-persistence",)), replies=[reply])
+    assert code == 0
+    assert (folders[0] / "mcp-result-x.txt").exists() is kept
+    assert (folders[0] / "notes.txt").exists()

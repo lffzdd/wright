@@ -36,6 +36,14 @@ A session you open waits up to 5 seconds for its servers. A slower one keeps con
 
 When a call takes too long or you stop the turn, Wright tells the server to cancel it. If a server crashes, the call in progress fails and the next one connects again. Wright does not repeat a call that may have reached the server.
 
+## Large results and files
+
+A result of more than 60,000 characters does not go into the conversation whole. Wright saves it as a file in the session's [temporary folder](permissions.md), shows the model its beginning and end, and names the file, which the model can search and read in parts without asking you. PDF, audio and other binary content is saved the same way.
+
+- Only your account can read the files, and other sessions have to ask first. They are deleted with the session, or after a week without use.
+- One file holds up to 32 MB and one session up to 256 MB. When the space is full, the oldest results are removed.
+- If a result cannot be saved, it is shortened and the result says so.
+
 ## See the state and connect again
 
 `/mcp` in the CLI and TUI lists every server, why it is not usable and what to do. The web console shows the same in the **Context** panel.
