@@ -106,11 +106,6 @@
 - 什么时候做：评测里看到因此失败时；算术可先只放行变量都由数字赋值的情况，并用随机命令和真正的 bash 对照验证
 - 相关：`src/wright/domain/policy/permission/settings.py` 的 `_ShellReader`、`tests/permission/test_shell_lines.py`
 
-### 只列出分支的 `git branch` 也要审批
-- 现状：`git branch`、`git branch -a`、`git branch --show-current` 只读，但默认要审批；`-p` 脚本模式里直接被拒。`/review` 已改用免审批的 `git status --branch` 和 `git log`
-- 为什么没做：要放宽权限默认值，而且 `git branch 名称` 会新建分支，得按参数区分
-- 什么时候做：下次整理只读命令名单时，只放行没有位置参数的列出形式
-
 ### `/init` 写 AGENTS.md 时会被出口检查拦一次
 - 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒
 - 为什么没做：出口检查属于记忆系统，由负责记忆的一方改

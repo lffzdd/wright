@@ -20,6 +20,8 @@ from wright.infrastructure.tools.command import execute_command_tool
     "grep -rn foo src 2>/dev/null | wc -l",
     "head -18 a.ts; tail -n 5 b.py",
     "cd web && ls src",
+    "git branch; git branch -a --sort=-committerdate; git branch --show-current; git remote -v",
+    "git diff --text -- a.py | sort -u -k2,3",
 ])
 def test_read_only_commands_run_without_asking(command):
     result = resolve(execute_command_tool, {"command": command})
@@ -39,6 +41,11 @@ def test_read_only_commands_run_without_asking(command):
     "git log --output=out",
     "git checkout main",
     "sort -o out f",
+    "git branch new",
+    "git branch -a new",
+    "git branch -D main",
+    "git branch --edit-description",
+    "git remote add evil https://example.com/x.git",
     "cat a > b",                               # redirection
     "cat $(evil)",
     "rg foo | xargs rm",
@@ -98,6 +105,17 @@ def test_host_mode_still_asks():
     ("sed", ("--in-place", "s/a/b/", "f"), False),
     ("find", ("-fprint", "out"), False),
     ("git", ("diff", "--ext-diff"), False),
+    # The same options in the other spellings the programs accept.
+    ("sort", ("-oout", "f"), False),
+    ("sort", ("-uo", "out", "f"), False),
+    ("sort", ("--outp=out", "f"), False),
+    ("sort", ("--compress-prog=./run", "f"), False),
+    ("tree", ("-ao", "out"), False),
+    ("tree", ("-R", "-H", ".", "-L", "1"), False),
+    ("file", ("-bC", "-m", "magic"), False),
+    ("git", ("log", "-p", "--ext-d"), False),
+    ("git", ("grep", "-nO./run", "x"), False),
+    ("git", ("grep", "--open=./run", "x"), False),
     ("python3", ("-V",), False),
     ("bash", ("-c", "ls"), False),
 ])

@@ -16,12 +16,23 @@ _Args = Sequence[str]
 
 
 def _no_flag(*flags: str) -> Callable[[_Args], bool]:
-    """Read-only unless one of these options (or ``--opt=value``) appears."""
+    """Read-only unless one of these options appears, in any spelling a program accepts.
 
-    def check(args: _Args) -> bool:
-        return not any(arg in flags or arg.split("=", 1)[0] in flags for arg in args)
+    That includes ``--opt=value``, a shortened ``--op``, and a letter with its
+    value attached or behind others, as in ``-ofile`` and ``-uo``. An argument
+    that only looks like one of these asks once too often, which is harmless.
+    """
+    letters = {flag[1] for flag in flags if not flag.startswith("--")}
+    names = [flag for flag in flags if flag.startswith("--")]
 
-    return check
+    def blocked(arg: str) -> bool:
+        if arg.startswith("--"):
+            name = arg.split("=", 1)[0]
+            # ``--text`` is an option of git, not short for ``--textconv``.
+            return name not in {"--", "--text"} and any(flag.startswith(name) for flag in names)
+        return arg.startswith("-") and not letters.isdisjoint(arg[1:])
+
+    return lambda args: not any(map(blocked, args))
 
 
 # sed: only explicit print scripts like ``5p``, ``1,20p`` or ``/re/p``.
@@ -51,14 +62,28 @@ def _sed(args: _Args) -> bool:
 _GIT_READ = frozenset({"status", "diff", "log", "show", "ls-files", "rev-parse", "blame", "grep"})
 
 
+# Without a name, ``git branch`` and ``git remote`` only list. A name would create something.
+_GIT_BRANCH_LIST = frozenset({
+    "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "--show-current", "--no-color",
+    "--merged", "--no-merged", "-i", "--ignore-case",
+})
+_GIT_BRANCH_VALUES = ("--sort=", "--format=", "--contains=", "--merged=", "--no-merged=", "--points-at=")
+
+
 def _git(args: _Args) -> bool:
     # Global options (-c, -C, --exec-path ...) come before the subcommand and
     # can make git run other programs, so the subcommand must come first.
-    if not args or args[0] not in _GIT_READ:
+    if not args:
         return False
-    rest = args[1:]
-    # ``git grep -O<pager>`` runs the pager it names.
-    if any(arg.startswith("-O") for arg in rest):
+    command, rest = args[0], args[1:]
+    if command == "branch":
+        return all(arg in _GIT_BRANCH_LIST or arg.startswith(_GIT_BRANCH_VALUES) for arg in rest)
+    if command == "remote":
+        return all(arg in {"-v", "--verbose"} for arg in rest)
+    if command not in _GIT_READ:
+        return False
+    # ``git grep -O<pager>`` runs the pager it names, also as ``-nO<pager>``.
+    if any(arg.startswith("-O") for arg in rest) or (command == "grep" and not _no_flag("-O")(rest)):
         return False
     return _no_flag("--output", "--ext-diff", "--textconv", "--open-files-in-pager")(rest)
 
@@ -83,7 +108,8 @@ _PROGRAMS: dict[str, Callable[[_Args], bool]] = {
     "stat": _no_flag(),
     "file": _no_flag("-C", "--compile"),
     "du": _no_flag(),
-    "tree": _no_flag("-o"),
+    # With -H, -R writes a page into every directory at the depth limit.
+    "tree": _no_flag("-o", "-R"),
     "diff": _no_flag(),
     "cut": _no_flag(),
     "sort": _no_flag("-o", "--output", "--compress-program"),
@@ -99,11 +125,12 @@ _PROGRAMS: dict[str, Callable[[_Args], bool]] = {
 _EXCLUDED: dict[str, str] = {
     "rg": "--pre, --hostname-bin",
     "sed": "only -n with print scripts such as 10,20p; never -i, -f or w",
-    "tree": "-o",
+    "tree": "-o, -R",
     "sort": "-o, --output, --compress-program",
     "file": "-C, --compile",
     "find": ", ".join(sorted(_FIND_ACTIONS)),
-    "git": ("status, diff, log, show, ls-files, rev-parse, blame and grep only, right after git; "
+    "git": ("status, diff, log, show, ls-files, rev-parse, blame and grep only, right after git, "
+            "and branch and remote when they only list; "
             "never -c or other global options, --output, --ext-diff, --textconv, -O"),
 }
 
