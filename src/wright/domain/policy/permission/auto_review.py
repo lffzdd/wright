@@ -48,6 +48,8 @@ _REVIEWED_QUESTIONS = frozenset({
     "permission.needs_approval",
     "permission.network_host_unknown",
     "permission.network_private_host",
+    "permission.website",
+    "permission.website_script",
 })
 # Ask rules that come with Wright. They stand for caution in general, not for
 # a wish of this user, so the reviewer may answer them; every other ask rule

@@ -84,10 +84,10 @@
 
 ## 浏览器
 
-### 只能打开这台电脑上的页面，不支持 Windows，也没有实时画面
-- 现状：第一批只做了本机页面、macOS 和 Linux，网页控制台显示截图
-- 为什么没做：外部网站要另外设计审批（能不能提交表单、数据会发到哪里）；Windows 沙箱还不能只放行一个端口；实时画面不影响 Agent 自己检查
-- 什么时候做：第二批
+### 不支持 Windows，也没有实时画面
+- 现状：支持 macOS 和 Linux，能打开本机页面和网站；网页控制台显示截图
+- 为什么没做：Windows 沙箱还不能只放行一个端口，浏览器进程的启动和清理也没在 Windows 上试过；实时画面不影响 Agent 自己检查
+- 什么时候做：先在 Windows CI 上跑通打开网站，本机页面等沙箱支持端口
 - 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
 
 ## MCP

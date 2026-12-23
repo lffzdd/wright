@@ -17,6 +17,7 @@ from ...core.local_ports import LOOPBACK
 from ...domain.gateway.browser import BrowserError
 from ...domain.gateway.runtime_protocols import EgressDecider
 from ..runtime.egress_proxy import EgressLease, open_tcp_lease
+from ..runtime.network import resolve_addresses
 from ..runtime.sandbox_profile import clean_environment
 
 INSTALL_HINT = (
@@ -31,9 +32,13 @@ NO_BROWSER_HINT = (
 IDLE_SECONDS = 15 * 60
 
 
+# A website opens far more connections at once than a command does.
+_CONNECTIONS = 256
+
+
 def _resolve(host: str, port: int) -> list[str]:
-    # Only names of this computer are ever allowed; no name service has a say in where they lead.
-    return list(LOOPBACK) if host == "localhost" or host.endswith(".localhost") else []
+    # No name service has a say in where the names of this computer lead.
+    return list(LOOPBACK) if host == "localhost" or host.endswith(".localhost") else resolve_addresses(host, port)
 
 
 def browser_available() -> bool:
@@ -41,7 +46,11 @@ def browser_available() -> bool:
 
 
 class PlaywrightEngine:
-    def __init__(self, decider: EgressDecider, *, idle_seconds: float = IDLE_SECONDS):
+    def __init__(
+        self, decider: EgressDecider, *, idle_seconds: float = IDLE_SECONDS,
+        open_lease: Callable[..., EgressLease] = open_tcp_lease,
+    ):
+        self._open_lease = open_lease
         self._decider = decider
         self._idle_seconds = idle_seconds
         self._lock = threading.Lock()
@@ -80,7 +89,7 @@ class PlaywrightEngine:
         if "error" in answer:
             error = answer["error"]
             raise BrowserError(NO_BROWSER_HINT if error == "NO_BROWSER" else error)
-        return {**answer["ok"], "news": answer["news"], "requested": answer["requested"]}
+        return {**answer["ok"], "front": answer["front"], "news": answer["news"], "requested": answer["requested"]}
 
     def close(self) -> None:
         with self._lock:
@@ -110,7 +119,7 @@ class PlaywrightEngine:
             raise BrowserError("The browser is available on macOS and Linux only")
         if not browser_available():
             raise BrowserError(f"Browser support is not installed on this computer. Tell the user. {INSTALL_HINT}")
-        lease = open_tcp_lease(self._decider, resolver=_resolve)
+        lease = self._open_lease(self._decider, resolver=_resolve, max_connections=_CONNECTIONS)
         try:
             process = subprocess.Popen(
                 [sys.executable, "-I", str(Path(__file__).with_name("worker.py")), str(lease.port)],

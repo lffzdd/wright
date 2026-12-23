@@ -8,6 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -743,7 +744,7 @@ def assemble_runtime(
         commands=command_execution,
         identity=identity,
         browser=(
-            BrowserSession(PlaywrightEngine, command_execution.served_ports)
+            BrowserSession(PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state))
             if config.mode != "general" and sys.platform != "win32" else None
         ),
     )

@@ -27,6 +27,10 @@ PermissionOperation = Literal[
 ]
 
 
+# On a call that works in a website: the user approved that website for it.
+APPROVED_SITE = "approved_site"
+
+
 @dataclass(frozen=True)
 class AccessTarget:
     """A resource named by a tool before environment resolution."""

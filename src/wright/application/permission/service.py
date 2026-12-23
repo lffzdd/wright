@@ -21,6 +21,7 @@ from ...domain.model.publication import (
 )
 from ...domain.model.session.authorization import AuthorizationState
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolCall
+from ...domain.policy.permission.egress import decide_egress
 from ...domain.policy.permission.resolver import PermissionPolicy
 from ...domain.policy.permission.rule_names import (
     names_a_tool,
@@ -505,6 +506,11 @@ class PermissionService:
     def reviews(self, session) -> bool:
         """Whether ``auto`` is in force, so that a model may answer this session's questions."""
         return self.snapshot(session).mode == "auto"
+
+    def host_rule(self, session, host: str, port: int, private: bool) -> str:
+        """What the rules now in force say about a host: ``allow``, ``deny`` or, when none decides, ``ask``."""
+        snapshot = self.snapshot(session)
+        return decide_egress(host, port, private=private, settings=snapshot.settings, session_rules=snapshot.rules).verdict
 
     def _egress_policy(self, session, grant, workflow, tool_call, scope, cancelled) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""

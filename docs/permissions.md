@@ -31,7 +31,7 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 
 In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Commands can also delete files, so keep work you care about in Git. Choose **Ask before changes** to confirm every step.
 
-Switching a sandbox session to `bypass` also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
+Switching a sandbox session to `bypass` also allows network access for that session: commands, web requests and [websites in the browser](browser.md). Addresses on this computer or in your network are still asked about. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 
 ### Auto review
 

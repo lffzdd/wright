@@ -42,6 +42,7 @@ class Browser:
     def __init__(self, playwright, proxy_port):
         self._chromium = playwright.chromium
         self._proxy = {"server": f"http://127.0.0.1:{proxy_port}", "bypass": "<-loopback>"}
+        self._browser = None
         self._context = None
         self._page = None
         self.console = deque(maxlen=KEPT)
@@ -51,22 +52,23 @@ class Browser:
 
     # Starting --------------------------------------------------------------
 
-    def _start(self, width, height):
+    def _launch(self):
         problems = []
         for channel in CHANNELS:
             try:
-                browser = self._chromium.launch(
+                return self._chromium.launch(
                     channel=channel, headless=True, proxy=self._proxy, args=LAUNCH_ARGUMENTS, timeout=60_000,
                 )
-                break
             except Error as error:
                 problems.append(error.message)
-        else:
-            missing = all("is not found" in problem or "Executable doesn't exist" in problem for problem in problems)
-            raise Failure("NO_BROWSER" if missing else "The browser did not start: " + problems[0][:1_000])
-        # Servers on this computer often use a certificate they made themselves.
-        self._context = browser.new_context(
-            viewport={"width": width, "height": height}, accept_downloads=False, ignore_https_errors=True,
+        missing = all("is not found" in problem or "Executable doesn't exist" in problem for problem in problems)
+        raise Failure("NO_BROWSER" if missing else "The browser did not start: " + problems[0][:1_000])
+
+    def _start(self, width, height, any_certificate):
+        if self._browser is None:
+            self._browser = self._launch()
+        self._context = self._browser.new_context(
+            viewport={"width": width, "height": height}, accept_downloads=False, ignore_https_errors=any_certificate,
         )
         self._context.set_default_timeout(ACTION_MS)
         self._context.on("page", self._watch)
@@ -75,6 +77,16 @@ class Browser:
         self._context.on("response", self._answered)
         self._context.on("requestfailed", self._failed)
         self._page = self._context.new_page()
+
+    def reset(self):
+        """Forget every page and what they stored. The next one starts in an empty browser."""
+        context, self._context, self._page = self._context, None, None
+        if context is not None:
+            context.close()
+        return {}
+
+    def front(self):
+        return self._page.url if self._page is not None else ""
 
     def _watch(self, page):
         if self._page is not None:
@@ -152,9 +164,9 @@ class Browser:
             page.close()
             self.news.append("The new tab could not be opened, so it was closed; you are looking at the page before it.")
 
-    def open(self, url, width, height):
+    def open(self, url, width, height, any_certificate):
         if self._context is None:
-            self._start(width, height)
+            self._start(width, height, any_certificate)
         elif self._page is None:
             self._page = self._context.new_page()
         self.console.clear()
@@ -255,7 +267,7 @@ def main():
     with sync_playwright() as playwright:
         browser = Browser(playwright, int(sys.argv[1]))
         operations = {
-            "open": browser.open, "act": browser.act, "view": browser.view, "console": browser.console_log,
+            "open": browser.open, "reset": browser.reset, "act": browser.act, "view": browser.view, "console": browser.console_log,
             "network": browser.network_log, "evaluate": browser.evaluate, "screenshot": browser.screenshot,
         }
         for line in sys.stdin:
@@ -268,6 +280,7 @@ def main():
                 answer = {"error": "Timed out: " + _short(error.message)}
             except Error as error:
                 answer = {"error": _short(error.message)}
+            answer["front"] = browser.front()
             answer["news"] = browser.news[-40:]
             answer["requested"] = sorted(browser.hosts)[:KEPT]
             browser.news.clear()

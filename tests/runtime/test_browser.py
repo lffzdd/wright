@@ -1,5 +1,6 @@
 """The real browser against pages that misbehave. Needs Playwright and a browser: WRIGHT_BROWSER_INTEGRATION=1."""
 
+import functools
 import http.server
 import os
 import socket
@@ -13,6 +14,7 @@ from wright.application.browser import session as browser_session
 from wright.application.browser.session import BrowserSession
 from wright.domain.gateway.browser import BrowserError
 from wright.infrastructure.browser import PlaywrightEngine
+from wright.infrastructure.runtime.egress_proxy import open_tcp_lease
 
 pytestmark = pytest.mark.skipif(
     os.getenv("WRIGHT_BROWSER_INTEGRATION") != "1", reason="a real browser needs WRIGHT_BROWSER_INTEGRATION=1",
@@ -128,3 +130,53 @@ def test_a_page_that_never_ends_costs_only_the_browser(open_page, monkeypatch):
     with pytest.raises(BrowserError, match="No page is open"):
         open_page.request("view")
     assert open_page()["status"] == 200
+
+
+def test_a_website_is_apart_from_this_computer(site):
+    """Two websites, played by one local server that the proxy finds behind public addresses."""
+    local = Site("<h1>local</h1>")
+    names = {"one.example": "93.184.215.14", "cdn.example": "93.184.215.15", "two.example": "93.184.215.16", "inside.example": "10.0.0.7"}
+
+    def connect(address, port, timeout):
+        if address not in {*names.values(), "127.0.0.1", "::1"}:
+            raise OSError("The browser itself wanted this one; the test has no network")
+        return socket.create_connection(("127.0.0.1", site.port if address in names.values() else port), timeout)
+
+    def lease(decider, *, resolver, **options):
+        def resolve(host, port):
+            return [names[host]] if host in names else resolver(host, port)
+        return open_tcp_lease(decider, resolver=resolve, connector=connect, **options)
+
+    browser = BrowserSession(functools.partial(PlaywrightEngine, open_lease=lease), lambda: frozenset({local.port}))
+
+    def open_url(url):
+        return browser.open(url, width=1280, height=800, cancelled=lambda: False)
+
+    def request(operation, **arguments):
+        return browser.request(operation, arguments, cancelled=lambda: False)
+
+    try:
+        open_url(f"http://localhost:{local.port}/")
+        request("evaluate", script="document.cookie = 'who=local'")
+        local.hits.clear()
+        site.html = f"""<form action="http://two.example/sent"><input name=q><button>Send</button></form><script>
+            fetch('http://cdn.example/data', {{mode: 'no-cors'}}); fetch('http://localhost:{local.port}/peek', {{mode: 'no-cors'}});
+            fetch('http://127.0.0.1:{local.port}/peek', {{mode: 'no-cors'}}); fetch('http://inside.example/peek', {{mode: 'no-cors'}});
+        </script>"""
+        page = open_url("http://one.example/start")
+        assert page["status"] == 200 and "/data" in site.hits and local.hits == [] and site.hits.count("/peek") == 0
+        assert {f"localhost:{local.port}", f"127.0.0.1:{local.port}", "inside.example:80"} == set(page["blocked"])
+
+        request("act", action="fill", ref=ref(page, "textbox"), text="hello")
+        moved = request("act", action="click", ref=ref(page, "button"))
+        assert moved["url"] == "http://two.example/sent?q=hello" and "page" not in moved
+        with pytest.raises(BrowserError, match="another website"):
+            request("view")
+        sent = site.hits.count("/sent?q=hello")
+        shown = open_url(moved["url"])
+        assert "button" in shown["page"] and site.hits.count("/sent?q=hello") == sent
+
+        open_url(f"http://localhost:{local.port}/")
+        assert request("evaluate", script="document.cookie")["value"] == ""
+    finally:
+        browser.close()

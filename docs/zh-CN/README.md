@@ -13,7 +13,7 @@
 ## 在项目中工作
 
 - [Web 控制台与会话](web-console.md)
-- [用浏览器检查页面](browser.md)
+- [用浏览器查看和操作页面](browser.md)
 - [工作树与变更](worktrees.md)
 - [管理记忆](memory.md)
 - [记忆如何工作](how-memory-works.md)

@@ -13,7 +13,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 ## Work on a project
 
 - [Web console and sessions](web-console.md)
-- [Check pages in a browser](browser.md)
+- [Use pages in a browser](browser.md)
 - [Worktrees and changes](worktrees.md)
 - [Manage memory](memory.md)
 - [How Wright memory works](how-memory-works.md)

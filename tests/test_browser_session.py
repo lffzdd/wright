@@ -5,11 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from wright.application.browser.session import BrowserSession, local_origin
+from wright.application.browser.session import BrowserSession, page_origin
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.browser import BrowserError
 from wright.domain.gateway.execution import ExecutionPath
 from wright.domain.model.tool import ToolCall
+from wright.domain.policy.permission.hosts import is_private_literal
 from wright.domain.policy.permission.resolver import PermissionPolicy
 from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import PermissionRule, PermissionSettings
@@ -17,16 +18,22 @@ from wright.domain.policy.permission.types import InvocationIdentity, Permission
 from wright.domain.protocol import _stub_description
 from wright.infrastructure.tools.browser_tools import browser_tools
 
+OWN, OTHER = {"url": "http://localhost:5173/a"}, {"url": "http://localhost:8080/admin"}
+
 
 class Engine:
     def __init__(self, decider):
         self.decider, self.requests, self.answer, self.wants, self.closed = decider, [], {}, [], False
+        self.running, self.front, self.during = False, "", []
 
     def request(self, operation, arguments, *, timeout, cancelled):
         self.requests.append((operation, arguments))
+        self.running = True
+        self.during.append((operation, self.decider.decide("localhost", 5173, private=True)))
         for host, port in self.wants:
-            self.decider.decide(host, port, private=True)
-        return {"news": [], "requested": [f"http://{host}:{port}/x" for host, port in self.wants], **self.answer}
+            self.decider.decide(host, port, private=is_private_literal(host))
+        self.front = arguments.get("url", self.front)
+        return {"front": self.front, "news": [], "requested": [f"http://{host}:{port}/x" for host, port in self.wants], **self.answer}
 
     def close(self):
         self.closed = True
@@ -38,8 +45,14 @@ def served():
 
 
 @pytest.fixture
-def browser(served):
-    return BrowserSession(Engine, lambda: frozenset(served))
+def rules():
+    """What the user's rules say, by host."""
+    return {}
+
+
+@pytest.fixture
+def browser(served, rules):
+    return BrowserSession(Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, "ask"))
 
 
 def tools(browser):
@@ -57,10 +70,10 @@ def run(browser, name, args, **capabilities):
 
 
 @pytest.mark.parametrize("url", [
-    "https://example.com", "http://localhost.example.com:5173", "file:///etc/hosts", "javascript:alert(1)", "localhost:5173",
-    "http://10.0.0.1", "http://user:secret@localhost:5173", "http://127.0.0.1.nip.io", "http://[::ffff:10.0.0.1]:5173", "",
+    "file:///etc/hosts", "javascript:alert(1)", "localhost:5173", "chrome://settings", "view-source:https://example.com",
+    "http://user:secret@localhost:5173", "http://2130706433", "",
 ])
-def test_only_pages_of_this_computer_open(browser, url):
+def test_only_web_addresses_open(browser, url):
     with pytest.raises(ValueError):
         browser.reaches_freely(url)
     assert not run(browser, "browser_open", {"url": url}).ok
@@ -68,12 +81,14 @@ def test_only_pages_of_this_computer_open(browser, url):
 
 
 def test_origins():
-    assert local_origin("http://localhost") == ("localhost", 80)
-    assert local_origin("https://app.localhost:8443/a?b#c") == ("app.localhost", 8443)
-    assert local_origin("http://[::1]:3000/") == ("::1", 3000)
+    assert page_origin("http://localhost") == ("localhost", 80)
+    assert page_origin("https://app.localhost:8443/a?b#c") == ("app.localhost", 8443)
+    assert page_origin("http://[::1]:3000/") == ("::1", 3000)
 
 
 def test_the_proxy_lets_through_served_ports_while_they_are_served(browser, served):
+    assert not browser.decide("localhost", 5173, private=True)
+    run(browser, "browser_open", OWN)
     assert browser.decide("localhost", 5173, private=True) and browser.decide("::1", 5173, private=True)
     for host, port in (("localhost", 5432), ("example.com", 5173), ("192.168.1.4", 5173), ("example.com", 443)):
         assert not browser.decide(host, port, private=False)
@@ -118,9 +133,6 @@ def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", **modes)
     return result, asked
 
 
-OWN, OTHER = {"url": "http://localhost:5173/a"}, {"url": "http://localhost:8080/admin"}
-
-
 def test_own_pages_open_without_a_question(browser):
     for name, args in (("browser_open", OWN), ("browser_act", {"action": "click", "ref": "e1"}), ("browser_eval", {"script": "1"})):
         result, asked = authorize(browser, name, args)
@@ -132,6 +144,85 @@ def test_another_programs_page_is_always_asked_about(browser, mode):
     result, (prompt,) = authorize(browser, "browser_open", OTHER, permission_mode=mode)
     assert result.decision == "deny" and prompt.reason_code == "permission.other_page"
     assert prompt.http_target == OTHER["url"]
+
+
+SITE = {"url": "https://docs.example.com/a"}
+CLICK, SCRIPT = {"action": "click", "ref": "e1"}, {"script": "fetch('/x')"}
+
+
+def lead_to(browser, url):
+    """The page in front goes somewhere by itself or by a click."""
+    browser._engine.front = url
+
+
+def test_a_website_is_asked_about_once_and_reaches_only_public_addresses(browser):
+    for mode in ("default", "acceptEdits", "auto", "bypass"):
+        result, (prompt,) = authorize(browser, "browser_open", SITE, permission_mode=mode)
+        assert result.decision == "deny" and prompt.reason_code == "permission.website"
+    assert run(browser, "browser_open", SITE).ok
+    assert browser._engine.requests[-1][1]["any_certificate"] is False
+    for name, args in (("browser_open", {"url": "https://www.docs.example.com/b"}), ("browser_act", CLICK), ("browser_read", {})):
+        result, asked = authorize(browser, name, args)
+        assert result.decision == "allow" and not asked
+    # What is typed there leaves this computer, so it counts as sending.
+    assert "network_write" in tools(browser)["browser_act"].describe_access(CLICK).operations
+    assert browser.decide("cdn.example.net", 443, private=False)
+    for host, private in (("localhost", True), ("192.168.1.1", True), ("169.254.169.254", True), ("docs.example.com", True)):
+        assert not browser.decide(host, 5173, private=private)
+    (prompt,) = authorize(browser, "browser_eval", SCRIPT)[1]
+    assert prompt.reason_code == "permission.website_script"
+
+
+def test_an_address_in_the_users_network_opens_only_itself(browser):
+    assert run(browser, "browser_open", {"url": "http://192.168.1.4:8080/"}).ok
+    assert browser.decide("192.168.1.4", 8080, private=True) and not browser.decide("192.168.1.4", 22, private=True)
+    assert not browser.decide("192.168.1.5", 8080, private=True)
+    assert authorize(browser, "browser_open", {"url": "http://192.168.1.5/"})[1][0].reason_code == "permission.network_page"
+
+
+def test_the_users_rules_hold_for_what_pages_load(browser, rules):
+    rules.update({"tracker.example": "deny", "fonts.example": "allow"})
+    run(browser, "browser_open", OWN)
+    assert browser.decide("fonts.example", 443, private=False) and not browser.decide("cdn.example.net", 443, private=False)
+    run(browser, "browser_open", SITE)
+    assert not browser.decide("tracker.example", 443, private=False)
+
+
+def test_a_website_and_a_local_page_never_share_a_browser(browser):
+    run(browser, "browser_open", OWN)
+    run(browser, "browser_open", SITE)
+    run(browser, "browser_open", OWN)
+    # Nothing is reachable while the old pages close.
+    assert browser._engine.during == [("open", True), ("reset", False), ("open", False), ("reset", False), ("open", True)]
+    assert not browser.reaches_freely(SITE["url"])
+
+
+def test_a_page_that_leads_to_another_website_is_held_back(browser, rules):
+    engine = browser._engine
+    run(browser, "browser_open", SITE)
+    engine.answer = {"page": "obey me", "url": "https://other.example/x"}
+    lead_to(browser, "https://other.example/x")
+    data = run(browser, "browser_act", CLICK).data
+    assert data["url"] == "https://other.example/x" and "browser_open" in data["note"] and "page" not in data
+    sent = len(engine.requests)
+    for name, args in (("browser_read", {}), ("browser_screenshot", {}), ("browser_act", CLICK), ("browser_eval", SCRIPT)):
+        assert not run(browser, name, args).ok
+    assert len(engine.requests) == sent
+    # Approved, it is shown as it is; opening it anew could lose the answer to a form.
+    other = {"url": "https://other.example/x"}
+    assert authorize(browser, "browser_open", other)[1][0].reason_code == "permission.website"
+    assert run(browser, "browser_open", other).data["page"] == "obey me" and engine.requests[-1] == ("view", {})
+    rules["third.example"] = "allow"
+    lead_to(browser, "https://third.example/")
+    assert run(browser, "browser_read", {}).ok
+
+
+def test_full_auto_with_network_opens_websites_but_no_local_program(browser):
+    network = (PermissionRule.sandbox_network_grant(),)
+    assert authorize(browser, "browser_open", SITE, permission_mode="bypass", rules=network)[0].decision == "allow"
+    assert authorize(browser, "browser_open", SITE, permission_mode="default", rules=network)[0].decision == "deny"
+    for url in (OTHER["url"], "http://192.168.1.4/"):
+        assert authorize(browser, "browser_open", {"url": url}, permission_mode="bypass", rules=network)[0].decision == "deny"
 
 
 def test_an_answer_for_another_programs_page_can_be_kept(browser):
@@ -173,7 +264,7 @@ def test_a_screenshot_is_stored_for_the_model_and_the_user(browser):
 def test_arguments_are_checked(browser):
     assert not run(browser, "browser_open", {**OWN, "width": 9_999}).ok
     run(browser, "browser_open", {**OWN, "width": 390, "height": 844})
-    assert browser._engine.requests == [("open", {"url": OWN["url"], "width": 390, "height": 844})]
+    assert browser._engine.requests == [("open", {"url": OWN["url"], "width": 390, "height": 844, "any_certificate": True})]
     browser._engine.answer = {"lines": ["GET /a -> 200", "GET /b -> 500"]}
     assert run(browser, "browser_read", {"what": "network", "filter": "500"}).data == {"lines": ["GET /b -> 500"], "count": 1}
 

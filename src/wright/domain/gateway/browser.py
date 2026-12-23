@@ -18,7 +18,10 @@ class BrowserEngine(Protocol):
     def request(
         self, operation: str, arguments: dict[str, Any], *, timeout: float, cancelled: Callable[[], bool],
     ) -> dict[str, Any]:
-        """Run one operation; raises ``BrowserError``. A page that hangs ends the browser."""
+        """Run one operation; raises ``BrowserError``. A page that hangs ends the browser.
+
+        ``front`` in the answer is the address of the page in front afterwards.
+        """
         ...
 
     @property

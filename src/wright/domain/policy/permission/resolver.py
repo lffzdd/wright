@@ -10,13 +10,13 @@ from urllib.parse import urlsplit
 
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
-from ...model.tool import ToolAccess, ToolCall
+from ...model.tool import APPROVED_SITE, ToolAccess, ToolCall
 from ...model.tool_names import SHELL
 from .approval import (
     ResolvedTarget,
 )
 from .auto_review import STOCK_ASK_RULES, is_sensitive_file, reviewable_question
-from .hosts import normalize_host
+from .hosts import ip_literal, normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
 from .scope import AccessScope, PathClass, is_under, path_module
@@ -290,6 +290,28 @@ def _mode_fallback(call: _Call) -> _Outcome | None:
     return None
 
 
+def _reaches_public_host(call: _Call) -> bool:
+    destination = network_destination(call.context)
+    return destination is not None and not destination[2]
+
+
+def _in_own_network(call: _Call) -> bool:
+    destination = network_destination(call.context)
+    if destination is None or not destination[2]:
+        return False
+    literal = ip_literal(destination[0])
+    return literal is not None and not literal.is_loopback
+
+
+def _bypass_network(call: _Call) -> _Outcome | None:
+    """Full auto with network lets commands reach any public host, so requests and websites need no question either."""
+    if call.mode != "bypass" or not call.effective.operations <= _NETWORK | {"operate_page"} or not _reaches_public_host(call):
+        return None
+    if not sandbox_network_granted(call.session_rules, call.settings, execution_mode=call.execution_mode):
+        return None
+    return "allow", "Network access is enabled in this mode", "mode", "permission.bypass_network", {}
+
+
 _DEFAULT_ALLOW = frozenset({"file_read", "internal_read", "plan_update"})
 
 
@@ -299,6 +321,17 @@ def _default(call: _Call) -> _Outcome:
         return "ask", "The target is outside this session's access scope", "scope", "permission.outside_scope", {}
     if operations == {"operate_page"}:
         return "allow", "A page this conversation serves or already opened", "default", "permission.own_page", {}
+    if "operate_page" in operations and APPROVED_SITE in call.access.risk_flags:
+        return "allow", "You allowed this website", "default", "permission.approved_site", {}
+    if "operate_page" in operations and _reaches_public_host(call):
+        if "network_write" in operations:
+            return ("ask", f"The agent wants to run a script of its own in a website, which can send data anywhere: {call.subject}",
+                    "policy", "permission.website_script", {"url": call.subject})
+        return ("ask", f"The agent wants to open and use this website: {call.subject}", "policy", "permission.website",
+                {"url": call.subject})
+    if "operate_page" in operations and _in_own_network(call):
+        return ("ask", f"This page is on another device in your network: {call.subject}", "policy", "permission.network_page",
+                {"url": call.subject})
     if "operate_page" in operations:
         return ("ask", f"Another program on this computer serves this page: {call.subject}", "policy", "permission.other_page",
                 {"url": call.subject})
@@ -319,7 +352,8 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _read_only_command, _session_temp, _mode_fallback)
+           _allow_rules, _hook_allows, _read_only_command, _session_temp, _mode_fallback,
+           _bypass_network)
 
 
 class PermissionPolicy:
