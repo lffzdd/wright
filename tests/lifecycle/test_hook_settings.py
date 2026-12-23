@@ -195,3 +195,10 @@ def test_reading_runs_is_bounded_and_survives_damaged_traces(tmp_path, monkeypat
     assert [run["time"] for run in runs] == [5_000, *range(999, 990, -1)]
     assert runs[0]["duration_ms"] is None and len(runs[0]["detail"]) == 300 and runs[0]["hook"] == ""
     assert hook_runs.recent_hook_runs(tmp_path / "none") == []
+
+
+def test_runs_of_the_same_moment_stay_newest_first(tmp_path):
+    # Windows clocks may stand still for several runs in a row.
+    rows = [_row(1, hook="first"), _row(1, hook="second"), _row(1, hook="third")]
+    (tmp_path / "s.jsonl").write_text("".join(rows))
+    assert [run["hook"] for run in hook_runs.recent_hook_runs(tmp_path, limit=2)] == ["third", "second"]
