@@ -235,6 +235,10 @@ def _session_temp(call: _Call) -> _Outcome | None:
 _MODE_FALLBACK = (
     (frozenset({"acceptEdits", "auto", "bypass"}), frozenset({"file_read", "file_write"}),
      "Workspace editing is enabled", "permission.accept_edits"),
+    # Subagents, loops and commands of this session: what each of them does is
+    # judged by itself. Auto mode has its reviewer look at a new subagent's task.
+    (frozenset({"default", "acceptEdits"}), frozenset({"internal_read", "execution_control"}),
+     "It only starts or stops work inside this session", "permission.session_control"),
     # Durable writes (schedules, long-term memory) outlive this boundary, so
     # persistent_write is absent.
     (frozenset({"bypass"}), frozenset({"shell", "local_server", "internal_read", "execution_control", "plan_update", "user_interaction",

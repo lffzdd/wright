@@ -345,11 +345,10 @@ def test_child_approval_names_the_child_and_stays_off_the_root_turn(tmp_path):
     assert (tmp_path / "note.txt").read_text() == "hi"
     child_id = session.control_plane.tree(session.agent_root_turn_id)[0]["id"]
     asked = [(p["tool_name"], p.get("agent_task_id"), p.get("agent_depth")) for p in hub.payloads]
-    assert asked == [("spawn_agent", None, None), ("write", child_id, 1)]
+    # Starting a subagent asks nothing; what it does is asked in its name.
+    assert asked == [("write", child_id, 1)]
     waiting = [e for e in publisher.retained_events() if e.type == "tool.awaiting_approval"]
-    assert [(e.payload["name"], e.payload.get("agent_task_id")) for e in waiting] == [
-        ("spawn_agent", None), ("write", child_id),
-    ]
+    assert [(e.payload["name"], e.payload.get("agent_task_id")) for e in waiting] == [("write", child_id)]
     # No event shows the child's call as the root agent's own.
     child_calls = [e for e in publisher.retained_events() if e.type.startswith("tool.") and e.payload.get("name") == "write"]
     assert child_calls and all(e.payload.get("agent_task_id") == child_id for e in child_calls)

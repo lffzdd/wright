@@ -141,8 +141,6 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
         {"when": "delegate this", "content": "All done"},
     ])
     console.send("delegate this", wait_ms=0)
-    _wait_text(console.page, "Allow Once")
-    console.page.locator(".approval-card button.primary").first.click()
     _wait_text(console.page, "Can read files except credentials")
     _open(stack, other, "Can read files except credentials")
     for page in (console.page, other):

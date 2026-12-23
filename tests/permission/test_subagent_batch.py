@@ -11,7 +11,10 @@ from wright.application.permission.workflow import (
     AuthorizationWorkflow,
 )
 from wright.application.tool_execution.dispatch import ToolDispatchService
-from wright.core.paths import project_permission_settings_path
+from wright.core.paths import (
+    project_permission_settings_path,
+    user_permission_settings_path,
+)
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
 from wright.domain.model.tool_definition import Tool
@@ -32,6 +35,11 @@ def _tool(name, started):
 
 @pytest.fixture
 def run(tmp_path):
+    # Subagents start without a question unless the person asks for one.
+    rules = user_permission_settings_path()
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    rules.write_text(json.dumps({"version": 2, "permissions": {"ask": ["spawn_agent", "other"]}}), encoding="utf-8")
+
     def execute(calls, answers):
         started, prompts = [], []
         session = Session.create("root", tmp_path)
