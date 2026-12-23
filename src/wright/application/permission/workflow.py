@@ -121,6 +121,19 @@ class AuthorizationWorkflow:
         grouped.batch = ApprovalBatch(calls)
         return grouped
 
+    @staticmethod
+    def _denied_text(choice: str, reason: str, tool_name: str, command: str) -> str:
+        """What the model reads: why it was asked, and that the refusal covers the call as a whole."""
+        # The reason may quote a long command, which the model has just written itself.
+        shown = reason if len(reason) <= 200 else reason[:200] + "…"
+        text = f"Approval denied: {choice or 'empty choice'}. Asked because: {shown}"
+        if tool_name == "shell" and direct_command_argv(command) is None:
+            text += (
+                ". None of this command ran. The refusal is for the command as a whole; "
+                "parts that need no approval can run in a call of their own"
+            )
+        return text
+
     def resolve(
         self,
         tool_call: ToolCall,
@@ -237,7 +250,7 @@ class AuthorizationWorkflow:
             return PermissionResolution(
                 arguments,
                 "deny",
-                f"Approval denied: {response.choice or 'empty choice'}",
+                self._denied_text(response.choice, reason, subject.name, access_subject),
                 effective_access.risk_flags,
                 "approval",
                 prompt=prompt,

@@ -190,7 +190,7 @@ class CommandExecution:
                 record.cancel_reason = f"Command exceeded {timeout}s"
                 process.terminate()
                 live.done.wait(timeout=2)
-                page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+                page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
                 self._drop_unpublished(command_id, live)
                 return CommandOutcome(
                     False,
@@ -207,7 +207,7 @@ class CommandExecution:
             data["output_so_far"] = data.pop("output")
             return CommandOutcome(True, data=data)
 
-        page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
         if page.truncated:
             # Registered only so the other pages can be read; the caller has the result.
             self._publish(command_id, record, live, announce=False)
@@ -250,7 +250,7 @@ class CommandExecution:
         live.process.terminate()
 
     def get(
-        self, command_id: str, *, offset: int = 0, limit: int = DEFAULT_OUTPUT_LIMIT
+        self, command_id: str, *, offset: int | None = None, limit: int = DEFAULT_OUTPUT_LIMIT
     ) -> dict:
         self._identity.require(command_id, "command")
         record = self._require_record(command_id)
@@ -261,7 +261,7 @@ class CommandExecution:
         command_id: str,
         *,
         timeout: float,
-        offset: int = 0,
+        offset: int | None = None,
         limit: int = DEFAULT_OUTPUT_LIMIT,
         cancellation_check: Callable[[], bool] | None = None,
     ) -> dict:
@@ -298,7 +298,7 @@ class CommandExecution:
         live = self._live.get(command_id)
         already = record.disposition != "running"
         if live is None or live.done.is_set():
-            view = self._view(record, offset=0, limit=DEFAULT_OUTPUT_LIMIT)
+            view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
             view["already_terminal"] = already or view["terminal"]
             view["terminated"] = False
             return view
@@ -306,7 +306,7 @@ class CommandExecution:
         record.cancel_reason = reason[:1_000]
         stopped = live.process.terminate()
         live.done.wait(timeout=2)
-        view = self._view(record, offset=0, limit=DEFAULT_OUTPUT_LIMIT)
+        view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
         view["already_terminal"] = False
         view["terminated"] = bool(stopped and view["terminal"])
         if not view["terminated"]:
@@ -564,14 +564,14 @@ class CommandExecution:
         self,
         record: CommandRecord,
         *,
-        offset: int,
+        offset: int | None,
         limit: int,
         summary: bool = False,
     ) -> dict:
         live = self._live.get(record.command_id)
         status = self._status(record)
         if live is None and record.disposition == "running":
-            page = OutputSlice("", offset, None, 0, False)
+            page = OutputSlice("", offset or 0, None, 0, False)
         else:
             page = self._page(live, 0 if summary else offset, 500 if summary else limit)
         text_limit = 500 if summary else limit
@@ -624,10 +624,11 @@ class CommandExecution:
             return "running"
         return record.disposition
 
-    def _page(self, live: _LiveCommand | None, offset: int, limit: int) -> OutputSlice:
+    def _page(self, live: _LiveCommand | None, offset: int | None, limit: int) -> OutputSlice:
+        """One page from ``offset``; without an offset, the beginning and the end."""
         if live is None:
-            return OutputSlice("", offset, None, 0, False)
-        return live.log.read(offset, limit)
+            return OutputSlice("", offset or 0, None, 0, False)
+        return live.log.read_ends(limit) if offset is None else live.log.read(offset, limit)
 
     def _require_record(self, command_id: str) -> CommandRecord:
         record = self._session.get_command(command_id)
@@ -637,7 +638,7 @@ class CommandExecution:
 
     def _background_payload(self, command_id: str, execution, *, timed_out: bool) -> dict:
         live = self._live[command_id]
-        page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
         data = {
             "command_id": command_id,
             "timed_out": timed_out,
@@ -661,7 +662,7 @@ class CommandExecution:
     @staticmethod
     def _output_fields(page: OutputSlice) -> dict:
         text = page.text
-        if page.storage_truncated and page.next_offset is None:
+        if page.storage_truncated and (page.next_offset is None or page.ends):
             text += _STORAGE_NOTE
         return {
             "output": text,
@@ -686,7 +687,9 @@ def _network_denials(process) -> list[dict]:
         return []
 
 
-def _bounded_offset(offset: int) -> int:
+def _bounded_offset(offset: int | None) -> int | None:
+    if offset is None:
+        return None
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise ValueError("offset must be an integer >= 0")
     return offset

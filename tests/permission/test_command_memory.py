@@ -361,3 +361,16 @@ def test_session_program_rules_cover_compound_commands_but_not_new_programs():
     assert chosen.resource["programs"] == ["/usr/bin/python3", "/usr/bin/uv"]
     remembered = resolve(execute_command_tool, {"command": "python3 -V && uv --version"}, chosen.id)
     assert [item.argv[0] for item in remembered.changes.session_rules] == ["/usr/bin/python3", "/usr/bin/uv"]
+
+
+@pytest.mark.parametrize("command,compound", [("rm a.txt", False), ("rm a.txt; python3 -m pytest", True)])
+def test_a_refusal_says_why_it_was_asked_and_what_it_covers(command, compound):
+    settings = PermissionSettings(ask=[PermissionRule.parse("shell(rm *)", effect="ask")])
+    result = resolve(execute_command_tool, {"command": command}, "deny", settings=settings)
+
+    assert result.decision == "deny"
+    assert result.reason.startswith("Approval denied: deny. Asked because: Matched an ask rule")
+    assert ("parts that need no approval" in result.reason) is compound
+    # The interfaces show their own text from the code and its parameters.
+    assert result.reason_code == "permission.approval_denied"
+    assert dict(result.reason_params) == {"choice": "deny"}

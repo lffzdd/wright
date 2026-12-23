@@ -79,10 +79,12 @@ execute_command_tool = Tool(
         "network_denials. Programs that ignore proxy settings have no network. "
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
+        "Put temporary files in $TMPDIR, not /tmp; in the sandbox each command gets a new, empty one. "
         "Long-running commands auto-background after timeout and return a command_id. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
-        "Large output includes offset, next_offset, and truncated so you can keep reading."
+        "Of a large output you get the beginning and the end; read what is left out with "
+        "shell_output(offset=next_offset)."
     ),
     parameters={
         "type": "object",

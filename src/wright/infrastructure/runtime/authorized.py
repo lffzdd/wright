@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 
@@ -19,6 +20,11 @@ from ...domain.policy.permission.types import (
     InvocationGrant,
     PermissionOperation,
 )
+
+# How old the last look at the policy may be while a search goes through its
+# files, the same as for running commands. Asking for each of several thousand
+# files took most of the time of a search.
+_SEARCH_RECHECK_SECONDS = 0.1
 
 
 class AuthorizedExecution:
@@ -75,10 +81,15 @@ class AuthorizedExecution:
 
     def _target(self, path: ExecutionPath, operation: PermissionOperation) -> ExecutionPath:
         self._operation(operation)
+        self._ensure_blocked_roots_unchanged()
+        return self._granted(path, operation)
+
+    def _granted(self, path: ExecutionPath, operation: PermissionOperation) -> ExecutionPath:
+        """The part of :meth:`_target` that depends on the path."""
         if path.environment_id != self.environment_id:
             raise PermissionError("path belongs to another execution environment")
         current = self._backend.revalidate_path(path)
-        self._ensure_not_blocked(current)
+        self._ensure_not_under_blocked(current)
         self._ensure_not_denied(current, operation)
         if operation == "file_write":
             self._ensure_writable(current)
@@ -88,6 +99,24 @@ class AuthorizedExecution:
         ):
             raise PermissionError("path is outside this invocation grant")
         return current
+
+    def _search_targets(self, paths: Iterable[ExecutionPath]) -> Iterable[ExecutionPath]:
+        """The paths a search may read. Every path is checked, the policy at least every 0.1 s.
+
+        A match goes through :meth:`_target` before the caller sees it.
+        """
+        checked: float | None = None
+        for path in paths:
+            try:
+                if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
+                    checked = None
+                    self._operation("file_read")
+                    self._ensure_blocked_roots_unchanged()
+                    checked = time.monotonic()
+                current = self._granted(path, "file_read")
+            except PermissionError:
+                continue
+            yield current
 
     def cwd(self) -> ExecutionPath:
         self._ensure_open()
@@ -189,9 +218,8 @@ class AuthorizedExecution:
             cancellation_check=cancellation_check,
         )
         try:
-            for candidate in candidates:
+            for authorized in self._search_targets(candidates):
                 try:
-                    authorized = self._target(candidate, "file_read")
                     if self._backend.metadata(authorized).kind == "file":
                         yield authorized
                 except PermissionError:
@@ -212,15 +240,7 @@ class AuthorizedExecution:
         cancellation_check: Callable[[], bool] | None = None,
     ) -> Iterable[SearchMatch]:
         """Pass only revalidated candidates to the backend content search."""
-
-        def authorized_candidates() -> Iterable[ExecutionPath]:
-            for path in paths:
-                try:
-                    yield self._target(path, "file_read")
-                except PermissionError:
-                    continue
-
-        candidates = authorized_candidates()
+        candidates = self._search_targets(paths)
         matches = self._backend.search_files(
             candidates,
             pattern,
@@ -315,9 +335,15 @@ class AuthorizedExecution:
                 raise PermissionError("path is read-only")
 
     def _ensure_not_blocked(self, path: ExecutionPath) -> None:
+        self._ensure_blocked_roots_unchanged()
+        self._ensure_not_under_blocked(path)
+
+    def _ensure_blocked_roots_unchanged(self) -> None:
         for root in self.grant.blocked_paths:
             if self._backend.revalidate_path(root) != root:
                 raise PermissionError("Protected boundary changed since approval")
+
+    def _ensure_not_under_blocked(self, path: ExecutionPath) -> None:
         if any(_is_under(path, blocked) for blocked in self.grant.blocked_paths):
             raise PermissionError("path is protected from this invocation")
 

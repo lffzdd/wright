@@ -235,3 +235,23 @@ def test_a_command_that_ends_at_once_still_reports_its_result(tmp_path, monkeypa
     assert (tmp_path / "marker").exists()
     assert done.ok, done.err
     assert done.data["output"].splitlines() == ["out"]
+
+
+@posix_only
+def test_a_long_output_shows_its_end_and_pages_on_from_the_gap(tmp_path):
+    session = _session(tmp_path)
+    resources = RuntimeResources(session.session_id)
+    runtime = _runtime(session, tmp_path, runtime_resources=resources)
+    script = "i=0; while [ $i -lt 3000 ]; do echo line $i; i=$((i+1)); done; echo 2 failed; exit 1"
+    result = execute_command(script, runtime=runtime)
+
+    assert result.data["output"].startswith("line 0\n")
+    assert result.data["output"].endswith("line 2999\n2 failed\n")
+    offset = result.data["next_offset"]
+    again = shell_output(result.data["command_id"], runtime=runtime)
+    assert again.data["output"] == result.data["output"]
+    page = shell_output(result.data["command_id"], offset=offset, runtime=runtime)
+    assert page.data["offset"] == offset
+    assert page.data["next_offset"] == offset + 8_000
+    first = shell_output(result.data["command_id"], offset=0, limit=10, runtime=runtime)
+    assert first.data["output"] == "line 0\nlin"

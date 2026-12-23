@@ -16,6 +16,8 @@ from pathlib import Path
 DEFAULT_MAX_BYTES = 1_048_576
 # Colors, cursor movement and links: they cost the model tokens and say nothing.
 _TERMINAL_CODE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z])")
+_TERMINAL_CODE_BYTES = re.compile(_TERMINAL_CODE.pattern.encode())
+_LONGEST_CODE = 4_096  # a link carries its address
 _UNFINISHED_CODE = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()])?\Z")
 
 
@@ -26,6 +28,8 @@ class OutputSlice:
     next_offset: int | None
     stored_bytes: int
     storage_truncated: bool
+    # The text also holds the end of the output; ``next_offset`` is where the part left out begins.
+    ends: bool = False
 
     @property
     def truncated(self) -> bool:
@@ -76,11 +80,42 @@ class CommandOutputLog:
         chunk = raw[offset:end]
         next_offset = None if end >= stored else end
         return OutputSlice(
-            text=_TERMINAL_CODE.sub("", chunk.decode("utf-8", errors="replace")),
+            text=_plain(chunk),
             offset=offset,
             next_offset=next_offset,
             stored_bytes=stored,
             storage_truncated=truncated,
+        )
+
+    def read_ends(self, limit: int) -> OutputSlice:
+        """All of a short output; the beginning and the end of a longer one.
+
+        What matters most is often at the end, such as the summary of a test run.
+        """
+        whole = self.read(0, limit)
+        if whole.next_offset is None:
+            return whole
+        with self._lock:
+            raw = self.path.read_bytes()[:self._size]
+            truncated = self.storage_truncated
+        head = _utf8_boundary(raw, 0, limit // 2)
+        # Whole lines read better, unless a line is so long that it is most of the output.
+        head = raw.rfind(b"\n", head - head // 4, head) + 1 or head
+        if (code := _UNFINISHED_CODE.search(raw, 0, head)) is not None:
+            head = code.start()
+        tail = len(raw) - (limit - limit // 2)
+        while tail < len(raw) and raw[tail] & 0xC0 == 0x80:
+            tail += 1
+        tail = raw.find(b"\n", tail, tail + limit // 8) + 1 or tail
+        tail = _after_code(raw, tail)
+        note = f"\n[{tail - head} bytes left out here; shell_output with offset={head} reads them]\n"
+        return OutputSlice(
+            text=_plain(raw[:head]) + note + _plain(raw[tail:]),
+            offset=0,
+            next_offset=head,
+            stored_bytes=len(raw),
+            storage_truncated=truncated,
+            ends=True,
         )
 
     def discard(self) -> None:
@@ -89,6 +124,10 @@ class CommandOutputLog:
                 self.path.unlink()
             except FileNotFoundError:
                 pass
+
+
+def _plain(raw: bytes) -> str:
+    return _TERMINAL_CODE.sub("", raw.decode("utf-8", errors="replace"))
 
 
 def _utf8_boundary(raw: bytes, start: int, end: int) -> int:
@@ -106,6 +145,17 @@ def _code_boundary(raw: bytes, start: int, end: int) -> int:
         return end
     code = _UNFINISHED_CODE.search(raw, start, end)
     return code.start() if code is not None and code.start() > start else end
+
+
+def _after_code(raw: bytes, start: int) -> int:
+    """Move ``start`` past a terminal code that it would split."""
+    opened = raw.rfind(b"\x1b", max(0, start - _LONGEST_CODE), start)
+    # The end of a link is an escape character too; its code began at the one before.
+    for begin in (raw.rfind(b"\x1b", max(0, start - _LONGEST_CODE), max(0, opened)), opened):
+        code = _TERMINAL_CODE_BYTES.match(raw, begin) if begin >= 0 else None
+        if code is not None and code.end() > start:
+            return code.end()
+    return start
 
 
 __all__ = ["DEFAULT_MAX_BYTES", "CommandOutputLog", "OutputSlice"]
