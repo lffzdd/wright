@@ -144,6 +144,8 @@ def test_a_rewind_in_one_window_reloads_the_other(pair):
     message = next(
         item["message_id"] for item in opened.service.history() if "earlier" in str(item) and item.get("message_id")
     )
+    # The turn is over a moment before the session is idle, and only an idle one can be rewound.
+    until(opened.service.is_finished, "the idle session")
     joined.service.rewind(message, "the-rewind", "queued")
     assert reloaded.wait(10)
     until(lambda: "answer to queued" in str(opened.service.history()))
