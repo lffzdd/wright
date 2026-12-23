@@ -213,8 +213,8 @@ def test_a_group_of_paths_is_looked_at_as_each_of_them_is(tmp_path):
 @posix_only
 def test_the_disk_is_asked_again_each_time(tmp_path, monkeypatch):
     asked = []
-    lstat = os.lstat
-    monkeypatch.setattr(local_module.os, "lstat", lambda path: asked.append(path) or lstat(path))
+    stored = local_module.stored
+    monkeypatch.setattr(local_module, "stored", lambda path: asked.append(path) or stored(path))
     base = tmp_path.resolve()
     backend = LocalExecutionBackend(base, lambda: base)
     paths = tuple(ExecutionPath("local", f"{base}/{name}") for name in ("a", "b", "c"))

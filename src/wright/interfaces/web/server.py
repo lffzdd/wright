@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from ...application.command.user_terminals import UserTerminals
 from ...application.composition.settings import chatgpt_service, model_directory
 from ...application.composition.terminals import user_terminals
+from ...core.true_paths import resolved
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
 from .auth import BootstrapAuth
@@ -175,7 +176,7 @@ def run_web(args: Any) -> None:
     from ...application.composition.runtime import load_env
 
     load_env()
-    project_root = (args.workspace or Path.cwd()).expanduser().resolve()
+    project_root = resolved(args.workspace or Path.cwd())
     listener = _listen(args.web_port)
     manager = RuntimeManager(
         project_root,

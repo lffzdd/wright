@@ -11,12 +11,14 @@ import hashlib
 import os
 from pathlib import Path
 
+from .true_paths import resolved
+
 
 def wright_home() -> Path:
     override = os.environ.get("WRIGHT_HOME", "").strip()
     if override:
-        return Path(override).expanduser().resolve()
-    return (Path.home() / ".wright").expanduser().resolve()
+        return resolved(override)
+    return resolved(Path.home() / ".wright")
 
 
 def user_instructions_path() -> Path:
@@ -25,10 +27,10 @@ def user_instructions_path() -> Path:
 
 
 def project_id(workspace: Path) -> str:
-    resolved = workspace.expanduser().resolve()
-    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:16]
+    root = resolved(workspace)
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
     slug = "".join(
-        ch if ch.isalnum() else "-" for ch in resolved.name
+        ch if ch.isalnum() else "-" for ch in root.name
     ).strip("-") or "workspace"
     return f"{slug}-{digest}"
 

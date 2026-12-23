@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
+from ...core.true_paths import resolved
 from ...domain.gateway.permissions import PermissionRepository
 from ...domain.gateway.publisher import Publisher
 from ...domain.model.publication import (
@@ -199,11 +200,12 @@ class PermissionService:
             for rule in (*settings.allow, *records)
             if rule.kind == "directory" and "file_write" in rule.operations
         )
+        # Files are compared in the spelling the disk has; a saved session may have another.
         scope = AccessScope(
-            session.workspace_dir,
+            resolved(session.workspace_dir),
             tuple(directories),
             tuple(Path(path) for path in protected),
-            session.project_root or session.workspace_dir,
+            resolved(session.project_root or session.workspace_dir),
             writable,
             self._temporary(session, protected),
         )

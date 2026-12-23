@@ -9,6 +9,7 @@ from dataclasses import replace
 from functools import lru_cache
 from itertools import islice
 
+from ...core.true_paths import FOLDS_NAMES, alike
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
     DirectoryEntry,
@@ -56,6 +57,7 @@ class AuthorizedExecution:
         # cwd for the whole invocation.
         self._dynamic_cwd = dynamic_cwd
         self._closed = False
+        self._blocked_alike = tuple(f"{alike(path.value)}/" for path in grant.blocked_paths)
         self._validator = validator
         self._process_validator = process_validator
         # Decides per host for a sandboxed command's egress proxy; absent, the
@@ -413,8 +415,12 @@ class AuthorizedExecution:
                 raise PermissionError("Protected boundary changed since approval")
 
     def _ensure_not_under_blocked(self, path: ExecutionPath) -> None:
-        if any(_is_under(path, blocked) for blocked in self.grant.blocked_paths):
+        if any(_is_under(path, blocked) for blocked in self.grant.blocked_paths) or self._is_blocked_alike(path):
             raise PermissionError("path is protected from this invocation")
+
+    def _is_blocked_alike(self, path: ExecutionPath) -> bool:
+        """For a protected file that does not exist yet: it has no stored spelling that all others lead to."""
+        return FOLDS_NAMES and f"{alike(path.value)}/".startswith(self._blocked_alike)
 
 
 @lru_cache(maxsize=1024)

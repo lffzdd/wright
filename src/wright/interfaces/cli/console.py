@@ -8,6 +8,7 @@ from pathlib import Path
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
 from ...application.session_runtime.errors import SessionServiceError
+from ...core.true_paths import resolved
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
@@ -25,7 +26,7 @@ def run_console(args: argparse.Namespace) -> None:
     hub = InteractionHub()
     prompter = ConsolePrompter(renderer)
     config = runtime_config_from_args(args)
-    workspace = Path(config.workspace or Path.cwd()).expanduser().resolve()
+    workspace = resolved(config.workspace or Path.cwd())
     try:
         directory = SessionDirectory(workspace, base_args=args, interface="cli", operations=session_operations)
         opened = directory.open(

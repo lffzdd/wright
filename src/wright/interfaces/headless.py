@@ -21,6 +21,7 @@ from ..application.composition.runtime import (
 from ..application.composition.stores import project_checkpoints, project_session_links
 from ..application.session.sharing import release_name
 from ..application.session_runtime.interaction import DeniedPrompter
+from ..core.true_paths import resolved
 from ..domain.gateway.session_links import SessionOwnedError, SessionOwner
 from ..domain.model.session.errors import CheckpointError
 from .i18n import error_text, t
@@ -34,7 +35,7 @@ def run_headless_host(
 ) -> None:
     """Run one opened project's persisted automations until explicitly stopped."""
     claim = None
-    project = (config.workspace or Path.cwd()).expanduser().resolve()
+    project = resolved(config.workspace or Path.cwd())
     if config.continue_latest:
         try:
             latest = project_checkpoints(project).load_latest().session_id

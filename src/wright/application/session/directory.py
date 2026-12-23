@@ -26,6 +26,7 @@ from uuid import uuid4
 from ...common.errors import coded
 from ...core.file_lock import FileLock, FileLockUnavailable
 from ...core.paths import project_id, session_dir, task_db_path
+from ...core.true_paths import resolved
 from ...domain.gateway.scheduling import JobNotFoundError
 from ...domain.gateway.session_links import (
     LinkError,
@@ -170,7 +171,7 @@ class SessionDirectory:
         """
         if capacity <= 0:
             raise ValueError("session capacity must be positive")
-        self.project_root = project_root.expanduser().resolve()
+        self.project_root = resolved(project_root)
         if not self.project_root.is_dir():
             raise coded(
                 SessionDirectoryError(f"workspace does not exist: {self.project_root}"),
@@ -538,7 +539,7 @@ class SessionDirectory:
                 except OpenIntentError as exc:
                     raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
                 if workspace is not None:
-                    requested = workspace.expanduser().resolve()
+                    requested = resolved(workspace)
                     if requested != self.project_root:
                         raise SessionDirectoryError(
                             "workspace must be the project root; execution directory is chosen separately",

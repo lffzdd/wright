@@ -27,6 +27,7 @@ from ...application.session.service import (
     set_session_model,
 )
 from ...core.logger import get_logger
+from ...core.true_paths import resolved
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
     joined_text,
@@ -1142,7 +1143,7 @@ def run_tui(args: Any) -> None:
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
 
-    workspace = Path(getattr(args, "workspace", None) or Path.cwd()).expanduser().resolve()
+    workspace = resolved(getattr(args, "workspace", None) or Path.cwd())
     try:
         directory = SessionDirectory(
             workspace,

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ...common.errors import coded
+from ...core.true_paths import resolved as resolved_path
 from ...core.workspace_registry import (
     identity_for,
     load_registry,
@@ -39,7 +40,7 @@ class WorkspaceCatalog:
         return {"selected_project_id": selected, "projects": projects}
 
     def register(self, root: Path) -> dict[str, object]:
-        resolved = root.expanduser().resolve()
+        resolved = resolved_path(root)
         if not resolved.is_dir():
             raise coded(
                 WorkspaceCatalogError("workspace directory does not exist"),

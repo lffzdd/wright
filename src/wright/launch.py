@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from .application.composition.runtime import load_env
+from .core.true_paths import resolved
 from .interfaces.cli.args import runtime_config_from_args
 from .interfaces.i18n import t
 
@@ -51,7 +52,7 @@ def launch(args: argparse.Namespace) -> None:
     if args.doctor:
         from .application.composition.doctor import ERROR, diagnose
 
-        checks = diagnose(Path(args.workspace or Path.cwd()).expanduser().resolve())
+        checks = diagnose(resolved(args.workspace or Path.cwd()))
         for check in checks:
             print(f"{t('cli.doctor.' + check.status):<8} {check.name:<9} {check.detail}")
         raise SystemExit(1 if any(check.status == ERROR for check in checks) else 0)

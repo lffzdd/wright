@@ -33,6 +33,7 @@ from ...core.paths import (
     wright_home,
 )
 from ...core.temp_files import session_temp
+from ...core.true_paths import resolved
 from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
@@ -639,7 +640,7 @@ def assemble_runtime(
 
     requested_model = config.model
 
-    requested_workspace = (config.workspace or Path.cwd()).expanduser().resolve()
+    requested_workspace = resolved(config.workspace or Path.cwd())
     project_context = project_context or ProjectContext.local(requested_workspace)
     workspace_dir = project_context.execution_root
     project_root = project_context.project_root

@@ -23,6 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ...core.temp_files import private_directory
+from ...core.true_paths import is_true_name, resolved, stored, true_path
 from ...domain.gateway.runtime_types import (
     DirectoryEntry,
     ExecutionPath,
@@ -62,8 +63,10 @@ def _shared_prefixes(values: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(prefix for prefixes in found for prefix in prefixes)) if all(found) else ()
 
 
-def _have_no_links(prefixes: tuple[str, ...]) -> bool:
-    """Whether ``Path.resolve`` would give the same paths back, asked of the disk every time.
+def _are_true(prefixes: tuple[str, ...]) -> bool:
+    """Whether resolving would give the same paths back, asked of the disk every time.
+
+    That is, none is a link or spelled in another way than it is stored.
 
     Resolving looks at the same folders. It builds each path anew, and for
     several paths it looks at the folders they share once for each of them.
@@ -72,7 +75,8 @@ def _have_no_links(prefixes: tuple[str, ...]) -> bool:
         return False
     for prefix in prefixes:
         try:
-            if stat.S_ISLNK(os.lstat(prefix).st_mode):
+            link, name = stored(prefix)
+            if link or not is_true_name(prefix, name):
                 return False
         except OSError:
             continue  # as in a path that does not exist yet; resolving keeps the rest of it as it is
@@ -82,10 +86,10 @@ def _have_no_links(prefixes: tuple[str, ...]) -> bool:
 
 
 def _leads_straight(folder: str, known: dict[str, bool]) -> bool:
-    """Whether an absolute path is in plain form and has no link in it. ``known`` keeps the folders above for a group."""
+    """Whether an absolute path is in plain form, spelled as stored, and has no link in it. ``known`` keeps the folders above for a group."""
     if folder not in known:
         above, slash, name = folder.rpartition("/")
-        known[folder] = bool(slash) and name not in {"", ".", ".."} and _leads_straight(above, known) and _have_no_links((folder,))
+        known[folder] = bool(slash) and name not in {"", ".", ".."} and _leads_straight(above, known) and _are_true((folder,))
     return known[folder]
 
 
@@ -211,7 +215,7 @@ class LocalExecutionBackend:
         network_policy: Callable[[], str] = lambda: "ask",
         local_servers: Callable[[], bool] = lambda: False,
     ):
-        self.workspace_dir = Path(workspace_dir).expanduser().resolve()
+        self.workspace_dir = resolved(workspace_dir)
         self._cwd_provider = cwd_provider
         # Read per command, so a changed sandbox.egress reaches the next one.
         self._egress_setting = egress_setting
@@ -220,8 +224,8 @@ class LocalExecutionBackend:
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         value = str(path)
-        if not _have_no_links(_prefixes(value)):
-            value = str(path.resolve())
+        if not _are_true(_prefixes(value)):
+            value = str(true_path(path.resolve()))
         return ExecutionPath(self.environment_id, value)
 
     def _local(self, path: ExecutionPath) -> Path:
@@ -248,7 +252,7 @@ class LocalExecutionBackend:
 
     def paths_unchanged(self, paths: tuple[ExecutionPath, ...]) -> bool:
         """Whether ``revalidate_path`` would give every one of these back. False may only mean it must be asked."""
-        return all(path.environment_id == self.environment_id for path in paths) and _have_no_links(
+        return all(path.environment_id == self.environment_id for path in paths) and _are_true(
             _shared_prefixes(tuple(path.value for path in paths))
         )
 
@@ -263,7 +267,7 @@ class LocalExecutionBackend:
                 and _leads_straight(folder, known):
             try:
                 status = os.lstat(path.value)
-                if not stat.S_ISLNK(status.st_mode):
+                if not stat.S_ISLNK(status.st_mode) and _are_true((path.value,)):
                     return DirectoryEntry(path, _metadata_of(status))
             except FileNotFoundError:
                 return DirectoryEntry(path, FileMetadata("missing"))
