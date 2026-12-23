@@ -209,14 +209,16 @@ def test_command_choices_and_exact_legacy_fallback():
     assert any(item.id == "allow_project_command_prefix" for item in git.prompt.choices)
 
 
-def test_compound_command_with_unresolved_program_is_denied():
+def test_a_program_that_does_not_exist_yet_is_a_plain_question():
+    """An earlier part of the line may install it: python -m venv .venv && .venv/bin/pip install x."""
     result = resolve(
         execute_command_tool,
         {"command": "python3 -V && missingprog foo"},
         backend=PartialPaths(),
     )
-    assert result.decision == "deny"
-    assert result.reason_code == "permission.unresolved_command"
+    assert result.reason_code == "permission.no_adapter"  # nobody here to ask
+    assert result.prompt is not None
+    assert not any(item.resource_kind == "command" for item in result.prompt.choices)
 
 
 def test_remembered_command_issues_canonical_launch_and_deny_still_wins():

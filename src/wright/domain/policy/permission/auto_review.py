@@ -90,11 +90,14 @@ class ReviewVerdict:
         return self
 
 
-def reviewable_question(reason_code: str, ask_rules: tuple[str, ...] = ()) -> bool:
+def reviewable_question(reason_code: str, ask_rules: tuple[str, ...] = (), *, own_deny: bool = False) -> bool:
     """Whether ``auto`` may have this question answered by the reviewer.
 
-    ``ask_rules`` holds the text of every ask rule that matched.
+    ``ask_rules`` holds the text of every ask rule that matched; ``own_deny`` tells
+    that a deny rule of the user's own may cover the command.
     """
+    if reason_code == "permission.unclear_command":
+        return not own_deny and set(ask_rules) <= set(STOCK_ASK_RULES)
     if reason_code == "permission.ask_rule":
         return bool(ask_rules) and set(ask_rules) <= set(STOCK_ASK_RULES)
     return reason_code in _REVIEWED_QUESTIONS

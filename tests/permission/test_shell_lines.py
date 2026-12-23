@@ -4,9 +4,16 @@ import pytest
 
 from wright.domain.policy.permission.settings import (
     PermissionSettings,
+    shell_rule_certain,
     shell_rule_matches,
 )
 from wright.infrastructure.config.permission_store import packaged_permission_document
+
+STOCK_ASKS = [rule.pattern for rule in PermissionSettings.from_dict(packaged_permission_document()).ask]
+
+
+def asked(command):
+    return any(shell_rule_matches(pattern, command, effect="ask") for pattern in STOCK_ASKS)
 
 
 def denied(command: str) -> bool:
@@ -166,17 +173,77 @@ def test_a_substitution_is_never_allowed_by_a_rule():
     assert not shell_rule_matches("echo *", "echo $(ls)", effect="allow")
 
 
+@pytest.mark.parametrize("command", [
+    "echo $((1+2)) $(((a+b)*c)) $((16#ff))",
+    "sleep $((2**i))",
+    "timeout $((60*5)) pytest -q",
+    "head -n \"$((n + 1))\" file",
+    "echo $(( $(date +%s) - start ))",
+    "echo $(( ${#names} % ${size:-4} ))",
+    "for ((i=0; i<$(nproc); i++)); do echo $i; done",
+    "cat <<EOF\ntotal $((a + b))\nEOF",
+    "diff <(sort a) <(sort b)",
+    "comm -23 <(git ls-files | sort) <(ls | sort) > missing.txt",
+    "while read -r f; do wc -l \"$f\"; done < <(git ls-files)",
+    "while read -r f; do wc -l \"$f\"; done <<< \"$(git ls-files)\"",
+    "make 2> >(tee errors.log >&2)",
+    "cat > \"$f\" <<'EOF'\nit's text\nEOF",
+    "\"$HOME/bin/tool\" --version",
+    "\"$(pwd)/node_modules/.bin/tsc\" -p .",
+])
+def test_arithmetic_and_streams_do_not_match(command):
+    assert not denied(command) and not asked(command)
+
+
+@pytest.mark.parametrize("command", [
+    "echo $(( $(rm -rf /) + 1 ))",
+    "(( $(rm -rf /) ))",
+    "for ((i=0; i<$(rm -rf /); i++)); do :; done",
+    "((1)); rm -rf /",
+    # Not arithmetic but a subshell.
+    "echo $((rm -rf /) )",
+    "echo $((rm -rf /) | (cat))",
+    "((rm -rf /) | (cat))",
+    "echo $((\nrm -rf /\n))",
+    "cat <(rm -rf /)",
+    "echo x > >(rm -rf /)",
+    "cat < <(rm -rf /)",
+    # These run what the commands print.
+    "bash <(echo rm -rf /)",
+    "bash < <(echo rm -rf /)",
+    ". <(echo rm -rf /)",
+    "source <(echo rm -rf /)",
+    ". /dev/stdin <<'E'\nrm -rf /\nE",
+    "env $x <<'E'\nrm -rf /\nE",
+    "\"$X/rm\" -rf /",
+    "$X/tool a",
+    "\"$X\" -rf /",
+])
+def test_arithmetic_and_streams_hide_nothing(command):
+    assert denied(command)
+
+
+@pytest.mark.parametrize("command, certain", [
+    ("rm -rf /", True),
+    ("cd /tmp && sudo rm -rf /", True),
+    ("rm -rf $(cat list) /", True),
+    ("bash -c 'rm -rf /'", True),
+    # Written out next to something unreadable.
+    ("$(cat command); rm -rf /", True),
+    ("echo $[1]\nrm  -rf /", True),
+    ("rm -rf $(cat list)", False),
+    ("$(cat command) -rf /", False),
+    ("x=$(ls # all\n)", False),
+])
+def test_a_deny_rule_forbids_only_what_it_certainly_covers(command, certain):
+    assert denied(command)
+    assert shell_rule_certain("rm -* /", command) is certain
+
+
 def test_deep_nesting_counts_as_a_match():
     assert denied("echo " + "$(" * 5000)
     assert denied("echo " + "$(echo " * 20 + ")" * 20)
     assert not denied("env " * 200 + "ls")
-
-
-STOCK_ASKS = [rule.pattern for rule in PermissionSettings.from_dict(packaged_permission_document()).ask]
-
-
-def asked(command):
-    return any(shell_rule_matches(pattern, command, effect="ask") for pattern in STOCK_ASKS)
 
 
 @pytest.mark.parametrize("command", [
@@ -206,7 +273,8 @@ def test_a_substitution_alone_needs_no_question(command):
     "env $(cat command)",
     'bash -c "$(cat command)"',
     "find . -exec $(cat command) {} +",
-    "echo $((x)) <(ls)",
+    "echo $((x)) <(sudo ls)",
+    ". <(ls)",
 ])
 def test_a_program_worth_asking_about_is_found_around_a_substitution(command):
     assert asked(command)

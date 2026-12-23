@@ -176,6 +176,28 @@ def _redirect_after_fd(command: str, index: int) -> bool:
     return cursor < len(command) and command[cursor] in {"<", ">"}
 
 
+def shell_rule_certain(pattern: str | None, command: str) -> bool:
+    """Whether a deny rule covers the command whatever its unknown parts turn out to be.
+
+    ``shell_rule_matches`` also counts what cannot be told from the text. That is
+    a question for the user, not something they have forbidden.
+    """
+    if pattern is None:
+        return True
+    analysis = analyze_shell(command)
+    if any(fnmatch(segment, pattern) for segment in analysis.segments or (command,)):
+        return True
+    programs = _deny_candidates(command)
+    if programs is None:
+        # Unreadable as a whole, yet a forbidden command written out in it stays forbidden.
+        programs = tuple(
+            " ".join(words[start:])
+            for words in (piece.split() for piece in _COMMAND_BREAKS.split(command))
+            for start in range(min(len(words), _MAX_PLAIN_WORDS))
+        )
+    return any(fnmatch(text, pattern) for text in programs)
+
+
 def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> bool:
     """Allow only a simple command. Deny and ask survive compound syntax."""
 
@@ -198,6 +220,8 @@ def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> boo
     )
 
 
+_COMMAND_BREAKS = re.compile(r"[;&|()`\n\r'\"]+")
+_MAX_PLAIN_WORDS = 200
 _CONTROL_WORDS = frozenset({"if", "then", "else", "elif", "fi", "do", "done", "while", "until", "esac", "{", "}", "!"})
 _PREFIX_COMMANDS = frozenset({"env", "command", "builtin", "exec", "nohup", "nice", "ionice", "time", "timeout", "sudo", "doas", "su", "xargs", "stdbuf", "setsid", "caffeinate", "coproc"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
@@ -206,7 +230,7 @@ _GIT_VALUE_OPTIONS = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--names
 
 
 def _program_name(word: str) -> str:
-    name = PurePosixPath(word).name
+    name = PurePosixPath(word).name or word  # the program "." has no name as a path
     return name[:-4] if name.lower().endswith(".exe") else name
 
 
@@ -228,6 +252,8 @@ _PARAMETER = re.compile(
 _PARAMETER_TEXT = re.compile(r"[^'\"\\`$#{}()<>\n]*")
 _ANSI_QUOTED = re.compile(r"\$'((?:[^'\\]|\\[^'])*)'")
 _ANSI_ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"'}
+# What stands in a word for the number that arithmetic gives.
+_NUMBER = "$((0))"
 _MAX_NESTING = 8
 _MAX_SUBSTITUTIONS = 100
 
@@ -240,6 +266,8 @@ class _Word(NamedTuple):
     text: str
     dynamic: bool = False  # changes at runtime
     splits: bool = False  # has unknown text outside quotes: may be several words, or none
+    loose: bool = False  # has a variable or other expansion outside quotes
+    stream: bool = False  # names the output of commands: <(...)
 
 
 @dataclass
@@ -327,20 +355,20 @@ class _ShellReader:
         parentheses = 0
         words: list[_Word] = []
         word: list[str] = []
-        started = dynamic = splits = skip_target = here_string = False
+        started = dynamic = splits = loose = stream = skip_target = here_string = False
 
         def end_word() -> None:
-            nonlocal started, dynamic, splits, skip_target, here_string
+            nonlocal started, dynamic, splits, loose, stream, skip_target, here_string
             if started:
                 value = "".join(word)
                 if not skip_target:
                     # A lone [ or [[ is a program, not a file pattern.
-                    words.append(_Word(value, dynamic and value not in ("[", "[["), splits))
-                elif here_string:
+                    words.append(_Word(value, dynamic and value not in ("[", "[["), splits, loose, stream))
+                elif here_string or stream:
                     level.bodies.append(value)
                 skip_target = here_string = False
             word.clear()
-            started = dynamic = splits = False
+            started = dynamic = splits = loose = stream = False
 
         def end_operand() -> None:
             """End the word before < or >; a number there is a file descriptor, unless it is a target."""
@@ -399,6 +427,7 @@ class _ShellReader:
                 started = True
                 dynamic = dynamic or "$" in value or _UNKNOWN in value
                 splits = splits or _UNKNOWN in value
+                loose = True
             elif char in " \t":
                 end_word()
                 self.index += 1
@@ -407,9 +436,10 @@ class _ShellReader:
                     raise _Unclear
                 while self.index < length and text[self.index] != "\n":
                     self.index += 1
+            elif char in "<>" and following == "(":
+                word.append(self.substitution(level))
+                started = dynamic = stream = True
             elif char in "<>" or (char == "&" and following == ">"):
-                if following == "(":
-                    raise _Unclear
                 if text.startswith("<<", begin) and not text.startswith("<<<", begin):
                     heredoc = _HEREDOC.match(text, begin)
                     if heredoc is None or brackets:
@@ -427,7 +457,9 @@ class _ShellReader:
             elif char in ";&|()\n":
                 if char == "(":
                     if following == "(" and not _ARITHMETIC.match(text, begin):
-                        raise _Unclear
+                        end_command()
+                        self.arithmetic(level, begin + 2)
+                        continue
                     parentheses += 1
                 elif char == ")" and parentheses:
                     parentheses -= 1
@@ -510,18 +542,10 @@ class _ShellReader:
         following = text[begin + 1:begin + 2]
         if text[begin] == "`":
             return self.backticks(level, quoted)
+        if text.startswith("((", begin + 1):
+            return self.arithmetic(level, begin + 3)
         if following == "(":
-            self.budget[0] -= 1
-            if self.budget[0] < 0 or self.nesting >= _MAX_NESTING or text.startswith("$((", begin):
-                raise _Unclear
-            self.index += 2
-            self.nesting += 1
-            level.inner.append(self.commands(substitution=True))
-            self.nesting -= 1
-            for comments, braces in product((False, True), repeat=2):
-                if _legacy_end(text, begin + 2, "(", comments=comments, braces=braces) not in (None, self.index):
-                    raise _Unclear
-            return _UNKNOWN
+            return self.substitution(level)
         if following == "{":
             plain = _PLAIN_PARAMETER.match(text, begin)
             if plain:
@@ -564,6 +588,53 @@ class _ShellReader:
             return "$" + following
         return "$"
 
+    def substitution(self, level: _Commands) -> str:
+        """Read ``$(...)``, ``<(...)`` or ``>(...)``; its commands go to ``level.inner``."""
+        begin = self.index
+        self.budget[0] -= 1
+        if self.budget[0] < 0 or self.nesting >= _MAX_NESTING:
+            raise _Unclear
+        self.index += 2
+        self.nesting += 1
+        level.inner.append(self.commands(substitution=True))
+        self.nesting -= 1
+        self.agree_on_end(begin + 2)
+        return _UNKNOWN
+
+    def agree_on_end(self, start: int) -> None:
+        """Every version of bash must end the bracket opened before ``start`` where this reader did."""
+        for comments, braces in product((False, True), repeat=2):
+            if _legacy_end(self.text, start, "(", comments=comments, braces=braces) not in (None, self.index):
+                raise _Unclear
+
+    def arithmetic(self, level: _Commands, start: int) -> str:
+        """Read the expression between ``((`` and ``))``; the commands substituted in it go to ``level.inner``.
+
+        Without a certain ``))`` at its end this is a subshell in brackets instead.
+        """
+        text, depth = self.text, 0
+        self.index = start
+        while self.index < len(text):
+            char = text[self.index]
+            if char in "$`":
+                self.expansion(level, quoted=True)
+                continue
+            if char in "'\"\\\n" or (char == "#" and not text[self.index - 1].isdigit()):
+                raise _Unclear
+            self.index += 1
+            if char == "(":
+                depth += 1
+            elif char == ")" and depth:
+                depth -= 1
+            elif char == ")":
+                if text[self.index:self.index + 1] != ")" or not _balanced(text[start:self.index - 1]):
+                    raise _Unclear
+                self.agree_on_end(start)
+                self.index += 1
+                self.agree_on_end(start - 1)
+                return _NUMBER
+        raise _Unclear
+
     def backticks(self, level: _Commands, quoted: bool) -> str:
         text, index, parts = self.text, self.index + 1, []
         self.budget[0] -= 1
@@ -584,6 +655,16 @@ class _ShellReader:
         self.index = index + 1
         level.inner.append(_ShellReader("".join(parts), self.nesting + 1, self.budget).commands())
         return _UNKNOWN
+
+
+def _balanced(text: str) -> bool:
+    """Whether brackets pair up without regard to quotes, as bash checks before it calls text arithmetic."""
+    depth = 0
+    for char in text:
+        depth += (char == "(") - (char == ")")
+        if depth < 0:
+            return False
+    return not depth
 
 
 def _deny_candidates(command: str) -> tuple[str, ...] | None:
@@ -613,8 +694,8 @@ def _level_spellings(level: _Commands, depth: int) -> list[str]:
     bodies: list[str] = []
     if any(_program_name(word.text).casefold() in _READS_COMMANDS for item in (level, *nested) for entry in item.entries for word in entry):
         bodies = [body for item in (level, *nested) for body in item.bodies]
-    elif any(word.dynamic for word in own):
-        bodies = level.bodies
+    elif any(word.dynamic for word in own) and any(_program_name(word.text).casefold() in _RUN_ARGUMENTS | _PREFIX_COMMANDS for word in own):
+        bodies = level.bodies  # one of these may start a shell under an unknown name
     for body in bodies:
         result.extend(_spellings(body, depth + 1))
     # A shell that reads its commands from a pipe may be given the unknown text.
@@ -630,12 +711,19 @@ def _level_spellings(level: _Commands, depth: int) -> list[str]:
                 index += 1
         if index >= len(entry):
             continue
-        if entry[index].dynamic:
+        if entry[index].dynamic and not _names_program(entry[index]):
             raise _Unclear
         result.extend(_command_spellings(entry[index:], depth))
     for child in level.inner:
         result.extend(_level_spellings(child, depth))
     return result
+
+
+def _names_program(word: _Word) -> bool:
+    """Whether only the folder of the program is unknown, as in ``"$HOME/bin/tool"``."""
+    folder, slash, name = word.text.rpartition("/")
+    return bool(slash and not word.loose and not word.stream and re.fullmatch(r"[A-Za-z0-9_.+-]+", name)
+                and not re.search(r"[*?\[{]", folder.replace("${", "")))
 
 
 def _reads_input(entry: tuple[_Word, ...]) -> bool:
@@ -656,7 +744,10 @@ def _join(name: str, arguments: tuple[_Word, ...]) -> str:
 
 def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
     if _UNKNOWN in argv[0].text:
-        raise _Unclear
+        if not _names_program(argv[0]):
+            raise _Unclear
+        # The folder reads like a variable: known to be one word, and not its value.
+        argv = (argv[0]._replace(text=argv[0].text.replace(_UNKNOWN, "$")), *argv[1:])
     name = _program_name(argv[0].text)
     arguments = argv[1:]
     if name == "git":
@@ -676,6 +767,8 @@ def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
     if name == "eval":
         text = arguments[1:] if arguments and arguments[0].text == "--" else arguments
         result.extend(_spellings(" ".join(word.text for word in text), depth + 1))
+    if name in ("source", ".") and any(word.stream for word in arguments):
+        raise _Unclear  # runs what the commands print
     if name == "trap":
         handler = next((word.text for word in arguments if not word.text.startswith("-")), "")
         result.extend(_spellings(handler, depth + 1))
@@ -1562,6 +1655,10 @@ class PermissionRule:
         if self.subject_glob is None:
             return True
         return effect != "allow"
+
+    def certain(self, subject: str) -> bool:
+        """Whether a restriction that matches ``subject`` does so beyond doubt, rather than because its text is unclear."""
+        return self.kind != "shell" or self.exact or shell_rule_certain(self.subject_glob, subject)
 
 
 def _validate_host_rule(host: object, port: object, host_match: object, methods: tuple, scheme: object) -> None:

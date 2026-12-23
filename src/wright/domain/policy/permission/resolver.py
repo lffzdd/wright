@@ -89,15 +89,22 @@ def _ceiling(call: _Call) -> _Outcome | None:
 
 
 def _restrictions(call: _Call) -> _Outcome | None:
-    """Configured deny, then ask, rules."""
+    """Configured deny, then ask, rules.
+
+    A command whose text does not tell whether a deny rule covers it is a question.
+    """
 
     settings = call.settings
     if settings is None:
         return None
     params = {"tool_name": call.tool_name, "subject": call.subject}
-    if _matches(settings.deny, call.tool_name, call.subject, effect="deny", context=call.context):
+    denies = _matching(settings.deny, call.tool_name, call.subject, effect="deny", context=call.context)
+    if any(rule.certain(call.subject) for rule in denies):
         return ("deny", f"Matched a deny rule: {call.tool_name}({call.subject})",
                 "rule_config", "permission.deny_rule", params)
+    if denies:
+        return ("ask", f"Part of this command is only known when it runs, so a deny rule may cover it: {call.subject}",
+                "rule_config", "permission.unclear_command", params)
     ask = settings.ask
     if _named_for_run(call, settings):
         # Whoever starts a run and names the command has confirmed it. Ask rules
@@ -342,11 +349,13 @@ class PermissionPolicy:
         settings = self.settings
         if (permission_mode or (settings.mode if settings is not None else "default")) != "auto":
             return False
-        matched = tuple(
-            _rule_text(rule) for rule in (settings.ask if settings is not None else ())
-            if rule.matches(tool_name, subject, effect="ask", context=context)
+        if settings is None:
+            return reviewable_question(reason_code)
+        asks = _matching(settings.ask, tool_name, subject, effect="ask", context=context)
+        denies = _matching(settings.deny, tool_name, subject, effect="deny", context=context)
+        return reviewable_question(
+            reason_code, tuple(map(_rule_text, asks)), own_deny=any(rule.source != "builtin" for rule in denies),
         )
-        return reviewable_question(reason_code, matched)
 
     def apply(
         self,
@@ -510,19 +519,15 @@ class PermissionResolver:
             segments: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
             missing: list[tuple[str, str, tuple[str, ...]]] = []
             if analyzed:
+                # Empty when a program does not exist yet: an earlier part of the line may
+                # install it. No remembered program covers such a command.
                 segments = _resolved_segments(access_subject, backend, fixed_cwd)
-                if not segments:
-                    return self._deny(
-                        arguments,
-                        "The shell command includes a program that could not be resolved",
-                        source="resolver",
-                        reason_code="permission.unresolved_command",
-                    )
+            if analyzed and segments:
                 missing = [item for item, words in zip(segments, analyzed, strict=True) if not any(
                     rule.tool_name == subject.name and (rule.covers(item[0], item[1], item[2], self.execution_mode)
                                                         or _pattern_allows(rule, words))
                     for rule in all_rules)]
-                if segments and not missing:
+                if not missing:
                     # Deny and ask rules still run first; this only answers the allow step.
                     applied_rules = (*session_rules, PermissionRule(subject.name, kind="shell", pattern=access_subject, exact=True, cwd=fixed_cwd.value, sandbox_key=sandbox_key, execution_mode=self.execution_mode))
             missing_command_rules = tuple({item[0]: PermissionRule(
@@ -727,6 +732,10 @@ def _matches(rules, tool_name: str, subject: str, *, effect: str, context: Match
         rule.matches(tool_name, subject, effect=effect, context=context)
         for rule in rules
     )
+
+
+def _matching(rules, tool_name: str, subject: str, *, effect: str, context: MatchContext | None) -> list[PermissionRule]:
+    return [rule for rule in rules if rule.matches(tool_name, subject, effect=effect, context=context)]
 
 
 def _rule_text(rule: PermissionRule) -> str:
