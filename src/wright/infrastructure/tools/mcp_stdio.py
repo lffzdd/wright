@@ -187,6 +187,15 @@ def _parse(line: bytes) -> Any:
 
 async def _stop_windows(process: Any) -> None:
     """End the server's Job Object, and with it everything the server started."""
+    job = getattr(process, "_job_object", None)
+    if job:
+        # Ending a job does not wait. A launcher such as a venv's python.exe is gone
+        # before the server it started, which may still hold its files and ports.
+        with suppress(Exception), anyio.move_on_after(1.0):
+            jobs = mcp_windows.win32job
+            jobs.TerminateJobObject(job, 1)
+            while jobs.QueryInformationJobObject(job, jobs.JobObjectBasicAccountingInformation)["ActiveProcesses"]:
+                await anyio.sleep(0.02)
     await mcp_windows.terminate_windows_process_tree(process)
     with anyio.move_on_after(1.0):
         await process.wait()

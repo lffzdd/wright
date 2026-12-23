@@ -199,7 +199,8 @@ def test_host_access_network_cwd_and_process_tree(tmp_path, monkeypatch):
     child = AuthorizedExecution(backend, grant).start_shell(command)
     try:
         deadline = time.monotonic() + 3
-        while not marker.exists() and time.monotonic() < deadline:
+        # The shell creates the file before echo writes to it.
+        while not (marker.exists() and marker.read_text().strip()) and time.monotonic() < deadline:
             time.sleep(.01)
         pid = int(marker.read_text())
         assert child.terminate(grace_seconds=.3)

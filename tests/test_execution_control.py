@@ -97,7 +97,7 @@ def test_wait_timeout_does_not_terminate_and_list_stays_in_session(tmp_path):
     session = _session(tmp_path, "turn-one")
     current = _executor(session)
     first = _call(
-        current, "shell", command="sleep 5", run_in_background=True
+        current, "shell", command="sleep 60", run_in_background=True
     )
     session.append_message({"role": "user", "content": "next turn"})
     session.begin_user_turn("turn-two")

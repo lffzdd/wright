@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
+import anyio
 import pytest
 
 from tests.mcp_servers.helpers import (
@@ -140,3 +142,23 @@ def test_credentials_stay_out_of_errors_output_and_logs(capfd, tmp_path, monkeyp
     everything += shown.out + shown.err
     everything += "".join(path.read_text(encoding="utf-8") for path in (tmp_path / "home").rglob("*.log"))
     assert "secret-value" not in everything
+
+
+def test_ending_a_windows_server_waits_for_all_it_started(monkeypatch):
+    steps = []
+    left = [2, 1, 0]
+    jobs = SimpleNamespace(
+        JobObjectBasicAccountingInformation=1,
+        TerminateJobObject=lambda job, code: steps.append("end"),
+        QueryInformationJobObject=lambda job, kind: steps.append(left[0]) or {"ActiveProcesses": left.pop(0)},
+    )
+
+    async def close(process):
+        steps.append("close")
+
+    async def wait():
+        steps.append("exited")
+
+    monkeypatch.setattr(mcp_stdio, "mcp_windows", SimpleNamespace(win32job=jobs, terminate_windows_process_tree=close))
+    anyio.run(mcp_stdio._stop_windows, SimpleNamespace(_job_object=7, wait=wait))
+    assert steps == ["end", 2, 1, 0, "close", "exited"]

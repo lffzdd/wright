@@ -268,7 +268,7 @@ def test_closing_during_a_call_and_while_connecting_does_not_wait_for_them(tmp_p
     thread.join(timeout=5)
     assert time.monotonic() - started < 9
     assert results and not results[0].ok
-    assert not any(alive(pid) for pid in pids(log))
+    assert [pid for pid in pids(log) if alive(pid)] == []
     manager.shutdown()  # again, harmless
 
 
