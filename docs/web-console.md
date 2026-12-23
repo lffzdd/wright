@@ -20,3 +20,5 @@ Some files stay as they are, and the dialog says why: files that you or another 
 ## Switch interfaces
 
 Use `wright --ui tui --resume` for a terminal session picker or `wright --ui cli --resume SESSION_ID` for a known checkpoint. To get an ID, open the session's menu in the sidebar and choose **Copy session ID**. In the TUI, `/language zh-CN` and `/language en` change the saved interface language. Ask for replies in your preferred language separately.
+
+You do not have to close a session first. The sidebar marks sessions that run in another Wright as **Open elsewhere**, and opening one joins it. See [Continue in a terminal](getting-started.md#continue-in-a-terminal). Close a session there before you archive or delete it here.

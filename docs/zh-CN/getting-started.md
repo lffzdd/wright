@@ -32,7 +32,11 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 换到终端继续
 
-同一个会话同一时间只能在一个地方打开，所以先在 Web 控制台里关闭它。然后在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
+在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
+
+同一个会话可以在几个地方同时打开。如果它正在另一个 Wright 里运行（例如 Web 控制台或第二个终端），你会接到那个会话上：两边显示同样的对话，都能发消息、停止回合、切换模型和回答审批，先答的有效。关掉其中一处不影响其他地方。运行会话的那个 Wright 退出后，仍开着的一处会接着运行它。当时进行中的回合标为中断，不会自动重跑，发一条消息就能继续。
+
+想换个方向试试又不改动原会话，在 `--resume` 或 `--continue` 后加 `--fork-session`，Wright 会把对话复制成一个新会话。
 
 用 `--workspace DIR` 指定项目，用 `--model MODEL` 覆盖默认模型。接下来可以试试[在新会话中验证一条记忆](memory.md)。
 

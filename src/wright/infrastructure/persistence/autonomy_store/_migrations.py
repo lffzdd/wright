@@ -2,17 +2,34 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from ._base import AutonomyStoreError, _StoreBase
 
 
 class _MigrationsMixin(_StoreBase):
+    def _run_script(self, script: str) -> None:
+        """Run several statements inside the current transaction.
+
+        ``executescript`` would commit it first, and another process that opens
+        the same database could then migrate it at the same time.
+        """
+        statement = ""
+        for line in script.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                self._conn.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise AutonomyStoreError("incomplete statement in the autonomy schema")
+
     def _initialize_schema(self) -> None:
         version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
         if version not in {0, 1, 2, 3, 4, 5, self.SCHEMA_VERSION}:
             raise AutonomyStoreError(
                 f"unsupported autonomy DB version: {version}"
             )
-        self._conn.executescript("""
+        self._run_script("""
             CREATE TABLE IF NOT EXISTS automations (
                 id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL,
@@ -106,7 +123,7 @@ class _MigrationsMixin(_StoreBase):
             self._conn.execute(
                 "ALTER TABLE durable_runs ADD COLUMN run_config_json TEXT NOT NULL DEFAULT '{}'"
             )
-        self._conn.executescript("""
+        self._run_script("""
             CREATE UNIQUE INDEX IF NOT EXISTS idx_durable_runs_occurrence
                 ON durable_runs(automation_id, occurrence_key)
                 WHERE occurrence_key != '';
@@ -188,7 +205,7 @@ class _MigrationsMixin(_StoreBase):
 
     def _migrate_v4(self) -> None:
         """Persist interaction facts without serializing live Queue/Event objects."""
-        self._conn.executescript("""
+        self._run_script("""
             CREATE TABLE IF NOT EXISTS pending_interactions (
                 scope TEXT NOT NULL,
                 request_id TEXT NOT NULL,
@@ -222,7 +239,7 @@ class _MigrationsMixin(_StoreBase):
                 self._conn.execute(
                     f"ALTER TABLE durable_tool_executions ADD COLUMN {name} {definition}"
                 )
-        self._conn.executescript("""
+        self._run_script("""
             CREATE TABLE IF NOT EXISTS durable_run_history (
                 event_id TEXT PRIMARY KEY,
                 run_id TEXT NOT NULL REFERENCES durable_runs(id),

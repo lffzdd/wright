@@ -52,8 +52,9 @@ CLI/TUI 退出时关闭当前进程的宿主。Web 的 `RuntimeManager` 按执�
 关闭后新建会话、恢复旧会话都复用它。每个已打开的来源 Session 保留自己的 `AutonomyStore`
 视图和 `JobScheduler`，记录不会混入另一个会话。关闭会话不删除 job 定义，也不停止已接收的后台任务。
 
-同一执行目录通过 OS 自动释放的 advisory file lock 保证只有一个 Host；另一进程不能把
-仍在运行的 owner 当作崩溃现场恢复。各来源 Scheduler 共享宿主的原子领取容量检查，合计
+每个进程都可以有自己的 Host，但同一执行目录只有拿到 OS 文件锁的那个执行和恢复任务，其余待命，
+等它退出后接手。待命的进程不会把仍在运行的 owner 当作崩溃现场恢复，见
+[multi-process-sessions.md](multi-process-sessions.md#定时任务的持有者)。各来源 Scheduler 共享宿主的原子领取容量检查，合计
 最多运行一个 durable run，不能靠新建会话绕过同目录并发限制。不同 worktree 使用不同 Host。
 
 宿主接收领取结果后构造独立 Session 并提交给后台 worker。Durable session 不继承 root 的
@@ -69,6 +70,7 @@ transcript、cwd、plan、status 或 memory。完成事件由宿主线程消费�
 `SESSION_ID` 是创建 job 定义时记录的来源 session id；它只用于查找已持久化定义，并不恢复、
 启动或借用那个聊天 Session。它不会安装
 LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台，Ctrl-C 即关闭。
+别的进程持有该目录的任务锁时，它待命并说明这一点。
 数据库中有 job 定义只表示任务已持久化，不表示没有一个存活宿主时它仍在执行。
 
 ## 触发器

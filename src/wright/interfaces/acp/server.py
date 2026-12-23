@@ -22,7 +22,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...application.composition.runtime import RuntimeConfig, assemble_runtime
-from ...application.execution.directory import DirectoryExecutionCoordinator
+from ...application.composition.stores import directory_coordinator
 from ...application.session.directory import (
     SHUTDOWN_WAIT_SECONDS,
     SessionDirectory,
@@ -36,6 +36,7 @@ from ...core.paths import project_id
 from ...domain.model.llm.catalog import ModelRouteError
 from ..i18n import error_text, t
 from ..interaction import InteractionBroker
+from ..session_operations import session_operations
 from .connection import (
     AUTH_REQUIRED,
     CANCELLED,
@@ -79,7 +80,7 @@ class AcpServer:
         self._stopping = threading.Event()
         self._connection = Connection(source, sink, on_lost=self._stopping.set)
         self._features: ClientFeatures | None = None
-        self._coordinator = DirectoryExecutionCoordinator()
+        self._coordinator = directory_coordinator()
         self._lock = threading.RLock()
         self._directories: dict[Path, SessionDirectory] = {}
         self._sessions: dict[str, AcpSession] = {}
@@ -323,6 +324,8 @@ class AcpServer:
                 directory = self._directories[root] = SessionDirectory(
                     root, capacity=_CAPACITY, base_args=self._args,
                     assemble=self._assemble, coordinator=self._coordinator,
+                    interface="acp", operations=session_operations, automation=False,
+                    answers=self._features is not None and self._features.forms,
                 )
             return directory
 
@@ -340,11 +343,13 @@ class AcpServer:
                 session_id=None if resume else session_id,
                 interaction_broker=InteractionBroker(publisher), publisher=publisher,
             )
-        except SessionDirectoryError as exc:
-            raise self._opening_error(exc, session_id) from exc
-        finally:
+        except BaseException as exc:
             self._supplied.pop(session_id, None)
-        session = AcpSession(self._connection, opened, self._features)
+            if isinstance(exc, SessionDirectoryError):
+                raise self._opening_error(exc, session_id) from exc
+            raise
+        # The servers stay on record: a session that runs elsewhere may continue here later.
+        session = AcpSession(self._connection, opened, self._features, own_servers=tuple(servers))
         self._sessions[session.session_id] = session
         return session
 
@@ -366,6 +371,7 @@ class AcpServer:
 
     def _end(self, session_id: str) -> None:
         session = self._sessions.pop(session_id, None)
+        self._supplied.pop(session_id, None)
         if session is None:
             return
         try:

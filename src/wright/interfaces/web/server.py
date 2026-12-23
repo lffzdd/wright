@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ...application.command.user_terminals import UserTerminals
@@ -19,8 +19,9 @@ from ...application.composition.terminals import user_terminals
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
 from .auth import BootstrapAuth
+from .errors import error_detail
 from .routes import create_api_router
-from .runtime_manager import RuntimeManager
+from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
 from .websocket import handle_session_stream
 from .workspace_routes import resolve_project_root
@@ -72,6 +73,11 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
+
+    @app.exception_handler(RuntimeManagerError)
+    def session_error(_request: Request, exc: RuntimeManagerError) -> JSONResponse:
+        """Reaching the process that runs a session may fail in any route."""
+        return JSONResponse({"detail": error_detail(exc)}, status_code=exc.status_code or 409)
 
     app.include_router(create_api_router(manager, auth))
 

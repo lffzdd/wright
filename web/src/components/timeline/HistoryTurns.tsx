@@ -9,7 +9,7 @@ type HistoryTurn = ViewState["history"][number];
 function HistoryReply({ turn }: { turn: HistoryTurn }) {
   const tr = useT();
   if (turn.assistant) return <AssistantMessage text={turn.assistant} />;
-  if (turn.status === "failed" || turn.status === "cancelled") return null;
+  if (["failed", "cancelled", "interrupted"].includes(turn.status ?? "")) return null;
   return <p className="empty-small">{tr("web.no_answer")}</p>;
 }
 
@@ -23,6 +23,7 @@ const HistoryTurnBlock = memo(function HistoryTurnBlock({ turn, index, sessionId
       {turn.tools?.map((tool) => toolCardFromState(tool, sessionId))}
       {turn.status === "failed" && <p className="form-error">{tr("web.turn_failed")}</p>}
       {turn.status === "cancelled" && <p className="form-error">{tr("web.turn_cancelled")}</p>}
+      {turn.status === "interrupted" && <p className="form-error">{tr("web.turn_interrupted")}</p>}
       <HistoryReply turn={turn} />
     </div>
   </Fragment>;

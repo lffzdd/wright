@@ -173,7 +173,7 @@ def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
              home / "sandbox", home / "projects", home / "permission-transaction.lock", journal_directory(),
              home / ".env", user_instructions_path(), user_mcp_config_path(), user_skills_dir(), user_agents_dir(), home / "memory", user_preferences_path(),
              workspace_registry_path(), home / "backups", home / "mcp-oauth", home / "model-usage.sqlite3",
-             home / "model-usage.sqlite3-journal"]
+             home / "model-usage.sqlite3-journal", home / "run", home / "chatgpt"]
     if project is not None:
         paths.append(project_permission_settings_path(project))
     return tuple(dict.fromkeys(path.resolve() for path in paths))

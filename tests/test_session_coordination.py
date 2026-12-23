@@ -13,7 +13,7 @@ import pytest
 
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import local_permission_service
-from wright.application.composition.host import ApplicationHost, ProjectHostBusyError
+from wright.application.composition.host import ApplicationHost
 from wright.application.execution.directory import (
     DirectoryExecutionCoordinator,
     bind_directory_work,
@@ -467,7 +467,7 @@ def test_two_local_sessions_share_a_host_and_capacity_does_not_close_busy_ones(t
         # Releasing one checkout session (archive or delete) leaves the shared
         # checkout and host to the session still open there. The scripted
         # runtime saves no checkpoint, so this calls the release step only.
-        result = directory._release(second.session_id)
+        result = directory._release(second.session_id, second.runtime.project_context)
         assert result.retained is True and result.removed is False
         assert created[0].closed == 0
         assert first.session_id in {
@@ -594,25 +594,6 @@ def test_failed_open_rolls_back_a_new_worktree(tmp_path, monkeypatch):
     directory = SessionDirectory(tmp_path, assemble=assemble)
     with pytest.raises(RuntimeError, match="assembly failed"):
         directory.open(environment="worktree")
-    listing = subprocess.run(
-        ["git", "-C", str(tmp_path), "worktree", "list"],
-        check=True, capture_output=True, text=True,
-    )
-    assert listing.stdout.strip().count("\n") == 0
-
-
-def test_project_owned_by_another_process_rolls_back_the_worktree_and_names_the_cause(tmp_path, monkeypatch):
-    _git_repo(tmp_path)
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-
-    def assemble(*_args, **_kwargs):
-        raise ProjectHostBusyError(tmp_path)
-
-    directory = SessionDirectory(tmp_path, assemble=assemble)
-    with pytest.raises(SessionDirectoryError) as caught:
-        directory.open(environment="worktree")
-    assert caught.value.kind == "host_busy"
-    assert "Close the other Wright process" in str(caught.value)
     listing = subprocess.run(
         ["git", "-C", str(tmp_path), "worktree", "list"],
         check=True, capture_output=True, text=True,

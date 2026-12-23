@@ -9,3 +9,7 @@ class SessionServiceError(RuntimeError):
 
 class SessionClosedError(SessionServiceError):
     pass
+
+
+class SessionUnreachableError(SessionServiceError):
+    """The process that runs the session could not be asked. The session itself may be fine."""

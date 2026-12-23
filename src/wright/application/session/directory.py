@@ -1,8 +1,11 @@
-"""Process-local catalog of open sessions and their execution hosts.
+"""Catalog of the sessions this process has open, and their execution hosts.
 
-Web and TUI both open sessions through this service. It keeps the active
+Every interface opens sessions through this service. It keeps the active
 runtime capacity, the shared directory coordinator, and ApplicationHost
 instances. HTTP status codes and terminal widgets stay in the adapters.
+
+A session runs in one process at a time. Opening one that another process runs
+joins it there; see ``attached`` and ``sharing``.
 """
 
 from __future__ import annotations
@@ -13,23 +16,33 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
-from contextlib import nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 from ...common.errors import coded
-from ...core.paths import project_id, session_dir
+from ...core.file_lock import FileLock, FileLockUnavailable
+from ...core.paths import project_id, session_dir, task_db_path
 from ...domain.gateway.scheduling import JobNotFoundError
+from ...domain.gateway.session_links import (
+    LinkError,
+    LinkRefused,
+    SessionClaim,
+    SessionLinks,
+    SessionOwnedError,
+    SessionOwner,
+)
 from ...domain.model.llm.model_adapters import process_model_name
 from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.errors import CheckpointError
+from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.settings import SettingsError
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.model.workspace.worktree import ArchiveResult, WorktreeError
-from ..composition.host import ApplicationHost, ProjectHostBusyError
+from ..composition.host import ApplicationHost, host_lock
 from ..composition.runtime import (
     RuntimeAssemblyError,
     RuntimeConfig,
@@ -42,16 +55,27 @@ from ..composition.settings import load_settings, permission_defaults
 from ..composition.stores import (
     copy_session_attachments,
     delete_session_files,
+    directory_coordinator,
     open_autonomy_store,
     project_checkpoints,
+    project_session_links,
     project_worktrees,
 )
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
 from ..session_runtime.publisher import EventPublisher
 from ..workspace.timeline import project_subagent_timeline
-from .opening import OpenIntentError, load_resume_checkpoint, resolve_new_environment
-from .service import SessionService
+from .attached import AttachedSession, Link, dial
+from .history_projection import seed_ids
+from .opening import (
+    OpenIntentError,
+    choose_resume_id,
+    load_checkpoint,
+    resolve_new_environment,
+)
+from .service import SessionService, SessionServiceError
+from .sharing import SessionOperations, SessionSharing, ask_summary
+from .wire import unpack, unpack_error
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +83,12 @@ AssembleRuntime = Callable[..., WrightRuntime]
 
 # How long leaving the process waits for open sessions to finish closing.
 SHUTDOWN_WAIT_SECONDS = 5.0
+# How long opening waits for an owner that is just starting, or just closing.
+_OWNER_SECONDS = 5.0
+_OWNER_POLL_SECONDS = 0.05
+# A session list must not wait for another process that hangs.
+_SUMMARY_SECONDS = 0.5
+_SUMMARY_RETRY_SECONDS = 10.0
 
 
 class SessionDirectoryError(RuntimeError):
@@ -74,6 +104,16 @@ def _already_open(session_id: str) -> SessionDirectoryError:
     )
 
 
+def _open_elsewhere(session_id: str, owner: SessionOwner | None, code: str = "error.session_elsewhere") -> SessionDirectoryError:
+    """Refuse what only the process that runs the session can do."""
+    where = f"{owner.interface} (process {owner.pid})" if owner is not None else "unknown"
+    return coded(
+        SessionDirectoryError(f"session {session_id} is open in another Wright: {where}", kind="conflict"),
+        code, session_id=session_id,
+        interface=owner.interface if owner is not None else "?", pid=owner.pid if owner is not None else "?",
+    )
+
+
 @dataclass
 class OpenSession:
     """One live conversation. The runtime stays behind the session service."""
@@ -81,6 +121,11 @@ class OpenSession:
     runtime: WrightRuntime
     service: SessionService
     execution_root: Path
+    # What an interface keeps for operations on this session, wherever they come from.
+    handle: Any = None
+
+    # Whether another process runs it. See ``AttachedSession``.
+    attached: ClassVar[bool] = False
 
     @property
     def session_id(self) -> str:
@@ -109,7 +154,20 @@ class SessionDirectory:
         base_args: argparse.Namespace | None = None,
         assemble: AssembleRuntime = assemble_runtime,
         coordinator: DirectoryExecutionCoordinator | None = None,
+        interface: str = "cli",
+        operations: Callable[[], SessionOperations] = SessionOperations,
+        links: SessionLinks | None = None,
+        automation: bool = True,
+        answers: bool = True,
+        takes_over: bool = True,
     ) -> None:
+        """``interface`` names this process to others, which may call ``operations`` on its sessions.
+
+        ``automation`` says whether the schedules of its sessions should run,
+        ``answers`` whether a person here can answer questions, and
+        ``takes_over`` whether it continues a session it joined once the
+        process running that one is gone.
+        """
         if capacity <= 0:
             raise ValueError("session capacity must be positive")
         self.project_root = project_root.expanduser().resolve()
@@ -120,11 +178,19 @@ class SessionDirectory:
             )
         self.capacity = capacity
         self.base_args = base_args or argparse.Namespace()
-        self.coordinator = coordinator or DirectoryExecutionCoordinator()
+        self.coordinator = coordinator or directory_coordinator()
         self.worktrees = project_worktrees(self.project_root)
         self.checkpoints = project_checkpoints(self.project_root)
         self._assemble = assemble
-        self._sessions: dict[str, OpenSession] = {}
+        self.interface = interface
+        self.links = links or project_session_links(self.project_root)
+        self._operations = operations
+        self._automation = automation
+        self._answers = answers
+        self._takes_over = takes_over
+        self._sharing = SessionSharing(self.links, interface=interface, operations=operations)
+        self._summaries: dict[str, float] = {}  # owners that did not answer, and when to ask again
+        self._sessions: dict[str, OpenSession | AttachedSession] = {}
         self._hosts: dict[Path, ApplicationHost] = {}
         self._root_locks: dict[Path, threading.Lock] = {}
         self._request_locks: dict[str, threading.Lock] = {}
@@ -142,14 +208,21 @@ class SessionDirectory:
             if getattr(runner, "state", None) == "closed":
                 self._sessions.pop(key, None)
 
+    def _running_here_locked(self) -> list[OpenSession | AttachedSession]:
+        """The sessions that take up capacity. One that runs elsewhere does not."""
+        return [opened for opened in self._sessions.values() if not opened.attached]
+
     def _make_room(self) -> None:
         """Close the least recently used idle session when capacity is full."""
         with self._lock:
             self._prune_closed_locked()
-            if len(self._sessions) < self.capacity:
+            running = self._running_here_locked()
+            if len(running) < self.capacity:
                 return
             candidates = []
-            for opened in self._sessions.values():
+            for opened in running:
+                if self._sharing.callers(opened.session_id):
+                    continue  # someone uses it from another process
                 service = getattr(opened, "service", None)
                 evictable = getattr(service, "is_evictable", None)
                 if callable(evictable) and evictable():
@@ -174,7 +247,7 @@ class SessionDirectory:
             default_permission_mode = "default"
         with self._lock:
             self._prune_closed_locked()
-            active_count = len(self._sessions)
+            active_count = len(self._running_here_locked())
         return {
             "project_id": project_id(self.project_root),
             "name": self.project_root.name,
@@ -207,12 +280,18 @@ class SessionDirectory:
         resume_chooser: Callable[[list[dict]], str] | None = None,
         session_id: str | None = None,
         client_request_id: str | None = None,
-    ) -> OpenSession:
+        fork: bool = False,
+        wanted: Callable[[], bool] = lambda: True,
+    ) -> OpenSession | AttachedSession:
         """Open a new local session, an explicit worktree, or a saved checkpoint.
 
         An empty ``resume`` keeps the caller's choice intent. ``continue_latest``
         loads the newest checkpoint. Neither path changes the saved environment.
         A repeated ``client_request_id`` returns the session already created for it.
+
+        A saved session that another process runs is joined there; ``wanted``
+        then says whether anybody here still uses it. With ``fork`` a copy of
+        the saved session is opened instead.
         """
 
         request_lock = (
@@ -230,6 +309,8 @@ class SessionDirectory:
                 resume_chooser=resume_chooser,
                 session_id=session_id,
                 client_request_id=client_request_id,
+                fork=fork,
+                wanted=wanted,
             )
 
     def _open(
@@ -245,39 +326,191 @@ class SessionDirectory:
         resume_chooser: Callable[[list[dict]], str] | None,
         session_id: str | None,
         client_request_id: str | None,
-    ) -> OpenSession:
+        fork: bool,
+        wanted: Callable[[], bool],
+    ) -> OpenSession | AttachedSession:
         if client_request_id:
             reused = self._reuse_request(client_request_id)
             if reused is not None and reused in self._sessions:
                 return self.get(reused)
             if reused is not None and resume is None and not continue_latest:
                 resume = reused
+        try:
+            resume_id = choose_resume_id(
+                self.checkpoints, resume=resume, continue_latest=continue_latest, resume_chooser=resume_chooser,
+            )
+        except OpenIntentError as exc:
+            raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
+        if resume_id is not None and fork:
+            resume_id = self.fork(resume_id)
+        interactions, publisher = interaction_broker, publisher
+        if resume_id is None:
+            session_id = session_id or uuid4().hex[:12]
+        else:
+            session_id = resume_id
+            with self._lock:
+                self._prune_closed_locked()
+                if resume_id in self._sessions:
+                    raise _already_open(resume_id)
+        found = self._claim_or_join(session_id, new=resume_id is None)
+        if isinstance(found, Link):
+            return self._attach(found, publisher, interactions, wanted)
+        try:
+            opened = self._open_here(
+                found, session_id, resuming=resume_id is not None, environment=environment, model=model,
+                workspace=workspace, interaction_broker=interactions, publisher=publisher,
+            )
+        except BaseException:
+            found.release()
+            raise
+        if client_request_id:
+            self._remember_request(client_request_id, opened.session_id)
+        return opened
+
+    def _claim_or_join(self, session_id: str, *, new: bool) -> SessionClaim | Link:
+        """Become the owner of a session, or a connection to the process that is."""
+        if not new and not self.checkpoints.exists(session_id) and self._owner_elsewhere(session_id) is None:
+            # Says that there is no such session, and leaves no lock file behind.
+            self._load(session_id)
+        deadline = time.monotonic() + _OWNER_SECONDS
+        while True:
+            try:
+                return self.links.claim(session_id)
+            except SessionOwnedError:
+                pass
+            except LinkError as exc:
+                raise SessionDirectoryError(str(exc), kind="not_found") from exc
+            owner = self.links.owner(session_id)
+            if owner is not None:
+                try:
+                    return self._dial(owner)
+                except LinkRefused as exc:
+                    raise SessionDirectoryError(str(exc), kind="conflict") from exc
+                except LinkError as exc:
+                    logger.info("could not join session %s in process %s: %s", session_id, owner.pid, exc)
+            if time.monotonic() >= deadline:
+                raise _open_elsewhere(session_id, owner, "error.session_unreachable")
+            time.sleep(_OWNER_POLL_SECONDS)
+
+    def _owner_elsewhere(self, session_id: str) -> SessionOwner | None:
+        """The other process, or other directory of this one, that runs a session."""
+        with self._lock:
+            opened = self._sessions.get(session_id)
+        if opened is not None and not opened.attached:
+            return None
+        try:
+            return self.links.owner(session_id)
+        except LinkError:
+            return None
+
+    def runs_elsewhere(self, session_id: str) -> bool:
+        return self._owner_elsewhere(session_id) is not None
+
+    @contextmanager
+    def _while_closed(self, session_id: str) -> Iterator[None]:
+        """Keep a session that is not open anywhere from being opened meanwhile."""
+        try:
+            claim = self.links.claim(session_id)
+        except SessionOwnedError as exc:
+            raise _open_elsewhere(session_id, self.links.owner(session_id)) from exc
+        except LinkError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        try:
+            yield
+        finally:
+            claim.release()
+
+    def _dial(self, owner: SessionOwner) -> Link:
+        return dial(self.links, owner, interface=self.interface, answers=self._answers)
+
+    def _load(self, session_id: str) -> Any:
+        try:
+            return load_checkpoint(self.checkpoints, session_id)
+        except OpenIntentError as exc:
+            raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
+
+    def _attach(
+        self, link: Link, publisher: EventPublisher | None, interactions: Any, wanted: Callable[[], bool],
+    ) -> AttachedSession:
+        session_id = link.owner.session_id
+        with self._lock:
+            if session_id in self._sessions:
+                link.end()
+                raise _already_open(session_id)
+            publisher = publisher or EventPublisher(project_id=project_id(self.project_root), session_id=session_id)
+            opened = self._sessions[session_id] = AttachedSession(
+                link, publisher=publisher, interactions=interactions, operations=self._operations,
+                find_owner=self._continue, wanted=wanted, saved_sessions=self.checkpoints.list_recent_sessions,
+            )
+        logger.info("joined session %s in process %s", session_id, link.owner.pid)
+        return opened
+
+    def _continue(self, attached: AttachedSession) -> OpenSession | Link | None:
+        """One attempt to go on with a session whose owner is gone. None means try again."""
+        session_id = attached.session_id
+        try:
+            claim = self.links.claim(session_id)
+        except SessionOwnedError:
+            owner = self.links.owner(session_id)
+            if owner is None:
+                return None
+            try:
+                return self._dial(owner)
+            except LinkRefused:
+                raise
+            except LinkError:
+                return None
+        try:
+            if not self._takes_over:
+                raise coded(
+                    SessionDirectoryError(f"the Wright process that ran session {session_id} has stopped"),
+                    "error.session_owner_stopped",
+                )
+            unsaved = attached.take_over()
+            opened = self._open_here(
+                claim, session_id, resuming=True, environment=None, model=None, workspace=None,
+                interaction_broker=attached.interactions, publisher=attached.publisher,
+                attached=attached, unsaved_reply=unsaved,
+            )
+        except BaseException:
+            claim.release()
+            raise
+        logger.info("session %s goes on in this process", session_id)
+        return opened
+
+    def _open_here(
+        self,
+        claim: SessionClaim,
+        session_id: str,
+        *,
+        resuming: bool,
+        environment: str | None,
+        model: str | None,
+        workspace: Path | None,
+        interaction_broker: Any,
+        publisher: EventPublisher | None,
+        attached: AttachedSession | None = None,
+        unsaved_reply: str = "",
+    ) -> OpenSession:
+        """Run a session in this process. The caller has its claim, and releases it if this fails.
+
+        A session that was ``attached`` keeps its place, also beyond the capacity.
+        """
         created_worktree = False
         context: ProjectContext | None = None
-        self._make_room()
+        if attached is None:
+            self._make_room()
         with self._lock:
             self._prune_closed_locked()
-            if len(self._sessions) >= self.capacity:
+            if attached is None and len(self._running_here_locked()) >= self.capacity:
                 raise SessionDirectoryError(
                     f"All {self.capacity} session slots are busy with running work; "
                     "stop or close one before opening another",
                     kind="capacity",
                 )
-            resume_id = (resume or "").strip()
-            if resume_id and resume_id in self._sessions:
-                raise _already_open(resume_id)
-            try:
-                saved = load_resume_checkpoint(
-                    self.checkpoints,
-                    resume=resume,
-                    continue_latest=continue_latest,
-                    resume_chooser=resume_chooser,
-                )
-            except OpenIntentError as exc:
-                raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
+            # Read only now: until the claim, its owner may still have written.
+            saved = self._load(session_id) if resuming else None
             if saved is not None:
-                if saved.session_id in self._sessions:
-                    raise _already_open(saved.session_id)
                 saved_project = (saved.project_root or self.project_root).resolve()
                 if saved_project != self.project_root:
                     raise SessionDirectoryError("checkpoint belongs to a different project")
@@ -293,9 +526,7 @@ class SessionDirectory:
                         "execution directory is no longer available; the checkpoint can still be viewed",
                         kind="history_only",
                     ), "error.session_directory_missing", path=context.execution_root)
-                session_id = saved.session_id
             else:
-                session_id = session_id or uuid4().hex[:12]
                 try:
                     selected = resolve_new_environment(
                         environment, git=self.worktrees.is_git,
@@ -313,7 +544,6 @@ class SessionDirectory:
                     created_worktree = True
                 else:
                     context = ProjectContext.local(self.project_root)
-            assert context is not None
             root = context.execution_root.resolve()
             if saved is None and not model:
                 # Start on the model the project offers as its default (the --model flag), as the composer shows.
@@ -336,11 +566,7 @@ class SessionDirectory:
                     session_id=session_id,
                     application_host=retained_host,
                     directory_coordinator=self.coordinator,
-                    resume_chooser=resume_chooser,
                 )
-            except ProjectHostBusyError as exc:
-                self._rollback_worktree(created_worktree, context)
-                raise SessionDirectoryError(str(exc), kind="host_busy") from exc
             except RuntimeAssemblyError as exc:
                 self._rollback_worktree(created_worktree, context)
                 raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
@@ -353,15 +579,27 @@ class SessionDirectory:
                 self._rollback_worktree(created_worktree, context)
                 raise SessionDirectoryError("runtime did not construct ApplicationHost")
             runtime.owns_application_host = False
+            runtime.unsaved_reply = unsaved_reply
+            if getattr(interaction_broker, "publisher", runtime.publisher) is None:
+                interaction_broker.publisher = runtime.publisher
             try:
                 from ..workspace.journal import SessionChangeJournal
 
                 SessionChangeJournal(runtime.session_state).ensure_baseline()
             except Exception:
                 logger.exception("change baseline was not captured")
+
+            def shutdown(ending: WrightRuntime) -> None:
+                """The session belongs to this process until its last checkpoint is written."""
+                try:
+                    shutdown_runtime(ending)
+                finally:
+                    self._sharing.end(session_id)
+                    claim.release()
+
             opened = OpenSession(
                 runtime=runtime,
-                service=SessionService(runtime, shutdown=shutdown_runtime),
+                service=SessionService(runtime, shutdown=shutdown),
                 execution_root=root,
             )
             try:
@@ -372,12 +610,14 @@ class SessionDirectory:
                 if retained_host is None and host.state != "closed":
                     host.close()
                 raise
+            self._show_saved_history(opened)
             with self._lock:
                 self._prune_closed_locked()
-                conflict = session_id in self._sessions
-                over_capacity = len(self._sessions) >= self.capacity
+                conflict = attached is None and session_id in self._sessions
+                over_capacity = attached is None and len(self._running_here_locked()) >= self.capacity
                 if not conflict and not over_capacity:
-                    self._sessions[session_id] = opened
+                    if attached is None:
+                        self._sessions[session_id] = opened
                     self._hosts[root] = host
             if conflict or over_capacity:
                 opened.close(wait_timeout=2)
@@ -397,9 +637,17 @@ class SessionDirectory:
                 self.checkpoints.set_archived(saved.session_id, False)
             except CheckpointError:
                 logger.exception("could not clear the archive mark of %s", saved.session_id)
-        if client_request_id:
-            self._remember_request(client_request_id, opened.session_id)
+        self._sharing.share(opened, claim, automation=self._automation)
         return opened
+
+    @staticmethod
+    def _show_saved_history(opened: OpenSession) -> None:
+        """Let the display of this session start from everything that is on record."""
+        if not opened.runtime.resumed:
+            return
+        opened.service.runner.settled.wait(5)
+        ids = seed_ids(opened.runtime.session_state)
+        opened.publisher.capture(lambda _seq, _stream: opened.publisher.display.add_history(*ids))
 
     def _root_lock(self, root: Path) -> threading.Lock:
         with self._lock:
@@ -528,11 +776,13 @@ class SessionDirectory:
         """Save a new session holding ``session_id``'s history up to the turn
         that contains ``message_id`` (all of it when omitted); returns its id.
 
-        The fork works in the same checkout. Files are not copied.
+        The fork works in the same checkout. Files are not copied. A session
+        that another process is working on is copied up to its last finished turn.
         """
         with self._lock:
             opened = self._sessions.get(session_id)
-        if opened is not None:
+        elsewhere = self._owner_elsewhere(session_id) is not None
+        if opened is not None and not opened.attached:
             if not opened.service.is_evictable():
                 raise SessionDirectoryError(
                     "wait until the session is idle before forking it", kind="conflict",
@@ -548,10 +798,15 @@ class SessionDirectory:
         if saved.environment != "local":
             # Two sessions sharing one worktree would remove it from under
             # each other when either is archived.
-            raise SessionDirectoryError("only sessions in the project checkout can be forked")
+            raise coded(
+                SessionDirectoryError("only sessions in the project checkout can be forked"),
+                "error.fork_worktree", session_id=session_id,
+            )
         fork_id = uuid4().hex[:12]
         try:
             end = saved.turn_end_index(message_id) if message_id else len(saved.message_records)
+            if elsewhere and saved.current_run_status() not in {*TERMINAL_RUN_STATUSES, "idle"}:
+                end = min(end, saved.active_turn_start_message_index)
             forked = saved.detach_as_fork(fork_id, end=end)
         except HistoryRewriteError as exc:
             raise SessionDirectoryError(str(exc)) from exc
@@ -617,10 +872,15 @@ class SessionDirectory:
         """Sessions for the main list, or with ``archived`` only the archived ones."""
         with self._lock:
             self._prune_closed_locked()
-            active = {
-                key: {**value.service.summary(), "recoverable": True}
-                for key, value in self._sessions.items()
-            }
+            opened = dict(self._sessions)
+        active = {}
+        for key, value in opened.items():
+            active[key] = {**value.service.summary(), "recoverable": True}
+            if value.attached:
+                active[key]["running_in"] = _running_in(value.owner)
+        for owner in self.links.owners():
+            if owner.session_id not in active and self.checkpoints.exists(owner.session_id):
+                active[owner.session_id] = self._summary_elsewhere(owner)
         results = list(active.values())
         if archived:
             results = []
@@ -633,6 +893,8 @@ class SessionDirectory:
                 # time lets lists order open sessions among closed ones.
                 if saved.get("saved_at"):
                     live.setdefault("saved_at", saved["saved_at"])
+                if live.get("user_goal") is None:  # its owner did not answer
+                    live.update({key: saved[key] for key in ("user_goal", "environment") if key in saved})
                 continue
             results.append({
                 **saved,
@@ -641,6 +903,21 @@ class SessionDirectory:
                 "active": False, "status": "closed", "lifecycle": "closed",
             })
         return results
+
+    def _summary_elsewhere(self, owner: SessionOwner) -> dict[str, Any]:
+        """What a list shows of a session another process runs, also when that one does not answer."""
+        summary: dict[str, Any] = {
+            "session_id": owner.session_id, "lifecycle": "open", "execution": "idle", "status": "idle",
+            "active": True, "user_goal": None, "execution_root": owner.execution_root,
+            "project_root": str(self.project_root),
+        }
+        if self._summaries.get(owner.token, 0.0) <= time.monotonic():
+            try:
+                summary = ask_summary(self.links, owner, timeout=_SUMMARY_SECONDS)
+            except LinkError as exc:
+                logger.debug("process %s did not describe its session: %s", owner.pid, exc)
+                self._summaries[owner.token] = time.monotonic() + _SUMMARY_RETRY_SECONDS
+        return {**summary, "recoverable": True, "running_in": _running_in(owner)}
 
     def run_history(self, run_id: str) -> dict[str, Any]:
         with self._lock:
@@ -667,42 +944,71 @@ class SessionDirectory:
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is not None:
-            opened.runtime.session_state.session_label = cleaned
-            opened.service.persist()
-            return opened.service.summary()
+            return opened.service.relabel(cleaned)
+        if (owner := self._owner_elsewhere(session_id)) is not None:
+            return self._relabel_elsewhere(owner, cleaned)
+        with self._while_closed(session_id):
+            try:
+                return self.checkpoints.relabel(session_id, cleaned)
+            except CheckpointError as exc:
+                raise SessionDirectoryError(str(exc), kind="not_found") from exc
+
+    def _relabel_elsewhere(self, owner: SessionOwner, label: str) -> dict[str, Any]:
+        """Its owner writes the checkpoint, so the name has to come from there."""
+        link: Link | None = None
         try:
-            return self.checkpoints.relabel(session_id, cleaned)
-        except CheckpointError as exc:
-            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+            link = self._dial(owner)
+            answer = _single_call(link, "relabel", label)
+        except (LinkError, SessionServiceError) as exc:
+            raise _open_elsewhere(owner.session_id, owner, "error.session_unreachable") from exc
+        finally:
+            if link is not None:
+                link.end()
+        return answer
 
     def archive(self, session_id: str) -> ArchiveResult:
         """Close the session, clean up its worktree, and hide it from the main list."""
-        result = self._release(session_id)
-        try:
-            self.checkpoints.set_archived(session_id, True)
-        except CheckpointError as exc:
-            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        with self._released(session_id, "archived") as result:
+            try:
+                self.checkpoints.set_archived(session_id, True)
+            except CheckpointError as exc:
+                raise SessionDirectoryError(str(exc), kind="not_found") from exc
         return result
 
     def unarchive(self, session_id: str) -> None:
-        try:
-            self.checkpoints.set_archived(session_id, False)
-        except CheckpointError as exc:
-            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        with self._lock:
+            opened = session_id in self._sessions
+        if opened or self._owner_elsewhere(session_id) is not None:
+            return  # opening it did that already
+        with self._while_closed(session_id):
+            try:
+                self.checkpoints.set_archived(session_id, False)
+            except CheckpointError as exc:
+                raise SessionDirectoryError(str(exc), kind="not_found") from exc
 
     def delete(self, session_id: str) -> ArchiveResult:
         """Close the session, clean up its worktree, and remove everything it stored."""
-        result = self._release(session_id)
-        try:
-            self.checkpoints.delete(session_id)
-        except CheckpointError as exc:
-            raise SessionDirectoryError(str(exc), kind="not_found") from exc
-        delete_session_files(self.project_root, session_id)
-        self._forget_requests(session_id)
+        with self._released(session_id, "deleted") as result:
+            try:
+                self.checkpoints.delete(session_id)
+            except CheckpointError as exc:
+                raise SessionDirectoryError(str(exc), kind="not_found") from exc
+            delete_session_files(self.project_root, session_id)
+            self._forget_requests(session_id)
         return result
 
-    def _release(self, session_id: str) -> ArchiveResult:
-        """Close a session and give back its execution directory, refusing while in use."""
+    @contextmanager
+    def _released(self, session_id: str, reason: str) -> Iterator[ArchiveResult]:
+        """Close a session, give back its execution directory, and keep everyone from opening it meanwhile."""
+        if (owner := self._owner_elsewhere(session_id)) is not None:
+            raise _open_elsewhere(session_id, owner)
+        self._sharing.expect_end(session_id, reason)
+        context = self._closed_context(session_id)
+        with self._while_closed(session_id):
+            yield self._release(session_id, context)
+
+    def _closed_context(self, session_id: str) -> ProjectContext:
+        """Close the session if it runs here. Returns where it worked."""
         with self._lock:
             opened = self._sessions.get(session_id)
         if opened is not None:
@@ -726,14 +1032,19 @@ class SessionDirectory:
                 base_commit=saved.base_commit,
                 branch_name=saved.branch_name,
             )
+        return context
+
+    def _release(self, session_id: str, context: ProjectContext) -> ArchiveResult:
+        """Give back the execution directory of a closed session, refusing while it is in use."""
         root = context.execution_root.resolve()
+        others = [owner for owner in self.links.owners() if Path(owner.execution_root) == root]
         with self._lock:
             users = [
                 item.session_id for item in self._sessions.values()
                 if item.execution_root == root
             ]
             host = self._hosts.get(root)
-        if users and context.environment != "worktree":
+        if (users or others) and context.environment != "worktree":
             # A checkout is never removed and its host belongs to the sessions
             # still open there (an original and its forks, say): leave both.
             return self.worktrees.archive(context)
@@ -741,6 +1052,8 @@ class SessionDirectory:
             raise SessionDirectoryError(
                 "worktree is still used by an open session", kind="busy",
             )
+        if others:
+            raise _open_elsewhere(others[0].session_id, others[0], "error.worktree_used_elsewhere")
         if self.coordinator.occupied(root):
             raise SessionDirectoryError(
                 "worktree still has an executing task", kind="busy",
@@ -758,7 +1071,20 @@ class SessionDirectory:
             with self._lock:
                 if self._hosts.get(root) is host:
                     self._hosts.pop(root, None)
-        return self.worktrees.archive(context)
+        if context.environment != "worktree":
+            return self.worktrees.archive(context)
+        lock = host_lock(task_db_path(self.project_root), root)
+        try:
+            lock.acquire()
+        except FileLockUnavailable as exc:
+            raise coded(
+                SessionDirectoryError("another Wright process runs the scheduled tasks of this worktree", kind="busy"),
+                "error.worktree_host_elsewhere", path=root,
+            ) from exc
+        try:
+            return self.worktrees.archive(context)
+        finally:
+            lock.release()
 
     def begin_shutdown(self) -> None:
         """Ask every open session to close, without waiting for any of them.
@@ -829,38 +1155,30 @@ class SessionDirectory:
         path = self._request_path()
         if not path.is_file():
             return
-        try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
-        if not isinstance(loaded, dict):
-            return
-        kept = {key: value for key, value in loaded.items() if value != session_id}
-        if len(kept) == len(loaded):
-            return
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(kept), encoding="utf-8")
-        os.replace(temporary, path)
+        with FileLock(path.with_suffix(".lock")):
+            try:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return
+            if not isinstance(loaded, dict):
+                return
+            kept = {key: value for key, value in loaded.items() if value != session_id}
+            if len(kept) != len(loaded):
+                _replace_json(path, kept)
 
     def _remember_request(self, request_id: str, session_id: str) -> None:
         path = self._request_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        current: dict[str, str] = {}
-        if path.is_file():
+        with FileLock(path.with_suffix(".lock")):
             try:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
+                loaded = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
             except (OSError, json.JSONDecodeError):
                 loaded = {}
-            if isinstance(loaded, dict):
-                current = {
-                    str(key): str(value)
-                    for key, value in loaded.items()
-                    if isinstance(key, str) and isinstance(value, str)
-                }
-        current[request_id] = session_id
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps(current), encoding="utf-8")
-        os.replace(temporary, path)
+            current = {
+                key: value for key, value in (loaded.items() if isinstance(loaded, dict) else ())
+                if isinstance(value, str)
+            }
+            _replace_json(path, {**current, request_id: session_id})
 
     def _runtime_config(
         self, *, context: ProjectContext, model: str | None, resume: str | None,
@@ -889,6 +1207,26 @@ class SessionDirectory:
             self.worktrees.archive(context)
         except Exception:
             logger.exception("failed to roll back worktree %s", context.execution_root)
+
+
+def _replace_json(path: Path, value: dict[str, str]) -> None:
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(value), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _running_in(owner: SessionOwner) -> dict[str, Any]:
+    return {"interface": owner.interface, "pid": owner.pid}
+
+
+def _single_call(link: Link, name: str, *args: Any) -> Any:
+    """One operation on a session that is not opened here. Nothing else reads the connection."""
+    link.channel.send({"call": 1, "target": "service", "name": name, "args": list(args), "kwargs": {}})
+    while "reply" not in (message := link.channel.receive(timeout=5.0)):
+        pass
+    if "error" in message:
+        raise unpack_error(message["error"])
+    return unpack(message.get("result"))
 
 
 def _git_fields(root: Path) -> dict[str, Any]:

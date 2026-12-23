@@ -10,7 +10,7 @@ const STATUS_VALUES: Record<string, readonly string[]> = {
   turn_signal: ["model_turn_started"],
   reasoning_effort: [...REASONING_EFFORTS],
 };
-const STATUS_FIELDS = new Set(["session_id", "model", "queue_reason", "agent_depth", "agent_task_id", ...Object.keys(STATUS_VALUES)]);
+const STATUS_FIELDS = new Set(["session_id", "model", "queue_reason", "queue_code", "queue_name", "queue_pid", "agent_depth", "agent_task_id", ...Object.keys(STATUS_VALUES)]);
 
 // Partial update: identity + changed fields + optional model-step boundary.
 // Shared Python/TS cases live in session-status-contract.json.

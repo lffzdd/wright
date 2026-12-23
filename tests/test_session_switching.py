@@ -17,7 +17,8 @@ from rich.console import Console
 from tests.model_helpers import use_local_provider
 from tests.responses import response
 from wright.application.composition import runtime as assembly
-from wright.application.composition.host import ProjectHostBusyError
+from wright.application.composition.stores import project_session_links
+from wright.application.session import directory as directory_module
 from wright.application.session.directory import SessionDirectory
 from wright.domain.model.llm.events import ContentDelta
 from wright.interfaces.cli.console_renderer import ConsoleRenderer
@@ -267,7 +268,8 @@ async def test_closing_returns_to_the_session_still_working(tui):
 
 
 @pytest.mark.anyio
-async def test_a_session_another_process_holds_is_still_refused(tui, directory, monkeypatch):
+async def test_a_session_that_a_process_holds_without_answering_is_refused(tui, directory, monkeypatch):
+    monkeypatch.setattr(directory_module, "_OWNER_SECONDS", 0.1)
     async with tui.run_test(size=(100, 40)) as pilot:
         first = tui.service.session_id
         await _say(pilot, "hello")
@@ -275,14 +277,11 @@ async def test_a_session_another_process_holds_is_still_refused(tui, directory, 
         await _say(pilot, "/new")
         shown = tui.service.session_id
         directory.close(first)
-
-        def busy(*_args, **_kwargs):
-            raise ProjectHostBusyError(directory.project_root)
-
-        monkeypatch.setattr(directory, "_assemble", busy)
+        held = project_session_links(directory.project_root).claim(first)
         await _say(pilot, f"/resume {first}")
         assert tui.service.session_id == shown
-        assert "Another Wright is already using" in tui.renderer.notices[-1]
+        assert "does not answer" in tui.renderer.notices[-1]
+        held.release()
 
 
 # --- both

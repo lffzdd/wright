@@ -189,7 +189,10 @@ export const Transcript = memo(function Transcript({
       </div>}
     </> : <HistoryTurns state={state} />}
     {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
-      {tr("web.queued_reason", { reason: state.session.queue_reason || tr("web.queued_default") })}
+      {tr("web.queued_reason", { reason: present(
+        state.session.queue_code, { name: state.session.queue_name ?? "", pid: state.session.queue_pid ?? "" },
+        state.session.queue_reason || tr("web.queued_default"),
+      ) })}
     </p>}
     <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} />
     {visibleNotices(state.notices).map((notice) => <div className="system-notice" role="status" key={notice.id}>

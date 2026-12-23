@@ -345,6 +345,9 @@ class ConsoleRenderer(Renderer):
         with self._prompt_lock:
             self._commit(settled=False)
 
+    def on_waiting(self, reason: str) -> None:
+        self.on_system_notice(t("cli.once.waiting", reason=reason))
+
     def on_reasoning_delta(self, piece: str) -> None:
         if not piece:
             return
@@ -605,6 +608,14 @@ class ConsoleRenderer(Renderer):
             sys.stdout.flush()
             self._show_question(text)
 
+    def on_user_message(self, text: str, *, queued: bool = False) -> None:
+        if queued:
+            self.show_submitted_input(text, queued=True)
+            return
+        with self._prompt_lock:
+            self._commit(settled=False)
+            self._show_question(text)
+
     def _show_question(self, text: str) -> None:
         self._console.print(
             Panel(
@@ -629,14 +640,17 @@ class ConsoleRenderer(Renderer):
         pager=True：全量不截断，用 Rich pager（less 风格）包住，
                    用户可 j/k 滚动、/ 搜索、q 退出。
         """
-        final_turns = [t for t in session_state.turns if t.route == "final"]
+        if items is None and hasattr(session_state, "history_items"):
+            items = session_state.history_items()
+        total_final = (
+            len(items) if items is not None else sum(1 for turn in session_state.turns if turn.route == "final")
+        )
         entries = collect_history_entries(
             session_state, max_turns=None if pager else max_turns, items=items,
         )
         if not entries:
             return
 
-        total_final = len(final_turns)
         shown = len(entries)
         if pager:
             suffix = t("history.full_count", count=shown)

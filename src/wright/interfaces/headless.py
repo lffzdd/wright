@@ -6,7 +6,11 @@ closed instead of waiting on a prompt nobody can answer.
 
 from __future__ import annotations
 
+import os
 import threading
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
 
 from ..application.composition.runtime import (
     RuntimeAssemblyError,
@@ -14,8 +18,12 @@ from ..application.composition.runtime import (
     assemble_runtime,
     shutdown_runtime,
 )
+from ..application.composition.stores import project_checkpoints, project_session_links
+from ..application.session.sharing import release_name
 from ..application.session_runtime.interaction import DeniedPrompter
-from .i18n import error_text
+from ..domain.gateway.session_links import SessionOwnedError, SessionOwner
+from ..domain.model.session.errors import CheckpointError
+from .i18n import error_text, t
 
 
 def run_headless_host(
@@ -25,6 +33,25 @@ def run_headless_host(
     stop_event: threading.Event | None = None,
 ) -> None:
     """Run one opened project's persisted automations until explicitly stopped."""
+    claim = None
+    project = (config.workspace or Path.cwd()).expanduser().resolve()
+    if config.continue_latest:
+        try:
+            latest = project_checkpoints(project).load_latest().session_id
+        except CheckpointError as exc:
+            raise SystemExit(error_text(exc)) from exc
+        config = replace(config, resume=latest, continue_latest=False)
+    if config.resume:
+        try:
+            claim = project_session_links(project).claim(config.resume)
+            # Without an address: this host has nobody to show the session to, and says so to others.
+            claim.publish(SessionOwner(
+                session_id=config.resume, pid=os.getpid(), interface="headless", execution_root=str(project),
+                address="", token="",
+                version=release_name(), started_at=datetime.now(timezone.utc).isoformat(),
+            ))
+        except SessionOwnedError as exc:
+            raise SystemExit(t("headless.session_open", session_id=config.resume)) from exc
     try:
         runtime = assemble_runtime(
             config,
@@ -44,6 +71,10 @@ def run_headless_host(
             f"Wright headless host running for {runtime.project_context.execution_root}; "
             "press Ctrl-C to stop"
         )
+        if not host.snapshot().runs_jobs:
+            print(t("headless.standing_by"))
         stop.wait()
     finally:
         shutdown_runtime(runtime)
+        if claim is not None:
+            claim.release()

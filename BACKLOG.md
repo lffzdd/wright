@@ -516,6 +516,24 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：换用异步客户端，或发现反复停止会堆积连接时。
 - 相关：`src/wright/infrastructure/llm/attempts.py`
 
+### 几个进程同时新建记忆库时，除一个外都可能打不开
+- 现状：`~/.wright` 里还没有记忆库时，几个 Wright 在同一瞬间第一次启动，切换 WAL 的语句会立即报 `database is locked`，不等待。6 个进程同时新建时每轮有 3 到 5 个失败。记忆库已存在时没有问题：8 个进程同时写，没有丢更新
+- 为什么没做：记忆系统由另一条线维护。任务库和知识库的同一问题已用 `core/sqlite_wal.py` 的 `use_wal` 修好
+- 什么时候做：下次改记忆库时，把那条 `PRAGMA journal_mode=WAL` 换成 `use_wal`
+- 相关：`src/wright/infrastructure/persistence/memory/sqlite_store.py`
+
+### Windows 上的会话连接没有实测
+- 现状：命名管道的规则用假的系统调用测过，真实管道和多进程的接入、接手只在 macOS 上跑过。CI 的 Windows 任务会运行这些测试，但还没有跑过
+- 为什么没做：开发机没有 Windows
+- 什么时候做：这个分支第一次跑 CI 时看 Windows 任务，并在 Windows 11 上用两个终端走一遍双开
+- 相关：`src/wright/infrastructure/ipc/windows.py`、`tests/shared_sessions/`
+
+### `settings.json` 和 `providers.json` 不在固定保护名单里
+- 现状：平时沙箱命令看不到 `~/.wright`，文件工具改它们会先问用户。只有用户把整个主目录授权给会话读写时，沙箱命令才能直接改，例如放宽 `auto_mode.allow`
+- 为什么没做：放进 `protected_permission_paths` 后，用户让 Agent 改 Wright 设置时会被直接拒绝，而不是询问。这改变现有权限行为，要用户决定
+- 什么时候做：用户确认后；也可以只对 Shell 禁止，文件工具仍询问
+- 相关：`src/wright/infrastructure/config/permission_store.py`
+
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

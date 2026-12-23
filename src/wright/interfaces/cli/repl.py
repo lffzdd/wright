@@ -23,7 +23,9 @@ class Repl:
         directory: Any = None,
         resume_chooser: Any = None,
         listener_id: str | None = None,
+        joined: Any = None,
     ) -> None:
+        """``joined`` is the open session when another process runs it."""
         self.rt = rt
         self.prompter = prompter
         self.renderer = renderer
@@ -31,13 +33,14 @@ class Repl:
         self.directory = directory
         self.resume_chooser = resume_chooser
         self.listener_id = listener_id
+        self.joined = joined
 
     def run(self) -> None:
         rt = self.rt
         session_state = rt.session_state
-        services = rt.services
         agent_idle = rt.agent_idle
-        if services.job_scheduler is None or services.agent_background is None:
+        joined = getattr(self, "joined", None)
+        if joined is None and (rt.services.job_scheduler is None or rt.services.agent_background is None):
             raise RuntimeError("REPL requires autonomy scheduler and background runtime")
 
         if not isinstance(self.renderer, ConsoleRenderer):
@@ -50,7 +53,7 @@ class Repl:
         #   主线程在 agent.run() 前 clear()，结束后 set()；
         #   输入线程空闲才画「你的指令」，忙碌只响应 InteractionHub。
         #   loop 只在 set()（空闲）时投递 LOOP_DUE。
-        if rt.resumed:
+        if joined is None and rt.resumed:
             print(t(
                 "cli.resumed",
                 session_id=session_state.session_id,
@@ -68,11 +71,15 @@ class Repl:
             resume_chooser=getattr(self, "resume_chooser", None),
             listener_id=getattr(self, "listener_id", None),
         )
+        if joined is not None:
+            controller.join(joined)
         controller.start()
         try:
             # Another session may be in view by the time the person leaves, or this one closes.
             while not controller.finished.is_set():
                 viewed = controller.service
+                controller.show_changed_modes()
+                controller.settle_queue_prompt()
                 if viewed.runner.join(timeout=0.1) and controller.service is viewed:
                     break
             self.service = controller.service

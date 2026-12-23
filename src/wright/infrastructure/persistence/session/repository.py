@@ -90,6 +90,9 @@ class FileSessionRepository(ISessionRepository):
             )
         return self.directory / f"{session_id}.json"
 
+    def exists(self, session_id: str) -> bool:
+        return _SESSION_ID_PATTERN.fullmatch(session_id) is not None and self.path_for(session_id).is_file()
+
     def save(self, session: Session) -> Path:
         with transaction(), self._save_lock:
             return self._save_unlocked(session)

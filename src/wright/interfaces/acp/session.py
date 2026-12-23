@@ -22,6 +22,7 @@ from ...application.session_runtime.events import (
     notice_text,
 )
 from ...core.logger import get_logger
+from ..cli.startup import joined_text
 from ..i18n import error_text, failure_text, present, t
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form
@@ -47,7 +48,9 @@ _OUTPUT_SECONDS = 0.5
 _OUTPUT_TAIL = 8_000
 # The title is written by a model after the first turn has ended.
 _TITLE_SECONDS = 30.0
-_ENDED = frozenset({"completed", "failed", "cancelled"})
+# How often to look whether anyone who can answer a question is still there.
+_DEFERRED_SECONDS = 1.0
+_ENDED = frozenset({"completed", "failed", "cancelled", "unknown"})  # unknown: its process stopped
 _MODES = ("agent", "plan", "ask")
 _PERMISSION_MODES = ("default", "acceptEdits", "auto", "bypass")
 
@@ -101,13 +104,15 @@ class _Call:
 
 
 class AcpSession:
-    def __init__(self, connection: Connection, opened: Any, features: ClientFeatures) -> None:
+    def __init__(
+        self, connection: Connection, opened: Any, features: ClientFeatures, *, own_servers: tuple[str, ...] = (),
+    ) -> None:
+        """``own_servers`` names the MCP servers this client supplied."""
         self.opened = opened
         self.service = opened.service
         self.session_id: str = opened.session_id
         self._connection = connection
         self._features = features
-        self._state = opened.runtime.session_state
         self._lock = threading.RLock()
         self._prompt: _Prompt | None = None
         self._calls: dict[str, _Call] = {}
@@ -118,6 +123,17 @@ class AcpSession:
         self._title = ""
         self._options: list[Json] = self.config_options()
         self._following = threading.Event()
+        self._own_servers = own_servers
+
+    @property
+    def _state(self) -> Any:
+        """Read anew each time: a session that moves to this process gets another one."""
+        return self.opened.runtime.session_state
+
+    @property
+    def _shared(self) -> bool:
+        """Whether someone else uses the session too, here or where it runs."""
+        return self.opened.attached or bool(self.service.callers())
 
     # Opening
 
@@ -131,8 +147,13 @@ class AcpSession:
 
     def announce(self) -> None:
         """Start following the session. Comes after the response that names it."""
-        self.opened.publisher.add_listener(self._on_event)
+        self.opened.publisher.add_listener(self._on_event, reload=self._on_reload)
         self._following.set()
+        if self.opened.attached:
+            self._notice(joined_text(self.opened))
+            if self._own_servers:
+                self._notice(t("acp.mcp_not_joined", names=", ".join(self._own_servers)))
+        self._ask_pending()
         commands = [
             {
                 "name": command.name[1:], "description": command.description,
@@ -156,6 +177,8 @@ class AcpSession:
         with self._lock:
             if self._prompt is not None:
                 return True
+        if self.opened.attached:
+            return False  # leaving it does not disturb what it does
         return not self.service.is_evictable()
 
     def prompt(self, request_id: Any, text: str, images: list[tuple[str, bytes]]) -> None:
@@ -188,10 +211,19 @@ class AcpSession:
             if prompt is not None:
                 prompt.cancelled = True
         try:
-            self.service.stop_all()
+            self._stop(prompt)
         except SessionServiceError as exc:
             logger.info("nothing to cancel in session %s: %s", self.session_id, exc)
         return True
+
+    def _stop(self, prompt: _Prompt | None) -> None:
+        """What someone else queued in a shared session stays; the client's own prompt goes."""
+        if not self._shared:
+            self.service.stop_all()
+        elif prompt is None or prompt.turn_started or prompt.interjected:
+            self.service.stop_current()
+        else:
+            self.service.cancel_queued(uuid4().hex, prompt.command_id)
 
     def set_mode(self, mode: str) -> None:
         if mode not in _MODES:
@@ -349,6 +381,8 @@ class AcpSession:
                 told = self._prompt is not None and self._prompt.cancelled
             if asked is not None:
                 self._connection.withdraw(asked, tell=not told)
+        elif kind == "command.accepted":
+            self._on_command(payload)
         elif child:
             return  # a subagent reports through the call that started it
         elif kind in {"content.delta", "reasoning.delta"}:
@@ -393,7 +427,23 @@ class AcpSession:
                     str(payload.get("code") or ""), payload.get("params") or {}, fallback=prompt.error,
                 )
         if stop:
-            self.service.stop_all()
+            self._stop(prompt)
+
+    def _on_command(self, payload: Json) -> None:
+        """Show what someone else said in the session."""
+        with self._lock:
+            mine = self._prompt is not None and payload.get("command_id") == self._prompt.command_id
+        if payload.get("command") != "turn.submit" or mine or payload.get("duplicate"):
+            return
+        self._send({
+            "sessionUpdate": "user_message_chunk", "messageId": str(payload.get("command_id")),
+            "content": text_block(str(payload.get("prompt") or "")),
+        })
+
+    def _on_reload(self) -> None:
+        """The view was replaced as a whole. An editor cannot take messages back, but open questions must be asked."""
+        self._show_options()
+        self._ask_pending()
 
     def _say(self, thought: bool, text: str) -> None:
         if not text:
@@ -413,9 +463,11 @@ class AcpSession:
         text = present(code, params, fallback=notice_text(kind, payload))
         if payload.get("kind") and not self._features.notices:
             return  # housekeeping of the turn, not something to put into the answer
-        if self._features.notices and not command_output:
-            severity = "error" if kind == "system.checkpoint_error" else "info"
-            self._send({"sessionUpdate": "notice", "severity": severity, "title": text})
+        self._notice(text, error=kind == "system.checkpoint_error", in_answer=command_output)
+
+    def _notice(self, text: str, *, error: bool = False, in_answer: bool = False) -> None:
+        if self._features.notices and not in_answer:
+            self._send({"sessionUpdate": "notice", "severity": "error" if error else "info", "title": text})
             return
         self._send({
             "sessionUpdate": "agent_message_chunk", "messageId": uuid4().hex,
@@ -484,11 +536,19 @@ class AcpSession:
 
     # Questions
 
+    def _ask_pending(self) -> None:
+        """Ask what was already waiting when the client joined."""
+        for payload in self.opened.interactions.snapshot():
+            with self._lock:
+                asked = str(payload["request_id"]) in self._asked
+            if not asked:
+                self._on_question(payload)
+
     def _on_question(self, payload: Json) -> None:
         request_id = str(payload["request_id"])
         if payload.get("kind") != "permission":
             if not self._features.forms:
-                self._answer(request_id, None)  # the agent then asks in its reply
+                self._leave_to_others(request_id)
                 return
             message = "\n\n".join(filter(None, (str(payload.get("question") or ""), str(payload.get("context") or ""))))
             self._ask(
@@ -500,7 +560,8 @@ class AcpSession:
         options = permission_options(payload.get("choices"))
         offered = [option["optionId"] for option in options]
         if not any(option["kind"].startswith("allow") for option in options):
-            self._answer(request_id, "deny")
+            if not self.opened.attached:
+                self._answer(request_id, "deny")
             return
         call_id = str(payload.get("call_id") or request_id).partition(":egress:")[0]
         with self._lock:
@@ -526,10 +587,29 @@ class AcpSession:
             lambda result, error: chosen_option(result, error, offered),
         )
 
+    def _leave_to_others(self, request_id: str) -> None:
+        """The client cannot show this question. Someone else in the session may answer; without them nobody will."""
+        if self.opened.attached:
+            return  # the process that runs the session decides that
+        if not any(caller.answers for caller in self.service.callers()):
+            self._answer(request_id, None)  # the agent then asks in its reply
+            return
+
+        def watch() -> None:
+            while any(item["request_id"] == request_id for item in self.opened.interactions.snapshot()):
+                if not any(caller.answers for caller in self.service.callers()):
+                    self._answer(request_id, None)
+                    return
+                time.sleep(_DEFERRED_SECONDS)
+
+        threading.Thread(target=watch, name=f"acp-question-{self.session_id}", daemon=True).start()
+
     def _ask(self, request_id: str, method: str, params: Json, read: Any) -> None:
         def on_reply(result: Any, error: Any) -> None:
             with self._lock:
                 self._asked.pop(request_id, None)
+            if error is not None and self.opened.attached:
+                return  # the client failed to ask, which is no answer; the others can still give one
             self._answer(request_id, read(result, error))
 
         # The lock keeps a quick reply from arriving before the request is recorded.
@@ -544,7 +624,7 @@ class AcpSession:
         except Exception as exc:
             logger.warning("could not record the answer in session %s: %s", self.session_id, exc)
         # An answer that was not recorded must not leave the agent waiting, nor let it go ahead.
-        if any(item["request_id"] == request_id for item in self.opened.interactions.snapshot()):
+        if not self.opened.attached and any(item["request_id"] == request_id for item in self.opened.interactions.snapshot()):
             self.opened.interactions.cancel_pending()
 
     # Small updates

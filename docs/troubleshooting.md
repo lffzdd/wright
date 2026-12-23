@@ -8,13 +8,15 @@ Start with `wright --doctor`. It checks the installation, settings, model creden
 
 - **Command not found.** Run `uv tool list`. If Wright is installed, run `uv tool update-shell` and open a new terminal. Otherwise repeat the [installation](getting-started.md).
 - **No browser window.** Run `wright --no-open` and open the printed address locally. Use a fresh address after restarting. Avoid sharing the URL.
-- **Directory already in use.** Check for an active session or headless process using the same checkout. Close it normally or choose a separate [worktree](worktrees.md). Leave lock files alone.
+- **A session is open in another Wright that does not answer.** The message names the process. End it if it hangs, then open the session again, or continue in a copy with `--fork-session`. Leave lock files alone.
+- **A session is open in another version of Wright.** After an update, restart the Wrights that were still running.
 
 ## A task will not run
 
 - **No model is set.** Follow the printed steps, or see [Work only in the terminal](getting-started.md#work-only-in-the-terminal).
 - **No model or authentication failed.** Verify the provider is enabled, the endpoint is correct and the model belongs to it. Check [credential precedence](models.md) and any `--model` override.
 - **Shell unavailable.** Run `wright --sandbox-status` and follow the [setup instructions](permissions.md). On Windows 11 check MXC support, Node.js and PowerShell. Only legacy account cleanup needs administrator approval.
+- **A message stays queued.** Another session is working in the same directory, and Wright names it. Wait, stop that turn, or use a separate [worktree](worktrees.md).
 - **Schedule idle.** Check the switch, [host process](schedules.md) and history in the originating session.
 
 ## Something is missing

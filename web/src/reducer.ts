@@ -222,7 +222,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     if (event.type !== "turn.completed" && next.timeline) {
       // The outcome sits where the turn ended, not pinned under later turns.
       const runId = String(event.payload.run_id ?? next.active_turn?.run_id ?? "");
-      const status = event.type === "turn.cancelled" ? "cancelled" : "failed";
+      const failure = event.payload.status === "interrupted" ? "interrupted" : "failed";
+      const status = event.type === "turn.cancelled" ? "cancelled" : failure;
       const detail = event.type === "turn.failed" ? String(event.payload.error ?? "") : "";
       const id = `${runId || turnId || event.event_id}:status`;
       next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail, ...ownCode(event.payload) }];
@@ -326,7 +327,10 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       ...(effort ? { reasoning_effort: effort } : {}),
       ...(lifecycle === "open" || lifecycle === "closing" || lifecycle === "closed" ? { lifecycle } : {}),
       ...(knownExecution ? { execution } : {}),
-      ...(typeof queueReason === "string" ? { queue_reason: queueReason } : {}),
+      ...(typeof queueReason === "string" ? {
+        queue_reason: queueReason, queue_code: String(event.payload.queue_code ?? ""),
+        queue_name: String(event.payload.queue_name ?? ""), queue_pid: String(event.payload.queue_pid ?? ""),
+      } : {}),
       ...(lifecycle !== undefined || knownExecution ? {
         status: effectiveLifecycle === "closing" || effectiveLifecycle === "closed"
           ? effectiveLifecycle : effectiveExecution ?? next.session.status,

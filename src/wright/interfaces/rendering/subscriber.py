@@ -17,8 +17,8 @@ from ...application.session_runtime.events import (
     notice_display,
 )
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import failure_text, format_issues, present, t
-from .contracts import Renderer
+from ..i18n import failure_text, format_issues, present, queue_text, t
+from .contracts import Renderer, is_own_command
 
 
 class RendererEventSubscriber:
@@ -59,6 +59,12 @@ class RendererEventSubscriber:
             return
         if event.type == "session.history_requested":
             self._render_history(payload)
+            return
+        if event.type in {"turn.failed", "turn.cancelled"}:
+            # What was being written gets no end of its own. Settle it before saying why.
+            self.renderer.on_turn_begin()
+        if event.type == "command.accepted":
+            self._project_command(payload)
             return
         if event.type == "reasoning.delta":
             self.renderer.on_reasoning_delta(str(payload.get("piece", "")))
@@ -132,12 +138,26 @@ class RendererEventSubscriber:
         elif event.type == "session.status_changed":
             if model_turn_started(payload):
                 self.renderer.on_turn_begin()
+            elif payload.get("execution") == "queued" and (reason := queue_text(payload)):
+                self.renderer.on_waiting(reason)
         elif event.type == "turn.interjected":
             # The terminal already echoed the text when it was typed.
             preview = " ".join(str(payload.get("prompt", "")).split())
             if len(preview) > 80:
                 preview = preview[:77] + "..."
             self.renderer.on_system_notice(t("cli.interjected_preview", preview=preview))
+
+    def _project_command(self, payload: dict[str, Any]) -> None:
+        """What was typed here is on screen already; show what came from another window."""
+        if payload.get("duplicate") or is_own_command(str(payload.get("command_id") or "")):
+            return
+        command = payload.get("command")
+        if command == "turn.submit":
+            names = ", ".join(str(item.get("filename") or "image") for item in payload.get("attachments") or [])
+            text = "\n".join(part for part in (str(payload.get("prompt") or ""), f"🖼 {names}" if names else "") if part)
+            self.renderer.on_user_message(text, queued=bool(payload.get("queued")))
+        elif command in {"turn.cancel", "turn.cancel_all"}:
+            self.renderer.on_system_notice(t("session.stopped_elsewhere"))
 
     def _show_review(self, payload: dict[str, Any], prefix: str = "") -> None:
         """Say why ``auto`` let a call run. A blocked one says so in its error."""
@@ -199,6 +219,8 @@ class RendererEventSubscriber:
     def _render_history(self, payload: dict[str, Any]) -> None:
         render = getattr(self.renderer, "render_session_history", None)
         session = self._session_provider() if self._session_provider is not None else None
+        if hasattr(session, "history_items"):
+            return  # asked for where the session runs; a window that joined it draws its own
         if not callable(render) or session is None:
             self.renderer.on_system_notice(t("history.above"))
             return

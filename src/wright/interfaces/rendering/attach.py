@@ -5,6 +5,7 @@ Application assembly does not import a renderer. CLI and TUI call this.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ...application.session.service import SessionService
@@ -13,9 +14,12 @@ from .contracts import Renderer
 from .subscriber import RendererEventSubscriber
 
 
-def attach_renderer(publisher: EventPublisher, renderer: Renderer, *, session: Any = None) -> str:
-    provider = (lambda: session) if session is not None else None
-    return publisher.add_listener(RendererEventSubscriber(renderer, session_provider=provider))
+def attach_renderer(
+    publisher: EventPublisher, renderer: Renderer, *, session: Any = None, reload: Callable[[], None] | None = None,
+) -> str:
+    """``session`` may be a function that returns it. ``reload`` is called when what is drawn is out of date."""
+    provider = session if session is None or callable(session) else lambda: session
+    return publisher.add_listener(RendererEventSubscriber(renderer, session_provider=provider), reload=reload)
 
 
 def detach_renderer(publisher: EventPublisher, listener_id: str) -> None:
@@ -25,7 +29,9 @@ def detach_renderer(publisher: EventPublisher, listener_id: str) -> None:
         listener.stop()
 
 
-def rejoin_renderer(service: SessionService, renderer: Renderer) -> tuple[str, dict[str, Any]]:
+def rejoin_renderer(
+    service: SessionService, renderer: Renderer, *, reload: Callable[[], None] | None = None,
+) -> tuple[str, dict[str, Any]]:
     """Draw a session that stayed open, then follow it. Returns the listener id and what was drawn."""
     session = service.runtime.session_state
     listener_ids: list[str] = []
@@ -36,7 +42,9 @@ def rejoin_renderer(service: SessionService, renderer: Renderer) -> tuple[str, d
             # Lines for answered approvals are the web console's; a terminal showed the answer when it was given.
             turn["timeline"] = [item for item in turn["timeline"] if item["kind"] != "approval"]
         renderer.on_rejoin(session, view)
-        listener_ids.append(attach_renderer(service.publisher, renderer, session=session))
+        listener_ids.append(attach_renderer(
+            service.publisher, renderer, session=lambda: service.runtime.session_state, reload=reload,
+        ))
 
     view = service.rejoin(attach)
     return listener_ids[0], view

@@ -32,6 +32,8 @@ If the editor cannot find `wright`, use the full path that `which wright` prints
 
 Commands and edits run in Wright, with its usual [approvals and shell isolation](permissions.md). Wright reads files from disk, so save your changes first. Closing the editor stops running commands. [Scheduled tasks](schedules.md) do not run from an editor.
 
+A session that is open in the Web console or a terminal can be opened here at the same time, and the other way round. Both show the same conversation, and either can answer an approval.
+
 ## Problems
 
 Logs are in `~/.wright/logs/wright.log`. If no model is set up, run `wright` once and add one under **Settings → Models**.

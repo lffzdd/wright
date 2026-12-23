@@ -50,6 +50,7 @@ def parse_cli_args() -> argparse.Namespace:
         action="store_true",
         help=t("cli.help.continue"),
     )
+    parser.add_argument("--fork-session", action="store_true", help=t("cli.help.fork_session"))
     parser.add_argument(
         "--no-session-persistence",
         action="store_true",
@@ -142,6 +143,10 @@ def parse_cli_args() -> argparse.Namespace:
         parser.error("--max-steps must be at least 1")
     if args.prompt is None and (args.output != "text" or args.permission_mode or args.max_steps):
         parser.error("--output, --permission-mode and --max-steps need --prompt")
+    if args.fork_session and args.resume is None and not args.continue_latest:
+        parser.error(t("cli.fork_needs_resume"))
+    if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:
+        parser.error(t("cli.fork_interfaces"))
     return args
 
 

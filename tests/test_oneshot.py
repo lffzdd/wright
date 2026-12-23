@@ -19,7 +19,8 @@ from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
-from wright.interfaces.oneshot import ProgressLines, _answer, run_once
+from wright.interfaces.oneshot import ProgressLines, run_once
+from wright.interfaces.run_report import final_answers
 
 
 class Model:
@@ -80,7 +81,7 @@ def once(tmp_path, monkeypatch, capsys):
 WRITE = {"name": "write", "arguments": {"file": "a.txt", "content": "hi\n"}}
 
 
-def test_text_output_is_only_the_answer(once):
+def test_text_output_is_only_thefinal_answers(once):
     code, out, _err, model = once("-p", "say hi", replies=[response(content="hi there")])
     assert (code, out) == (0, "hi there\n")
     assert any("say hi" in text for text in model.prompts[0])
@@ -167,11 +168,11 @@ def test_options_that_make_no_sense_are_rejected(monkeypatch, argv):
     assert caught.value.code == 2
 
 
-def test_a_remark_after_background_work_does_not_replace_the_answer():
+def test_a_remark_after_background_work_does_not_replace_thefinal_answers():
     turns = [SimpleNamespace(parsed=parsed, verification=None) for parsed in (
         {"final_answer": ""}, None, {"final_answer": "Fixed calc.py."}, {"final_answer": "The tests finished."},
     )]
-    assert _answer(turns) == "Fixed calc.py.\n\nThe tests finished."
+    assert final_answers(turns) == "Fixed calc.py.\n\nThe tests finished."
 
 
 @pytest.mark.parametrize(("later", "shown"), [
@@ -182,7 +183,7 @@ def test_an_answer_sent_back_for_completion_is_shown_only_without_a_later_one(la
     def turn(answer, approved=True):
         return SimpleNamespace(parsed={"final_answer": answer}, verification=VerificationRecord(approved, []))
 
-    assert _answer([turn("Before."), turn("Fixed.", approved=False), *map(turn, later)]) == shown
+    assert final_answers([turn("Before."), turn("Fixed.", approved=False), *map(turn, later)]) == shown
 
 
 @pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])

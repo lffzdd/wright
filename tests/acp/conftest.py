@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -9,6 +10,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from wright.infrastructure.ipc.unix import short_directory
 
 from .client import Client
 
@@ -65,6 +68,8 @@ class Setup:
             client.stop()
         self.model.terminate()
         self.model.wait(10)
+        if sys.platform != "win32":  # killed processes leave their sockets
+            shutil.rmtree(short_directory(Path(self.env["WRIGHT_HOME"]).resolve()), ignore_errors=True)
 
     def script(self, *replies: dict) -> None:
         self.queue.write_text(json.dumps(replies))

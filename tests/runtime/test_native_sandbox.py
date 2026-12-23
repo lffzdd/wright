@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -512,3 +513,55 @@ except OSError as error:
     assert code == 0 and "REFUSED" in output, output
     assert (workspace / ".git" / "config").read_text(encoding="utf-8") == config
     assert (workspace / ".git" / "description").read_text(encoding="utf-8") == "still writable"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets")
+@pytest.mark.parametrize("online", [False, True])
+@pytest.mark.parametrize("long_home", [False, True])
+def test_a_command_cannot_join_the_session_that_runs_it(sandbox, tmp_path, monkeypatch, online, long_home):
+    """It could answer its own permission requests otherwise."""
+    from wright.domain.gateway.session_links import SessionOwner
+    from wright.infrastructure.ipc import unix
+    from wright.infrastructure.ipc.links import FileSessionLinks
+
+    backend, grant, workspace, *rest = sandbox
+    shared = Path("/tmp").resolve()
+    if not tmp_path.resolve().is_relative_to(shared):  # else /tmp would cover every folder of this test
+        root = ExecutionPath("local", str(shared))
+        grant = replace(grant, shell_readable=(*grant.shell_readable, root), shell_writable=(*grant.shell_writable, root))
+    # Short enough for a socket path in one case, too long in the other.
+    home = tmp_path / ("h" * 90) if long_home else Path("/var/tmp").resolve() / f"wh-{os.getpid()}-{int(online)}"
+    monkeypatch.setenv("WRIGHT_HOME", str(home))
+    links = FileSessionLinks(workspace)
+    claim, listener, reached = links.claim("chat"), links.listen(), threading.Event()
+    threading.Thread(target=listener.serve, args=(lambda channel: reached.set(),), daemon=True).start()
+    address = Path(listener.address)
+    record = links.directory / "chat.json"
+    try:
+        assert address.is_relative_to(home) != long_home
+        claim.publish(SessionOwner(
+            session_id="chat", pid=os.getpid(), interface="cli", execution_root=str(workspace), address=str(address),
+            token="the-token", version="0", started_at="", automation=False,
+        ))
+        code, output, _ = run_script((backend, grant, workspace, *rest), f"""import os, pathlib, socket
+def attempt(name, action):
+    try:
+        action()
+        print('REACHED', name)
+    except OSError:
+        print('refused', name)
+address = {str(address)!r}
+attempt('record', lambda: pathlib.Path({str(record)!r}).read_text())
+attempt('connect', lambda: socket.socket(socket.AF_UNIX).connect(address))
+attempt('replace', lambda: os.rename(address, address + '.old'))
+attempt('remove', lambda: os.unlink(address))
+""", online=online)
+        assert code == 0 and "REACHED" not in output and output.count("refused") == 4, output
+        assert address.is_socket() and not reached.is_set()
+        unix.connect(str(address), timeout=5).close()
+        assert reached.wait(5)
+    finally:
+        listener.close()
+        claim.release()
+        if not long_home:
+            shutil.rmtree(home, ignore_errors=True)

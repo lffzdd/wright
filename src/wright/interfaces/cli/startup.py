@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import shlex
 from pathlib import Path
+from typing import Any
 
 from ...application.composition.settings import load_settings, model_directory
 from ...application.session.directory import SessionDirectoryError
@@ -25,6 +26,16 @@ def open_error_text(exc: SessionDirectoryError | SessionServiceError, workspace:
     return t("cli.no_model_choices", choices="\n".join(f"  {name}" for name in choices[:_SHOWN_CHOICES]), model=choices[0])
 
 
+def joined_text(opened: Any) -> str:
+    """What it means that this session is shown here and runs in another process."""
+    return t("session.joined", interface=opened.owner.interface, pid=opened.owner.pid)
+
+
+def still_running_elsewhere(directory: Any, session_id: str) -> bool:
+    """Whether leaving this session does not end it."""
+    return directory.runs_elsewhere(session_id)
+
+
 def session_saved_text(args: argparse.Namespace, session_id: str, ui: str) -> str:
     """How to come back to the session that was just left."""
     command = ["wright", "--ui", ui, "--resume", session_id]
@@ -33,4 +44,4 @@ def session_saved_text(args: argparse.Namespace, session_id: str, ui: str) -> st
     return t("cli.session_saved", command=shlex.join(command))
 
 
-__all__ = ["open_error_text", "session_saved_text"]
+__all__ = ["joined_text", "open_error_text", "session_saved_text"]

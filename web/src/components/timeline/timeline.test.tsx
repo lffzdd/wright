@@ -890,3 +890,25 @@ describe("message actions", () => {
     expect(screen.getByRole("button", { name: "Edit and resend" })).toBeDefined();
   });
 });
+
+it("says whom a queued turn waits for, by code when there is one", () => {
+  const queued = (payload: Record<string, unknown>) => emit(fresh(), "session.status_changed", {
+    session_id: "session", execution: "queued", queue_reason: "raw reason", ...payload,
+  });
+  const { container, rerender } = render(transcript(queued({
+    queue_code: "queue.session_elsewhere", queue_name: "other", queue_pid: "12",
+  })));
+  const line = () => container.querySelector(".queue-reason")?.textContent;
+  expect(line()).toContain("session other in another Wright (process 12) is working in this directory");
+  rerender(transcript(queued({})));
+  expect(line()).toContain("raw reason");
+});
+
+it("marks a turn that Wright's exit cut off in the plain history", () => {
+  const state = { ...fresh(), timeline: undefined, history: [
+    { turn_id: "t", status: "interrupted", user: "go", assistant: "half of" },
+  ] } as unknown as ViewState;
+  const { container } = render(transcript(state));
+  expect(container.textContent).toContain("This turn was interrupted when Wright stopped.");
+  expect(container.textContent).toContain("half of");
+});

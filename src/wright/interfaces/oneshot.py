@@ -16,21 +16,26 @@ import time
 from functools import partial
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ..application.composition.runtime import assemble_runtime
 from ..application.session.directory import SessionDirectory, SessionDirectoryError
 from ..application.session.service import SessionServiceError
+from ..application.session_runtime.errors import SessionClosedError
 from ..application.session_runtime.events import notice_display, notice_text
-from ..application.workspace.journal import SessionChangeJournal
-from ..common.errors import error_display
+from ..common.errors import coded, error_display
 from ..domain.model.session.authorization import SessionAuthorization
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
-from .i18n import failure_text, present, t
+from .i18n import present, queue_text, t
 from .interaction import InteractionHub
+from .run_report import report_runs
+from .session_operations import session_operations
 
 EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
 _POLL_SECONDS = 0.05
+# What becomes of a message. "unknown" is a turn whose process stopped.
+_ENDED = frozenset({"completed", "failed", "cancelled", "unknown"})
 # A finished background task queues its follow-up turn just after it ends.
 _SETTLE_SECONDS = 0.3
 
@@ -152,12 +157,14 @@ def run_once(args: argparse.Namespace) -> int:
             workspace, base_args=args,
             # Due schedules belong to a host that stays open, not to this run.
             assemble=partial(assemble_runtime, start_automation=False, wait_for_mcp=True),
+            interface="-p", operations=session_operations, automation=False, answers=False, takes_over=False,
         )
         opened = directory.open(
             environment=args.environment, model=config.model, resume=args.resume,
             continue_latest=config.continue_latest, interaction_broker=hub,
+            fork=bool(getattr(args, "fork_session", False)),
         )
-        result = _run(opened, prompt, args, hub)
+        result = _run_in_open_session(opened, prompt, args) if opened.attached else _run(opened, prompt, args, hub)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     finally:
@@ -180,35 +187,148 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace, hub: RefusingHub) -
         service.publisher.add_listener(progress.on_event)
     else:
         service.publisher.add_listener(TroubleLines().on_event)
+    service.publisher.add_listener(_WaitNotice())
     service.publisher.add_listener(hub.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     usage_before = vars(state.total_usage).copy()
-    service.submit(prompt, references=[])
+    command_id = uuid4().hex
+    others = _OtherTurns(state, command_id)
+    service.publisher.add_listener(others)
+    service.submit(prompt, command_id, references=[])
     interrupted = False
     try:
         _wait(service)
     except KeyboardInterrupt:
         interrupted = True
         service.stop_all()
-    runs = [run for run_id, run in state.runs.items() if run_id not in earlier and not run.parent_run_id]
-    last = runs[-1] if runs else None
-    status = "cancelled" if interrupted else last.status if last else "failed"
+    runs = [
+        run for run_id, run in state.runs.items()
+        if run_id not in earlier and not run.parent_run_id and (others.runs is None or run_id in others.runs)
+    ]
     usage = {name: value - usage_before[name] for name, value in vars(state.total_usage).items()}
-    return {
-        "status": status,
-        "answer": _answer(state.turns[turns_before:]),
-        "error": failure_text(last.error_code, last.error_params, fallback=last.error) if last else "",
-        "error_code": last.error_code if last else "",
-        "session_id": opened.session_id,
-        "workspace": str(opened.execution_root),
-        "model": state.model_name,
-        "steps": sum(len(run.step_ids) for run in runs),
-        "usage": usage,
-        "changes": [
-            {"path": change["path"], "additions": change["additions"], "deletions": change["deletions"]}
-            for change in SessionChangeJournal(state).projection()["changes"]
-        ],
-    }
+    result = report_runs(state, runs, state.turns[turns_before:others.turns], usage)
+    if interrupted:
+        result["status"] = "cancelled"
+    return result
+
+
+def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
+    """Send the prompt to the process that runs the session, as the next turn, and report on that turn.
+
+    Questions stay with the people there: this run neither answers nor waits
+    for longer than they take.
+    """
+    refused = [
+        flag for flag, value in (
+            ("--model", args.model), ("--permission-mode", args.permission_mode), ("--max-steps", args.max_steps),
+        ) if value
+    ]
+    if refused:
+        raise coded(
+            SessionServiceError(f"{', '.join(refused)} cannot be used with a session that is running elsewhere"),
+            "error.once_session_running", options=", ".join(refused), session_id=opened.session_id,
+        )
+    service, command_id = opened.service, uuid4().hex
+    follow = _FollowTurn(command_id, args.output, opened)
+    opened.publisher.add_listener(follow)
+    if service.view().get("execution") != "idle":
+        print(t("cli.once.queued_after", interface=opened.owner.interface, pid=opened.owner.pid), file=sys.stderr)
+    service.submit(prompt, command_id, references=[], own_turn=True)
+    interrupted = False
+    record: dict[str, Any] = {}
+    while record.get("status") not in _ENDED:
+        try:
+            time.sleep(_POLL_SECONDS)
+            record = service.command_status(command_id)
+        except SessionClosedError:
+            return follow.cut_off(opened)
+        except KeyboardInterrupt:
+            if interrupted:
+                break
+            interrupted = True
+            if follow.started.is_set():
+                service.stop_current()
+            else:
+                service.cancel_queued(uuid4().hex, command_id)
+    # Its last events arrive just after the record; a slash command has no turn at all.
+    follow.ended.wait(1.0)
+    run_id = str(record.get("run_id") or "")
+    try:
+        result = opened.run("report_run", run_id if follow.started.is_set() else "")
+    except SessionServiceError:  # the session closed just after the turn
+        return follow.cut_off(opened)
+    if not follow.started.is_set():
+        result["status"] = "cancelled" if interrupted else str(record.get("status") or "failed")
+    if interrupted:
+        result["status"] = "cancelled"
+    elif record.get("status") == "unknown":
+        result.update(status="failed", error=t("error.session_owner_stopped"), error_code="error.session_owner_stopped")
+    return result
+
+
+class _FollowTurn:
+    """Knows when this run's message has its turn, and passes only that turn on to the JSON lines."""
+
+    def __init__(self, command_id: str, output: str, opened: Any) -> None:
+        self._command_id = command_id
+        self._progress = ProgressLines() if output == "stream-json" else None
+        self._text: list[str] = []
+        self._model = opened.runtime.session_state.model_name
+        self.started = threading.Event()
+        self.ended = threading.Event()
+        if self._progress is not None:
+            self._progress.write(
+                "start", session_id=opened.session_id, workspace=str(opened.execution_root),
+                model=self._model,
+            )
+
+    def cut_off(self, opened: Any) -> dict[str, Any]:
+        """The report on a turn whose Wright went away: the reply as far as it came."""
+        code = "error.session_owner_stopped"
+        return {
+            "status": "failed", "answer": "".join(self._text), "error": t(code), "error_code": code,
+            "session_id": opened.session_id, "workspace": str(opened.execution_root), "model": self._model,
+            "steps": 0, "usage": {}, "changes": [],
+        }
+
+    def __call__(self, event: Any) -> None:
+        mine = event.payload.get("command_id") == self._command_id
+        if self.started.is_set() and event.type == "content.delta" and not event.payload.get("agent_task_id"):
+            self._text.append(str(event.payload.get("piece", "")))
+        if event.type == "turn.started" and mine:
+            self.started.set()
+        elif event.type in {"turn.completed", "turn.failed", "turn.cancelled"} and mine:
+            self.ended.set()
+        elif self._progress is not None and self.started.is_set() and not self.ended.is_set():
+            self._progress.on_event(event)
+
+
+class _OtherTurns:
+    """Where this run's own turns stop once someone who joined the session sends a message."""
+
+    def __init__(self, state: Any, command_id: str) -> None:
+        self._state = state
+        self._command_id = command_id
+        self.turns: int | None = None
+        self.runs: set[str] | None = None
+
+    def __call__(self, event: Any) -> None:
+        other = event.payload.get("command_id")
+        if event.type == "turn.started" and other and other != self._command_id and self.turns is None:
+            self.turns, self.runs = len(self._state.turns), set(self._state.runs)
+
+
+class _WaitNotice:
+    """Tells on standard error what the run is waiting for, such as another session in the same directory."""
+
+    def __init__(self) -> None:
+        self._shown = ""
+
+    def __call__(self, event: Any) -> None:
+        reason = queue_text(event.payload) if event.type == "session.status_changed" else ""
+        if reason and reason != self._shown:
+            self._shown = reason
+            print(t("cli.once.waiting", reason=reason), file=sys.stderr, flush=True)
 
 
 def _allow_for_this_run(state: Any, mode: str) -> None:
@@ -218,24 +338,6 @@ def _allow_for_this_run(state: Any, mode: str) -> None:
     session's own. A saved Plan limit still holds, and no network grant is added.
     """
     state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode, overlay=True))
-
-
-def _answer(turns: list[Any]) -> str:
-    """Every final answer in order: finished background work wakes the agent, and its remark must not hide the answer.
-
-    An answer that was sent back because work was left gives way to the next one.
-    """
-    answers: list[str] = []
-    sent_back = False
-    for turn in turns:
-        text = turn.parsed.get("final_answer") if isinstance(turn.parsed, dict) else ""
-        if not text:
-            continue
-        if sent_back:
-            answers.pop()
-        answers.append(text)
-        sent_back = turn.verification is not None and not turn.verification.approved
-    return "\n\n".join(answers)
 
 
 def _wait(service: Any) -> None:

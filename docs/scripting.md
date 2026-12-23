@@ -10,6 +10,8 @@ wright -p "Which command runs the tests? Answer with the command only."
 
 Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
+If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
+
 ## Permissions
 
 Nobody can approve anything during the run. Whatever would normally ask is refused and listed on standard error. Your saved rules still apply. Use `--permission-mode` to allow more for this run only:

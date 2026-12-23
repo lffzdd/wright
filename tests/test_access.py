@@ -446,6 +446,16 @@ def test_backend_resolves_paths_but_authorized_wrapper_enforces_scope(tmp_path):
     assert "path_outside_scope" in result.data["permission"]["risk_flags"]
 
 
+def test_sign_ins_and_session_sockets_stay_protected(tmp_path, monkeypatch):
+    """Also when the user gives a session the whole home directory."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("WRIGHT_HOME", str(home))
+    protected = protected_permission_paths(tmp_path / "project")
+    for name in ("run/a.sock", "projects/p/live/a.json", "chatgpt/auth.json", ".env"):
+        path = (home / name).resolve()
+        assert any(path.is_relative_to(item) for item in protected), name
+
+
 def test_forbidden_permission_settings_path_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     home = tmp_path / "home"

@@ -9,7 +9,8 @@ prompt and resumes it afterwards.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -24,8 +25,11 @@ from ..commands import control_text, help_text, session_commands
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
+from ..rendering.contracts import own_command_id
+from ..rendering.history import show_joined_history
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
+from .startup import joined_text
 
 MainInput = Callable[[Any, bool], str | None]
 
@@ -47,7 +51,10 @@ class CliInputController:
         listener_id: str | None = None,
     ) -> None:
         self._service = service
-        self._agent_idle = agent_idle
+        self._idle = agent_idle
+        # One thing at a time changes which session is drawn: this thread, or a session that has to be redrawn.
+        self._view_lock = threading.RLock()
+        self._shown_modes: tuple[Any, ...] | None = None
         self._renderer = renderer
         self._prompter = prompter
         self._hub = hub
@@ -63,13 +70,62 @@ class CliInputController:
         self.finished = threading.Event()
         # What was being typed when a request took over the terminal.
         self._draft = ""
+        self._queue_prompt_open = False
 
     @property
     def service(self) -> Any:
         """The session in view."""
         return self._service
 
-    def interrupt_main_prompt(self) -> None:
+    def join(self, opened: Any) -> None:
+        """Draw a session that another process runs, with the turn it is working on, and follow it."""
+        self._listener_id, _view = rejoin_renderer(opened.service, self._renderer, reload=self.redraw)
+        self._renderer.on_system_notice(joined_text(opened))
+
+    @property
+    def _agent_idle(self) -> threading.Event:
+        """Read anew each time: a session that moves to this process gets another one."""
+        runtime = getattr(self._service, "runtime", None)
+        return getattr(runtime, "agent_idle", None) or self._idle
+
+    @property
+    def _working(self) -> bool:
+        """Also from the moment a message was taken, before its turn has begun."""
+        return not self._agent_idle.is_set() or bool(getattr(self._service, "busy", False))
+
+    def redraw(self) -> None:
+        """What is on screen no longer continues the session, as after it was rewound in another window."""
+        threading.Thread(target=self._redraw, args=(self._service,), name="wright-redraw", daemon=True).start()
+
+    def _redraw(self, service: Any) -> None:
+        with self._view_lock:
+            if self._service is not service or self._renderer is None or self._listener_id is None:
+                return
+            detach_renderer(service.publisher, self._listener_id)
+            self._renderer.leave_session()
+            try:
+                self._listener_id, _view = rejoin_renderer(service, self._renderer, reload=self.redraw)
+            except SessionServiceError as exc:
+                self._listener_id = None
+                self._renderer.on_system_notice(error_text(exc))
+
+    def show_changed_modes(self) -> None:
+        """Say so when another window changed the model or what Wright may do."""
+        view = getattr(self._service, "view", dict)()
+        modes = tuple(view.get(key) for key in ("session_id", "model", "interaction_mode", "permission_mode"))
+        previous, self._shown_modes = self._shown_modes, modes
+        if previous is None or previous == modes or previous[0] != modes[0] or self._renderer is None:
+            return
+        self._renderer.on_system_notice(
+            t("session.modes_changed", model=modes[1], mode=modes[2], permission=modes[3]),
+        )
+
+    def settle_queue_prompt(self) -> None:
+        """The work is done, perhaps in another window: what is typed from here on does not wait."""
+        if self._queue_prompt_open and not self._working:
+            self.interrupt_main_prompt(erase=True)
+
+    def interrupt_main_prompt(self, *, erase: bool = False) -> None:
         session = self._prompt_session
         app = getattr(session, "app", None)
         if app is None or not getattr(app, "is_running", False):
@@ -77,6 +133,7 @@ class CliInputController:
 
         def leave() -> None:
             try:
+                app.erase_when_done = erase
                 app.exit(result=PROMPT_INTERRUPTED)
             except Exception:  # ptk 的 exit() 在 race 时抛 Exception
                 pass
@@ -105,7 +162,10 @@ class CliInputController:
         if not callable(respond):
             raise TypeError("interaction answers must go through the session service")
         if request.done.is_set():
-            return  # cancelled meanwhile, which already refused it
+            # Cancelled meanwhile, which already refused it, or answered in another window.
+            if self._renderer is not None:
+                self._renderer.on_system_notice(t("session.request_gone"))
+            return
         try:
             respond(uuid4().hex, request.request_id, result)
         except SessionServiceError:
@@ -139,7 +199,8 @@ class CliInputController:
             if action.name == "close":
                 self._close_viewed()
                 return True
-            result = apply_control(self._service, action)
+            with self._own_change():
+                result = apply_control(self._service, action)
         except (SessionDirectoryError, SessionServiceError, CheckpointError, WorktreeError, ValueError, OSError) as exc:
             if renderer is not None:
                 renderer.on_system_notice(error_text(exc))
@@ -160,6 +221,15 @@ class CliInputController:
         if text:
             renderer.on_system_notice(text)
         return True
+
+    @contextmanager
+    def _own_change(self) -> Iterator[None]:
+        """The change is answered for itself; ``show_changed_modes`` must not announce it as someone else's."""
+        with self._view_lock:
+            try:
+                yield
+            finally:
+                self._shown_modes = None
 
     def _close_viewed(self) -> None:
         """Close this session. Another one still open comes into view; without one the program ends."""
@@ -207,13 +277,19 @@ class CliInputController:
         self._show(opened, hub, rejoin=False)
 
     def _show(self, opened: Any, hub: InteractionHub, *, rejoin: bool) -> None:
+        with self._view_lock:
+            self._show_locked(opened, hub, rejoin=rejoin)
+
+    def _show_locked(self, opened: Any, hub: InteractionHub, *, rejoin: bool) -> None:
+        joined = getattr(opened, "attached", False)
+        rejoin = rejoin or joined
         previous = self._service
         previous_publisher = getattr(previous, "publisher", None)
         previous_hub = self._hub
         self._other_documents[getattr(previous, "session_id", "")] = self._documents
         self._documents = self._other_documents.pop(opened.session_id, [])
         self._service = opened.service
-        self._agent_idle = opened.runtime.agent_idle
+        self._idle = opened.runtime.agent_idle
         self._hub = hub
         if previous_hub is not None and previous_hub is not hub and hasattr(previous_hub, "bind_collector"):
             previous_hub.bind_collector(interrupt=lambda: None)
@@ -225,16 +301,18 @@ class CliInputController:
         if renderer is not None:
             renderer.leave_session()
             if rejoin:
-                self._listener_id, _view = rejoin_renderer(opened.service, renderer)
+                self._listener_id, _view = rejoin_renderer(opened.service, renderer, reload=self.redraw)
             else:
                 self._listener_id = attach_renderer(
-                    opened.publisher, renderer, session=opened.runtime.session_state,
+                    opened.publisher, renderer, session=opened.runtime.session_state, reload=self.redraw,
                 )
                 if getattr(opened.runtime, "resumed", False):
                     renderer.render_session_history(opened.runtime.session_state)
             renderer.on_system_notice(
                 f"viewing {opened.session_id} ({opened.runtime.session_state.environment})"
             )
+            if joined:
+                renderer.on_system_notice(joined_text(opened))
 
     def read_main_input(self, *, queueing: bool = False) -> str | None:
         if self._read_main is not None:
@@ -253,6 +331,8 @@ class CliInputController:
             prompt_text = HTML(f"<b><ansibrightblack>{t('cli.prompt_queued')} ❯ </ansibrightblack></b>")
 
         def _abort_if_interaction_pending() -> None:
+            if session is not None:
+                session.app.erase_when_done = False
             hub = self._hub
             if hub is None or not hub.has_pending():
                 return
@@ -266,7 +346,11 @@ class CliInputController:
         try:
             if session is not None:
                 draft, self._draft = self._draft, ""
-                val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending, default=draft)
+                self._queue_prompt_open = queueing
+                try:
+                    val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending, default=draft)
+                finally:
+                    self._queue_prompt_open = False
             else:
                 val = prompt(prompt_text, pre_run=_abort_if_interaction_pending)
         except KeyboardInterrupt:
@@ -275,8 +359,11 @@ class CliInputController:
                 # The run may have ended while its queue prompt was still open.
                 return "" if queueing else None
             # As in a shell, Ctrl+C ends the work in progress, not the program.
-            self._service.stop_current()
-            renderer.on_system_notice(t("tui.stopping"))
+            try:
+                self._service.stop_current(own_command_id())
+                renderer.on_system_notice(t("tui.stopping"))
+            except SessionServiceError as exc:
+                renderer.on_system_notice(error_text(exc))
             return ""
         except EOFError:
             renderer.show_blank()
@@ -292,6 +379,25 @@ class CliInputController:
         if val and val not in {"/exit", "/quit"}:
             renderer.show_submitted_input(val, queued=queueing and interpret_control(val) is None)
         return val
+
+    def _send(self, value: str) -> None:
+        if not hasattr(self._service, "submit"):
+            self._agent_idle.clear()
+            self._service.put(("USER_INPUT", value))
+            return
+        if show_joined_history(self._renderer, self._service, value):
+            return
+        try:
+            # Documents were stored by /doc and go out with this message.
+            self._service.submit(
+                value, own_command_id(), **({"document_ids": self._documents} if self._documents else {}),
+            )
+        except SessionServiceError as exc:
+            self._draft = value  # nothing typed is lost
+            if self._renderer is not None:
+                self._renderer.on_system_notice(error_text(exc))
+            return
+        self._documents = []
 
     def start(self) -> threading.Thread:
         """唯一读 stdin 的线程：主指令、权限/提问收集都走这里。"""
@@ -309,7 +415,7 @@ class CliInputController:
                     if request is not None:
                         self.fulfill(request)
                         continue
-                value = self.read_main_input(queueing=not self._agent_idle.is_set())
+                value = self.read_main_input(queueing=self._working)
                 if value is PROMPT_INTERRUPTED:
                     continue
                 if value is None or value in {"/exit", "/quit"}:
@@ -321,14 +427,7 @@ class CliInputController:
                 if value and self._dispatch_control(value):
                     continue
                 if value:
-                    if self._agent_idle.is_set():
-                        self._agent_idle.clear()
-                    if hasattr(self._service, "submit"):
-                        # Documents were stored by /doc and go out with this message.
-                        self._service.submit(value, **({"document_ids": self._documents} if self._documents else {}))
-                        self._documents = []
-                    else:
-                        self._service.put(("USER_INPUT", value))
+                    self._send(value)
 
         def read_until_left() -> None:
             try:

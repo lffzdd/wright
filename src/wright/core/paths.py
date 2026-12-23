@@ -41,6 +41,11 @@ def session_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "sessions"
 
 
+def live_session_dir(workspace: Path) -> Path:
+    """Locks and addresses of the sessions that are open right now."""
+    return project_state_dir(workspace) / "live"
+
+
 def attachment_dir(workspace: Path) -> Path:
     """Root for session-owned binary attachments, outside edited workspaces."""
     return project_state_dir(workspace) / "attachments"
@@ -135,6 +140,11 @@ def project_mcp_config_path(workspace: Path) -> Path:
 def mcp_config_paths(workspace: Path) -> list[Path]:
     """User config first; project `.wright/mcp.json` overrides the same server name."""
     return [user_mcp_config_path(), project_mcp_config_path(workspace)]
+
+
+def directory_turns_dir() -> Path:
+    """Who works in which directory right now, across every Wright process of this user."""
+    return wright_home() / "run" / "turns"
 
 
 def ensure_project_state(workspace: Path) -> Path:

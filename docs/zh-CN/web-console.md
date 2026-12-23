@@ -20,3 +20,5 @@
 ## 切换界面
 
 用 `wright --ui tui --resume` 在终端选择会话，或用 `wright --ui cli --resume SESSION_ID` 打开指定存档。会话 ID 可以在侧栏的会话菜单里选 **复制会话 ID** 拿到。TUI 中可用 `/language zh-CN` 和 `/language en` 切换并保存界面语言。需要特定回复语言时，直接告诉 Wright。
+
+不用先关闭会话。在另一个 Wright 里运行的会话，侧栏会标出 **在别处打开**，打开它就会接到那边，见[换到终端继续](getting-started.md#换到终端继续)。要在这里归档或删除它，先在那边关闭。

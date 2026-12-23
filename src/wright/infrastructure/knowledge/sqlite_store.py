@@ -25,6 +25,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from ...core.sqlite_wal import use_wal
 from ...domain.model.knowledge import KnowledgeChunk, StoredDocument
 
 SCHEMA_VERSION = "1"
@@ -88,7 +89,7 @@ class SqliteKnowledgeStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.path, timeout=10)
         try:
-            connection.execute("PRAGMA journal_mode=WAL")
+            use_wal(connection)
             version = None
             try:
                 row = connection.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()

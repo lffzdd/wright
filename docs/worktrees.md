@@ -11,7 +11,7 @@ In a Git project, choose the environment when creating a Web session.
 | **Isolated worktree** | A new branch from the current `HEAD` | Two independent tasks in parallel |
 | **Current checkout** | The files on disk, including uncommitted edits | Continuing work already in your editor |
 
-Only one active session can use the current checkout at a time. Outside Git, Wright uses the current directory. In a terminal, use `wright --ui tui --environment worktree` for an isolated session.
+Several sessions can be open in the current checkout, also in different Wrights, but they take turns: a message waits while another session works there, and Wright shows which one. `/cancel` removes a waiting message. Outside Git, Wright uses the current directory. In a terminal, use `wright --ui tui --environment worktree` for an isolated session.
 
 ## Review before committing
 

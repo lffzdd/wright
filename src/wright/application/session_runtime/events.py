@@ -37,7 +37,7 @@ _STATUS_VALUES = {
     "turn_signal": {"model_turn_started"},
     "reasoning_effort": set(REASONING_EFFORTS),
 }
-_STATUS_FIELDS = {"session_id", "model", "queue_reason", "agent_depth", "agent_task_id", *_STATUS_VALUES}
+_STATUS_FIELDS = {"session_id", "model", "queue_reason", "queue_code", "queue_name", "queue_pid", "agent_depth", "agent_task_id", *_STATUS_VALUES}
 
 
 def validate_session_status(payload: dict[str, Any], session_id: str) -> None:

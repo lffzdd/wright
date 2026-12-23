@@ -1,4 +1,3 @@
-import argparse
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,14 +5,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from wright.application.composition.host import ProjectHostBusyError
-from wright.application.session.directory import SessionDirectory
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.catalog import WorkspaceCatalogError
 from wright.core.paths import user_instructions_path
 from wright.domain.model.tool import ArtifactRef
 from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
-from wright.interfaces.web.runtime_manager import RuntimeManager, RuntimeManagerError
+from wright.interfaces.web.runtime_manager import RuntimeManagerError
 from wright.interfaces.web.server import _listen, create_app
 
 
@@ -427,36 +424,6 @@ def test_session_owner_queries_reach_the_manager_without_using_ui_selection(tmp_
         ("label", "saved", "Renamed", "owner"), ("archive", "saved", "owner"),
         ("list-archived", False), ("unarchive", "saved", "owner"), ("delete", "saved", "owner"),
     ]
-
-
-def test_project_owned_by_another_process_is_an_actionable_409(tmp_path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    project = tmp_path / "project"
-    project.mkdir()
-    static = tmp_path / "static"
-    static.mkdir()
-    (static / "index.html").write_text("<main>Wright</main>")
-
-    def assemble(*_args, **_kwargs):
-        raise ProjectHostBusyError(project)
-
-    manager = RuntimeManager(
-        project,
-        base_args=argparse.Namespace(),
-        directory=SessionDirectory(project, assemble=assemble),
-    )
-    client = TestClient(create_app(manager, BootstrapAuth("bootstrap-secret"), static_dir=static))
-    headers = {"origin": "http://testserver"}
-    client.post("/api/v1/auth/exchange", json={"token": "bootstrap-secret"}, headers=headers)
-
-    response = client.post("/api/v1/sessions", json={}, headers=headers)
-
-    assert response.status_code == 409
-    detail = response.json()["detail"]
-    assert detail["code"] == "error.project_in_use"
-    assert detail["params"] == {"path": str(project)}
-    assert str(project) in detail["message"]
-    assert "Close the other Wright" in detail["message"]
 
 
 def test_folders_route_lists_directories_and_requires_auth(tmp_path):

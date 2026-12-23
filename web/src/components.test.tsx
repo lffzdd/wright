@@ -400,6 +400,18 @@ describe("SessionRail", () => {
     expect(screen.getByRole("button", { name: /Worktree task/ }).textContent).toContain("wright/w · ");
   });
 
+  it("says which sessions run in another Wright", () => {
+    render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
+      { session_id: "t", user_goal: "Terminal task", status: "idle", active: true, execution: "idle", saved_at: ago(5),
+        running_in: { interface: "tui", pid: 12 } },
+      { session_id: "o", user_goal: "Own task", status: "idle", active: true, execution: "idle", saved_at: ago(5) },
+    ]} />);
+    const row = screen.getByRole("button", { name: /Terminal task/ });
+    expect(row.textContent).toContain("Open elsewhere · 5 min ago");
+    expect(row.title).toContain("another Wright (tui, process 12)");
+    expect(screen.getByRole("button", { name: /Own task/ }).textContent).not.toContain("elsewhere");
+  });
+
   it("lists only the current project and switches projects from the menu at the top", () => {
     const onSelectWorkspace = vi.fn();
     const onRegisterWorkspace = vi.fn();

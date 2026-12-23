@@ -21,6 +21,7 @@
   改一处的显示内容就要改另一处，否则刷新后的画面会和没刷新的不同。
   两边共用用例 `web/src/live-fold-contract.json`，由 `tests/test_web_stream_recovery.py` 和 `live-fold-contract.test.ts` 检查。
 - 已取出队列、但还在等执行目录的消息，仍列在快照的 `queued_commands` 里，直到它的回合开始。
+- 会话可以由另一个 Wright 进程拥有。页面仍连到本控制台，由它转接；拥有者退出后控制台接手，页面不用重新加载。
 - 没有进程在执行、却仍记为运行中的回合，显示为“被中断”，不显示为完成。
 - 服务端重启后旧登录失效，页面会提示去打开新网址；同一浏览器重新登录后，原来的页面自动恢复。
 
@@ -40,7 +41,7 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 - Git 项目里，新建的 Web 会话默认使用独立 worktree：
   `~/.wright/worktrees/<project-id>/<session-id>`，分支名 `wright/<session-id>`。
 - worktree 从当前检出的 `HEAD` 创建，不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
-  同一时间只能有一个使用当前检出的活跃会话。
+  使用当前检出的会话可以同时打开，回合排队执行，见 [multi-process-sessions.md](multi-process-sessions.md#执行目录的回合排队)。
 - 非 Git 项目自动使用当前目录。
 - 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。
 - 历史预览中的文件引用、目录浏览、文件搜索和读取使用原会话执行目录，不启动 Agent，也不占用活跃会话名额。

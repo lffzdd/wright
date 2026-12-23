@@ -68,6 +68,18 @@ class SystemNotice(RendererMessage):
         self.text = text
 
 
+class UserMessage(RendererMessage):
+    """A message someone sent from another window."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.text = text
+
+
+class SessionChanged(RendererMessage):
+    """What is drawn no longer continues the session, which has to be drawn again."""
+
+
 class InteractionNeeded(Message):
     pass
 

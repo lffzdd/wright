@@ -16,7 +16,7 @@ from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
 from wright.domain.model.tool_definition import Tool
-from wright.interfaces.web.runtime_manager import _tool_state
+from wright.interfaces.session_handle import _tool_state
 
 
 def _turn(session, prompt, answer=None):

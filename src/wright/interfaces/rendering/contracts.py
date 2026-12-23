@@ -8,8 +8,21 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from typing import Any
+from uuid import uuid4
 
 from ...domain.model.tool import ToolCall, ToolResult
+
+# What this process sends carries this mark, so that it is not drawn a second time when it
+# comes back as an event. A message without it was sent from another window.
+_OWN = uuid4().hex[:12]
+
+
+def own_command_id() -> str:
+    return _OWN + uuid4().hex[12:]
+
+
+def is_own_command(command_id: str) -> bool:
+    return command_id.startswith(_OWN)
 
 
 class Renderer(ABC):
@@ -31,8 +44,14 @@ class Renderer(ABC):
     def on_rejoin(self, session: Any, view: dict[str, Any]) -> None:
         """Show again a session that stayed open; ``view`` is ``SessionService.rejoin``'s. Default: no-op."""
 
+    def on_user_message(self, text: str, *, queued: bool = False) -> None:
+        """Someone sent this message from another window. Default: no-op."""
+
     def on_turn_begin(self) -> None:
         """A new LLM turn is starting. Default: no-op."""
+
+    def on_waiting(self, reason: str) -> None:
+        """The message waits for other work in the directory. Default: no-op."""
 
     def on_completion_rejected(self, issues: Any = ()) -> None:
         """Structural completion checks rejected this candidate. Default: no-op."""

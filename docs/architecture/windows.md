@@ -9,15 +9,18 @@ uv run wright --no-open
 ```
 
 配置、项目注册表和 ApplicationHost
-统一使用 `wright.infrastructure.file_lock.FileLock`，通过 `portalocker`
+统一使用 `wright.core.file_lock.FileLock`，通过 `portalocker`
 获取操作系统级排他锁。项目代码不直接导入 `fcntl`。
 长期记忆是 SQLite 数据库，由 SQLite 自己的文件锁处理并发。
 
 - 存储写入等待其他进程释放锁，没有固定的等待超时。
-- ApplicationHost 非阻塞获取锁，同一执行目录的第二个实例立即报错。
+- ApplicationHost 非阻塞获取锁，同一执行目录的第二个实例待命，持有者退出后接手。
 - 正常退出、异常退出和进程被终止后，操作系统释放锁。
 - 获取失败或等待被中断时关闭文件句柄；释放后保留锁文件。
 - 原有线程锁和临时文件加 `os.replace` 的写入方式继续使用。
+
+进程之间用命名管道连接（`infrastructure/ipc/windows.py`）：访问列表只含当前用户，拒绝远程客户端，两端核对对方进程的用户。
+系统调用集中在 `PipeSystem`，规则由假的 `PipeSystem` 在任何系统上测试；真实管道只能在 Windows 上验证。
 
 Windows 不导入 iTerm 专用的 POSIX 终端驱动；macOS 的 `libproc`
 推迟到进程管理功能实际使用时加载。

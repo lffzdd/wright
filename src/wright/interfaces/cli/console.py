@@ -7,14 +7,17 @@ from pathlib import Path
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
+from ...application.session_runtime.errors import SessionServiceError
+from ..i18n import error_text, t
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
+from ..session_operations import session_operations
 from .args import runtime_config_from_args
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
 from .repl import Repl
 from .resume_select import choose_resume_session
-from .startup import open_error_text, session_saved_text
+from .startup import open_error_text, session_saved_text, still_running_elsewhere
 
 
 def run_console(args: argparse.Namespace) -> None:
@@ -24,7 +27,7 @@ def run_console(args: argparse.Namespace) -> None:
     config = runtime_config_from_args(args)
     workspace = Path(config.workspace or Path.cwd()).expanduser().resolve()
     try:
-        directory = SessionDirectory(workspace, base_args=args)
+        directory = SessionDirectory(workspace, base_args=args, interface="cli", operations=session_operations)
         opened = directory.open(
             environment=getattr(args, "environment", None),
             model=config.model,
@@ -32,10 +35,17 @@ def run_console(args: argparse.Namespace) -> None:
             continue_latest=config.continue_latest,
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
+            fork=bool(getattr(args, "fork_session", False)),
         )
     except SessionDirectoryError as exc:
         raise SystemExit(open_error_text(exc, workspace)) from exc
-    listener_id = attach_renderer(
+    joined = opened if opened.attached else None
+    if joined is not None and config.model:
+        try:
+            joined.service.set_model(config.model)
+        except SessionServiceError as exc:
+            renderer.on_system_notice(error_text(exc))
+    listener_id = None if joined is not None else attach_renderer(
         opened.publisher, renderer, session=opened.runtime.session_state,
     )
     repl = Repl(
@@ -46,13 +56,17 @@ def run_console(args: argparse.Namespace) -> None:
         directory=directory,
         resume_chooser=choose_resume_session,
         listener_id=listener_id,
+        joined=joined,
     )
     preload_model_sdk(workspace, model=config.model, transport=config.transport)
     try:
         repl.run()
     finally:
+        left_running = still_running_elsewhere(directory, repl.service.session_id)
         directory.shutdown()
-    if not config.no_session_persistence:
+    if left_running:
+        print(t("session.left", session_id=repl.service.session_id))
+    elif not config.no_session_persistence:
         print(session_saved_text(args, repl.service.session_id, "cli"))
 
 

@@ -13,7 +13,8 @@ import pytest
 from wright.application.session.controls import apply_control, interpret_control
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session.opening import (
-    load_resume_checkpoint,
+    choose_resume_id,
+    load_checkpoint,
     resolve_new_environment,
 )
 from wright.application.session.service import SessionService
@@ -69,16 +70,13 @@ def test_resume_intent_survives_blank_and_continue(monkeypatch):
             return SimpleNamespace(session_id=session_id, environment="worktree")
 
     store = Checkpoints()
-    assert load_resume_checkpoint(store, resume=None, continue_latest=False, resume_chooser=None) is None
-    latest = load_resume_checkpoint(store, resume=None, continue_latest=True, resume_chooser=None)
-    assert latest.environment == "worktree"
-    chosen_saved = load_resume_checkpoint(
+    assert choose_resume_id(store, resume=None, continue_latest=False, resume_chooser=None) is None
+    assert choose_resume_id(store, resume=None, continue_latest=True, resume_chooser=None) == "latest"
+    assert choose_resume_id(
         store, resume="", continue_latest=False, resume_chooser=lambda rows: rows[0]["session_id"],
-    )
-    assert chosen_saved.session_id == "picked"
-    assert chosen_saved.environment == "worktree"
-    explicit = load_resume_checkpoint(store, resume="saved-id", continue_latest=False, resume_chooser=None)
-    assert explicit.session_id == "saved-id"
+    ) == "picked"
+    assert choose_resume_id(store, resume="saved-id", continue_latest=False, resume_chooser=None) == "saved-id"
+    assert load_checkpoint(store, "picked").environment == "worktree"
 
 
 def test_stop_controls_share_one_scope(tmp_path):
@@ -256,7 +254,7 @@ def test_cli_session_switch_moves_the_renderer_listener():
             self.removed: list[str] = []
             self.listeners: dict[str, object] = {}
 
-        def add_listener(self, listener: object) -> str:
+        def add_listener(self, listener: object, **_kwargs: object) -> str:
             self.listeners["next"] = listener
             return "next"
 

@@ -17,12 +17,14 @@ from .messages import (
     DraftFreeze,
     FinalAnswer,
     RequestUsage,
+    SessionChanged,
     StatusChanged,
     StreamRefresh,
     SystemNotice,
     TaskUsage,
     ToolUpsert,
     TurnBegin,
+    UserMessage,
 )
 from .view_models import (
     ToolView,
@@ -113,6 +115,17 @@ class TUIRenderer(Renderer):
             self.tools = [
                 tool_view(item) for item in turn.get("timeline") or [] if item.get("kind") == "tool"
             ]
+
+    def on_user_message(self, text: str, *, queued: bool = False) -> None:
+        del queued  # the transcript shows a waiting message like any other
+        self._emit(UserMessage(text))
+
+    def request_redraw(self) -> None:
+        self._emit(SessionChanged())
+
+    def on_waiting(self, reason: str) -> None:
+        # The status line has it too, but may be too narrow for who is being waited for.
+        self.on_system_notice(t("cli.once.waiting", reason=reason))
 
     def on_turn_begin(self) -> None:
         with self._lock:

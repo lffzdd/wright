@@ -422,6 +422,14 @@ it("projects explicit execution mode changes and ignores unknown modes", () => {
   expect(applyEvent(unknown, event(3, "session.policy_updated", { execution_mode: "sandbox" })).session.execution_mode).toBe("sandbox");
 });
 
+it("calls a turn interrupted, not failed, when the Wright that ran it went away", () => {
+  let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "one", run_id: "r1" }));
+  next = applyEvent(next, event(2, "turn.failed", {
+    run_id: "r1", status: "interrupted", error: "stopped", code: "error.session_owner_stopped",
+  }));
+  expect(next.timeline?.at(-1)).toMatchObject({ kind: "status", status: "interrupted", code: "error.session_owner_stopped" });
+});
+
 it("follows a switch to auto review", () => {
   const next = applyEvent(state, event(1, "session.policy_updated", { permission_mode: "auto" }));
   expect(next.session.permission_mode).toBe("auto");

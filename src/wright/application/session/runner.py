@@ -35,6 +35,8 @@ class SessionRunner:
         self._lock = threading.RLock()
         self._state = "new"
         self._closed = threading.Event()
+        # Set once a Run left by an earlier process is accounted for.
+        self.settled = threading.Event()
         self._cleanup_started = False
         self._thread: threading.Thread | None = None
 
@@ -86,7 +88,10 @@ class SessionRunner:
 
     def _run(self) -> None:
         try:
-            self._settle_resumed_run()
+            try:
+                self._settle_resumed_run()
+            finally:
+                self.settled.set()
             while True:
                 # Serialize idle extraction with turns, usage accounting and checkpoints.
                 agent = getattr(self.runtime, "agent", None)
@@ -148,6 +153,7 @@ class SessionRunner:
             return
         mark = getattr(session, "mark_interrupted", None)
         if callable(mark):
+            _keep_unsaved_reply(session, str(getattr(self.runtime, "unsaved_reply", "") or ""))
             mark(error="The previous Wright process stopped before this run finished.")
             checkpoint = getattr(self.runtime.agent, "checkpoint", None)
             if callable(checkpoint):
@@ -175,3 +181,24 @@ class SessionRunner:
                 self._state = "closed"
                 self.runtime.session_state.lifecycle = "closed"
                 self._closed.set()
+
+
+def _keep_unsaved_reply(session, text: str) -> None:
+    """Record what the stopped process had said but not saved.
+
+    Only a process that followed it knows this text. A message saved after all
+    is not added twice.
+    """
+    if not text.strip():
+        return
+    last = session.message_records[-1].message if session.message_records else {}
+    if last.get("role") == "assistant" and str(last.get("content") or "").strip() == text.strip():
+        return
+    session.record_assistant_turn(
+        assistant_raw=text,
+        parsed={
+            "content": text, "reasoning": "", "tool_calls": [], "final_answer": None, "finish_reason": "cancelled",
+        },
+        route="final",
+        assistant_message={"role": "assistant", "content": text},
+    )

@@ -270,7 +270,7 @@ class _Service:
     def skills(self):
         return [{"id": "review", "description": "Review changes", "enabled": True}]
 
-    def submit(self, value, **_kwargs):
+    def submit(self, value, _command_id="", **_kwargs):
         self.submitted.append(value)
 
     def summary(self):
@@ -289,7 +289,7 @@ class _Service:
     def model_choices(self):
         return ("local/m", "local/n")
 
-    def stop_current(self):
+    def stop_current(self, _command_id=""):
         self.stopped += 1
 
     def history(self):

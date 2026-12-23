@@ -42,6 +42,13 @@ def present(code: str, params: Mapping[str, object] | None = None, *, fallback: 
     return fallback
 
 
+def queue_text(status: Mapping[str, object]) -> str:
+    """What a session waits for, from its summary or a status event. Empty while it does not wait."""
+    fallback = str(status.get("queue_reason") or "")
+    params = {"name": status.get("queue_name") or "", "pid": status.get("queue_pid") or ""}
+    return present(str(status.get("queue_code") or ""), params, fallback=fallback)
+
+
 def failure_text(code: str, params: Mapping[str, object] | None = None, *, fallback: str) -> str:
     """Why something failed and what to do next, for the terminal interfaces."""
     return present(code, {**(params or {}), "env_file": wright_home() / ".env"}, fallback=fallback)
@@ -116,6 +123,7 @@ __all__ = [
     "language_label",
     "normalize_locale",
     "present",
+    "queue_text",
     "set_locale",
     "t",
     "tool_error_text",

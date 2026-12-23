@@ -24,6 +24,7 @@ from ..execution.directory import (
     DirectoryWaitCancelled,
     bind_directory_work,
     reset_directory_work,
+    wait_fields,
 )
 from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
@@ -100,7 +101,7 @@ def _publish_execution(rt: WrightRuntime, execution: str, reason: str = "") -> N
         "session.status_changed",
         session_status(
             rt.session_state.session_id, lifecycle="open", execution=execution,
-            queue_reason=reason,
+            **wait_fields(reason),
         ),
     )
 
@@ -372,7 +373,14 @@ def _publish_turn_terminal(
         payload.update(_failure_code(*error_display(failure)))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
         return
-    if rt.cancellation_event.is_set():
+    if session.current_run_status() == "interrupted":
+        # Wright is closing. Whoever goes on with the session elsewhere should not read that someone stopped it.
+        payload.update(
+            status="interrupted", error="Wright stopped before this run finished",
+            code="error.session_owner_stopped", params={},
+        )
+        rt.publisher.publish("turn.failed", payload, turn_id=identity)
+    elif rt.cancellation_event.is_set():
         rt.publisher.publish("turn.cancelled", payload, turn_id=identity)
     elif session.current_run_status() == "completed":
         rt.publisher.publish("turn.completed", payload, turn_id=identity)

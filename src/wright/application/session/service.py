@@ -31,6 +31,7 @@ from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
+from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
@@ -203,6 +204,10 @@ class SessionService:
         self._queue_numbers = itertools.count(1)
         self.last_activity = time.monotonic()
         self._cancelled: set[str] = set()
+        # Messages left to the process that continues this session.
+        self._handed_over: set[str] = set()
+        # Other processes that follow this session now. The session directory sets it.
+        self.callers: Callable[[], list[Any]] = list
         # Queued messages handed to the running turn. Their USER_INPUT events
         # are still in the queue and must not start a turn of their own.
         self._absorbed: set[str] = set()
@@ -311,6 +316,7 @@ class SessionService:
                     "prompt": str(payload.get("prompt", "")),
                     "attachments": attachments,
                     "references": list(payload.get("references") or []),
+                    **({"own_turn": True} if payload.get("own_turn") else {}),
                 }
             self.runtime.event_queue.put((
                 "USER_INPUT",
@@ -358,6 +364,7 @@ class SessionService:
         attachment_ids: list[str],
         attachments: list[dict[str, object]],
         references: list[dict[str, Any]] | None = None,
+        own_turn: bool = False,
     ) -> None:
         references = list(references or [])
         store = getattr(self.runtime, "autonomy_store", None)
@@ -382,6 +389,7 @@ class SessionService:
                     "prompt": prompt,
                     "attachments": attachments,
                     "references": references,
+                    **({"own_turn": True} if own_turn else {}),
                 }
         if already:
             return
@@ -514,7 +522,10 @@ class SessionService:
         attachment_ids: list[str] | None = None,
         document_ids: list[str] | None = None,
         references: list[dict[str, Any]] | None = None,
+        *,
+        own_turn: bool = False,
     ) -> dict[str, Any]:
+        """Queue a message. With ``own_turn`` it never becomes part of the turn in progress."""
         self._require_accepting_input()
         self.touch()
         cleaned = prompt.strip()
@@ -550,10 +561,11 @@ class SessionService:
             "command": "turn.submit", "prompt": cleaned,
             "attachment_ids": attachment_ids,
             "references": prepared,
+            **({"own_turn": True} if own_turn else {}),
         })
         queued = not self.runtime.agent_idle.is_set() or not self.runtime.event_queue.empty()
         if fresh or record.get("status") == "accepted":
-            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared)
+            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, own_turn)
             with self._lock:
                 if references is None:
                     self._staged_references.clear()
@@ -634,7 +646,8 @@ class SessionService:
         """Hand queued text messages to the running root turn, oldest first.
 
         Stops at the first message that has to start its own turn (a slash
-        command, or one with attachments), so nothing overtakes it.
+        command, one with attachments, or one sent as ``own_turn``), so nothing
+        overtakes it.
         """
         state = self.runtime.session_state
         if getattr(state, "agent_task_id", None) is not None:
@@ -648,7 +661,10 @@ class SessionService:
                 if command_id in self._cancelled:
                     continue
                 prompt = str(item.get("prompt") or "")
-                if item.get("attachments") or not prompt.strip() or prompt.lstrip().startswith("/"):
+                if (
+                    item.get("attachments") or item.get("own_turn")
+                    or not prompt.strip() or prompt.lstrip().startswith("/")
+                ):
                     break
                 if store is not None:
                     if store.claim_command(self._command_scope, command_id, self._consumer_id) is None:
@@ -1061,6 +1077,7 @@ class SessionService:
             "session_id": state.session_id,
             "lifecycle": lifecycle,
             "execution": execution,
+            **wait_fields(queue_reason),
             "queue_reason": queue_reason,
             "status": lifecycle if lifecycle != "open" else execution,
             "agent_status": agent_status,
@@ -1145,6 +1162,17 @@ class SessionService:
                 return "cancelling", "stopping the current turn"
             return "running", None
         return "idle", None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a message is being worked on or waits for its turn."""
+        with self._lock:
+            return not self.runtime.agent_idle.is_set() or bool(self._active_command) or bool(self._queued)
+
+    def relabel(self, label: str) -> dict[str, Any]:
+        self.runtime.session_state.session_label = label
+        self.persist()
+        return self.summary()
 
     def persist(self) -> None:
         """Save the session checkpoint. Adapters do not touch the store."""
@@ -1309,8 +1337,9 @@ class SessionService:
         # A close is not a request to run the rest of a now-detached queue.
         # Events remain in FIFO order, but are rejected by _consume before they
         # reach Agent; this lets the worker observe its EXIT event safely.
+        # When another process has this session open, it goes on with them.
         with self._lock:
-            self._cancelled.update(self._queued)
+            (self._handed_over if self.callers() else self._cancelled).update(self._queued)
         self.runner.request_close()
         return self.runner.join(wait_timeout)
 
@@ -1338,6 +1367,8 @@ class SessionService:
                     # Already delivered into an earlier turn.
                     self._absorbed.discard(command_id)
                     return False
+                if command_id in self._handed_over:
+                    return False  # still queued in the store
                 item = self._queued.pop(command_id, None)
                 cancelled = command_id in self._cancelled
                 self._cancelled.discard(command_id)
@@ -1379,7 +1410,8 @@ class SessionService:
                             "run_id": getattr(run, "run_id", ""),
                             "run_status": getattr(run, "status", "completed"),
                         }
-                        status = "cancelled" if self.runtime.cancellation_event.is_set() else (
+                        stopped = self.runtime.cancellation_event.is_set() and result["run_status"] != "interrupted"
+                        status = "cancelled" if stopped else (
                             "completed" if result["run_status"] == "completed" else "failed"
                         )
                         store.complete_command(self._command_scope, command_id, result, status=status)

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...application.session.history_projection import project_history, seed_ids
+from ..i18n import t
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,8 @@ class AttachmentLabel:
 def _items(
     session_state: Any, *, max_turns: int | None, items: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
+    if items is None and hasattr(session_state, "history_items"):
+        items = session_state.history_items()
     if items is None:
         items = project_history(session_state, *seed_ids(session_state))
     if max_turns is None:
@@ -70,3 +73,20 @@ def collect_history_entries(
         if user_text or answer or labels:
             entries.append((user_text, answer, labels))
     return entries
+
+
+def show_joined_history(renderer: Any, service: Any, text: str) -> bool:
+    """Answer /history here for a session that runs elsewhere, so that only this window shows it."""
+    words = text.split()
+    session = getattr(getattr(service, "runtime", None), "session_state", None)
+    if words[:1] != ["/history"] or not hasattr(session, "history_items"):
+        return False
+    render = getattr(renderer, "render_session_history", None)
+    argument = words[1].lower() if len(words) > 1 else ""
+    if argument not in {"", "all"} and not argument.isdigit():
+        renderer.on_system_notice(t("notice.history_usage"))
+    elif not callable(render):
+        renderer.on_system_notice(t("history.above"))
+    else:
+        render(session, pager=True) if argument == "all" else render(session, max_turns=int(argument or 5))
+    return True

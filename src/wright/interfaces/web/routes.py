@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -16,13 +17,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ...application.workspace.change_lock import ChangeBusyError
-from ...application.workspace.changes import ChangeConflict, git_action
+from ...application.workspace.changes import ChangeConflict
 from ...core.preferences import load_preferences, save_preference
 from ...domain.model.workspace.worktree import WorktreeError
 from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
+from ..session_operations import run_on_session
 from .auth import BootstrapAuth
-from .diff import DiffError, change_patch, list_changes
+from .diff import DiffError
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .settings_routes import add_settings_routes
@@ -273,7 +275,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).snapshot(transcript=transcript)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/context/detail")
     def context_detail(
@@ -445,8 +447,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     ) -> dict[str, object]:
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).upload_attachment(
-                file.filename or "image", await file.read()
+            return await asyncio.to_thread(
+                manager.get(session_id).upload_attachment, file.filename or "image", await file.read(),
             )
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
@@ -457,13 +459,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def get_attachment(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            record, path = manager.get(session_id).attachment_path(attachment_id)
-            return FileResponse(
-                path,
-                media_type=record.media_type,
-                filename=record.filename,
-                content_disposition_type="inline",
-            )
+            file = run_on_session(manager.get(session_id), "attachment_file", attachment_id)
+            return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -471,8 +468,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def get_attachment_thumbnail(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            _record, path = manager.get(session_id).attachment_thumbnail_path(attachment_id)
-            return FileResponse(path, media_type="image/webp")
+            return FileResponse(**run_on_session(manager.get(session_id), "attachment_thumbnail", attachment_id))
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -481,11 +477,8 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Authenticated delivery of a registered tool artifact only."""
         _require_auth(request, auth)
         try:
-            ref, path = manager.get(session_id).artifact_path(artifact_id)
-            return FileResponse(
-                path, media_type=ref.media_type, filename=ref.name,
-                content_disposition_type="inline",
-            )
+            file = run_on_session(manager.get(session_id), "artifact_file", artifact_id)
+            return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -559,9 +552,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def changes(session_id: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return list_changes(manager.get(session_id).runtime.project_context, scope)
+            return run_on_session(manager.get(session_id), "changes", scope)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except DiffError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -569,9 +562,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def change_action(session_id: str, body: ChangeActionRequest, request: Request) -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return git_action(manager.get(session_id).service, **body.model_dump())
+            return run_on_session(manager.get(session_id), "change_action", **body.model_dump())
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except (ChangeConflict, ChangeBusyError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (DiffError, OSError) as exc:
@@ -581,9 +574,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def change(session_id: str, path: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return change_patch(manager.get(session_id).runtime.project_context, path, scope)
+            return run_on_session(manager.get(session_id), "change_patch", path, scope)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except ChangeConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (DiffError, OSError) as exc:

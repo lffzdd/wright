@@ -14,6 +14,7 @@ from wright.domain.model.llm import UsageRecord
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from wright.domain.model.workspace.project import ProjectContext
+from wright.interfaces import session_handle as handle_module
 from wright.interfaces.interaction import InteractionBroker
 from wright.interfaces.web import runtime_manager as runtime_module
 from wright.interfaces.web.runtime_manager import (
@@ -63,7 +64,7 @@ def _fake_runtime(session_id, root):
 
 def test_a_snapshot_during_a_permission_change_does_not_deadlock(monkeypatch, tmp_path):
     """Both need the session lock and the publisher lock, so the order must agree."""
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("lock-order", tmp_path)
     session = Session.create("goal", tmp_path, session_id="lock-order")
     runtime.session_state = session
@@ -98,7 +99,7 @@ def test_a_snapshot_during_a_permission_change_does_not_deadlock(monkeypatch, tm
 
 
 def test_a_snapshot_without_the_transcript_does_not_build_it(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("panels", tmp_path)
     runtime.session_state = Session.create("goal", tmp_path, session_id="panels")
     handle = SessionHandle(runtime)
@@ -107,7 +108,7 @@ def test_a_snapshot_without_the_transcript_does_not_build_it(monkeypatch, tmp_pa
     def unexpected(*_args, **_kwargs):
         raise AssertionError("the conversation was projected")
 
-    monkeypatch.setattr(runtime_module, "project_history", unexpected)
+    monkeypatch.setattr(handle_module, "project_history", unexpected)
     monkeypatch.setattr(timeline_module, "project_timeline", unexpected)
     panels = handle.snapshot(transcript=False)
     assert whole.keys() - panels.keys() == {"history", "timeline", "active_turn"}
@@ -117,7 +118,7 @@ def test_a_snapshot_without_the_transcript_does_not_build_it(monkeypatch, tmp_pa
 def test_snapshot_uses_live_response_projection_after_event_ring_eviction(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("live-snapshot", tmp_path)
     session = Session.create("active goal", tmp_path, session_id="live-snapshot")
     session.begin_user_turn("active goal")
@@ -160,7 +161,7 @@ def test_snapshot_uses_live_response_projection_after_event_ring_eviction(
 def test_history_projects_run_owned_artifacts_after_event_cache_eviction(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("artifact-history", tmp_path)
     session = Session.create("goal", tmp_path, session_id="artifact-history")
     session.begin_user_turn("deliver a report")
@@ -215,8 +216,8 @@ def test_separate_session_workers_execute_in_parallel(monkeypatch, tmp_path):
         rt.agent_idle.set()
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     first = SessionHandle(_fake_runtime("first", tmp_path))
     second = SessionHandle(_fake_runtime("second", tmp_path))
 
@@ -241,8 +242,8 @@ def test_one_session_processes_submitted_turns_fifo(monkeypatch, tmp_path):
             done.set()
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("fifo", tmp_path))
 
     handle.submit("first", "command-one")
@@ -256,7 +257,7 @@ def test_one_session_processes_submitted_turns_fifo(monkeypatch, tmp_path):
 def test_manager_rejects_capacity_and_duplicate_resume_without_blocking_idle_local(tmp_path):
     args = argparse.Namespace()
     manager = RuntimeManager(tmp_path, capacity=1, base_args=args)
-    manager.directory._sessions["active"] = SimpleNamespace()
+    manager.directory._sessions["active"] = SimpleNamespace(session_id="active", attached=False, service=None)
 
     with pytest.raises(RuntimeManagerError, match="busy"):
         manager.create(environment="local")
@@ -266,7 +267,7 @@ def test_manager_rejects_capacity_and_duplicate_resume_without_blocking_idle_loc
 
 
 def test_duplicate_command_is_idempotent(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("dedupe", tmp_path))
 
     first = handle.submit("run", "same-command")
@@ -294,8 +295,8 @@ def test_cancel_rejects_queued_turn_before_it_starts(monkeypatch, tmp_path):
             release_first.wait(timeout=2)
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("cancel-queue", tmp_path))
     handle.submit("first", "command-one")
     assert first_started.wait(timeout=1)
@@ -331,8 +332,8 @@ def test_cancel_queued_removes_only_target_instruction(monkeypatch, tmp_path):
             release_first.wait(timeout=2)
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("cancel-one", tmp_path))
     handle.submit("first", "command-one")
     assert first_started.wait(timeout=1)
@@ -354,7 +355,7 @@ def test_cancel_queued_removes_only_target_instruction(monkeypatch, tmp_path):
 
 
 def _handle_with_model(monkeypatch, tmp_path, *, model="first", idle=True, store=None):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("model-session", tmp_path)
     llm = SimpleNamespace(model=model)
     runtime.llm = llm
@@ -565,7 +566,7 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
 
 
 def test_reasoning_snapshot_preserves_order_without_duplicating_committed_steps(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("reasoning-order", tmp_path)
     session = Session.create("repeat", tmp_path, session_id="reasoning-order")
     session.begin_user_turn("repeat")

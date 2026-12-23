@@ -89,10 +89,16 @@ def project_history(
         if identity not in published_turns and run_id not in published_runs:
             continue
         covered_runs.add(run_id)
-        answer = turn.parsed.get("final_answer", "") if isinstance(turn.parsed, dict) else ""
+        parsed = turn.parsed if isinstance(turn.parsed, dict) else {}
+        answer = parsed.get("final_answer")
+        if answer is None:  # a stopped turn has only the part that was already shown
+            answer = parsed.get("content") or ""
         if not isinstance(answer, str):
             answer = str(answer)
         status = "failed" if turn.route == "invalid" or turn.error else "completed"
+        run_status = getattr(getattr(session, "runs", {}).get(run_id), "status", "")
+        if run_status in {"cancelled", "interrupted"}:
+            status = run_status
         assistant = answer.strip() or str(turn.error or "")
         user_text = _user_text(records, id_to_index.get(turn.message_id, 0))
         attachments = attachment_summaries(session, user_text["attachment_ids"])

@@ -18,7 +18,13 @@ export type SessionSummary = {
   status: string;
   lifecycle?: SessionLifecycle;
   execution?: SessionExecution;
+  /** The process that runs this session, when it is not the console's own. */
+  running_in?: { interface: string; pid: number };
   queue_reason?: string;
+  /** Names the reason, for a translation with `queue_name` and `queue_pid`. */
+  queue_code?: string;
+  queue_name?: string;
+  queue_pid?: string;
   agent_status?: string;
   user_goal?: string;
   model?: string;

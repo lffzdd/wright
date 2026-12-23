@@ -13,7 +13,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.test_oneshot import once  # noqa: F401 - fixture
-from wright.application.composition.host import ProjectHostBusyError
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session_runtime.events import UiEventEnvelope
 from wright.application.workspace.timeline import project_timeline
@@ -154,15 +153,11 @@ def test_an_unknown_error_keeps_its_own_words():
 # --- opening a session
 
 
-def _busy(*_args, **_kwargs):
-    raise ProjectHostBusyError(Path("/work"))
-
-
-def _directory(tmp_path, monkeypatch, assemble=_busy):
+def _directory(tmp_path, monkeypatch):
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
-    return SessionDirectory(project, assemble=assemble)
+    return SessionDirectory(project)
 
 
 def test_opening_failures_say_the_next_step_in_the_interface_language(tmp_path, monkeypatch):
@@ -172,7 +167,6 @@ def test_opening_failures_say_the_next_step_in_the_interface_language(tmp_path, 
         ({"resume": "nope"}, ("nope", "--resume")),
         ({"resume": "../etc"}, ("../etc", "--resume")),
         ({"continue_latest": True}, ("还没有保存过会话",)),
-        ({}, (str(Path("/work")), "--environment worktree")),
     ):
         with pytest.raises(SessionDirectoryError) as caught:
             directory.open(**arguments)
@@ -186,7 +180,7 @@ def test_resuming_an_unknown_session_in_the_console_is_a_message_and_not_the_end
     notices: list[str] = []
     controller = CliInputController(
         service=SimpleNamespace(), agent_idle=None, directory=_directory(tmp_path, monkeypatch),
-        renderer=SimpleNamespace(on_system_notice=notices.append),
+        renderer=SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None),
     )
     assert controller._dispatch_control("/resume nope") is True
     assert "no saved session nope" in notices[-1]
@@ -202,7 +196,7 @@ def _failed_event(**payload):
 def test_a_failed_turn_is_explained_in_the_terminal():
     set_locale("zh-CN")
     notices: list[str] = []
-    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append))
+    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None))
     show(_failed_event(error="HTTP 401", code="error.key_refused", params={"model": "openai/m"}))
     show(_failed_event(error="odd {thing}"))
     assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "wright --chatgpt-login" in notices[0]

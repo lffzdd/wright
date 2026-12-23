@@ -8,7 +8,7 @@ from typing import Any
 from ..application.session.controls import ControlAction
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from ..application.settings.command import USAGE as SETTINGS_USAGE
-from .i18n import effort_notice, t
+from .i18n import effort_notice, queue_text, t
 
 
 def session_commands() -> tuple[SlashCommand, ...]:
@@ -128,7 +128,7 @@ def _start(text: str, limit: int) -> str:
 def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     execution = str(summary.get("execution") or "")
     rows = [
-        ("control.status.state", " ".join(part for part in (execution, str(summary.get("queue_reason") or "")) if part)),
+        ("control.status.state", " ".join(part for part in (execution, queue_text(summary)) if part)),
         ("control.status.session", summary.get("session_id")),
         ("control.status.directory", f"{summary.get('execution_root')} ({summary.get('environment')})"),
         ("control.status.model", summary.get("model")),

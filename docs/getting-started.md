@@ -32,7 +32,11 @@ If something does not work, run `wright --doctor`.
 
 ## Continue in a terminal
 
-A session can be open in only one place at a time, so close it in the Web console first. From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.
+From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.
+
+A session can stay open in several places. If it is running in another Wright, such as the Web console or a second terminal, you join it there: both show the same conversation, and you can send messages, stop the turn, change the model and answer approvals from either. The first answer counts. Leaving one place does not affect the others. If the Wright that ran the session exits, one of the remaining ones continues it. A turn that was in progress is marked as interrupted and not run again; send a message to go on.
+
+To go a different way without changing the original, add `--fork-session` to `--resume` or `--continue`. Wright copies the conversation into a new session.
 
 Use `--workspace DIR` to select a project and `--model MODEL` to override the default model. Try [checking a saved rule in a new session](memory.md).
 

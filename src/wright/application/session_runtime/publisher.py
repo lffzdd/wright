@@ -288,9 +288,20 @@ class DisplayFold:
 
         if self._seeded:
             return
+        self.add_history(turn_ids, run_ids)
+
+    def add_history(self, turn_ids: set[str], run_ids: set[str]) -> None:
         self.published_turns.update(turn_ids)
         self.published_runs.update(run_ids)
         self._seeded = True
+
+    def restore(self, active_turn: dict[str, Any] | None, pending: list[dict[str, Any]]) -> None:
+        """Continue from the ``active_turn`` of another fold's ``view`` and its open questions."""
+        self.forget_history()
+        if active_turn is not None:
+            self.root = deepcopy(active_turn)
+            self.root["tools"] = {str(tool.get("call_id") or ""): tool for tool in self.root.get("tools") or []}
+        self._pending = {str(item.get("request_id") or ""): dict(item) for item in pending}
 
     def _agent(self, task_id: str, depth: int) -> dict[str, Any]:
         return self.agents.setdefault(task_id, {
@@ -398,7 +409,13 @@ class EventPublisher:
         self._events: deque[UiEventEnvelope] = deque(maxlen=max_events)
         self._subscribers: dict[str, queue.Queue[UiEventEnvelope]] = {}
         self._listeners: dict[str, Callable[[UiEventEnvelope], None]] = {}
+        # Told that what was drawn no longer matches the session, by listener id.
+        self._reloads: dict[str, Callable[[], None]] = {}
         self._stale: set[str] = set()
+        # Forward the stream to other processes. See ``add_sink``.
+        self._sinks: dict[str, Callable[[UiEventEnvelope | None], None]] = {}
+        # Whether the events come from another process, which numbers them.
+        self._following = False
         self.subscriber_queue_max = subscriber_queue_max
         self.display = DisplayFold()
         self._lock = threading.RLock()
@@ -416,6 +433,7 @@ class EventPublisher:
             return not self._closed and (
                 any(key not in self._stale and not inbox.full() for key, inbox in self._subscribers.items())
                 or any(getattr(listener, "receives_notices", False) is True for listener in self._listeners.values())
+                or any(getattr(sink, "receives_notices", False) is True for sink in self._sinks.values())
             )
 
     def publish(
@@ -433,6 +451,8 @@ class EventPublisher:
         with self._lock:
             if self._closed:
                 raise RuntimeError("event publisher is closed")
+            if self._following:
+                raise RuntimeError("these events are published by another process")
             if require_viewer and not self.has_notice_viewer:
                 raise RuntimeError("no connected notice viewer")
             self._seq += 1
@@ -448,23 +468,100 @@ class EventPublisher:
                 type=event_type,
                 payload=_json_value(payload or {}),
             )
-            self._events.append(event)
-            self.display.apply(event)
-            listeners = tuple(self._listeners.values())
-            overflow: list[str] = []
-            for subscriber_id, target in self._subscribers.items():
-                try:
-                    target.put_nowait(event)
-                except queue.Full:
-                    overflow.append(subscriber_id)
-            for subscriber_id in overflow:
-                self._stale.add(subscriber_id)
-                stale_queue = self._subscribers.get(subscriber_id)
-                if stale_queue is not None:
-                    _drain(stale_queue)
+            listeners = self._record(event)
         for listener in listeners:
             listener(event)
         return event
+
+    def _record(self, event: UiEventEnvelope) -> tuple[Callable[[UiEventEnvelope], None], ...]:
+        """Keep and fan out one numbered event; returns the listeners to call without the lock."""
+        self._events.append(event)
+        self.display.apply(event)
+        for sink in self._sinks.values():
+            sink(event)
+        overflow: list[str] = []
+        for subscriber_id, target in self._subscribers.items():
+            try:
+                target.put_nowait(event)
+            except queue.Full:
+                overflow.append(subscriber_id)
+        for subscriber_id in overflow:
+            self._stale.add(subscriber_id)
+            stale_queue = self._subscribers.get(subscriber_id)
+            if stale_queue is not None:
+                _drain(stale_queue)
+        return tuple(self._listeners.values())
+
+    def add_sink(self, sink: Callable[[UiEventEnvelope | None], None]) -> str:
+        """Forward every event from now on, in order, for a copy of this stream.
+
+        The sink runs while the stream is locked: it must only hand the event
+        on. It gets None when the history was rewritten and the copy has to
+        start over.
+        """
+        with self._lock:
+            sink_id = uuid4().hex
+            self._sinks[sink_id] = sink
+            return sink_id
+
+    def remove_sink(self, sink_id: str) -> None:
+        with self._lock:
+            self._sinks.pop(sink_id, None)
+
+    # A copy of a stream that another process publishes
+
+    def follow(
+        self, stream_id: str, last_seq: int, *,
+        active_turn: dict[str, Any] | None, pending: list[dict[str, Any]],
+    ) -> None:
+        """Become a copy of that stream from ``last_seq`` on. Whoever shows it loads it again."""
+        with self._lock:
+            self._following = True
+            self.stream_id = stream_id
+            self._seq = last_seq
+            self._events.clear()
+            self.display.restore(active_turn, pending)
+        self.reload_viewers()
+
+    def receive(self, event: UiEventEnvelope) -> None:
+        """Take one event of the followed stream, keeping its number."""
+        with self._lock:
+            if self._closed or not self._following:
+                return
+            self._seq = event.seq
+            listeners = self._record(event)
+        for listener in listeners:
+            listener(event)
+
+    def unfollow(self) -> None:
+        """The other process is gone and this one publishes from now on. The stream goes on as it is."""
+        with self._lock:
+            self._following = False
+
+    @property
+    def has_subscribers(self) -> bool:
+        with self._lock:
+            return bool(self._subscribers)
+
+    @property
+    def following(self) -> bool:
+        with self._lock:
+            return self._following
+
+    def reload_viewers(self, *, redraw: bool = True) -> None:
+        """Make everyone who shows this session load it again instead of patching its view.
+
+        Without ``redraw``, listeners, which draw one event after the other, just go on.
+        """
+        with self._lock:
+            for subscriber_id, target in self._subscribers.items():
+                self._stale.add(subscriber_id)
+                _drain(target)
+            for sink in self._sinks.values():
+                sink(None)
+            reloads = tuple(self._reloads.values()) if redraw else ()
+        for reload in reloads:
+            reload()
 
     def capture(self, build: Callable[[int, str], Any]) -> Any:
         """Build a snapshot at the current seq while publish cannot interleave.
@@ -485,9 +582,7 @@ class EventPublisher:
         """
         with self._lock:
             self.display.forget_history()
-            for subscriber_id, target in self._subscribers.items():
-                self._stale.add(subscriber_id)
-                _drain(target)
+        self.reload_viewers()
 
     def take_stale(self, subscriber_id: str) -> bool:
         """Report and clear a subscriber whose queue overflowed."""
@@ -534,22 +629,30 @@ class EventPublisher:
             self._subscribers.pop(subscriber_id, None)
             self._stale.discard(subscriber_id)
 
-    def add_listener(self, listener: Callable[[UiEventEnvelope], None]) -> str:
+    def add_listener(
+        self, listener: Callable[[UiEventEnvelope], None], *, reload: Callable[[], None] | None = None,
+    ) -> str:
+        """Call ``listener`` with every event, and ``reload`` when it has to start over from the session."""
         listener_id = uuid4().hex
         with self._lock:
             self._listeners[listener_id] = listener
+            if reload is not None:
+                self._reloads[listener_id] = reload
         return listener_id
 
     def remove_listener(self, listener_id: str) -> Callable[[UiEventEnvelope], None] | None:
         """Take the listener off. An event being delivered right now may still reach it."""
         with self._lock:
+            self._reloads.pop(listener_id, None)
             return self._listeners.pop(listener_id, None)
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._sinks.clear()
             self._subscribers.clear()
             self._listeners.clear()
+            self._reloads.clear()
 
 
 def open_session_events(

@@ -52,8 +52,10 @@ from ...domain.policy import (
 )
 from ...domain.policy.verifier import Verifier
 from ...domain.prompt import get_role_instruction
+from ...infrastructure.ipc.links import FileSessionLinks
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
+from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
 from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
@@ -164,6 +166,8 @@ class WrightRuntime:
     application_host: ApplicationHost | None = None
     directory_coordinator: DirectoryExecutionCoordinator | None = None
     owns_application_host: bool = True
+    # Reply text of a turn that ended with the process that ran it, as far as it was seen here.
+    unsaved_reply: str = ""
     unsubscribe_reminders: Callable[[], None] | None = None
     shutdown_lock: threading.Lock = field(default_factory=threading.Lock)
     shutdown_complete: threading.Event = field(default_factory=threading.Event)
@@ -601,6 +605,14 @@ def _open_autonomy_store(
     return autonomy_store
 
 
+def _sessions_open_elsewhere(project_root: Path, workspace_dir: Path) -> list[str]:
+    """Sessions of this directory that are open anywhere and whose jobs should run."""
+    return [
+        owner.session_id for owner in FileSessionLinks(project_root).owners()
+        if owner.automation and owner.execution_root == str(workspace_dir)
+    ]
+
+
 def assemble_runtime(
     config: RuntimeConfig,
     *,
@@ -798,7 +810,7 @@ def assemble_runtime(
         runtime_resources=runtime_resources,
     )
     user_prompter = RoutedPrompter(interaction_target, fallback=prompter)
-    coordinator = directory_coordinator or DirectoryExecutionCoordinator()
+    coordinator = directory_coordinator or DirectoryExecutionCoordinator(FileDirectoryTurns())
 
     from ..permission.checkpoint import SessionCheckpoint
     if not config.no_session_persistence:
@@ -893,6 +905,7 @@ def assemble_runtime(
             mcp_configs=mcp_configs,
             artifact_store=artifact_store,
             directory_coordinator=coordinator,
+            other_sessions=lambda: _sessions_open_elsewhere(project_root, workspace_dir),
         )
         opened.created_host = constructed_application_host
     else:

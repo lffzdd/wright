@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 import time
 from collections.abc import Callable
@@ -27,11 +28,19 @@ from ...application.session.service import (
 )
 from ...core.logger import get_logger
 from ..cli.resume_select import choose_resume_session
-from ..cli.startup import open_error_text, session_saved_text
+from ..cli.startup import (
+    joined_text,
+    open_error_text,
+    session_saved_text,
+    still_running_elsewhere,
+)
 from ..commands import control_text
-from ..i18n import error_text, language_label, set_locale, t
+from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
+from ..rendering.contracts import own_command_id
+from ..rendering.history import show_joined_history
+from ..session_operations import session_operations
 from .blocks import (
     AssistantBlock,
     ReasoningBlock,
@@ -50,12 +59,14 @@ from .messages import (
     FinalAnswer,
     InteractionNeeded,
     RequestUsage,
+    SessionChanged,
     StatusChanged,
     StreamRefresh,
     SystemNotice,
     TaskUsage,
     ToolUpsert,
     TurnBegin,
+    UserMessage,
 )
 from .modals import (
     PERMISSION_FIELDS,
@@ -114,11 +125,16 @@ class WrightTUI(App):
         service: SessionService | None = None,
         directory: Any = None,
         listener_id: str | None = None,
+        joined: Any = None,
     ) -> None:
+        """``joined`` is the open session when another process runs it."""
         super().__init__()
         self.rt = rt
         self.directory = directory
         self._listener_id = listener_id
+        self._joined = joined
+        # Sending to another process may wait, for example while the session moves here.
+        self._sending = asyncio.Lock()
         selected = renderer if renderer is not None else getattr(rt, "renderer", None)
         if not isinstance(selected, TUIRenderer):
             raise TypeError("TUI host requires TUIRenderer")
@@ -164,7 +180,10 @@ class WrightTUI(App):
         hub = getattr(self.rt, "interaction_broker", None)
         if hub is not None and hasattr(hub, "bind_collector"):
             hub.bind_collector(interrupt=self._interrupt_for_interaction)
-        self._seed_history()
+        if self._joined is not None:
+            self._show(self._joined)
+        else:
+            self._seed_history()
         self._follow_output()
         self._refresh_status()
         self.set_interval(0.25, self._refresh_status)
@@ -213,14 +232,7 @@ class WrightTUI(App):
                     if isinstance(attachment, dict) and attachment.get("id")
                 ]
                 if (user_text or attachment_ids) and turn_id != shown_turn:
-                    labels = [
-                        f"[{index}] {record.filename} ({record.width}×{record.height})"
-                        for index, attachment_id in enumerate(attachment_ids, 1)
-                        if (record := session.attachments.get(attachment_id)) is not None
-                    ]
-                    transcript.mount(UserBlock(
-                        user_text + ("\n🖼 " + "  ".join(labels) if labels else "")
-                    ))
+                    transcript.mount(UserBlock(_message_text({**item, "text": user_text})))
                     shown_turn = turn_id
                     restored = True
                 for tool in item.get("tools") or []:
@@ -456,6 +468,17 @@ class WrightTUI(App):
         self._transcript().mount(SubagentBlock(event.data, event.text))
 
     @_of_shown_session
+    def on_user_message(self, event: UserMessage) -> None:
+        self._transcript().mount(UserBlock(event.text))
+        self._follow_output()
+
+    @_of_shown_session
+    def on_session_changed(self, _event: SessionChanged) -> None:
+        opened = self.directory.active(self.service.session_id) if self.directory is not None else None
+        if opened is not None:
+            self._show(opened)
+
+    @_of_shown_session
     def on_status_changed(self, _event: StatusChanged) -> None:
         self._refresh_status()
 
@@ -488,6 +511,10 @@ class WrightTUI(App):
                 except Exception:
                     logger.exception("tui interaction failed")
                     result = None if request.kind == "ask_user" else "deny"
+                if request.done.is_set():
+                    # Answered in another window, or no longer asked. The dialog just went away.
+                    self._active_request = None
+                    continue
                 assert service is not None
                 try:
                     service.respond_interaction(uuid4().hex, request.request_id, result)
@@ -528,6 +555,14 @@ class WrightTUI(App):
                 )
             )
         return "deny"
+
+    def _close_settled_dialog(self) -> None:
+        """Take a question away that was answered in another window or is no longer asked."""
+        request, screen = self._active_request, self.screen
+        if request is None or not request.done.is_set() or not isinstance(screen, (PermissionModal, AskUserModal)):
+            return
+        screen.dismiss(None if request.kind == "ask_user" else "deny")
+        self.renderer.on_system_notice(t("session.request_gone"))
 
     def on_multiline_composer_submitted(self, event: MultilineComposer.Submitted) -> None:
         value = event.value.strip()
@@ -598,16 +633,41 @@ class WrightTUI(App):
                 self.renderer.on_system_notice(t("tui.command.unknown", command=unknown))
                 composer.set_text(value)
                 return
-        try:
-            self.service.submit(value, **({"document_ids": self._documents} if self._documents else {}))
-        except SessionServiceError as exc:
-            self.renderer.on_system_notice(error_text(exc))
-            composer.set_text(value)
+        if show_joined_history(self.renderer, self.service, value):
             return
-        self._documents = []
-        self._transcript().mount(UserBlock(value))
+        documents, self._documents = self._documents, []
+        self._transcript().mount(block := UserBlock(value))
         self._follow_output()
+        if getattr(self.rt.session_state, "history_items", None) is not None:
+            self.run_worker(self._send_elsewhere(self.service, value, documents, block), exit_on_error=False)
+            return
+        self._send(self.service, value, documents, block)
+
+    def _send(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
+        try:
+            service.submit(value, own_command_id(), **({"document_ids": documents} if documents else {}))
+        except SessionServiceError as exc:
+            self._not_sent(exc, value, documents, block)
         self._refresh_status()
+
+    async def _send_elsewhere(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
+        async with self._sending:  # in the order they were typed
+            try:
+                await asyncio.to_thread(
+                    service.submit, value, own_command_id(), **({"document_ids": documents} if documents else {}),
+                )
+            except SessionServiceError as exc:
+                self._not_sent(exc, value, documents, block)
+        self._refresh_status()
+
+    def _not_sent(self, exc: Exception, value: str, documents: list[str], block: UserBlock) -> None:
+        """Give the message back to the person."""
+        self.renderer.on_system_notice(error_text(exc))
+        self._documents = [*documents, *self._documents]
+        block.remove()
+        composer = self.query_one("#composer", MultilineComposer)
+        if not composer.text.strip():
+            composer.set_text(value)
 
     def _set_language(self, raw: str) -> None:
         """Change interface copy without rebuilding the agent or clearing the session."""
@@ -663,6 +723,8 @@ class WrightTUI(App):
             self.renderer.on_system_notice(error_text(exc))
             return
         self._show(opened)
+        if getattr(opened, "attached", False):
+            return
         self.renderer.on_system_notice(
             f"{opened.session_id}  {opened.runtime.session_state.environment}"
         )
@@ -683,7 +745,7 @@ class WrightTUI(App):
         renderer.attach(self)
         self.renderer.detach()
         self.renderer = renderer
-        self._listener_id, view = rejoin_renderer(opened.service, renderer)
+        self._listener_id, view = rejoin_renderer(opened.service, renderer, reload=renderer.request_redraw)
         viewed = getattr(self.rt, "interaction_broker", None)
         if viewed is not None and hasattr(viewed, "bind_collector"):
             viewed.bind_collector(interrupt=self._interrupt_for_interaction)
@@ -695,6 +757,8 @@ class WrightTUI(App):
         self._reasoning = None
         self._tools = {}
         self._seed_history(view)
+        if getattr(opened, "attached", False):
+            renderer.on_system_notice(joined_text(opened))
         self._refresh_status()
         if viewed is not None and getattr(viewed, "has_pending", lambda: False)():
             self.post_message(InteractionNeeded())
@@ -908,7 +972,11 @@ class WrightTUI(App):
             self.renderer.on_system_notice(t("tui.nothing_to_stop"))
             return
         assert self.service is not None
-        self.service.stop_current()
+        try:
+            self.service.stop_current(own_command_id())
+        except SessionServiceError as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            return
         screen = self.screen
         if isinstance(screen, PermissionModal):
             screen.dismiss("deny")
@@ -920,7 +988,11 @@ class WrightTUI(App):
     def action_stop_all(self) -> None:
         if self.service is None:
             return
-        self.service.stop_all()
+        try:
+            self.service.stop_all(own_command_id())
+        except SessionServiceError as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            return
         self.renderer.on_system_notice(t("tui.stopping_all"))
         self._refresh_status()
 
@@ -948,6 +1020,7 @@ class WrightTUI(App):
 
     def _refresh_status(self) -> None:
         try:
+            self._close_settled_dialog()
             if self.service is not None:
                 view = self.service.view()
                 execution = str(view.get("execution") or "idle")
@@ -959,7 +1032,7 @@ class WrightTUI(App):
                 ws_dir = view.get("workspace_dir")
                 pending = view.get("draft_attachments") or []
                 staged = view.get("staged_references") or []
-                queue_reason = str(view.get("queue_reason") or "")
+                queue_reason = queue_text(view)
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
                 modes = [
                     str(view.get(key)) for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
@@ -1076,6 +1149,8 @@ def run_tui(args: Any) -> None:
             capacity=int(getattr(args, "web_capacity", 4) or 4),
             base_args=args,
             assemble=assemble_runtime,
+            interface="tui",
+            operations=session_operations,
         )
     except SessionDirectoryError as exc:
         raise SystemExit(error_text(exc)) from exc
@@ -1089,12 +1164,21 @@ def run_tui(args: Any) -> None:
             continue_latest=bool(getattr(args, "continue_latest", False)),
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
+            fork=bool(getattr(args, "fork_session", False)),
         )
     except SessionDirectoryError as exc:
         directory.shutdown()
         raise SystemExit(open_error_text(exc, workspace)) from exc
-    listener_id = attach_renderer(
-        opened.publisher, renderer, session=opened.runtime.session_state,
+    joined = opened if opened.attached else None
+    if joined is not None and getattr(args, "model", None):
+        try:
+            joined.service.set_model(args.model)
+        except SessionServiceError as exc:
+            joined.close()
+            directory.shutdown()
+            raise SystemExit(error_text(exc)) from exc
+    listener_id = None if joined is not None else attach_renderer(
+        opened.publisher, renderer, session=opened.runtime.session_state, reload=renderer.request_redraw,
     )
     app = WrightTUI(
         opened.runtime,
@@ -1102,6 +1186,7 @@ def run_tui(args: Any) -> None:
         service=opened.service,
         directory=directory,
         listener_id=listener_id,
+        joined=joined,
     )
     preload_model_sdk(
         workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
@@ -1109,6 +1194,9 @@ def run_tui(args: Any) -> None:
     try:
         app.run()
     finally:
+        left_running = still_running_elsewhere(directory, app.rt.session_state.session_id)
         directory.shutdown()
-    if app.rt.session_state.message_records and not getattr(args, "no_session_persistence", False):
+    if left_running:
+        print(t("session.left", session_id=app.rt.session_state.session_id))
+    elif app.rt.session_state.message_records and not getattr(args, "no_session_persistence", False):
         print(session_saved_text(args, app.rt.session_state.session_id, "tui"))

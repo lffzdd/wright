@@ -56,6 +56,7 @@ class JobScheduler:
         self._web_executor: ThreadPoolExecutor | None = None
         self._web_inflight: set[str] = set()
         self._closed = False
+        self._runs_jobs = False
         self._notice_polls: dict[str, Callable[[], None]] = {}
         self._next_notice_poll = 0.0
         self._notice_pending = False
@@ -64,21 +65,37 @@ class JobScheduler:
     def session_id(self) -> str:
         return self._dispatch.session_id
 
-    def start(self) -> None:
+    def start(self, *, run_jobs: bool = True) -> None:
+        """Start polling. Without ``run_jobs`` only notices are delivered.
+
+        That is the case while another process runs the jobs of this directory.
+        Its running rows are then not crash leftovers, so nothing is recovered
+        until ``run_jobs`` is called.
+        """
         with self._lock:
             if self._thread is not None:
                 return
-            self._dispatch.recover_interrupted()
-            self._web_executor = ThreadPoolExecutor(
-                max_workers=4,
-                thread_name_prefix="wright-scheduling-web",
-            )
+            if run_jobs:
+                self.run_jobs()
             self._thread = threading.Thread(
                 target=self._run,
                 name="wright-job-scheduler",
                 daemon=True,
             )
             self._thread.start()
+
+    def run_jobs(self) -> None:
+        """Recover what a stopped process left behind, then trigger and claim jobs from here."""
+        with self._lock:
+            if self._runs_jobs or self._closed:
+                return
+            self._dispatch.recover_interrupted()
+            self._web_executor = ThreadPoolExecutor(
+                max_workers=4,
+                thread_name_prefix="wright-scheduling-web",
+            )
+            self._runs_jobs = True
+        self._wake.set()
 
     def close(self, *, timeout: float = 6.0) -> None:
         executor: ThreadPoolExecutor | None = None
@@ -202,9 +219,12 @@ class JobScheduler:
                 if self._dispatch.closed:
                     return
                 self._queue_notices()
-                self._dispatch.materialize_due()
-                self._poll_web_changes()
-                if self._claim_run is not None:
+                if self._runs_jobs:
+                    self._dispatch.materialize_due()
+                    self._poll_web_changes()
+                if not self._runs_jobs:
+                    run = None
+                elif self._claim_run is not None:
                     run = self._claim_run()
                 elif self._dispatch.count_active_runs() < self.max_inflight:
                     run = self._dispatch.claim_next_run(owner_id=self.host_id)
