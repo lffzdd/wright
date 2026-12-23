@@ -121,9 +121,12 @@ def test_a_child_uses_the_folder_of_its_root_session(project):
 
 
 def test_remembered_commands_match_in_every_session():
+    root = Path(__file__).anchor  # "/w" alone is not absolute on Windows
+    work, temporary = Path(root, "w"), Path(root, "t")
+
     def key(name):
-        return AccessScope(Path("/w"), temporary=(Path("/t") / name,)).shell_fingerprint("sandbox")
-    assert key("one") == key("two") == AccessScope(Path("/w")).shell_fingerprint("sandbox")
+        return AccessScope(work, temporary=(temporary / name,)).shell_fingerprint("sandbox")
+    assert key("one") == key("two") == AccessScope(work).shell_fingerprint("sandbox")
 
 
 @posix

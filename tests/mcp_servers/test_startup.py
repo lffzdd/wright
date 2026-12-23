@@ -7,6 +7,7 @@ import time
 import pytest
 
 from tests.mcp_servers.helpers import (
+    SLOWER,
     alive,
     call,
     free_port,
@@ -19,6 +20,7 @@ from tests.mcp_servers.helpers import (
     until,
     web_server,
 )
+from wright.infrastructure.tools import mcp_stdio
 from wright.infrastructure.tools.mcp_client import McpServerConfig
 
 HANDSHAKE = (
@@ -51,13 +53,24 @@ def test_the_exit_code_is_named():
         assert "exited with code 7" in rows(manager)["s"]["error"]
 
 
+def test_the_windows_way_of_starting_reports_the_same(monkeypatch, tmp_path):
+    """The SDK's Windows helpers run anywhere, without the Job Object; the rest is shared code."""
+    monkeypatch.setattr(mcp_stdio, "_start_posix", mcp_stdio._start_windows)
+    monkeypatch.setattr(mcp_stdio, "_stop_posix", mcp_stdio._stop_windows)
+    log = tmp_path / "log"
+    with running(script("raise SystemExit(7)", "bad"), local("good", env={"MCP_TEST_LOG": str(log)})) as manager:
+        assert "exited with code 7" in rows(manager)["bad"]["error"]
+        assert call(manager, "good__echo", {"text": "hi"}).data["content"] == "hi"
+    assert pids(log) and not any(alive(pid) for pid in pids(log))
+
+
 def test_a_slow_server_does_not_hold_the_session_and_its_tools_arrive_later():
-    with running(local("slow", "--delay", "2"), local("good"), wait=0.8) as manager:
+    with running(local("slow", "--delay", str(2 * SLOWER)), local("good"), wait=0.8 * SLOWER) as manager:
         assert rows(manager)["slow"]["status"] == "connecting"
         names = {tool.name for tool in manager.tools()}
         assert "mcp__good__echo" in names and "mcp__slow__echo" not in names
         assert manager.changed_tools() is None
-        assert until(lambda: rows(manager)["slow"]["status"] == "connected")
+        assert until(lambda: rows(manager)["slow"]["status"] == "connected", 10 * SLOWER)
         assert "mcp__slow__echo" in {tool.name for tool in manager.changed_tools()}
         assert manager.changed_tools() is None
         assert call(manager, "slow__echo", {"text": "late"}).ok
@@ -77,9 +90,9 @@ def test_a_server_that_never_answers_is_given_up_and_its_process_is_ended(tmp_pa
 
 def test_servers_connect_side_by_side():
     started = time.monotonic()
-    with running(*(local(name, "--delay", "1.5") for name in "abc")) as manager:
+    with running(*(local(name, "--delay", str(1.5 * SLOWER)) for name in "abc")) as manager:
         assert {row["status"] for row in manager.servers()} == {"connected"}
-        assert time.monotonic() - started < 4
+        assert time.monotonic() - started < 4 * SLOWER  # one after the other takes more than 4.5
 
 
 def test_noise_on_stdout_and_a_flood_on_stderr_stay_off_the_terminal(capfd):

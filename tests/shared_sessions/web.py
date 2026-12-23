@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -15,15 +14,18 @@ from uuid import uuid4
 import httpx
 import websockets.sync.client
 
+from tests.paths import direct_python
+
 TIMEOUT = 60.0
 
 
 class Web:
     def __init__(self, workspace: Path, env: dict[str, str], log: Path) -> None:
         self.log = log
+        python, env = direct_python(env)
         with log.open("w") as output:
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "wright.main", "--ui", "web", "--no-open", "--workspace", str(workspace),
+                [python, "-m", "wright.main", "--ui", "web", "--no-open", "--workspace", str(workspace),
                  "--execution-mode", "host"],
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, env=env, cwd=workspace,
             )

@@ -515,7 +515,8 @@ def _replace_file(path: Path, data: bytes) -> bool:
     except PermissionError:  # a group we may not give, or a file Windows has open
         return False
     finally:
-        with suppress(FileNotFoundError):
+        # Never in place of the error that brought us here, such as a full disk.
+        with suppress(OSError):
             os.unlink(name)
     return True
 

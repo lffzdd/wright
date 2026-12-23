@@ -14,6 +14,8 @@ from wright.domain.model.tool_runtime import ToolRuntime
 from wright.infrastructure.tools.mcp_client import McpManager, McpServerConfig
 
 SERVER = Path(__file__).with_name("server.py")
+# Starting Python with the SDK takes a few seconds on the Windows machines of the CI.
+SLOWER = 4 if sys.platform == "win32" else 1
 
 
 def local(name: str = "s", *faults: str, **options) -> McpServerConfig:
@@ -62,6 +64,18 @@ def pids(log: Path) -> list[int]:
 
 
 def alive(pid: int) -> bool:
+    if sys.platform == "win32":  # where os.kill sends console events instead of asking
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            return kernel.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # WAIT_TIMEOUT
+        finally:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
     try:
         os.kill(pid, 0)
     except OSError:

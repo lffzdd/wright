@@ -107,10 +107,9 @@
 - 什么时候做：有常用服务器一次返回很多内容且不支持分页时。先看能否复用命令输出的保存和读取方式
 - 相关：`src/wright/infrastructure/tools/mcp_result.py`
 
-### MCP 的 Windows 传输没有实测
-- 现状：macOS 和 Linux 用自己的 stdio 传输（独立进程组、退出码、关闭时结束整组）。Windows 仍用 SDK 的 `stdio_client`，只多收了 stderr，拿不到退出码；`tests/mcp_servers` 没在 Windows 上跑过，Linux 也只能等 CI 验证
-- 为什么没做：手边没有 Windows 机器，Job Object 的行为不能靠推断
-- 什么时候做：能在 Windows 上跑测试时。先跑 `tests/mcp_servers`，再决定要不要写自己的 Windows 传输
+### MCP 的 Windows 传输等 CI 确认
+- 现状：2026-12-23 第一次在 Windows 上跑 `tests/mcp_servers`，发现拿不到服务器的退出码，坏字符会让调用一直等到超时。现在三个系统共用一套收发代码，Windows 只用 SDK 的函数启动进程和结束 Job Object。改完后只在 macOS 上用同一条代码路径测过，Job Object 本身要看下一次 Windows CI
+- 什么时候做：下一次 Windows CI 通过后删掉这条
 - 相关：`src/wright/infrastructure/tools/mcp_stdio.py`
 
 ### 取消 MCP 调用依赖 SDK 的私有字段
@@ -522,10 +521,10 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：下次改记忆库时，把那条 `PRAGMA journal_mode=WAL` 换成 `use_wal`
 - 相关：`src/wright/infrastructure/persistence/memory/sqlite_store.py`
 
-### Windows 上的会话连接没有实测
-- 现状：命名管道的规则用假的系统调用测过，真实管道和多进程的接入、接手只在 macOS 上跑过。CI 的 Windows 任务会运行这些测试，但还没有跑过
+### Windows 上的会话连接只在 CI 里跑过
+- 现状：2026-12-23 的 Windows CI 上，真实命名管道的连接、审批、接手和 `-p` 接入都走通了。失败的几项是测试把 venv 启动器的进程号当成了 Wright 的，已改，等下一次 CI 确认。没有人在真的 Windows 桌面上用过
 - 为什么没做：开发机没有 Windows
-- 什么时候做：这个分支第一次跑 CI 时看 Windows 任务，并在 Windows 11 上用两个终端走一遍双开
+- 什么时候做：有 Windows 11 机器时，用两个终端和浏览器走一遍双开
 - 相关：`src/wright/infrastructure/ipc/windows.py`、`tests/shared_sessions/`
 
 ### `settings.json` 和 `providers.json` 不在固定保护名单里

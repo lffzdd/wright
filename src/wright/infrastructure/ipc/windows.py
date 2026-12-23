@@ -239,6 +239,9 @@ class PipeListener(ChannelListener):
             if not self._system.wait_for_client(handle, self._closed.is_set):
                 self._system.close(handle)
                 return
+            if self._closed.is_set():  # it came while we were closing
+                self._system.close(handle)
+                return
             # Before this client is served, so that the name never goes unserved.
             self._waiting = self._system.create(self.address, first=False, sddl=self._sddl)
             try:

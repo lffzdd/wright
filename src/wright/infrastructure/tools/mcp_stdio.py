@@ -3,9 +3,9 @@
 The MCP SDK has a stdio transport, but it writes the server's stderr straight
 to the terminal, logs a traceback for every stray line on stdout, does not say
 how the process ended, and leaves the server's own children running when the
-server itself exits politely. On POSIX this module replaces it. Windows keeps
-the SDK's transport, which puts the server into a Job Object, and only takes
-its stderr.
+server itself exits politely. This module replaces it. On Windows it still
+starts and ends the process with the SDK's helpers, which find ``npx.cmd`` for
+``npx`` and keep the server and its children in one Job Object.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import signal
 import sys
 import threading
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -26,6 +26,7 @@ anyio = lazy_module("anyio")
 mcp_types = lazy_module("mcp.types")
 mcp_message = lazy_module("mcp.shared.message")
 mcp_stdio = lazy_module("mcp.client.stdio")
+mcp_windows = lazy_module("mcp.os.win32.utilities")
 
 _EXIT_GRACE = 2.0
 _TERM_GRACE = 1.5
@@ -79,28 +80,30 @@ async def stdio_transport(
 ) -> AsyncIterator[tuple[Any, Any]]:
     """Start the server and yield its ``(read, write)`` message streams."""
     stderr = output.open_stderr()
-    if sys.platform == "win32":
-        params = mcp_stdio.StdioServerParameters(
-            command=command, args=args, env=env, encoding_error_handler="replace",
-        )
-        with os.fdopen(stderr, "w", encoding="utf-8") as errlog:
-            async with mcp_stdio.stdio_client(params, errlog=errlog) as streams:
-                yield streams
-        return
+    start, stop = (_start_windows, _stop_windows) if sys.platform == "win32" else (_start_posix, _stop_posix)
     try:
-        process = await anyio.open_process(
-            [command, *args], env={**mcp_stdio.get_default_environment(), **(env or {})},
-            stderr=stderr, start_new_session=True,
-        )
+        process = await start(command, args, {**mcp_stdio.get_default_environment(), **(env or {})}, stderr)
     finally:
         # The server holds its own copy; ours would keep the drain thread waiting.
         os.close(stderr)
-    async with _posix_streams(process, output) as streams:
+    async with _streams(process, output, stop) as streams:
         yield streams
 
 
+async def _start_posix(command: str, args: list[str], env: dict[str, str], stderr: int) -> Any:
+    return await anyio.open_process([command, *args], env=env, stderr=stderr, start_new_session=True)
+
+
+async def _start_windows(command: str, args: list[str], env: dict[str, str], stderr: int) -> Any:
+    return await mcp_windows.create_windows_process(
+        mcp_windows.get_windows_executable_command(command), args, env, stderr,
+    )
+
+
 @asynccontextmanager
-async def _posix_streams(process: Any, output: ServerOutput) -> AsyncIterator[tuple[Any, Any]]:
+async def _streams(
+    process: Any, output: ServerOutput, stop: Callable[[Any], Awaitable[None]],
+) -> AsyncIterator[tuple[Any, Any]]:
     incoming, read = anyio.create_memory_object_stream(0)
     write, outgoing = anyio.create_memory_object_stream(0)
 
@@ -137,7 +140,13 @@ async def _posix_streams(process: Any, output: ServerOutput) -> AsyncIterator[tu
                 tasks.cancel_scope.cancel()
     finally:
         with anyio.CancelScope(shield=True):
-            await _stop(process)
+            with suppress(Exception):
+                await process.stdin.aclose()
+            with anyio.move_on_after(_EXIT_GRACE):
+                await process.wait()
+            await stop(process)
+            with suppress(Exception):
+                await process.aclose()
             for stream in (read, write, incoming, outgoing):
                 await stream.aclose()
 
@@ -176,12 +185,15 @@ def _parse(line: bytes) -> Any:
         return None
 
 
-async def _stop(process: Any) -> None:
-    """Close stdin, then end the server and everything it started that is still in its group."""
-    with suppress(Exception):
-        await process.stdin.aclose()
-    with anyio.move_on_after(_EXIT_GRACE):
+async def _stop_windows(process: Any) -> None:
+    """End the server's Job Object, and with it everything the server started."""
+    await mcp_windows.terminate_windows_process_tree(process)
+    with anyio.move_on_after(1.0):
         await process.wait()
+
+
+async def _stop_posix(process: Any) -> None:
+    """End the server and everything it started that is still in its group."""
     for sign, grace in ((signal.SIGTERM, _TERM_GRACE), (signal.SIGKILL, 1.0)):
         try:
             # start_new_session made the server's pid the id of its group.
@@ -193,8 +205,6 @@ async def _stop(process: Any) -> None:
             while _group_alive(process.pid):
                 await anyio.sleep(0.05)
             break
-    with suppress(Exception):
-        await process.aclose()
 
 
 def _group_alive(group: int) -> bool:

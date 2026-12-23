@@ -7,6 +7,7 @@ import json
 import signal
 import sys
 import time
+from contextlib import suppress
 
 import pytest
 
@@ -228,8 +229,10 @@ def test_mcp_server_supplied_by_the_client(acp):
     acp.script(tool("mcp__greeter__greet"), {"content": "greeted"})
     client.prompt(session, "greet")
     assert "hello Ada" in json.dumps(client.call_state("call-1")["content"])
-    assert not [path for path in (acp.root / "home").rglob("*") if path.is_file() and b"Ada" in path.read_bytes()
-                and b"WHO" in path.read_bytes()]
+    for path in (acp.root / "home").rglob("*"):
+        with suppress(PermissionError):  # Windows does not let others read a held lock file
+            data = path.read_bytes() if path.is_file() else b""
+            assert not (b"Ada" in data and b"WHO" in data), path
 
 
 def test_plan_updates(acp):

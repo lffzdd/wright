@@ -22,7 +22,8 @@ def test_a_failed_write_keeps_the_old_contents(tmp_path, backend, monkeypatch):
     target = tmp_path / "work.py"
     target.write_text("hours of work\n")
 
-    def full(*_args):
+    def full(descriptor, _data):
+        os.close(descriptor)  # as the real one does; Windows does not delete an open file
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr("wright.infrastructure.runtime.local._write_all", full)
@@ -30,6 +31,24 @@ def test_a_failed_write_keeps_the_old_contents(tmp_path, backend, monkeypatch):
         _write(backend, target, "new\n")
     assert target.read_text() == "hours of work\n"
     assert os.listdir(tmp_path) == ["work.py"]
+
+
+def test_a_leftover_that_cannot_be_deleted_does_not_hide_the_real_error(tmp_path, backend, monkeypatch):
+    target = tmp_path / "work.py"
+    target.write_text("hours of work\n")
+
+    def full(descriptor, _data):
+        os.close(descriptor)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def busy(*_args, **_options):
+        raise PermissionError(errno.EACCES, "used by another process")
+
+    monkeypatch.setattr("wright.infrastructure.runtime.local._write_all", full)
+    monkeypatch.setattr("wright.infrastructure.runtime.local.os.unlink", busy)
+    with pytest.raises(OSError, match="No space left"):
+        _write(backend, target, "new\n")
+    assert target.read_text() == "hours of work\n"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and links")

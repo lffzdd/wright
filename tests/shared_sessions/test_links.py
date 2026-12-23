@@ -131,8 +131,10 @@ def test_messages_pass_in_both_directions(links):
     listener.close()
     if sys.platform != "win32":
         assert not Path(listener.address).exists()
+    # A pipe may still take the connection for a moment, but nobody serves it any more.
     with pytest.raises(LinkError):
-        links.connect(owner_of("one", address=listener.address), timeout=1)
+        links.connect(owner_of("one", address=listener.address), timeout=1).receive(timeout=5)
+    assert len(served) == 1
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Unix sockets")

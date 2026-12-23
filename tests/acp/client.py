@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from tests.paths import direct_python
 
 TIMEOUT = 60.0
 
@@ -22,9 +23,10 @@ class Client:
     def __init__(self, workspace: Path, env: dict[str, str], log: Path, *arguments: str) -> None:
         self.workspace = workspace
         self.log = log
+        python, env = direct_python(env)
         with log.open("ab") as stderr:
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "wright.main", "--ui", "acp", *arguments],
+                [python, "-m", "wright.main", "--ui", "acp", *arguments],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, env=env, cwd=workspace,
             )
         self.messages: list[dict] = []
