@@ -19,6 +19,7 @@ from typing import Any
 from ...domain.model.session import USER_AUTHORED_SOURCES, Session
 from ...domain.model.session.user_text import user_words
 from ...domain.policy.permission.approval import PermissionRequest
+from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 from ...domain.policy.permission.scope import is_under
 
 _ACTION_LIMIT = 60_000
@@ -117,7 +118,8 @@ def _surroundings(execution_mode: str, network: bool) -> str:
     if execution_mode == "host":
         return "the user's machine, without isolation: every file, network and sign-in of the user is in reach"
     reach = "any public host" if network else "no network until each host is approved"
-    return f"a sandbox that writes only in the workspace, authorized directories and temporary folders; {reach}"
+    reads = "reads the computer's files except credentials and " if SHELL_READS_OPENLY else ""
+    return f"a sandbox that {reads}writes only in the workspace, authorized directories and temporary folders; {reach}"
 
 
 def _conversation(

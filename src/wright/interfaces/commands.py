@@ -36,6 +36,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
         SlashCommand("/permission", t("tui.command.permission"), "/permission default|acceptEdits|auto|plan|bypass"),
+        SlashCommand("/allow", t("tui.command.allow"), "/allow [write|remove] PATH"),
         SlashCommand("/mcp", t("tui.command.mcp"), "/mcp [on|off|reconnect NAME]"),
         SlashCommand("/ref", t("tui.command.ref"), "/ref PATH"),
         SlashCommand("/doc", t("tui.command.doc"), "/doc PATH"),
@@ -71,6 +72,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return effort_notice(result)
     if action.name == "mcp":
         return mcp_text(result["mcp_servers"])
+    if action.name == "allow":
+        return _allow_text(result)
     if action.name == "environment":
         return t(
             "control.environment", environment=result.get("environment"),
@@ -102,6 +105,20 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
             lines.append("    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"]))
         lines.extend(f"    {note}" for note in server.get("notes") or ())
     lines.append(t("control.mcp.usage"))
+    return "\n".join(lines)
+
+
+def _allow_text(result: dict[str, Any]) -> str:
+    if result.get("closed"):
+        return t("control.allow.closed", path=result["closed"]["path"])
+    if result.get("allowed"):
+        allowed = result["allowed"]
+        return t("control.allow.write" if allowed["write"] else "control.allow.read", path=allowed["path"])
+    lines = [t("control.allow") if result["opened"] else t("control.allow.none")]
+    for item in result["opened"]:
+        access = t("control.allow.access.write" if item["write"] else "control.allow.access.read")
+        lines.append(f"  {item['path']}  {access}, {t('permission.lifetime.' + item['lifetime'])}")
+    lines.append(t("control.allow.usage"))
     return "\n".join(lines)
 
 

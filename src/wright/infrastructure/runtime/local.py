@@ -526,8 +526,12 @@ class LocalExecutionBackend:
                 process = host_launch(command, grant, scratch, cwd_path)
             else:
                 from .sandbox import launch as sandbox_launch
-                from .sandbox_profile import write_git_identity
+                from .sandbox_profile import (
+                    link_authorized_credentials,
+                    write_git_identity,
+                )
                 write_git_identity(scratch, Path(cwd.value))
+                link_authorized_credentials(scratch, grant)
                 local_servers = self._local_servers()
                 if self._network_policy() not in {"ask", "allow"}:
                     local_servers = False

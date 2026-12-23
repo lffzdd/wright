@@ -68,6 +68,9 @@ class AccessScope:
     # Temporary folders every command and file tool may write to. The session's
     # own folder comes first, a shared one after it.
     temporary: tuple[Path, ...] = ()
+    # Files the user authorized by name for every tool. They open a credential
+    # or ``.env`` file that sandboxed commands may not read otherwise.
+    files: tuple[Path, ...] = ()
 
     def __post_init__(self) -> None:
         origin = _absolute(self.origin)
@@ -96,6 +99,7 @@ class AccessScope:
             writable.append(root)
         object.__setattr__(self, "writable", tuple(writable))
         object.__setattr__(self, "temporary", tuple(_absolute(path) for path in self.temporary))
+        object.__setattr__(self, "files", tuple(dict.fromkeys(_absolute(path) for path in self.files)))
         if self.project_root is not None:
             object.__setattr__(self, "project_root", _absolute(self.project_root))
         object.__setattr__(self, "origin", origin)
@@ -119,11 +123,13 @@ class AccessScope:
         # remembered command would never match again.
         parts = [execution_mode, str(self.origin), *map(str, self.additional), "writable", str(self.origin),
                  *map(str, self.writable), *map(str, self.protected)]
+        if self.files:
+            parts += ["files", *map(str, self.files)]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     def with_additional(self, directories: tuple[Path, ...] | list[Path]) -> AccessScope:
         return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable,
-                           self.temporary)
+                           self.temporary, self.files)
 
     def contains(self, path: Path | str) -> bool:
         value = str(path)

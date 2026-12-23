@@ -6,8 +6,21 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
+from ...core.paths import wright_home
+from ...core.temp_files import temp_base
+from ...core.true_paths import resolved
+from ...domain.policy.permission.credentials import (
+    SHELL_READS_OPENLY,
+    credential_paths,
+    credentials_in_home,
+    is_env_file,
+)
 from ...domain.policy.permission.types import InvocationGrant
 
 
@@ -146,6 +159,121 @@ def _gitdirs(gitdir: Path) -> list[Path]:
         # Submodule names may contain slashes, so walk intermediate directories.
         pending.extend(child for child in current.iterdir() if child.is_dir())
     return found
+
+
+def _inside(path: Path, places: Iterable[Path]) -> bool:
+    return any(path == place or path.is_relative_to(place) for place in places)
+
+
+@dataclass(frozen=True)
+class ClosedPlaces:
+    """What an otherwise readable computer keeps from one command.
+
+    ``places`` are sign-ins, private keys and Wright's own folders. A folder or
+    file the user authorized at or inside such a place is in ``opened`` and
+    stays readable; a grant for a folder further up opens none of them.
+    """
+
+    places: tuple[Path, ...]
+    opened: tuple[Path, ...]
+
+
+def closed_places(grant: InvocationGrant) -> ClosedPlaces:
+    home = Path.home()
+    origin = resolved(grant.origin or grant.cwd.value)
+    places = [resolved(wright_home()), resolved(temp_base())]
+    for path in credential_paths(home, os.environ):
+        real = resolved(path)
+        # The project's own files stay readable: a key a variable names there, or a
+        # dotfiles project the home folder links to. Not so the usual places when
+        # the home folder itself is the project.
+        if _inside(real, (origin,)) and not (path.is_relative_to(home) and real == resolved(home) / path.relative_to(home)):
+            continue
+        places.append(real)
+    places = list(dict.fromkeys(places))
+    readable, writable = profile_paths(grant)
+    return ClosedPlaces(tuple(places), tuple(path for path in dict.fromkeys((*readable, *writable, *authorized_files(grant)))
+                                             if _inside(path, places)))
+
+
+def authorized_files(grant: InvocationGrant) -> tuple[Path, ...]:
+    """Files the user authorized by name that are still the files they were."""
+    paths = (Path(item.value) for item in grant.shell_files)
+    return tuple(path for path in paths if path.is_file() and resolved(path) == path)
+
+
+def link_authorized_credentials(scratch: Path, grant: InvocationGrant) -> None:
+    """Show credentials the user authorized where tools look for them: in a command's own home folder."""
+    if not SHELL_READS_OPENLY:
+        return
+    home = Path.home()
+    opened = closed_places(grant).opened
+    for name in credentials_in_home():
+        place = home / name
+        real = resolved(place)
+        for path in sorted(path for path in opened if _inside(path, (real,))):
+            link = scratch / name / path.relative_to(real)
+            if path.exists() and not link.exists():
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(path, target_is_directory=path.is_dir())
+
+
+# Bubblewrap hides files, not names, so ``.env`` files have to be found first.
+_ENV_SEARCH_DEPTH, _ENV_SEARCH_SECONDS, _ENV_SEARCH_EVERY = 5, 1.0, 300
+_ENV_SEARCH_SKIPS = frozenset({"node_modules", "site-packages", "venv", "target", "dist", "build", "__pycache__", "Library"})
+
+
+def env_files(grant: InvocationGrant) -> tuple[Path, ...]:
+    """``.env`` files in the home folder and beside the project, but not in an authorized folder.
+
+    Best effort: the search is bounded in depth and time, and repeated every five minutes.
+    """
+    readable, _ = profile_paths(grant)
+    around = {resolved(Path.home()), *(root.parent for root in readable if len(root.parent.parts) > 2)}
+    outermost = sorted(root for root in around if not _inside(root, around - {root}))
+    found = _find_env_files(tuple(outermost), int(time.monotonic() // _ENV_SEARCH_EVERY))
+    return tuple(path for path in found if not _inside(path, readable))
+
+
+@lru_cache(maxsize=8)
+def _find_env_files(roots: tuple[Path, ...], _period: int) -> tuple[Path, ...]:
+    end = time.monotonic() + _ENV_SEARCH_SECONDS
+    found: list[Path] = []
+    level = [str(root) for root in roots]
+    for _ in range(_ENV_SEARCH_DEPTH):
+        below: list[str] = []
+        for folder in level:
+            if time.monotonic() > end:
+                return tuple(found)
+            try:
+                with os.scandir(folder) as entries:
+                    for entry in entries:
+                        if is_env_file(entry.name) and entry.is_file(follow_symlinks=False):
+                            found.append(Path(entry.path))
+                        elif (not entry.name.startswith(".") and entry.name not in _ENV_SEARCH_SKIPS
+                              and entry.is_dir(follow_symlinks=False)):
+                            below.append(entry.path)
+            except OSError:
+                continue
+        level = below
+    return tuple(found)
+
+
+def tool_environment() -> dict[str, str]:
+    """Point toolchains at what is installed already; a command's own home folder has none of it."""
+    home, env = Path.home(), {}
+    rustup = Path(os.environ.get("RUSTUP_HOME") or home / ".rustup")
+    if rustup.is_dir():
+        env["RUSTUP_HOME"] = str(rustup)
+    cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
+    if (cargo / "registry").is_dir():
+        env["CARGO_HOME"] = str(cargo)
+    modules = Path(os.environ.get("GOMODCACHE") or Path(os.environ.get("GOPATH") or home / "go") / "pkg" / "mod")
+    downloads = modules / "cache" / "download"
+    if downloads.is_dir():
+        # A module proxy made of files: what was downloaded before needs no network.
+        env["GOPROXY"] = ",".join((downloads.as_uri(), os.environ.get("GOPROXY") or "https://proxy.golang.org,direct"))
+    return env
 
 
 def ancestors_within(path: Path, roots: list[Path]) -> tuple[Path, ...]:

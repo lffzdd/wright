@@ -16,6 +16,7 @@ from ...domain.policy.permission.approval import (
     UserInteractionHandler,
     normalize_response,
 )
+from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 from ...domain.policy.permission.resolver import (
     PermissionPolicy,
     PermissionResolver,
@@ -534,7 +535,11 @@ class AuthorizationWorkflow:
         sandbox_readable = tuple(str(root) for root in scope.roots) if sandboxed else ()
         sandbox_writable = tuple(str(root) for root in scope.writable_roots) if sandboxed else ()
         if sandboxed:
-            shell_note += f" Readable directories: {', '.join(sandbox_readable)}, plus system runtime directories. Approval does not widen them."
+            shell_note += (
+                f" It can read this computer's files except credentials, and write only to {', '.join(sandbox_writable)}. Approval does not widen that."
+                if SHELL_READS_OPENLY else
+                f" Readable directories: {', '.join(sandbox_readable)}, plus system runtime directories. Approval does not widen them."
+            )
         return PermissionPrompt(
             request_id=tool_call.id or f"{identity.session_id}:{identity.call_id}",
             tool_name=tool_name,
@@ -555,6 +560,7 @@ class AuthorizationWorkflow:
             execution_mode=self.resolver.execution_mode,
             sandbox_readable=sandbox_readable,
             sandbox_writable=sandbox_writable,
+            sandbox_reads_openly=sandboxed and SHELL_READS_OPENLY,
             reason_code=reason_code,
             reason_params=_pairs(reason_params or {}),
             summary_code=summary_code,

@@ -149,7 +149,8 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       window.setTimeout(() => setCopied(false), 1200);
     }).catch(() => undefined);
   };
-  const sandboxPaths = (interaction.sandbox_readable ?? [])
+  const readsOpenly = Boolean(interaction.sandbox_reads_openly);
+  const sandboxPaths = ((readsOpenly ? interaction.sandbox_writable : interaction.sandbox_readable) ?? [])
     .map((path) => displayPath(path, root))
     .map((path) => path === "." ? tr("web.sandbox.this_project") : path);
   const networkToggle = onceNetwork && <label className="approval-toggle">
@@ -202,7 +203,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         {action === "shell" && interaction.cwd && displayPath(interaction.cwd, root) !== "." && <p className="approval-meta">{tr("web.approval.in_folder", { path: displayPath(interaction.cwd, root) })}</p>}
         {action === "shell" && host && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
         {action === "shell" && !host && sandboxPaths.length > 0 && <div className="sandbox-scope">
-          <span title={tr("web.sandbox.scope_note")}>{tr("web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
+          <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
         {interaction.preview && !interaction.publication && <details className="permission-preview approval-preview" open={action === "file_write"}>

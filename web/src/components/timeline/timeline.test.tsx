@@ -450,6 +450,17 @@ describe("real timeline projection", () => {
     await waitFor(() => expect(addGrant).toHaveBeenCalledWith("s", { kind: "directory", path: "/outside", operations: ["file_read"] }, "session", "v1"));
   });
 
+  it("says that a blocked path holds credentials and opens just that file", async () => {
+    vi.spyOn(api, "grants").mockResolvedValue({ version: "v1" } as never);
+    const addGrant = vi.spyOn(api, "addGrant").mockResolvedValue({} as never);
+    const data = { returncode: 1, output: "cat: /home/me/.npmrc: Operation not permitted\n", sandbox_denial: {
+      path: "/home/me/.npmrc", credential: true, reads_openly: true, grant_directory: "", grant_file: "/home/me/.npmrc", grant_write_directory: "", readable: ["/work"], writable: ["/work"] } };
+    render(toolCardFromState({ call_id: "c", name: "shell", phase: "failed", arguments: { command: "cat ~/.npmrc" }, data }, "s"));
+    expect(screen.getByText(/holds credentials|存放凭据/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /read-only|只读/ }));
+    await waitFor(() => expect(addGrant).toHaveBeenCalledWith("s", { kind: "file", path: "/home/me/.npmrc", operations: ["file_read"] }, "session", "v1"));
+  });
+
   it("grants a directory read-write when the sandbox blocked a write", async () => {
     vi.spyOn(api, "grants").mockResolvedValue({ version: "v1" } as never);
     const addGrant = vi.spyOn(api, "addGrant").mockResolvedValue({} as never);

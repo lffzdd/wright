@@ -18,6 +18,13 @@ def choice_text(choice: dict[str, Any]) -> tuple[str, str, str]:
     return label, scope, lifetime
 
 
+def shell_note_code(prompt: dict[str, Any]) -> str:
+    """Which sentence tells what an approved command can reach."""
+    if prompt.get("execution_mode") == "host":
+        return "permission.host_shell_note"
+    return "permission.shell_note_open" if prompt.get("sandbox_reads_openly") else "permission.shell_note"
+
+
 def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
     """Name and value of everything there is to know before answering.
 
@@ -27,8 +34,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
     subject, command, cwd = text.get("subject", ""), text.get("command", ""), text.get("cwd", "")
     boundary = text.get("shell_note", "")
     if boundary:
-        host = text.get("execution_mode") == "host"
-        boundary = present("permission.host_shell_note" if host else "permission.shell_note", {"cwd": cwd}, fallback=boundary)
+        boundary = present(shell_note_code(payload), {"cwd": cwd}, fallback=boundary)
     targets = "; ".join(str(target) for target in payload.get("targets") or ())
     publication = payload.get("publication")
     preview = publication_lines(publication) if publication else text.get("preview", "")

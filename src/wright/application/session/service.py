@@ -40,6 +40,7 @@ from ..workspace.change_lock import ChangeBusyError, change_operation
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.references import capture_turn_references, split_captures
+from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
 from .history_projection import project_history, seed_ids
 from .runner import RuntimeShutdown, SessionRunner
@@ -925,6 +926,15 @@ class SessionService:
         self._require_accepting_input()
         set_session_effort(self.runtime, effort)
         return self.summary()
+
+    def opened_paths(self) -> list[dict[str, Any]]:
+        return opened_paths(self)
+
+    def open_path(self, path: str, *, write: bool = False) -> dict[str, Any]:
+        return open_path(self, path, write=write)
+
+    def close_path(self, path: str) -> dict[str, Any]:
+        return close_path(self, path)
 
     def mcp_servers(self) -> list[dict[str, Any]]:
         """Configured MCP servers as this conversation sees them."""

@@ -45,6 +45,16 @@ Under **Settings → Permissions → Auto review** you can describe places you t
 
 Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
+On macOS and Linux, sandboxed commands can read most files on your computer, including those outside the project. Read-only commands do so without asking. They cannot read:
+
+- **Credentials**, such as `~/.ssh`, `~/.aws`, `~/.npmrc`, keychains, browser data and shell history.
+- **`.env` files** outside the project.
+- **Wright's own files** in `~/.wright`.
+
+If a task needs one of your credentials, allow it by name. Use the button on the failed command, the **Permissions** tab of the session, or `/allow ~/.npmrc` in a terminal. `/allow` lists what you allowed, and `/allow remove ~/.npmrc` takes it back. Allowing a folder above it, such as your home folder, does not include the credentials inside. To close other places, add a deny rule. On Windows, commands can read only the project and the folders you approved.
+
+Wright recognizes credentials by their usual locations. A key you keep elsewhere is an ordinary file to it. On Linux, a `.env` file deep in your folders can also be missed.
+
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
 A server the agent starts for you, such as a development server, needs approval for its port. The agent can then [open its pages](browser.md).

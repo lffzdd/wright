@@ -13,6 +13,7 @@ from typing import Any
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..i18n import present, t, tool_error_text
+from ..rendering.permission import shell_note_code
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
@@ -236,11 +237,7 @@ def permission_text(prompt: Json) -> str:
     if prompt.get("cwd"):
         parts.append(t("acp.directory", cwd=prompt["cwd"]))
     if prompt.get("command"):
-        if prompt.get("execution_mode") == "host":
-            code = "permission.host_shell_note"
-        else:
-            code = "permission.shell_note"
-        parts.append(present(code, {"cwd": prompt.get("cwd", "")}, fallback=str(prompt.get("shell_note") or "")))
+        parts.append(present(shell_note_code(prompt), {"cwd": prompt.get("cwd", "")}, fallback=str(prompt.get("shell_note") or "")))
     if prompt.get("risk_flags"):
         parts.append(t("acp.risk", risk=", ".join(map(str, prompt["risk_flags"]))))
     for choice in prompt.get("choices") or ():

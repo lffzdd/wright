@@ -98,6 +98,8 @@ execute_command_tool = Tool(
         "(HTTP_PROXY/HTTPS_PROXY/ALL_PROXY are set): hosts allowed by rule connect, unknown hosts are "
         "asked about while the command runs in the foreground and otherwise refused and listed in "
         "network_denials. Programs that ignore proxy settings have no network. "
+        "There, commands can also read files outside the workspace, except credentials such as ~/.ssh and "
+        "other projects' .env files; the user can allow one of those by name. "
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
         "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "

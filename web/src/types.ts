@@ -209,6 +209,8 @@ export type Interaction = {
   execution_mode?: ExecutionMode;
   sandbox_readable?: string[];
   sandbox_writable?: string[];
+  /** Everything but credentials can be read, not only `sandbox_readable`. */
+  sandbox_reads_openly?: boolean;
   publication?: Publication;
   choices?: Array<{
     id: string;

@@ -205,6 +205,11 @@ class PermissionService:
             for rule in (*settings.allow, *records)
             if rule.kind == "directory" and "file_write" in rule.operations
         )
+        files = tuple(
+            Path(rule.display_target(str(session.workspace_dir)))
+            for rule in (*settings.allow, *records)
+            if rule.kind == "file" and rule.exact and rule.tool_name == "*" and "file_read" in rule.operations
+        )
         # Files are compared in the spelling the disk has; a saved session may have another.
         scope = AccessScope(
             resolved(session.workspace_dir),
@@ -213,6 +218,7 @@ class PermissionService:
             resolved(session.project_root or session.workspace_dir),
             writable,
             self._temporary(session, protected),
+            files,
         )
         payload = {
             "session_revisions": session_versions,

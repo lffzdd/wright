@@ -604,6 +604,7 @@ class PermissionResolver:
                                if rule.kind in {"file", "directory"} and rule.tool_name in {"*", tool_name}),
             origin=str(scope.origin),
             temporary=str(scope.temporary[0]) if scope.temporary else "",
+            shell_files=tuple(ExecutionPath(cwd.environment_id, str(path)) for path in scope.files),
             listen_ports=_listen_ports(access),
         )
         return PermissionResolution(

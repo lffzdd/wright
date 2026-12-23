@@ -298,38 +298,45 @@ export function PlainOutput({ body, failed, structured, live }: {
 
 export type SandboxDenial = {
   path: string; grant_directory: string; grant_write_directory?: string; readable: string[]; writable: string[];
+  /** A sign-in or key, kept from commands until the user opens this one place. */
+  credential?: boolean; grant_file?: string; reads_openly?: boolean;
 };
 
 export function SandboxDenialHint({ denial, sessionId }: { denial: SandboxDenial; sessionId?: string }) {
   const tr = useT();
   const [state, setState] = useState<"idle" | "busy" | "granted" | "failed">("idle");
   const [wrote, setWrote] = useState(false);
-  const readDirectory = denial.grant_directory;
+  const readPath = denial.grant_directory || denial.grant_file || "";
   const writeDirectory = denial.grant_write_directory ?? "";
   const grant = (write: boolean) => {
     if (!sessionId) return;
-    const path = write ? writeDirectory : readDirectory;
+    const path = write ? writeDirectory : readPath;
+    const kind = !write && denial.grant_file ? "file" : "directory";
     setState("busy");
     setWrote(write);
     api.grants(sessionId)
-      .then((grants) => api.addGrant(sessionId, { kind: "directory", path, operations: write ? ["file_read", "file_write"] : ["file_read"] }, "session", grants.version))
+      .then((grants) => api.addGrant(sessionId, { kind, path, operations: write ? ["file_read", "file_write"] : ["file_read"] }, "session", grants.version))
       .then(() => setState("granted"), () => setState("failed"));
   };
+  let why = denial.path ? "web.sandbox.denied_path" : "web.sandbox.denied";
+  if (denial.credential) why = "web.sandbox.denied_credential";
   const offer = sessionId && state !== "granted";
   return <div className="sandbox-denial" role="status">
-    <p>{tr(denial.path ? "web.sandbox.denied_path" : "web.sandbox.denied", { path: denial.path })}</p>
-    <p className="mono">{tr("web.sandbox.scope_read", { paths: denial.readable.join(", ") })}</p>
-    {offer && (readDirectory || writeDirectory) && <div className="sandbox-denial-actions">
-      {readDirectory && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(false)}>
-        {tr(state === "busy" && !wrote ? "web.submitting" : "web.sandbox.grant_read", { path: readDirectory })}
+    <p>{tr(why, { path: denial.path })}</p>
+    {!denial.credential && <p className="mono">{denial.reads_openly
+      ? tr("web.sandbox.scope_write", { paths: denial.writable.join(", ") })
+      : tr("web.sandbox.scope_read", { paths: denial.readable.join(", ") })}</p>}
+    {offer && (readPath || writeDirectory) && <div className="sandbox-denial-actions">
+      {readPath && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(false)}>
+        {tr(state === "busy" && !wrote ? "web.submitting" : "web.sandbox.grant_read", { path: readPath })}
       </button>}
       {writeDirectory && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(true)}>
         {tr(state === "busy" && wrote ? "web.submitting" : "web.sandbox.grant_write", { path: writeDirectory })}
       </button>}
     </div>}
-    {state === "granted" && <p>{tr(wrote ? "web.sandbox.granted_write" : "web.sandbox.granted", { path: wrote ? writeDirectory : readDirectory })}</p>}
+    {state === "granted" && <p>{tr(wrote ? "web.sandbox.granted_write" : "web.sandbox.granted", { path: wrote ? writeDirectory : readPath })}</p>}
     {state === "failed" && <p className="form-error" role="alert">{tr("web.sandbox.grant_failed")}</p>}
-    <p className="hint">{tr("web.sandbox.denied_host")}</p>
+    {!denial.credential && <p className="hint">{tr("web.sandbox.denied_host")}</p>}
   </div>;
 }
 

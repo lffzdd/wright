@@ -10,6 +10,7 @@ import socket
 import struct
 import subprocess
 import sys
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache
@@ -19,15 +20,24 @@ from tempfile import TemporaryDirectory
 from ...core.local_ports import listen_on_loopback
 from ...domain.gateway.runtime_protocols import EgressDecider
 from ...domain.gateway.runtime_types import ExecutionPath
+from ...domain.policy.permission.credentials import (
+    ENV_FILE,
+    ENV_TEMPLATE,
+    SHELL_READS_OPENLY,
+)
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from .egress_proxy import open_tcp_lease, open_unix_lease
 from .sandbox_profile import (
     SandboxUnavailable,
     ancestors_within,
+    authorized_files,
     clean_environment,
+    closed_places,
+    env_files,
     git_control_paths,
     profile_paths,
     runtime_roots,
+    tool_environment,
 )
 from .shell_script import bash_launch_script
 
@@ -126,26 +136,54 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     program = _provider()
     readable, writable = profile_paths(grant)
     argv = [program, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-            "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    if egress is not None or not grant.network_enabled:
-        argv += ["--unshare-net"]
-    for root in runtime_roots():
-        argv += ["--ro-bind", str(root), str(root)]
-    for file in ("/etc/ld.so.cache", "/etc/resolv.conf", "/etc/hosts", "/etc/ssl"):
-        if Path(file).exists():
-            argv += ["--ro-bind", file, file]
-    for root in readable:
-        argv += ["--ro-bind", str(root), str(root)]
-    if grant.network_enabled and egress is None:
-        # Without the socket filter a command could reach the sockets that
-        # other programs keep in the shared /tmp; it gets a private one.
+            "--new-session", "--die-with-parent", "--cap-drop", "ALL"]
+    direct = grant.network_enabled and egress is None
+    if direct:
+        # Without the socket filter a command could reach the sockets that other
+        # programs keep in the shared /tmp and elsewhere. It gets a private /tmp
+        # and sees only what its tools need.
         writable = [root for root in writable if root != Path("/tmp")]
-    for root in writable:
-        argv += ["--bind", str(root), str(root)]
+        argv += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *_needed_mounts()]
+        roots, places = [*readable, *writable, *authorized_files(grant)], ()
+        covered: list[Path] = [Path("/")]
+        opened: tuple[Path, ...] = ()
+    else:
+        argv += ["--unshare-net", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"]
+        # Sockets of running programs live here; NixOS also keeps its programs here.
+        covered = [Path(path) for path in ("/tmp", "/run") if Path(path).is_dir()]
+        for path in covered:
+            argv += ["--tmpfs", str(path)]
+        if Path("/run/current-system").exists():
+            argv += ["--ro-bind", "/run/current-system", "/run/current-system"]
+        closed = closed_places(grant)
+        places, opened = tuple(path for path in closed.places if path.exists()), closed.opened
+        roots = [path for path in (*readable, *writable, *authorized_files(grant)) if path not in opened]
+    def bind(paths):
+        for path in paths:
+            argv.extend(("--bind" if path in writable else "--ro-bind", str(path), str(path)))
+    bind(roots)
+    locked: list[Path] = []
+    if places:
+        unreadable = scratch / "unreadable"
+        unreadable.touch(mode=0o000)
+        for path in (*places, *env_files(grant)):
+            if any(path.is_relative_to(place) for place in locked) or not _shown(path, roots, covered):
+                continue
+            if path.is_dir():
+                argv += ["--tmpfs", str(path)]
+                locked.append(path)
+            else:
+                argv += ["--ro-bind", str(unreadable), str(path)]
+        bind(opened)
+    covered += locked
+    shown = [*roots, *opened]
     for root in runtime_roots():
-        argv += ["--ro-bind", str(root), str(root)]
-    for root in grant.shell_readonly:
-        argv += ["--ro-bind", root.value, root.value]
+        if direct or any(root.is_relative_to(path) for path in writable):
+            argv += ["--ro-bind", str(root), str(root)]
+    for readonly in grant.shell_readonly:
+        # Elsewhere everything is read-only already, and a mount needs a place to be.
+        if any(Path(readonly.value).is_relative_to(path) for path in shown):
+            argv += ["--ro-bind", readonly.value, readonly.value]
     controls = [path for path in git_control_paths(grant) if path.exists()]
     # A mount point cannot be renamed, so a repository's folder cannot be swapped
     # for another one whose settings are not protected.
@@ -153,15 +191,20 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         argv += ["--bind", str(folder), str(folder)]
     for path in controls:
         argv += ["--ro-bind", str(path), str(path)]
-    hidden = []
+    hidden: list[Path] = []
     for blocked in sorted(grant.blocked_paths, key=lambda item: len(Path(item.value).parts)):
         path = Path(blocked.value)
-        if any(path == root or path.is_relative_to(root) for root in hidden):
+        if any(path.is_relative_to(root) for root in hidden):
             continue
-        if any(path == root or path.is_relative_to(root) for root in (*readable, *writable)):
+        granted = any(path.is_relative_to(root) for root in shown)
+        if granted if direct else granted or (path.exists() and _shown(path, shown, covered)):
             argv += ["--tmpfs", str(path), "--remount-ro", str(path)] if path.is_dir() else ["--ro-bind", "/dev/null", str(path)]
             hidden.append(path)
-    argv += ["--bind", str(scratch), str(scratch), "--chdir", grant.cwd.value]
+    argv += ["--bind", str(scratch), str(scratch)]
+    # Last, since the mounts inside these folders have to be made first.
+    for path in locked:
+        argv += ["--remount-ro", str(path)]
+    argv += ["--chdir", grant.cwd.value]
     script = bash_launch_script(command, scratch, cwd_file)
     shell = ["/bin/bash", "--noprofile", "--norc", "-c", script]
     if egress is not None:
@@ -171,9 +214,30 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     return [*argv, "--", *shell]
 
 
+def _needed_mounts() -> list[str]:
+    """The least a command starts with: installed programs and a few system files."""
+    argv = []
+    files = (Path(path) for path in ("/etc/ld.so.cache", "/etc/resolv.conf", "/etc/hosts", "/etc/ssl"))
+    for path in (*runtime_roots(), *(file for file in files if file.exists())):
+        argv += ["--ro-bind", str(path), str(path)]
+    return argv
+
+
+def _shown(path: Path, roots: Iterable[Path], covered: Iterable[Path]) -> bool:
+    """Whether a path is visible: the nearest mount above it shows it rather than hides it."""
+    def nearest(places):
+        return max((len(place.parts) for place in places if path.is_relative_to(place)), default=0)
+    return nearest(roots) >= nearest(covered)
+
+
 def _interpreter() -> str:
     # The real interpreter, not a venv shim: its prefix is a read-only runtime root.
     return os.path.realpath(sys.executable)
+
+
+# Seatbelt lets a rule for one operation win over a rule for a whole family,
+# whichever comes last. Rules that must override each other name the same ones.
+_READ = "file-read* file-read-data file-read-xattr"
 
 
 def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
@@ -188,25 +252,31 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     scratch = scratch.resolve()
     profile = ['(version 1)', '(deny default)', '(allow process-fork process-exec)',
                '(allow signal (target same-sandbox))', '(allow sysctl-read)', '(allow file-read-metadata)', '(allow mach-lookup (global-name "com.apple.system.logger"))']
-    # dyld's libignition opens the root directory to locate the system cryptex.
-    # A literal match allows that directory (including listing), never its children.
-    profile.append('(allow file-read-data (literal "/"))')
-    for path in (*runtime, *readable):
-        profile.append(f'(allow file-read* (subpath {quote(path)}))')
-    for path in (*writable, scratch):
-        profile.append(f'(allow file-read* file-write* (subpath {quote(path)}))')
-    # Python's mimetypes, and with it many web projects, opens mime.types on import
-    # and stops when it exists but cannot be read. The hosts file is what resolves
-    # "localhost" here: the system's DNS service stays blocked, it could carry data out.
-    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/apache2/mime.types",
-                 "/private/etc/hosts"):
-        profile.append(f'(allow file-read* (literal {quote(path)}))')
-    # System TLS configuration and CA certificates (Linux binds /etc/ssl too);
-    # without them TLS clients abort before any connection.
-    profile.append('(allow file-read* (subpath "/private/etc/ssl"))')
-    # /usr/share/zoneinfo and /etc/localtime are links into this directory.
-    profile.append('(allow file-read* (subpath "/private/var/db/timezone"))')
+    # The last matching rule decides, so what is open comes first and each limit after it.
+    # Tools read from all over the computer; writing and the network are what is confined.
+    profile.append('(allow file-read*)')
+    # Devices include other programs' terminals, where passwords are typed.
+    profile.append('(deny file-read-data (subpath "/dev"))')
+    for path in ("/dev", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
+        profile.append(f'(allow {_READ} (literal {quote(path)}))')
+    profile.append(f'(allow {_READ} (subpath "/dev/fd"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
+    # A folder may be called .env too: an old virtual environment.
+    profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")))')
+    profile.append(f'(allow file-read-data (regex #"/{ENV_TEMPLATE}$"))')
+    closed = closed_places(grant)
+
+    def allow(path):
+        access = f"{_READ} file-write*" if path in writable else _READ
+        profile.append(f'(allow {access} (subpath {quote(path)}))')
+    for path in (*readable, *writable, *authorized_files(grant)):
+        allow(path)
+    # Names and dates stay visible, or every listing of a home folder would fail.
+    for path in closed.places:
+        profile.append(f'(deny file-read-data file-read-xattr file-write* (subpath {quote(path)}))')
+    for path in closed.opened:
+        allow(path)
+    profile.append(f'(allow {_READ} file-write* (subpath {quote(scratch)}))')
     for path in runtime:
         profile.append(f'(deny file-write* (subpath {quote(path)}))')
     for path in grant.shell_readonly:
@@ -214,10 +284,11 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     for path in git_control_paths(grant):
         profile.append(f'(deny file-write* (subpath {quote(path)}))')
     for path in grant.blocked_paths:
-        profile.append(f'(deny file-read* file-write* (subpath {quote(path.value)}))')
+        profile.append(f'(deny {_READ} file-write* (subpath {quote(path.value)}))')
     # Seatbelt rules follow paths, so a renamed parent would carry a boundary
     # out of its rule. Children of these directories remain writable.
-    bounded = (*(Path(item.value) for item in (*grant.shell_readonly, *grant.blocked_paths)), *git_control_paths(grant))
+    bounded = (*(Path(item.value) for item in (*grant.shell_readonly, *grant.blocked_paths)), *git_control_paths(grant),
+               *closed.places)
     parents = dict.fromkeys(parent for path in bounded for parent in ancestors_within(path.parent, [*writable, scratch]))
     for path in parents:
         profile.append(f'(deny file-write* (literal {quote(path)}))')
@@ -309,7 +380,8 @@ def _spawn(argv, cwd, env, *, pass_fds=()):
 def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
     env = clean_environment()
     temporary = temporary or str(scratch)
-    # Homebrew git reads <prefix>/etc/gitconfig, which stays outside the sandbox on purpose.
+    # Homebrew git reads <prefix>/etc/gitconfig, which can hold credentials or name programs to run.
+    env.update(tool_environment() if SHELL_READS_OPENLY else {})
     env.update(HOME=str(scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
     return env
 

@@ -29,6 +29,7 @@ _IMMEDIATE = {
     "/effort": "effort",
     "/mode": "mode",
     "/permission": "permission",
+    "/allow": "allow",
     "/ref": "reference",
     "/doc": "document",
     "/rewind": "rewind",
@@ -102,6 +103,8 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
         if action.argument not in {"default", "acceptEdits", "auto", "bypass", "plan"}:
             raise ValueError("permission must be default, acceptEdits, auto, bypass, or plan")
         return service.set_execution_policy(permission_mode=action.argument)
+    if action.name == "allow":
+        return _allow(service, action.argument)
     if action.name == "reference":
         if not action.argument:
             return {"references": service.staged_references()}
@@ -122,6 +125,22 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
             "fixed": True,
         }
     raise ValueError(f"unsupported control {action.name}")
+
+
+def _allow(service: Any, argument: str) -> dict[str, Any]:
+    """List what is open outside the project, or open one file or folder for this session, or close it again."""
+    if not argument:
+        return {"opened": service.opened_paths()}
+    verb, _, path = argument.partition(" ")
+    if verb not in {"write", "remove"}:
+        verb, path = "read", argument
+    path = path.strip()
+    if not path:
+        raise ValueError("use /allow, /allow PATH, /allow write PATH or /allow remove PATH")
+    path = os.path.expanduser(path)
+    if verb == "remove":
+        return {"closed": service.close_path(path)}
+    return {"allowed": service.open_path(path, write=verb == "write")}
 
 
 def _mcp(service: Any, argument: str) -> dict[str, Any]:

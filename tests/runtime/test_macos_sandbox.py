@@ -52,9 +52,8 @@ def test_macos_probe_runs_real_profile_with_temporary_authority(monkeypatch):
     assert "/usr/bin/true" not in arguments[7]
     assert observed["command"].startswith("/usr/bin/true\n")
     assert '(deny default)' in arguments[2]
-    assert '(allow file-read-data (literal "/"))' in arguments[2]
-    assert '(subpath "/")' not in arguments[2]
-    assert '(allow file-read*)' not in arguments[2]
+    assert '(allow file-read*)' in arguments[2]
+    assert '(allow file-write*)' not in arguments[2]
     assert '(allow network*)' not in arguments[2]
     grant = observed["grant"]
     assert grant.shell_readable == grant.shell_writable == (grant.cwd,)
@@ -95,12 +94,11 @@ def test_macos_profile_resolves_runtime_and_scratch_without_retargeting_grants(t
         alias, target = roots[name]
         assert str(alias) not in profile
         assert str(target) in profile
-    assert f'(allow file-read* (subpath {json.dumps(str(roots["runtime"][1]))}))' in profile
     assert f'(deny file-write* (subpath {json.dumps(str(roots["runtime"][1]))}))' in profile
     assert str(unapproved) not in profile
-    assert f'(allow file-read* file-write* (subpath {json.dumps(str(workspace_alias))}))' in profile
+    assert f'(allow {sandbox._READ} file-write* (subpath {json.dumps(str(workspace_alias))}))' in profile
     assert f'(deny file-write* (subpath {json.dumps(str(roots["readonly"][0]))}))' in profile
-    assert f'(deny file-read* file-write* (subpath {json.dumps(str(workspace_alias / "secret"))}))' in profile
+    assert f'(deny {sandbox._READ} file-write* (subpath {json.dumps(str(workspace_alias / "secret"))}))' in profile
 
 
 def test_runtime_roots_cover_homebrew_libraries_but_not_its_state(tmp_path, monkeypatch):
@@ -212,11 +210,11 @@ print(json.dumps(results))
     assert process.returncode == 0, stdout
     assert json.loads(stdout) == {
         "root_directory": True,
-        "outside_read": False,
+        "outside_read": True,
         "outside_write": False,
         "protected_read": False,
         "protected_write": False,
-        "system_child_read": False,
+        "system_child_read": True,
         "network_connection": False,
     }
     assert outside.read_text() == "outside"

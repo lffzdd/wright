@@ -25,6 +25,11 @@ pytestmark = pytest.mark.native_sandbox
 proxy_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the all-or-nothing network switch")
 
 
+# Windows opens only the granted folders. On Linux pytest's folders are in /tmp,
+# of which every command has its own.
+READS_OUTSIDE = sys.platform == "darwin"
+
+
 @pytest.fixture
 def sandbox(tmp_path):
     if os.getenv("WRIGHT_SANDBOX_INTEGRATION") != "1":
@@ -123,13 +128,14 @@ print(json.dumps(result))
     code, output, _ = run_script(sandbox, body)
     assert code == 0, output
     result = json.loads(output.strip().splitlines()[-1])
-    assert result == {"read": resource == "readonly", "write": False}, output
+    assert result == {"read": resource == "readonly" or (resource == "outside" and READS_OUTSIDE), "write": False}, output
     assert not destination.exists()
     assert (workspace / "test.py").exists()
 
 
 def test_symlink_or_junction_cannot_escape(sandbox):
-    _, _, workspace, outside, *_ = sandbox
+    _, _, workspace, _, protected, _ = sandbox
+    outside = protected
     (outside / "data").write_text("secret", encoding="utf-8")
     link = workspace / "link"
     if sys.platform == "win32":
@@ -142,8 +148,8 @@ def test_symlink_or_junction_cannot_escape(sandbox):
 
 
 def test_socket_capability_is_independent_of_file_isolation(sandbox):
-    _, _, _, outside, *_ = sandbox
-    secret = outside / "secret"
+    _, _, _, _, protected, _ = sandbox
+    secret = protected / "secret"
     secret.write_text("hidden", encoding="utf-8")
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))

@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import posixpath
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 
+from wright.application.permission import workflow
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.execution import ExecutionPath
@@ -50,6 +52,7 @@ class FixturePaths:
         )
 
 
+@patch.object(workflow, "SHELL_READS_OPENLY", True)  # as on macOS and Linux, wherever this runs
 def permission_fixtures() -> dict:
     prompts = {}
     for name, tool, arguments in (

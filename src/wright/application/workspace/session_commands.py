@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...common.errors import coded
 from ..permission.resources import GrantError
 from ..permission.service import PermissionConflict
 from ..session_runtime.errors import SessionServiceError
@@ -43,6 +44,38 @@ def add_grant(service: Any, resource: dict[str, Any], *, lifetime: str, expected
     except (GrantError, TypeError, ValueError, OSError) as exc:
         raise SessionServiceError(str(exc)) from exc
     return session_grants(service)
+
+
+def opened_paths(service: Any) -> list[dict[str, Any]]:
+    """Files and folders outside the project that rules open to every tool and to sandboxed commands."""
+    return [
+        {"id": row["id"], "path": row["target"], "write": "file_write" in row["operations"], "lifetime": row["lifetime"]}
+        for row in session_grants(service)["grants"]
+        if row["resource_kind"] in {"file", "directory"} and row["tool"] == "*"
+    ]
+
+
+def open_path(service: Any, path: str, *, write: bool = False) -> dict[str, Any]:
+    """Authorize one existing file or folder for this session."""
+    backend = service.runtime.agent.executor.backend
+    resolved = backend.resolve_path(path)
+    kind = backend.metadata(resolved).kind
+    if kind not in {"file", "directory"}:
+        raise coded(SessionServiceError(f"no such file or folder: {path}"), "error.allow_missing", path=path)
+    add_grant(service, {"kind": kind, "path": resolved.value, "operations": ["file_read", *(["file_write"] if write else [])]},
+              lifetime="session", expected_version=session_grants(service)["version"])
+    return {"path": resolved.value, "write": write}
+
+
+def close_path(service: Any, path: str) -> dict[str, Any]:
+    """Take back what :func:`open_path` authorized."""
+    resolved = service.runtime.agent.executor.backend.resolve_path(path).value
+    rows = [row for row in opened_paths(service) if row["path"] == resolved and row["lifetime"] == "session"]
+    if not rows:
+        raise coded(SessionServiceError(f"{resolved} is not allowed for this session"), "error.allow_unknown", path=resolved)
+    for row in rows:
+        revoke_grant(service, row["id"], source="session", expected_version=session_grants(service)["version"])
+    return {"path": resolved}
 
 
 def revoke_grant(service: Any, rule_id: str, *, source: str, expected_version: str) -> dict[str, Any]:

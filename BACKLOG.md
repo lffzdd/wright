@@ -114,6 +114,12 @@
 - 什么时候做：第二批
 - 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
 
+### 沙箱里的工具下载不跨命令保留
+- 现状：每条命令的 `HOME` 是临时的，npm、uv 等下载的缓存用完就没了，下一条命令要重新下载。Rust 和 Go 能用本机已下载的，但新的 crate 写不进 `~/.cargo`
+- 为什么没做：缓存放哪里、由谁清理、会话之间能否共用（一个会话能改另一个会话要执行的包）需要单独设计
+- 什么时候做：用户反映装依赖慢，或频繁遇到缓存写入被拒时
+- 相关：`src/wright/infrastructure/runtime/sandbox_profile.py` 的 `tool_environment`
+
 ### 沙箱里的命令连不到自己启动的服务
 - 现状：Agent 启动服务后，用 `curl` 或测试脚本去连这个端口会被沙箱拒绝，只能用浏览器工具检查，或在 `browser_eval` 里用 `fetch()` 发请求
 - 为什么没做：这会放宽沙箱，需要用户先同意。做法可以是只放行本会话正在运行、已经批准过的端口
@@ -526,7 +532,7 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 相关：`src/wright/infrastructure/ipc/windows.py`、`tests/shared_sessions/`
 
 ### `settings.json` 和 `providers.json` 不在固定保护名单里
-- 现状：平时沙箱命令看不到 `~/.wright`，文件工具改它们会先问用户。只有用户把整个主目录授权给会话读写时，沙箱命令才能直接改，例如放宽 `auto_mode.allow`
+- 现状：平时沙箱命令看不到 `~/.wright`，文件工具改它们会先问用户。macOS 和 Linux 上授权整个主目录也不包括 `~/.wright`，要授权 `~/.wright` 本身；Windows 上授权整个主目录后，沙箱命令能直接改，例如放宽 `auto_mode.allow`
 - 为什么没做：放进 `protected_permission_paths` 后，用户让 Agent 改 Wright 设置时会被直接拒绝，而不是询问。这改变现有权限行为，要用户决定
 - 什么时候做：用户确认后；也可以只对 Shell 禁止，文件工具仍询问
 - 相关：`src/wright/infrastructure/config/permission_store.py`

@@ -85,6 +85,8 @@ class InvocationGrant:
     publication: Publication | None = None
     # The session's temporary folder, which commands get as TMPDIR.
     temporary: str = ""
+    # Files authorized by name; see ``AccessScope.files``.
+    shell_files: tuple[ExecutionPath, ...] = ()
     # Ports of this computer the command may listen on.
     listen_ports: tuple[int, ...] = ()
 
@@ -163,6 +165,8 @@ class PermissionPrompt:
     risk_level: Literal["review", "elevated"] = "review"
     sandbox_readable: tuple[str, ...] = ()
     sandbox_writable: tuple[str, ...] = ()
+    # Everything but credentials can be read, not only ``sandbox_readable``.
+    sandbox_reads_openly: bool = False
     # A push or pull request in structured form; ``preview`` has the same as text.
     publication: Mapping[str, object] | None = None
 
@@ -189,6 +193,7 @@ class PermissionPrompt:
             "risk_level": self.risk_level,
             "sandbox_readable": list(self.sandbox_readable),
             "sandbox_writable": list(self.sandbox_writable),
+            "sandbox_reads_openly": self.sandbox_reads_openly,
         }
         if self.publication is not None:
             payload["publication"] = dict(self.publication)
