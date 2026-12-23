@@ -1301,6 +1301,9 @@ class SessionService:
     def close(self, *, wait_timeout: float | None = None) -> bool:
         if self.runner.state == "closed":
             return True
+        agent = getattr(self.runtime, "agent", None)
+        if agent is not None and not self.runtime.cancellation_event.is_set():
+            agent.closing = True
         self.runtime.cancellation_event.set()
         self._cancel_interactions(close=True)
         # A close is not a request to run the rest of a now-detached queue.

@@ -13,13 +13,14 @@ def test_a_model_error_ends_the_turn_not_the_session(stack, console):
     console.new_task()
     stack.script([{"quirk": "http400"}])
     console.send("trigger an error")
-    assert "Model request failed (HTTP 400): fake bad request" in console.timeline()
+    assert "The service did not accept the request" in console.timeline()
+    assert "fake bad request" in console.timeline()
 
     stack.script([{"content": "recovered after error", "finish_reason": "stop"}])
     console.send("try again")
     text = console.timeline()
     assert "recovered after error" in text
-    assert text.index("Model request failed") < text.index("try again")
+    assert text.index("The service did not accept the request") < text.index("try again")
 
 
 def test_a_refused_key_is_explained_with_the_next_step_and_never_shown(stack, console):

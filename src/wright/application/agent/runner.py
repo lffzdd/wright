@@ -101,6 +101,8 @@ class Agent:
         self.checkpoint_store = checkpoint_store
         self.last_checkpoint_error: Exception | None = None
         self.last_error: str = ""
+        # Set when Wright is stopping, so an unfinished run is not called cancelled.
+        self.closing = False
         # The session service sets this so messages sent mid-turn reach the model.
         self.interjection_inbox: InterjectionInbox | None = None
         self._usage_observer = usage_observer
@@ -279,14 +281,20 @@ class Agent:
     def _stop_if_cancelled(self, *, record_memory: bool = True) -> bool:
         if not self._is_cancelled():
             return False
-        self.session_state.mark_cancelled()
+        # Wright going away is not the person's decision; the next start says so.
+        if self.closing and self.session_state.current_run_status() != "cancelling":
+            status, reason = "interrupted", "Wright stopped before this run finished"
+            self.session_state.mark_interrupted(error=reason)
+        else:
+            status, reason = "cancelled", "agent cancellation requested"
+            self.session_state.mark_cancelled()
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)
         if record_memory:
             self._finalize_memory(None, extract_semantic=False)
         self._checkpoint()
-        self._run_events.agent_stop("cancelled", reason="agent cancellation requested")
+        self._run_events.agent_stop(status, reason=reason)
         return True
 
     def run(
