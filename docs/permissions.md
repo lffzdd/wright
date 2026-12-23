@@ -55,6 +55,8 @@ If a task needs one of your credentials, allow it by name. Use the button on the
 
 Wright recognizes credentials by their usual locations. A key you keep elsewhere is an ordinary file to it. On Linux, a `.env` file deep in your folders can also be missed.
 
+What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use, and you can delete the folder at any time. Windows does not keep them.
+
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
 A server the agent starts for you, such as a development server, is approved like any other command. The question names its port. The agent can then [open its pages](browser.md), and its later commands can connect to it.

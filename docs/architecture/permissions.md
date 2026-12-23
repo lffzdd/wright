@@ -154,7 +154,14 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 * 命令的启动脚本、日志、终端启动文件等由 Wright 执行或信任的文件，放在同一账户文件夹的 `run/` 下，任何沙箱都不能写。系统临时目录在 `/tmp` 时改用 `/var/tmp`。文件夹是链接、属于别人或权限过宽时不使用，另建一个。
 * 临时文件夹不计入命令记忆的沙箱指纹，否则记住的命令换个会话就失效。
 
-沙箱命令的 `HOME` 是每条命令各自的临时目录。Wright 只把用户全局 Git 配置里的 `user.name` 和 `user.email` 写进去，让提交有作者；其余配置可能含凭据或要运行的程序，不带入。`RUSTUP_HOME`、`CARGO_HOME`（已有 registry 时）指向用户已安装的内容，`GOPROXY` 先查本机已下载的模块。它们都只读：要下载新的 crate，需要授权写入 `~/.cargo`，或由命令把 `CARGO_HOME` 改到临时文件夹。
+沙箱命令的 `HOME` 是每条命令各自的临时目录。Wright 只把用户全局 Git 配置里的 `user.name` 和 `user.email` 写进去，让提交有作者；其余配置可能含凭据或要运行的程序，不带入。`RUSTUP_HOME` 指向用户已安装的工具链，`GOPROXY` 先查本机已下载的模块，两者都只读。
+
+下载缓存跨命令保留（`infrastructure/runtime/command_cache.py`）：`HOME` 里的 `.npm`、`.cache`、`.cargo`、`go/pkg` 等目录链接到 `~/.wright/caches/<项目>`，一个月没用就删除。
+
+* 按项目分开，同一项目的会话和 worktree 共用。命令可以改缓存，后面的命令又会执行其中的内容，所以不能跨项目共用。
+* 用户的 `~/.cargo` 不可写。已下载的 crate 以链接提供，索引复制一份，因为 Cargo 会原地更新它；uv 安装的 Python 也以链接提供。
+* 缓存里的内容不可信：命令可能把其中的目录换成指向别处的链接。Wright 自己往里写时一律经过 `_folder`，它不跟随链接。缓存目录本身不能被移走或替换。
+* Windows 没有这项功能。
 
 批准命令只允许其启动，不扩大沙箱可访问的目录。审批卡列出可写目录，并说明凭据以外的文件可读（Windows 列出可读目录）。命令失败且输出显示系统拒绝时，结果附带 `sandbox_denial` 和说明，Web 工具卡可一键为本会话只读或可读写授权该目录（路径已可读仍失败时只给可读写；可读写不提供给顶层目录、home 目录及其上级）；路径是凭据时写明原因，并且只提供这一个文件或目录的只读授权；该判断来自输出文本，只作提示，不改变命令结果或授权。
 
@@ -181,7 +188,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 
-* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。`/private/var/db/timezone` 只读开放，供程序读取时区。
+* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
 * macOS 上命令默认可以监听 `localhost` 并连接这台电脑上的本地服务，否则会启动服务的测试都会失败。Seatbelt 分不清命令自己的服务和其他程序的服务，所以命令也能连到数据库、Docker 等；`localhost` 指这台电脑的所有地址，命令若监听 `0.0.0.0`，同一网络里的其他设备也可能连进来。关闭用户设置 `sandbox.local_servers` 后，只剩命令声明的端口和本会话已启动的服务。`sandbox.network_policy=deny` 时全部不放行，连到其他机器始终禁止。Linux 的每条命令有自己的 `localhost`，不受这项设置影响。
 * Linux：命令始终在离线网络命名空间里。启动器（`sandbox_launcher.py`，复制到命令的临时目录，由可信解释器执行）在命名空间的 `127.0.0.1:3128` 监听，派生一个转发进程，把连接转到宿主侧代理的 Unix socket；随后给自己装上 seccomp 再执行 bash。命令的新 socket 只能是 AF_INET/AF_INET6（命名空间里只有 `lo`），Unix、netlink、packet socket、io_uring、ptrace 和 `process_vm_*` 都被拒绝；转发进程不可 dump，随 shell 退出。
 * 命令环境带 `HTTP(S)_PROXY`、`ALL_PROXY=socks5h://…`、npm 代理设置和 `NODE_USE_ENV_PROXY=1`，`NO_PROXY` 只含 localhost。不读这些设置的程序没有网络。

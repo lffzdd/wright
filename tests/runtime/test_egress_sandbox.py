@@ -26,7 +26,7 @@ def test_macos_profile_reaches_only_the_proxy_port(monkeypatch, grant, tmp_path)
     profile = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd", egress_port=40123)[2]
     assert '(allow network-outbound (remote ip "localhost:40123"))' in profile
     assert "(allow network*)" not in profile and "mDNSResponder" not in profile
-    assert profile.count("network") == 1
+    assert profile.count("network") == 1 and "com.apple.trustd.agent" in profile
     legacy = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2]
     assert "(allow network*)" in legacy
 
@@ -65,7 +65,7 @@ def test_proxy_mode_never_opens_the_network_without_a_decider(monkeypatch, grant
     process, lease = sandbox.launch("true", grant, tmp_path, tmp_path / "cwd")
     argv, env = launched[0]
     assert process == "process" and lease is None
-    assert "network" not in argv[2] and "HTTPS_PROXY" not in env
+    assert "network" not in argv[2] and "trustd" not in argv[2] and "HTTPS_PROXY" not in env
 
 
 def test_egress_environment_names_the_proxy_for_common_clients():

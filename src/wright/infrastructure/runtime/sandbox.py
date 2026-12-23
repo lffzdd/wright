@@ -128,12 +128,13 @@ def sandbox_status() -> dict:
 
 def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
                egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = (),
-               reachable: tuple[int, ...] = ()) -> list[str]:
+               reachable: tuple[int, ...] = (), cache: Path | None = None) -> list[str]:
     """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network.
 
     ``listeners`` are (port, descriptor) pairs of host sockets the launcher relays to the
     command's own servers. ``reachable`` are ports of this computer that the
-    launcher offers on the command's own localhost.
+    launcher offers on the command's own localhost. ``cache`` is the project's
+    folder of downloads, which the command may write to.
     """
     program = _provider()
     readable, writable = profile_paths(grant)
@@ -177,6 +178,8 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
             else:
                 argv += ["--ro-bind", str(unreadable), str(path)]
         bind(opened)
+    if cache is not None:
+        argv += ["--bind", str(cache), str(cache)]
     covered += locked
     shown = [*roots, *opened]
     for root in runtime_roots():
@@ -243,7 +246,7 @@ _READ = "file-read* file-read-data file-read-xattr"
 
 
 def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress_port: int | None = None, local_servers: bool = False) -> list[str]:
+               egress_port: int | None = None, local_servers: bool = False, cache: Path | None = None) -> list[str]:
     program = _provider()
     readable, writable = profile_paths(grant)
     def quote(value):
@@ -279,6 +282,10 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     for path in closed.opened:
         allow(path)
     profile.append(f'(allow {_READ} file-write* (subpath {quote(scratch)}))')
+    if cache is not None:
+        profile.append(f'(allow {_READ} file-write* (subpath {quote(cache)}))')
+        # Replaced by a link, the folder itself would open another place to later commands.
+        profile.append(f'(deny file-write* (literal {quote(cache)}))')
     for path in runtime:
         profile.append(f'(deny file-write* (subpath {quote(path)}))')
     for path in grant.shell_readonly:
@@ -298,6 +305,9 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         # The egress proxy's listener for this command is the only reachable
         # endpoint; there is no DNS or other socket access.
         profile.append(f'(allow network-outbound (remote ip "localhost:{int(egress_port)}"))')
+        # Programs written in Go have macOS check certificates. The service may fetch
+        # what a certificate names, past the proxy; without it none of them connects.
+        profile.append('(allow mach-lookup (global-name "com.apple.trustd.agent"))')
     elif grant.network_enabled:
         profile.append('(allow network*)')
     if local_servers and (egress_port is not None or not grant.network_enabled):
@@ -408,7 +418,7 @@ def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
 def launch(
     command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, *,
     egress: EgressDecider | None = None, egress_setting: str = "proxy",
-    local_servers: bool = False,
+    local_servers: bool = False, cache: Path | None = None,
 ):
     """Start the command; returns ``(process, egress lease or None)``.
 
@@ -422,10 +432,10 @@ def launch(
         from .windows_sandbox import launch as windows_launch
         return windows_launch(command, grant, scratch, cwd_file), None
     if egress_mode(egress_setting) == "proxy":
-        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers)
+        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers, cache)
     argv = (
-        macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers)
-        if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file)
+        macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
+        if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file, cache=cache)
     )
     env = _sandbox_environment(scratch, grant.temporary)
     if sys.platform == "linux" and not grant.network_enabled:
@@ -438,7 +448,7 @@ def launch(
 
 
 def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-                        decider: EgressDecider | None, local_servers: bool = False):
+                        decider: EgressDecider | None, local_servers: bool = False, cache: Path | None = None):
     # In proxy mode ``network_enabled`` only tells the decider that the command
     # was approved for every public host; the sandbox itself never opens up.
     grant = replace(grant, network_enabled=False)
@@ -454,7 +464,8 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 lease = open_tcp_lease(decider)
                 port = lease.port
                 env.update(egress_environment(port))
-            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers)
+            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers,
+                              cache=cache)
             return _spawn(argv, grant.cwd.value, env), lease
         bridge = scratch / "egress"
         bridge.mkdir(mode=0o700)
@@ -463,7 +474,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
             # Offline: the same launcher and confinement, with nothing behind the bridge.
             filter_path.write_bytes(offline_socket_filter())
             with filter_path.open("rb") as descriptor:
-                argv = linux_argv(command, grant, scratch, cwd_file)
+                argv = linux_argv(command, grant, scratch, cwd_file, cache=cache)
                 if "--unshare-net" not in argv:
                     argv[1:1] = ["--unshare-net"]
                 argv[1:1] = ["--seccomp", str(descriptor.fileno())]
@@ -484,7 +495,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
             listeners.append((port, listen_on_loopback(port)))
         descriptors = tuple((port, listener.fileno()) for port, listener in listeners)
         argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher),
-                          listeners=descriptors, reachable=reachable)
+                          listeners=descriptors, reachable=reachable, cache=cache)
         return _spawn(argv, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors)), lease
     except BaseException:
         if lease is not None:

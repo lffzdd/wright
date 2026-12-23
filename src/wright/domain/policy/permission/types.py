@@ -81,6 +81,8 @@ class InvocationGrant:
     # Deny rules that also bind resources this invocation reaches on its own.
     denied_rules: tuple[PermissionRule, ...] = ()
     origin: str = ""
+    # The project the origin belongs to; another folder for a session in its own worktree.
+    project: str = ""
     # The one push or pull request this grant allows, exactly as approved.
     publication: Publication | None = None
     # The session's temporary folder, which commands get as TMPDIR.

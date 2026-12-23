@@ -593,6 +593,7 @@ class PermissionResolver:
             denied_rules=tuple(rule for rule in (self.policy.settings.deny if self.policy.settings else ())
                                if rule.kind in {"file", "directory"} and rule.tool_name in {"*", tool_name}),
             origin=str(scope.origin),
+            project=str(scope.project_root or scope.origin),
             temporary=str(scope.temporary[0]) if scope.temporary else "",
             shell_files=tuple(ExecutionPath(cwd.environment_id, str(path)) for path in scope.files),
             listen_ports=_listen_ports(access),

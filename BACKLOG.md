@@ -114,12 +114,6 @@
 - 什么时候做：第二批
 - 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
 
-### 沙箱里的工具下载不跨命令保留
-- 现状：每条命令的 `HOME` 是临时的，npm、uv 等下载的缓存用完就没了，下一条命令要重新下载。Rust 和 Go 能用本机已下载的，但新的 crate 写不进 `~/.cargo`
-- 为什么没做：缓存放哪里、由谁清理、会话之间能否共用（一个会话能改另一个会话要执行的包）需要单独设计
-- 什么时候做：用户反映装依赖慢，或频繁遇到缓存写入被拒时
-- 相关：`src/wright/infrastructure/runtime/sandbox_profile.py` 的 `tool_environment`
-
 ## MCP
 
 ### `-p --permission-mode bypass` 不能调用 MCP 工具

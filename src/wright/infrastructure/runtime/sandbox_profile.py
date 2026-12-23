@@ -22,6 +22,7 @@ from ...domain.policy.permission.credentials import (
     is_env_file,
 )
 from ...domain.policy.permission.types import InvocationGrant
+from .command_cache import place_link
 
 
 class SandboxUnavailable(RuntimeError):
@@ -202,7 +203,7 @@ def authorized_files(grant: InvocationGrant) -> tuple[Path, ...]:
     return tuple(path for path in paths if path.is_file() and resolved(path) == path)
 
 
-def link_authorized_credentials(scratch: Path, grant: InvocationGrant) -> None:
+def link_authorized_credentials(scratch: Path, grant: InvocationGrant, cache: Path | None = None) -> None:
     """Show credentials the user authorized where tools look for them: in a command's own home folder."""
     if not SHELL_READS_OPENLY:
         return
@@ -212,10 +213,8 @@ def link_authorized_credentials(scratch: Path, grant: InvocationGrant) -> None:
         place = home / name
         real = resolved(place)
         for path in sorted(path for path in opened if _inside(path, (real,))):
-            link = scratch / name / path.relative_to(real)
-            if path.exists() and not link.exists():
-                link.parent.mkdir(parents=True, exist_ok=True)
-                link.symlink_to(path, target_is_directory=path.is_dir())
+            if path.exists():
+                place_link(scratch, cache, str(Path(name) / path.relative_to(real)), path)
 
 
 # Bubblewrap hides files, not names, so ``.env`` files have to be found first.
@@ -265,9 +264,6 @@ def tool_environment() -> dict[str, str]:
     rustup = Path(os.environ.get("RUSTUP_HOME") or home / ".rustup")
     if rustup.is_dir():
         env["RUSTUP_HOME"] = str(rustup)
-    cargo = Path(os.environ.get("CARGO_HOME") or home / ".cargo")
-    if (cargo / "registry").is_dir():
-        env["CARGO_HOME"] = str(cargo)
     modules = Path(os.environ.get("GOMODCACHE") or Path(os.environ.get("GOPATH") or home / "go") / "pkg" / "mod")
     downloads = modules / "cache" / "download"
     if downloads.is_dir():
