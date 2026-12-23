@@ -22,6 +22,11 @@ from ...domain.model.publication import (
 from ...domain.model.session.authorization import AuthorizationState
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolCall
 from ...domain.policy.permission.resolver import PermissionPolicy
+from ...domain.policy.permission.rule_names import (
+    names_a_tool,
+    rule_text,
+    suggested_rule,
+)
 from ...domain.policy.permission.scope import AccessScope, path_module
 from ...domain.policy.permission.settings import (
     PermissionConfiguration,
@@ -231,6 +236,14 @@ class PermissionService:
         ).hexdigest()
         snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings), records, scope, version, mode, interaction, states)
         return snapshot
+
+    def rules_without_effect(self, session) -> tuple[str, ...]:
+        """Deny and ask rules that name no tool: they look like protection and are none."""
+        policy = self.snapshot(session).settings
+        return tuple(
+            f"{rule_text(rule)} → {meant}" if (meant := suggested_rule(rule, effect)) else rule_text(rule)
+            for effect in ("deny", "ask") for rule in getattr(policy, effect) if not names_a_tool(rule)
+        )
 
     def temporary_folder(self, session) -> Path | None:
         """The session's own temporary folder, for its prompt."""

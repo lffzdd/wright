@@ -90,6 +90,7 @@ class SessionRunner:
         try:
             try:
                 self._settle_resumed_run()
+                self._report_rules_without_effect()
             finally:
                 self.settled.set()
             while True:
@@ -129,6 +130,25 @@ class SessionRunner:
             )
         finally:
             self._finish()
+
+    def _report_rules_without_effect(self) -> None:
+        """Tell once per opening, where the person looks, about rules they may rely on in vain."""
+        permissions = getattr(self.runtime, "permissions", None)
+        find = getattr(permissions, "rules_without_effect", None)
+        if not callable(find):
+            return
+        try:
+            rules = find(self.runtime.session_state)
+        except Exception as exc:  # Each call checks the permissions itself and says what is wrong with them.
+            logger.info("rules_without_effect failure_type=%s", type(exc).__name__)
+            return
+        if rules:
+            self.runtime.publisher.publish("system.notice", {
+                "text": f"Permission rules that do nothing, because no tool has the name they give: {'; '.join(rules)}",
+                "kind": "opening",
+                "code": "notice.rules_without_effect",
+                "params": {"rules": "; ".join(rules)},
+            })
 
     def _settle_resumed_run(self) -> None:
         """Decide what happens to a Run that a previous process left running.

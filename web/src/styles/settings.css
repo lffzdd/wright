@@ -435,6 +435,7 @@
 .permission-rule-scroll { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .permission-rule:hover { border-color: var(--border-strong); }
 .permission-rule code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-primary); overflow-wrap: anywhere; }
+.permission-rule-problem { display: block; margin-top: 2px; font-family: var(--font-sans); color: var(--text-muted); }
 
 /* ── MCP servers ── */
 /* Loom's .mcps, .mcp, .mcp-ic and .mcp-act use the shared settings controls. */

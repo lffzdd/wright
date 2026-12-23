@@ -115,8 +115,9 @@ class DisplayFold:
             self.root = None
             return
         if event.type == "turn.started":
-            # Notices belong to the turn that produced them; a new turn starts clean.
-            self.notices = []
+            # Notices belong to the turn that produced them; a new turn starts clean. One about the
+            # session's opening stays for its first turn: a message can start both at once.
+            self.notices = [{**item, "kind": "opened"} for item in self.notices if item.get("kind") == "opening"]
             self.root = {
                 "turn_id": event.turn_id,
                 "run_id": str(payload.get("run_id") or ""),

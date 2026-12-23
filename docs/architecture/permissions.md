@@ -114,6 +114,7 @@ Web 设置页的 Permissions 分区不经过会话，直接修改新会话的默
 * 新会话的 Shell 执行方式和沙箱出网方式是用户设置 `sandbox.default_execution`、`sandbox.egress`，见 [settings.md](settings.md)。改成 `host` 前界面会确认。
 * `mcp.trust_project` 决定是否启动项目 `.wright/mcp.json` 里的服务器，只能写在用户设置里，项目文件不能信任自己。开启前界面会确认。
 * 规则表列出用户层和项目层的 allow、ask、deny 规则。新增 deny 和 ask 使用现有规则文本（例如 `shell(terraform destroy*)`、`read(**/.env)`）。新增 allow 需确认类型、目标和作用域，服务端将其保存为类型化资源授权。文件和目录明确读写范围；沙箱程序授权解析实际可执行文件和参数前缀；主机授权沿用现有共享主机规则。任何非内置规则都可以删除，删除不会放行，之后由权限模式重新决定。内置 deny 规则锁定，不能删除。无法确定边界的规则（如 `web_fetch(https://x*)`）在写入前的校验中被拒绝。
+* 工具名写错的规则（如 Claude Code 写法的 `Read(.env)`，或 `mcp__github__*` 这种通配）永远匹配不上。Wright 不改写也不拒绝它，因为猜错会改变授权范围，只负责告诉用户：设置页标“未生效”并给出可能的写法，`--doctor` 逐条列出，打开会话时对 deny 和 ask 各提示一次（`-p` 写到标准错误）。判断在 `domain/policy/permission/rule_names.py`，依据是 `domain/model/tool_names.py` 的 `BUILTIN_TOOL_NAMES`，新增内置工具时要加进去，有测试检查。MCP 工具要等 server 启动才知道有哪些，所以只检查名字是否写全。
 
 闲置会话可以明确确认将本会话规则移到用户层。移动保留匹配条件，工作区相对规则固定到当前工作区的绝对路径。移除本会话规则和写入用户规则共用一个权限事务，并支持按版本撤销上一次移动。
 

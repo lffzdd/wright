@@ -31,6 +31,18 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
     "terminate_command": "shell_kill",
 }
 
+# Every tool Wright itself has, whether or not a session offers it. A permission rule for
+# another name never applies, and the person is told so.
+BUILTIN_TOOL_NAMES = frozenset({
+    "ask_user", "call_tool", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
+    "commitment_update", "create_pull_request", "create_schedule", "edit", "get_agent", "get_agent_tree",
+    "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
+    "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "pause_schedule", "read",
+    "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "tool_search", "update_plan",
+    "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
+})
+
 
 def canonical_tool_name(name: str) -> str:
     """Return the current name for ``name``; unknown names pass through."""
@@ -43,6 +55,7 @@ def legacy_tool_names(name: str) -> tuple[str, ...]:
 
 
 __all__ = [
+    "BUILTIN_TOOL_NAMES",
     "CREATE_PULL_REQUEST",
     "EDIT",
     "GIT_PUSH",

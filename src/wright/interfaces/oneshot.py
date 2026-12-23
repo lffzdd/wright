@@ -76,7 +76,7 @@ class RefusingHub(InteractionHub):
 # What went wrong on the way and may explain a wait or lost work.
 _TROUBLE = frozenset({
     "notice.model_retry", "notice.model_silent", "notice.model_reply_cut", "notice.context_overflow",
-    "notice.compaction_failing", "notice.compaction_thrashing",
+    "notice.compaction_failing", "notice.compaction_thrashing", "notice.rules_without_effect",
 })
 
 

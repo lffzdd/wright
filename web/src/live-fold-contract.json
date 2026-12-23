@@ -1,6 +1,7 @@
 {
   "events": [
     {"at": "2026-12-06T10:00:00.000000+00:00", "type": "system.notice", "payload": {"text": "From before this turn."}},
+    {"at": "2026-12-06T10:00:00.000000+00:00", "type": "system.notice", "payload": {"text": "From the opening.", "kind": "opening"}},
     {"at": "2026-12-06T10:00:00.000000+00:00", "type": "turn.started", "payload": {"prompt": "go", "message_index": 0}},
     {"at": "2026-12-06T10:00:01.000000+00:00", "type": "reasoning.delta", "payload": {"piece": "Look first."}},
     {"at": "2026-12-06T10:00:02.250900+00:00", "type": "content.delta", "payload": {"piece": "Checking."}},
@@ -50,6 +51,7 @@
       {"call_id": "k2", "phase": "running", "approval": "allow"}
     ],
     "notices": [
+      "From the opening.",
       "From this turn."
     ]
   }

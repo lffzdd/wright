@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from ...domain.gateway.permissions import PermissionRepository
 from ...domain.policy.permission.read_only import read_only_catalog
+from ...domain.policy.permission.rule_names import names_a_tool, suggested_rule
 from ...domain.policy.permission.scope import AccessScope
 from ...domain.policy.permission.settings import (
     PermissionMode,
@@ -199,6 +200,9 @@ def _row(rule: PermissionRule, effect: str) -> dict[str, Any]:
         "text": _text(rule),
         "description": rule.describe(),
         "locked": rule.source == _BUILTIN,
+        # Kept and shown, but it never applies: no tool has the name it gives.
+        "no_effect": not names_a_tool(rule),
+        "suggestion": "" if names_a_tool(rule) else suggested_rule(rule, effect),
     }
 
 

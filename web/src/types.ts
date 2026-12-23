@@ -725,6 +725,10 @@ export type PermissionRuleRow = {
   text: string;
   description: string;
   locked: boolean;
+  /** No tool has the name the rule gives, so it never applies. */
+  no_effect?: boolean;
+  /** What such a rule probably meant; empty when that is not clear. */
+  suggestion?: string;
   /** A built-in sandbox read-only allow; listed only while the switch is on. */
   read_only_command?: boolean;
 };

@@ -21,7 +21,7 @@ from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.tools.mcp_stdio import program_in
-from .settings import settings_service
+from .settings import permission_defaults, settings_service
 
 OK, WARNING, ERROR = "ok", "warning", "error"
 
@@ -65,6 +65,20 @@ def _settings(root: Path) -> Iterator[tuple[str, str]]:
         yield WARNING, str(warning)
     if not warnings:
         yield OK, "no problems in settings.json"
+
+
+def _permissions(root: Path) -> Iterator[tuple[str, str]]:
+    try:
+        rules = permission_defaults(root).describe()["rules"]
+    except (OSError, ValueError, TypeError) as exc:
+        yield ERROR, f"the permission files cannot be used: {exc}"
+        return
+    without_effect = [rule for rule in rules if rule.get("no_effect")]
+    for rule in without_effect:
+        meant = f"; did you mean {rule['suggestion']}?" if rule["suggestion"] else ""
+        yield WARNING, f"the {rule['effect']} rule {rule['text']} does nothing: no tool has that name{meant}"
+    if not without_effect:
+        yield OK, "every rule names a tool"
 
 
 def _models(root: Path) -> Iterator[tuple[str, str]]:
@@ -140,7 +154,7 @@ def _project(root: Path) -> Iterator[tuple[str, str]]:
 
 
 _CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
-    "wright": _wright, "data": _data, "settings": _settings, "model": _models,
+    "wright": _wright, "data": _data, "settings": _settings, "permissions": _permissions, "model": _models,
     "sandbox": _sandbox, "programs": _programs, "mcp": _mcp, "agents": _agents, "project": _project,
 }
 

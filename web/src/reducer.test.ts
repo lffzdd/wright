@@ -200,6 +200,14 @@ describe("UI event reducer", () => {
     expect(next.usage.cost_usd).toBe(0.12);
   });
 
+  it("keeps a notice about the opening for the first turn only", () => {
+    let next = applyEvent(state, event(1, "system.notice", { text: "a rule does nothing", kind: "opening" }));
+    next = applyEvent(next, event(2, "turn.started", { prompt: "go" }));
+    expect(next.notices.map((item) => item.text)).toEqual(["a rule does nothing"]);
+    next = applyEvent(next, event(3, "turn.started", { prompt: "more" }, "abc:2"));
+    expect(next.notices).toEqual([]);
+  });
+
   it("surfaces notices, checkpoint errors, and rejected commands", () => {
     let next = applyEvent(state, event(1, "system.notice", { text: "status output" }));
     next = applyEvent(next, event(2, "system.checkpoint_error", { error: "disk full" }));

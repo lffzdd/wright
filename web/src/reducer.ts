@@ -157,8 +157,9 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       tools: [],
       segment: 0,
     };
-    // Notices belong to the turn that produced them; a new turn starts clean.
-    next.notices = [];
+    // Notices belong to the turn that produced them; a new turn starts clean. One about the
+    // session's opening stays for its first turn: a message can start both at once.
+    next.notices = state.notices.filter((item) => item.kind === "opening").map((item) => ({ ...item, kind: "opened" }));
     next.session = { ...state.session, status: "running" };
     if (next.timeline) next.timeline = [...next.timeline, {
       id: `${event.turn_id || event.event_id}:user`, kind: "text", role: "user",

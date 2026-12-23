@@ -190,10 +190,12 @@ function RulesCard({ permissions, hasProject }: { permissions: PermissionDefault
 
 function RuleItem({ rule, onRemove }: { rule: PermissionRuleRow; onRemove: () => void }) {
   const tr = useT();
+  const noEffect = rule.suggestion ? tr("web.permissions.no_effect_meant", { rule: rule.suggestion }) : tr("web.permissions.no_effect_hint");
   const scopeTag = rule.locked ? tr("web.permissions.builtin") : tr(`web.permissions.scope.${rule.scope}`);
   return <li className={`permission-rule rule ${rule.effect}`} title={rule.description}>
     <Icon name={effectIcon(rule.effect)} size={13} />
-    <code>{rule.text}</code>
+    <code>{rule.text}{rule.no_effect && <small className="permission-rule-problem">{noEffect}</small>}</code>
+    {rule.no_effect && <Tag tone="warning">{tr("web.permissions.no_effect")}</Tag>}
     <Tag tone={rule.scope === "project" ? "accent" : "neutral"}>{scopeTag}</Tag>
     {rule.read_only_command && <Tag tone="neutral">{tr("web.permissions.sandbox_only")}</Tag>}
     {rule.locked
