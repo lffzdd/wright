@@ -833,3 +833,18 @@ def test_the_printed_address_accepts_connections_before_the_server_starts():
             _listen(port)
     finally:
         listener.close()
+
+
+def test_two_consoles_on_one_host_do_not_sign_each_other_out(tmp_path):
+    """Browsers send a host's cookies to every port, so each server names its own."""
+    jar: dict[str, str] = {}
+    clients = []
+    for port in (8001, 8002):
+        client = TestClient(create_app(FakeManager(), BootstrapAuth("secret", port=port), static_dir=tmp_path))
+        response = client.post("/api/v1/auth/exchange", json={"token": "secret"}, headers={"origin": "http://testserver"})
+        jar.update(response.cookies)
+        clients.append(client)
+    for client in clients:
+        client.cookies.clear()
+        client.cookies.update(jar)
+        assert client.get("/api/v1/project").status_code == 200

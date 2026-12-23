@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from .auth import COOKIE_NAME, BootstrapAuth
+from .auth import BootstrapAuth
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 
 
@@ -22,7 +22,7 @@ def websocket_allowed(websocket: WebSocket, auth: BootstrapAuth) -> bool:
     return (
         host in {"127.0.0.1", "localhost", "testserver"}
         and origin in expected_origins
-        and auth.valid(websocket.cookies.get(COOKIE_NAME))
+        and auth.valid(websocket.cookies.get(auth.cookie_name))
     )
 
 
