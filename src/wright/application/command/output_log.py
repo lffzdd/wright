@@ -1,17 +1,22 @@
 """Bounded output log for one command execution.
 
 The file lives in a directory the command runtime creates and deletes. Callers
-read by byte offset. The model never receives the path.
+read by byte offset. The model never receives the path,
+and the text it reads has no terminal codes.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_MAX_BYTES = 1_048_576
+# Colors, cursor movement and links: they cost the model tokens and say nothing.
+_TERMINAL_CODE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z])")
+_UNFINISHED_CODE = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?|[()])?\Z")
 
 
 @dataclass(frozen=True)
@@ -67,11 +72,11 @@ class CommandOutputLog:
         if offset > stored:
             offset = stored
         end = min(stored, offset + limit)
-        end = _utf8_boundary(raw, offset, end)
+        end = _code_boundary(raw, offset, _utf8_boundary(raw, offset, end))
         chunk = raw[offset:end]
         next_offset = None if end >= stored else end
         return OutputSlice(
-            text=chunk.decode("utf-8", errors="replace"),
+            text=_TERMINAL_CODE.sub("", chunk.decode("utf-8", errors="replace")),
             offset=offset,
             next_offset=next_offset,
             stored_bytes=stored,
@@ -93,6 +98,14 @@ def _utf8_boundary(raw: bytes, start: int, end: int) -> int:
     while end > start and raw[end] & 0xC0 == 0x80:
         end -= 1
     return end
+
+
+def _code_boundary(raw: bytes, start: int, end: int) -> int:
+    """Leave a terminal code that ``end`` would split to the next page, unless it fills this one."""
+    if end >= len(raw):
+        return end
+    code = _UNFINISHED_CODE.search(raw, start, end)
+    return code.start() if code is not None and code.start() > start else end
 
 
 __all__ = ["DEFAULT_MAX_BYTES", "CommandOutputLog", "OutputSlice"]
