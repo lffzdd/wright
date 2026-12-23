@@ -27,6 +27,8 @@ _IMMEDIATE = {
     "/status": "status",
     "/context": "context",
     "/diff": "diff",
+    "/copy": "copy",
+    "/export": "export",
     "/model": "model",
     "/effort": "effort",
     "/mode": "mode",
@@ -74,7 +76,7 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     """Perform a control against an open session.
 
     Navigation (``new``, ``resume``, ``close``, ``exit``) is returned to the
-    adapter. Stopping, answering policy, and staging references stay here.
+    adapter, which also takes text out of the terminal (``copy``, ``export``). Stopping, answering policy, and staging references stay here.
     """
 
     if action.name in {"new", "resume", "close", "exit"}:

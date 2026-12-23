@@ -19,6 +19,8 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/status", t("tui.command.status"), "/status"),
         SlashCommand("/context", t("tui.command.context"), "/context"),
         SlashCommand("/diff", t("tui.command.diff"), "/diff [NUMBER|PATH|all]"),
+        SlashCommand("/copy", t("tui.command.copy"), "/copy [N|all]"),
+        SlashCommand("/export", t("tui.command.export"), "/export [PATH]"),
         SlashCommand("/history", t("tui.command.history"), "/history [all|N]"),
         SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
         SlashCommand("/loop", t("tui.command.loop"), "/loop <interval|list|stop>"),

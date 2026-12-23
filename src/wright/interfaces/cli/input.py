@@ -29,6 +29,7 @@ from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
+from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
 from .console_renderer import ConsoleRenderer
 from .main_prompt import main_prompt
@@ -210,6 +211,11 @@ class CliInputController:
                 return True
             if action.name == "close":
                 self._close_viewed()
+                return True
+            if action.name in {"copy", "export"}:
+                text = take_out(self._service, self._service.runtime.session_state, action, terminal_clipboard)
+                if renderer is not None:
+                    renderer.on_system_notice(text)
                 return True
             with self._own_change():
                 result = apply_control(self._service, action)

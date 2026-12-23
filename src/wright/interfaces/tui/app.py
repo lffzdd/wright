@@ -22,7 +22,11 @@ from textual.widgets import Static
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
 from ...application.composition.settings import load_settings
-from ...application.composition.terminal_input import edit_text, prompt_history
+from ...application.composition.terminal_input import (
+    copy_text,
+    edit_text,
+    prompt_history,
+)
 from ...application.session.controls import (
     ControlAction,
     apply_control,
@@ -57,6 +61,7 @@ from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
+from ..take_out import take_out
 from ..typed_input import send_typed
 from .blocks import (
     AssistantBlock,
@@ -649,6 +654,11 @@ class WrightTUI(App):
         if action is not None:
             assert self.service is not None
             try:
+                if action.name in {"copy", "export"}:
+                    # Not the method of this app: it would try the clipboard here again.
+                    self.renderer.on_system_notice(
+                        take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
+                    return
                 result = apply_control(self.service, action)
             except (SessionServiceError, ValueError, OSError) as exc:
                 self.renderer.on_system_notice(error_text(exc))
@@ -688,6 +698,12 @@ class WrightTUI(App):
             self.run_worker(self._send_elsewhere(self.service, value, documents, block), exit_on_error=False)
             return
         self._send(self.service, value, documents, block)
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Copy marked text. Some terminals, such as the one of macOS, do not do it when a program asks."""
+        self._clipboard = text
+        if not copy_text(text):
+            super().copy_to_clipboard(text)
 
     def _prompt_history(self) -> PromptHistory | None:
         root = getattr(getattr(self.rt, "session_state", None), "project_root", None)

@@ -82,6 +82,14 @@ def no_session_title_queries(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def the_clipboard_stays_as_it_is(monkeypatch):
+    """What the person at this computer has copied is not a test's to replace."""
+    from wright.infrastructure.runtime import clipboard
+
+    monkeypatch.setattr(clipboard, "_commands", lambda _environment: [])
+
+
+@pytest.fixture(autouse=True)
 def no_language_servers(monkeypatch):
     """Whether a computer has pyright must not change what a test sees."""
     monkeypatch.setenv("WRIGHT_CHECK_EDITS", "0")

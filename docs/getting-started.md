@@ -34,7 +34,7 @@ For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or 
 
 Start a line with `!` to run a shell command yourself, for example `!git status`. It runs in your own shell, without approval or sandbox, and does not start the agent. The command and its output stay in the conversation, so your next message can refer to them. During a turn it waits in the queue, and `ctrl+x` stops it. Programs that need a keyboard, such as `vim`, belong in a terminal. `!` works the same way in the web console.
 
-`/diff` lists the files this conversation changed. `/diff 2` shows the changes in file 2 and `/diff all` shows every one. `/context` shows what fills the context, and the tokens and cost so far.
+`/diff` lists the files this conversation changed. `/diff 2` shows the changes in file 2 and `/diff all` shows every one. `/copy` copies the last answer, `/copy 2` the one before it and `/copy all` the conversation. `/export` saves the conversation as a Markdown file in the project, or under the name you give. `/context` shows what fills the context, and the tokens and cost so far.
 
 When a turn ends or needs your answer while the terminal is in the background, Wright notifies you: with a desktop notification in iTerm2, Ghostty, kitty, WezTerm and Warp, and with the terminal bell elsewhere and in tmux. Turn it off with `/settings set ui.terminal_notifications off`, or choose `bell`. The choice applies from the next start.
 
