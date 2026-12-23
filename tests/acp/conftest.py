@@ -42,8 +42,12 @@ class Setup:
             [sys.executable, str(FAKE_MODEL), str(port)],
             env={**os.environ, "FAKE_LLM_QUEUE": str(self.queue), "FAKE_LLM_LOG": str(self.requests)},
         )
-        self._wait_for_model(port)
         self.clients: list[Client] = []
+        try:
+            self._wait_for_model(port)
+        except BaseException:
+            self.stop()
+            raise
 
     @staticmethod
     def _wait_for_model(port: int) -> None:
@@ -55,6 +59,12 @@ class Setup:
             except OSError:
                 time.sleep(0.05)
         raise AssertionError("the scripted model did not start")
+
+    def stop(self) -> None:
+        for client in self.clients:
+            client.stop()
+        self.model.terminate()
+        self.model.wait(10)
 
     def script(self, *replies: dict) -> None:
         self.queue.write_text(json.dumps(replies))
@@ -74,7 +84,4 @@ def acp(tmp_path):
         for client in setup.clients:
             assert client.not_protocol == []
     finally:
-        for client in setup.clients:
-            client.stop()
-        setup.model.terminate()
-        setup.model.wait(10)
+        setup.stop()

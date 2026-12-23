@@ -34,21 +34,33 @@ def terminal(monkeypatch):
     set_locale("en")
     monkeypatch.setattr(module, "_is_terminal", lambda: True)
     monkeypatch.setattr(module, "_TYPING_PAUSE", 0.1)
+    asking, ask = threading.Event(), module._ask
+
+    def tell_and_ask(*args):
+        asking.set()  # what was typed before has been dropped
+        return ask(*args)
+
+    monkeypatch.setattr(module, "_ask", tell_and_ask)
     renderer = ConsoleRenderer()
     renderer._console = Console(file=io.StringIO(), width=120)
     with create_pipe_input() as keys, create_app_session(input=keys, output=DummyOutput()):
         typing: list[threading.Thread] = []
         yield SimpleNamespace(
             keys=keys, prompter=ConsolePrompter(renderer), said=lambda: renderer._console.file.getvalue(), typing=typing,
+            asking=asking,
         )
         # A late key would go to the next test's pipe, which may get the same file descriptor.
+        asking.set()
         for thread in typing:
             thread.join()
 
 
-def _type(terminal, *texts, first=0.4, pause=0.1):
+def _type(terminal, *texts, answering=True, pause=0.1):
+    """Type ``texts``: as answers once Wright asks, or at once whatever it is doing."""
+
     def write() -> None:
-        time.sleep(first)
+        if answering:
+            terminal.asking.wait()
         for text in texts:
             terminal.keys.send_text(text)
             time.sleep(pause)
@@ -103,10 +115,11 @@ def test_text_typed_before_the_request_does_not_answer_it(terminal):
     assert terminal.prompter.collect_permission(REQUEST) == "deny"
 
 
-def test_the_rest_of_a_sentence_does_not_answer_a_request_that_appears_meanwhile(terminal):
+def test_the_rest_of_a_sentence_does_not_answer_a_request_that_appears_meanwhile(terminal, monkeypatch):
     # Each key follows the last one sooner than a person who has read the request would answer.
-    _type(terminal, *"no, use option 1", "\r", first=0, pause=0.03)
-    _type(terminal, "3\r", first=1.0)
+    monkeypatch.setattr(module, "_TYPING_PAUSE", 1.0)  # a busy machine may delay a key
+    _type(terminal, *"no, use option 1", "\r", answering=False, pause=0.03)
+    _type(terminal, "3\r")
     assert terminal.prompter.collect_permission(REQUEST) == "deny"
     assert "Not an answer" not in terminal.said()
 
@@ -156,10 +169,10 @@ def test_a_request_keeps_the_message_being_typed(terminal):
     renderer = SimpleNamespace(settle_for_prompt=lambda: None, show_submitted_input=lambda *_a, **_k: None)
     controller = CliInputController(service=None, agent_idle=threading.Event(), renderer=renderer)
     controller._prompt_session = PromptSession()
-    _type(terminal, "half a mess")
+    _type(terminal, "half a mess", answering=False)
     threading.Timer(0.8, controller.interrupt_main_prompt).start()
     started = time.monotonic()
     assert controller.read_main_input() is PROMPT_INTERRUPTED
     assert time.monotonic() - started < 2
-    _type(terminal, "age\r")
+    _type(terminal, "age\r", answering=False)
     assert controller.read_main_input() == "half a message"

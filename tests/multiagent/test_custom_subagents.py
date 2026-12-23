@@ -147,7 +147,7 @@ def test_one_directory_cannot_crowd_out_another(project, project_agents):
     (_markdown(tools=["read", 3]), "tools must be"),
     (_markdown(model=""), "model"),
     ("x" * (MAX_AGENT_FILE_BYTES + 1), "too large"),
-])
+], ids=lambda value: value[:40])  # pytest puts the id in an environment variable, which Windows limits
 def test_broken_files_are_refused_with_a_reason(project, project_agents, text, reason):
     _write(project_agents, text=text)
     [entry] = _definitions(project).entries()

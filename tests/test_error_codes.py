@@ -159,7 +159,7 @@ def test_opening_failures_say_the_next_step_in_the_interface_language(tmp_path, 
         ({"resume": "nope"}, ("nope", "--resume")),
         ({"resume": "../etc"}, ("../etc", "--resume")),
         ({"continue_latest": True}, ("还没有保存过会话",)),
-        ({}, ("/work", "--environment worktree")),
+        ({}, (str(Path("/work")), "--environment worktree")),
     ):
         with pytest.raises(SessionDirectoryError) as caught:
             directory.open(**arguments)
