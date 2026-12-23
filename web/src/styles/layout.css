@@ -44,6 +44,10 @@
   padding-inline: var(--conversation-pad-x);
   box-sizing: border-box;
 }
+/* On a phone or in a narrow split the gutters give way to the text. */
+@container conversation (max-width: 480px) {
+  .conversation-body { --conversation-pad-x: 4px; --timeline-gutter: 12px; }
+}
 .conversation-scroll-pane {
   position: relative;
   flex: 1 1 auto;

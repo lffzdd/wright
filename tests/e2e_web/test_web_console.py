@@ -188,3 +188,24 @@ def test_regenerating_restores_the_files_the_turn_changed(stack, console):
     assert "Second answer." in console.timeline() and "First answer." not in console.timeline()
     assert kept.read_text() == before
     assert not (stack.workspace / "created.txt").exists()
+
+
+@pytest.mark.parametrize("width", [390, 320])
+def test_the_composer_fits_a_narrow_page(stack, console, width):
+    console.new_task()
+    stack.script([{"content": "narrow answer", "finish_reason": "stop"}])
+    console.send("narrow page")
+    size = console.page.viewport_size
+    try:
+        console.page.set_viewport_size({"width": width, "height": 800})
+        console.page.wait_for_timeout(500)
+        inside, outside = console.page.evaluate("""() => {
+            const box = document.querySelector('.composer').getBoundingClientRect();
+            const edges = [...document.querySelectorAll('.composer .cbar > *')].map((item) => item.getBoundingClientRect());
+            return [edges.every((edge) => edge.left >= box.left && edge.right <= box.right), box.right > innerWidth];
+        }""")
+        assert inside and not outside
+        # Without room for its label the button still says what it is.
+        assert console.page.get_by_role("button", name="Permission mode").is_visible()
+    finally:
+        console.page.set_viewport_size(size)

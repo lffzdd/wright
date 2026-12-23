@@ -82,24 +82,6 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
-### 窄屏下输入框的发送按钮超出边界
-- 现状：页面宽约 420 像素时，输入框底部一行放不下，发送按钮被挤出去
-- 为什么没做：做钩子页时看到的，与那次改动无关，没有查是从什么时候开始的
-- 什么时候做：下次改输入框布局或做手机适配时
-- 相关：`web/src/components/composer/`
-
-### 钩子文件有错时，打不开会话的提示只有英文
-- 现状：设置页会用界面语言说明错在哪里；因为钩子文件有错而打不开会话时，提示仍是英文原文
-- 为什么没做：`RuntimeAssemblyError` 没有带上错误代码，要改几种组装错误共用的传递方式
-- 什么时候做：下次整理会话打不开时的错误提示时
-- 相关：`src/wright/application/composition/runtime.py`、`src/wright/application/composition/lifecycle_loader.py`
-
-### 只用 `-p` 跑过的目录，在网页里打开它的会话会报错
-- 现状：会话列表能看到这个目录的会话，也能打开和继续；但目录没有登记过，读取它的记忆、技能、定时任务和终端都返回 404，右下角提示英文的“workspace is not registered”
-- 为什么没做：做浏览器功能时看到的，与那次改动无关；要先决定是打开会话时自动登记，还是由 `-p` 登记
-- 什么时候做：下次改会话列表或项目切换时
-- 相关：`src/wright/application/workspace/catalog.py`
-
 ## 浏览器
 
 ### 只能打开这台电脑上的页面，不支持 Windows，也没有实时画面

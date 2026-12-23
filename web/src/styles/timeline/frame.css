@@ -28,6 +28,9 @@
   /* Keeps the reading column (and the user bubble hanging into its gutter) clear of the scrollbar. */
   --conversation-rail-inset: 28px;
 }
+@container conversation (max-width: 480px) {
+  .conversation-stream[data-outline="ticks"] { --conversation-rail-inset: 0px; }
+}
 .conversation-stream > .conversation-body { min-height: 0; width: 100%; }
 
 /* ── .timeline ── */

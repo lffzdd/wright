@@ -220,7 +220,8 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .send-button:disabled, .composer .send:disabled { background: var(--bg-active); color: var(--text-3); cursor: default; }
 .send-button.stop { background: var(--bg-card-secondary); color: var(--text-primary); border: 1px solid var(--border-subtle); }
 .composer-primary-actions { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; }
-.composer-status { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.composer-status { min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.composer-status[role="alert"] { color: var(--danger); }
 .composer-status:empty { display: none; }
 
 /* ── .composer-hints ── */
@@ -232,6 +233,13 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .composer-hints kbd { font-size: 10px; line-height: 15px; }
 @container conversation (max-width: 640px) {
   .composer-hints { display: none; }
+}
+
+/* Too narrow for every label: the modes keep their icons, whose names the buttons still carry. */
+@container conversation (max-width: 480px) {
+  .composer .cbar > :is(.select-mode, .select-permissions) { flex: 0 0 30px; min-width: 30px; justify-content: center; }
+  .composer .cbar > :is(.select-mode, .select-permissions) :is(.select-value, .select-caret) { display: none; }
+  .composer .cbar > .select-model { min-width: 44px; }
 }
 
 /* ── .popup ── */
