@@ -33,11 +33,30 @@
 - 为什么没做：剩下的没有测试名，也没能复现
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
-### 编程评测还没有前端和大型仓库的题
-- 现状：`scripts/coding_eval.py` 有本仓库 20 题和外部 13 题（networkx、pylint、scrapy、sympy 的真实修复），都是 Python。gpt-6-luna 在本仓库接近满分，外部题通过不到一半
-- 为什么没做：前端题要另外准备 Node 依赖和判分方式；大型仓库的依赖安装和测试都慢
-- 什么时候做：要比较前端能力，或判断要不要语言服务器时
-- 相关：`scripts/coding_eval.py`、`scripts/coding_tasks_external.json`
+### macOS 沙箱里解析不了 `localhost`
+- 现状：沙箱里的命令一查 `localhost` 这个名字就报 `ENOTFOUND`，网络设置和 `sandbox.local_servers` 都不影响，直接用 `127.0.0.1` 可以。系统靠 mDNSResponder 解析名字，沙箱不让连。结果是用 Vite 7 的 Vitest 起不来，用 `localhost:端口` 监听的 Go 测试也失败。2026-12-22 新增的 11 道编程题里有 4 题因此跑不了相关测试；两道 Svelte 题的回答都如实说明没能验证。临时让 Node 能解析 `localhost` 后重跑，测试能跑了，但两题仍因改法不对没通过，所以还没有它直接让题目失败的证据
+- 为什么没做：评测会话只加题，不改 `src/`。直接放行 mDNSResponder 等于开放 DNS，命令可以借查询把内容带出去，要先想好只放行 `localhost` 的办法
+- 什么时候做：前端和服务端项目常见，建议优先。改完用 `--set frontend,large` 里的 `svelte-spring-shape`、`svelte-derived-order`、`k8s-dryrun-cache` 复测
+- 复现：在沙箱里运行 `python3 -c "import socket; socket.getaddrinfo('localhost', 80)"`
+- 相关：`src/wright/infrastructure/runtime/sandbox.py`（`macos_argv`）
+
+### macOS 沙箱里读不到时区数据
+- 现状：`/usr/share/zoneinfo` 指向 `/var/db/timezone`，沙箱没有放行后者。`zoneinfo.ZoneInfo("Europe/Berlin")` 报 `PermissionError`，`date` 按 UTC 显示。`ha-failed-flow` 那次有 2 个测试因此报错，模型只能当作环境问题略过
+- 为什么没做：同上，评测会话不改 `src/`。只是放行只读的系统数据，但仍属于沙箱默认值，要先说明影响
+- 什么时候做：和上一条一起
+- 相关：`src/wright/infrastructure/runtime/sandbox.py`（`macos_argv`）、`src/wright/infrastructure/runtime/sandbox_profile.py`（`runtime_roots`）
+
+### 命令输出里的颜色控制码原样发给模型
+- 现状：Vitest 等工具在管道里也输出颜色。5 次前端运行里，命令输出有 18% 的字符是 `\u001b[…m` 这类控制码（50,051 个字符中的 8,922 个）
+- 为什么没做：评测会话不改 `src/`
+- 什么时候做：下次改命令输出时。可以给命令设 `NO_COLOR=1`，或在交给模型前去掉控制码，界面上的显示不变
+- 相关：`src/wright/infrastructure/runtime/sandbox_profile.py`（`clean_environment`）、`src/wright/application/command/`
+
+### 没通过收尾检查的回答也会出现在 `-p` 的结果里
+- 现状：计划没收尾时，验证器会退回最终回答，让模型补完再答。`-p` 把退回的和最后的回答接在一起输出，读者看到几乎相同的两段（2026-12-22 `vue-keepalive-max` 那次）
+- 为什么没做：评测会话不改 `src/`；11 次运行里只出现 1 次
+- 什么时候做：下次改 `-p` 输出时，只保留没有被退回的回答。后台任务唤醒后的多次回答仍要都保留
+- 相关：`src/wright/interfaces/oneshot.py`（`_answer`）、`src/wright/domain/policy/verifier.py`
 
 ### 完成前不强制检查是否跑过测试
 - 现状：改了代码没跑测试也能结束，只有系统提示要求先检查。2026-12-22 核对编程评测的 50 次 luna 运行，每次都主动跑了检查，跑不了的也如实说明
@@ -102,8 +121,9 @@
 
 ### 没有语言服务器
 - 现状：找定义、引用和类型错误只靠搜索、读文件和运行项目自己的检查命令
-- 为什么没做：编程评测里的失败来自题意不清和模型写错，没有一次是找不到代码；题目也都来自本仓库，看不出大仓库里的差距
-- 什么时候做：评测加入大型仓库的题，并看到步数或失败集中在找代码上时
+- 为什么没做：评测没有显示需要。2026-12-22 在 Kubernetes（约 1.4 万个 Go 文件）和 Home Assistant（约 2.1 万个 Python 文件）上跑 6 题，luna 有 5 题在前 5 步就打开了要改的文件，另一题用了 15 步，也通过了；没通过的 2 题都找对了地方，是改法不对。每题只跑一次，题目描述里也有线索
+- 什么时候做：看到步数或失败集中在找代码上时
+- 相关：`scripts/coding_eval.py` 的 `large` 题集
 
 ### 带 `$((…))` 或 `<(…)` 的命令仍被默认拒绝规则拦下
 - 现状：命令替换已能识别，但算术 `$((i+1))` 和进程替换 `diff <(a) <(b)` 仍算命中 deny 规则，直接被拒，用户不能批准

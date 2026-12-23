@@ -1,0 +1,82 @@
+[
+ {
+  "id": "vue-svg-vfor",
+  "repo": "vuejs/core",
+  "fix": "1fdc4382c27e3180d428264df7b67046594bbe10",
+  "files": [
+   "packages/vue/__tests__/index.spec.ts"
+  ],
+  "targets": [
+   "packages/vue/__tests__/index.spec.ts > compiler + runtime integration stable v-for lifecycle keeps svg namespace for dynamic children on update"
+  ],
+  "task": "A class binding inside a repeated `<svg>` is not updated. In an app built with our bundler (templates are compiled with `prefixIdentifiers: true`):\n\n```html\n<div><svg v-for=\"i in 2\" :key=\"i\"><path :class=\"{ on: i === active }\" /></svg></div>\n```\n\nThe first render is right. When the ref `active` changes from 1 to 2, the `class` attributes of the two paths in the DOM stay as they were; the second path should have `on` and the first one an empty class. Without the `v-for`, or without the `:key`, the same template updates correctly. `<math>` and `<foreignObject>` must work in the same place too. Please fix it in Vue."
+ },
+ {
+  "id": "vue-keepalive-max",
+  "repo": "vuejs/core",
+  "fix": "afa671c4a9d512c3afbd3401ce48e1a624dbadf7",
+  "files": [
+   "packages/runtime-core/__tests__/components/KeepAlive.spec.ts"
+  ],
+  "targets": [
+   "packages/runtime-core/__tests__/components/KeepAlive.spec.ts > KeepAlive props max should not unmount current component when pruning a key that was never cached"
+  ],
+  "task": "`<KeepAlive :max=\"2\">` throws away a component that should have been kept. Our page is `KeepAlive` > `Suspense` > the current view:\n\n1. The first view has an async `setup` that is still waiting when the user goes on to view `One`.\n2. `One` is shown, then the user switches to view `Two`.\n3. `One` is unmounted instead of deactivated, and going back to it creates a new instance: its state is lost.\n\n`One` and `Two` are only two views, so with `max` 2 both should stay alive: leaving `One` must call its `deactivated` hook and not `unmounted`, and returning must call `activated` on the same instance. It does not happen when the first view was not async. When `max` is really exceeded, the oldest view must still be removed as before."
+ },
+ {
+  "id": "svelte-spring-shape",
+  "repo": "sveltejs/svelte",
+  "fix": "40c537ffc989d33f74fed18e1ccd724d0aaf6783",
+  "files": [
+   "packages/svelte/tests/motion/test.ts"
+  ],
+  "targets": [
+   "packages/svelte/tests/motion/test.ts > motion spring handles new array entries",
+   "packages/svelte/tests/motion/test.ts > motion spring animates a new array entry after it has settled",
+   "packages/svelte/tests/motion/test.ts > motion spring animates nested array entries after inserting them",
+   "packages/svelte/tests/motion/test.ts > motion Spring snaps missing values when springing from [ 1 ] to [ 2, 3 ]",
+   "packages/svelte/tests/motion/test.ts > motion Spring snaps missing values when springing from [ 1, 2 ] to [ 2 ]",
+   "packages/svelte/tests/motion/test.ts > motion Spring snaps missing values when springing from { x: 1 } to { x: 2, y: 3 }",
+   "packages/svelte/tests/motion/test.ts > motion Spring animates a new array entry after it has settled",
+   "packages/svelte/tests/motion/test.ts > motion Spring animates nested array entries after inserting them",
+   "packages/svelte/tests/motion/test.ts > motion Spring handles a new own constructor property",
+   "packages/svelte/tests/motion/test.ts > motion Spring handles a new own toString property"
+  ],
+  "ignore": [
+   "packages/svelte/tests/motion/test.ts > motion Spring handles a new own __proto__ property"
+  ],
+  "task": "`Spring` and `spring` from `svelte/motion` cannot follow a value that changes its shape. We animate the points of a chart, and points come and go:\n\n```js\nconst s = new Spring([1]);\ns.set([2, 3]);   // s.current keeps one entry, the 3 never appears\n```\n\nThe same happens with properties of an object (`{ x: 1 }` to `{ x: 2, y: 3 }`), and entries or properties that are no longer in the target stay in `current`. What we need, for arrays and objects and at any depth:\n\n- An entry or property that did not exist before has nothing to move from, so it has its target value from the first frame on. The ones that existed keep animating.\n- One that is not in the target is gone from the first frame on.\n- When a new one has settled, the next `set` animates it like every other.\n- It must also work when we change the objects in our own array and call `set([...points])` again, so `current` must not share objects with the target we passed.\n- Any property name can be new, also one like `constructor` or `toString`.\n- The promise that `set` returns still resolves when the target is reached."
+ },
+ {
+  "id": "svelte-derived-order",
+  "repo": "sveltejs/svelte",
+  "fix": "99aa0dadbe86243124f6d2015950ab94d60e3dc3",
+  "files": [
+   "packages/svelte/tests/runtime-runes/test.ts"
+  ],
+  "targets": [
+   "packages/svelte/tests/runtime-runes/test.ts > derived-field-forward-reference (dom)",
+   "packages/svelte/tests/runtime-runes/test.ts > derived-field-forward-reference (hydrate)",
+   "packages/svelte/tests/runtime-runes/test.ts > derived-field-forward-reference (ssr)",
+   "packages/svelte/tests/runtime-runes/test.ts > derived-field-forward-reference (async-ssr)"
+  ],
+  "task": "A component with a `$derived` class field breaks with `ReferenceError: Cannot access 'source' before initialization`, in the browser and in server-side rendering:\n\n```svelte\n<script lang=\"ts\">\n\tclass Draft {\n\t\tdata = $derived(source);\n\t\t#data = $derived(source);\n\t\tvalue = $derived(later());\n\n\t\tget n() {\n\t\t\treturn this.#data.n;\n\t\t}\n\t}\n\n\tconst draft = new Draft();\n\tconst later = () => 1;\n\tconst source = $derived({ n: 1 });\n</script>\n\n<output>{draft.data.n} {draft.n} {draft.value}</output>\n```\n\nIt should render `1 1 1`: a derived is only computed when it is first read, and by then `source` and `later` exist. If I write `$derived.by(() => later())` in place of `$derived(later())` that field works. Please make `$derived(...)` behave the same, on the client and on the server."
+ },
+ {
+  "id": "query-placeholder-select",
+  "repo": "TanStack/query",
+  "fix": "6b849cff275dfa1a39d9fd56a47804fbcacdadd0",
+  "directory": "packages/react-query",
+  "files": [
+   "packages/react-query/src/__tests__/useQuery.test.tsx"
+  ],
+  "options": [
+   "--typecheck.enabled=false"
+  ],
+  "targets": [
+   "packages/react-query/src/__tests__/useQuery.test.tsx > useQuery should not loop when a query with select and keepPreviousData is disabled",
+   "packages/react-query/src/__tests__/useQuery.test.tsx > useQuery should settle as placeholder data when select maps keepPreviousData to undefined"
+  ],
+  "task": "With `@tanstack/react-query` our page dies with \"Too many re-renders\" when the user clears a selection:\n\n```tsx\nconst { data } = useQuery({\n  queryKey: ['items', id],\n  queryFn: () => [id],\n  enabled: id !== '',\n  placeholderData: keepPreviousData,\n  select: (items) => items.find((item) => item === id),\n})\n```\n\nFirst `id` is 'a' and has loaded. Then `id` becomes '' (the query is disabled): `select` finds nothing in the previous data and returns `undefined`, and the hook flips between two states until React gives up. The previous data is still being used as the placeholder, only the selected value is `undefined`. So we expect the hook to settle with `status: 'success'`, `isPlaceholderData: true` and `data: undefined`. A `placeholderData` that itself gives `undefined` must still mean that there is no placeholder (`status: 'pending'`)."
+ }
+]

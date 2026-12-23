@@ -1,0 +1,107 @@
+[
+ {
+  "id": "k8s-dryrun-cache",
+  "repo": "kubernetes/kubernetes",
+  "fix": "22faa13ad67e6d20270977dd8e2c2da54ee992e9",
+  "files": [
+   "staging/src/k8s.io/apiserver/pkg/registry/generic/registry/dryrun_test.go"
+  ],
+  "options": [
+   "-run=DryRun|CachedObject"
+  ],
+  "targets": [
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/normal/delete/unstructured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/normal/graceful-delete/unstructured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/update/structured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/update/unstructured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/delete/structured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/delete/unstructured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/graceful-delete/structured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject/dry-run/graceful-delete/unstructured",
+   "k8s.io/apiserver/pkg/registry/generic/registry TestStoreDoesntMutateCachedObject"
+  ],
+  "task": "Server-side dry-run requests are not free of side effects. After a dry-run update or a dry-run delete (`kubectl delete --dry-run=server`), later GET requests to the same kube-apiserver can return the object with the changes of the dry run, for example annotations set by an admission plugin or a deletion timestamp, although nothing was written to etcd. It stays that way until the object is really changed or the apiserver restarts. Another apiserver with the same etcd returns the right object. With `--watch-cache=false` it does not happen. An object that a client of the registry got earlier from a GET changes under its hands as well. Built-in types and custom resources are both affected. Please fix it, so that no operation on an object changes the copy that others read."
+ },
+ {
+  "id": "k8s-preemption-budgets",
+  "repo": "kubernetes/kubernetes",
+  "fix": "be76cbd32f695f73cd87d6a281b454be1706d056",
+  "files": [
+   "pkg/scheduler/framework/preemption/util_test.go",
+   "pkg/scheduler/framework/plugins/defaultpreemption/default_preemption_test.go"
+  ],
+  "targets": [
+   "k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultpreemption TestSelectVictimsOnNode/PDB:_Victim_matching_multiple_PDBs_consumes_disruptions_from_all_of_them,_even_when_the_violated_PDB_is_listed_first",
+   "k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultpreemption TestSelectVictimsOnNode",
+   "k8s.io/kubernetes/pkg/scheduler/framework/preemption TestFilterVictimsWithPDBViolation/victim_matching_multiple_PDBs_consumes_disruptions_from_all_of_them,_even_when_the_violated_PDB_is_listed_first",
+   "k8s.io/kubernetes/pkg/scheduler/framework/preemption TestFilterVictimsWithPDBViolation/podgroup_victim_with_a_pod_matching_multiple_PDBs_consumes_disruptions_from_all_of_them,_even_when_the_violated_PDB_is_listed_first",
+   "k8s.io/kubernetes/pkg/scheduler/framework/preemption TestFilterVictimsWithPDBViolation"
+  ],
+  "task": "When the scheduler looks for pods to preempt, it breaks a PodDisruptionBudget without noticing. Example: pod A has the labels `app=foo` and `tier=backend`, pod B has only `app=foo`. One budget selects `tier=backend` and allows 0 disruptions, another one selects `app=foo` and allows 1. If a node can only take the new pod when A and B both go, the scheduler counts one violating victim, A. But evicting A already uses up the one disruption that `app=foo` allows, so B violates its budget too and the count should be 2. If the two budgets come in the other order, the result is right. The same mistake is made for victims that are whole pod groups. A pod that violates several budgets still counts once. Please fix it."
+ },
+ {
+  "id": "k8s-quota-pod-level",
+  "repo": "kubernetes/kubernetes",
+  "fix": "9f5397d5ca1474bc0916c33ef28c17ca858e2f3d",
+  "files": [
+   "pkg/quota/v1/evaluator/core/pods_test.go"
+  ],
+  "targets": [
+   "k8s.io/kubernetes/pkg/quota/v1/evaluator/core TestPodConstraintsFunc/pod-level_covers_cpu,_init_container_missing_required_memory",
+   "k8s.io/kubernetes/pkg/quota/v1/evaluator/core TestPodConstraintsFunc/pod-level_covers_requests_only,_one_container_missing_required_limit",
+   "k8s.io/kubernetes/pkg/quota/v1/evaluator/core TestPodConstraintsFunc/pod-level_non-cpu/memory_resource_does_not_satisfy_cpu_or_memory_constraints",
+   "k8s.io/kubernetes/pkg/quota/v1/evaluator/core TestPodConstraintsFunc/pod-level_covers_cpu_only,_container-level_memory_missing",
+   "k8s.io/kubernetes/pkg/quota/v1/evaluator/core TestPodConstraintsFunc"
+  ],
+  "task": "A ResourceQuota can be bypassed with pod-level resources (`spec.resources` of a pod, feature gate `PodLevelResources`). Our namespace has a quota on cpu and memory, so every container must say how much it needs. A pod that only sets a cpu request at the pod level and whose containers say nothing about memory is admitted. Without the pod-level request it is refused with `must specify memory for: bar,foo`.\n\nWhat we expect: a cpu or memory request or limit that is set at the pod level fulfils the quota's requirement for exactly that request or limit. Everything else that the quota requires must still be set on every container, init containers included, and is reported with the usual message. For example, pod-level requests do not replace a missing `limits.memory`, and pod-level huge pages do not replace cpu or memory. An explicit 0 counts as set, as it does for containers. With the feature gate off nothing changes."
+ },
+ {
+  "id": "k8s-watch-transaction",
+  "repo": "kubernetes/kubernetes",
+  "fix": "43cbb94ee845ad387717fe851bf5f421b7284329",
+  "files": [
+   "staging/src/k8s.io/apiserver/pkg/storage/cacher/watcher_test.go"
+  ],
+  "options": [
+   "-run=^TestWatch$"
+  ],
+  "targets": [
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=false/WatchWithoutPrevKV=true/WatchMultiKeyTransaction",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=false/WatchWithoutPrevKV=true",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=false/WatchWithoutPrevKV=false/WatchMultiKeyTransaction",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=false/WatchWithoutPrevKV=false",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=true/WatchWithoutPrevKV=true/WatchMultiKeyTransaction",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch/WatchCacheStallResume=true/WatchWithoutPrevKV=true",
+   "k8s.io/apiserver/pkg/storage/cacher TestWatch"
+  ],
+  "task": "Watches of the kube-apiserver lose events. One of our tools removes several objects directly in etcd with a single transaction. A client that has a watch open gets the DELETED event of one of these objects and never hears of the others, so informers keep objects that no longer exist until they are restarted. With `--watch-cache=false` all events arrive. What the lost events have in common is that they have the same resourceVersion as the one that arrived. Please make sure that an open watch gets every one of them, and still gets no event twice when it is opened while events are coming in."
+ },
+ {
+  "id": "ha-script-refused-run",
+  "repo": "home-assistant/core",
+  "fix": "7f241ed3c4011e79c723bdfca7f99e52e8c32a43",
+  "files": [
+   "tests/components/script/test_init.py"
+  ],
+  "targets": [
+   "test_turn_on_does_not_wait_for_running_script[single]",
+   "test_turn_on_does_not_wait_for_running_script[parallel]",
+   "test_turn_on_does_not_wait_for_running_script[queued]"
+  ],
+  "task": "An automation of mine hangs. It calls `script.turn_on` for a script that is already running and that waits for something (`wait_template`). The script has `mode: single`, so the second start is refused and \"Already running\" is logged, which is fine. But the action call does not return until the first run ends, which can be hours. The same happens with `mode: parallel` and `mode: queued` when `max` runs are active and \"Maximum number of runs exceeded\" is logged. `script.turn_on` should return immediately in these cases, and the active runs should go on undisturbed. When the run is accepted, `script.turn_on` must still return only after the script's state shows that it is running, as today."
+ },
+ {
+  "id": "ha-failed-flow",
+  "repo": "home-assistant/core",
+  "fix": "9c49bcc8b08633db69cd30b34f8f962f7143245c",
+  "files": [
+   "tests/test_config_entries.py",
+   "tests/test_data_entry_flow.py"
+  ],
+  "targets": [
+   "test_flow_first_step_exception_removes_flow_from_in_progress",
+   "test_first_step_exception_removes_flow_from_in_progress"
+  ],
+  "task": "When I add an integration and its first setup step crashes with an unexpected exception (a bug in the integration, say a ValueError), the UI shows the error, as it should. But the dead flow is never cleaned up: `hass.config_entries.flow.async_progress(include_uninitialized=True)` lists it until the next restart, one more for every attempt, although nobody ever got its flow id and could continue or abort it. The other flows that are built on the same flow manager (options, repairs, login) have the same leak. The exception must still reach the caller, and flows that fail in a later step must stay as they are."
+ }
+]
