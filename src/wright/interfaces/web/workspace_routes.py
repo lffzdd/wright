@@ -294,6 +294,20 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except DiffError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Read by the page header after turns, commits and focus, for the directory in view.
+    @router.get("/workspaces/{registered_id}/git")
+    def workspace_git(registered_id: str, request: Request) -> dict[str, Any]:
+        require(request)
+        # The launch project counts even when it was never added to the project list.
+        launched = registered_id == project_id(manager.project_root)
+        return summarize_git(manager.project_root if launched else resolve_project_root(manager, registered_id))
+
+    @router.get("/sessions/{session_id}/git")
+    def session_git(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
+        require(request)
+        root, _owner = _read_root(manager, session_id, project_id)
+        return summarize_git(root)
+
     @router.get("/workspaces/{registered_id}/references")
     def workspace_references(registered_id: str, request: Request, q: str = "") -> dict[str, Any]:
         require(request)

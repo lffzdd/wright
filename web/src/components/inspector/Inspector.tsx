@@ -64,7 +64,7 @@ function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
   focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
-  terminal, terminalToggle,
+  terminal, terminalToggle, uncommitted = null, onFilesChanged,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -87,6 +87,10 @@ export function Inspector({
   /** The terminal, when it is docked in the inspector's lower part. */
   terminal?: ReactNode;
   terminalToggle?: ReactNode;
+  /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
+  uncommitted?: number | null;
+  /** The Changes panel found or made changes the count does not have yet. */
+  onFilesChanged?: () => void;
 }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
@@ -156,7 +160,7 @@ export function Inspector({
     window.addEventListener("pointerup", stop);
   };
   const [changes, setChanges] = useState<GitChange[] | null>(null);
-  const [changeCount, setChangeCount] = useState(0);
+  const changeCount = uncommitted ?? 0;
   const [changesFocus, setChangesFocus] = useState<{ path: string; request: number } | null>(null);
   const [recentFileMeta, setRecentFileMeta] = useState<Record<string, FileMeta>>({});
   const [filePath, setFilePath] = useState("");
@@ -194,7 +198,7 @@ export function Inspector({
   const changesGeneration = useRef(0);
   useEffect(() => {
     ++changesGeneration.current;
-    setChanges(null); setChangeCount(0); setPermissionsError("");
+    setChanges(null); setPermissionsError("");
     setRecentFileMeta({}); setFilePath(""); setChangesFocus(null);
     setGrants(null);
   }, [sessionId, historyOnly]);
@@ -204,20 +208,14 @@ export function Inspector({
     const request = ++changesGeneration.current;
     readChanges().then((result) => {
       if (changesGeneration.current !== request) return;
-      setChanges(result.changes); setChangeCount(result.changes.length);
-    }).catch(() => { if (changesGeneration.current === request) { setChanges(null); setChangeCount(0); } });
+      setChanges(result.changes);
+    }).catch(() => { if (changesGeneration.current === request) setChanges(null); });
   }, [historyOnly, historyProjectId, readChanges]);
-  const filesBusy = useRef(false);
+  // The listing only marks files in the tree, so it is read while the tree is on screen; the Changes tab lists its own.
   useEffect(() => {
-    const busy = state.connection !== "connected" || ["running", "queued", "waiting_for_input", "cancelling"].includes(execution);
-    const becameIdle = filesBusy.current && !busy;
-    filesBusy.current = busy;
-    if (tab === "changes") {
-      ++changesGeneration.current;
-      return;
-    }
-    if (tab === "files" || becameIdle) refresh();
-  }, [refresh, tab, execution, state.connection]);
+    if (tab === "changes") ++changesGeneration.current;
+    else if (tab === "files") refresh();
+  }, [refresh, tab, execution, state.connection, uncommitted]);
   useEffect(() => {
     let current = true;
     if (tab === "permissions" && !historyOnly) {
@@ -296,7 +294,7 @@ export function Inspector({
   };
   const overviewRows: OverviewRow[] = [
     { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
-    { tab: "changes", label: tr("web.overview.changes"), value: fileCount(changeCount) },
+    { tab: "changes", label: tr("web.overview.changes"), value: uncommitted === null ? "—" : fileCount(uncommitted) },
     { tab: "context", label: tr("web.tab.context"),
       value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextShare }) },
     { tab: "permissions", label: tr("web.tab.permissions"), alert: pendingCount > 0,
@@ -358,7 +356,8 @@ export function Inspector({
     {(shows("changes") || changesVisited) && <div {...paneProps("changes")}>
       {historyOnly
         ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
-        : <ChangesPanel sessionId={sessionId} state={state} onCount={setChangeCount} onWorkingChanges={setChanges}
+        : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
+          uncommitted={open && showsChanges ? uncommitted : null} onChanged={onFilesChanged}
           onFeedback={onFeedback} focus={changesFocus} onOpenFile={(path) => { setFilePath(path); setTab("files"); }} />}
     </div>}
     {splitTab && <SplitBar tab={splitTab} count={tabCount(splitTab)} ratio={splitRatio} onResize={setSplitRatio}

@@ -14,6 +14,7 @@ import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
+import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
@@ -23,6 +24,7 @@ import { useSettingsDialog } from "./app/useSettingsDialog";
 import { useTurnCancel } from "./app/useTurnCancel";
 import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
+import { withFileReference } from "./components/composer/draft";
 import { RunStatus } from "./components/composer/RunStatus";
 import { SubagentsBar } from "./components/composer/SubagentsBar";
 import { Composer, ComposerHints } from "./components/composer/Composer";
@@ -110,6 +112,8 @@ export default function App() {
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
   const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
+  const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
+    launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
@@ -159,9 +163,6 @@ export default function App() {
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
-  const atLaunch = workspaceId.current === workspaces.launchId.current;
-  const branch = String(state?.session.branch_name ?? (atLaunch ? project?.branch : "") ?? "");
-  const dirty = atLaunch ? Number(project?.uncommitted_count ?? 0) : 0;
   const projectName = String(selectedWorkspace?.name ?? project?.name ?? tr("web.local"));
   const launchProject = String(project?.project_id ?? "");
   // The same list Settings assigns roles from, so the two never disagree.
@@ -182,7 +183,7 @@ export default function App() {
   const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <BranchChip branch={branch} dirty={dirty} />;
+  const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
   const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
     return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
@@ -204,7 +205,8 @@ export default function App() {
     if (compactViewport) closeInspector();
   };
   const terminalNode = state && selected && terminal.open ? <SessionTerminal panel={terminal} state={state}
-    projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt} /> : null;
+    projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
+    onCommandEnd={git.refresh} /> : null;
   const terminalToggle = state && <TerminalToggle state={state} open={terminal.open} shellBusy={shellsBusy}
     onToggle={terminal.toggle} />;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
@@ -372,14 +374,15 @@ export default function App() {
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
       {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
-        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} subagentRequest={focus.subagentFocus} close={closeInspector} showCall={(callId) => showMessage({ callId })}
+        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
+        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector}
+        focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
+        uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
+        subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
         showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
-        onResume={actions.resumeSelected} onFeedback={appendPrompt} onReference={(path) => toComposer((current) => {
-        const references = current.references ?? [];
-        if (references.some((item) => item.path === path)) return current;
-        const name = path.split("/").pop() || path;
-        return { ...current, references: [...references, { kind: "file", path, name, project_id: selectedProjectId }] };
-      })} /></OpenFileContext.Provider> : null}
+        onResume={actions.resumeSelected} onFeedback={appendPrompt}
+        onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
+      /></OpenFileContext.Provider> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}

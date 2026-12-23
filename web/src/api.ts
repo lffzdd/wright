@@ -1,7 +1,7 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
   ChangePatch,
-  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView,
+  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
@@ -198,6 +198,9 @@ export const api = {
   registerWorkspace: (path: string) => json<Record<string, unknown>>("/api/v1/workspaces", { method: "POST", body: JSON.stringify({ path }) }),
   selectWorkspace: (projectId: string) => json<Record<string, unknown>>("/api/v1/workspaces/select", { method: "POST", body: JSON.stringify({ project_id: projectId }) }),
   unregisterWorkspace: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}`, { method: "DELETE" }),
+  /** Branch and uncommitted-file count of a session's own directory; never opens the session. */
+  sessionGit: (sessionId: string, projectId?: string) => json<GitStatus>(sessionRead(sessionId, "git", projectId)),
+  workspaceGit: (projectId: string) => json<GitStatus>(`/api/v1/workspaces/${projectId}/git`),
   /** Read-only git status of a registered project, for sessions whose runtime is not running. */
   workspaceChanges: (projectId: string) => json<ChangesSummary>(`/api/v1/workspaces/${projectId}/changes`),
   workspaceTree: (projectId: string, path = "") => json<{ path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }> }>(`/api/v1/workspaces/${projectId}/tree?path=${encodeURIComponent(path)}`),

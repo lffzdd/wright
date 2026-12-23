@@ -6,39 +6,46 @@ reports that fact instead of a fabricated branch.
 
 from __future__ import annotations
 
+import logging
+import os
 import subprocess
 from pathlib import Path
 
-from ...core.git import git_command
+from ...core.git import git_command, git_dir
+
+logger = logging.getLogger(__name__)
+
+# Past this the count is reported as unknown; the page keeps working meanwhile.
+STATUS_TIMEOUT = 10.0
 
 
 def summarize_git(root: Path) -> dict[str, object]:
+    """The branch at ``root`` and how many files under it have uncommitted changes.
+
+    ``uncommitted_count`` is ``None`` when Git did not answer (an error, or longer
+    than ``STATUS_TIMEOUT``), so a failure is never shown as a clean checkout.
+    """
     resolved = root.expanduser().resolve()
-    if not (resolved / ".git").exists() and not _inside_git(resolved):
-        return {
-            "git": False,
-            "branch": None,
-            "uncommitted_count": 0,
-            "dirty": False,
-        }
-    branch = _git(resolved, "rev-parse", "--abbrev-ref", "HEAD").strip() or None
-    status = _git(resolved, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-    prefix = _git(resolved, "rev-parse", "--show-prefix").strip()
-    entries = iter(status.split("\0"))
+    found = git_dir(resolved)
+    unknown = {"git": found is not None, "branch": current_branch(resolved), "uncommitted_count": None, "dirty": None}
+    if found is None:
+        return unknown
+    try:
+        prefix = _git(resolved, "rev-parse", "--show-prefix").rstrip(b"\n")
+        status = _git(resolved, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("git_status_unavailable root=%s reason=%s", resolved, type(exc).__name__)
+        return unknown
+    entries = iter(status.split(b"\0"))
     count = 0
     for entry in entries:
         if not entry:
             continue
-        if entry[0] in {"R", "C"}:
-            next(entries, None)
-        if not prefix or entry[3:].startswith(prefix):
+        # A rename lists its old path next; moving a file out of ``root`` is a change in it too.
+        paths = [entry[3:], *([next(entries, b"")] if entry[:1] in {b"R", b"C"} else [])]
+        if any(path.startswith(prefix) for path in paths):
             count += 1
-    return {
-        "git": True,
-        "branch": branch,
-        "uncommitted_count": count,
-        "dirty": bool(count),
-    }
+    return {**unknown, "uncommitted_count": count, "dirty": bool(count)}
 
 
 def current_branch(root: Path) -> str | None:
@@ -70,26 +77,14 @@ def current_branch(root: Path) -> str | None:
     return None
 
 
-def _inside_git(root: Path) -> bool:
-    result = subprocess.run(
-        git_command(root, "rev-parse", "--is-inside-work-tree"),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    return result.returncode == 0 and result.stdout.strip() == "true"
-
-
-def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(
-        git_command(root, *args),
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        return ""
-    return result.stdout
+def _git(root: Path, *args: str) -> bytes:
+    # Reading status must not take the index lock: the agent may be committing at the same moment.
+    environment = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        environment.pop(key, None)
+    return subprocess.run(
+        git_command(root, *args), check=True, capture_output=True, env=environment, timeout=STATUS_TIMEOUT,
+    ).stdout
 
 
 __all__ = ["current_branch", "summarize_git"]

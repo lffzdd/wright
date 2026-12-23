@@ -9,6 +9,7 @@ import type { ChangeAction, ChangePatch, ChangesSummary, GitChangeScope, ViewSta
 import { ChangeFold } from "./ChangeFold";
 import { ChangeFeedbackForm } from "./ChangeFeedbackForm";
 import { CommitBar } from "./CommitBar";
+import { RowStats } from "./RowStats";
 import { layoutRows } from "./changeTree";
 import { kindLetter, sessionRows, splitPath, sumStats, type Group, type Row } from "./changeRows";
 
@@ -26,20 +27,18 @@ const keyOf = (selection: Selection) => `${selection.group}\u0000${selection.pat
 type PatchState = { refresh: number; loading: boolean; value?: ChangePatch; error?: string };
 /** Past this many files, "expand all" would fire too many diff requests at once. */
 const EXPAND_ALL_LIMIT = 30;
-function RowStats({ row }: { row: Row }) {
-  if (row.binary) return "BIN";
-  if (row.truncated) return "…";
-  return <>
-    <span className="add stat-add">+{row.additions ?? 0}</span><span className="del stat-del">−{row.deletions ?? 0}</span>
-  </>;
-}
 
-export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFeedback, focus, onOpenFile }: {
+export function ChangesPanel({
+  sessionId, state, uncommitted = null, onChanged, onWorkingChanges, onFeedback, focus, onOpenFile,
+}: {
   sessionId: string;
   /** A file to open once the listing has it; a new request reopens it. */
   focus?: { path: string; request: number } | null;
   state: ViewState;
-  onCount: (count: number) => void;
+  /** The header's count of the same files, while the panel is on screen; the list follows it when it changes. */
+  uncommitted?: number | null;
+  /** The header's count is out of date: the list differs from it, or an action here changed files. */
+  onChanged?: () => void;
   onWorkingChanges?: (changes: ChangesSummary["changes"]) => void;
   onFeedback?: (feedback: string) => void;
   onOpenFile?: (path: string) => void;
@@ -58,9 +57,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   const [commitMessage, setCommitMessage] = useState("");
   const [feedback, setFeedback] = useState<{ group: Group; path: string; line?: DiffFeedbackLine } | null>(null);
   const generation = useRef(0);
-  const countRef = useRef(onCount);
   const workingRef = useRef(onWorkingChanges);
-  countRef.current = onCount;
   workingRef.current = onWorkingChanges;
   const sessionBusy = state.connection !== "connected" || ["running", "queued", "waiting_for_input", "cancelling"].includes(state.session.execution ?? state.session.status);
   const wasBusy = useRef(false);
@@ -71,7 +68,6 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
     ++generation.current;
     setListing(null); setExpanded([]); setPatches({}); setNote("");
     setActionPending(false); setFeedback(null);
-    countRef.current(0);
   }, [sessionId, view]);
 
   useEffect(() => {
@@ -82,6 +78,9 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
   // Show the spinner only when nothing for this session and view is on screen yet; a refresh keeps the old rows.
   const startLoading = useEffectEvent(() => {
     if (!listing || listing.view !== view || listing.owner !== sessionId) setLoading(true);
+  });
+  const reportListed = useEffectEvent((count: number) => {
+    if (uncommitted !== null && count !== uncommitted) onChanged?.();
   });
   useEffect(() => {
     let current = true;
@@ -107,7 +106,7 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       if (!current) return;
       const paths = Object.values(result.groups).flatMap((group) => group?.rows.map((row) => row.path) ?? []);
       setListing(result);
-      countRef.current(new Set(paths).size);
+      if (view === "git" && result.git) reportListed(new Set(paths).size);
       setLoading(false);
       setExpanded((open) => {
         const listed = (selection: Selection) =>
@@ -117,10 +116,17 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       });
     }).catch((reason) => {
       if (!current) return;
-      setError(message(reason)); setLoading(false); setListing(null); countRef.current(0);
+      setError(message(reason)); setLoading(false); setListing(null);
     });
     return () => { current = false; };
   }, [sessionId, view, refresh]);
+
+  // The header's number moved, so the working tree did. Compared once per change: the two may differ for good.
+  const followCount = useEffectEvent(() => {
+    if (uncommitted === null || view !== "git" || loading || actionPending || !owned || fileCount === uncommitted) return;
+    setRefresh((value) => value + 1);
+  });
+  useEffect(() => followCount(), [uncommitted]);
 
   // Fetch each open file's diff once per listing refresh; an old diff stays on screen while it reloads.
   const expandedKey = expanded.map(keyOf).join("\u0001");
@@ -247,6 +253,8 @@ export function ChangesPanel({ sessionId, state, onCount, onWorkingChanges, onFe
       } else {
         setNote(tr(action === "commit" ? "web.changes.commit_done" : "web.changes.action_done"));
         if (action === "commit") setCommitMessage("");
+        // The Git view compares its new list with the header itself.
+        if (action === "undo" || uncommitted === null) onChanged?.();
       }
       setRefresh((value) => value + 1);
     } catch (reason) {

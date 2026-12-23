@@ -45,7 +45,8 @@ export function useFocusRequests(selected: string | null) {
   }, []);
 
   return {
-    callFocus, fileFocus, tabRequest, subagentFocus, revealCall, focusFile, clearFileFocus, showTab, focusSubagent,
+    callFocus, fileFocus: fileFocus?.sessionId === selected ? fileFocus : null, tabRequest, subagentFocus,
+    revealCall, focusFile, clearFileFocus, showTab, focusSubagent,
   };
 }
 
