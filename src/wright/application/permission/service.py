@@ -235,7 +235,7 @@ class PermissionService:
 
     def _temporary(self, session, protected) -> tuple[Path, ...]:
         apart = (session.workspace_dir, session.project_root or session.workspace_dir, *map(Path, protected))
-        return self.temporary_roots(session.authorization.owner().session_id, tuple(map(Path, apart)))
+        return self.temporary_roots(session.authorization.conversation_id(), tuple(map(Path, apart)))
 
     def _token(self, session):
         states = tuple(item.snapshot() for item in session.authorization.lineage())

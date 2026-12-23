@@ -199,7 +199,7 @@ def _allow_for_this_run(state: Any, mode: str) -> None:
     The outermost authorization decides the mode, and checkpoints hold only the
     session's own. A saved Plan limit still holds, and no network grant is added.
     """
-    state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode))
+    state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode, overlay=True))
 
 
 def _answer(turns: list[Any]) -> str:

@@ -35,10 +35,13 @@ class SessionAuthorization:
         *,
         permission_mode: PermissionMode | None = None,
         interaction_mode: InteractionMode = "agent",
+        overlay: bool = False,
     ) -> None:
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("Authorization requires a session identity")
         self._session_id = session_id
+        # A limit laid over a conversation for one run, not a conversation itself.
+        self._overlay = overlay
         self._lock = threading.RLock()
         self._parent: SessionAuthorization | None = None
         self._rules: tuple[PermissionRule, ...] = ()
@@ -150,6 +153,10 @@ class SessionAuthorization:
 
     def owner(self) -> SessionAuthorization:
         return self.lineage()[-1]
+
+    def conversation_id(self) -> str:
+        """The outermost conversation: what its subagents share with it."""
+        return next((item.session_id for item in reversed(self.lineage()) if not item._overlay), self.session_id)
 
     def snapshot(self) -> AuthorizationState:
         with self._lock:

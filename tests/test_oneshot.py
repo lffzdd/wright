@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import sys
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ import pytest
 from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from wright.application.composition import runtime as composition
+from wright.core import temp_files
 from wright.domain.model.llm.events import ContentDelta
 from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
@@ -37,6 +39,8 @@ class Model:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        if callable(reply):
+            reply = reply(messages)
         done = event(reply)
         if done.content:
             yield ContentDelta(done.content)
@@ -209,3 +213,17 @@ def test_the_permission_mode_is_never_saved_with_the_session(once, monkeypatch, 
     )
     assert [item["tool"] for item in json.loads(out)["refused"]] == ["write"]
     assert not (once.workspace / "b.txt").exists()
+
+
+def test_the_folder_named_in_the_prompt_is_the_one_the_agent_may_write_to(once, tmp_path, monkeypatch):
+    monkeypatch.setattr(temp_files, "_parent", lambda: tmp_path.resolve())
+
+    def write_where_the_prompt_says(messages):
+        folder = re.search(r"Temporary folder: (.+?) \(", messages[0]["content"]).group(1)
+        return response(calls=[{"name": "write", "arguments": {"file": f"{folder}/note.txt", "content": "kept\n"}}])
+
+    code, _out, err, _model = once("-p", "note it", "--permission-mode", "acceptEdits",
+                                   replies=[write_where_the_prompt_says, response(content="done")])
+    assert code == 0 and "Refused" not in err, err
+    [folder] = (temp_files.temp_base() / "sessions").iterdir()
+    assert (folder / "note.txt").read_text() == "kept\n"
