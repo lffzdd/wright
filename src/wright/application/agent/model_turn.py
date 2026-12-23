@@ -21,11 +21,14 @@ from ...domain.model.llm.events import (
 from ...domain.model.llm.model_errors import (
     ReplyInterrupted,
     describe_model_error,
+    is_context_full,
     model_error_detail,
+    reported_context_limit,
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import Session
 from ...domain.protocol import encode_tools
+from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
 from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
@@ -45,6 +48,8 @@ logger = get_logger(__name__)
 
 # When a silent model is mentioned, so that nobody wonders whether Wright hangs.
 SILENCE_NOTICE_SECONDS = 60.0
+# How often one request is sent when the provider refuses it as too long: whole, folded, summarized.
+OVERFLOW_ATTEMPTS = 3
 
 
 class ModelTurnRunner:
@@ -82,6 +87,8 @@ class ModelTurnRunner:
         # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
+        self._partial_content: list[str] = []
+        self._partial_reasoning: list[str] = []
         self.request_log = request_log
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
@@ -108,9 +115,24 @@ class ModelTurnRunner:
         )
         self.ui.on_turn_begin()
 
-        view, recall, reminders = self._build_turn_view(reminders)
-        if self._summary_due(view) and self._compact_quietly():
-            view, recall, reminders = self._build_turn_view(reminders)
+        built = self._build_turn_view(reminders)
+        if self._summary_due(built[0]) and self._compact_quietly():
+            built = self._build_turn_view(reminders)
+        attempt = 1
+        while not self._is_cancelled():
+            try:
+                return self._send(*built, resent=attempt > 1)
+            except Exception as exc:
+                shorter = self._shorten_after_overflow(exc, built[0], reminders, attempt)
+                if shorter is None:
+                    raise
+                built = shorter
+                attempt += 1
+        # Stopped while a summary was written. The loop closes the turn as for any stop.
+        return ContentDone("", finish_reason="cancelled"), None
+
+    def _send(self, view, recall, reminders, *, resent: bool) -> tuple[ContentDone, UsageRecord | None]:
+        """Send one assembled request and report on it."""
         if view.omitted_optional_reminders:
             logger.info("episode_recall omitted reason=context_budget")
         self.session_state.request_context_tokens = view.estimated_tokens
@@ -135,7 +157,7 @@ class ModelTurnRunner:
             if self.memory is not None
             else None
         )
-        if callable(note_injection):
+        if callable(note_injection) and not resent:
             try:
                 note_injection(recall, omitted=bool(view.omitted_optional_reminders))
             except Exception:
@@ -208,7 +230,10 @@ class ModelTurnRunner:
             "instructions": instructions,
         })
         llm = getattr(self.llm, "compact_client", None) or self.llm
-        summary = summarize(llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage)
+        summary = summarize(
+            llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage,
+            is_cancelled=self._is_cancelled,
+        )
         record_id = append_summary(self.session_state, summary)
         self._emit_lifecycle("post_compact", {
             "kind": "summary", "summarized_messages": len(messages), "summary_record_id": record_id,
@@ -218,7 +243,54 @@ class ModelTurnRunner:
 
     def _summary_due(self, view) -> bool:
         limit = self.context_limit
-        return bool(self.summary_at and limit and view.estimated_tokens > limit * self.summary_at)
+        return bool(
+            self.summary_at and limit and view.estimated_tokens > limit * self.summary_at
+            # No summary helps a window that the instructions and tools fill on their own.
+            and _fixed_tokens(view) < limit
+        )
+
+    def _shorten_after_overflow(self, exc: Exception, refused, reminders: Sequence[dict], attempt: int):
+        """A shorter request after the provider found ``refused`` too long, or None to give up.
+
+        Wright's figure for the window was wrong, or its token estimate was. When the
+        provider names the limit, the request is built again as if that had been known;
+        otherwise, or if that changes nothing, the conversation is summarized.
+        """
+        if (
+            self.summary_at is None  # automatic compaction is off
+            or attempt >= OVERFLOW_ATTEMPTS
+            or self._partial_content or self._partial_reasoning
+            or not is_context_full(exc)
+            or sum(entry.record_id is not None and entry.message.get("role") != "system" for entry in refused.entries) < 2
+        ):
+            return None
+        limit = reported_context_limit(exc)
+        learned = limit is not None and self._learn_context_limit(limit)
+        built = self._build_turn_view(reminders) if learned else None
+        if built is not None and _fixed_tokens(built[0]) >= limit:
+            return None
+        logger.warning("request refused as too long (attempt %d): %s", attempt, describe_model_error(exc))
+        self.ui.on_system_notice(
+            "The conversation is longer than the model accepts. Shortening earlier messages and going on.",
+            code="notice.context_overflow",
+        )
+        if built is not None and not self._summary_due(built[0]) and _input_tokens(built[0]) < _input_tokens(refused):
+            return built
+        return self._build_turn_view(reminders) if self._compact_quietly() or self._is_cancelled() else None
+
+    def _learn_context_limit(self, limit: int) -> bool:
+        """Use the provider's own figure from now on, for as long as this model stays selected."""
+        current = self.context_limit
+        if current is not None and limit >= current:
+            return False
+        if self.session_state.authorization.interaction_mode == "plan" and getattr(self.llm, "plan_client", None):
+            return False  # another model answered; the figure is not about this one
+        # A misread number must not shrink the window below what the model has already taken.
+        if any((point.get("actual") or 0) > limit for point in self.session_state.context_history):
+            return False
+        logger.warning("context limit of %s lowered from %s to %d", getattr(self.llm, "model", ""), current, limit)
+        self.llm.context_limit = limit
+        return True
 
     def _compact_quietly(self) -> bool:
         """Summarize before a request that would not fit well; on failure send it as it is."""
@@ -445,8 +517,8 @@ class ModelTurnRunner:
         """Read one model stream, stopping early when the run is cancelled."""
         response = ContentDone("", finish_reason="incomplete")
         usage_record: UsageRecord | None = None
-        self._partial_content: list[str] = []
-        self._partial_reasoning: list[str] = []
+        self._partial_content = []
+        self._partial_reasoning = []
         # Thinking runs from its first piece to the first piece of anything else.
         reasoning_started: float | None = None
         reasoning_ended: float | None = None
@@ -537,3 +609,13 @@ class ModelTurnRunner:
             ended = reasoning_ended if reasoning_ended is not None else time.monotonic()
             response = replace(response, reasoning_ms=round((ended - reasoning_started) * 1_000))
         return response, usage_record
+
+
+def _input_tokens(view) -> int:
+    return view.estimated_tokens - view.output_reserve_tokens
+
+
+def _fixed_tokens(view) -> int:
+    """What every request carries however short the conversation: instructions, tools, room for the reply."""
+    system = sum(estimate_message_tokens(entry.message) for entry in view.entries if entry.message.get("role") == "system")
+    return system + view.tool_schema_tokens + view.output_reserve_tokens

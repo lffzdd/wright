@@ -38,9 +38,21 @@ _CONTEXT_CODES = {"context_length_exceeded", "string_above_max_length", "request
 # Providers have no common code for this one.
 _CONTEXT_FULL = re.compile(
     r"context (?:length|window|size)|maximum context|(?:prompt|input|request)\b.{0,40}\btoo (?:long|large|many tokens)"
-    r"|exceeds? .{0,40}\b(?:token|context)\b.{0,20}\blimit",
+    r"|exceeds? .{0,40}\b(?:token|context)\b.{0,20}\blimit"
+    r"|maximum prompt length|input token count|range of input length|reduce the length of the (?:messages|prompt|input)",
     re.IGNORECASE,
 )
+# Where such an answer names the limit. Tried in order: the first form that fits counts.
+_NAMED_LIMITS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
+    r"tokens?\b[^>]{0,20}> ([\d,]+) maximum",
+    r"context limit: [\d,]+(?: \+ [\d,]+)? > ([\d,]+)",
+    r"([\d,]+) maximum context length",
+    r"available context size \(([\d,]+)",
+    r"maximum number of (?:input )?tokens(?: allowed)?\D{0,5}([\d,]+)",
+    r"input length should be \[\d+, ?([\d,]+)\]",
+    r"maximum (?:context|prompt|input) length (?:is|of) ([\d,]+)",
+    r"context (?:length|window|size|limit) (?:is|of) ([\d,]+)",
+))
 # Answers worth asking for again: a timeout, a lock, a limit that passes.
 _TRANSIENT_STATUS = {408, 409, 429}
 
@@ -184,6 +196,21 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
     if codes & _SERVER_CODES or (isinstance(status, int) and status >= 500):
         return "error.model_server", {"model": model, "detail": model_error_detail(exception)}
     return "error.request_refused", {"model": model, "detail": model_error_detail(exception)}
+
+
+def is_context_full(exception: BaseException) -> bool:
+    """The provider refused the request because the conversation is too long for the model."""
+    return model_error_display(exception, "")[0] == "error.context_full"
+
+
+def reported_context_limit(exception: BaseException) -> int | None:
+    """The model's limit in tokens, when the provider's refusal names it."""
+    message = " ".join(_provider_answer(exception)[0].split())
+    for pattern in _NAMED_LIMITS:
+        found = pattern.search(message)
+        if found:
+            return int(found[1].replace(",", "")) or None
+    return None
 
 
 def resolve_transport(base_url: str, requested: str | None) -> str:

@@ -115,6 +115,11 @@ when it starts.
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
+
+With automatic compaction on, a request the provider refuses as too long is shortened
+and sent again, at most twice. If the refusal names the limit, Wright uses that figure
+until another model is selected. With it off, the turn fails and says so.
+
 `llm.review_model` and `auto_mode.*` steer the reviewer of the `auto` permission
 mode (see [permissions.md](permissions.md#自动审查模式auto)). They are read again for every review, so
 a change counts at once. All of them are user-only: a repository must not choose
