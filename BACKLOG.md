@@ -158,6 +158,20 @@
 - 什么时候做：下次改出口检查时，把以 `/init` 开头的消息算作用户要求
 - 相关：`src/wright/domain/policy/memory/egress.py`、`src/wright/resources/skills/init/SKILL.md`
 
+## 插件
+
+### 网页和终端界面里不能管理插件
+- 现状：安装、更新、停用只能用 `wright plugin` 命令，改动对新会话生效
+- 为什么没做：先把读取和安装做对
+- 什么时候做：接下来就做，放在网页“设置 › 工具”里
+- 相关：`src/wright/application/composition/plugins.py`
+
+### 为 Claude Code 写的插件钩子不会运行
+- 现状：安装时会说明，不影响插件的其他部分
+- 为什么没做：它的事件、匹配名、输入字段和退出码含义都和 Wright 的不同，只做一半会让拦截类钩子看起来生效、实际放行
+- 什么时候做：常用插件有明显的钩子依赖时，整套翻译（PreToolUse、PostToolUse、UserPromptSubmit、Stop、SessionStart），并按原格式逐项测试
+- 相关：`src/wright/application/composition/lifecycle_loader.py`、`src/wright/infrastructure/lifecycle/command_hook.py`
+
 ## 模型厂商
 
 ### 知识库向量检索还是 Python 逐条比较
