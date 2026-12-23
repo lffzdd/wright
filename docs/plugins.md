@@ -23,6 +23,8 @@ New sessions use the plugin:
 
 ## Manage them
 
+In the web console, open **Settings › Plugins** to install, update, switch and remove plugins. In a terminal:
+
 ```bash
 wright plugin list
 ```

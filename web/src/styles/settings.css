@@ -458,6 +458,13 @@
 .mcp-server-target { display: block; margin-top: 1px; font: 11.5px/1.45 var(--font-mono); color: var(--text-3); }
 .mcp-server-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .settings .mcp-server-actions .sbtn { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
+.mcp-form > .hint { margin: 0; }
+.plugin-programs { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; font-size: 12px; }
+.plugin-details { font-size: 12px; color: var(--text-3); }
+.plugin-details summary { cursor: pointer; width: fit-content; }
+.plugin-details dl { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 2px; }
+.plugin-details dt { margin-bottom: 2px; }
+.plugin-details dd { margin: 0; color: var(--text-2); }
 .mcp-server-details { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 46px; overflow-wrap: anywhere; }
 .mcp-card > .settings-problem { overflow-wrap: anywhere; }
 .mcp-pairs { display: flex; flex-direction: column; gap: 6px; }

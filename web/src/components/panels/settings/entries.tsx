@@ -5,12 +5,12 @@ import type { McpServerView, RuntimeSetting } from "../../../types";
 import type { ThoughtStyle } from "../../../thoughtStyle";
 import type { TurnSteps } from "../../../turnSteps";
 import { SettingRow, type FieldContext } from "./fields";
-import type { HooksState, McpConfigState, PermissionDefaultsState, SecretsState, SkillSwitchesState } from "./resources";
+import type { HooksState, McpConfigState, PermissionDefaultsState, PluginsState, SecretsState, SkillSwitchesState } from "./resources";
 import type { Run, RuntimeSettingsState } from "./useRuntimeSettings";
 
 export const SECTION_ICONS = {
   general: "sliders", appearance: "brush", models: "cpu", permissions: "shield", tools: "terminal",
-  mcp: "plug", shortcuts: "keyboard", usage: "card",
+  mcp: "plug", plugins: "box", shortcuts: "keyboard", usage: "card",
   context: "gauge", memory: "sparkle", knowledge: "search", advanced: "wrench", about: "info",
 } as const satisfies Record<string, IconName>;
 export type SectionId = keyof typeof SECTION_ICONS;
@@ -42,6 +42,7 @@ export type SectionContext = {
   permissions: PermissionDefaultsState;
   skills: SkillSwitchesState;
   mcp: McpConfigState;
+  plugins: PluginsState;
   liveMcp?: { id: string; servers: McpServerView[] };
   hooks: HooksState;
   /** Appearance preferences live in preferences.json, not in settings. */

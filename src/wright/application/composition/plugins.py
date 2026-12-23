@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ...common.errors import coded
 from ...domain.model.lifecycle import LifecycleConfigError
 from ...domain.model.mcp import mask_mcp_args
-from ...domain.model.plugin import InstalledPlugin, PluginContents, PluginError
+from ...domain.model.plugin import (
+    InstalledPlugin,
+    PluginChoiceError,
+    PluginContents,
+    PluginError,
+)
 from ...infrastructure.config.plugin_list import plugins_dir
 from ...infrastructure.storage.plugin_files import expand, plugin_variables
 from ...infrastructure.storage.plugins import (
@@ -49,7 +56,8 @@ class PluginService:
         known = {plugin.name for plugin in self._store.installed()}
         try:
             if candidate.plugin.name in known:
-                raise PluginError(f"{candidate.plugin.name} is already installed; update it, or remove it first")
+                name = candidate.plugin.name
+                raise coded(PluginError(f"{name} is already installed; update it, or remove it first"), "error.plugin_installed", name=name)
             return self._change(candidate, ())
         except BaseException:
             self._store.discard(candidate)
@@ -71,6 +79,30 @@ class PluginService:
         except BaseException:
             self._store.discard(candidate)
             raise
+
+    def install(self, source: str, name: str = "", agreed: Collection[str] = ()) -> dict[str, Any]:
+        """Install a plugin for a page. The answer may be a question first: which one, or whether its programs may run."""
+        try:
+            change = self.prepare(source, name)
+        except PluginChoiceError as exc:
+            return {"status": "choose", "names": list(exc.names)}
+        return self._settle(change, agreed, "installed")
+
+    def update(self, name: str, agreed: Collection[str] = ()) -> dict[str, Any]:
+        change = self.prepare_update(name)
+        return {"status": "current"} if change is None else self._settle(change, agreed, "updated")
+
+    def _settle(self, change: PluginChange, agreed: Collection[str], done: str) -> dict[str, Any]:
+        # What was agreed to is compared with what would be installed now, not with what was shown.
+        if missing := [line for line in change.new_programs if line not in agreed]:
+            change.cancel()
+            return {"status": "confirm", "plugin": change.view, "programs": missing}
+        try:
+            change.apply()
+        except BaseException:
+            change.cancel()
+            raise
+        return {"status": done, "plugin": change.view, "plugins": self.rows()}
 
     def set_enabled(self, name: str, enabled: bool) -> None:
         self._store.set_enabled(name, enabled)
@@ -123,7 +155,7 @@ def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ..
         "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
         "skills": [skill.id for skill in contents.skills],
         "agents": [entry.name for entry in contents.agents if entry.definition is not None],
-        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "problems": list(contents.problems),
+        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "foreign_hooks": contents.foreign_hooks, "problems": list(contents.problems),
     }
 
 

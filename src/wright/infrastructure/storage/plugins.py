@@ -17,11 +17,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import wright_home
 from ...core.true_paths import resolved
 from ...domain.model.agent.definition import AgentEntry
-from ...domain.model.plugin import InstalledPlugin, PluginContents, PluginError
+from ...domain.model.plugin import (
+    InstalledPlugin,
+    PluginChoiceError,
+    PluginContents,
+    PluginError,
+)
 from ...domain.model.publication import PublicationError
 from ...domain.model.skills import SkillDefinition
 from ..config.plugin_list import (
@@ -109,7 +115,7 @@ class PluginStore:
 
     def fetch_update(self, plugin: InstalledPlugin) -> Candidate:
         if not plugin.commit:
-            raise PluginError(f"{plugin.name} is a folder on this computer and is always current")
+            raise coded(PluginError(f"{plugin.name} is a folder on this computer and is always current"), "error.plugin_folder", name=plugin.name)
         found = self.fetch(plugin.source, plugin.listed, plugin.ref)
         if found.plugin.name != plugin.name:
             self.discard(found)
@@ -138,8 +144,10 @@ class PluginStore:
 
     def _candidate(self, plugin: InstalledPlugin, contents: PluginContents, fetched: Path | None = None) -> Candidate:
         if contents.is_empty:
-            reason = "; ".join(contents.problems) or "it has no skills, subagents, MCP servers or hooks"
-            raise PluginError(f"nothing in {plugin.name} can be used: {reason}")
+            reason = "; ".join(contents.problems) or (
+                "its hooks are written for Claude Code" if contents.foreign_hooks else "it has no skills, subagents, MCP servers or hooks"
+            )
+            raise coded(PluginError(f"nothing in {plugin.name} can be used: {reason}"), "error.plugin_empty", name=plugin.name, reason=reason)
         return Candidate(plugin, contents, fetched)
 
     def _clone(self, source: str, name: str, ref: str, subdir: str, entry: Mapping[str, Any]) -> Candidate:
@@ -184,7 +192,8 @@ def _choose(root: Path, name: str) -> tuple[Path, dict[str, Any], tuple[str, str
         name = next(iter(entries))
     if name not in entries:
         what = f"there is no plugin {name!r} here" if name else "this is a list of plugins"
-        raise PluginError(f"{what}; add one of these names: {', '.join(sorted(entries)) or 'none'}")
+        names = tuple(sorted(entries))
+        raise PluginChoiceError(f"{what}; add one of these names: {', '.join(names) or 'none'}", names)
     entry = dict(entries[name])
     source = entry.pop("source", "./")
     if isinstance(source, dict):
@@ -204,14 +213,16 @@ def repository_url(source: str) -> str:
         return f"https://github.com/{source}"
     if re.match(r"(?:https|ssh|file)://[^-\s]", source) or re.match(r"[\w.-]+@[\w.-]+:[^-\s]", source):
         return source
-    raise PluginError(f"{source!r} is neither a folder nor a repository. Write OWNER/REPO, an https:// address or a folder")
+    raise coded(PluginError(
+        f"{source!r} is neither a folder nor a repository. Write OWNER/REPO, an https:// address or a folder"
+    ), "error.plugin_source", source=source)
 
 
 def _download(url: str, ref: str, target: Path) -> str:
     """One commit of a repository, without its history. Returns the commit."""
     git = shutil.which("git")
     if git is None:
-        raise PluginError("git is not installed")
+        raise coded(PluginError("git is not installed"), "error.plugin_git")
     if ref.startswith("-"):
         raise PluginError(f"{ref!r} is not a branch, tag or commit")
     environment = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
@@ -223,7 +234,8 @@ def _download(url: str, ref: str, target: Path) -> str:
         except PublicationError as exc:
             raise PluginError(str(exc)) from exc
         if done.code:
-            raise PluginError(f"{url} could not be downloaded: {readable(done.err, environment, 500)}")
+            reason = readable(done.err, environment, 500)
+            raise coded(PluginError(f"{url} could not be downloaded: {reason}"), "error.plugin_download", source=url, reason=reason)
         return done.out.strip()
 
     call("init", "--quiet")

@@ -48,6 +48,7 @@ from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
+from .plugin_routes import add_plugin_routes
 
 Scope = Literal["user", "project"]
 
@@ -177,6 +178,7 @@ def add_settings_routes(
         _add_project_routes(router, prefix, Depends(require), Depends(root_of))
     _add_user_routes(router, Depends(require))
     _add_hook_routes(router, Depends(require), hooks_option, session_hooks)
+    add_plugin_routes(router, Depends(require))
 
 
 def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependency: Any) -> None:

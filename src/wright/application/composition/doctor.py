@@ -163,6 +163,8 @@ def _plugins(_root: Path) -> Iterator[tuple[str, str]]:
     for row in rows:
         for problem in row["problems"]:
             yield WARNING, f"{row['name']}: {problem}"
+        if row["foreign_hooks"]:
+            yield WARNING, f"{row['name']}: its hooks are written for Claude Code and do not run in Wright"
     yield OK, f"plugins installed: {', '.join(row['name'] for row in rows) or 'none'}"
 
 

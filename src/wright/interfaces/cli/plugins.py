@@ -9,7 +9,7 @@ from typing import Any
 
 from ...application.composition.plugins import PluginChange, PluginService
 from ...domain.model.plugin import PluginError
-from ..i18n import t
+from ..i18n import error_text, t
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -50,7 +50,7 @@ def run_plugin_command(arguments: list[str]) -> int:
             service.set_enabled(args.name, args.action == "enable")
             print(t(f"cli.plugin.{args.action}d", name=args.name))
     except PluginError as exc:
-        print(t("cli.plugin.failed", error=exc), file=sys.stderr)
+        print(t("cli.plugin.failed", error=error_text(exc)), file=sys.stderr)
         return 1
     return 0
 
@@ -65,7 +65,7 @@ def _update(service: PluginService, name: str, yes: bool) -> int:
             change = service.prepare_update(row["name"])
         except PluginError as exc:
             # One repository that is gone does not keep the others from their updates.
-            print(t("cli.plugin.failed", error=f"{row['name']}: {exc}"), file=sys.stderr)
+            print(t("cli.plugin.failed", error=f"{row['name']}: {error_text(exc)}"), file=sys.stderr)
             failed = 1
             continue
         if change is None:
@@ -117,6 +117,8 @@ def _describe(row: dict[str, Any]) -> str:
         lines.append(f"  {t('cli.plugin.servers')}: {', '.join(row['mcp_servers'])}")
     if hooks := sum(line.startswith("hook ") for line in row["programs"]):
         lines.append(f"  {t('cli.plugin.hooks')}: {hooks}")
+    if row["foreign_hooks"]:
+        lines.append(f"  {t('cli.plugin.foreign_hooks')}")
     lines.extend(f"  {t('cli.plugin.unused', reason=problem)}" for problem in row["problems"])
     return "\n".join(lines)
 

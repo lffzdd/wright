@@ -27,6 +27,14 @@ class PluginError(ValueError):
     """The plugin cannot be installed or changed. The text is for the person."""
 
 
+class PluginChoiceError(PluginError):
+    """The source lists several plugins and none was named."""
+
+    def __init__(self, message: str, names: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.names = names
+
+
 @dataclass(frozen=True)
 class InstalledPlugin:
     """One entry of the list of installed plugins."""
@@ -56,6 +64,8 @@ class PluginContents:
     # In the form of ``mcp.json``, by the name a session gives them.
     mcp_servers: Mapping[str, Any] = field(default_factory=dict)
     hooks_file: Path | None = None
+    # It has hooks, in the format of Claude Code, which do not run here.
+    foreign_hooks: bool = False
     # Parts that cannot be used, in words for the person.
     problems: tuple[str, ...] = ()
 
@@ -70,6 +80,7 @@ __all__ = [
     "PLUGIN_NAME_RE",
     "ROOT_VARIABLES",
     "InstalledPlugin",
+    "PluginChoiceError",
     "PluginContents",
     "PluginError",
 ]

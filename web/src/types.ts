@@ -807,6 +807,18 @@ export type McpServerRow = {
   shadowed: boolean;
   active: boolean;
 };
+export type PluginRow = {
+  name: string; version: string; description: string; enabled: boolean;
+  source: string; commit: string; ref: string;
+  skills: string[]; agents: string[]; mcp_servers: string[];
+  programs: string[]; foreign_hooks: boolean; problems: string[];
+};
+/** What came of installing or updating: done, or a question to answer first. */
+export type PluginOutcome =
+  | { status: "installed" | "updated"; plugin: PluginRow; plugins: PluginRow[] }
+  | { status: "confirm"; plugin: PluginRow; programs: string[] }
+  | { status: "choose"; names: string[] }
+  | { status: "current" };
 export type McpConfigView = {
   project_trusted: boolean;
   files: Partial<Record<SettingScope, { path: string; error: string | null }>>;

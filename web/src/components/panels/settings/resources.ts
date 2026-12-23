@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
 import type {
-  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, SettingScope, SkillSwitchesView,
+  HookRun, HooksView, McpConfigView, McpServerForm, PermissionDefaultsView, PluginRow, SettingScope, SkillSwitchesView,
 } from "../../../types";
 import type { Run } from "./useRuntimeSettings";
 
@@ -88,6 +88,16 @@ export function useSkillSwitches(projectId: string | null, run: Run) {
   };
 }
 export type SkillSwitchesState = ReturnType<typeof useSkillSwitches>;
+
+export function usePlugins(run: Run) {
+  const resource = useResource<{ plugins: PluginRow[] }>(() => api.plugins(), "plugins", run);
+  return {
+    ...resource,
+    toggle: (name: string, enabled: boolean) => resource.apply(() => api.setPluginEnabled(name, enabled)),
+    remove: (name: string) => resource.apply(() => api.removePlugin(name)),
+  };
+}
+export type PluginsState = ReturnType<typeof usePlugins>;
 
 export function useMcpConfig(projectId: string | null, run: Run) {
   const resource = useResource<McpConfigView>(() => api.mcpConfig(projectId), `mcp:${projectId}`, run);

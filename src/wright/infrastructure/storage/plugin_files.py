@@ -15,6 +15,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+from ...common.errors import coded
 from ...domain.model.agent.definition import (
     MAX_AGENT_DESCRIPTION_CHARS,
     MAX_AGENT_FILE_BYTES,
@@ -89,7 +90,7 @@ def read_manifest(root: Path, entry: Mapping[str, Any]) -> dict[str, Any]:
     manifest = {**entry, **(read_json(path) if path is not None else {})}
     name = manifest.get("name")
     if path is None and not entry:
-        raise PluginError(f"{root} is not a plugin: it has no {MANIFESTS[1]}")
+        raise coded(PluginError(f"{root} is not a plugin: it has no {MANIFESTS[1]}"), "error.plugin_none", file=MANIFESTS[1])
     if not isinstance(name, str) or len(name) > MAX_PLUGIN_NAME_CHARS or PLUGIN_NAME_RE.fullmatch(name) is None:
         raise PluginError(f"the plugin's name {name!r} must be lowercase letters and digits, joined by hyphens")
     return manifest
@@ -102,7 +103,7 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
     return PluginContents(
         name=manifest["name"], version=_text(manifest.get("version"), 100), description=_text(manifest.get("description"), 500),
         skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(), hooks_file=reader.hooks_file(),
-        problems=tuple(reader.problems),
+        foreign_hooks=reader.foreign_hooks, problems=tuple(reader.problems),
     )
 
 
@@ -127,6 +128,7 @@ class _Reader:
         self.root, self.manifest, self.name = root, manifest, str(manifest["name"])
         self.variables = plugin_variables(root, data)
         self.problems: list[str] = []
+        self.foreign_hooks = False
 
     def _places(self, key: str) -> Iterator[Path]:
         """The usual folder of one kind of file, and the further places the manifest names."""
@@ -285,8 +287,7 @@ class _Reader:
     def hooks_file(self) -> Path | None:
         named = self.manifest.get("hooks")
         path = (self.root / (named if isinstance(named, str) else "hooks/hooks.json")).resolve()
-        if isinstance(named, dict):
-            self.problems.append("its hooks are written for Claude Code and do not run in Wright")
+        self.foreign_hooks = isinstance(named, dict)
         if not path.is_relative_to(self.root.resolve()) or not path.is_file():
             return None
         try:
@@ -295,7 +296,7 @@ class _Reader:
             self.problems.append(f"hooks: {exc}")
             return None
         if isinstance(hooks, dict) and hooks and not set(hooks) & HOOKABLE_EVENT_NAMES:
-            self.problems.append("its hooks are written for Claude Code and do not run in Wright")
+            self.foreign_hooks = True
             return None
         return path
 
