@@ -37,7 +37,7 @@ To allow only what the task needs, name it with `--allow`. `--deny` refuses some
 wright -p "Fix the failing test" --allow edit --allow 'shell(npm test *)' --allow 'mcp__github__get_*' --deny 'shell(git push *)'
 ```
 
-- A command joined with `&&`, `||`, `;` or `|` runs when each of its programs is allowed.
+- A command joined with `&&`, `||`, `;` or `|` runs when each of its programs is allowed. On Windows such a command needs `--permission-mode` instead.
 - `--allow 'shell(rm *)'` also answers the confirmation that Wright asks for before such commands. Ask and deny rules you wrote yourself still hold.
 - `--allow 'network(example.com)'` lets commands reach that host.
 - A rule that names no tool stops the run before it starts, with the likely spelling.

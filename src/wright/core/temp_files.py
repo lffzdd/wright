@@ -48,7 +48,7 @@ def _is_private(path: Path) -> bool:
         return False
     if not stat.S_ISDIR(info.st_mode):
         return False
-    return sys.platform == "win32" or (info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    return not hasattr(os, "getuid") or (info.st_uid == os.getuid() and not info.st_mode & 0o077)
 
 
 def _make_private(path: Path) -> bool:
@@ -64,7 +64,7 @@ def _make_private(path: Path) -> bool:
 def temp_base() -> Path:
     """This account's folder. Another account may hold the usual name in a shared place."""
     parent = _parent()
-    usual = parent / ("wright" if sys.platform == "win32" else f"wright-{os.getuid()}")
+    usual = parent / (f"wright-{os.getuid()}" if hasattr(os, "getuid") else "wright")
     if _make_private(usual):
         return usual
     with _lock:

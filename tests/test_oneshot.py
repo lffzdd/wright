@@ -266,6 +266,7 @@ def test_rules_of_the_command_line_hold_for_this_run_only(once, tmp_path):
     assert not list(tmp_path.rglob("*-once.json"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="PowerShell commands are not taken apart")
 @pytest.mark.parametrize(("rules", "runs"), [(["shell(touch *)", "shell(rm *)"], True), (["shell(touch *)"], False)])
 def test_every_program_of_a_longer_command_needs_a_rule(once, rules, runs):
     options = [part for rule in rules for part in ("--allow", rule)]

@@ -37,7 +37,7 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --allow 'mcp__github__get_*' --deny 'shell(git push *)'
 ```
 
-- 用 `&&`、`||`、`;` 或 `|` 连接的命令，其中每个程序都已允许才会执行。
+- 用 `&&`、`||`、`;` 或 `|` 连接的命令，其中每个程序都已允许才会执行。Windows 上这类命令要改用 `--permission-mode`。
 - `--allow 'shell(rm *)'` 同时视为确认了 Wright 对这类命令的询问。你自己写的 ask 和 deny 规则仍然有效。
 - `--allow 'network(example.com)'` 让命令可以访问这个主机。
 - 规则对不上任何工具时，运行不会开始，并提示可能的写法。
