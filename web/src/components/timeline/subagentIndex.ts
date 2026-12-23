@@ -23,6 +23,9 @@ export type SubagentInfo = {
   cache_read_tokens: number | null;
   cost_usd: number | null;
   error: string;
+  /** The stable code of a common failure; "" when only `error` says what happened. */
+  error_code?: string;
+  error_params?: Record<string, string>;
   /** The final answer: kept with the session, so saved sessions have it too. */
   result: string;
   /** Text the child streamed in this view. */
@@ -56,6 +59,7 @@ export function subagentIndex(
       started_at: numberOr(item.started_at, null), ended_at: numberOr(item.ended_at, null),
       steps: numberOr(item.steps_used, null), step_budget: numberOr(item.step_budget, null),
       total_tokens: numberOr(item.total_tokens, null), error: item.error ?? "", result: item.result ?? "",
+      error_code: item.error_code ?? "", error_params: item.error_params ?? {},
       prompt_tokens: numberOr(item.prompt_tokens, null), cache_read_tokens: numberOr(item.cache_read_tokens, null),
       content: "", tools: [], live: false,
     });
@@ -86,6 +90,8 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     cache_read_tokens: numberOr(agent.cache_read_tokens, base?.cache_read_tokens ?? null),
     cost_usd: numberOr(agent.cost_usd, base?.cost_usd ?? null),
     error: agent.error || base?.error || "",
+    error_code: agent.error_code || base?.error_code || "",
+    error_params: agent.error_code ? agent.error_params : base?.error_params,
     result: agent.result || base?.result || "",
     content: agent.content || "",
     tools: agent.tools ?? [],

@@ -207,6 +207,8 @@ class DisplayFold:
             "step_budget": payload.get("step_budget"),
             "total_tokens": payload.get("usage"),
             "error": str(payload.get("error") or ""),
+            "error_code": str(payload.get("error_code") or ""),
+            "error_params": dict(payload.get("error_params") or {}),
         })
 
     def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:

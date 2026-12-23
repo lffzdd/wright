@@ -20,7 +20,7 @@ from rich.rule import Rule
 from rich.text import Text
 
 from ...domain.model.tool import ToolCall
-from ..i18n import format_issues, present, t
+from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import choice_text, request_rows
@@ -41,10 +41,7 @@ def _format_diff(diff_text: str) -> Text:
 
 
 def _tool_error(result: dict) -> str:
-    data = result.get("data") if isinstance(result.get("data"), dict) else {}
-    code = str(data.get("display_code") or "")
-    params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
-    return present(code, params, fallback=str(result.get("err") or t("error.unknown")))
+    return tool_error_text(result, fallback=str(result.get("err") or t("error.unknown")))
 
 
 _COMMAND_OUTPUT_LINES = 24
@@ -416,6 +413,8 @@ class ConsoleRenderer(Renderer):
             line = Text(f"agent {task_id} · d{depth} · {status}", style=style)
             if task:
                 line.append(f" {task}", style="dim")
+            if reason := agent_failure_text(event):
+                line.append(f"\n  {reason}", style="red")
             self._console.print(line)
             self._ensure_live()
 

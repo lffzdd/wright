@@ -30,6 +30,7 @@ export type ToolView = {
   readRange: { start: number; end: number } | null;
   hasDiff: boolean;
   diffTruncated: boolean;
+  display?: unknown;
   sessionId?: string;
 };
 
@@ -87,7 +88,7 @@ function ResultView({ view }: { view: ToolView }) {
   if (content !== null && isNumbered(content)) return <NumberedContent text={content} path={path} />;
   if (!body) return null;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
-  if (agent) return <AgentOutput name={view.name} record={agent} />;
+  if (agent) return <AgentOutput name={view.name} record={agent} display={view.display} />;
   if (view.family === "edit") return <DiffBody text={body} limit={DIFF_PREVIEW_ROWS} path={path} />;
   return <TextOutput view={view} structured />;
 }

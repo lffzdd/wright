@@ -14,7 +14,7 @@ from rich.json import JSON as RichJSON
 from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 
-from ..i18n import present, t
+from ..i18n import t, tool_error_text
 from .view_models import ToolView
 
 _COMMAND_OUTPUT_LINES = 24
@@ -182,7 +182,7 @@ def _tool_body(tool: ToolView) -> Any:
 
     if tool.status == "error" and tool.error:
         parts.append(Text(
-            present(tool.display_code, tool.display_params, fallback=t("tool.error_line", error=tool.error)),
+            tool_error_text(tool.failure or {}, fallback=t("tool.error_line", error=tool.error)),
             style="bold red",
         ))
     elif tool.result is not None and patch is None:

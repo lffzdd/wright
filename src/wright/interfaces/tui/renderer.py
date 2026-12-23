@@ -10,7 +10,7 @@ import threading
 from typing import Any
 
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import format_issues, t
+from ..i18n import agent_failure_text, format_issues, t
 from ..rendering.contracts import Renderer
 from .messages import (
     AgentEventNotice,
@@ -304,6 +304,8 @@ class TUIRenderer(Renderer):
         line = f"agent {task_id[:8]} · d{depth} · {status}"
         if task:
             line += f"  {task}"
+        if reason := agent_failure_text(event):
+            line += f"\n  {reason}"
         with self._lock:
             self.notices.append(line)
         self._emit(AgentEventNotice(event, line))

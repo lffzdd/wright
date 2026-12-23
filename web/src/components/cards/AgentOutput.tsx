@@ -2,6 +2,7 @@ import { useT } from "../../i18n";
 import { MarkdownContent } from "../code/Markdown";
 import { formatTokens } from "../composer/RunStatus";
 import { Expandable, RawData } from "./StructuredOutput";
+import { failureText } from "./values";
 
 /** Tools that start or look at a subagent; each returns the same view of it. */
 export const AGENT_TOOLS = new Set(["spawn_agent", "get_agent", "wait_agent", "cancel_agent"]);
@@ -42,12 +43,16 @@ function useFields(record: AgentRecord): Array<[string, string]> {
  * A subagent tool's result, laid out the same way every time: the task, its state,
  * and what it answered. Under a spawn_agent call the answer is in the subagent card that follows.
  */
-export function AgentOutput({ name, record }: { name: string; record: AgentRecord }) {
+export function AgentOutput({ name, record, display }: {
+  name: string; record: AgentRecord;
+  /** ToolResult.display, which names a common failure. */
+  display?: unknown;
+}) {
   const tr = useT();
   const fields = useFields(record);
   const task = text(record.description);
   const answer = text(record.result);
-  const error = text(record.error);
+  const error = failureText(display, text(record.error));
   const message = text(record.message);
   return <div className="structured-output agent-output">
     {task && <section className="so-prose">

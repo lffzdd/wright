@@ -34,7 +34,7 @@ from ...application.workspace.catalog import WorkspaceCatalog
 from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.llm.catalog import ModelRouteError
-from ..i18n import t
+from ..i18n import error_text, t
 from ..interaction import InteractionBroker
 from .connection import (
     AUTH_REQUIRED,
@@ -197,7 +197,7 @@ class AcpServer:
             self._connection.respond_error(request_id, exc)
         except Exception as exc:
             logger.exception("ACP request failed")
-            self._connection.respond_error(request_id, RpcError(INTERNAL_ERROR, str(exc) or type(exc).__name__))
+            self._connection.respond_error(request_id, RpcError(INTERNAL_ERROR, error_text(exc) or type(exc).__name__))
         else:
             if isinstance(result, _Reply):
                 self._connection.respond(request_id, result.result)
@@ -358,11 +358,11 @@ class AcpServer:
 
     def _opening_error(self, exc: SessionDirectoryError, session_id: str) -> RpcError:
         if exc.kind == "not_found":
-            return RpcError(NOT_FOUND, "Session not found", {"sessionId": session_id})
+            return RpcError(NOT_FOUND, error_text(exc), {"sessionId": session_id})
         cause = exc.__cause__.__cause__ if exc.__cause__ is not None else None
         if isinstance(cause, ModelRouteError) and self._features is not None and self._features.terminal_login:
-            return RpcError(AUTH_REQUIRED, str(exc))
-        return RpcError(INTERNAL_ERROR, str(exc))
+            return RpcError(AUTH_REQUIRED, error_text(exc))
+        return RpcError(INTERNAL_ERROR, error_text(exc))
 
     def _end(self, session_id: str) -> None:
         session = self._sessions.pop(session_id, None)

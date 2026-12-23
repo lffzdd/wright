@@ -12,7 +12,7 @@ from rich.text import Text
 from textual.content import Content
 from textual.widgets import Collapsible, Static
 
-from ..i18n import t
+from ..i18n import agent_failure_text, t
 from .format import (
     _display_diff,
     _format_assistant_text,
@@ -86,6 +86,8 @@ class SubagentBlock(Static):
         line.append(f"· {status}", style=status_style)
         if task:
             line.append(f"  {task}", style="dim")
+        if reason := agent_failure_text(data):
+            line.append(f"\n   {reason}", style="red")
         super().__init__(line, classes=f"subagent {status}")
 
 class SystemBlock(Static):

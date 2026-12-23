@@ -1,5 +1,7 @@
 /** Small readers for loosely typed tool arguments and results. */
 
+import { present } from "../../i18n";
+
 export function textOf(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
@@ -28,4 +30,10 @@ export function formatSize(size: number): string {
   if (size < 1024) return `${size} B`;
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Why a call failed, in the interface language when ToolResult.display names a known failure, else `error`. */
+export function failureText(display: unknown, error: string): string {
+  const failure = asRecord(asRecord(display)?.error);
+  return present(textOf(failure?.code), asRecord(failure?.params) as Record<string, string> | undefined, error);
 }

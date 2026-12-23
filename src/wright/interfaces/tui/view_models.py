@@ -53,8 +53,8 @@ class ToolView:
     error: str = ""
     output: str = ""
     display: Any = None
-    display_code: str = ""
-    display_params: dict[str, str] | None = None
+    # The failed result, which may carry the code of a known failure.
+    failure: dict[str, Any] | None = None
 
     def settle(self, result: Any) -> None:
         """Take over a ``ToolResult`` in its dict form."""
@@ -65,10 +65,7 @@ class ToolView:
             self.result = result.get("data")
             self.error = ""
             return
-        data = result.get("data") if isinstance(result.get("data"), dict) else {}
-        params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
-        self.display_code = str(data.get("display_code") or "")
-        self.display_params = {str(key): str(value) for key, value in params.items()}
+        self.failure = result
         self.error = str(result.get("err") or "Unknown error")
         self.result = None
 

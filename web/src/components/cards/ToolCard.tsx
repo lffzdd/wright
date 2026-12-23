@@ -13,7 +13,7 @@ import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
 } from "./toolKinds";
-import { arg, asRecord, formatDuration, textOf } from "./values";
+import { arg, asRecord, failureText, formatDuration, textOf } from "./values";
 
 /** Prefer ToolResult.display.diff, then data.diff for older sessions. */
 function editDiffSource(
@@ -181,7 +181,7 @@ export const ToolCard = memo(function ToolCard({
   const view: ToolView = {
     name, family, refKind, phase, path, pattern, command, body, code, testFailed, rejected: Boolean(rejection), args,
     metricSource, directory, matches, hits, content, readRange, hasDiff,
-    diffTruncated: diffSource?.diff_truncated === true, sessionId,
+    diffTruncated: diffSource?.diff_truncated === true, display, sessionId,
   };
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId || undefined}>
     <section className={`tool tool-card${compact ? " compact" : ""}${open ? " open" : ""}`}
@@ -220,10 +220,11 @@ function toolOutput(tool: ToolState): string {
   const record = data && typeof data === "object" ? data as Record<string, unknown> : null;
   const streams = record ? [record.stdout, record.stderr].filter((value) => typeof value === "string" && value) : [];
   const structuredOutput = record ? streams.join("\n") || textOf(record.output) : "";
+  const error = tool.err && failureText(tool.display, tool.err);
   // Without command output the error already says what happened; its envelope is diagnostics.
-  if (tool.err && !structuredOutput) return tool.err;
+  if (error && !structuredOutput) return error;
   const body = structuredOutput || tool.output || dataText(data);
-  return [tool.err, body].filter(Boolean).join("\n");
+  return [error, body].filter(Boolean).join("\n");
 }
 
 function timelineTool(item: TimelineItem): ToolState {

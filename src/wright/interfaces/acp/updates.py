@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
-from ..i18n import present, t
+from ..i18n import present, t, tool_error_text
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
@@ -163,7 +163,7 @@ def result_content(name: str, arguments: Json, result: Json, cwd: Path) -> list[
             return [*diffs, text_content(t("acp.diff_truncated"))] if display.get("diff_truncated") else diffs
     parts: list[Json] = []
     if not result.get("ok") and result.get("err"):
-        parts.append(text_content(clip(str(result["err"]))))
+        parts.append(text_content(clip(tool_error_text(result, fallback=str(result["err"])))))
     output = _output(result.get("data"))
     if output:
         parts.append(text_content(fenced(clip(output))))

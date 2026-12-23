@@ -238,6 +238,7 @@ class WrightTUI(App):
                         result=tool.get("data") if ok else None,
                         display=tool.get("display"),
                         error=str(tool.get("err") or ""),
+                        failure=tool,
                     )))
                     restored = True
             if restored:
@@ -287,6 +288,7 @@ class WrightTUI(App):
                     status=status,
                     result=result.get("data") if result and result.get("ok") else None,
                     error=str(result.get("err", "")) if result and not result.get("ok") else "",
+                    failure=result,
                 )))
                 restored = True
 

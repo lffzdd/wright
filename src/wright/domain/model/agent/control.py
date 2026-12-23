@@ -129,6 +129,9 @@ class AgentTaskRecord:
     unpriced_requests: int = 0
     result: str = ""
     error: str = ""
+    # The stable code of a common failure, for interfaces; the model reads ``error``.
+    error_code: str = ""
+    error_params: dict[str, str] = field(default_factory=dict)
     cancel_requested: bool = False
     cancel_reason: str = ""
     children: list[str] = field(default_factory=list)
@@ -161,6 +164,8 @@ class AgentTaskRecord:
             },
             "result": self.result,
             "error": self.error,
+            "error_code": self.error_code,
+            "error_params": dict(self.error_params),
             "cancel_requested": self.cancel_requested,
             "cancel_reason": self.cancel_reason,
             "children": list(self.children),
@@ -263,6 +268,9 @@ class AgentTaskRecord:
             error=_bounded_string(
                 value.get("error", ""), "error", 4_000, allow_empty=True
             ),
+            # Sessions saved before the code existed show ``error`` as it is.
+            error_code=_bounded_string(value.get("error_code", ""), "error_code", 80, allow_empty=True),
+            error_params=_string_map(value.get("error_params", {}), "error_params"),
             cancel_requested=cancel_requested,
             cancel_reason=_bounded_string(
                 value.get("cancel_reason", ""),
@@ -452,6 +460,8 @@ class AgentControlPlane:
         steps_used: int,
         result: str = "",
         error: str = "",
+        error_code: str = "",
+        error_params: dict[str, str] | None = None,
     ) -> AgentTaskRecord:
         if status not in TERMINAL_AGENT_TASK_STATUSES:
             raise AgentControlError("finish_task requires a terminal status")
@@ -464,6 +474,8 @@ class AgentControlPlane:
             record.steps_used = max(0, min(int(steps_used), record.step_budget))
             record.result = str(result)[: self.config.max_result_chars]
             record.error = str(error)[:4_000]
+            record.error_code = str(error_code)[:80]
+            record.error_params = {str(key): str(value) for key, value in (error_params or {}).items()}
             if status in {"cancelled", "timed_out"}:
                 record.cancel_requested = True
                 record.cancel_reason = record.cancel_reason or record.error
@@ -745,6 +757,14 @@ def _nonnegative_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise AgentControlError(f"{field} must be a non-negative integer")
     return value
+
+
+def _string_map(value: Any, name: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    ):
+        raise AgentControlError(f"agent task {name} must map strings to strings")
+    return dict(value)
 
 
 def _nonnegative_cost(value: Any) -> float:

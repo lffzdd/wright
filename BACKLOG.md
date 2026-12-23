@@ -403,14 +403,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
-## 终端界面
-
-### 子 Agent 和编辑器里的常见错误仍是英文原文
-- 现状：Key 错误、连不上模型等在 CLI、TUI、`-p` 和 Web 里按代码显示中英文和下一步；子 Agent 卡片（Web 和终端）以及 ACP 编辑器收到的仍是英文原文
-- 为什么没做：子 Agent 的错误同时会交给主 Agent 阅读，要另加字段传代码；ACP 错误的显示由编辑器决定
-- 什么时候做：下次改子 Agent 卡片或 ACP 错误时，沿用 `common/errors.py` 的 `error_display`
-- 相关：`src/wright/common/errors.py`、`web/src/components/timeline/subagentText.ts`、`src/wright/interfaces/acp/session.py`
-
 ## 文档与界面用词
 
 ### 记忆层级在界面里有两套叫法
