@@ -25,6 +25,8 @@ _IMMEDIATE = {
     "/stop-all": "stop_all",
     "/cancel": "cancel_queued",
     "/status": "status",
+    "/context": "context",
+    "/diff": "diff",
     "/model": "model",
     "/effort": "effort",
     "/mode": "mode",
@@ -85,6 +87,10 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
         return _cancel_queued(service, action.argument)
     if action.name == "status":
         return service.activity()
+    if action.name == "context":
+        return service.context_usage()
+    if action.name == "diff":
+        return service.session_changes(action.argument)
     if action.name == "model":
         if not action.argument:
             return {"model": service.summary().get("model")}

@@ -91,7 +91,7 @@ class SubagentBlock(Static):
         super().__init__(line, classes=f"subagent {status}")
 
 class SystemBlock(Static):
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str | Text) -> None:
         super().__init__(text, classes="msg system", markup=False)
 
 class UsageBlock(Static):

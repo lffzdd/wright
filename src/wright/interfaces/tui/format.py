@@ -15,6 +15,7 @@ from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 
 from ..i18n import t, tool_error_text
+from ..rendering.diff import diff_text
 from .view_models import ToolView
 
 _COMMAND_OUTPUT_LINES = 24
@@ -115,19 +116,6 @@ def _tool_title(tool: ToolView) -> str:
         return f"{icon} {tool.name} · {summary}"
     return f"{icon} {tool.name} · {tool.status}"
 
-def _format_diff(diff_text: str) -> Text:
-    t = Text()
-    for line in diff_text.splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            t.append(line + "\n", style="green")
-        elif line.startswith("-") and not line.startswith("---"):
-            t.append(line + "\n", style="red")
-        elif line.startswith("@@"):
-            t.append(line + "\n", style="cyan")
-        else:
-            t.append(line + "\n", style="dim")
-    return t
-
 def _display_diff(tool: ToolView) -> str | None:
     display = tool.display
     if isinstance(display, dict) and isinstance(display.get("diff"), str):
@@ -141,7 +129,7 @@ def _tool_body(tool: ToolView) -> Any:
     patch = _display_diff(tool)
     if patch is not None:
         if patch.strip():
-            parts.append(_format_diff(patch))
+            parts.append(diff_text(patch))
         else:
             parts.append(Text("(no changes)", style="dim italic"))
     elif args:
@@ -161,7 +149,7 @@ def _tool_body(tool: ToolView) -> Any:
                     rows.extend(f"+{line}" for line in new_text.splitlines() or [""])
             diff = "\n".join(rows)
             if rows:
-                parts.append(_format_diff(diff))
+                parts.append(diff_text(diff))
             else:
                 parts.append(Text("(no changes)", style="dim italic"))
         else:
@@ -176,7 +164,7 @@ def _tool_body(tool: ToolView) -> Any:
         prefix = "" if len(lines) <= _COMMAND_OUTPUT_LINES else "…\n"
         body_txt = prefix + "\n".join(clipped)
         if any(l.startswith("@@") or (l.startswith("+") and not l.startswith("+++")) or (l.startswith("-") and not l.startswith("---")) for l in clipped):
-            parts.append(_format_diff(body_txt))
+            parts.append(diff_text(body_txt))
         else:
             parts.append(Text(body_txt, style="dim"))
 

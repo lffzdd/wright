@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from rich.text import Text
 from textual.message import Message
 
 from .view_models import ToolView
@@ -63,7 +64,7 @@ class TurnBegin(RendererMessage):
 
 
 class SystemNotice(RendererMessage):
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str | Text) -> None:
         super().__init__()
         self.text = text
 

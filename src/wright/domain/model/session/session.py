@@ -570,9 +570,16 @@ class Session:
             name: max(0, value - getattr(self.task_usage_start, name))
             for name, value in vars(self.total_usage).items()
         })
+        return self._with_subagents(usage, self.agent_root_turn_id)
+
+    def session_usage(self) -> UsageRecord:
+        """What the whole conversation took so far, its subagents included."""
+        return self._with_subagents(UsageRecord(**vars(self.total_usage)))
+
+    def _with_subagents(self, usage: UsageRecord, root_turn_id: str | None = None) -> UsageRecord:
         if self.agent_task_id is None:
             for task in self.control_plane.snapshot()["tasks"]:
-                if task["root_turn_id"] == self.agent_root_turn_id:
+                if root_turn_id is None or task["root_turn_id"] == root_turn_id:
                     for name, value in task["usage"].items():
                         setattr(usage, name, getattr(usage, name) + value)
         return usage

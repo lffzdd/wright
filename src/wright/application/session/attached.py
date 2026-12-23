@@ -57,8 +57,8 @@ _IDLE_SECONDS = 1.0
 # These name themselves with a command id, so sending them again after the
 # connection was lost cannot do anything twice. Reading again is harmless too.
 _REPEATABLE = frozenset({
-    "submit", "stop_current", "stop_all", "cancel_queued", "respond_interaction", "activity", "command_status",
-    "history", "mcp_servers", "model_choices", "opened_paths", "rewind_files", "rewind_points", "skills", "staged_references", "subagent_timeline", "summary", "touch",
+    "submit", "stop_current", "stop_all", "cancel_queued", "respond_interaction", "activity", "command_status", "context_usage",
+    "history", "mcp_servers", "model_choices", "opened_paths", "rewind_files", "rewind_points", "session_changes", "skills", "staged_references", "subagent_timeline", "summary", "touch",
     "view",
 })
 

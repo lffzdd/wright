@@ -9,6 +9,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+from rich.text import Text
+
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import agent_failure_text, format_issues, t
 from ..rendering.contracts import Renderer
@@ -323,8 +325,8 @@ class TUIRenderer(Renderer):
             self.notices.append(line)
         self._emit(AgentEventNotice(event, line))
 
-    def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
+    def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
         del code, params
         with self._lock:
-            self.notices.append(text)
+            self.notices.append(str(text))
         self._emit(SystemNotice(text))

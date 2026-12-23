@@ -30,6 +30,8 @@ uv tool install git+https://github.com/lffzdd/wright
 
 `/rewind` 回到之前某条消息之前。这条消息及之后的内容会从对话中移除，原文放回输入框供你修改。如果这些回合改过文件，Wright 会列出来，问你要不要一起恢复。在对话以外也改过、或者已经提交的文件会保持现状。
 
+`/diff` 列出这个会话改过的文件，`/diff 2` 查看 2 号文件的改动，`/diff all` 查看全部。`/context` 查看上下文被什么占用，以及到目前为止的 token 和费用。
+
 退出时会打印继续这个会话的命令。
 
 遇到问题先运行 `wright --doctor`。

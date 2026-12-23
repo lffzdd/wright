@@ -286,23 +286,14 @@ class SessionHandle:
                 }
             usage = state.task_usage()
             request = view["request_usage"]
-            from ..application.workspace.context_usage import calibrate, empty_context
             from ..application.workspace.timeline import (
                 project_accessed_files,
                 project_subagents,
                 project_timeline,
             )
 
-            # While idle, show what the next request will send, so turning an
-            # MCP server off or a plan change shows at once. While a request
-            # runs, show the one in flight.
-            breakdown = getattr(state, "request_context_breakdown", None)
+            breakdown = self.service.context_breakdown()
             idle = getattr(self.runtime, "agent_idle", None)
-            if not isinstance(breakdown, dict) or not breakdown or (idle is not None and idle.is_set()):
-                breakdown = self._preview_context() or breakdown or empty_context(
-                    getattr(self.runtime.llm, "context_limit", None)
-                )
-            breakdown = calibrate(breakdown, getattr(state, "context_history", ()))
             queued_commands = [
                 {
                     "command_id": item["command_id"],
@@ -383,35 +374,6 @@ class SessionHandle:
             if isinstance(attachment_ids, list) and attachment_ids:
                 return self._attachment_summaries([str(item) for item in attachment_ids])
         return []
-
-    def _preview_context(self) -> dict[str, Any] | None:
-        """Estimate the next request until a real one has been assembled.
-
-        Snapshots are frequent; the estimate only changes with the transcript
-        and the visible tools, so it is cached on those.
-        """
-        agent = getattr(self.runtime, "agent", None)
-        preview = getattr(agent, "preview_context", None)
-        if not callable(preview):
-            return None
-        state = self.runtime.session_state
-        plan = getattr(state, "plan_manager", None)
-        key = (
-            len(getattr(state, "message_records", ()) or ()),
-            tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
-            repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
-            getattr(self.runtime.llm, "context_limit", None),
-        )
-        cached = getattr(self, "_context_preview", None)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-        try:
-            result = preview()
-        except Exception:
-            logger.debug("context preview failed", exc_info=True)
-            return None
-        self._context_preview = (key, result)
-        return result
 
     def context_detail(self, *, category: str | None = None, turn: int | None = None) -> dict[str, Any]:
         """Every item of one Context category or turn, with its full content.

@@ -30,6 +30,8 @@ Type `/` for the commands, `@` to include a file and `/help` for the keys. `ctrl
 
 `/rewind` goes back to before an earlier message. That message and everything after it leave the conversation, and its text returns to the input line for you to change. If those turns changed files, Wright lists them and asks whether to restore them too. It leaves a file alone when it was also changed outside the conversation or has been committed.
 
+`/diff` lists the files this conversation changed. `/diff 2` shows the changes in file 2 and `/diff all` shows every one. `/context` shows what fills the context, and the tokens and cost so far.
+
 On leaving, Wright prints the command that continues the session.
 
 If something does not work, run `wright --doctor`.

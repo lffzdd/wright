@@ -5,10 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from rich.text import Text
+
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from ..application.settings.command import USAGE as SETTINGS_USAGE
 from .i18n import effort_notice, queue_text, t
+from .rendering.diff import diff_text
 
 
 def session_commands() -> tuple[SlashCommand, ...]:
@@ -16,6 +19,8 @@ def session_commands() -> tuple[SlashCommand, ...]:
     return (
         SlashCommand("/help", t("tui.command.help"), "/help"),
         SlashCommand("/status", t("tui.command.status"), "/status"),
+        SlashCommand("/context", t("tui.command.context"), "/context"),
+        SlashCommand("/diff", t("tui.command.diff"), "/diff [NUMBER|PATH|all]"),
         SlashCommand("/history", t("tui.command.history"), "/history [all|N]"),
         SlashCommand("/compact", t("tui.command.compact"), "/compact [instructions]"),
         SlashCommand("/loop", t("tui.command.loop"), "/loop <interval|list|stop>"),
@@ -52,10 +57,14 @@ def help_text(commands: Iterable[SlashCommand]) -> str:
     return "\n".join(lines)
 
 
-def control_text(action: ControlAction, result: dict[str, Any], summary: dict[str, Any]) -> str:
+def control_text(action: ControlAction, result: dict[str, Any], summary: dict[str, Any]) -> str | Text:
     """What a control did, or shows. Empty when the interface has its own way to show it."""
     if action.name == "status":
         return _status_text(summary, result.get("subagents") or [])
+    if action.name == "context":
+        return _context_text(result["context"], result["usage"])
+    if action.name == "diff":
+        return _diff_text(result)
     if action.name in {"permission", "mode"}:
         mode = str(result.get(f"{'permission' if action.name == 'permission' else 'interaction'}_mode") or "")
         text = t(f"control.{action.name}", mode=mode, meaning=t(f"control.{action.name}.{mode}"))
@@ -84,6 +93,82 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         listing = "  ".join(f"@{item.get('path')}" for item in paths)
         return t("control.reference", listing=listing) if listing else t("control.reference.none")
     return ""
+
+
+_BAR_CELLS = 30
+
+
+def _context_text(context: dict[str, Any], usage: dict[str, Any]) -> str:
+    used = context.get("calibrated_used", context["used"])
+    limit = context.get("limit")
+    if limit:
+        share = min(1.0, used / limit)
+        filled = round(share * _BAR_CELLS)
+        lines = [
+            t("control.context.used", used=_tokens(used), limit=_tokens(limit), share=f"{share:.0%}"),
+            f"  {'█' * filled}{'░' * (_BAR_CELLS - filled)}",
+        ]
+    else:
+        lines = [t("control.context.used_only", used=_tokens(used))]
+    if context.get("fold_at"):
+        lines.append(t("control.context.fold_at", tokens=_tokens(context["fold_at"])))
+    # Room kept free for the reply is not part of what is used.
+    reserve = sum(item["tokens"] for item in context["categories"] if item["group"] == "reserve")
+    parts = sorted(
+        (item for item in context["categories"] if item["tokens"] and item["group"] != "reserve"),
+        key=lambda item: -item["tokens"],
+    )
+    if parts:
+        lines.append(t("control.context.parts"))
+        lines.extend(f"  {_tokens(item['tokens']):>7}  {t('context_category.' + item['id'])}" for item in parts)
+    if reserve:
+        lines.append(t("control.context.reserve", tokens=_tokens(reserve)))
+    if not usage["total_tokens"]:
+        return "\n".join(lines)
+    lines.append(t(
+        "control.context.usage", read=_tokens(usage["prompt_tokens"]), cached=_tokens(usage["cache_read_tokens"]),
+        written=_tokens(usage["completion_tokens"]),
+    ))
+    cost = usage["cost_usd"]
+    if cost is None:
+        lines.append(t("control.context.cost_unknown"))
+    elif cost:
+        lines.append(t("control.context.cost", cost=f"{cost:.4f}"))
+    else:
+        lines.append(t("control.context.cost_none"))
+    return "\n".join(lines)
+
+
+def _tokens(count: int) -> str:
+    if count < 1_000:
+        return str(count)
+    return f"{count / 1_000:.1f}k" if count < 999_950 else f"{count / 1_000_000:.2f}M"
+
+
+# A terminal is no place for a whole rewrite; the files are on disk.
+_DIFF_LINES = 1_000
+
+
+def _diff_text(result: dict[str, Any]) -> str | Text:
+    rows = result["changes"]
+    if not rows:
+        return t("control.diff.none")
+    if "patches" in result:
+        shown = [
+            line for item in result["patches"]
+            for line in (item["patch"].splitlines() or [f"{item['path']}: {item['reason'] or t('control.diff.same')}"])
+        ]
+        text = diff_text("\n".join(shown[:_DIFF_LINES]))
+        if len(shown) > _DIFF_LINES:
+            text.append(t("control.diff.cut", count=len(shown) - _DIFF_LINES))
+        return text
+    lines = [t("control.diff.unknown", wanted=_start(result["unknown"], 60))] if result.get("unknown") else []
+    lines.append(t("control.diff", count=len(rows)))
+    for row in rows:
+        note = f"  {t('control.diff.committed')}" if row["committed"] else ""
+        lines.append(f"  {row['number']}  {row['path']}  +{row['additions']} -{row['deletions']}{note}")
+    lines.append(t("control.diff.usage"))
+    return "\n".join(lines)
 
 
 _MCP_ADVICE = frozenset({

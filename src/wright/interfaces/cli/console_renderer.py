@@ -22,22 +22,9 @@ from rich.text import Text
 from ...domain.model.tool import ToolCall
 from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
+from ..rendering.diff import diff_text
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import choice_text, request_rows
-
-
-def _format_diff(diff_text: str) -> Text:
-    styled = Text()
-    for line in diff_text.splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            styled.append(line + "\n", style="green")
-        elif line.startswith("-") and not line.startswith("---"):
-            styled.append(line + "\n", style="red")
-        elif line.startswith("@@"):
-            styled.append(line + "\n", style="cyan")
-        else:
-            styled.append(line + "\n", style="dim")
-    return styled
 
 
 def _tool_error(result: dict) -> str:
@@ -151,7 +138,7 @@ class ConsoleRenderer(Renderer):
             display = block.result.get("display")
             if isinstance(display, dict) and isinstance(display.get("diff"), str):
                 body = (
-                    _format_diff(display["diff"])
+                    diff_text(display["diff"])
                     if display["diff"].strip()
                     else Text("(no changes)", style="dim italic")
                 )
@@ -512,7 +499,7 @@ class ConsoleRenderer(Renderer):
             self._final_answer = answer
             self._commit(settled=True)
 
-    def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
+    def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
         del code, params
         with self._prompt_lock:
             self._suspend_live()

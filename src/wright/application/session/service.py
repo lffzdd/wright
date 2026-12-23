@@ -37,6 +37,7 @@ from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
+from ..workspace.context_usage import calibrate, empty_context
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.references import capture_turn_references, split_captures
@@ -926,6 +927,80 @@ class SessionService:
         self._require_accepting_input()
         set_session_effort(self.runtime, effort)
         return self.summary()
+
+    def context_breakdown(self) -> dict[str, Any]:
+        """What fills the context.
+
+        While idle, that is what the next request will send, so turning an MCP
+        server off or a plan change shows at once. While a request runs, it is
+        the one in flight.
+        """
+        state = self.runtime.session_state
+        breakdown = getattr(state, "request_context_breakdown", None)
+        idle = getattr(self.runtime, "agent_idle", None)
+        if not isinstance(breakdown, dict) or not breakdown or (idle is not None and idle.is_set()):
+            breakdown = self._preview_context() or breakdown or empty_context(
+                getattr(self.runtime.llm, "context_limit", None)
+            )
+        return calibrate(breakdown, getattr(state, "context_history", ()))
+
+    def _preview_context(self) -> dict[str, Any] | None:
+        """Estimate the next request until a real one has been assembled.
+
+        Snapshots are frequent; the estimate only changes with the transcript
+        and the visible tools, so it is cached on those.
+        """
+        agent = getattr(self.runtime, "agent", None)
+        preview = getattr(agent, "preview_context", None)
+        if not callable(preview):
+            return None
+        state = self.runtime.session_state
+        plan = getattr(state, "plan_manager", None)
+        key = (
+            len(getattr(state, "message_records", ()) or ()),
+            tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
+            repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
+            getattr(self.runtime.llm, "context_limit", None),
+        )
+        cached = getattr(self, "_context_preview", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            result = preview()
+        except Exception:
+            logger.debug("context preview failed", exc_info=True)
+            return None
+        self._context_preview = (key, result)
+        return result
+
+    def context_usage(self) -> dict[str, Any]:
+        """What fills the context, and what the conversation has used so far."""
+        usage = self.runtime.session_state.session_usage()
+        return {
+            "context": self.context_breakdown(),
+            "usage": {**vars(usage), "cost_usd": round(usage.cost_usd, 6) if usage.cost_known else None},
+        }
+
+    def session_changes(self, wanted: str = "") -> dict[str, Any]:
+        """The files this conversation changed. ``wanted`` adds the diff of one, by number or path, or of ``all``."""
+        journal = SessionChangeJournal(self.runtime.session_state)
+        rows = [
+            {"number": number, **{key: item[key] for key in ("path", "additions", "deletions", "committed")}, "kind": item.get("kind", "")}
+            for number, item in enumerate(journal.projection()["changes"], 1)
+        ]
+        if not wanted:
+            return {"changes": rows}
+        path = wanted.removeprefix("./")
+        chosen = [row for row in rows if wanted in {"all", str(row["number"])} or path == row["path"]]
+        # A name alone is enough while it is the only one.
+        if not chosen and len(named := [row for row in rows if row["path"].endswith("/" + path)]) == 1:
+            chosen = named
+        if not chosen:
+            return {"changes": rows, "unknown": wanted}
+        patches = [journal.patch(row["path"]) for row in chosen]
+        return {"changes": rows, "patches": [
+            {"path": item["path"], "patch": item["patch"], "reason": item.get("reason") or ""} for item in patches
+        ]}
 
     def opened_paths(self) -> list[dict[str, Any]]:
         return opened_paths(self)
