@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...common.errors import storage_failure
@@ -79,6 +80,7 @@ class Agent:
         expose_scheduling: bool = False,
         role_instruction: str = "",
         project_instructions: str = "",
+        read_instructions: Callable[[Path], str] | None = None,
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
         tool_source: ToolSource | None = None,
@@ -142,6 +144,8 @@ class Agent:
             usage_observer=usage_observer,
             has_live_agent_tasks=self._has_live_agent_tasks,
         )
+        self._project_instructions = project_instructions
+        self._read_instructions = read_instructions
         # Captured once: a prompt prefix that changes mid-session loses the provider's cache.
         environment = describe_environment(
             session_state.workspace_dir, temporary=self.tool_dispatcher.permissions.temporary_folder(session_state),
@@ -163,7 +167,7 @@ class Agent:
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
             render_system_prompt=lambda: render_system_prompt(
-                self._prepared, memory, role_instruction, project_instructions,
+                self._prepared, memory, role_instruction, self._project_instructions,
                 environment=environment,
                 skill_catalog=self._prompt_manager.skill_catalog_section(),
             ),
@@ -263,6 +267,7 @@ class Agent:
             execution_journal_factory=self._execution_journal_factory,
             expose_scheduling=self._expose_scheduling,
             permissions=self.executor.permissions,
+            read_instructions=self._read_instructions,
         )
         self.executor.bind_run(
             assembly,
@@ -772,6 +777,9 @@ class Agent:
         render_summary: bool = True,
     ) -> str | None:
         try:
+            # Files that were edited since the last turn count from here on; within a turn the prompt stays as it is.
+            if self._read_instructions is not None:
+                self._project_instructions = self._read_instructions(self.session_state.workspace_dir)
             return self._run_loop_impl(max_steps, record_memory=record_memory)
         except Exception as exc:
             # A failed model request or tool round ends this Run, not the

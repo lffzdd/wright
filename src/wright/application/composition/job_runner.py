@@ -26,6 +26,7 @@ from ...domain.model.llm.model_errors import resolve_transport
 from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
+from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ..agent import (
     Agent,
     AgentBackgroundRuntime,
@@ -397,12 +398,15 @@ def launch_job_run(
         bind_identity(child_session),
         allow_background=False,
     )
+    read_instructions = ProjectInstructions()
+    instructions = read_instructions(child_session.workspace_dir)
     child_assembly = assemble_tool_capabilities(
         child_session,
         None,
         RuntimeResources(child_session.session_id, commands=durable_commands),
         execution_journal_factory=child_journal_factory,
         permissions=permission_service,
+        read_instructions=read_instructions,
     )
     # Unattended runs get the same egress check. With no one to ask, a hit
     # skips that call; the deterministic layers run, the model judge does not.
@@ -416,7 +420,9 @@ def launch_job_run(
         allow_delegation=max_depth > 1,
     )
     durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
-    ensure_system_prompt(child_session, durable_prepared, None, permissions=child_assembly.permissions)
+    ensure_system_prompt(
+        child_session, durable_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,
+    )
     child_events = open_session_events(child_session)
     child_components = assemble_agent_components(
         session_state=child_session,
@@ -442,6 +448,8 @@ def launch_job_run(
         services=None,
         execution_journal=root_journal,
         execution_journal_factory=child_journal_factory,
+        project_instructions=instructions,
+        read_instructions=read_instructions,
     )
     user_prompt = _user_prompt_for_run(scheduler, run_id)
 

@@ -76,7 +76,7 @@ from ...infrastructure.storage.attachments import (
     DraftAttachments,
 )
 from ...infrastructure.storage.plugins import PluginLibrary
-from ...infrastructure.storage.project_instructions import read_project_instructions
+from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.storage.saved_results import discard_saved_results
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
@@ -762,6 +762,7 @@ def assemble_runtime(
         durable_store=autonomy_store,
         loop_registry=loop_registry,
         artifact_store=artifact_store,
+        read_instructions=ProjectInstructions(),
     )
     interaction_target = interaction_broker
     if interaction_target is not None:
@@ -981,7 +982,7 @@ def assemble_runtime(
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
         role_instruction = f"{role_instruction}\nReply to the user in {reply_language} unless they request another language."
-    project_instructions = read_project_instructions(workspace_dir)
+    project_instructions = services.read_instructions(workspace_dir)
     ensure_system_prompt(
         session_state, prepared, memory_manager,
         role_instruction=role_instruction, project_instructions=project_instructions,
@@ -1022,6 +1023,7 @@ def assemble_runtime(
         expose_scheduling=True,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        read_instructions=services.read_instructions,
         request_log=request_log,
         summary_at=_summary_watermark(settings.llm),
         tool_source=session_mcp,

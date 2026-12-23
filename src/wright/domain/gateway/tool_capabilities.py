@@ -86,6 +86,8 @@ class DelegationOperations:
     execution_journal_factory: Callable[[str, str], Any] | None = None
     inherit_permissions: Callable[[Any], None] | None = None
     assemble_child: Callable[..., Any] | None = None
+    # What the instruction files that apply in a directory say.
+    read_instructions: Callable[[Any], str] | None = None
     # Display only: what a delegation did (its live session, then a copy of its records).
     attach_transcript: Callable[[str, Any], None] | None = None
 

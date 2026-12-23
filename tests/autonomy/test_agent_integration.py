@@ -118,6 +118,7 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
         if record.message.get("role") == "user"
     ]
 
+    (workspace / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
     run_id = _claim_run(store)
     launch = launch_job_run(
         run_id=run_id,
@@ -145,6 +146,7 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
     ]
     for content in root_user_contents:
         assert content not in durable_contents
+    assert "Use tabs." in durable_contents[0]
 
     run = store.get_run(run_id)
     assert run.status == "completed"

@@ -13,7 +13,7 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.policy.verifier import Verifier
-from ...infrastructure.storage.project_instructions import read_project_instructions
+from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ..agent.assembly import (
     assemble_agent_components,
     bind_root_checkpoint,
@@ -87,8 +87,10 @@ def create_agent(
         runtime_resources = assembly.runtime_resources or resources
     prepared = prepare_model_tools(session_state, tools, profile)
     role_instruction = role_instruction or (profile.role_instruction if profile else "")
+    read_instructions = None
     if project_instructions is None:
-        project_instructions = read_project_instructions(session_state.workspace_dir)
+        read_instructions = (services.read_instructions if services is not None else None) or ProjectInstructions()
+        project_instructions = read_instructions(session_state.workspace_dir)
     ensure_system_prompt(
         session_state, prepared, memory,
         role_instruction=role_instruction, project_instructions=project_instructions,
@@ -132,6 +134,7 @@ def create_agent(
         expose_scheduling=expose_scheduling,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        read_instructions=read_instructions,
         request_log=request_log,
         summary_at=summary_at,
         tool_source=tool_source,

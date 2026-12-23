@@ -51,15 +51,18 @@ When a language server for a file is installed, Wright checks every edit with it
 
 ## Give standing instructions
 
-Write what the agent should always know in an `AGENTS.md` file: how to run the tests, which style to follow, what to leave alone. Wright reads these files when a session starts, from general to specific:
+Write what the agent should always know in an `AGENTS.md` file: how to run the tests, which style to follow, what to leave alone. Wright checks these files at the start of every turn, so a change counts from your next message. Subagents and scheduled tasks get them too. They are read from general to specific:
 
 1. `~/.wright/AGENTS.md`, for all your projects.
 2. `AGENTS.md` in the project. If you open a directory inside a Git repository, the ones above it up to the top of the repository count too.
-3. `AGENTS.md` in subdirectories. The agent sees where they are and reads one before it changes files there.
+3. `AGENTS.local.md` next to it, for what only concerns you. Add it to `.gitignore`.
+4. `AGENTS.md` in subdirectories. The agent sees where they are and reads one before it changes files there.
 
-A directory that has no `AGENTS.md` is read from its `CLAUDE.md` or `.claude/CLAUDE.md`, so a project set up for Claude Code works as it is. If it has both, only `AGENTS.md` counts.
+A directory that has no `AGENTS.md` is read from its `CLAUDE.md` or `.claude/CLAUDE.md`, so a project set up for Claude Code works as it is. If it has both, only `AGENTS.md` counts. `CLAUDE.local.md` works like `AGENTS.local.md`. The files in `.claude/rules/` count as well; when one names `paths` at the top, the agent reads it before it changes a matching file.
 
-Where two disagree, the more specific one wins. Wright cuts each file at 20,000 characters. The agent cannot change your personal file. Edit it yourself, or open it from the file list in the Web console settings.
+To include another file, write `@` and its path outside code, at the start of a line or after a space, for example `See @docs/style.md`. The path is relative to the file you write it in, and the included file can include others, up to four levels deep. Files of a project include only files inside the repository, and never `.env` or other credential files. Your personal file can include files from anywhere, for example `@~/notes/style.md`. HTML comments are left out, so use them for notes to other people.
+
+Where two disagree, the more specific one wins. Wright cuts each file at 20,000 characters. Included files and rules together may have 40,000; past that, the agent is told which file is missing so that it can read it. The agent cannot change your personal file. Edit it yourself, or open it from the file list in the Web console settings.
 
 ## Run a hook
 
