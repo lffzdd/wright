@@ -99,6 +99,44 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
+## MCP
+
+### 过长的 MCP 结果被截断后找不回来
+- 现状：工具结果超过 60000 字符时截断并说明原长度，二进制内容只写类型和大小。完整内容没有保存
+- 为什么没做：保存到哪里、模型用哪个工具分段读、何时清理，要和命令输出的保存方式一起定
+- 什么时候做：有常用服务器一次返回很多内容且不支持分页时。先看能否复用命令输出的保存和读取方式
+- 相关：`src/wright/infrastructure/tools/mcp_result.py`
+
+### MCP 的 Windows 传输没有实测
+- 现状：macOS 和 Linux 用自己的 stdio 传输（独立进程组、退出码、关闭时结束整组）。Windows 仍用 SDK 的 `stdio_client`，只多收了 stderr，拿不到退出码；`tests/mcp_servers` 没在 Windows 上跑过，Linux 也只能等 CI 验证
+- 为什么没做：手边没有 Windows 机器，Job Object 的行为不能靠推断
+- 什么时候做：能在 Windows 上跑测试时。先跑 `tests/mcp_servers`，再决定要不要写自己的 Windows 传输
+- 相关：`src/wright/infrastructure/tools/mcp_stdio.py`
+
+### 取消 MCP 调用依赖 SDK 的私有字段
+- 现状：SDK 在超时和取消时不通知服务器，Wright 读 `ClientSession._request_id` 得到请求编号后自己发 `notifications/cancelled`。`pyproject.toml` 把 `mcp` 限制在 2 以下，真实服务器的取消测试会发现字段变化
+- 为什么没做：SDK 没有公开的办法取得请求编号
+- 什么时候做：升级 `mcp` 时先看它是否已支持取消，支持就删掉这段
+- 相关：`src/wright/infrastructure/tools/mcp_connection.py`
+
+### 正在运行的子 Agent 不会换上新的 MCP 工具
+- 现状：主 Agent 在两次模型请求之间换上新的工具列表，新派出的子 Agent 也用新列表；已在运行的子 Agent 保持启动时的列表，调用已撤下的工具会收到失败结果
+- 为什么没做：子 Agent 通常很短，且角色会筛选工具，中途换列表要重新筛选
+- 什么时候做：出现长时间运行、又依赖晚连上的服务器的子 Agent 时
+- 相关：`src/wright/application/composition/mcp_tools.py`
+
+### 本地 MCP 服务器的工作目录是 Wright 的启动目录
+- 现状：`mcp.json` 里的相对路径按 Wright 进程的当前目录解析。网页控制台能打开多个项目，项目 `.wright/mcp.json` 里写 `./server.py` 会找错位置
+- 为什么没做：改工作目录会影响已经能用的配置，而且用户级和项目级条目该用哪个目录要先定
+- 什么时候做：有人用相对路径写项目配置时。建议项目条目用项目根目录，用户条目不变
+- 相关：`src/wright/infrastructure/tools/mcp_stdio.py`、`mcp_client.py`
+
+### 服务器给的 schema 里的正则没有时间限制
+- 现状：工具参数按服务器给的 schema 在本地校验，恶意或写得差的 `pattern` 遇到特定参数可能算很久
+- 为什么没做：`mcp.json` 里的服务器本来就能在本机执行程序，远程服务器才有额外风险；Python 的 `re` 不能中途停
+- 什么时候做：允许不受信任的远程服务器之前。可以在校验前去掉 MCP schema 里的 `pattern`，由服务器自己检查
+- 相关：`src/wright/application/tool_execution/validation.py`
+
 ## 编辑器接入（ACP）
 
 ### 没有在真实编辑器里验证过
