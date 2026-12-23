@@ -390,6 +390,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
+    @router.post("/sessions/{session_id}/mcp/{name}/reconnect")
+    def reconnect_mcp_server(session_id: str, name: str, request: Request) -> dict[str, Any]:
+        """Connect one MCP server again. The result arrives as ``session.mcp_updated``."""
+        _require_auth(request, auth)
+        try:
+            return {"mcp_servers": manager.reconnect_mcp_server(session_id, name)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
     @router.get("/sessions/{session_id}/skills")
     def session_skills(session_id: str, request: Request) -> dict[str, Any]:
         """Skills on disk and whether each is offered to the model."""

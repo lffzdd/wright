@@ -524,6 +524,12 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
+    def reconnect_mcp_server(self, name: str) -> list[dict[str, Any]]:
+        try:
+            return self.service.reconnect_mcp_server(name)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
     def skills(self) -> list[dict[str, Any]]:
         return self.service.skills()
 
@@ -598,6 +604,9 @@ class RuntimeManager:
 
     def set_mcp_server(self, session_id: str, name: str, enabled: bool) -> list[dict[str, Any]]:
         return self.get(session_id).set_mcp_server(name, enabled)
+
+    def reconnect_mcp_server(self, session_id: str, name: str) -> list[dict[str, Any]]:
+        return self.get(session_id).reconnect_mcp_server(name)
 
     def skills(self, session_id: str) -> list[dict[str, Any]]:
         return self.get(session_id).skills()
