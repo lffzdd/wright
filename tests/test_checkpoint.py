@@ -233,8 +233,11 @@ def test_latest_checkpoint_uses_most_recent_file(tmp_path):
     store = FileSessionRepository(tmp_path / "checkpoints")
     first = _populated_session(tmp_path / "first")
     second = _populated_session(tmp_path / "second")
-    store.save(first)
     store.save(second)
+    store.save(first)
+    # Set, not left to the clock: Windows gives two files saved within some 15 ms the same time.
+    os.utime(store.path_for(first.session_id), (1_000, 1_000))
+    os.utime(store.path_for(second.session_id), (1_001, 1_001))
 
     assert store.load_latest().session_id == second.session_id
 
