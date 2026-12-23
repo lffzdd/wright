@@ -224,7 +224,7 @@ _ENV_SEARCH_SKIPS = frozenset({"node_modules", "site-packages", "venv", "target"
 
 
 def env_files(grant: InvocationGrant) -> tuple[Path, ...]:
-    """``.env`` files in the home folder and beside the project, but not in an authorized folder.
+    """``.env`` files in the home folder and beside the project that the user has not authorized.
 
     Best effort: the search is bounded in depth and time, and repeated every five minutes.
     """
@@ -232,7 +232,7 @@ def env_files(grant: InvocationGrant) -> tuple[Path, ...]:
     around = {resolved(Path.home()), *(root.parent for root in readable if len(root.parent.parts) > 2)}
     outermost = sorted(root for root in around if not _inside(root, around - {root}))
     found = _find_env_files(tuple(outermost), int(time.monotonic() // _ENV_SEARCH_EVERY))
-    return tuple(path for path in found if not _inside(path, readable))
+    return tuple(path for path in found if not _inside(path, (*readable, *authorized_files(grant))))
 
 
 @lru_cache(maxsize=8)

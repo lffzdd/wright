@@ -91,6 +91,12 @@ def test_a_grant_further_up_opens_no_credential(home):
     assert set(opened) == {home / ".aws", home / ".npmrc"}
 
 
+def test_only_env_files_nobody_opened_are_covered(home):
+    assert sandbox_profile.env_files(grant(home)) == (home / "other/.env",)
+    assert sandbox_profile.env_files(grant(home, files=(home / "other/.env",))) == ()
+    assert sandbox_profile.env_files(grant(home, readable=(home / "other",))) == ()
+
+
 def test_a_file_replaced_by_a_link_is_no_longer_the_authorized_one(home):
     (home / ".npmrc").unlink()
     (home / ".npmrc").symlink_to(home / ".ssh" / "id_ed25519")
