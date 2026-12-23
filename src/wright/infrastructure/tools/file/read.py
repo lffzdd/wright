@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from io import BytesIO
 from pathlib import PurePath
 from typing import Any
 
-from ....core.lazy_import import lazy_module
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
 from ...storage.attachments import MAX_ATTACHMENT_BYTES, AttachmentError, inspect_image
 from .common import (
     FILE_UNCHANGED,
+    MAX_PAGES,
     MAX_READ_CHARS,
     _backend,
     _describe_file_read,
@@ -25,15 +24,12 @@ from .common import (
     _safe_path,
     _stamp_read_view,
     _unchanged_read_view,
+    page_range,
 )
 from .notebook import MAX_IMAGES, Notebook, parse_notebook, show_cell
-
-# Loaded by the first PDF.
-pypdf = lazy_module("pypdf")
-pypdf_errors = lazy_module("pypdf.errors")
+from .pdf import read_pdf
 
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
-MAX_PDF_PAGES = 50
 # A text file is loaded whole, in several times its size of memory.
 MAX_TEXT_BYTES = 100_000_000
 
@@ -70,56 +66,12 @@ def _read_image(safe_path, runtime: ToolRuntime) -> ToolResult:
     )
 
 
-def _page_range(pages: str | None, count: int, limit: int = MAX_PDF_PAGES) -> range:
-    if not pages:
-        return range(min(count, limit))
-    match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", str(pages))
-    if match is None:
-        raise ValueError('pages must look like "3" or "1-5"')
-    first = int(match.group(1))
-    last = int(match.group(2) or first)
-    if first < 1 or last < first:
-        raise ValueError("pages must be a valid 1-based range")
-    if last - first + 1 > limit:
-        raise ValueError(f"read at most {limit} pages at a time")
-    return range(first - 1, min(last, count))
-
-
-def _read_pdf(safe_path, runtime: ToolRuntime, pages: str | None, max_chars: int) -> ToolResult:
-    size = _backend(runtime).metadata(safe_path).size
-    if size > MAX_ATTACHMENT_BYTES:
-        return ToolResult.fail("PDF is larger than 20 MiB", data={"content": ""})
-    try:
-        reader = pypdf.PdfReader(BytesIO(_backend(runtime).read_bytes(safe_path, MAX_ATTACHMENT_BYTES + 1)))
-        if reader.is_encrypted:
-            return ToolResult.fail("PDF is encrypted", data={"content": ""})
-        selected = _page_range(pages, len(reader.pages))
-        chunks = []
-        for index in selected:
-            runtime.raise_if_cancelled()
-            chunks.append(f"--- page {index + 1} ---\n{(reader.pages[index].extract_text() or '').strip()}")
-    except pypdf_errors.PdfReadError as exc:
-        return ToolResult.fail(f"PDF cannot be read: {exc}", data={"content": ""})
-    text = "\n\n".join(chunks)
-    truncated = len(text) > max_chars
-    data = {
-        "type": "pdf",
-        "content": text[:max_chars],
-        "page_count": len(reader.pages),
-        "pages": f"{selected.start + 1}-{selected.stop}" if len(selected) else "",
-        "truncated": truncated,
-    }
-    if selected.stop < len(reader.pages):
-        data["next_pages"] = f"{selected.stop + 1}-{min(selected.stop + len(selected), len(reader.pages))}"
-    return ToolResult.success(data)
-
-
 def _read_notebook(safe_path, runtime: ToolRuntime, notebook: Notebook, pages: str | None, max_chars: int) -> ToolResult:
     """Whole cells with their outputs, as many as fit; at least one, cut short if it has to be."""
     capabilities = runtime.capabilities
     artifacts = capabilities.artifacts if capabilities is not None else None
     count = len(notebook.cells)
-    selected = _page_range(pages, count, max(count, MAX_PDF_PAGES))
+    selected = page_range(pages, count, max(count, MAX_PAGES))
     shown: list[str] = []
     kept: list[tuple[bytes, str, str]] = []
     size, truncated = 0, False
@@ -174,6 +126,7 @@ def read_file(
     end_line: int | None = None,
     max_chars: int = 8000,
     pages: str | None = None,
+    images: bool = False,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     try:
@@ -194,7 +147,7 @@ def read_file(
         if _is_image(head):
             return _read_image(safe_path, runtime)
         if head.startswith(b"%PDF-"):
-            return _read_pdf(safe_path, runtime, pages, max_chars)
+            return read_pdf(safe_path, runtime, pages, max_chars, bool(images))
 
         start_line = max(1, int(start_line))
         start_column = max(1, int(start_column))
@@ -307,7 +260,8 @@ read_file_tool = Tool(
         "Read a workspace file. Each returned line is prefixed with N| for reference; "
         "do not copy those prefixes into edit. An identical unchanged re-read "
         "returns a short stub. PNG, JPEG and WebP images are shown to you as images. "
-        "PDFs return extracted text per page; use pages (e.g. \"1-5\") for long documents. "
+        "PDFs return extracted text per page, and a picture of each page with hardly any text, such as a scan; "
+        "use pages (e.g. \"1-5\") for long documents, and images to see charts, layout or text that came out garbled. "
         "Jupyter notebooks return their cells with ids and outputs; pages then means cells."
     ),
     parameters={
@@ -322,6 +276,7 @@ read_file_tool = Tool(
             "end_line": {"type": "integer", "minimum": 1},
             "max_chars": {"type": "integer", "minimum": 0, "maximum": MAX_READ_CHARS, "default": 8000},
             "pages": {"type": "string", "description": "PDF pages or notebook cells: a 1-based number or range, e.g. \"3\" or \"1-5\""},
+            "images": {"type": "boolean", "default": False, "description": "Also show the PDF pages as pictures"},
         },
         "required": ["file"],
     },

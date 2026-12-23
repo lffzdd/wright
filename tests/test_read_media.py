@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+from io import BytesIO
+
+import pytest
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
+
 from tests.runtime_helpers import tool_runtime_for_session
 from tests.test_attachments import _png_bytes
 from wright.application.execution.services import RuntimeServices
 from wright.domain.model.session import Session
 from wright.infrastructure.storage.artifacts import ArtifactStore
-from wright.infrastructure.tools.file import read_file
+from wright.infrastructure.tools.file import pdf, read_file
 
 
 def _pdf(pages: list[str]) -> bytes:
@@ -93,3 +99,93 @@ def test_text_files_are_still_read_as_text(tmp_path):
 
     assert result.ok and result.data["content"].endswith("hello\n")
     assert not result.artifacts
+
+
+LONG = "Plenty of words on this page so that the text speaks for itself"
+
+
+def _numbers(result):
+    return [ref.name for ref in result.artifacts]
+
+
+def test_a_page_with_hardly_any_text_is_shown_as_a_picture(tmp_path):
+    (tmp_path / "scan.pdf").write_bytes(_pdf([LONG, "7", LONG]))
+
+    result = read_file("scan.pdf", runtime=_runtime(tmp_path))
+
+    assert result.ok and result.data["pages_shown_as_images"] == [2]
+    (ref,) = result.artifacts
+    assert (ref.name, ref.media_type, ref.call_id) == ("scan-page-2.jpg", "image/jpeg", "call_img")
+    with Image.open(tmp_path / "artifacts" / ref.storage_path) as picture:
+        assert max(picture.size) == 1568
+
+
+def test_pages_are_pictured_when_asked_for(tmp_path):
+    (tmp_path / "doc.pdf").write_bytes(_pdf([LONG] * 10))
+    runtime = _runtime(tmp_path)
+
+    assert not read_file("doc.pdf", runtime=runtime).artifacts
+    result = read_file("doc.pdf", images=True, runtime=runtime)
+
+    assert result.data["pages_shown_as_images"] == list(range(1, 9))
+    assert (result.data["pages"], result.data["next_pages"], result.data["truncated"]) == ("1-8", "9-10", True)
+
+
+def test_a_long_pdf_stops_at_a_whole_page_and_says_where_to_go_on(tmp_path):
+    (tmp_path / "doc.pdf").write_bytes(_pdf([LONG] * 6))
+    runtime = _runtime(tmp_path)
+
+    first = read_file("doc.pdf", max_chars=200, runtime=runtime)
+    rest = read_file("doc.pdf", max_chars=1000, pages=first.data["next_pages"], runtime=runtime)
+
+    assert (first.data["pages"], first.data["next_pages"]) == ("1-2", "3-6")
+    assert first.data["content"].count(LONG) == 2
+    assert rest.data["content"].count(LONG) == 4 and "next_pages" not in rest.data
+
+
+def test_one_page_too_long_is_cut_and_says_so(tmp_path):
+    (tmp_path / "doc.pdf").write_bytes(_pdf([LONG, LONG]))
+    result = read_file("doc.pdf", max_chars=40, runtime=_runtime(tmp_path))
+    assert "[page cut short" in result.data["content"]
+    assert (result.data["pages"], result.data["truncated"]) == ("1-1", True)
+
+
+def _locked(user_password: str) -> bytes:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_pdf([LONG, "3"]))))
+    writer.encrypt(user_password, "owner", algorithm="AES-256")
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_pdf_that_only_forbids_printing_is_read(tmp_path):
+    (tmp_path / "open.pdf").write_bytes(_locked(""))
+    (tmp_path / "locked.pdf").write_bytes(_locked("secret"))
+    runtime = _runtime(tmp_path)
+
+    readable = read_file("open.pdf", runtime=runtime)
+    locked = read_file("locked.pdf", runtime=runtime)
+
+    assert LONG in readable.data["content"] and _numbers(readable) == ["open-page-2.jpg"]
+    assert not locked.ok and "password" in locked.err
+
+
+def test_slow_drawing_goes_on_and_can_be_stopped(monkeypatch):
+    monkeypatch.setattr(pdf, "POLL_SECONDS", 0.001)
+    checks = []
+    assert set(pdf.render_pages(_pdf(["a", "b"]), [0, 1], lambda: checks.append(1))) == {0, 1}
+    assert checks
+
+    def stop():
+        raise InterruptedError
+
+    with pytest.raises(InterruptedError):
+        pdf.render_pages(_pdf(["a"]), [0], stop)
+
+
+def test_text_is_returned_when_no_picture_can_be_drawn(tmp_path, monkeypatch):
+    (tmp_path / "scan.pdf").write_bytes(_pdf(["7"]))
+    monkeypatch.setattr(pdf, "render_pages", lambda *_args: {})
+    result = read_file("scan.pdf", runtime=_runtime(tmp_path))
+    assert result.ok and not result.artifacts
+    assert result.data["pages_without_image"] == [1]

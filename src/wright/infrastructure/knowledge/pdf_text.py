@@ -21,8 +21,8 @@ class PdfTextExtractor:
     def extract(self, data: bytes) -> str:
         try:
             reader = pypdf.PdfReader(BytesIO(data))
-            if reader.is_encrypted:
-                raise ValueError("the PDF is encrypted")
+            if reader.is_encrypted and not reader.decrypt(""):
+                raise ValueError("the PDF needs a password")
             pages = []
             for number, page in enumerate(reader.pages[:MAX_PAGES], 1):
                 text = (page.extract_text() or "").strip()

@@ -57,8 +57,8 @@ Use `--workspace DIR` to select a project and `--model MODEL` to override the de
 Name the file in your request, for example *“Plot the monthly totals in `sales.ipynb` and explain the result.”*
 
 - **Jupyter notebooks**: Wright sees each cell with its output, charts included, and changes, adds or removes single cells. The rest of the file stays as it was. Replacing a code cell clears its old output. Ask Wright to run the notebook if you want new results; that needs Jupyter in your project's environment. Permission rules for `edit` hold for notebooks too.
-- **PDFs**: Wright reads the text, page by page.
-- **PNG, JPEG and WebP images**: the model sees the picture, if it can take images.
+- **PDFs**: Wright reads the text, page by page. The model also sees a picture of each page with hardly any text, such as a scan. Ask Wright to look at the pages when charts or layout matter. Files up to 100 MB work; one that needs a password to open does not.
+- **PNG, JPEG and WebP images**: the model sees the picture. A model that takes text only is told that a picture was left out, and the conversation goes on.
 
 ## Update or remove Wright
 

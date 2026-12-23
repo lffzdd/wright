@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +15,7 @@ from ....domain.model.tool_runtime import ToolRuntime
 from ...runtime import AuthorizedExecution, ExecutionPath
 
 MAX_READ_CHARS = 1_000_000
+MAX_PAGES = 50
 FILE_UNCHANGED = "File unchanged since last read."
 _EDIT_OCCURRENCE_LIMIT = 5
 _EDIT_PREVIEW_RADIUS = 2
@@ -341,3 +343,18 @@ def _describe_file_write(args: dict) -> ToolAccess:
 
 def _describe_file_edit(args: dict) -> ToolAccess:
     return _describe_file_write(args)
+
+
+def page_range(pages: str | None, count: int, limit: int = MAX_PAGES) -> range:
+    if not pages:
+        return range(min(count, limit))
+    match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", str(pages))
+    if match is None:
+        raise ValueError('pages must look like "3" or "1-5"')
+    first = int(match.group(1))
+    last = int(match.group(2) or first)
+    if first < 1 or last < first:
+        raise ValueError("pages must be a valid 1-based range")
+    if last - first + 1 > limit:
+        raise ValueError(f"read at most {limit} pages at a time")
+    return range(first - 1, min(last, count))
