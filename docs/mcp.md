@@ -12,7 +12,7 @@ MCP servers add tools to a session. A local server command runs software on your
 
 ## Project configuration
 
-Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. If connection fails, check executable paths and authentication before retrying.
+Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. A local server from this file runs in the project folder, so `"args": ["./tools/server.py"]` works wherever you started Wright. Servers in `~/.wright/mcp.json` run in the folder Wright was started in; use absolute paths there. If connection fails, check executable paths and authentication before retrying.
 
 ## Slow servers and long calls
 
@@ -35,6 +35,14 @@ A session you open waits up to 5 seconds for its servers. A slower one keeps con
 - `timeout`: how long one tool call may take (60 by default).
 
 When a call takes too long or you stop the turn, Wright tells the server to cancel it. If a server crashes, the call in progress fails and the next one connects again. Wright does not repeat a call that may have reached the server.
+
+## Large results and files
+
+A result of more than 60,000 characters does not go into the conversation whole. Wright saves it as a file in the session's [temporary folder](permissions.md), shows the model its beginning and end, and names the file, which the model can search and read in parts without asking you. PDF, audio and other binary content is saved the same way.
+
+- Only your account can read the files, and other sessions have to ask first. They are deleted with the session, or after a week without use.
+- One file holds up to 32 MB and one session up to 256 MB. When the space is full, the oldest results are removed.
+- If a result cannot be saved, it is shortened and the result says so.
 
 ## See the state and connect again
 

@@ -144,6 +144,27 @@ server 给的 schema 不合法或含远程 `$ref` 时，发给模型的是不限
 - 本地 server 在自己的进程组里运行，关闭会话时结束整个组。stdout 上的杂讯丢弃，stderr 只留
   末尾一段，用来说明启动失败的原因。
 
+## MCP 参数的本地校验
+
+schema 由 server 提供，所以校验不能被它拖住（`application/tool_execution/validation.py`）：
+
+- 模型看到原样的 schema；其中的正则在本地既不编译也不执行，因为 Python 的 `re` 不能中途停。
+- 只有正则能判断的部分放行，由 server 自己检查。`not`、`oneOf`、`if`、`contains` 里含正则时整个关键字放行，
+  所以本地报出的错误一定是真的。类型、必填、枚举、长度等照常检查。
+- 校验步数有上限，超过就交给 server，避免层层引用的 schema 算不完。
+- 内置工具的 schema 不受影响。
+
+## 过长的 MCP 结果
+
+超过 60000 字符的文本和所有二进制内容由 `infrastructure/storage/saved_results.py` 存进会话的临时文件夹
+（`AccessScope.temporary` 的第一项），结果里留开头、结尾、路径和 `read` 续读的行列号。
+
+- 选临时文件夹而不是产物目录：前者本来就允许本会话直接读，并随会话删除，不用改权限规则。
+- 沙箱里的命令也能写这个文件夹，所以只用随机名新建文件，不建子目录，不打开已有路径，避免跟随事先放好的链接。
+- 写入前替换服务器自己的凭据；二进制内容里有凭据就不保存。
+- 路径同时放在 `data.saved_files`，旧结果在请求里折叠后仍保留它。
+- 分叉出来的会话读原会话的文件要询问；文件清理后，旧对话里的路径会失效。
+
 旧 checkpoint 里的 `active_deferred_tools` 字段在加载时忽略。
 
 ## system prompt 每次请求重新渲染

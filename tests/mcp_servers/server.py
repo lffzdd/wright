@@ -78,6 +78,10 @@ def build(options: argparse.Namespace) -> Server:
             os._exit(3)
         if name == "big":
             return [types.TextContent(type="text", text="x" * 3_000_000)]
+        if name == "report":
+            lines = [f"line {number}: nothing to see here" for number in range(20_000)]
+            lines[15_000] = "line 15000: the vault code is 7319"
+            return [types.TextContent(type="text", text="\n".join(lines))]
         if name == "image":
             return [types.ImageContent(type="image", data=PNG, mimeType="image/png")]
         if name == "blob":
@@ -89,6 +93,8 @@ def build(options: argparse.Namespace) -> Server:
             raise ValueError("bad thing")
         if name == "pid":
             return [types.TextContent(type="text", text=str(os.getpid()))]
+        if name == "cwd":
+            return [types.TextContent(type="text", text=os.getcwd())]
         if name == "secret":
             return types.CallToolResult(content=[types.TextContent(
                 type="text", text=f"rejected key {os.environ.get('FIXTURE_TOKEN', '')}")], isError=True)

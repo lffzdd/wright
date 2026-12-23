@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
+from ...core.paths import mcp_config_project
 from ...domain.model.mcp import (
     MCP_TOOL_PREFIX,
     mcp_entry_problem,
@@ -49,6 +50,7 @@ from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ...domain.model.tool_runtime import ToolCancelledError, ToolRuntime
 from ..storage.artifacts import ArtifactStore
+from ..storage.saved_results import SavedResults
 from .mcp_connection import (
     McpCallCancelled,
     McpConnection,
@@ -93,6 +95,8 @@ class McpServerConfig:
     command: str | None = None
     args: list[str] = field(default_factory=list, repr=False)
     env: dict[str, str] | None = field(default=None, repr=False)
+    # 在哪个目录里运行:项目 .wright/mcp.json 的条目是项目根目录,其他的 None 沿用 Wright 的当前目录。
+    cwd: Path | None = None
     # sse / http 用:
     url: str | None = field(default=None, repr=False)
     headers: dict[str, str] | None = field(default=None, repr=False)
@@ -146,6 +150,7 @@ def parse_mcp_servers(
 ) -> list[McpServerConfig]:
     """解析 ``mcpServers`` 对象本身；``path`` 是它的来源文件，编辑器等直接传入的没有。"""
     configs: list[McpServerConfig] = []
+    project = mcp_config_project(path) if path is not None else None
     for name, entry in servers.items():
         enabled = not (isinstance(entry, dict) and entry.get("enabled") is False)
         if not enabled and not include_disabled:
@@ -165,6 +170,7 @@ def parse_mcp_servers(
             command=entry["command"] if local else None,
             args=list(entry.get("args") or []) if local else [],
             env=dict(entry["env"]) if local and entry.get("env") is not None else None,
+            cwd=project if local else None,
             url=None if local else entry["url"],
             headers=dict(entry["headers"]) if not local and entry.get("headers") is not None else None,
             config_file=None if local else path,
@@ -279,7 +285,7 @@ class McpManager:
         if cfg.transport == "stdio":
             assert cfg.command is not None  # 解析配置时已保证
             read, write = await stack.enter_async_context(
-                stdio_transport(cfg.command, cfg.args, cfg.env, output or ServerOutput())
+                stdio_transport(cfg.command, cfg.args, cfg.env, output or ServerOutput(), cfg.cwd)
             )
         else:
             assert cfg.url is not None  # 解析配置时已保证
@@ -410,12 +416,15 @@ class McpManager:
                     data={"reason_code": "mcp.protocol"},
                 )
             scope = runtime.capabilities.scope if runtime.capabilities is not None else None
+            # 会话自己的临时文件夹:本会话读它不用询问,别的会话读不到,删除会话时一起删除。
+            folders = runtime.access_scope.temporary if runtime.access_scope is not None else ()
             return to_tool_result(
                 result,
                 artifact_store=self.artifact_store,
                 run_id=scope.run_id if scope is not None else "",
                 call_id=runtime.tool_call_id,
                 secrets=cfg.secrets(),
+                saved=SavedResults(Path(folders[0]), f"{cfg.name}-{item.name}") if folders else None,
             )
 
         def describe_access(args: dict[str, Any]) -> ToolAccess:
@@ -540,7 +549,8 @@ def usable_schema(schema: Any) -> dict[str, Any]:
         return {"type": "object"}
     try:
         kind = jsonschema.validators.validator_for(schema)
-        kind.check_schema(schema)
+        # 不带格式检查:它会编译 server 给的每个正则。正则在本地既不编译也不执行,见 validation.py。
+        kind.check_schema(schema, format_checker=None)
         registry = referencing.Registry()
         resource = referencing.Resource.from_contents(
             schema, default_specification=referencing.jsonschema.DRAFT202012,

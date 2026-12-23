@@ -32,6 +32,7 @@ from ...core.paths import (
     user_mcp_config_path,
     wright_home,
 )
+from ...core.temp_files import session_temp
 from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
@@ -65,6 +66,7 @@ from ...infrastructure.storage.attachments import (
     DraftAttachments,
 )
 from ...infrastructure.storage.project_instructions import read_project_instructions
+from ...infrastructure.storage.saved_results import discard_saved_results
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.human_input import ask_user_tool
@@ -1073,6 +1075,9 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.application_host.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
+    if rt.agent.checkpoint_store is None and not rt.resumed:
+        # The session is not kept, so nobody can ask for these again.
+        discard_saved_results(session_temp(rt.session_state.session_id))
     # The durable store is owned by ApplicationHost.  A Web RuntimeManager can
     # deliberately retain that owner after this individual Session closes.
     if rt.application_host is None and rt.services.durable_store is not None:
