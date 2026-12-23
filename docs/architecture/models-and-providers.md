@@ -156,6 +156,15 @@ list has none, so for Google the lister also reads `inputTokenLimit` from its
 own `/v1beta/models`. Reported windows are cached with the list and refreshed
 with it.
 
+Whether a model sees images (`ModelRoute.sees_images`) comes from the serving
+provider's list, then that provider's own table in the `models.dev` catalog,
+then the built-in table. A model of the same name at another provider says
+nothing, so the answer can be unknown. A model known to take text only gets a
+line of text where each picture was (`domain/model/llm/images.py`); the history
+keeps the picture for a later model. When the answer is unknown the pictures
+are sent, and if the provider refuses them because the model has no image
+input, the request goes out once more without them and the client remembers.
+
 Pricing follows the same precedence: `llm.prices`, then prices reported by the
 serving provider (such as OpenRouter), then cached `models.dev` metadata, then
 the built-in fallback price table.

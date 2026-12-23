@@ -42,6 +42,16 @@ _CONTEXT_FULL = re.compile(
     r"|maximum prompt length|input token count|range of input length|reduce the length of the (?:messages|prompt|input)",
     re.IGNORECASE,
 )
+_IMAGE_INPUT = r"(?:image|vision|multi-?modal)\w*"
+_NO_IMAGES = re.compile(
+    rf"(?:not|n't) (?:currently )?(?:support|accept|have|allow|take)\w*\b[^.]{{0,40}}\b{_IMAGE_INPUT}"
+    rf"|{_IMAGE_INPUT}\b[^.]{{0,40}}\b(?:not|n't) (?:currently )?(?:supported|accepted|allowed|available|enabled)"
+    rf"|{_IMAGE_INPUT}\b[^.]{{0,40}}\bonly (?:supported|available)"
+    rf"|no endpoints found that support {_IMAGE_INPUT}"
+    r"|unknown variant [`'\"]?(?:image_url|input_image|image)\b[^.]*expected [`'\"]?text"
+    r"|not a (?:multi-?modal|vision)\b",
+    re.IGNORECASE,
+)
 # Where such an answer names the limit. Tried in order: the first form that fits counts.
 _NAMED_LIMITS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"tokens?\b[^>]{0,20}> ([\d,]+) maximum",
@@ -201,6 +211,13 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
 def is_context_full(exception: BaseException) -> bool:
     """The provider refused the request because the conversation is too long for the model."""
     return model_error_display(exception, "")[0] == "error.context_full"
+
+
+def takes_no_images(exception: BaseException) -> bool:
+    """The provider refused the request because the model cannot see images at all, not because of one image."""
+    if getattr(exception, "status_code", None) not in {400, 404, 415, 422, 501}:
+        return False
+    return bool(_NO_IMAGES.search(" ".join(_provider_answer(exception)[0].split())))
 
 
 def reported_context_limit(exception: BaseException) -> int | None:

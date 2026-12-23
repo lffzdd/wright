@@ -40,6 +40,7 @@ from ...domain.model.llm.events import (
     ReasoningDelta,
     UsageEvent,
 )
+from ...domain.model.llm.images import has_images, without_images
 from ...domain.model.llm.model_adapters import (
     ChatAdapter,
     ResponsesAdapter,
@@ -49,6 +50,7 @@ from ...domain.model.llm.model_errors import (
     ModelReplyError,
     ReplyEnded,
     resolve_transport,
+    takes_no_images,
 )
 from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.llm.pricing import PriceBook
@@ -119,6 +121,8 @@ class LLMClient(ILLMProvider):
         self.attachment_store = attachment_store
         self.artifact_store = artifact_store
         self.session_attachments: dict[str, Any] = {}
+        # Endpoint and model of requests that were refused because of their images.
+        self._text_only: set[tuple[str, str]] = set()
         self.model = model
         self.context_limit = context_limit
         # Set by composition from the built-in list and llm.prices.
@@ -364,6 +368,36 @@ class LLMClient(ILLMProvider):
             raise ValueError(
                 "Responses continuation state cannot be sent through Chat transport"
             )
+        pictures = has_images(messages)
+        if pictures and not self._sees_images(model):
+            messages, pictures = without_images(messages), False
+
+        def send(messages: list[dict[str, Any]]) -> Iterator[LLMEvent]:
+            return self._send(
+                messages, tools, response_format, model, transport, cache_prefix_messages, cache_key,
+                budgeted=budgeted, output_limit=output_limit,
+            )
+
+        try:
+            yield from send(messages)
+        except Exception as exc:
+            # Refused before any answer, so nothing was shown yet.
+            if not pictures or not takes_no_images(exc):
+                raise
+            self._text_only.add((self.base_url, model))
+            yield from send(without_images(messages))
+
+    def _sees_images(self, model: str) -> bool:
+        """False only when the model's metadata or an earlier refusal says so."""
+        if (self.base_url, model) in self._text_only:
+            return False
+        route = self._route
+        return route is None or route.model != model or route.sees_images is not False
+
+    def _send(
+        self, messages: list[dict[str, Any]], tools: list[dict] | None, response_format: dict | None, model: str,
+        transport: str, cache_prefix_messages: int | None, cache_key: str, *, budgeted: bool, output_limit: int,
+    ) -> Iterator[LLMEvent]:
         effort = self.reasoning_effort
         reasoning = None
         if effort != "default" and takes_reasoning_effort(model) and transport != "messages":
