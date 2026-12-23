@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from ....common.errors import coded
 from ...gateway.credentials import (
     API_KEY,
     Credential,
@@ -356,10 +357,10 @@ class ModelRouter:
             provider = self.providers.get(known.provider)
             label = provider.name if provider is not None else known.provider
             raise ModelRouteError(f"{label} is switched off; turn it on in Settings > Models to use {name}")
-        raise ModelRouteError(
+        raise coded(ModelRouteError(
             f"No provider serves {name}; add its provider in Settings > Models, "
             "then pick the model as provider/model"
-        )
+        ), "error.model_unknown", model=name)
 
     def model_enabled(self, provider: str, name: str) -> bool:
         return normalize_model_name(f"{provider}/{name}") not in self._disabled
@@ -374,7 +375,11 @@ class ModelRouter:
         if state.status == "needs_key" or state.credential is None:
             label = SIGN_IN_NAMES.get(provider.sign_in, provider.sign_in)
             extra = f" or sign in with {label}" if provider.sign_in else ""
-            raise ModelRouteError(f"Set {provider.key_env}{extra} to use {provider.name} ({ref.strip()})")
+            raise coded(
+                ModelRouteError(f"Set {provider.key_env}{extra} to use {provider.name} ({ref.strip()})"),
+                "error.key_or_sign_in_missing" if provider.sign_in else "error.key_missing",
+                provider=provider.name, key_env=provider.key_env, model=ref.strip(),
+            )
         credential = state.credential
         try:
             secret = self._credentials.secret(provider, credential)

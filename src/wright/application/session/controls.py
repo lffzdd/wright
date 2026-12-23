@@ -79,9 +79,7 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     if action.name == "stop_all":
         return service.stop_all()
     if action.name == "cancel_queued":
-        if not action.argument:
-            raise ValueError("cancel requires the queued command id")
-        return service.cancel_queued(uuid4().hex, action.argument)
+        return _cancel_queued(service, action.argument)
     if action.name == "status":
         return service.activity()
     if action.name == "model":
@@ -118,6 +116,22 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
             "fixed": True,
         }
     raise ValueError(f"unsupported control {action.name}")
+
+
+def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:
+    """List the queued messages, or remove the one with the number (or command id) ``wanted``."""
+    if not wanted:
+        return {"queued": service.queued_messages()}
+    target = next((
+        item for item in service.queued_messages()
+        if wanted.removeprefix("#") == str(item["number"]) or wanted == item["command_id"]
+    ), None)
+    if target is not None:
+        # It may start between the two calls; the service decides.
+        event = service.cancel_queued(uuid4().hex, target["command_id"])
+        if event["type"] == "command.accepted":
+            return {"cancelled": target}
+    return {"cancelled": None, "queued": service.queued_messages()}
 
 
 def _read_user_file(argument: str) -> tuple[str, bytes]:

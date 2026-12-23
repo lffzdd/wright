@@ -30,7 +30,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/close", t("tui.command.close"), "/close"),
         SlashCommand("/stop", t("tui.command.stop"), "/stop"),
         SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
-        SlashCommand("/cancel", t("tui.command.cancel"), "/cancel COMMAND_ID"),
+        SlashCommand("/cancel", t("tui.command.cancel"), "/cancel [NUMBER]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),
         SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
@@ -61,6 +61,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         if action.name == "permission" and blocking != "agent":
             text += " " + t("control.permission.limited", mode=blocking)
         return text if action.argument else f"{text}\n{t(f'control.{action.name}.usage')}"
+    if action.name == "cancel_queued":
+        return _queue_text(action.argument, result)
     if action.name == "effort":
         return effort_notice(result)
     if action.name == "environment":
@@ -73,6 +75,29 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         listing = "  ".join(f"@{item.get('path')}" for item in paths)
         return t("control.reference", listing=listing) if listing else t("control.reference.none")
     return ""
+
+
+def _queue_text(wanted: str, result: dict[str, Any]) -> str:
+    if result.get("cancelled"):
+        return t("control.queue.cancelled", message=_queued_line(result["cancelled"]))
+    lines = [t("control.queue.gone", number=_start(wanted, 20))] if wanted else []
+    if result["queued"]:
+        lines.append(t("control.queue"))
+        lines.extend(f"  {_queued_line(item)}" for item in result["queued"])
+        lines.append(t("control.queue.usage"))
+    else:
+        lines.append(t("control.queue.none"))
+    return "\n".join(lines)
+
+
+def _queued_line(item: dict[str, Any]) -> str:
+    files = ", ".join(str(record.get("filename") or "") for record in item.get("attachments") or ())
+    return f"{item['number']}  {_start(str(item.get('prompt') or '') or files, 60)}"
+
+
+def _start(text: str, limit: int) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:

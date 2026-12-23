@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.paths import project_id, session_dir
 from ...domain.gateway.scheduling import JobNotFoundError
 from ...domain.model.llm.model_adapters import process_model_name
@@ -66,6 +67,13 @@ class SessionDirectoryError(RuntimeError):
         self.kind = kind
 
 
+def _already_open(session_id: str) -> SessionDirectoryError:
+    return coded(
+        SessionDirectoryError("session is already active", kind="conflict"),
+        "error.session_open", session_id=session_id,
+    )
+
+
 @dataclass
 class OpenSession:
     """One live conversation. The runtime stays behind the session service."""
@@ -106,7 +114,10 @@ class SessionDirectory:
             raise ValueError("session capacity must be positive")
         self.project_root = project_root.expanduser().resolve()
         if not self.project_root.is_dir():
-            raise SessionDirectoryError(f"workspace does not exist: {self.project_root}")
+            raise coded(
+                SessionDirectoryError(f"workspace does not exist: {self.project_root}"),
+                "error.directory_missing", path=self.project_root,
+            )
         self.capacity = capacity
         self.base_args = base_args or argparse.Namespace()
         self.coordinator = coordinator or DirectoryExecutionCoordinator()
@@ -254,9 +265,7 @@ class SessionDirectory:
                 )
             resume_id = (resume or "").strip()
             if resume_id and resume_id in self._sessions:
-                raise SessionDirectoryError(
-                    "session is already active", kind="conflict",
-                )
+                raise _already_open(resume_id)
             try:
                 saved = load_resume_checkpoint(
                     self.checkpoints,
@@ -268,9 +277,7 @@ class SessionDirectory:
                 raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
             if saved is not None:
                 if saved.session_id in self._sessions:
-                    raise SessionDirectoryError(
-                        "session is already active", kind="conflict",
-                    )
+                    raise _already_open(saved.session_id)
                 saved_project = (saved.project_root or self.project_root).resolve()
                 if saved_project != self.project_root:
                     raise SessionDirectoryError("checkpoint belongs to a different project")
@@ -282,10 +289,10 @@ class SessionDirectory:
                     branch_name=saved.branch_name,
                 )
                 if not context.execution_root.is_dir():
-                    raise SessionDirectoryError(
+                    raise coded(SessionDirectoryError(
                         "execution directory is no longer available; the checkpoint can still be viewed",
                         kind="history_only",
-                    )
+                    ), "error.session_directory_missing", path=context.execution_root)
                 session_id = saved.session_id
             else:
                 session_id = session_id or uuid4().hex[:12]
@@ -378,9 +385,7 @@ class SessionDirectory:
                 if retained_host is None and host.state != "closed":
                     host.close()
                 if conflict:
-                    raise SessionDirectoryError(
-                        "session is already active", kind="conflict",
-                    )
+                    raise _already_open(session_id)
                 raise SessionDirectoryError(
                     f"active session capacity {self.capacity} reached; "
                     "close a session before opening another",
@@ -513,8 +518,9 @@ class SessionDirectory:
                 f"execution directory cannot be verified: {exc}", kind="history_only",
             ) from exc
         if not context.execution_root.is_dir():
-            raise SessionDirectoryError(
-                "execution directory is no longer available", kind="history_only",
+            raise coded(
+                SessionDirectoryError("execution directory is no longer available", kind="history_only"),
+                "error.session_directory_missing", path=context.execution_root,
             )
         return context.execution_root
 

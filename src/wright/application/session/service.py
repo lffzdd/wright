@@ -8,6 +8,7 @@ lives in ``runner`` and only consumes the existing runtime event protocol.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import threading
 import time
@@ -192,6 +193,9 @@ class SessionService:
         self._commands: set[str] = set()
         self._command_order: deque[str] = deque(maxlen=2_000)
         self._queued: dict[str, dict[str, Any]] = {}
+        # Short numbers people type to pick a queued message. Never given out twice,
+        # so a number cannot come to mean a later message.
+        self._queue_numbers = itertools.count(1)
         self.last_activity = time.monotonic()
         self._cancelled: set[str] = set()
         # Queued messages handed to the running turn. Their USER_INPUT events
@@ -293,6 +297,7 @@ class SessionService:
                 continue
             with self._lock:
                 self._queued[command_id] = {
+                    "number": next(self._queue_numbers),
                     "prompt": str(payload.get("prompt", "")),
                     "attachments": attachments,
                     "references": list(payload.get("references") or []),
@@ -363,6 +368,7 @@ class SessionService:
             already = command_id in self._queued
             if not already:
                 self._queued[command_id] = {
+                    "number": next(self._queue_numbers),
                     "prompt": prompt,
                     "attachments": attachments,
                     "references": references,
@@ -745,6 +751,15 @@ class SessionService:
                 "cancelled_queued": cancelled_queued if fresh else 0,
             },
         ).to_dict()
+
+    def queued_messages(self) -> list[dict[str, Any]]:
+        """Messages that wait for their turn, oldest first, each with its ``number``."""
+        with self._lock:
+            return [
+                {"command_id": command_id, **turn}
+                for command_id, turn in self._queued.items()
+                if command_id not in self._cancelled
+            ]
 
     def cancel_queued(self, command_id: str, target_command_id: str) -> dict[str, Any]:
         self._require_accepting_input()
@@ -1149,11 +1164,7 @@ class SessionService:
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            queued = [
-                {"command_id": command_id, **turn}
-                for command_id, turn in self._queued.items()
-                if command_id not in self._cancelled
-            ]
+            queued = self.queued_messages()
             active_command = self._active_command
         run = getattr(self.runtime.session_state, "active_run", lambda: None)()
         active_run = None

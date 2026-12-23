@@ -34,6 +34,7 @@ from ...application.session.service import (
 from ...application.session_runtime.events import notice_display, notice_text
 from ...application.session_runtime.publisher import EventPublisher
 from ...application.session_runtime.tool_projection import tool_phase
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.attachment import AttachmentError, AttachmentRecord
@@ -768,7 +769,10 @@ class RuntimeManager:
         with self._lock:
             handle = self._handles.get(session_id)
         if handle is None or handle.closed:
-            raise RuntimeManagerError("session not found", status_code=404)
+            raise coded(
+                RuntimeManagerError("session not found", status_code=404),
+                "error.session_not_found", session_id=session_id,
+            )
         return handle
 
     def run_history(self, run_id: str) -> dict[str, Any]:
@@ -937,7 +941,7 @@ class RuntimeManager:
                 return directory.subagent_timeline(session_id, task_id)
             except SessionDirectoryError as exc:
                 error = exc
-        raise RuntimeManagerError(str(error), status_code=404)
+        raise RuntimeManagerError(str(error), status_code=404) from error
 
     def preview(self, session_id: str, *, registered_id: str | None = None) -> dict[str, Any]:
         if registered_id:
@@ -983,7 +987,7 @@ class RuntimeManager:
                 if exc.kind != "not_found":
                     raise RuntimeManagerError(str(exc), status_code=409) from exc
                 first = first or exc
-        raise RuntimeManagerError(str(first or "session not found"), status_code=404)
+        raise RuntimeManagerError(str(first or "session not found"), status_code=404) from first
 
     def relabel(self, session_id: str, label: str, *, registered_id: str | None = None) -> dict[str, Any]:
         with self._lock:

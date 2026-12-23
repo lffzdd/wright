@@ -403,6 +403,16 @@ describe("UI event reducer", () => {
   });
 });
 
+it("keeps the stable code of a failure with the turn it ended", () => {
+  let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "one", run_id: "r1" }));
+  next = applyEvent(next, event(2, "turn.failed", {
+    run_id: "r1", error: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
+  }));
+  expect(next.timeline?.at(-1)).toMatchObject({
+    kind: "status", text: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
+  });
+});
+
 it("projects explicit execution mode changes and ignores unknown modes", () => {
   const host = applyEvent(state, event(1, "session.policy_updated", { execution_mode: "host" }));
   expect(host.session.execution_mode).toBe("host");

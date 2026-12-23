@@ -10,6 +10,7 @@ A scripted reply is ``{"content", "reasoning", "tool_calls", "finish_reason",
 Quirks reproduce what real OpenAI-compatible servers do:
 
 - ``http400``: reject the request with a provider error body.
+- ``http401``: refuse the key, quoting it as some providers do.
 - ``slow``: stream text slowly, so a test can press Stop mid-answer.
 - ``drop_mid_stream``: close the connection after a few chunks.
 - ``repeat_id_name``: resend the call id and name on every fragment.
@@ -74,6 +75,10 @@ class Handler(BaseHTTPRequestHandler):
         quirk = reply.get("quirk", "")
         if quirk == "http400":
             self._json(400, {"error": {"message": "fake bad request", "type": "invalid_request_error"}})
+            return
+        if quirk == "http401":
+            key = self.headers.get("Authorization", "")
+            self._json(401, {"error": {"message": f"Invalid key: {key}", "type": "authentication_error"}})
             return
         finish = reply.get("finish_reason", "tool_calls" if reply.get("tool_calls") else "stop")
         if not request.get("stream"):

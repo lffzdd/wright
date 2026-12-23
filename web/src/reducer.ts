@@ -1,7 +1,7 @@
 import { REASONING_EFFORTS } from "./types";
 import type { Attachment, Interaction, TimelineItem, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
-import { addNotice } from "./reducerNotices";
+import { addNotice, ownCode } from "./reducerNotices";
 import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
 import { eventOutput, knownNumber, toolPhase, toolResult, upsertTool } from "./reducerTools";
@@ -225,7 +225,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       const status = event.type === "turn.cancelled" ? "cancelled" : "failed";
       const detail = event.type === "turn.failed" ? String(event.payload.error ?? "") : "";
       const id = `${runId || turnId || event.event_id}:status`;
-      next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail }];
+      next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail, ...ownCode(event.payload) }];
     }
     // Saved ids replace the live ones, so actions on these messages work at once.
     if (next.timeline) next.timeline = adoptSavedIds(next.timeline, turnId, event.payload);

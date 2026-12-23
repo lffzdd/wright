@@ -15,6 +15,7 @@ from dotenv import dotenv_values, load_dotenv
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import (
     agent_directories,
@@ -618,7 +619,10 @@ def assemble_runtime(
     workspace_dir = project_context.execution_root
     project_root = project_context.project_root
     if not workspace_dir.is_dir():
-        raise RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}")
+        raise coded(
+            RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}"),
+            "error.directory_missing", path=workspace_dir,
+        )
     try:
         settings = load_settings(project_root)
     except SettingsError as exc:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ...common.errors import error_display
+from ...core.paths import wright_home
 from .catalog import EN, lookup
 from .locale import (
     DEFAULT_LOCALE,
@@ -39,6 +41,16 @@ def present(code: str, params: Mapping[str, object] | None = None, *, fallback: 
     return fallback
 
 
+def failure_text(code: str, params: Mapping[str, object] | None = None, *, fallback: str) -> str:
+    """Why something failed and what to do next, for the terminal interfaces."""
+    return present(code, {**(params or {}), "env_file": wright_home() / ".env"}, fallback=fallback)
+
+
+def error_text(error: BaseException) -> str:
+    """``failure_text`` of an error. One without a known code keeps its own words."""
+    return failure_text(*error_display(error), fallback=str(error))
+
+
 def effort_notice(state: Mapping[str, object]) -> str:
     """What ``/effort`` answers, in the CLI and the TUI."""
     return t("effort.current" if state["takes_effort"] else "effort.unsupported", effort=state["reasoning_effort"])
@@ -72,6 +84,8 @@ __all__ = [
     "DEFAULT_LOCALE",
     "SUPPORTED_LOCALES",
     "activate_saved_locale",
+    "error_text",
+    "failure_text",
     "format_issues",
     "get_locale",
     "has_key",

@@ -22,6 +22,19 @@ def test_a_model_error_ends_the_turn_not_the_session(stack, console):
     assert text.index("Model request failed") < text.index("try again")
 
 
+def test_a_refused_key_is_explained_with_the_next_step_and_never_shown(stack, console):
+    console.new_task()
+    stack.script([{"quirk": "http401"}])
+    console.send("use a wrong key")
+    assert "The provider refused the key or sign-in for" in console.timeline()
+    assert "Settings > Models" in console.timeline()
+    session = next(item for item in console.sessions() if item["user_goal"] == "use a wrong key")
+    saved = console.page.request.get(f"{stack.base}api/v1/sessions/{session['session_id']}/preview")
+    failure = next(item for item in saved.json()["timeline"] if item["kind"] == "status")
+    assert failure["code"] == "error.key_refused"
+    assert "sk-e2e" not in saved.text() + console.timeline()
+
+
 @pytest.mark.parametrize(("case", "reply"), [
     ("empty_args", {"tool_calls": [tool_call("b1", "ls", "")]}),
     ("repeat_id_name", {"tool_calls": [tool_call("c1", "ls", {})], "quirk": "repeat_id_name"}),

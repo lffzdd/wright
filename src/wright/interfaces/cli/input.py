@@ -16,8 +16,11 @@ from uuid import uuid4
 from prompt_toolkit import PromptSession, prompt
 from prompt_toolkit.formatted_text import HTML
 
+from ...application.session.controls import interpret_control
+from ...application.session_runtime.errors import SessionServiceError
+from ...domain.model.workspace.worktree import WorktreeError
 from ..commands import control_text, help_text, session_commands
-from ..i18n import t
+from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
@@ -52,15 +55,26 @@ class CliInputController:
         self._listener_id = listener_id
         self._prompt_session: Any = None
         self._documents: list[str] = []
+        # What was being typed when a request took over the terminal.
+        self._draft = ""
 
     def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
         app = getattr(session, "app", None)
         if app is None or not getattr(app, "is_running", False):
             return
+
+        def leave() -> None:
+            try:
+                app.exit(result=PROMPT_INTERRUPTED)
+            except Exception:  # ptk 的 exit() 在 race 时抛 Exception
+                pass
+
+        # Called from the agent's thread; the prompt's own loop would otherwise
+        # notice only at the next key.
         try:
-            app.exit(result=PROMPT_INTERRUPTED)
-        except Exception:  # ptk 的 exit() 在 race 时抛 Exception
+            app.loop.call_soon_threadsafe(leave)
+        except (AttributeError, RuntimeError):  # the prompt just ended
             pass
 
     def fulfill(self, request: InteractionRequest) -> None:
@@ -69,9 +83,9 @@ class CliInputController:
             if prompter is None:
                 result: Any = None if request.kind == "ask_user" else "deny"
             elif request.kind == "permission":
-                result = prompter.collect_permission(request.payload)
+                result = prompter.collect_permission(request.payload, request.done.is_set)
             elif request.kind == "ask_user":
-                result = prompter.collect_user(request.payload)
+                result = prompter.collect_user(request.payload, request.done.is_set)
             else:
                 result = "deny"
         except Exception:  # 必须结束这次请求，否则 Agent 线程会挂
@@ -79,15 +93,19 @@ class CliInputController:
         respond = getattr(self._service, "respond_interaction", None)
         if not callable(respond):
             raise TypeError("interaction answers must go through the session service")
-        respond(uuid4().hex, request.request_id, result)
+        if request.done.is_set():
+            return  # cancelled meanwhile, which already refused it
+        try:
+            respond(uuid4().hex, request.request_id, result)
+        except SessionServiceError:
+            pass  # closing the session cancels its requests; a late answer changes nothing
 
     def _dispatch_control(self, value: str) -> bool:
         from ...application.session.controls import (
             apply_control,
-            interpret_control,
             unknown_command,
         )
-        from ...application.session.service import SessionServiceError
+        from ...application.session.directory import SessionDirectoryError
 
         action = interpret_control(value)
         renderer = self._renderer
@@ -115,9 +133,9 @@ class CliInputController:
                     renderer.on_system_notice("session closed")
                 return True
             result = apply_control(self._service, action)
-        except (SessionServiceError, ValueError, OSError) as exc:
+        except (SessionDirectoryError, SessionServiceError, WorktreeError, ValueError, OSError) as exc:
             if renderer is not None:
-                renderer.on_system_notice(str(exc))
+                renderer.on_system_notice(error_text(exc))
             return True
         if action.name == "document":
             self._documents.append(str(result["id"]))
@@ -207,7 +225,8 @@ class CliInputController:
         session = self._prompt_session
         try:
             if session is not None:
-                val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending)
+                draft, self._draft = self._draft, ""
+                val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending, default=draft)
             else:
                 val = prompt(prompt_text, pre_run=_abort_if_interaction_pending)
         except KeyboardInterrupt:
@@ -224,12 +243,14 @@ class CliInputController:
             return None
 
         if val is PROMPT_INTERRUPTED:
+            if session is not None:
+                self._draft = session.default_buffer.text
             return PROMPT_INTERRUPTED  # type: ignore[return-value]
         if not isinstance(val, str):
             return None
         val = val.strip()
         if val and val not in {"/exit", "/quit"}:
-            renderer.show_submitted_input(val, queued=queueing)
+            renderer.show_submitted_input(val, queued=queueing and interpret_control(val) is None)
         return val
 
     def start(self) -> threading.Thread:

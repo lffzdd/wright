@@ -21,10 +21,11 @@ from ..application.composition.runtime import assemble_runtime
 from ..application.session.directory import SessionDirectory, SessionDirectoryError
 from ..application.session.service import SessionServiceError
 from ..application.workspace.journal import SessionChangeJournal
+from ..common.errors import error_display
 from ..domain.model.session.authorization import SessionAuthorization
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
-from .i18n import t
+from .i18n import failure_text, t
 from .interaction import InteractionHub
 
 EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
@@ -113,7 +114,7 @@ def run_once(args: argparse.Namespace) -> int:
         )
         result = _run(opened, prompt, args)
     except (SessionDirectoryError, SessionServiceError) as exc:
-        result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace) if isinstance(exc, SessionDirectoryError) else str(exc)}
+        result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     finally:
         if directory is not None:
             directory.shutdown()
@@ -148,7 +149,8 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
     return {
         "status": status,
         "answer": _answer(state.turns[turns_before:]),
-        "error": last.error if last else "",
+        "error": failure_text(last.error_code, last.error_params, fallback=last.error) if last else "",
+        "error_code": last.error_code if last else "",
         "session_id": opened.session_id,
         "workspace": str(opened.execution_root),
         "model": state.model_name,
