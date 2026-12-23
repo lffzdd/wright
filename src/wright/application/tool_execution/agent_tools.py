@@ -10,6 +10,7 @@ from typing import Any
 
 from ...domain.model.agent.control import TERMINAL_AGENT_TASK_STATUSES, AgentTaskRecord
 from ...domain.model.execution import (
+    WAIT_ENDED_BY_MESSAGE,
     ExecutionKindMismatch,
     ExecutionNotFound,
     ExecutionWaitCancelled,
@@ -109,6 +110,7 @@ def wait_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
             agent_task_id,
             timeout=timeout,
             cancellation_check=runtime.is_cancelled,
+            message_waiting=runtime.user_message_waiting,
         )
     except (
         RuntimeError,
@@ -120,7 +122,10 @@ def wait_agent(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
         return _observe(exc, agent_task_id=agent_task_id)
     data = agent_execution_view(record)
     data["wait_completed"] = data["terminal"]
-    data["wait_timed_out"] = not data["terminal"]
+    ended_early = not data["terminal"] and runtime.user_message_waiting()
+    data["wait_timed_out"] = not data["terminal"] and not ended_early
+    if ended_early:
+        data["message"] = WAIT_ENDED_BY_MESSAGE
     return ToolResult.success(data, display=agent_failure_display(record))
 
 

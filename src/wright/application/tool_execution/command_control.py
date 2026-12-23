@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...common.constants import MAX_TOOL_WAIT_SECONDS
 from ...domain.model.execution import (
     ExecutionKindMismatch,
     ExecutionNotFound,
@@ -31,10 +32,11 @@ def shell_output(
         if timeout is not None:
             view = commands.wait(
                 command_id,
-                timeout=timeout,
+                timeout=min(timeout, MAX_TOOL_WAIT_SECONDS),
                 offset=offset,
                 limit=limit,
                 cancellation_check=runtime.is_cancelled if runtime else None,
+                message_waiting=runtime.user_message_waiting if runtime else None,
             )
         else:
             view = commands.get(command_id, offset=offset, limit=limit)
@@ -87,7 +89,7 @@ shell_output_tool = Tool(
             "command_id": {"type": "string"},
             "offset": {"type": "integer", "minimum": 0, "description": "Byte to read from; omit for the beginning and the end"},
             "limit": {"type": "integer", "default": 8000, "minimum": 1},
-            "timeout": {"type": "number", "minimum": 0, "description": "Seconds to wait for the command to end before reading; omit to read now"},
+            "timeout": {"type": "number", "minimum": 0, "description": f"Seconds to wait for the command to end before reading, up to {MAX_TOOL_WAIT_SECONDS}; omit to read now"},
         },
         "required": ["command_id"],
     },

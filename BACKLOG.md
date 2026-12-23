@@ -39,12 +39,6 @@
 - 什么时候做：大型仓库的评测里 `glob` 成为明显耗时时
 - 相关：`src/wright/infrastructure/runtime/authorized.py` 的 `glob`、`_search_targets`
 
-### `shell` 要求等 120 秒，实际只等 30 秒
-- 现状：`shell` 和 `shell_output` 的 `timeout` 被工具默认时限（30 秒）截短，模型不知道。78 次评测运行里有 12 条命令因此转后台，模型再反复查询
-- 为什么没做：试过放宽到 120 秒，每侧 3 次运行没有多通过；12 条里有 10 条本来就卡住了，多等只让 Scrapy 证书题从约 215 秒变成约 395 秒
-- 什么时候做：真实使用里经常有 30 到 120 秒能跑完的测试时；子 Agent 不能转后台时尤其要看
-- 相关：`src/wright/application/tool_execution/executor.py`
-
 ### `grep` 超时会丢掉已找到的匹配
 - 现状：20 秒内没搜完就报 "search timed out"，已经找到的匹配不返回。旧版 281 次里有 5 次，主要因为逐文件检查太慢，提速后同样的搜索不到 2 秒
 - 为什么没做：提速后没有再见到

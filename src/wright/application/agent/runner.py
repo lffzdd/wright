@@ -132,6 +132,7 @@ class Agent:
         self.context_builder = components.context_builder
         self.compactor = self.context_builder.compactor
         self.tool_dispatcher = components.tool_dispatcher
+        self.tool_dispatcher.message_check = self._message_waiting
         self.executor = self.tool_dispatcher
 
         self._usage_tracker = AgentUsageTracker(
@@ -575,6 +576,10 @@ class Agent:
                 self._memory_finalized_turns.add(
                     self.session_state.agent_root_turn_id
                 )
+
+    def _message_waiting(self) -> bool:
+        inbox = self.interjection_inbox
+        return inbox is not None and self.session_state.agent_task_id is None and inbox.interjection_waiting()
 
     def _has_live_agent_tasks(self, root_turn_id: str) -> bool:
         def live(nodes: list[dict]) -> bool:

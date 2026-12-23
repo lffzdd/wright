@@ -44,13 +44,11 @@ class ConcurrentToolExecutor(IToolExecutor):
         arguments: dict[str, Any],
         runtime: Any,
         permission: Any,
-        effective_timeout: float,
         on_call_start: Callable[[], None] | None,
         timings: dict[str, float] | None,
     ) -> ToolResult:
+        # A ``timeout`` among them is the tool's own business: its unit and its limit differ per tool.
         arguments = dict(arguments)
-        if isinstance(arguments.get("timeout"), (int, float)):
-            arguments["timeout"] = min(arguments["timeout"], effective_timeout)
 
         journal = self.journal
         if journal is not None:
@@ -155,7 +153,6 @@ class ConcurrentToolExecutor(IToolExecutor):
                 prepared.final_arguments,
                 prepared.runtime,
                 prepared.resolution,
-                effective_timeout,
                 start_execution,
                 timings,
             )

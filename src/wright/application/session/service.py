@@ -166,6 +166,12 @@ def set_session_effort(runtime: WrightRuntime, effort: str) -> str:
     return cleaned
 
 
+def _joins_a_turn(item: dict[str, Any]) -> bool:
+    """Plain text can join the running turn; anything else starts its own."""
+    prompt = str(item.get("prompt") or "").strip()
+    return bool(prompt) and not prompt.startswith("/") and not item.get("attachments") and not item.get("own_turn")
+
+
 class SessionService:
     """Common application service used by CLI, TUI and Web adapters."""
 
@@ -199,6 +205,7 @@ class SessionService:
         self._commands: set[str] = set()
         self._command_order: deque[str] = deque(maxlen=2_000)
         self._queued: dict[str, dict[str, Any]] = {}
+        self._unclaimed = ""  # a queued message the running turn could not take
         # Short numbers people type to pick a queued message. Never given out twice,
         # so a number cannot come to mean a later message.
         self._queue_numbers = itertools.count(1)
@@ -642,6 +649,13 @@ class SessionService:
             original if prompt is None else prompt, command_id, attachment_ids, references=[],
         )
 
+    def interjection_waiting(self) -> bool:
+        """Whether ``take_interjections`` would hand over a message now."""
+        with self._lock:
+            head = next((item for item in self._queued.items() if item[0] not in self._cancelled), None)
+            # One the store would not give out must not end every wait of the turn.
+            return head is not None and head[0] != self._unclaimed and _joins_a_turn(head[1])
+
     def take_interjections(self) -> list[dict[str, Any]]:
         """Hand queued text messages to the running root turn, oldest first.
 
@@ -660,19 +674,16 @@ class SessionService:
             for command_id, item in list(self._queued.items()):
                 if command_id in self._cancelled:
                     continue
-                prompt = str(item.get("prompt") or "")
-                if (
-                    item.get("attachments") or item.get("own_turn")
-                    or not prompt.strip() or prompt.lstrip().startswith("/")
-                ):
+                if not _joins_a_turn(item):
                     break
-                if store is not None:
-                    if store.claim_command(self._command_scope, command_id, self._consumer_id) is None:
-                        break
-                    if not store.start_command(
+                if store is not None and (
+                    store.claim_command(self._command_scope, command_id, self._consumer_id) is None
+                    or not store.start_command(
                         self._command_scope, command_id, self._consumer_id, run_id=run_id
-                    ):
-                        break
+                    )
+                ):
+                    self._unclaimed = command_id
+                    break
                 del self._queued[command_id]
                 self._absorbed.add(command_id)
                 taken.append((command_id, item))

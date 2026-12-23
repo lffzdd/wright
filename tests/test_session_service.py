@@ -424,7 +424,10 @@ def test_running_turn_takes_queued_text_in_order_and_stops_at_commands(tmp_path)
     service.submit("after the command", "d")
     service.cancel_queued("cancel-b", "b")
 
+    assert service.interjection_waiting()
     taken = service.take_interjections()
+    # What is left has to start its own turn, so no wait may end for it.
+    assert not service.interjection_waiting()
 
     assert taken == [{"command_id": "a", "prompt": "first"}]
     assert [item["command_id"] for item in service.snapshot()["queued_commands"]] == ["c", "d"]
@@ -466,6 +469,17 @@ def test_rejected_interjection_is_reported_and_closed(tmp_path):
     assert rejected[-1].payload == {"command_id": "a", "command": "turn.submit", "reason": "not allowed"}
     assert runtime.autonomy_store.get_command("session:session", "a")["status"] == "failed"
     assert service._consume("USER_INPUT", runtime.event_queue.get_nowait()[1]) is False
+
+
+def test_a_message_the_store_will_not_give_out_ends_no_more_waits(tmp_path):
+    runtime = _interjection_runtime(tmp_path)
+    service = SessionService(runtime, event_processor=lambda *_: False, shutdown=lambda _: None)
+    service.submit("first", "a")
+    runtime.autonomy_store.claim_command = lambda *args, **kwargs: None
+
+    assert service.interjection_waiting()
+    assert service.take_interjections() == []
+    assert not service.interjection_waiting()
 
 
 def test_messages_with_attachments_wait_for_the_next_turn(tmp_path):

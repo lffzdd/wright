@@ -233,8 +233,8 @@ def test_serial_timeout_exits_before_next_tool_starts():
     assert outcomes[1].status == "succeeded"
 
 
-def test_inner_timeout_clamped_to_budget():
-    """模型传的内层 timeout 必须被钳到外层预算内,否则外层先掐。"""
+def test_inner_timeout_is_left_to_the_tool():
+    """工具自己的 timeout 参数原样传入：单位和上限由工具决定，执行器只管自己的期限。"""
     captured = {}
 
     def spy(timeout: int = 20):
@@ -255,7 +255,7 @@ def test_inner_timeout_clamped_to_budget():
     )
     agent.executor.execute([ToolCall("spy", {"timeout": 300}, "c1")])
 
-    assert captured["timeout"] == 30
+    assert captured["timeout"] == 300
 
 
 def test_tool_runtime_is_separate_from_model_arguments():
@@ -890,7 +890,7 @@ if __name__ == "__main__":
     test_parallel_timeout_fills_fail()
     test_mixed_calls_preserve_original_batch_order()
     test_serial_timeout_exits_before_next_tool_starts()
-    test_inner_timeout_clamped_to_budget()
+    test_inner_timeout_is_left_to_the_tool()
     test_tool_runtime_is_separate_from_model_arguments()
     test_tool_exception_becomes_fail()
     test_run_turn_records_usage()

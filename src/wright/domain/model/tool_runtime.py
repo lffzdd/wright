@@ -42,6 +42,8 @@ class ToolRuntime:
     notify_background_done: Callable[[str], None] | None = None
     cancellation_check: Callable[[], bool] | None = None
     cancellation_reason: Callable[[], str] | None = None
+    # True while a message from the user waits to join this turn.
+    message_check: Callable[[], bool] | None = None
     allow_background_tasks: bool = True
     # Optional session change journal. Infrastructure calls it; it does not
     # import the application package.
@@ -49,6 +51,10 @@ class ToolRuntime:
 
     def is_cancelled(self) -> bool:
         return bool(self.cancellation_check and self.cancellation_check())
+
+    def user_message_waiting(self) -> bool:
+        """A tool that only waits should return, so the model reads the message now."""
+        return bool(self.message_check and self.message_check())
 
     def raise_if_cancelled(self) -> None:
         if self.is_cancelled():

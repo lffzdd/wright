@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 from typing import TypeVar
 
+from ....common.constants import MAX_TOOL_WAIT_SECONDS
 from ....domain.model.command import CommandOutcome
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
@@ -17,11 +18,13 @@ from .permissions import (
 
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
+_FOREGROUND_SECONDS = 20
+_ONLY_FOREGROUND_SECONDS = 120
 
 
 def execute_command(
     command: str,
-    timeout: int = 20,
+    timeout: float | None = None,
     run_in_background: bool = False,
     network: bool = False,
     runtime: ToolRuntime | None = None,
@@ -34,6 +37,10 @@ def execute_command(
         return ToolResult.fail("command tool requires command execution")
     if runtime.execution is None:
         return ToolResult.fail("command tool requires an invocation authorization")
+    if timeout is None:
+        # Without a background, running out of time ends the command.
+        timeout = _FOREGROUND_SECONDS if runtime.allow_background_tasks else _ONLY_FOREGROUND_SECONDS
+    timeout = min(timeout, MAX_TOOL_WAIT_SECONDS)
     journal = getattr(runtime, "file_journal", None)
     before = _journaled(lambda: journal.capture()) if journal is not None else None
     outcome = commands.execute(
@@ -48,6 +55,7 @@ def execute_command(
         run_id=capabilities.scope.run_id,
         access_scope=runtime.access_scope,
         set_cwd=capabilities.set_cwd,
+        message_waiting=runtime.user_message_waiting,
     )
     if journal is not None and before is not None:
         data = outcome.data or {}
@@ -92,7 +100,8 @@ execute_command_tool = Tool(
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
         "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
-        "Long-running commands auto-background after timeout and return a command_id. "
+        "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
+        "scheduled job, which have no background, they are stopped instead. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
         "Of a large output you get the beginning and the end; read what is left out with "
@@ -108,8 +117,11 @@ execute_command_tool = Tool(
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. On Windows it is the only way to get network access."},
             "timeout": {
                 "type": "integer",
-                "description": "Timeout in seconds before auto-backgrounding (default: 20)",
-                "default": 20,
+                "description": (
+                    f"Seconds to wait before auto-backgrounding, up to {MAX_TOOL_WAIT_SECONDS} "
+                    f"(default: {_FOREGROUND_SECONDS}; {_ONLY_FOREGROUND_SECONDS} without a background). "
+                    "Set it for builds and test suites whose result you need next"
+                ),
             },
             "run_in_background": {
                 "type": "boolean",

@@ -15,11 +15,13 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ...common.constants import MAX_TOOL_WAIT_SECONDS
 from ...core.logger import get_logger
 from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
 from ...domain.gateway.runtime_types import ExecutionPath
 from ...domain.model.command import CommandOutcome, CommandRecord
+from ...domain.model.execution import WAIT_ENDED_BY_MESSAGE
 from ...domain.policy.permission.scope import AccessScope
 from ..execution.directory import current_directory_binding
 from ..execution.identity import (
@@ -40,6 +42,9 @@ logger = get_logger(__name__)
 
 DEFAULT_OUTPUT_LIMIT = 8_000
 MAX_OUTPUT_LIMIT = 32_000
+# A message from the user moves a foreground command to the background, but not
+# one that is about to end.
+_MESSAGE_GRACE_SECONDS = 10.0
 # How long to wait for the end of the output once every process has exited. A
 # child that left the process group can hold the pipe open, so it is bounded.
 _DRAIN_SECONDS = 1.0
@@ -114,6 +119,7 @@ class CommandExecution:
         run_id: str,
         access_scope: AccessScope | None,
         set_cwd: Callable[[ExecutionPath], None] | None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> CommandOutcome:
         if self._closed:
             return CommandOutcome(False, "command runtime is closed", {"cwd": "."})
@@ -169,7 +175,9 @@ class CommandExecution:
                 command_id, execution, timed_out=False
             ))
 
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
+        for_message = False
         while not live.done.is_set():
             if is_cancelled():
                 record.cancel_requested = True
@@ -180,6 +188,12 @@ class CommandExecution:
                 return CommandOutcome(False, cancelled=True)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                break
+            if (
+                background_allowed and message_waiting is not None
+                and time.monotonic() - started >= _MESSAGE_GRACE_SECONDS and message_waiting()
+            ):
+                for_message = True
                 break
             live.done.wait(timeout=min(0.05, remaining))
 
@@ -193,13 +207,15 @@ class CommandExecution:
                 self._drop_unpublished(command_id, live)
                 return CommandOutcome(
                     False,
-                    f"Command exceeded {timeout}s; this Agent cannot convert it to a background task",
+                    f"Command was stopped after {timeout}s: this Agent cannot use the background. If it needs "
+                    f"longer, run it again with a larger timeout (up to {MAX_TOOL_WAIT_SECONDS}).",
                     {**self._output_fields(page), **self._cwd_payload(execution), "timed_out": True},
                 )
             self._publish(command_id, record, live)
-            data = self._background_payload(command_id, execution, timed_out=True)
+            data = self._background_payload(command_id, execution, timed_out=not for_message)
+            why = "The user sent a message, so the command" if for_message else f"Command exceeded {timeout}s and"
             data["message"] = (
-                f"Command exceeded {timeout}s and is running in the background "
+                f"{why} is running in the background "
                 f"as command_id {command_id}. Use shell_output (set timeout to wait) "
                 "or shell_kill."
             )
@@ -263,6 +279,7 @@ class CommandExecution:
         offset: int | None = None,
         limit: int = DEFAULT_OUTPUT_LIMIT,
         cancellation_check: Callable[[], bool] | None = None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> dict:
         if timeout < 0:
             raise ValueError("timeout must be >= 0")
@@ -277,7 +294,7 @@ class CommandExecution:
             view["wait_timed_out"] = not view["terminal"]
             return view
         deadline = time.monotonic() + timeout
-        timed_out = False
+        timed_out = for_message = False
         while not live.done.is_set():
             if cancellation_check is not None and cancellation_check():
                 raise ExecutionWaitCancelled(command_id)
@@ -285,10 +302,15 @@ class CommandExecution:
             if remaining <= 0:
                 timed_out = True
                 break
+            if message_waiting is not None and message_waiting():
+                for_message = True
+                break
             live.done.wait(timeout=min(0.05, remaining))
         view = self._view(record, offset=offset, limit=limit)
         view["wait_completed"] = bool(view["terminal"])
         view["wait_timed_out"] = timed_out and not view["terminal"]
+        if for_message and not view["terminal"]:
+            view["message"] = WAIT_ENDED_BY_MESSAGE
         return view
 
     def terminate(self, command_id: str, reason: str = "terminated by tool") -> dict:

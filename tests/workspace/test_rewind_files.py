@@ -248,7 +248,7 @@ def test_a_damaged_journal_does_not_stop_commands(workspace):
             scope=SimpleNamespace(root_turn_id="", run_id=""),
         ),
         execution=object(), file_journal=journal, tool_call_id="two", allow_background_tasks=True,
-        emit_output=None, is_cancelled=lambda: False, access_scope=None,
+        emit_output=None, is_cancelled=lambda: False, user_message_waiting=lambda: False, access_scope=None,
     )
     assert execute_command("make", runtime=runtime).ok
     assert ran == [1]

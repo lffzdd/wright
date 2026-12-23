@@ -134,6 +134,8 @@ class ToolDispatchService:
         )
         self._apply_assembly(assembly)
         self.cancellation_check = cancellation_check
+        # The runner sets it for an agent that takes messages during a turn.
+        self.message_check: Callable[[], bool] | None = None
         self.on_tool_output = on_tool_output
         self.lifecycle = lifecycle
         def _shell_finished(command_id: str) -> None:
@@ -311,6 +313,7 @@ class ToolDispatchService:
             access_scope=scope,
             cancellation_check=lambda: local_cancel.is_set()
             or bool(self.cancellation_check and self.cancellation_check()),
+            message_check=self.message_check,
             cancellation_reason=lambda: (
                 "timeout"
                 if local_cancel.is_set()

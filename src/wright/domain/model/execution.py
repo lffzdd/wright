@@ -41,6 +41,10 @@ class ExecutionKindMismatch(ValueError):
         )
 
 
+# In the result of a wait that a message from the user cut short.
+WAIT_ENDED_BY_MESSAGE = "The user sent a message, so this wait ended early. What you waited for is still running."
+
+
 class ExecutionWaitCancelled(RuntimeError):
     def __init__(self, identifier: str) -> None:
         self.identifier = identifier
