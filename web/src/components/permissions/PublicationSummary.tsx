@@ -16,7 +16,12 @@ export function PublicationSummary({ publication }: { publication: Publication }
       {request && row("repository", <code>{publication.repository}</code>)}
       {request && row("base", <code>{publication.base}</code>)}
       {request && row("head", <code>{publication.head}</code>)}
-      {row("remote", <><code>{publication.remote}</code> → <code>{publication.url}</code></>)}
+      {row("remote", <>
+        <code>{publication.remote}</code> → <code>{publication.url}</code>
+        {publication.configured_url && <p className="approval-warn">
+          {tr("permission.publication.rewritten", { url: publication.configured_url })}
+        </p>}
+      </>)}
       {row("branch", <>
         <code>{publication.branch}</code>
         {publication.new_branch && ` (${tr("permission.publication.new_branch")})`}
@@ -33,9 +38,6 @@ export function PublicationSummary({ publication }: { publication: Publication }
       </>)}
       {request && row("body", <pre>{publication.body || tr("permission.publication.no_body")}</pre>)}
     </dl>
-    {publication.configured_url && <p className="approval-warn">
-      {tr("permission.publication.rewritten", { url: publication.configured_url })}
-    </p>}
     {request && publication.draft && <p className="hint">{tr("permission.publication.draft")}</p>}
     <p className="hint">{tr(`permission.publication.note_${publication.kind}`)}</p>
   </div>;
