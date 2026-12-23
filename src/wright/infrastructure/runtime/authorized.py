@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import posixpath
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import lru_cache
 
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
@@ -339,6 +341,10 @@ class AuthorizedExecution:
         self._ensure_not_under_blocked(path)
 
     def _ensure_blocked_roots_unchanged(self) -> None:
+        # The same look at the disk for all of them together, where the backend can.
+        unchanged = getattr(self._backend, "paths_unchanged", None)
+        if callable(unchanged) and unchanged(self.grant.blocked_paths):
+            return
         for root in self.grant.blocked_paths:
             if self._backend.revalidate_path(root) != root:
                 raise PermissionError("Protected boundary changed since approval")
@@ -348,9 +354,21 @@ class AuthorizedExecution:
             raise PermissionError("path is protected from this invocation")
 
 
+@lru_cache(maxsize=1024)
+def _is_plain(value: str) -> bool:
+    """An absolute POSIX path without repeated slashes, ``.`` or ``..``, as a resolved path is."""
+    return value.startswith("/") and not value.startswith("//") and posixpath.normpath(value) == value
+
+
 def _is_under(path: ExecutionPath, root: ExecutionPath) -> bool:
+    if path.environment_id != root.environment_id:
+        return False
+    if _is_plain(path.value) and _is_plain(root.value):
+        # What is_under answers for such paths, without splitting both of them:
+        # a search asks this of every file and every protected folder.
+        return path.value == root.value or path.value.startswith(root.value.rstrip("/") + "/")
     try:
-        return path.environment_id == root.environment_id and is_under(path.value, root.value)
+        return is_under(path.value, root.value)
     except ValueError:
         return False
 
