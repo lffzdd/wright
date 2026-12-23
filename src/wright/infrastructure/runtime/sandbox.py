@@ -264,7 +264,8 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     profile.append('(deny file-read-data (subpath "/dev"))')
     for path in ("/dev", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
         profile.append(f'(allow {_READ} (literal {quote(path)}))')
-    profile.append(f'(allow {_READ} (subpath "/dev/fd"))')
+    # Only what the program already holds open; `> >(tee log)` writes to one.
+    profile.append(f'(allow {_READ} file-write* (subpath "/dev/fd"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
     # A folder may be called .env too: an old virtual environment.
     profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")))')

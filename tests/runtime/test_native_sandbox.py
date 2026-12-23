@@ -571,6 +571,14 @@ def test_temporary_files_stay_across_commands_and_reach_shared_tmp(sandbox, tmp_
         (shared / name).unlink(missing_ok=True)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="bash syntax")
+def test_commands_read_and_write_each_others_streams(sandbox):
+    script = "import subprocess\nsubprocess.run(['/bin/bash', '-c', 'cat <(echo read); echo written > >(cat); echo both | tee >(cat >&2)'], check=True)\n"
+    code, output, _ = run_script(sandbox, script)
+    assert code == 0 and "read" in output and "written" in output and output.count("both") == 2, output
+    assert "not permitted" not in output
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX repository folders")
 def test_the_repository_folder_cannot_be_swapped_for_another(sandbox):
     workspace = sandbox[2]
