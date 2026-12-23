@@ -2,7 +2,7 @@
 
 [User guide](README.md) · [简体中文](zh-CN/mcp.md)
 
-MCP servers add tools to a session. A local server command runs software on your computer. Review the command, arguments and accessible directories before enabling it.
+MCP servers add tools to a session, and may bring resources and prompts. A local server command runs software on your computer. Review the command, arguments and accessible directories before enabling it.
 
 ## Add a local server
 
@@ -50,6 +50,18 @@ You can also write rules under **Settings → Permissions**, to allow, ask or de
 | `mcp__*` | The tools of every server |
 
 Deny and ask rules come before allow rules and apply in every setting.
+
+## Resources and prompts
+
+When a server has resources (documents, records, files), the agent gets two more tools from it: `list_resources` and `read_resource`. Ask for what you need, such as "read the release plan from the notes server". Listing, and reading an address the server itself gave, needs no approval. An address filled in from a template is approved like a tool, because it can carry other content to the server.
+
+Prompts of a server are commands for you: type `/` to find them, as `/mcp__SERVER__PROMPT`. Write the arguments after it, in order or as `name=value`. What is left over belongs to the last one:
+
+```text
+/mcp__github__review 42 look at the error handling
+```
+
+Wright asks the server for the text and sends it as your message. `/mcp` lists the prompts and their arguments.
 
 ## Large results and files
 

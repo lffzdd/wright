@@ -53,9 +53,11 @@ class SlashCompletion:
     matches: tuple[SlashCommand, ...] = field(default_factory=tuple)
     selected_index: int = 0
 
-    def update(self, text: str, skills: Iterable[Mapping[str, Any]] = ()) -> None:
+    def update(
+        self, text: str, skills: Iterable[Mapping[str, Any]] = (), prompts: tuple[SlashCommand, ...] = (),
+    ) -> None:
         commands = self.extra_commands if self.extra_commands is not None else tui_slash_commands()
-        self.matches = slash_command_matches(text, (*commands, *_skill_commands(skills, commands)))
+        self.matches = slash_command_matches(text, (*commands, *_skill_commands(skills, commands), *prompts))
         # A command typed in full is the one meant, also when a longer one sorts before it.
         self.selected_index = next(
             (index for index, command in enumerate(self.matches) if command.name == text.lower()), 0,

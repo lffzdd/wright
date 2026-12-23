@@ -27,6 +27,7 @@ from ...domain.model.agent.control import (
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import takes_reasoning_effort
+from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
@@ -539,7 +540,7 @@ class SessionService:
         """Queue a message. With ``own_turn`` it never becomes part of the turn in progress."""
         self._require_accepting_input()
         self.touch()
-        cleaned = prompt.strip()
+        cleaned = self._with_mcp_prompt(prompt.strip())
         attachment_ids = list(attachment_ids or [])
         attachments = self._attachments(attachment_ids)
         from ..workspace.documents import DocumentError, render_documents
@@ -592,6 +593,32 @@ class SessionService:
                 "duplicate": not fresh,
             },
         ).to_dict()
+
+    def _with_mcp_prompt(self, text: str) -> str:
+        """The message with the text of the MCP prompt that its command names, or the message itself."""
+        command, _, rest = text.partition(" ")
+        if not command.lower().startswith(f"/{MCP_TOOL_PREFIX}"):
+            return text
+        for server in self.mcp_servers():
+            prompt = next((item for item in server["prompts"] if item["command"] == command.lower()), None)
+            if prompt is None:
+                continue
+            arguments = mcp_prompt_arguments(rest, [item["name"] for item in prompt["arguments"]])
+            missing = [item["name"] for item in prompt["arguments"] if item["required"] and not arguments.get(item["name"])]
+            if missing:
+                raise coded(
+                    SessionServiceError(f"{command} needs: {', '.join(missing)}"),
+                    "error.mcp_prompt_arguments", usage=mcp_prompt_usage(prompt), missing=", ".join(missing),
+                )
+            try:
+                filled = self.runtime.mcp_manager.get_prompt(server["name"], prompt["name"], arguments)
+            except ValueError as exc:
+                raise coded(
+                    SessionServiceError(f"MCP server {server['name']!r} did not give the prompt: {exc}"),
+                    "error.mcp_prompt", server=server["name"], detail=exc,
+                ) from exc
+            return f"{text}\n\n{filled}".strip()
+        return text
 
     def rewind_files(self, message_id: str) -> dict[str, Any]:
         """Files changed since ``message_id`` and what :meth:`rewind` can do with each."""

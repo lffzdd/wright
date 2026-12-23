@@ -568,6 +568,8 @@ export type McpServerView = {
   reason?: string;
   /** Tools of a connected server that were left out, and why. */
   notes?: string[];
+  /** Commands a person can type. */
+  prompts?: { command: string; description: string; arguments: { name: string; required: boolean }[] }[];
   toggleable?: boolean;
 };
 

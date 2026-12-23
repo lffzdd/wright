@@ -181,4 +181,19 @@ describe("composer input", () => {
     const names = screen.getAllByRole("option").map((option) => option.getAttribute("aria-label"));
     expect(names).toEqual(["/status", "/review"]);
   });
+
+  it("offers the prompts of the session's MCP servers", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ errors: [], locked: false, skills: [] });
+    render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={() => undefined}
+      submit={async () => "accepted"} cancel={async () => undefined} running={false}
+      mcpServers={[{ name: "github", status: "connected", tool_count: 1, prompts: [
+        { command: "/mcp__github__review", description: "Review a change", arguments: [{ name: "change", required: true }, { name: "focus", required: false }] },
+      ] }]} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "/mcp", selectionStart: 4 } });
+    await screen.findByRole("listbox");
+    const option = screen.getByRole("option");
+    expect(option.getAttribute("aria-label")).toBe("/mcp__github__review");
+    expect(option.textContent).toContain("change [focus] · Review a change");
+  });
 });

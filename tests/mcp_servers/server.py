@@ -61,6 +61,11 @@ def build(options: argparse.Namespace) -> Server:
             return types.ListToolsResult(tools=tools[start:start + 1], nextCursor=str(following) if following else None)
         return types.ListToolsResult(tools=tools)
 
+    if options.no_tools:
+        del server.request_handlers[types.ListToolsRequest]
+    if options.offers:
+        offer(server)
+
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict):
         if name == "echo":
@@ -109,6 +114,37 @@ def build(options: argparse.Namespace) -> Server:
     return server
 
 
+def offer(server: Server) -> None:
+    """Resources and prompts."""
+    from mcp.server.lowlevel.helper_types import ReadResourceContents
+
+    @server.list_resources()
+    async def resources() -> list[types.Resource]:
+        return [types.Resource(uri="notes://plan", name="Plan", mimeType="text/plain"), types.Resource(uri="notes://logo", name="Logo")]
+
+    @server.list_resource_templates()
+    async def templates() -> list[types.ResourceTemplate]:
+        return [types.ResourceTemplate(uriTemplate="notes://{name}", name="Any note")]
+
+    @server.read_resource()
+    async def read(uri):
+        note(f"read {uri}")
+        if str(uri) == "notes://logo":
+            return [ReadResourceContents(content=base64.b64decode(PNG), mime_type="image/png")]
+        return [ReadResourceContents(content=f"text of {uri}", mime_type="text/plain")]
+
+    @server.list_prompts()
+    async def prompts() -> list[types.Prompt]:
+        return [types.Prompt(name="Code review", description="Review a change", arguments=[
+            types.PromptArgument(name="change", required=True), types.PromptArgument(name="focus"),
+        ]), types.Prompt(name="plain")]
+
+    @server.get_prompt()
+    async def prompt(name: str, arguments: dict | None) -> types.GetPromptResult:
+        text = f"{name} {sorted((arguments or {}).items())} {os.environ.get('FIXTURE_TOKEN', '')}"
+        return types.GetPromptResult(messages=[types.PromptMessage(role="user", content=types.TextContent(type="text", text=text))])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--http", type=int)
@@ -119,6 +155,8 @@ def main() -> None:
     parser.add_argument("--stderr", type=int, default=0, help="KB written to stderr before serving")
     parser.add_argument("--tools", help="comma separated tool names to offer instead of the usual ones")
     parser.add_argument("--bad-schema", help="URL that one schema refers to")
+    parser.add_argument("--offers", action="store_true", help="have resources and prompts too")
+    parser.add_argument("--no-tools", action="store_true", help="do not know about tools at all")
     parser.add_argument("--pages", action="store_true", help="list one tool per page")
     parser.add_argument("--child", action="store_true", help="start a child process that outlives a polite exit")
     parser.add_argument("--stubborn", action="store_true", help="ignore SIGTERM and never answer")

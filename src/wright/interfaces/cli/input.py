@@ -21,7 +21,7 @@ from ...application.session.controls import interpret_control
 from ...application.session_runtime.errors import SessionServiceError
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
-from ..commands import control_text, help_text, session_commands
+from ..commands import control_text, help_text, mcp_prompt_commands, session_commands
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
@@ -199,7 +199,8 @@ class CliInputController:
         skills = getattr(self._service, "skills", None)
         if renderer is not None and callable(skills) and value.startswith("/"):
             known = [command.name for command in session_commands()]
-            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in skills())])
+            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in skills()),
+                                             *(command.name for command in mcp_prompt_commands(getattr(self._service, "mcp_servers", list)()))])
             if unknown:
                 renderer.on_system_notice(t("cli.command.unknown", command=unknown))
                 return True

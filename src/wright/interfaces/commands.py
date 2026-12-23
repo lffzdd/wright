@@ -10,6 +10,7 @@ from rich.text import Text
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from ..application.settings.command import USAGE as SETTINGS_USAGE
+from ..domain.model.mcp import mcp_prompt_usage
 from .i18n import effort_notice, queue_text, t
 from .rendering.diff import diff_text
 
@@ -48,6 +49,14 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/env", t("tui.command.env"), "/env"),
         SlashCommand("/exit", t("tui.command.exit"), "/exit"),
         SlashCommand("/quit", t("tui.command.exit"), "/quit"),
+    )
+
+
+def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand, ...]:
+    """The prompts of the session's MCP servers."""
+    return tuple(
+        SlashCommand(prompt["command"], prompt["description"] or server["name"], mcp_prompt_usage(prompt))
+        for server in servers for prompt in server.get("prompts") or ()
     )
 
 
@@ -189,6 +198,7 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
         if server.get("reason") in _MCP_ADVICE and server["status"] in {"failed", "auth_required"}:
             lines.append("    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"]))
         lines.extend(f"    {note}" for note in server.get("notes") or ())
+        lines.extend(f"    {command.usage}  {command.description}" for command in mcp_prompt_commands([server]))
     lines.append(t("control.mcp.usage"))
     return "\n".join(lines)
 

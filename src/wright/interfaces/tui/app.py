@@ -29,6 +29,7 @@ from ...application.session.controls import (
     rewind_to,
     unknown_command,
 )
+from ...application.session.dispatch import SlashCommand
 from ...application.session.service import (
     SessionService,
     SessionServiceError,
@@ -36,6 +37,7 @@ from ...application.session.service import (
 )
 from ...core.logger import get_logger
 from ...core.true_paths import resolved
+from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
     joined_text,
@@ -43,7 +45,7 @@ from ..cli.startup import (
     session_saved_text,
     still_running_elsewhere,
 )
-from ..commands import control_text
+from ..commands import control_text, mcp_prompt_commands
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
@@ -657,7 +659,8 @@ class WrightTUI(App):
         composer = self.query_one("#composer", MultilineComposer)
         if value.startswith("/"):
             known = [command.name for command in tui_slash_commands()]
-            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in self.service.skills())])
+            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in self.service.skills()),
+                                             *(command.name for command in self._mcp_prompts())])
             if unknown:
                 self.renderer.on_system_notice(t("tui.command.unknown", command=unknown))
                 composer.set_text(value)
@@ -667,10 +670,15 @@ class WrightTUI(App):
         documents, self._documents = self._documents, []
         self._transcript().mount(block := UserBlock(value))
         self._follow_output()
-        if getattr(self.rt.session_state, "history_items", None) is not None:
+        # A prompt of an MCP server is asked for first, which may take a while.
+        if getattr(self.rt.session_state, "history_items", None) is not None or value.lower().startswith(f"/{MCP_TOOL_PREFIX}"):
             self.run_worker(self._send_elsewhere(self.service, value, documents, block), exit_on_error=False)
             return
         self._send(self.service, value, documents, block)
+
+    def _mcp_prompts(self) -> tuple[SlashCommand, ...]:
+        """What the MCP servers of this session offer to type."""
+        return mcp_prompt_commands(getattr(self.service, "mcp_servers", list)())
 
     def _send(self, service: Any, value: str, documents: list[str], block: UserBlock) -> None:
         try:
@@ -909,7 +917,7 @@ class WrightTUI(App):
             return
         self._mentions = []
         typing_command = event.text.startswith("/") and self.service is not None
-        self._slash_completion.update(event.text, self.service.skills() if typing_command else ())
+        self._slash_completion.update(event.text, self.service.skills() if typing_command else (), self._mcp_prompts() if typing_command else ())
         self._render_slash_suggestions()
 
     def on_multiline_composer_slash_navigate(

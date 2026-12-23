@@ -36,6 +36,43 @@ def mcp_server_of(tool_name: str, servers: Iterable[str] = ()) -> str | None:
     return server if separator and server and tool else None
 
 
+def mcp_prompt_command(server: str, prompt: str) -> str:
+    """What a person types for a prompt of a server."""
+    return "/" + re.sub(r"[^\w-]", "_", f"{MCP_TOOL_PREFIX}{server}__{prompt}").lower()
+
+
+def mcp_prompt_usage(prompt: Mapping[str, Any]) -> str:
+    """The command and its arguments, optional ones in brackets."""
+    return " ".join([prompt["command"], *(
+        item["name"].upper() if item["required"] else f"[{item['name'].upper()}]" for item in prompt["arguments"]
+    )])
+
+
+def mcp_prompt_arguments(text: str, names: Sequence[str]) -> dict[str, str]:
+    """The words after the command as arguments: ``name=value`` by name, the rest in order.
+
+    What is left over belongs to the last one, so a sentence needs no quotes.
+    """
+    words = re.findall(r"""(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+""", text) or text.split()
+    given: dict[str, str] = {}
+    loose: list[str] = []
+    for word in words:
+        name, equals, value = word.partition("=")
+        if equals and name in names and name not in given:
+            given[name] = _unquoted(value)
+        else:
+            loose.append(word)
+    free = [name for name in names if name not in given]
+    for index, name in enumerate(free):
+        if index < len(loose):
+            given[name] = _unquoted(loose[index]) if index < len(free) - 1 or len(loose) == len(free) else " ".join(loose[index:])
+    return given
+
+
+def _unquoted(word: str) -> str:
+    return word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "\"'" else word
+
+
 def mcp_tool_enabled(tool_name: str, disabled_servers: Iterable[str]) -> bool:
     """False only for a tool of a server the conversation turned off.
 
@@ -171,5 +208,5 @@ def redact(text: str, secrets: Iterable[str]) -> str:
 
 __all__ = [
     "MCP_TOOL_PREFIX", "MCP_TRANSPORTS", "REDACTED", "mask_mcp_args", "mask_mcp_url", "mcp_entry_problem",
-    "mcp_secrets", "mcp_server_of", "mcp_tool_enabled", "mcp_transport", "redact",
+    "mcp_prompt_arguments", "mcp_prompt_command", "mcp_prompt_usage", "mcp_secrets", "mcp_server_of", "mcp_tool_enabled", "mcp_transport", "redact",
 ]

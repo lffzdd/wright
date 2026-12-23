@@ -58,6 +58,8 @@ def project_mcp_servers(
             # Why, as a short code interfaces have advice for, and tools that were left out.
             "reason": str(server.get("reason") or ""),
             "notes": list(server.get("notes") or ()),
+            # Commands a person can type; none while the server is off.
+            "prompts": [] if status == "disabled" else list(server.get("prompts") or ()),
             # A server that never connected has nothing to switch on.
             "toggleable": connected,
         })

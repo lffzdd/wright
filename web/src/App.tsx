@@ -335,7 +335,7 @@ export default function App() {
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
-              projectId={projectKey() || null}
+              projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
               draft={draft}

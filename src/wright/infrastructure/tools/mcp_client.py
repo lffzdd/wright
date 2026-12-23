@@ -5,13 +5,14 @@
 所以接入 = 多产出几个 `Tool` 对象。MCP 的 inputSchema 与 Tool.parameters 同为
 JSON Schema,映射 1:1。
 
-范围:只做 client、配置走 mcp.json,只接 tools(不接 resources/prompts,不做 server 方向)。
+范围:只做 client、配置走 mcp.json,接 tools、resources 和 prompts,不做 server 方向。
 transport 支持三种:stdio(子进程)、sse、http(streamable HTTP)。
 
 分工:
   - 本文件:读配置,以及 McpManager——持有事件循环线程,把工具包装成同步的 `Tool`。
   - mcp_connection.py:一个 server 的连接、断线重连、调用、取消和失败说明。
   - mcp_stdio.py:本地 server 的进程和 stdio 收发。
+  - mcp_offers.py:resources 和 prompts 的转换。
   - mcp_result.py:调用结果的转换。
 
 —— async↔sync 桥 ——
@@ -30,6 +31,7 @@ import asyncio
 import json
 import threading
 import time
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import AsyncExitStack
@@ -43,6 +45,7 @@ from ...core.paths import mcp_config_project
 from ...domain.model.mcp import (
     MCP_TOOL_PREFIX,
     mcp_entry_problem,
+    mcp_prompt_command,
     mcp_secrets,
     mcp_transport,
 )
@@ -55,11 +58,19 @@ from .mcp_connection import (
     McpCallCancelled,
     McpConnection,
     McpServerError,
-    list_all_tools,
+    list_offers,
     quiet_sdk_logs,
     watched,
 )
 from .mcp_oauth import OAuthBrowser, OAuthStorage, oauth_provider
+from .mcp_offers import (
+    LIST_RESOURCES,
+    MOST_RESOURCES,
+    listing_result,
+    prompt_text,
+    reading_result,
+    resource_tools,
+)
 from .mcp_result import to_tool_result
 from .mcp_stdio import ServerOutput, stdio_transport
 
@@ -228,6 +239,8 @@ class McpManager:
         self._state = "new"
         self._wrapped: dict[str, tuple[Any, Tool]] = {}
         self._seen: tuple[str, ...] | None = None
+        # 每个 server 给出过的资源地址。
+        self._offered: dict[str, set[str]] = defaultdict(set)
 
     def start(self, wait: float | None = None) -> list[Tool]:
         """起事件循环线程,并行连接所有 server 并发现工具。返回包装好的 Tool 列表。
@@ -330,7 +343,7 @@ class McpManager:
             async def probe() -> list[Any]:
                 async with AsyncExitStack() as stack:
                     session = await self._connect_one(stack, config, auth, output=output, on_error=broken)
-                    return (await list_all_tools(session))[0]
+                    return list((await list_offers(session)).tools)
 
             task = asyncio.create_task(probe())
 
@@ -366,7 +379,7 @@ class McpManager:
         result: list[Tool] = []
         taken: set[str] = set()
         for server, connection in self._connections.items():
-            for item in connection.snapshot.listing:
+            for item, own in self._items(connection):
                 # 命名空间防撞名:既避免与内置工具撞,也避免多 server 之间撞(对标 Claude Code)。
                 # 名称里有 __ 的两个 server 仍可能撞上,后一个让开。
                 name = f"{MCP_TOOL_PREFIX}{server}__{item.name}"
@@ -375,9 +388,16 @@ class McpManager:
                 taken.add(name)
                 known = self._wrapped.get(name)
                 if known is None or known[0] != item:
-                    known = self._wrapped[name] = (item, self._wrap(connection, name, item))
+                    known = self._wrapped[name] = (item, self._wrap(connection, name, item, own=own))
                 result.append(known[1])
         return result
+
+    @staticmethod
+    def _items(connection: McpConnection) -> list[tuple[Any, bool]]:
+        """server 自己的工具,以及有 resources 时由 Wright 补上的读取工具(own 为 False)。"""
+        listing = connection.snapshot.listing
+        extra = resource_tools([item.name for item in listing]) if connection.snapshot.has_resources else []
+        return [*((item, True) for item in listing), *((item, False) for item in extra)]
 
     def changed_tools(self, *, first: bool = False) -> list[Tool] | None:
         """工具列表与上次取到的不同时返回新列表,否则 None。由 Agent 在两次模型请求之间调用。"""
@@ -397,14 +417,21 @@ class McpManager:
         self._seen = seen
         return tools
 
-    def _wrap(self, connection: McpConnection, full_name: str, item: Any) -> Tool:
+    def _wrap(self, connection: McpConnection, full_name: str, item: Any, *, own: bool = True) -> Tool:
         """把一个 MCP tool 包装成本系统的 Tool。"""
         cfg = connection.cfg
 
         def call(args: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
             try:
-                raw = self._call(connection, item.name, args, runtime)
-                result = mcp_types.CallToolResult.model_validate(raw)
+                if not own:
+                    result = self._use_resources(connection, item.name, args, runtime)
+                else:
+                    result = mcp_types.CallToolResult.model_validate(self._call(connection, mcp_types.CallToolRequest(
+                        params=mcp_types.CallToolRequestParams(name=item.name, arguments=args),
+                    ), runtime))
+                    self._offered[cfg.name].update(
+                        str(block.uri) for block in result.content if isinstance(block, mcp_types.ResourceLink)
+                    )
             except McpCallCancelled:
                 raise ToolCancelledError(f"{full_name} cancelled") from None
             except McpServerError as exc:
@@ -428,7 +455,13 @@ class McpManager:
             )
 
         def describe_access(args: dict[str, Any]) -> ToolAccess:
-            del args
+            # 列出资源,或读 server 自己给出过的地址:只读,也没有把别的内容带给 server。
+            # 按模板填的地址可以带上任何内容,和工具调用一样先问。
+            if not own and (item.name == LIST_RESOURCES or args.get("uri") in self._offered[cfg.name]):
+                return ToolAccess(
+                    frozenset({"internal_read"}), subject=str(args.get("uri") or cfg.name),
+                    reason=f"resources that server {cfg.name!r} offers",
+                )
             # MCP schemas do not reliably describe side effects.  Keep the
             # conservative external_unknown classification at this boundary.
             return ToolAccess(
@@ -451,12 +484,57 @@ class McpManager:
             timeout_owner="tool",
         )
 
-    def _call(self, connection: McpConnection, name: str, args: dict[str, Any], runtime: ToolRuntime) -> Any:
+    def _use_resources(self, connection: McpConnection, name: str, args: dict[str, Any], runtime: ToolRuntime) -> Any:
+        if name != LIST_RESOURCES:
+            return reading_result(self._call(connection, mcp_types.ReadResourceRequest(
+                params=mcp_types.ReadResourceRequestParams(uri=args["uri"]),
+            ), runtime))
+        resources, more = self._pages(connection, mcp_types.ListResourcesRequest, "resources", runtime)
+        self._offered[connection.cfg.name].update(
+            item["uri"] for item in resources if isinstance(item, dict) and isinstance(item.get("uri"), str)
+        )
+        try:
+            templates, _ = self._pages(connection, mcp_types.ListResourceTemplatesRequest, "resourceTemplates", runtime)
+        except McpServerError as exc:
+            if exc.reason != "tool_error":  # 没有模板的 server 可以不认识这个请求
+                raise
+            templates = []
+        return listing_result(resources, templates, cut=more)
+
+    def _pages(self, connection: McpConnection, request: Any, key: str, runtime: ToolRuntime) -> tuple[list[Any], bool]:
+        found: list[Any] = []
+        cursor, seen = None, set()
+        while True:
+            params = mcp_types.PaginatedRequestParams(cursor=cursor) if cursor else None
+            page = self._call(connection, request(params=params), runtime)
+            entries = page.get(key) if isinstance(page, dict) else None
+            if not isinstance(entries, list):
+                raise McpServerError("protocol", f"the server did not return a list of {key}")
+            found.extend(entries)
+            cursor = page.get("nextCursor")
+            if not cursor or cursor in seen:
+                return found[:MOST_RESOURCES], len(found) > MOST_RESOURCES
+            if len(found) >= MOST_RESOURCES:
+                return found[:MOST_RESOURCES], True
+            seen.add(cursor)
+
+    def get_prompt(self, server: str, name: str, arguments: dict[str, str]) -> str:
+        """用户选的提示模板填好参数后的文字。失败抛 McpServerError 的文字,ValueError。"""
+        connection = self._connections[server]
+        try:
+            raw = self._call(connection, mcp_types.GetPromptRequest(
+                params=mcp_types.GetPromptRequestParams(name=name, arguments=arguments or None),
+            ), ToolRuntime())
+            return prompt_text(raw, connection.cfg.secrets())
+        except McpServerError as exc:
+            raise ValueError(str(exc)) from exc
+
+    def _call(self, connection: McpConnection, wanted: Any, runtime: ToolRuntime) -> Any:
         if self._state != "running" or self.loop is None:
             raise McpServerError("closed", "the session is closing")
         cancelled = asyncio.Event()
         timeout = connection.cfg.timeout or self.call_timeout
-        future = asyncio.run_coroutine_threadsafe(connection.call(name, args, timeout, cancelled), self.loop)
+        future = asyncio.run_coroutine_threadsafe(connection.call(wanted, timeout, cancelled), self.loop)
         told = False
         while True:
             try:
@@ -482,7 +560,8 @@ class McpManager:
             connection = self._connections.get(cfg.name)
             if cfg.problem or connection is None:
                 result.append({
-                    "name": cfg.name, "status": "failed", "tools": [], "error": cfg.problem or "not started",
+                    "name": cfg.name, "status": "failed", "tools": [], "prompts": [],
+                    "error": cfg.problem or "not started",
                     "reason": "config" if cfg.problem else "", "notes": [],
                 })
                 continue
@@ -490,7 +569,8 @@ class McpManager:
             result.append({
                 "name": cfg.name,
                 "status": snapshot.status,
-                "tools": [f"{MCP_TOOL_PREFIX}{cfg.name}__{item.name}" for item in snapshot.listing],
+                "tools": [f"{MCP_TOOL_PREFIX}{cfg.name}__{item.name}" for item, _own in self._items(connection)],
+                "prompts": [_prompt_row(cfg.name, prompt) for prompt in snapshot.prompts],
                 "error": snapshot.error or None,
                 "reason": snapshot.reason,
                 "notes": list(snapshot.notes),
@@ -538,6 +618,14 @@ class McpManager:
         thread.join(timeout=5)
         if not thread.is_alive():
             loop.close()
+
+
+def _prompt_row(server: str, prompt: Any) -> dict[str, Any]:
+    return {
+        "name": prompt.name, "command": mcp_prompt_command(server, prompt.name),
+        "description": prompt.description or prompt.title or "",
+        "arguments": [{"name": item.name, "required": bool(item.required)} for item in prompt.arguments or ()],
+    }
 
 
 def usable_schema(schema: Any) -> dict[str, Any]:

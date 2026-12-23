@@ -6,7 +6,7 @@ import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
-import type { Attachment, ExecutionMode, FileReference, ReasoningEffort, ViewState } from "../../types";
+import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
@@ -83,7 +83,7 @@ export function ComposerHints() {
 
 export function Composer({
   sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, effort, onEffort, onManageModels, onPolicy,
-  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context,
+  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -113,12 +113,14 @@ export function Composer({
   workLabel?: string;
   /** Context usage meter, shown beside the mode and model it depends on. */
   context?: ReactNode;
+  /** Their prompts are offered as commands. */
+  mcpServers?: McpServerView[];
 }) {
   const tr = useT();
   const [uploading, setUploading] = useState(false);
   const {
     menu, results, menuError, menuLoading, listRef, open, close, refresh, openFile, step,
-  } = useMentionMenu(sessionId, projectId);
+  } = useMentionMenu(sessionId, projectId, mcpServers);
   const composing = useRef(false);
   const composerRef = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);

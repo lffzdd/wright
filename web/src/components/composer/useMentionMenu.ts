@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api";
-import type { FileReference } from "../../types";
+import type { FileReference, McpServerView } from "../../types";
 
 export type MentionItem = {
   id: string;
@@ -21,8 +21,8 @@ function scrollSelectedOption(listbox: HTMLDivElement | null) {
   }
 }
 
-/** Wright's commands, then the skills in use; a command wins over a skill of the same name. */
-async function loadCommands(projectId: string | null) {
+/** Wright's commands, the skills in use and the prompts of MCP servers; a command wins over a skill of its name. */
+async function loadCommands(projectId: string | null, prompts: { name: string; description: string }[]) {
   const [commands, switches] = await Promise.all([
     api.commands(),
     // The commands still work when the skill list cannot be read.
@@ -32,11 +32,17 @@ async function loadCommands(projectId: string | null) {
   const skills = switches.skills
     .filter((skill) => skill.enabled && !taken.has(`/${skill.id}`))
     .map((skill) => ({ name: `/${skill.id}`, description: skill.description }));
-  return [...commands, ...skills];
+  return [...commands, ...skills, ...prompts];
 }
 
 /** Loom-style @ / mention list: fetch when the active token changes, render only when results are ready. */
-export function useMentionMenu(sessionId: string, projectId?: string | null) {
+export function useMentionMenu(sessionId: string, projectId?: string | null, servers?: McpServerView[]) {
+  const promptsRef = useRef<{ name: string; description: string }[]>([]);
+  promptsRef.current = (servers ?? []).flatMap((server) => (server.prompts ?? []).map((prompt) => ({
+    name: prompt.command,
+    description: [prompt.arguments.map((item) => item.required ? item.name : `[${item.name}]`).join(" "), prompt.description || server.name]
+      .filter(Boolean).join(" · "),
+  })));
   const [menu, setMenu] = useState<MentionMenu | null>(null);
   const [results, setResults] = useState<MentionItem[]>([]);
   const [menuError, setMenuError] = useState("");
@@ -72,7 +78,7 @@ export function useMentionMenu(sessionId: string, projectId?: string | null) {
     setMenuError("");
     setMenuLoading(true);
     const load = menuKind === "command"
-      ? loadCommands(projectId ?? null).then((commands) => commands
+      ? loadCommands(projectId ?? null, promptsRef.current).then((commands) => commands
         .filter((command) => command.name.toLowerCase().includes(menuQuery.toLowerCase()))
         .map((command) => ({
           id: command.name, label: command.name, hint: command.description, insert: command.name,

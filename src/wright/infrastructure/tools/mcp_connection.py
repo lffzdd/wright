@@ -16,7 +16,7 @@ import re
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ...core.lazy_import import lazy_module
@@ -70,6 +70,8 @@ class Snapshot:
     error: str = ""
     listing: tuple[Any, ...] = ()
     notes: tuple[str, ...] = ()
+    prompts: tuple[Any, ...] = ()
+    has_resources: bool = False
 
 
 async def list_all_tools(session: Any) -> tuple[list[Any], list[str]]:
@@ -106,6 +108,53 @@ async def list_all_tools(session: Any) -> tuple[list[Any], list[str]]:
             notes.append(f"only the first {len(tools)} tools were loaded")
             return tools, notes
         seen.add(cursor)
+
+
+@dataclass(frozen=True)
+class Offers:
+    """What a server has for us, as far as it said so when it connected."""
+
+    tools: tuple[Any, ...] = ()
+    notes: tuple[str, ...] = ()
+    prompts: tuple[Any, ...] = ()
+    has_resources: bool = False
+
+
+async def list_offers(session: Any) -> Offers:
+    known = session.get_server_capabilities()
+    others = known is not None and (known.prompts or known.resources)
+    try:
+        tools, notes = await list_all_tools(session)
+    except Exception as exc:
+        # A server of prompts or resources alone need not know ``tools/list``.
+        if not others or known.tools is not None or getattr(getattr(exc, "error", None), "code", None) != mcp_types.METHOD_NOT_FOUND:
+            raise
+        tools, notes = [], []
+    prompts: list[Any] = []
+    if known is not None and known.prompts is not None:
+        try:
+            prompts = await _list_prompts(session)
+        except Exception as exc:
+            notes.append(f"its prompts could not be listed: {_first_line(exc)}")
+    return Offers(tuple(tools), tuple(notes), tuple(prompts), known is not None and known.resources is not None)
+
+
+async def _list_prompts(session: Any) -> list[Any]:
+    prompts: dict[str, Any] = {}
+    cursor: str | None = None
+    seen: set[str] = set()
+    while len(prompts) < _MAX_TOOLS:
+        params = mcp_types.PaginatedRequestParams(cursor=cursor) if cursor else None
+        page = await session.send_request(mcp_types.ClientRequest(mcp_types.ListPromptsRequest(params=params)), _Raw)
+        for entry in (page.get("prompts") if isinstance(page, dict) else None) or ():
+            with suppress(ValueError):
+                prompt = mcp_types.Prompt.model_validate(entry)
+                prompts.setdefault(prompt.name, prompt)
+        cursor = page.get("nextCursor") if isinstance(page, dict) else None
+        if not cursor or cursor in seen:
+            break
+        seen.add(cursor)
+    return list(prompts.values())
 
 
 @asynccontextmanager
@@ -190,7 +239,7 @@ class McpConnection:
         if was_ready:
             self._session, listed = ready.result()
             self._publish("connected", listed=listed)
-            logger.info("MCP server %r connected with %d tools", self.cfg.name, len(listed[0]))
+            logger.info("MCP server %r connected with %d tools", self.cfg.name, len(listed.tools))
             await self._serve(attempt)
         timed_out = not answered and not attempt.done()
         self._session = None
@@ -222,7 +271,7 @@ class McpConnection:
 
     async def _read_tools_again(self, over: Callable[[], bool]) -> None:
         asked = self._changes
-        listing = asyncio.create_task(list_all_tools(self._session))
+        listing = asyncio.create_task(list_offers(self._session))
         listing.add_done_callback(lambda _task: self._notify())
         await self._until(lambda: listing.done() or over(), _REFRESH_TIMEOUT)
         # A change announced meanwhile needs another look; otherwise waiters may go on.
@@ -242,7 +291,7 @@ class McpConnection:
             session = await self._connect(
                 stack, self.cfg, output=output, on_end=self._ended, on_error=self._broken, on_message=self._message,
             )
-            listed = await list_all_tools(session)
+            listed = await list_offers(session)
             ready.set_result((session, listed))
             self._notify()
             await self._stop.wait()
@@ -266,7 +315,7 @@ class McpConnection:
         self._ended()
 
     async def _message(self, message: Any) -> None:
-        if isinstance(getattr(message, "root", None), mcp_types.ToolListChangedNotification):
+        if isinstance(getattr(message, "root", None), (mcp_types.ToolListChangedNotification, mcp_types.PromptListChangedNotification)):
             self._changes += 1
             self.refreshing = True
             self._notify()
@@ -286,13 +335,14 @@ class McpConnection:
                 await asyncio.wait_for(self._kick.wait(), left)
         return True
 
-    def _publish(self, status: str, reason: str = "", error: str = "", *, listed: Any = None, refreshing: bool = False) -> None:
-        listing, notes = self.snapshot.listing, self.snapshot.notes
-        if listed is not None:
-            listing, notes = tuple(listed[0]), tuple(self._safe(note) for note in listed[1])
+    def _publish(self, status: str, reason: str = "", error: str = "", *, listed: Offers | None = None, refreshing: bool = False) -> None:
+        if listed is None:
+            self.snapshot = replace(self.snapshot, status=status, reason=reason, error=error)
+        else:
+            notes = tuple(self._safe(note) for note in listed.notes)
             for note in notes:
                 logger.info("MCP server %r: %s", self.cfg.name, note)
-        self.snapshot = Snapshot(status, reason, error, listing, notes)
+            self.snapshot = Snapshot(status, reason, error, listed.tools, notes, listed.prompts, listed.has_resources)
         # After the snapshot: another thread that sees the flag drop reads the new list.
         self.refreshing = refreshing
         if status != "connecting":
@@ -317,14 +367,14 @@ class McpConnection:
 
     # ---- calls ---------------------------------------------------------------
 
-    async def call(self, name: str, arguments: dict[str, Any], timeout: float, cancelled: asyncio.Event) -> Any:
-        """The raw ``tools/call`` result. Raises McpServerError or McpCallCancelled."""
+    async def call(self, wanted: Any, timeout: float, cancelled: asyncio.Event) -> Any:
+        """The raw result of a request such as ``tools/call``. Raises McpServerError or McpCallCancelled."""
         stop = asyncio.create_task(cancelled.wait())
         try:
             for last in (False, True):
                 await self._connected(stop)
                 try:
-                    return await self._send(name, arguments, timeout, stop)
+                    return await self._send(wanted, timeout, stop)
                 except _NotDelivered:
                     if last:
                         raise McpServerError(
@@ -352,7 +402,7 @@ class McpConnection:
                 )
             await asyncio.wait({stop}, timeout=0.05)
 
-    async def _send(self, name: str, arguments: dict[str, Any], timeout: float, stop: asyncio.Task) -> Any:
+    async def _send(self, wanted: Any, timeout: float, stop: asyncio.Task) -> Any:
         session, down = self._session, self._down
         assert down is not None
         ident: list[Any] = []
@@ -360,11 +410,7 @@ class McpConnection:
         async def request() -> Any:
             # The SDK numbers a request before its first await, so this is its id.
             ident.append(getattr(session, "_request_id", None))
-            return await session.send_request(
-                mcp_types.ClientRequest(mcp_types.CallToolRequest(
-                    params=mcp_types.CallToolRequestParams(name=name, arguments=arguments),
-                )), _Raw,
-            )
+            return await session.send_request(mcp_types.ClientRequest(wanted), _Raw)
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
@@ -578,6 +624,6 @@ def quiet_sdk_logs() -> None:
 
 
 __all__ = [
-    "McpCallCancelled", "McpConnection", "McpServerError", "Snapshot", "describe_failure", "list_all_tools",
+    "McpCallCancelled", "McpConnection", "McpServerError", "Offers", "Snapshot", "describe_failure", "list_offers",
     "quiet_sdk_logs", "root_cause", "watched",
 ]
