@@ -111,12 +111,17 @@ def test_an_open_page_continues_the_session_when_its_owner_ends(project, how):
     assert "The page goes on." in last_text(web.snapshot(session))
 
 
-def test_a_console_nobody_watches_does_not_take_a_session_over(project):
+@pytest.mark.parametrize("seconds", [1, 7])
+def test_a_console_nobody_watches_does_not_take_a_session_over(project, seconds):
+    """Opened again soon, or after the console has let go of it."""
     editor, session = started(project)
     web = project.web()
     web.post("/sessions", resume=session)
     editor.disconnect()
-    wait_for(lambda: not list((project.root / "home").glob("projects/*/live/*.json")), "the session stayed taken")
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        assert not list((project.root / "home").glob("projects/*/live/*.json")), "the console took it"
+        time.sleep(0.02)
     # Opening it is all it takes to have it again.
     assert "The first answer." in str(web.post("/sessions", resume=session)["history"])
     assert project.owner(session)["pid"] == web.process.pid

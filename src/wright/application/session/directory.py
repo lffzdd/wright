@@ -282,6 +282,7 @@ class SessionDirectory:
         client_request_id: str | None = None,
         fork: bool = False,
         wanted: Callable[[], bool] = lambda: True,
+        shown: Callable[[], bool] = lambda: True,
     ) -> OpenSession | AttachedSession:
         """Open a new local session, an explicit worktree, or a saved checkpoint.
 
@@ -311,6 +312,7 @@ class SessionDirectory:
                 client_request_id=client_request_id,
                 fork=fork,
                 wanted=wanted,
+                shown=shown,
             )
 
     def _open(
@@ -328,6 +330,7 @@ class SessionDirectory:
         client_request_id: str | None,
         fork: bool,
         wanted: Callable[[], bool],
+        shown: Callable[[], bool],
     ) -> OpenSession | AttachedSession:
         if client_request_id:
             reused = self._reuse_request(client_request_id)
@@ -354,7 +357,7 @@ class SessionDirectory:
                     raise _already_open(resume_id)
         found = self._claim_or_join(session_id, new=resume_id is None)
         if isinstance(found, Link):
-            return self._attach(found, publisher, interactions, wanted)
+            return self._attach(found, publisher, interactions, wanted, shown)
         try:
             opened = self._open_here(
                 found, session_id, resuming=resume_id is not None, environment=environment, model=model,
@@ -431,6 +434,7 @@ class SessionDirectory:
 
     def _attach(
         self, link: Link, publisher: EventPublisher | None, interactions: Any, wanted: Callable[[], bool],
+        shown: Callable[[], bool],
     ) -> AttachedSession:
         session_id = link.owner.session_id
         with self._lock:
@@ -440,7 +444,7 @@ class SessionDirectory:
             publisher = publisher or EventPublisher(project_id=project_id(self.project_root), session_id=session_id)
             opened = self._sessions[session_id] = AttachedSession(
                 link, publisher=publisher, interactions=interactions, operations=self._operations,
-                find_owner=self._continue, wanted=wanted, saved_sessions=self.checkpoints.list_recent_sessions,
+                find_owner=self._continue, wanted=wanted, shown=shown, saved_sessions=self.checkpoints.list_recent_sessions,
             )
         logger.info("joined session %s in process %s", session_id, link.owner.pid)
         return opened
