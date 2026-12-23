@@ -10,6 +10,8 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -476,7 +478,7 @@ class ToolDispatchService:
             invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
                 workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
                 requires_execution="execution" in tool.required_capabilities,
-                requires_network="network" in tool.required_capabilities)
+                requires_network="network" in tool.required_capabilities, cancelled=runtime.is_cancelled)
             permission = invocation.resolution
         except Exception as exc:
             return ToolResult.fail(f"Could not authorize invocation: {exc}", data={"display_code": "permission.auth_save_failed", "display_params": {"error": str(exc)}})
@@ -488,6 +490,7 @@ class ToolDispatchService:
             "reason": permission.reason,
             "risk_flags": list(permission.risk_flags),
             "source": permission.source,
+            **({"review": dict(permission.review)} if permission.review is not None else {}),
             "approval_wait_ms": round(approval_wait_ms, 3),
         })
         audit = {
@@ -501,6 +504,8 @@ class ToolDispatchService:
             audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
         if permission.prompt is not None:
             audit["request_id"] = permission.prompt.request_id
+        if permission.review is not None:
+            audit["review"] = dict(permission.review)
         changes = permission.changes
         if permission.source == "approval" and (
             changes.session_rules or changes.project_rules or changes.persistent_rules
@@ -690,38 +695,7 @@ class ToolDispatchService:
             )
 
         for batch in self._partition_original_calls(prepared):
-            prepared_batch: list[
-                tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]
-            ] = []
-            workflow = self._batch_workflow([call for _, _, call, error in batch if error is None])
-            for idx, original_call, effective_call, error in batch:
-                if error is not None:
-                    prepared_batch.append((idx, None, effective_call, error))
-                    continue
-                tool = self.tool_registry.get(effective_call.name)
-                if tool is None:
-                    prepared_batch.append(
-                        (
-                            idx,
-                            None,
-                            effective_call,
-                            ToolResult.fail(err=f"Unknown tool: {effective_call.name}"),
-                        )
-                    )
-                    continue
-                egress_error = self._egress_check(effective_call, tool)
-                if egress_error is not None:
-                    prepared_batch.append((idx, None, effective_call, egress_error))
-                    continue
-                prepared_invocation = self._prepare_invocation(
-                    original_call, effective_call, tool, workflow
-                )
-                if isinstance(prepared_invocation, ToolResult):
-                    prepared_batch.append(
-                        (idx, None, effective_call, prepared_invocation)
-                    )
-                else:
-                    prepared_batch.append((idx, prepared_invocation, effective_call, None))
+            prepared_batch = self._prepare_batch(batch, max_workers)
 
             final_invocations: list[tuple[int, PreparedInvocation]] = []
 
@@ -748,6 +722,44 @@ class ToolDispatchService:
             run_final_segment()
 
         return [slot for slot in slots if slot is not None]
+
+    def _prepare_batch(
+        self, batch: list[tuple[int, ToolCall, ToolCall, ToolResult | None]], max_workers: int,
+    ) -> list[tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]]:
+        """Decide every call of one concurrent batch; the result keeps their order.
+
+        Questions to the user come one after another. In ``auto`` a model
+        answers them, so calls that may run together are also reviewed together.
+        """
+
+        def prepare(item, workflow=None) -> tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]:
+            idx, original_call, effective_call, error = item
+            if error is not None:
+                return idx, None, effective_call, error
+            tool = self.tool_registry.get(effective_call.name)
+            if tool is None:
+                return idx, None, effective_call, ToolResult.fail(err=f"Unknown tool: {effective_call.name}")
+            egress_error = self._egress_check(effective_call, tool)
+            if egress_error is not None:
+                return idx, None, effective_call, egress_error
+            prepared = self._prepare_invocation(original_call, effective_call, tool, workflow)
+            if isinstance(prepared, ToolResult):
+                return idx, None, effective_call, prepared
+            return idx, prepared, effective_call, None
+
+        if len(batch) > 1 and self._reviewed_by_model():
+            with ThreadPoolExecutor(min(max_workers, len(batch)), thread_name_prefix="wright-review") as pool:
+                return [future.result() for future in [pool.submit(copy_context().run, prepare, item) for item in batch]]
+        workflow = self._batch_workflow([call for _, _, call, error in batch if error is None])
+        return [prepare(item, workflow) for item in batch]
+
+    def _reviewed_by_model(self) -> bool:
+        if not self._managed_permissions() or self.permission_workflow.reviewer is None:
+            return False
+        try:
+            return self.permissions.reviews(self.session)
+        except Exception:
+            return False  # each call meets the same error on its own and fails
 
 
 __all__ = ["PreparedInvocation", "ToolDispatchService", "ToolExecutionOutcome"]

@@ -428,3 +428,12 @@ def test_a_running_session_offers_models_from_the_settings_as_they_are_now(monke
     # A broken settings file keeps what the session started with.
     now[0] = SettingsError("bad file")
     assert assembly.live_model_choices(tmp_path, started) == ("old",)
+
+
+def test_the_small_model_of_a_provider_must_be_offered_there():
+    assert _router().small_model("openai") == "openai/gpt-6-luna"
+    assert _router(listed={"openai": ("gpt-6.2-sol",)}).small_model("openai") == ""
+    assert _router().small_model("ollama") == ""
+    catalog = ModelCatalog()
+    for provider in ("anthropic", "openai", "google", "deepseek", "zhipu", "qwen"):
+        assert catalog.model(_router().small_model(provider).partition("/")[2]) is not None

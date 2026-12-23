@@ -38,9 +38,12 @@ _SETTLE_SECONDS = 0.3
 class RefusingHub(InteractionHub):
     """Answers every question with no, and remembers what was asked."""
 
+    attended = False
+
     def __init__(self) -> None:
         super().__init__()
         self.refused: list[dict[str, str]] = []
+        self._subjects: dict[str, str] = {}
 
     def request(self, kind, payload, *, validator=None, cancelled=None) -> Any:
         del validator, cancelled
@@ -49,6 +52,20 @@ class RefusingHub(InteractionHub):
             return "deny"
         self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
         return None
+
+    def on_event(self, event: Any) -> None:
+        """List what the reviewer of ``auto`` stopped, too: nobody was asked about it."""
+        payload = event.payload
+        if event.type == "tool.planned":
+            arguments = payload.get("arguments") or {}
+            subject = next((arguments[key] for key in ("command", "file", "url", "task") if arguments.get(key)), "")
+            self._subjects[payload["call_id"]] = str(subject)
+        elif event.type == "tool.finished":
+            subject = self._subjects.pop(payload["call_id"], "")
+            audit = payload.get("permission_audit") or {}
+            if audit.get("source") == "auto_review" and audit.get("decision") == "deny":
+                reason = str((audit.get("review") or {}).get("reason") or payload.get("err") or "")
+                self.refused.append({"tool": str(payload["name"]), "subject": subject, "reason": reason})
 
 
 # What went wrong on the way and may explain a wait or lost work.
@@ -140,7 +157,7 @@ def run_once(args: argparse.Namespace) -> int:
             environment=args.environment, model=config.model, resume=args.resume,
             continue_latest=config.continue_latest, interaction_broker=hub,
         )
-        result = _run(opened, prompt, args)
+        result = _run(opened, prompt, args, hub)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     finally:
@@ -151,7 +168,7 @@ def run_once(args: argparse.Namespace) -> int:
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
 
 
-def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
+def _run(opened: Any, prompt: str, args: argparse.Namespace, hub: RefusingHub) -> dict[str, Any]:
     service, state = opened.service, opened.runtime.session_state
     if args.permission_mode:
         _allow_for_this_run(state, args.permission_mode)
@@ -163,6 +180,7 @@ def _run(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
         service.publisher.add_listener(progress.on_event)
     else:
         service.publisher.add_listener(TroubleLines().on_event)
+    service.publisher.add_listener(hub.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     usage_before = vars(state.total_usage).copy()
     service.submit(prompt, references=[])
@@ -240,7 +258,8 @@ def _print(result: dict[str, Any], output: str) -> None:
     if result["error"]:
         print(t("cli.once.failed", error=result["error"]), file=sys.stderr)
     for item in result["refused"]:
-        print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]), file=sys.stderr)
+        reason = f" ({item['reason']})" if item.get("reason") else ""
+        print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]) + reason, file=sys.stderr)
 
 
 __all__ = ["ProgressLines", "RefusingHub", "run_once"]

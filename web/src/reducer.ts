@@ -308,7 +308,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       ...next.session,
       ...(executionMode === "sandbox" || executionMode === "host" ? { execution_mode: executionMode } : {}),
       ...(interaction === "agent" || interaction === "plan" || interaction === "ask" ? { interaction_mode: interaction } : {}),
-      ...(permission === "default" || permission === "acceptEdits" || permission === "bypass" || permission === "plan" ? { permission_mode: permission } : {}),
+      ...(permission === "default" || permission === "acceptEdits" || permission === "auto" || permission === "bypass" || permission === "plan" ? { permission_mode: permission } : {}),
     };
   } else if (event.type === "session.status_changed") {
     if (event.payload.turn_signal === "model_turn_started") next = closeSegment(next, event);

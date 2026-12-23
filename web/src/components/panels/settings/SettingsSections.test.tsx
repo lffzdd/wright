@@ -288,3 +288,14 @@ it("lists the built-in read-only allows as locked rules and turns them off from 
     url: expect.stringContaining("/permissions/read-only-commands"),
   })));
 });
+
+it("offers auto review as a default and edits what its reviewer trusts", async () => {
+  const settings = baseView();
+  settings.settings.push(setting("auto_mode.environment", { kind: "list", default: [], value: ["github.com/acme"], user_value: ["github.com/acme"], source: "user" }));
+  stubApi({ settings, permissions: { modes: ["default", "acceptEdits", "auto", "plan", "bypass"] } });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Permissions");
+  expect(await screen.findByText("Trusted places")).toBeTruthy();
+  expect(screen.getByDisplayValue("github.com/acme")).toBeTruthy();
+  expect(screen.getAllByText("Auto review").length).toBeGreaterThan(1);
+});

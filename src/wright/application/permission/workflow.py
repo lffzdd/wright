@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import copy, deepcopy
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from ...domain.gateway.execution import ExecutionPath, PathResolver
@@ -19,6 +19,7 @@ from ...domain.policy.permission.approval import (
 from ...domain.policy.permission.resolver import (
     PermissionPolicy,
     PermissionResolver,
+    PreparedPermission,
     _pairs,
     _permission_shape,
     rememberable_access,
@@ -47,6 +48,7 @@ from ...domain.policy.permission.types import (
     PermissionResponse,
     PermissionSubject,
 )
+from .review import Review, Reviewer
 
 _PREVIEW_LIMIT = 800
 _BATCH_CHOICE = "allow_once_batch"
@@ -78,6 +80,17 @@ class ApprovalBatch:
         return tool_call.id in self._allowed and self._allowed[tool_call.id] == tool_call.arguments
 
 
+class BoundReview(Protocol):
+    """The reviewer as one session's call uses it; the session and its cancellation are bound."""
+
+    def __call__(self, request: PermissionRequest, *, attended: bool) -> Review: ...
+
+
+def is_attended(handler: Any) -> bool:
+    """Whether a person answers this handler. One that refuses everything has nobody behind it."""
+    return handler is not None and getattr(handler, "attended", True) is not False
+
+
 class AuthorizationWorkflow:
     """Collect approval and re-evaluate rewritten calls using a pure resolver."""
 
@@ -90,13 +103,20 @@ class AuthorizationWorkflow:
         settings: PermissionSettings | None = None,
         execution_mode: str = "sandbox",
         batch: ApprovalBatch | None = None,
+        reviewer: Reviewer | None = None,
+        review: BoundReview | None = None,
+        attended: bool | None = None,
     ):
+        """``reviewer`` answers questions in ``auto``; ``PermissionService`` binds it to a call as ``review``."""
         self.policy = policy or PermissionPolicy(settings)
         if settings is not None and self.policy.settings is None:
             self.policy = PermissionPolicy(settings)
         self.approval_handler = approval_handler
         self.interaction_handler = interaction_handler
         self.batch = batch
+        self.reviewer = reviewer
+        self.review = review
+        self.attended = is_attended(approval_handler) if attended is None else attended
 
         self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
 
@@ -214,6 +234,53 @@ class AuthorizationWorkflow:
                 reason_params=reason_params,
             )
 
+        def ask(question: PermissionRequest) -> PermissionResolution:
+            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
+                             permission_mode, _rewrite_depth)
+
+        if not prepared.reviewable or self.review is None:
+            return ask(request)
+        review = self.review(request, attended=self.attended)
+        if review.decision == "allow":
+            network = "shell" in effective_access.operations and effective_access.operations & {"network_read", "network_write"}
+            resolution = self._allowed(
+                arguments, effective_access, resolved, fixed_cwd, identity, review.text, "auto_review",
+                backend=backend, scope=scope, session_rules=session_rules, tool_name=subject.name,
+                choice="allow_once_network" if network else "allow_once",
+                reason_code=review.code, reason_params=dict(review.params),
+            )
+        elif review.decision == "block":
+            resolution = PermissionResolution(
+                arguments, "deny", review.text, effective_access.risk_flags, "auto_review",
+                prompt=prompt, reason_code=review.code, reason_params=review.params,
+            )
+        else:
+            # The user decides after all, and reads why.
+            resolution = ask(PermissionRequest(
+                tool_call, arguments, effective_access, resolved, fixed_cwd, scope, identity,
+                replace(prompt, reason=review.text, reason_code=review.code, reason_params=review.params),
+            ))
+            if resolution.decision == "allow" and self.reviewer is not None:
+                self.reviewer.user_allowed()
+        return replace(resolution, review=review.audit())
+
+    def _ask(
+        self,
+        request: PermissionRequest,
+        subject: PermissionSubject,
+        access: ToolAccess,
+        prepared: PreparedPermission,
+        session_rules: tuple[PermissionRule, ...],
+        backend: PathResolver | None,
+        interaction_mode: str,
+        permission_mode: str | None,
+        _rewrite_depth: int,
+    ) -> PermissionResolution:
+        """Put the question to the user and act on the answer."""
+        tool_call, arguments, prompt = request.tool_call, request.arguments, request.prompt
+        effective_access, resolved, fixed_cwd = request.access, request.targets, request.cwd
+        scope, identity, reason = request.scope, request.identity, prompt.reason
+        remember_rule, access_subject = prepared.remember_rule, effective_access.subject
         handler = (
             self.interaction_handler
             if subject.requires_user_interaction

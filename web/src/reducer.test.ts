@@ -421,3 +421,8 @@ it("projects explicit execution mode changes and ignores unknown modes", () => {
   expect(unknown.session.execution_mode).toBe("host");
   expect(applyEvent(unknown, event(3, "session.policy_updated", { execution_mode: "sandbox" })).session.execution_mode).toBe("sandbox");
 });
+
+it("follows a switch to auto review", () => {
+  const next = applyEvent(state, event(1, "session.policy_updated", { permission_mode: "auto" }));
+  expect(next.session.permission_mode).toBe("auto");
+});

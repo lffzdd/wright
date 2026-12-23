@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -32,10 +33,10 @@ from ...domain.policy.permission.types import (
     PermissionSubject,
 )
 from .checkpoint import CheckpointParticipant
-from .egress import ShellEgressPolicy
+from .egress import ShellEgressPolicy, reviewed_hosts
 from .publication import AuthorizedPublication, publication_roots
 from .resources import resource_change
-from .workflow import AuthorizationWorkflow
+from .workflow import AuthorizationWorkflow, is_attended
 
 
 class PermissionConflict(ValueError):
@@ -399,17 +400,19 @@ class PermissionService:
         ]
         return [*(str(root) for root in snapshot.scope.additional), *files]
 
-    def authorize(self, session, tool_call, subject, *, backend, workflow=None, cwd=None, scope=None, identity=None, requires_execution=False, requires_network=False):
+    def authorize(self, session, tool_call, subject, *, backend, workflow=None, cwd=None, scope=None, identity=None, requires_execution=False, requires_network=False, cancelled=lambda: False):
         """The sole approval, commit, and permit-issuance workflow."""
         template = workflow or AuthorizationWorkflow()
         snapshot = self.snapshot(session) if session is not None else None
+        attended = is_attended(template.approval_handler)
         if snapshot is not None:
             handler = template.approval_handler
             binder = getattr(handler, "with_validator", None)
             if callable(binder):
                 handler = binder(lambda: self.validate(session, snapshot.version))
             active = AuthorizationWorkflow(PermissionPolicy(snapshot.settings), handler, template.interaction_handler,
-                execution_mode=session.execution_mode, batch=template.batch)
+                execution_mode=session.execution_mode, batch=template.batch, reviewer=template.reviewer, attended=attended,
+                review=partial(template.reviewer.review, session, cancelled=cancelled) if template.reviewer is not None else None)
             scope = snapshot.scope
         else:
             active = template
@@ -441,7 +444,7 @@ class PermissionService:
                     raise RuntimeError("An authorized execution factory must be injected")
                 options = {}
                 if "shell" in grant.operations and grant.execution_mode == "sandbox":
-                    options["egress"] = self._egress_policy(session, grant, template, tool_call, scope)
+                    options["egress"] = self._egress_policy(session, grant, template, tool_call, scope, cancelled)
                 execution = self.execution_factory(backend, grant, validator=validator,
                     process_validator=self.execution_guard(session, snapshot, grant) if snapshot else None, **options)
             network = None
@@ -462,7 +465,11 @@ class PermissionService:
         return self.publisher.plan(request, cwd=cwd, roots=publication_roots(scope),
                                    project_root=Path(scope.project_root) if scope.project_root else None)
 
-    def _egress_policy(self, session, grant, workflow, tool_call, scope) -> ShellEgressPolicy:
+    def reviews(self, session) -> bool:
+        """Whether ``auto`` is in force, so that a model may answer this session's questions."""
+        return self.snapshot(session).mode == "auto"
+
+    def _egress_policy(self, session, grant, workflow, tool_call, scope, cancelled) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""
         if session is not None:
             def rules():
@@ -480,6 +487,11 @@ class PermissionService:
         approve = None
         if handler is not None and not background:
             approve = getattr(handler, "during_run", None) or handler
+        if session is not None and workflow.reviewer is not None and not background:
+            approve = reviewed_hosts(
+                partial(workflow.reviewer.review, session, cancelled=cancelled), approve,
+                in_force=lambda: self.reviews(session), attended=is_attended(handler), user_allowed=workflow.reviewer.user_allowed,
+            )
         return ShellEgressPolicy(
             grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call,
             network_policy=self.sandbox_network_policy,

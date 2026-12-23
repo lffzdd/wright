@@ -43,6 +43,24 @@ def git_command(root: Path | str, *args: str, flags: tuple[str, ...] = ()) -> li
     return ["git", *flags, "-C", str(root), *(item for value in overrides for item in ("-c", value)), *args]
 
 
+def remote_addresses(root: Path | str) -> dict[str, str]:
+    """Every remote's address (its push address when it has one), without any sign-in it contains."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "config", "--local", "--no-includes", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"],
+            capture_output=True, check=False, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: dict[str, dict[str, str]] = {}
+    for entry in result.stdout.decode("utf-8", errors="replace").split("\0"):
+        key, _, address = entry.partition("\n")
+        name, _, kind = key.removeprefix("remote.").rpartition(".")
+        if name and address:
+            found.setdefault(name, {})[kind] = re.sub(r"//[^/@]*@", "//", address)
+    return {name: item.get("pushurl") or item["url"] for name, item in found.items() if item.get("pushurl") or item.get("url")}
+
+
 def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
     # Listing config parses it without running any of it. On failure the real
     # command meets the same broken or missing repository and stops there.

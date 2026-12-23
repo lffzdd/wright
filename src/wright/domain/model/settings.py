@@ -261,6 +261,20 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 "summary: summarize at the threshold."),
     SettingSpec("llm.compact_model", "str", "", env=("WRIGHT_COMPACT_MODEL",),
                 description="Model that writes conversation summaries. Empty uses the session's model."),
+    SettingSpec("llm.review_model", "str", "", env=("WRIGHT_REVIEW_MODEL",),
+                description="Model that reviews actions in auto mode. Empty uses the small model of the session's provider."),
+    # What auto mode's reviewer goes by. Never project_safe: a repository must
+    # not decide what is allowed to run.
+    SettingSpec("auto_mode.environment", "list", (), env=("WRIGHT_AUTO_MODE_ENVIRONMENT",),
+                description="Auto mode: places you trust with your work, such as your GitHub organization or internal hosts."),
+    SettingSpec("auto_mode.allow", "list", (), env=("WRIGHT_AUTO_MODE_ALLOW",),
+                description="Auto mode: actions to allow although they are blocked by default."),
+    SettingSpec("auto_mode.block", "list", (), env=("WRIGHT_AUTO_MODE_BLOCK",), fail_closed=True,
+                description="Auto mode: more actions to block unless you ask for them explicitly."),
+    SettingSpec("auto_mode.never", "list", (), env=("WRIGHT_AUTO_MODE_NEVER",), fail_closed=True,
+                description="Auto mode: actions to block even when a message asks for them."),
+    SettingSpec("auto_mode.timeout", "int", 45, env=("WRIGHT_AUTO_MODE_TIMEOUT",), minimum=5,
+                description="Auto mode: seconds the reviewer may take before the action is put to you, or refused when nobody can answer."),
     SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
@@ -301,6 +315,7 @@ class LlmSettings:
     compact_threshold: str = "75"
     compact_strategy: str = "fold"
     compact_model: str = ""
+    review_model: str = ""
 
 
 @dataclass(frozen=True)
@@ -358,6 +373,15 @@ class SandboxSettings:
 
 
 @dataclass(frozen=True)
+class AutoModeSettings:
+    environment: tuple[str, ...] = ()
+    allow: tuple[str, ...] = ()
+    block: tuple[str, ...] = ()
+    never: tuple[str, ...] = ()
+    timeout: int = 45
+
+
+@dataclass(frozen=True)
 class HooksSettings:
     config: str = ""
 
@@ -387,6 +411,7 @@ _SECTIONS: Mapping[str, type] = {
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
+    "auto_mode": AutoModeSettings,
     "hooks": HooksSettings,
     "ui": UiSettings,
 }
@@ -408,6 +433,7 @@ class WrightSettings:
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    auto_mode: AutoModeSettings = field(default_factory=AutoModeSettings)
     hooks: HooksSettings = field(default_factory=HooksSettings)
     ui: UiSettings = field(default_factory=UiSettings)
     sources: Mapping[str, SettingSource] = field(default_factory=dict, compare=False)

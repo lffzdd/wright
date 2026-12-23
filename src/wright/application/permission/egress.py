@@ -16,6 +16,7 @@ from dataclasses import replace
 
 from ...domain.model.tool import ToolAccess, ToolCall
 from ...domain.policy.permission.approval import PermissionRequest
+from ...domain.policy.permission.auto_review import reviewable_question
 from ...domain.policy.permission.egress import EgressDecision, decide_egress
 from ...domain.policy.permission.hosts import format_authority
 from ...domain.policy.permission.settings import PermissionConfiguration, PermissionRule
@@ -26,8 +27,46 @@ from ...domain.policy.permission.types import (
     PermissionPrompt,
     PermissionResponse,
 )
+from .review import Review
+
+Approve = Callable[[PermissionRequest], PermissionResponse]
 
 _LIFETIMES = (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects"))
+
+
+def reviewed_hosts(
+    review: Callable[..., Review], ask: Approve | None, *, in_force: Callable[[], bool], attended: bool,
+    user_allowed: Callable[[], None],
+) -> Approve:
+    """In ``auto`` the reviewer answers for a new host; ``ask`` gets what is left, and everything in other modes.
+
+    One command gets one answer per host, so a program that keeps trying is not reviewed again.
+    """
+    blocked: set[str] = set()
+
+    def approve(request: PermissionRequest) -> PermissionResponse:
+        prompt = request.prompt
+        if not in_force() or not reviewable_question(prompt.reason_code):
+            return ask(request) if ask is not None else PermissionResponse("deny")
+        if prompt.subject in blocked:
+            return PermissionResponse("deny")
+        found = review(request, attended=attended, connection=prompt.subject)
+        if found.decision == "block":
+            blocked.add(prompt.subject)
+        if found.decision != "ask":
+            return PermissionResponse("allow_once" if found.decision == "allow" else "deny")
+        if ask is None:
+            return PermissionResponse("deny")
+        explained = replace(prompt, reason=found.text, reason_code=found.code, reason_params=found.params)
+        response = ask(PermissionRequest(
+            request.tool_call, request.arguments, request.access, request.targets, request.cwd, request.scope,
+            request.identity, explained,
+        ))
+        if response.choice.startswith("allow"):
+            user_allowed()
+        return response
+
+    return approve
 
 
 class ShellEgressPolicy:

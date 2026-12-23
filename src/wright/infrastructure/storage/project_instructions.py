@@ -49,6 +49,18 @@ def read_project_instructions(root: Path | None) -> str:
     return "\n\n".join(part for part in (text, pointer + "\n".join(lines)) if part)
 
 
+def read_user_instructions() -> str:
+    """Only what the user wrote for every project."""
+    return _read(user_instructions_path())
+
+
+def read_repository_instructions(root: Path) -> str:
+    """Only what the repository says, the most specific last."""
+    root = Path(root)
+    texts = [_read(folder / PROJECT_INSTRUCTIONS_FILE) for folder in (*_enclosing_directories(root), root)]
+    return "\n\n".join(text for text in texts if text)
+
+
 def _read(path: Path) -> str:
     try:
         text = path.read_text(encoding="utf-8", errors="replace").strip()
@@ -89,4 +101,6 @@ __all__ = [
     "MAX_PROJECT_INSTRUCTIONS_CHARS",
     "PROJECT_INSTRUCTIONS_FILE",
     "read_project_instructions",
+    "read_repository_instructions",
+    "read_user_instructions",
 ]

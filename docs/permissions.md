@@ -26,13 +26,24 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 |---|---|---|
 | **Ask before changes** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
 | **Auto-approve file edits** (`acceptEdits`) | The above, plus file edits inside the project | Commands and network access |
+| **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
 | **Auto-approve in-project edits and sandboxed commands** (`bypass`) | The above, plus sandbox commands, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
 
-Switching a sandbox session to the last setting also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
+Switching a sandbox session to `bypass` also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
+
+### Auto review
+
+In this mode a second model checks each action that would otherwise ask you. Ordinary work runs, such as tests, installing the project's dependencies or pushing your branch to the project's own remote. Risky actions are blocked, such as sending secrets out, `curl | bash`, deleting work, force pushes and changes to live systems. The agent is told why and looks for a safer way. If the reviewer is unsure, fails or takes too long, Wright asks you. After several blocks in a row it also asks you.
+
+The reviewer goes by what you wrote in the conversation, so "don't push yet" holds until you lift it. It does not take instructions from files, web pages or tool output.
+
+It can be wrong in both directions. Keep the sandbox on, and check important changes yourself. Ordinary edits inside the project are not reviewed, so use Plan mode when nothing may change. Commands that a saved rule already allows are not reviewed either.
+
+Under **Settings → Permissions → Auto review** you can describe places you trust and actions to allow or block, in plain sentences. The session's permission page lists every decision with its reason. To always be asked about something, add an **Ask** rule. Reviews use tokens; choose the model under **Settings → Models**.
 
 ## Where commands run
 
-Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs your approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
+Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
@@ -44,7 +55,7 @@ If a tool call would put a private [memory](how-memory-works.md#what-can-leave-t
 
 Sandboxed commands cannot use your Git or GitHub sign-in. When the agent wants to push the current branch or open a pull request, Wright does it outside the sandbox after you approve. The approval shows the address, branch and commits, and for a pull request also the repository, base, title and full text. If any of that changes before it is sent, nothing is sent.
 
-You can answer once, or choose not to be asked again for that repository in this conversation or this project. A saved answer covers every branch of that repository, and you can remove it on the session's permission page. In the last setting above (`bypass`), Wright pushes to `origin` of the project's own repository, and opens pull requests in it, without asking. Any other repository still asks. [Scripts](scripting.md) are refused unless one of these allows it. To be asked every time, add an ask rule for `git_push` or `create_pull_request`. Wright never force-pushes, deletes branches or pushes tags. It pushes to `https://` and SSH addresses only. Pull requests need [`gh`](https://cli.github.com/), signed in with `gh auth login`.
+You can answer once, or choose not to be asked again for that repository in this conversation or this project. A saved answer covers every branch of that repository, and you can remove it on the session's permission page. In the last setting above (`bypass`), Wright pushes to `origin` of the project's own repository, and opens pull requests in it, without asking. Any other repository still asks. In **Auto review** the reviewer decides instead of you. [Scripts](scripting.md) are refused unless one of these allows it. To be asked every time, add an ask rule for `git_push` or `create_pull_request`. Wright never force-pushes, deletes branches or pushes tags. It pushes to `https://` and SSH addresses only. Pull requests need [`gh`](https://cli.github.com/), signed in with `gh auth login`.
 
 ## Check that the sandbox works
 

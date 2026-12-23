@@ -18,7 +18,8 @@ Nobody can approve anything during the run. Whatever would normally ask is refus
 |---|---|
 | `default` | Reading and some read-only commands |
 | `acceptEdits` | The above, plus file edits inside the project |
-| `bypass` | The above, plus commands in the sandbox |
+| `auto` | File edits inside the project, and what a [reviewer model](permissions.md#auto-review) lets through. What it blocks or is unsure about is refused |
+| `bypass` | `acceptEdits`, plus commands in the sandbox |
 
 The mode is not saved with the session, so continuing it later asks as usual. Unlike in the Web console, `bypass` does not add network access: commands reach only the hosts that your saved rules allow. A session saved in Plan mode stays read-only.
 
@@ -30,7 +31,7 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.
 
 `error` is written for people, in the interface language. Scripts should check `error_code`, which stays the same, such as `error.key_refused`, `error.model_unreachable` or `error.session_not_found`. It is empty for other errors.
 

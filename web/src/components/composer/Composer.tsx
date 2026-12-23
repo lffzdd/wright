@@ -63,6 +63,7 @@ const MODE_ICONS = {
 const PERM_ICONS = {
   default: <Shield size={15} />,
   acceptEdits: <Lightning size={15} />,
+  auto: <ShieldCheck size={15} />,
   bypass: <Warning size={15} />,
   plan: <Compass size={15} />,
 } as const;
@@ -296,7 +297,7 @@ export function Composer({
         title={tr(permissionMode === "bypass" && executionMode === "host" ? "web.execution.host_bypass" : `web.perm_help.${permissionMode || "default"}`)}
         value={permissionMode || "default"} onChange={(next) => onPolicy({ permission_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })))}
         options={[
-          ...(["default", "acceptEdits", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
+          ...(["default", "acceptEdits", "auto", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
           ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: PERM_ICONS.plan }] : []),
         ]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}

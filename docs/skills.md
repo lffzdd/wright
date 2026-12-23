@@ -31,7 +31,7 @@ Commands run in the [sandbox](permissions.md#where-commands-run), which cannot s
 - If `/commit` says the author is unknown, run `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` once. Sandboxed commands get only this name and email from your Git settings.
 - `/pr` still works. Wright itself [pushes and opens the pull request](permissions.md#pushes-and-pull-requests) outside the sandbox, with your approval.
 
-In a [script](scripting.md), `/commit` needs `--permission-mode bypass`. So does `/pr`, unless you have saved an approval for the repository.
+In a [script](scripting.md), `/commit` needs `--permission-mode bypass` or `auto`. So does `/pr`, unless you have saved an approval for the repository. With `auto` the reviewer has to allow it.
 
 To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools**.
 

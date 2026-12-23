@@ -85,7 +85,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   if (!item) return null;
   const { tr } = ctx;
   const current = resolveCatalogModel(overview, display(item.value));
-  const followsMain = key !== "llm.model" && key !== "llm.fallback_model";
+  const followsMain = !["llm.model", "llm.fallback_model", "llm.review_model"].includes(key);
   let advice: string | undefined;
   if (key === "llm.fallback_model" && main && current?.provider === main.provider) {
     advice = tr("web.models.same_provider", { provider: main.providerName });
@@ -97,6 +97,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   let empty = "";
   if (followsMain) empty = tr(fastDefault ? "web.models.same_as_memory" : "web.models.same_as_main");
   if (key === "llm.fallback_model") empty = tr("web.models.no_fallback");
+  if (key === "llm.review_model") empty = tr("web.models.small_of_provider");
   return ctx.row(key, {
     advice, problem: overview?.problems?.[key], showMenu: false, resetInControl: Boolean(empty),
     control: ({ label, stored, disabled, apply, actions }: ControlProps) => <ModelRolePicker

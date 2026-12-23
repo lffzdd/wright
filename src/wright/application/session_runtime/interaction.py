@@ -32,6 +32,8 @@ class UserPrompter(Protocol):
 class DeniedPrompter:
     """Fail closed when the host cannot collect an answer."""
 
+    attended = False
+
     def prompt_permission(
         self, permission_prompt: PermissionPrompt
     ) -> str:
@@ -61,6 +63,10 @@ class RoutedPrompter:
         self._fallback: UserPrompter = fallback or DeniedPrompter()
         self._origin: dict[str, Any] = {}
         self._cancelled: Callable[[], bool] | None = None
+
+    @property
+    def attended(self) -> bool:
+        return getattr(self._interaction if self._interaction is not None else self._fallback, "attended", True) is not False
 
     def with_origin(self, origin: dict[str, Any], *, cancelled: Callable[[], bool] | None = None) -> RoutedPrompter:
         """The same router, labelling each question with who asks (a child agent).

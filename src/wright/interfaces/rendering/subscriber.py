@@ -94,6 +94,7 @@ class RendererEventSubscriber:
                 display=payload.get("display"),
             )
             self.renderer.on_tool_result(call, result)
+            self._show_review(payload)
         elif event.type == "usage.request":
             self.renderer.on_usage(
                 payload.get("prompt_tokens"), payload.get("completion_tokens"),
@@ -138,6 +139,13 @@ class RendererEventSubscriber:
                 preview = preview[:77] + "..."
             self.renderer.on_system_notice(t("cli.interjected_preview", preview=preview))
 
+    def _show_review(self, payload: dict[str, Any], prefix: str = "") -> None:
+        """Say why ``auto`` let a call run. A blocked one says so in its error."""
+        audit = payload.get("permission_audit")
+        review = audit.get("review") if isinstance(audit, dict) else None
+        if isinstance(review, dict) and review.get("decision") == "allow":
+            self.renderer.on_system_notice(prefix + present(str(review.get("code")), review.get("params") or {}, fallback=""))
+
     def _project_child(self, event: UiEventEnvelope) -> None:
         payload = event.payload
         depth = _agent_depth(payload)
@@ -152,6 +160,7 @@ class RendererEventSubscriber:
             )
         elif event.type == "tool.finished":
             name = payload.get("name", "tool")
+            self._show_review(payload, prefix)
             if payload.get("ok"):
                 self.renderer.on_system_notice(
                     t("agent.child.ok", prefix=prefix, depth=depth, name=name)

@@ -139,6 +139,17 @@ _CATALOG: dict[str, CatalogModel] = {
 }
 
 
+# The small, quick model of each provider, for side work whose answer matters.
+_SMALL_MODELS = {
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-6-luna",
+    "google": "gemini-3.8-flash",
+    "deepseek": "deepseek-flash",
+    "zhipu": "glm-5.3-flash",
+    "qwen": "qwen3.8-flash",
+}
+
+
 class ModelRouteError(ValueError):
     """A model that cannot be reached with the current providers and keys."""
 
@@ -405,6 +416,16 @@ class ModelRouter:
         if known is not None and known.provider == provider_id and known.name == model:
             return model
         return f"{provider_id}/{model}"
+
+    def small_model(self, provider_id: str) -> str:
+        """The provider's small model if it can be used now, else ""."""
+        name = _SMALL_MODELS.get(provider_id, "")
+        listed = self.listed(provider_id)
+        if not name or not self.model_enabled(provider_id, name):
+            return ""
+        if listed and normalize_model_name(name) not in {normalize_model_name(item) for item in listed}:
+            return ""
+        return f"{provider_id}/{name}"
 
     def presets(self) -> tuple[str, ...]:
         """Catalog presets of every ready provider."""

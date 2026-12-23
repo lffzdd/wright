@@ -98,8 +98,8 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
             raise ValueError("mode must be agent, plan, or ask")
         return service.set_execution_policy(interaction_mode=action.argument)
     if action.name == "permission":
-        if action.argument not in {"default", "acceptEdits", "bypass", "plan"}:
-            raise ValueError("permission must be default, acceptEdits, bypass, or plan")
+        if action.argument not in {"default", "acceptEdits", "auto", "bypass", "plan"}:
+            raise ValueError("permission must be default, acceptEdits, auto, bypass, or plan")
         return service.set_execution_policy(permission_mode=action.argument)
     if action.name == "reference":
         if not action.argument:

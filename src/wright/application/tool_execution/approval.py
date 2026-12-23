@@ -30,6 +30,11 @@ class InteractiveApprovalHandler:
         self._prompter = prompter
         self._notify_phase = notify_phase
 
+    @property
+    def attended(self) -> bool:
+        """False when the prompter refuses everything because nobody is there (``wright -p``)."""
+        return getattr(self._prompter, "attended", True) is not False
+
     def scoped(
         self, *, notify_phase: PhaseNotifier | None, origin: dict[str, Any],
         cancelled: Callable[[], bool] | None = None,

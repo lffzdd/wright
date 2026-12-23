@@ -49,7 +49,7 @@ _OUTPUT_TAIL = 8_000
 _TITLE_SECONDS = 30.0
 _ENDED = frozenset({"completed", "failed", "cancelled"})
 _MODES = ("agent", "plan", "ask")
-_PERMISSION_MODES = ("default", "acceptEdits", "bypass")
+_PERMISSION_MODES = ("default", "acceptEdits", "auto", "bypass")
 
 Json = dict[str, Any]
 

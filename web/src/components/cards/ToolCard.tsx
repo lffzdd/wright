@@ -193,7 +193,7 @@ export const ToolCard = memo(function ToolCard({
         <ToolArg family={family} name={name} command={command} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
-          <ApprovalTag approval={approval} />
+          <ApprovalTag approval={approval} audit={audit} />
           {stopped && <span className="denied-pill">{tr("web.subagent.status.cancelled")}</span>}
           {phase === "failed" && code === null && !rejection && !stopped && !unrun
             && <span className="fail-pill">{tr("web.status.failed")}</span>}

@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ...core.paths import user_permission_settings_path
+from ...domain.policy.permission.auto_review import STOCK_ASK_RULES
 from ...domain.policy.permission.settings import PermissionRule, PermissionSettings
 from ..permission_transaction import (
     _ensure_directory,
@@ -33,12 +34,6 @@ _LEGACY_STOCK_DENY = frozenset({
     "shell(*git push*)",
     "http_request(http://*)",
 })
-_STOCK_ASK = (
-    "shell(rm *)",
-    "shell(sudo *)",
-    "shell(* sudo *)",
-    "shell(*git push*)",
-)
 # Command-text globs for filesystem root and home. These are not a path check:
 # expanded home paths and other absolute targets still need a later matcher.
 _STOCK_DENY = (
@@ -408,7 +403,7 @@ def _rewrite_legacy_stock_denies(data: dict) -> None:
         return
     if not ask and set(deny_keys) == _LEGACY_STOCK_DENY:
         permissions["deny"] = []
-        permissions["ask"] = list(_STOCK_ASK)
+        permissions["ask"] = list(STOCK_ASK_RULES)
         return
     kept = [item for item, key in zip(deny, deny_keys, strict=True) if key not in stock_deny]
     if len(kept) != len(deny):

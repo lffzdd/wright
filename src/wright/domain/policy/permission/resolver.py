@@ -13,6 +13,7 @@ from ...model.tool_names import SHELL
 from .approval import (
     ResolvedTarget,
 )
+from .auto_review import is_sensitive_file, reviewable_question
 from .hosts import normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
@@ -204,7 +205,7 @@ def _session_temp(call: _Call) -> _Outcome | None:
 # What each mode allows inside the session scope when no rule decided:
 # (modes, operations the call must stay within, reason, display code).
 _MODE_FALLBACK = (
-    (frozenset({"acceptEdits", "bypass"}), frozenset({"file_read", "file_write"}),
+    (frozenset({"acceptEdits", "auto", "bypass"}), frozenset({"file_read", "file_write"}),
      "Workspace editing is enabled", "permission.accept_edits"),
     # Durable writes (schedules, long-term memory) outlive this boundary, so
     # persistent_write is absent.
@@ -218,6 +219,11 @@ def _mode_fallback(call: _Call) -> _Outcome | None:
         return None
     # Modes remove confirmations inside a boundary; a host Shell has none.
     if "shell" in call.effective.operations and call.execution_mode == "host":
+        return None
+    if call.mode == "auto" and call.context is not None and any(
+        operation == "file_write" and is_sensitive_file(relative_to_root(path, call.context.session_origin) or path)
+        for path, operation in call.context.files
+    ):
         return None
     for modes, operations, reason, code in _MODE_FALLBACK:
         if call.mode in modes and call.effective.operations <= operations:
@@ -283,6 +289,18 @@ class PermissionPolicy:
             call = replace(call, effective=replace(access, operations=access.operations - _NETWORK))
         return call
 
+    def reviewable(self, reason_code: str, *, tool_name: str, subject: str, context: MatchContext | None,
+                   permission_mode: str | None) -> bool:
+        """Whether ``auto`` is in force and leaves this question to the reviewer."""
+        settings = self.settings
+        if (permission_mode or (settings.mode if settings is not None else "default")) != "auto":
+            return False
+        matched = tuple(
+            _rule_text(rule) for rule in (settings.ask if settings is not None else ())
+            if rule.matches(tool_name, subject, effect="ask", context=context)
+        )
+        return reviewable_question(reason_code, matched)
+
     def apply(
         self,
         access: ToolAccess,
@@ -327,6 +345,8 @@ class PreparedPermission:
     command_rule: bool = False
     # Programs of a compound command that still need a rule, one per program.
     missing_command_rules: tuple[PermissionRule, ...] = ()
+    # ``auto`` may have the reviewer answer this question instead of the user.
+    reviewable: bool = False
 
 class PermissionResolver:
     """Pure resource preparation and invocation authority construction."""
@@ -485,8 +505,11 @@ class PermissionResolver:
                 reason_code = "permission.user_interaction"
                 reason_params = {}
             source = "user_interaction"
+        reviewable = decision == "ask" and not subject.requires_user_interaction and self.policy.reviewable(
+            reason_code, tool_name=subject.name, subject=access_subject, context=context, permission_mode=permission_mode,
+        )
 
-        return PreparedPermission(arguments, effective_access, resolved, fixed_cwd, identity, scope, remember_rule, decision, reason, source, reason_code, _pairs(reason_params), executable or "", executable_target, any(rule.kind == "command" and rule.matches(subject.name, access_subject, context=context) for rule in all_rules), missing_command_rules)
+        return PreparedPermission(arguments, effective_access, resolved, fixed_cwd, identity, scope, remember_rule, decision, reason, source, reason_code, _pairs(reason_params), executable or "", executable_target, any(rule.kind == "command" and rule.matches(subject.name, access_subject, context=context) for rule in all_rules), missing_command_rules, reviewable)
 
     def _resolve_targets(
         self,
@@ -646,6 +669,13 @@ def _matches(rules, tool_name: str, subject: str, *, effect: str, context: Match
         rule.matches(tool_name, subject, effect=effect, context=context)
         for rule in rules
     )
+
+
+def _rule_text(rule: PermissionRule) -> str:
+    """How the user's file writes a command rule; "" for rules that cannot be Wright's stock ones."""
+    if rule.kind != "shell" or rule.lifetime == "project":
+        return ""
+    return f"{rule.tool_name}({rule.subject_glob or rule.pattern})"
 
 
 def _subject_from_arguments(arguments: dict) -> str:

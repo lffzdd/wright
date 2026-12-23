@@ -50,6 +50,11 @@ export type PermissionAudit = {
   reason_code?: string; source?: string; decision?: string; decided_at?: number; read_only?: boolean;
   /** The answer also saved a rule. */
   remembered?: boolean;
+  /** What the reviewer model of auto mode said, when it was asked. */
+  review?: {
+    decision: "allow" | "block" | "ask"; code: string; params?: Record<string, string>;
+    category?: string; reason?: string; risk?: string; authorization?: string; model?: string; seconds?: number;
+  };
 };
 
 export type ToolState = {

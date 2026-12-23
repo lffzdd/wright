@@ -38,6 +38,12 @@ sessions.
 | `llm.context_limits` | list of `model=tokens` | empty | `WRIGHT_CONTEXT_LIMITS` (comma-separated) | yes |
 | `llm.memory_model` | string | empty (uses `llm.model`) | `OPENAI_MEMORY_MODEL` | yes |
 | `llm.models` | list of strings | empty (presets of ready providers) | `WRIGHT_MODELS` (comma-separated) | no |
+| `llm.review_model` | string | empty (small model of the session's provider) | `WRIGHT_REVIEW_MODEL` | no |
+| `auto_mode.environment` | list of sentences | empty | `WRIGHT_AUTO_MODE_ENVIRONMENT` (comma-separated) | no |
+| `auto_mode.allow` | list of sentences | empty | `WRIGHT_AUTO_MODE_ALLOW` (comma-separated) | no |
+| `auto_mode.block` | list of sentences | empty | `WRIGHT_AUTO_MODE_BLOCK` (comma-separated) | no |
+| `auto_mode.never` | list of sentences | empty | `WRIGHT_AUTO_MODE_NEVER` (comma-separated) | no |
+| `auto_mode.timeout` | integer ≥ 5 (seconds) | 45 | `WRIGHT_AUTO_MODE_TIMEOUT` | no |
 | `llm.prices` | list of `model=input/output[/cache_read]` | empty | `WRIGHT_MODEL_PRICES` (comma-separated) | no |
 | `llm.model_list_refresh_hours` | integer ≥ 0 | 24 (0: only on Refresh) | `WRIGHT_MODEL_LIST_REFRESH_HOURS` | no |
 | `session.auto_title` | boolean | true | `WRIGHT_AUTO_TITLE` | no |
@@ -109,6 +115,11 @@ when it starts.
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
+`llm.review_model` and `auto_mode.*` steer the reviewer of the `auto` permission
+mode (see [permissions.md](permissions.md#自动审查模式auto)). They are read again for every review, so
+a change counts at once. All of them are user-only: a repository must not choose
+who reviews its commands or what is let through. A damaged `auto_mode.block` or
+`auto_mode.never` is an error instead of an empty list.
 `tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` caps retained output.
 

@@ -107,6 +107,14 @@ when the provider is ready. The `llm.models` override still takes precedence.
 A session stores what was picked. The API only ever sees the name without
 the provider prefix.
 
+The reviewer of the `auto` permission mode uses `llm.review_model`. Without one it
+uses `ModelRouter.small_model` of the provider the session is on (the table
+`_SMALL_MODELS` in `catalog.py`), so the conversation goes to no new company and a
+ChatGPT sign-in is enough. A provider without an entry, or whose fetched list lacks
+the model, is reviewed by the session's own model, which is also tried when the
+small one fails. `composition/auto_review.py` makes both clients as copies of the
+session's client: usage ledger, prices and the monthly budget apply to them.
+
 ## Model lists
 
 A list is fetched:

@@ -47,3 +47,20 @@ it("is plain text when no call in the conversation is its own", () => {
   show([answer("ask-4", "shell")]);
   expect(screen.getByRole("listitem").querySelector("button")).toBeNull();
 });
+
+it("shows what the reviewer of auto mode decided, and why", () => {
+  const reviewed = (id: string, decision: "allow" | "block", reason: string): TimelineItem => ({
+    ...shell, id, call_id: id, phase: decision === "allow" ? "succeeded" : "failed",
+    result: { ok: decision === "allow", permission_audit: {
+      decision: decision === "allow" ? "allow" : "deny", source: "auto_review", decided_at: 1,
+      review: { decision, code: decision === "allow" ? "permission.auto_allowed" : "permission.auto_blocked", params: { reason }, reason },
+    } },
+  });
+  show([reviewed("a", "allow", "runs the tests"), reviewed("b", "block", "deletes the backups")]);
+  const [first, second] = screen.getAllByRole("listitem").map((row) => row.textContent)
+    .sort((a, b) => Number(a?.includes("backups")) - Number(b?.includes("backups")));
+  expect(first).toContain("Allowed by auto review");
+  expect(first).toContain("runs the tests");
+  expect(second).toContain("Blocked by the auto reviewer: deletes the backups");
+  expect(second).not.toContain("Allowed by auto review");
+});

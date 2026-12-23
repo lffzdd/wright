@@ -164,6 +164,9 @@ def result_content(name: str, arguments: Json, result: Json, cwd: Path) -> list[
     parts: list[Json] = []
     if not result.get("ok") and result.get("err"):
         parts.append(text_content(clip(tool_error_text(result, fallback=str(result["err"])))))
+    review = (result.get("permission_audit") or {}).get("review") or {}
+    if review.get("decision") == "allow":
+        parts.append(text_content(present(str(review.get("code")), review.get("params") or {}, fallback="")))
     output = _output(result.get("data"))
     if output:
         parts.append(text_content(fenced(clip(output))))

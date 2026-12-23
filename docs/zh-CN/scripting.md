@@ -18,7 +18,8 @@ wright -p "用什么命令运行测试？只回答命令。"
 |---|---|
 | `default` | 读取文件和部分只读命令 |
 | `acceptEdits` | 以上各项，加上项目内的文件编辑 |
-| `bypass` | 以上各项，加上沙箱里的命令 |
+| `auto` | 项目内的文件编辑，以及[审查模型](permissions.md#自动审查)放行的操作；它拦下或拿不准的一律拒绝 |
+| `bypass` | `acceptEdits` 的范围，加上沙箱里的命令 |
 
 这个模式不会随会话保存，之后继续这个会话时照常询问。和 Web 控制台不同，这里的 `bypass` 不会附带联网权限，命令只能访问已保存规则允许的主机。以计划模式保存的会话仍然只读。
 
@@ -30,7 +31,7 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 
 ## 读取结果
 
-`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。
+`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。被 `auto` 的审查模型拦下的条目还带有 `reason`。
 
 `error` 是给人看的说明，使用界面语言。脚本请检查固定不变的 `error_code`，例如 `error.key_refused`、`error.model_unreachable` 或 `error.session_not_found`。其他错误的 `error_code` 为空。
 

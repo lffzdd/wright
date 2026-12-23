@@ -229,6 +229,8 @@ class PermissionResolution:
     prompt: PermissionPrompt | None = None
     reason_code: str = ""
     reason_params: tuple[tuple[str, str], ...] = ()
+    # What the reviewer of ``auto`` said about this call, when it was asked.
+    review: Mapping[str, object] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "final_arguments", MappingProxyType(dict(self.final_arguments)))

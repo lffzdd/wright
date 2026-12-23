@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
+from ...domain.model.session.user_text import ATTACHED_CONTENT_HEADER
 from ..i18n import t
 from .connection import INVALID_PARAMS, RpcError
 from .updates import clip, fenced
@@ -73,7 +74,7 @@ def read_prompt(params: Json, root: Path) -> tuple[str, list[tuple[str, bytes]]]
     if attached:
         # Wright captures files named as @[path]. Only the person's own text may ask for that.
         content = "\n\n".join(attached).replace("@[", "@ [")
-        prompt = f"{prompt}\n\n{t('acp.context')}\n\n{content}"
+        prompt = f"{prompt}\n\n{ATTACHED_CONTENT_HEADER}\n{t('acp.context')}\n\n{content}"
     if not prompt and not images:
         raise invalid("prompt is empty")
     return prompt, images

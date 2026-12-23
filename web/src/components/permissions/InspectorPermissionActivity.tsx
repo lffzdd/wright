@@ -2,16 +2,18 @@ import { Icon, type IconName } from "../ui/Icon";
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import type { Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
-import { permissionTarget } from "../cards/PermissionRecord";
+import { permissionTarget, reviewReason } from "../cards/PermissionRecord";
 import { subagentCard, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
 import { Switch } from "../panels/capability";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { PermissionApproval } from "./approval";
 
-type Decision = "pending" | "allow" | "always" | "deny" | "abort" | "rule" | "readonly" | "auto";
+type Decision = "pending" | "allow" | "always" | "deny" | "abort" | "rule" | "readonly" | "auto" | "reviewed";
 type Filter = "all" | "asked" | "denied";
 type DecisionRow = {
   id: string; tool: string; target: string; decision: Decision; rule?: string; timestamp?: number; asked?: boolean;
+  /** What the reviewer of auto mode said. */
+  reason?: string;
   /** The tool call it decided, once known. */
   callId?: string;
   /** The subagent that asked: its call is a step in that subagent's card, not in the conversation. */
@@ -21,11 +23,11 @@ type ShowCall = (callId: string, agentTaskId?: string) => void;
 
 const ICONS: Record<Decision, IconName> = {
   pending: "clock", allow: "check", always: "check", deny: "x", abort: "x",
-  rule: "shieldCheck", readonly: "eye", auto: "shieldCheck",
+  rule: "shieldCheck", readonly: "eye", auto: "shieldCheck", reviewed: "shieldCheck",
 };
 const TONES: Record<Decision, string> = {
   allow: "user", always: "user", deny: "deny", abort: "muted",
-  rule: "ok", readonly: "muted", auto: "ok", pending: "wait",
+  rule: "ok", readonly: "muted", auto: "ok", reviewed: "ok", pending: "wait",
 };
 const FILTERS: Filter[] = ["all", "asked", "denied"];
 
@@ -58,6 +60,7 @@ function LogRow({ row, onOpen }: { row: DecisionRow; onOpen?: () => void }) {
       <span className="pl-why">
         {tr(`web.permissions.log.${row.decision}`)}
         {row.rule && <> · <code>{row.rule}</code></>}
+        {row.reason && <> · {row.reason}</>}
       </span>
     </span>
     {row.timestamp && <span className="pl-time">
@@ -91,9 +94,11 @@ function decision(item: TimelineItem): DecisionRow | undefined {
     let outcome: Decision = "auto";
     if (audit.decision !== "allow") outcome = "deny";
     else if (asked) outcome = audit.remembered || item.approval === "always" ? "always" : "allow";
+    else if (audit.source === "auto_review") outcome = "reviewed";
     else if (audit.source === "rule_config") outcome = "rule";
     else if (audit.read_only) outcome = "readonly";
-    return { ...row, decision: outcome, timestamp: audit.decided_at, asked, rule: permission?.rule };
+    return { ...row, decision: outcome, timestamp: audit.decided_at, asked, rule: permission?.rule,
+      reason: reviewReason(audit) };
   }
   if (item.approval) return { ...row, decision: item.approval, asked: true };
   if (permission?.decision === "deny") return { ...row, decision: "deny" };

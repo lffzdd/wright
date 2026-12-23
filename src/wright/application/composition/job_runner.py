@@ -49,6 +49,7 @@ from ..scheduling.scheduler import JobScheduler
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
+from .auto_review import auto_reviewer
 from .memory_assembly import assemble_memory_service
 
 logger = get_logger(__name__)
@@ -358,6 +359,11 @@ def launch_job_run(
     )
     child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
     child_session.authorization.bind_parent(root_session.authorization if root_session is not None else None)
+    # Nobody is there to ask. In auto mode the reviewer alone decides, and what
+    # it would leave to the user does not run.
+    permission_workflow.reviewer = auto_reviewer(
+        lambda: child_session, run_llm, project_root=child_session.project_root, scheduled=True,
+    )
     child_session.control_plane = control
     child_session.agent_task_id = record.id
     child_session.agent_root_turn_id = root_turn_id

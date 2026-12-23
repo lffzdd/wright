@@ -20,13 +20,14 @@ import { PermissionGrantManualAdd } from "./PermissionGrantManualAdd";
 export { PermissionGrantManualAdd, PermissionGrants, ResourceOperations, SandboxStatusCard, describeGrant };
 export type { PolicyRuleRow };
 
-const MODES = ["default", "acceptEdits", "bypass"] as const;
+const MODES = ["default", "acceptEdits", "auto", "bypass"] as const;
 
 type Decision = "allow" | "ask" | "deny";
 
 function modeIcon(mode: string): IconName {
   if (mode === "bypass") return "shieldCheck";
   if (mode === "acceptEdits") return "zap";
+  if (mode === "auto") return "eye";
   if (mode === "plan") return "compass";
   return "shield";
 }
@@ -150,7 +151,8 @@ export function PermissionsPanel({
   const networkHint = networkToggle ? tr("web.glance.network_enable_hint") : undefined;
   const policyRules = collectPolicyRules(grants);
   const modeHelp = tr(mode === "bypass" && execution === "host" ? "web.execution.host_bypass" : `web.perm_help.${mode}`);
-  const hasNotices = mode === "bypass" || Boolean(networkNotice) || readOnly || Boolean(error) || sandboxNeedsAttention;
+  const explained = mode === "bypass" || mode === "auto";
+  const hasNotices = explained || Boolean(networkNotice) || readOnly || Boolean(error) || sandboxNeedsAttention;
   return <div className="permissions-panel">
     <section className="perm-section perm-execution pm-card">
       <div className="pm-row"><Icon name={modeIcon(mode)} size={14} />
@@ -176,7 +178,7 @@ export function PermissionsPanel({
       </div>
     </section>
     {hasNotices && <div className="pm-notices">
-      {mode === "bypass" && <p className="hint perm-mode-help">{modeHelp}</p>}
+      {explained && <p className="hint perm-mode-help">{modeHelp}</p>}
       {networkNotice && <p className="hint pm-notice">{networkNotice}</p>}
       {readOnly && <p className="hint pm-notice">{tr("web.perm_locked", { mode: tr(`web.mode.${interactionMode}`) })}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}

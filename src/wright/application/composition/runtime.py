@@ -97,6 +97,7 @@ from ..session_runtime.publisher import EventPublisher
 from ..skills import EnabledSkills
 from ..tool_execution.approval import InteractiveApprovalHandler
 from ..tool_execution.capabilities import assemble_tool_capabilities
+from .auto_review import auto_reviewer
 from .capabilities import local_permission_service
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
@@ -806,6 +807,9 @@ def assemble_runtime(
 
     permission_workflow = _approval_workflow(
         _is_interactive(interaction_broker, prompter), user_prompter, event_renderer
+    )
+    permission_workflow.reviewer = auto_reviewer(
+        lambda: session_state, llm_client, project_root=project_root, notify=event_renderer.on_system_notice,
     )
 
     # 给主 Agent 装上"基础工具 + spawn_agent"的分层工具集:depth=0 是主 Agent,

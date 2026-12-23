@@ -3,7 +3,7 @@ import { present, useT } from "../../i18n";
 import type { ApprovalDecision, Interaction, PermissionAudit } from "../../types";
 
 /** How a call was decided, when that is worth saying: the person answered, or it was refused without asking. */
-export type Approval = ApprovalDecision | "auto_deny";
+export type Approval = ApprovalDecision | "auto_deny" | "reviewed";
 
 const LABEL: Record<Approval, string> = {
   allow: "web.perm_done.allow",
@@ -11,6 +11,7 @@ const LABEL: Record<Approval, string> = {
   deny: "web.perm_done.deny",
   abort: "web.perm_done.cancel",
   auto_deny: "web.perm_done.auto_deny",
+  reviewed: "web.perm_done.reviewed",
 };
 
 type Refusal = { decision?: unknown; reason?: string; reason_code?: string; reason_params?: Record<string, string> };
@@ -27,6 +28,7 @@ export function approvalOf(
   audit: PermissionAudit | undefined, stamped: ApprovalDecision | undefined, refused: boolean,
 ): Approval | undefined {
   if (refused) return !audit || audit.source === "approval" ? "deny" : "auto_deny";
+  if (audit?.source === "auto_review" && audit.decision === "allow") return "reviewed";
   if (audit?.source !== "approval") return stamped;
   // Not allowed and not refused: the question was withdrawn before anyone answered it.
   if (audit.decision !== "allow") return "abort";
@@ -35,14 +37,20 @@ export function approvalOf(
 
 const isRefusal = (approval: Approval) => approval === "deny" || approval === "auto_deny";
 
+/** What the reviewer of auto mode said about a call, or nothing. */
+export function reviewReason(audit: PermissionAudit | undefined): string {
+  const review = audit?.review;
+  return review ? present(review.code, review.params, review.reason ?? "") : "";
+}
+
 /** The decision on a call's own card. */
-export function ApprovalTag({ approval }: { approval?: Approval }) {
+export function ApprovalTag({ approval, audit }: { approval?: Approval; audit?: PermissionAudit }) {
   const tr = useT();
   if (!approval) return null;
   let tone = "ok";
   if (isRefusal(approval)) tone = "deny";
   else if (approval === "abort") tone = "muted";
-  return <span className="approval-tag" data-tone={tone}>
+  return <span className="approval-tag" data-tone={tone} title={reviewReason(audit) || undefined}>
     {tone === "ok" ? <ShieldCheck size={12} aria-hidden="true" /> : <X size={12} aria-hidden="true" />}
     {tr(LABEL[approval])}
   </span>;

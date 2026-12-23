@@ -35,6 +35,8 @@ def test_handshake_and_streamed_answer(acp):
     assert {option["id"]: option["currentValue"] for option in opened["configOptions"]} == {
         "mode": "agent", "permission": "default", "model": "fake-model",
     }
+    permission = next(option for option in opened["configOptions"] if option["id"] == "permission")
+    assert [item["value"] for item in permission["options"]] == ["default", "acceptEdits", "auto", "bypass"]
     commands = client.until(lambda m: "availableCommands" in m.get("params", {}).get("update", {}))
     assert "compact" in [item["name"] for item in commands["params"]["update"]["availableCommands"]]
 

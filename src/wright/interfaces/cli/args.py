@@ -31,7 +31,7 @@ def parse_cli_args() -> argparse.Namespace:
     once.add_argument("-p", "--prompt", metavar="TEXT", default=None, help=t("cli.help.prompt"))
     once.add_argument("--output", choices=("text", "json", "stream-json"), default="text", help=t("cli.help.output"))
     once.add_argument(
-        "--permission-mode", choices=("default", "acceptEdits", "bypass"), default=None,
+        "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
         help=t("cli.help.permission_mode"),
     )
     once.add_argument("--max-steps", type=int, default=None, metavar="N", help=t("cli.help.max_steps"))

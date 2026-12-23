@@ -53,7 +53,7 @@ def permission_mode_of(session: object | None) -> str | None:
     if session is None:
         return None
     value = session.authorization.permission_mode
-    if value in {"default", "acceptEdits", "bypass", "plan"}:
+    if value in {"default", "acceptEdits", "auto", "bypass", "plan"}:
         return value
     return None
 

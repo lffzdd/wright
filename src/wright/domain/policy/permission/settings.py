@@ -20,8 +20,8 @@ from ...model.tool_names import (
 from .hosts import format_authority, host_matches, is_private_literal, normalize_host
 from .scope import path_module
 
-PermissionMode = Literal["default", "acceptEdits", "bypass", "plan"]
-_VALID_MODES = ("default", "acceptEdits", "bypass", "plan")
+PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
+_VALID_MODES = ("default", "acceptEdits", "auto", "bypass", "plan")
 _NETWORK_TOOLS = frozenset({"http_request", "web_fetch"})
 # Host rules bind every channel that names a host: HTTP tools and Shell egress.
 HOST_RULE_TOOLS = frozenset({*_NETWORK_TOOLS, SHELL})

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
@@ -131,6 +131,18 @@ describe("composer input", () => {
     expect(permission.getAttribute("title")).toMatch(/authorized directories|已授权目录/);
     expect(screen.getByText("model-a")).toBeTruthy();
     expect(screen.getByText("meter")).toBeTruthy();
+  });
+
+  it("offers auto review and says that it can be wrong", async () => {
+    const onPolicy = vi.fn(async () => undefined);
+    render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={() => undefined}
+      submit={async () => "accepted"} cancel={async () => undefined} running={false}
+      currentModel="model-a" permissionMode="default" onPolicy={onPolicy} />);
+    fireEvent.click(screen.getByRole("button", { name: /permission mode|权限模式/i }));
+    const row = screen.getByText("Auto review").closest("button")!;
+    expect(row.textContent).toMatch(/can be wrong/i);
+    fireEvent.click(row);
+    await waitFor(() => expect(onPolicy).toHaveBeenCalledWith(expect.objectContaining({ permission_mode: "auto" })));
   });
 
   it("puts a mode icon on each Agent / Plan / Ask row", () => {

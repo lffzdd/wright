@@ -11,7 +11,7 @@ from typing import Literal
 from ...policy.permission.settings import PermissionRule
 
 InteractionMode = Literal["agent", "plan", "ask"]
-PermissionMode = Literal["default", "acceptEdits", "bypass", "plan"]
+PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
 
 
 @dataclass(frozen=True)
@@ -80,11 +80,12 @@ class SessionAuthorization:
         if permission_mode is not None and permission_mode not in {
             "default",
             "acceptEdits",
+            "auto",
             "bypass",
             "plan",
         }:
             raise ValueError(
-                "permission_mode must be default, acceptEdits, bypass, or plan"
+                "permission_mode must be default, acceptEdits, auto, bypass, or plan"
             )
         if interaction_mode not in {"agent", "plan", "ask"}:
             raise ValueError("interaction_mode must be agent, plan, or ask")
