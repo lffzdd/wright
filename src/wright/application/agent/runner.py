@@ -29,7 +29,7 @@ from ..tool_execution.capabilities import (
     CapabilityAssembly,
     assemble_tool_capabilities,
 )
-from .components import AgentComponents, PreparedTools
+from .components import AgentComponents, PreparedTools, ToolSource
 from .context import ContextBudgetExceeded
 from .interjections import InterjectionInbox, deliver_interjections
 from .model_turn import ModelTurnRunner
@@ -84,6 +84,7 @@ class Agent:
         project_instructions: str = "",
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
+        tool_source: ToolSource | None = None,
     ):
         self.llm = llm
         self.session_state = session_state
@@ -124,7 +125,9 @@ class Agent:
         self.max_consecutive_invalid = max_consecutive_invalid
         self.profile = prepared.profile
         self.capabilities = prepared.capabilities
+        self._prepared = prepared
         self._schema_tools = prepared.tools
+        self._tool_source = tool_source
 
         self.cancellation = components.cancellation
         self.context_builder = components.context_builder
@@ -144,6 +147,7 @@ class Agent:
             session_state,
             skills=skills,
             schema_tools=self._schema_tools,
+            tool_source=tool_source,
         )
         self._model_turn = ModelTurnRunner(
             llm,
@@ -156,7 +160,7 @@ class Agent:
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
             render_system_prompt=lambda: render_system_prompt(
-                prepared, memory, role_instruction, project_instructions,
+                self._prepared, memory, role_instruction, project_instructions,
                 environment=environment,
                 skill_catalog=self._prompt_manager.skill_catalog_section(),
             ),
@@ -201,6 +205,16 @@ class Agent:
         result = self._model_turn.compact(instructions)
         self._checkpoint()
         return result
+
+    def _refresh_tools(self) -> None:
+        """Take up tools that changed since the last request. Never during one."""
+        prepared = self._tool_source.changed() if self._tool_source is not None else None
+        if prepared is None:
+            return
+        self._prepared = prepared
+        self.capabilities = prepared.capabilities
+        self._schema_tools = self._prompt_manager.schema_tools = prepared.tools
+        self.tool_dispatcher.replace_tools(prepared.tools, prepared.capabilities)
 
     def _run_turn(
         self,
@@ -739,6 +753,7 @@ class Agent:
         for _ in range(max_steps):
             if self._stop_if_cancelled(record_memory=record_memory):
                 return None
+            self._refresh_tools()
             reminders = self._ephemeral_reminders()
             transient = sum(
                 estimate_message_tokens(message) for message in reminders

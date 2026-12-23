@@ -81,9 +81,10 @@ class ApplicationHost:
         self.store = store
         self.llm = copy(llm)
         self.base_tools = tuple(base_tools)
-        self._host_tools = self.base_tools
         # Durable work must never borrow the Session's MCP manager: closing a
         # browser session tears that manager down while this host may live on.
+        # It connects at the first durable run, so a project without one does
+        # not run every server twice.
         self.mcp_manager = McpManager(list(mcp_configs), artifact_store=artifact_store)
         self.artifact_store = artifact_store
         self.permission_service = permission_service.for_background_execution()
@@ -202,7 +203,7 @@ class ApplicationHost:
 
     def start(self) -> None:
         try:
-            # Keep new source registrations behind MCP/lock initialization.
+            # Keep new source registrations behind lock initialization.
             # Scheduler threads may start here, but cannot claim until this
             # lock is released with the host fully assembled.
             with self._lock:
@@ -211,7 +212,6 @@ class ApplicationHost:
                 if self._state != "new":
                     raise RuntimeError("application host cannot be restarted after close")
                 self._acquire_project_lock()
-                self._host_tools = (*self.base_tools, *self.mcp_manager.start())
                 self._event_thread = threading.Thread(
                     target=self._forward_events, name="wright-application-events", daemon=True
                 )
@@ -309,7 +309,7 @@ class ApplicationHost:
                 control_plane=self.control_plane,
                 scheduler=scheduler,
                 llm=self.llm,
-                base_tools=self._host_tools,
+                base_tools=(*self.base_tools, *self.mcp_manager.start()),
                 permission_service=self.permission_service,
                 background_runtime=self.background,
                 services=replace(

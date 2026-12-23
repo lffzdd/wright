@@ -1,0 +1,97 @@
+"""Start real MCP servers for tests; see ``server.py`` for their faults."""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from wright.domain.model.tool_runtime import ToolRuntime
+from wright.infrastructure.tools.mcp_client import McpManager, McpServerConfig
+
+SERVER = Path(__file__).with_name("server.py")
+
+
+def local(name: str = "s", *faults: str, **options) -> McpServerConfig:
+    return McpServerConfig(name, command=sys.executable, args=[str(SERVER), *faults], **options)
+
+
+def script(code: str, name: str = "s", **options) -> McpServerConfig:
+    """A program that is not a real server."""
+    return McpServerConfig(name, command=sys.executable, args=["-c", code], **options)
+
+
+@contextmanager
+def running(*configs: McpServerConfig, wait: float | None = None, **options):
+    manager = McpManager(list(configs), **options)
+    try:
+        manager.start(wait)
+        yield manager
+    finally:
+        manager.shutdown()
+
+
+def call(manager: McpManager, tool: str, arguments: dict | None = None, runtime: ToolRuntime | None = None):
+    found = {item.name: item for item in manager.tools()}[f"mcp__{tool}"]
+    return found.call(arguments or {}, runtime or ToolRuntime())
+
+
+def rows(manager: McpManager) -> dict[str, dict]:
+    return {row["name"]: row for row in manager.servers()}
+
+
+def until(met, timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if met():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def seen(log: Path) -> list[str]:
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+def pids(log: Path) -> list[int]:
+    return [int(line.split()[1]) for line in seen(log) if line.startswith("pid ")]
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@contextmanager
+def web_server(kind: str, port: int, *faults: str):
+    """An HTTP or SSE server in its own process; yields the process so a test can kill it."""
+    process = subprocess.Popen([sys.executable, str(SERVER), f"--{kind}", str(port), *faults])
+    try:
+        def listening() -> bool:
+            with socket.socket() as probe:
+                probe.settimeout(0.2)
+                return probe.connect_ex(("127.0.0.1", port)) == 0
+
+        assert until(listening, 15), "the test server did not start"
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def remote(kind: str, port: int, name: str = "s", **options) -> McpServerConfig:
+    path = "mcp" if kind == "http" else "sse"
+    return McpServerConfig(name, transport=kind, url=f"http://127.0.0.1:{port}/{path}", **options)

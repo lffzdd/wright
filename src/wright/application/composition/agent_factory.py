@@ -20,6 +20,7 @@ from ..agent.assembly import (
     ensure_system_prompt,
     prepare_model_tools,
 )
+from ..agent.components import ToolSource
 from ..agent.runner import Agent
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -66,6 +67,7 @@ def create_agent(
     project_instructions: str | None = None,
     request_log: RequestLog | None = None,
     summary_at: float | None = None,
+    tool_source: ToolSource | None = None,
 ) -> Agent:
     """Prepare tools, the system prompt, and events, then build an Agent.
 
@@ -131,6 +133,7 @@ def create_agent(
         project_instructions=project_instructions,
         request_log=request_log,
         summary_at=summary_at,
+        tool_source=tool_source,
     )
     bind_root_checkpoint(agent)
     return agent

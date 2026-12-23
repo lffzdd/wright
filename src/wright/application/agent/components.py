@@ -6,6 +6,7 @@ Neither side imports the other through this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol
 
 from ...domain.model.agent import AgentProfile, CapabilitySnapshot
 from ...domain.model.tool_definition import Tool
@@ -23,6 +24,18 @@ class PreparedTools:
     tools: list[Tool]
     schemas: list[dict]
     names: dict[str, str]
+
+
+class ToolSource(Protocol):
+    """Tools that can change while the agent runs, such as those of MCP servers."""
+
+    def changed(self) -> PreparedTools | None:
+        """The whole new tool list, or None when nothing changed since the last call."""
+        ...
+
+    def unavailable(self) -> list[tuple[str, str]]:
+        """Configured servers whose tools are missing now, with their status."""
+        ...
 
 
 @dataclass
