@@ -27,6 +27,7 @@ from ...core.file_lock import FileLock
 from ...core.git import git_command
 from ...core.paths import session_dir
 from ...domain.model.workspace.review import ChangeHead, disposition, preflight
+from . import known_files
 from .change_lock import workspace_change_lock
 
 MAX_BLOB_BYTES = 1_000_000
@@ -135,7 +136,7 @@ class SessionChangeJournal:
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
                        tool_name: str) -> None:
         with self._lock:
-            self._apply_delta(before, self._snapshot(), call_id=call_id, tool_name=tool_name)
+            self._apply_delta(before, self._snapshot(before), call_id=call_id, tool_name=tool_name)
 
     def hold(self, command_id: str, before: dict[str, dict[str, Any]], *, call_id: str) -> None:
         with self._lock:
@@ -168,6 +169,7 @@ class SessionChangeJournal:
             # Review needs actual current bytes for owned/diagnostic paths,
             # not a repeated full-repository capture on every UI refresh.
             current = {path: self._read_path(path) for path in set(heads) | set(preexisting)}
+            git_head = self._git_head()
             changes: list[dict[str, Any]] = []
             for path, raw in sorted(heads.items()):
                 info = current.get(path) or self._read_path(path)
@@ -176,8 +178,8 @@ class SessionChangeJournal:
                 if raw.get("ownership_conflict") or (raw.get("after_mode") is not None and info.get("mode") != raw["after_mode"]):
                     live = "conflict"
                 details = self._patch_details(path, raw)
-                committed = self._committed(path, raw, info)
-                contains_committed = bool(raw.get("contains_committed_edits") or self._crosses_commit(path, raw))
+                committed = self._committed(path, raw, info, git_head)
+                contains_committed = bool(raw.get("contains_committed_edits") or self._crosses_commit(path, raw, git_head))
                 unknown_commit_base = "commit_base" not in raw and "recorded_head" not in raw
                 reason = ""
                 if info.get("unsupported"):
@@ -391,7 +393,7 @@ class SessionChangeJournal:
             row["reason"] = str(current["unsupported"])
         elif now != _call_token(tail[-1], "after") or not steps_join:
             row["reason"] = "Changed outside this conversation as well; restoring would lose those edits."
-        elif self._crosses_commit(path, {"commit_base": tail[0].get("head")}):
+        elif self._crosses_commit(path, {"commit_base": tail[0].get("head")}, self._git_head()):
             row["reason"] = "Already committed."
         elif current.get("binary") or current.get("truncated"):
             row["reason"] = "Binary or large files are not kept for undo."
@@ -505,6 +507,17 @@ class SessionChangeJournal:
                      after: bytes | None, call_id: str, tool_name: str,
                      before_info: dict[str, Any] | None = None,
                      after_info: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            state = self._load()
+            self._record_in(state, relative, kind=kind, before=before, after=after, call_id=call_id,
+                            tool_name=tool_name, before_info=before_info, after_info=after_info)
+            self._save(state)
+
+    def _record_in(self, state: dict[str, Any], relative: str, *, kind: str, before: bytes | None,
+                   after: bytes | None, call_id: str, tool_name: str,
+                   before_info: dict[str, Any] | None = None,
+                   after_info: dict[str, Any] | None = None, git_head: str | None = None) -> None:
+        """Add one file's change to ``state``; the caller saves it. ``git_head`` is HEAD now, when already known."""
         self._target(relative)
         call_id = self._owner_call or call_id
         with self._lock:
@@ -516,7 +529,6 @@ class SessionChangeJournal:
             after_sha = new.get("sha256", after_sha)
             before_ok = before_ok and (not old.get("exists", kind != "add") or before is not None)
             after_ok = after_ok and (not new.get("exists", kind != "delete") or after is not None)
-            state = self._load()
             if not state.get("baseline_ready"):
                 state["baseline"] = {path: info["sha256"] for path, info in self._snapshot().items()}
                 state["baseline"][relative] = before_sha
@@ -524,7 +536,10 @@ class SessionChangeJournal:
                 state["version"] = 2
             heads = state.setdefault("heads", {})
             previous = heads.get(relative)
-            contains_committed = bool(previous and (previous.get("contains_committed_edits") or self._committed(relative, previous, old)))
+            if git_head is None:
+                git_head = self._git_head()
+            recorded_head = old.get("head_commit", git_head)
+            contains_committed = bool(previous and (previous.get("contains_committed_edits") or self._committed(relative, previous, old, git_head)))
             first_before = previous.get("before_sha256") if previous else before_sha
             first_exists = previous.get("before_exists", first_before is not None) if previous else old.get("exists", kind != "add")
             after_exists = new.get("exists", kind != "delete")
@@ -538,40 +553,48 @@ class SessionChangeJournal:
                 "after_mode": new.get("mode"),
                 "binary": bool(old.get("binary") or new.get("binary") or (previous or {}).get("binary")),
                 "truncated": bool(old.get("truncated") or new.get("truncated") or (previous or {}).get("truncated")),
-                "recorded_head": old.get("head_commit", self._git_head()),
-                "commit_base": (previous or {}).get("commit_base", (previous or {}).get("recorded_head", old.get("head_commit", self._git_head()))),
+                "recorded_head": recorded_head,
+                "commit_base": (previous or {}).get("commit_base", (previous or {}).get("recorded_head", recorded_head)),
                 "contains_committed_edits": contains_committed,
                 "ownership_conflict": bool((previous or {}).get("ownership_conflict") or (previous and previous.get("after_sha256") != before_sha)),
                 "calls": [*(previous.get("calls", []) if previous else []),
                           {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha,
                            "after_exists": after_exists, "after_mode": new.get("mode"),
                            "before_sha256": before_sha, "before_exists": old.get("exists", kind != "add"),
-                           "before_mode": old.get("mode"), "head": old.get("head_commit", self._git_head())}],
+                           "before_mode": old.get("mode"), "head": recorded_head}],
             }
-            self._save(state)
 
     def _apply_delta(self, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
                      *, call_id: str, tool_name: str) -> None:
         recorded = getattr(before, "recorded", {})
-        heads = self._load().get("heads") or {}
-        for path in sorted(set(before) | set(after)):
-            old = before.get(path) or {"exists": False, "sha256": None}
-            new = after.get(path) or {"exists": False, "sha256": None}
-            if _file_token(old) == _file_token(new):
-                continue
-            if old.get("unsupported") or new.get("unsupported"):
-                continue
-            # A subagent working at the same time may have recorded this already.
-            meanwhile = (heads.get(path) or {}).get("calls", [])[recorded.get(path, 0):]
-            if meanwhile and _call_token(meanwhile[0], "before") == _file_token(old):
-                last = meanwhile[-1]
-                if _call_token(last, "after") == _file_token(new):
+        state = self._load()
+        heads = state.get("heads") or {}
+        git_head = self._git_head()
+        changed = False
+        try:
+            for path in sorted(set(before) | set(after)):
+                old = before.get(path) or {"exists": False, "sha256": None}
+                new = after.get(path) or {"exists": False, "sha256": None}
+                if _file_token(old) == _file_token(new):
                     continue
-                old = {"exists": last.get("after_exists"), "sha256": last.get("after_sha256"), "mode": last.get("after_mode"),
-                       "bytes": self._recorded_bytes(last.get("after_sha256"))}
-            self._record_task(path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
-                              before=old.get("bytes"), after=new.get("bytes"),
-                              before_info=old, after_info=new, call_id=call_id, tool_name=tool_name)
+                if old.get("unsupported") or new.get("unsupported"):
+                    continue
+                # A subagent working at the same time may have recorded this already.
+                meanwhile = (heads.get(path) or {}).get("calls", [])[recorded.get(path, 0):]
+                if meanwhile and _call_token(meanwhile[0], "before") == _file_token(old):
+                    last = meanwhile[-1]
+                    if _call_token(last, "after") == _file_token(new):
+                        continue
+                    old = {"exists": last.get("after_exists"), "sha256": last.get("after_sha256"), "mode": last.get("after_mode"),
+                           "bytes": self._recorded_bytes(last.get("after_sha256"))}
+                self._record_in(state, path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
+                                before=old.get("bytes"), after=new.get("bytes"),
+                                before_info=old, after_info=new, call_id=call_id, tool_name=tool_name, git_head=git_head)
+                changed = True
+        finally:
+            # One write for the command, which may have changed thousands of files.
+            if changed:
+                self._save(state)
 
     def _recorded_bytes(self, sha: str | None) -> bytes | None:
         try:
@@ -579,7 +602,8 @@ class SessionChangeJournal:
         except ChangeJournalError:
             return None
 
-    def _snapshot(self) -> dict[str, dict[str, Any]]:
+    def _snapshot(self, before: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+        """Every file as it is now. Next to ``before``, files that are still the same may come without bytes."""
         if not self.execution_root.is_dir():
             raise ChangeJournalError("the execution workspace no longer exists")
         result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"), capture_output=True, check=False)
@@ -594,7 +618,8 @@ class SessionChangeJournal:
         paths.update(state.get("baseline", {}))
         paths.update(state.get("heads", {}))
         head = self._git_head()
-        return {path: {**self._read_path(path), "head_commit": head} for path in sorted(paths)}
+        found = known_files.scan(self.execution_root, sorted(paths), self._read_path, before=before)
+        return {path: {**info, "head_commit": head} for path, info in found.items()}
 
     def _read_path(self, path: str) -> dict[str, Any]:
         try:
@@ -740,10 +765,9 @@ class SessionChangeJournal:
         result = subprocess.run(git_command(self.execution_root, "rev-parse", "--verify", "HEAD"), capture_output=True, check=False)
         return result.stdout.decode().strip() if result.returncode == 0 else ""
 
-    def _committed(self, path: str, raw: dict[str, Any], info: dict[str, Any]) -> bool:
+    def _committed(self, path: str, raw: dict[str, Any], info: dict[str, Any], head: str) -> bool:
         if info.get("sha256") != raw.get("after_sha256") or bool(info.get("exists")) != raw.get("after_exists", raw.get("after_sha256") is not None):
             return False
-        head = self._git_head()
         if not head or head == raw.get("recorded_head"):
             return False
         # Windows has no executable bit, so Git keeps the one it has recorded.
@@ -769,13 +793,12 @@ class SessionChangeJournal:
                for content, option in ((data, ("--path", path)), (committed, ()))]
         return all(item.returncode == 0 for item in ids) and ids[0].stdout == ids[1].stdout
 
-    def _crosses_commit(self, path: str, raw: dict[str, Any]) -> bool:
+    def _crosses_commit(self, path: str, raw: dict[str, Any], current: str) -> bool:
         """A partial/index commit may contain an earlier task write, not the
         latest after snapshot. It still makes the cumulative undo historical.
         Unrelated commits with no change to this path do not block undo.
         """
         base = raw.get("commit_base", raw.get("recorded_head"))
-        current = self._git_head()
         if not current or base is None or base == current:
             return False
         if not base:
@@ -812,8 +835,8 @@ class SessionChangeJournal:
         descriptor, temporary = tempfile.mkstemp(prefix=".journal-", dir=self.directory)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(state, handle, ensure_ascii=True, indent=2)
-                handle.write("\n")
+                # Not indented, and not json.dump: both use Python's slow encoder.
+                handle.write(json.dumps(state, ensure_ascii=True) + "\n")
             os.replace(temporary, target)
         finally:
             if os.path.exists(temporary):
