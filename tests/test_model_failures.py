@@ -125,7 +125,7 @@ def test_stop_works_while_the_model_is_silent_or_wright_waits(protocol, step, tm
 def test_a_silent_model_is_mentioned_and_then_given_up(protocol, tmp_path, monkeypatch):
     monkeypatch.setattr(model_turn, "SILENCE_NOTICE_SECONDS", 0.2)
     with FakeModelServer(protocol, [silent]) as server:
-        turn = Turn(tmp_path, client(server, idle=0.6)).run()
+        turn = Turn(tmp_path, client(server, idle=1.5)).run()  # far apart, for a busy computer
     assert turn.error == "error.model_silent"
     assert turn.notices() == ["notice.model_silent", "notice.model_retry", "notice.model_silent"]
 

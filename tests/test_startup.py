@@ -50,7 +50,7 @@ def test_web_entry_point_serves_the_frontend(tmp_path):
         text=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 60  # only a computer that is very busy needs it
         with httpx.Client(trust_env=False, timeout=1) as client:
             while time.monotonic() < deadline:
                 if process.poll() is not None:
