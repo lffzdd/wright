@@ -100,7 +100,9 @@ def test_compact_summarizes_and_the_next_request_starts_from_the_summary(tmp_pat
     agent.run("SECOND-QUESTION")
     request = json.dumps(llm.seen_messages[2], ensure_ascii=False)
     assert "SUMMARY: the user asked a first question" in request
-    assert "FIRST-QUESTION" not in request
+    # The user's own words stay; what the model said is only in the summary.
+    assert request.count("FIRST-QUESTION") == 1
+    assert "first answer" not in request
     assert "SECOND-QUESTION" in request
     # The summarized records stay in the transcript.
     stored = json.dumps([record.message for record in session.message_records], ensure_ascii=False)

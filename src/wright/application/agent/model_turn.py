@@ -32,7 +32,7 @@ from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
 from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
-from .compaction import CompactionError, append_summary, summarize
+from .compaction import CompactionBrake, CompactionError, append_summary, summarize
 from .context import (
     ContextBudgetExceeded,
     ContextBuilder,
@@ -92,6 +92,7 @@ class ModelTurnRunner:
         self.request_log = request_log
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
+        self._brake = CompactionBrake()
 
     @property
     def context_limit(self) -> int | None:
@@ -163,6 +164,7 @@ class ModelTurnRunner:
             except Exception:
                 logger.info("memory_meter failure_type=exception")
         wire_messages = view.messages
+        self._brake.sent()
 
         self._emit_lifecycle("llm_start", {
             "model": str(getattr(self.llm, "model", "")),
@@ -234,7 +236,7 @@ class ModelTurnRunner:
             llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage,
             is_cancelled=self._is_cancelled,
         )
-        record_id = append_summary(self.session_state, summary)
+        record_id = append_summary(self.session_state, summary, self.context_limit)
         self._emit_lifecycle("post_compact", {
             "kind": "summary", "summarized_messages": len(messages), "summary_record_id": record_id,
             "summary_chars": len(summary),
@@ -294,11 +296,30 @@ class ModelTurnRunner:
 
     def _compact_quietly(self) -> bool:
         """Summarize before a request that would not fit well; on failure send it as it is."""
+        run = self.session_state.active_run()
+        self._brake.enter(run.run_id if run is not None else "")
+        if self._brake.on:
+            return False
+        self.ui.on_system_notice("Compacting the conversation…", code="notice.compacting")
         try:
             self.compact()
         except CompactionError as exc:
             logger.warning("automatic compaction skipped: %s", exc)
+            if not self._is_cancelled():
+                self._brake.failed()
+                if self._brake.on:
+                    self.ui.on_system_notice(
+                        "The conversation could not be summarized, so this turn goes on with all of it.",
+                        code="notice.compaction_failing",
+                    )
             return False
+        self._brake.summarized()
+        if self._brake.on:
+            self.ui.on_system_notice(
+                "The context is full again right after each summary. This turn goes on without more of them. "
+                "Ask for large files or output in parts.",
+                code="notice.compaction_thrashing",
+            )
         return True
 
     def _log_request(self, view) -> str:

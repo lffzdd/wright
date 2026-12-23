@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ...domain.gateway.llm_gateway import ILLMProvider
@@ -20,11 +21,14 @@ from ...domain.model.llm.events import ContentDone, UsageEvent
 from ...domain.model.llm.model_errors import is_context_full
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import (
+    COMPACT_SUMMARY_HEADER,
     COMPACT_SUMMARY_SOURCE,
     Session,
     compact_summary_message,
+    compact_summary_text,
 )
 from ...utils.token_counter import estimate_tokens
+from .compact_carry import carried_over
 
 # Per message, so one huge tool result cannot crowd out everything else. A history that
 # is still too long is rendered again with the next, shorter cut.
@@ -47,14 +51,53 @@ SUMMARY_INSTRUCTIONS = """Write a summary of the conversation above for the agen
 1. The user's requests and intent, in their own words where it matters, including any that changed.
 2. Decisions made and constraints given, and why.
 3. Files read or changed, with the parts that matter (paths, function names, short code where needed).
-4. Errors met and how they were fixed; anything tried that did not work.
-5. Where the work stands: what is done, what is in progress, what comes next.
+4. Errors met and how they were fixed.
+5. Dead ends: every approach, library or idea that was tried or considered and dropped, by name, each
+   with the reason. List them even when the work has moved on; the agent would otherwise try them again.
+6. Where the work stands: what is done, what is in progress, what comes next.
 
+If the conversation starts with an earlier summary, carry over what is still true from every section of it.
 Be specific and complete; leave out pleasantries. Write in the language the user writes in.
 Do not call tools. Reply with the summary only."""
 
 class CompactionError(RuntimeError):
     """The summary could not be written; the conversation is left as it was."""
+
+
+@dataclass
+class CompactionBrake:
+    """Stops automatic summaries that do not help, for the rest of the run.
+
+    Each one costs a long request. A summarizer that is down would be asked before
+    every step, and a conversation that is full again at once would never get on.
+    """
+
+    max_failures: int = 2
+    max_refills: int = 3
+    _run: str = ""
+    _failures: int = 0
+    _refills: int = 0
+    _requests: int | None = None  # sent since the last summary of this run
+
+    def enter(self, run_id: str) -> None:
+        if run_id != self._run:
+            self._run, self._failures, self._refills, self._requests = run_id, 0, 0, None
+
+    @property
+    def on(self) -> bool:
+        return self._failures >= self.max_failures or self._refills >= self.max_refills
+
+    def failed(self) -> None:
+        self._failures += 1
+
+    def summarized(self) -> None:
+        soon = self._requests is not None and self._requests <= 2
+        self._refills = self._refills + 1 if soon else 0
+        self._failures, self._requests = 0, 0
+
+    def sent(self) -> None:
+        if self._requests is not None:
+            self._requests += 1
 
 
 def render_transcript(messages: Sequence[dict[str, Any]], max_chars: int = _TRANSCRIPT_CHARS) -> str:
@@ -80,7 +123,11 @@ def _render(messages: Sequence[dict[str, Any]], message_chars: int) -> str:
         role = str(message.get("role") or "")
         if role == "system":
             continue
-        text = _clip(_text(message.get("content")), max(message_chars, _USER_CHARS) if role == "user" else message_chars)
+        content = _text(message.get("content"))
+        if content.startswith(COMPACT_SUMMARY_HEADER):
+            # What was carried over next to it is carried over again, from the source.
+            content = f"{COMPACT_SUMMARY_HEADER}\n{compact_summary_text(content)}"
+        text = _clip(content, max(message_chars, _USER_CHARS) if role == "user" else message_chars)
         if role == "tool":
             lines.append(f"[tool result {message.get('tool_call_id', '')}]\n{text}")
             continue
@@ -164,9 +211,9 @@ def _ask_for_summary(
     return content.strip()
 
 
-def append_summary(session: Session, summary: str) -> str:
+def append_summary(session: Session, summary: str, context_limit: int | None = None) -> str:
     """Store the summary as the point later requests start from; returns its record id."""
-    message = {"role": "user", "content": compact_summary_message(summary)}
+    message = {"role": "user", "content": compact_summary_message(summary, carried_over(session, context_limit))}
     return session.append_message(message, source=COMPACT_SUMMARY_SOURCE)
 
 
@@ -186,6 +233,7 @@ def _clip(text: str, most: int) -> str:
 
 
 __all__ = [
+    "CompactionBrake",
     "CompactionError",
     "append_summary",
     "render_transcript",

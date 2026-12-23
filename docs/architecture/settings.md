@@ -115,6 +115,9 @@ when it starts.
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
+The user's messages, loaded skills and the names of changed files and running work are
+kept next to the summary word for word, up to fixed sizes (see
+[native-tool-calling.md](native-tool-calling.md)).
 
 With automatic compaction on, a request the provider refuses as too long is shortened
 and sent again, at most twice. If the refusal names the limit, Wright uses that figure
