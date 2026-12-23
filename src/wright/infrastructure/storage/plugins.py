@@ -20,6 +20,7 @@ from typing import Any
 from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import wright_home
+from ...core.remove_tree import remove_tree
 from ...core.true_paths import resolved
 from ...domain.model.agent.definition import AgentEntry
 from ...domain.model.plugin import (
@@ -89,7 +90,7 @@ class PluginStore:
         with PluginListChange() as rows:
             rows.pop(name, None)
         if plugin.commit:
-            shutil.rmtree(plugin.root, ignore_errors=True)
+            remove_tree(plugin.root)
         return plugin
 
     # Installing
@@ -140,7 +141,7 @@ class PluginStore:
 
     def discard(self, candidate: Candidate) -> None:
         if candidate.fetched is not None:
-            shutil.rmtree(candidate.fetched, ignore_errors=True)
+            remove_tree(candidate.fetched)
 
     def _candidate(self, plugin: InstalledPlugin, contents: PluginContents, fetched: Path | None = None) -> Candidate:
         if contents.is_empty:
@@ -164,14 +165,14 @@ class PluginStore:
             if not subdir:
                 root, entry, elsewhere = _choose(root, name)
                 if elsewhere is not None:
-                    shutil.rmtree(work, ignore_errors=True)
+                    remove_tree(work)
                     return self._clone(elsewhere[0], "", elsewhere[1], elsewhere[2], entry)
             contents = read_plugin(root, entry, plugin_data_dir("new"))
-            shutil.rmtree(checkout / ".git", ignore_errors=True)
+            remove_tree(checkout / ".git")
             plugin = InstalledPlugin(contents.name, root, source, commit=commit, entry=entry)
             return self._candidate(plugin, contents, work)
         except BaseException:
-            shutil.rmtree(work, ignore_errors=True)
+            remove_tree(work)
             raise
 
 

@@ -24,6 +24,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ...core.paths import project_id, wright_home
+from ...core.remove_tree import remove_tree
 from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 
 _UNUSED_SECONDS = 30 * 24 * 3600
@@ -241,7 +242,7 @@ def prune(limit_gb: int = 0) -> None:
         if not stat.S_ISDIR(info.st_mode):
             continue
         if path.name.startswith(_REMOVING):
-            _delete(path)  # Wright ended before it was done
+            remove_tree(path)  # Wright ended before it was done
         elif info.st_mtime < now - _UNUSED_SECONDS:
             _remove(path)
         else:
@@ -317,26 +318,7 @@ def _remove(path: Path) -> None:
         os.rename(path, away)
     except OSError:
         return
-    _delete(away)
-
-
-def _delete(path: Path) -> None:
-    try:
-        if stat.S_ISDIR(path.lstat().st_mode):
-            shutil.rmtree(path, onerror=_retry_writable)
-        else:
-            path.unlink()
-    except OSError:
-        return
-
-
-def _retry_writable(remove, path, _error) -> None:
-    # Go makes the folders of its modules read-only.
-    try:
-        os.chmod(Path(path).parent, 0o700)
-        remove(path)
-    except (OSError, TypeError):
-        return
+    remove_tree(away)
 
 
 __all__ = ["add_installed", "caches_dir", "link_into_home", "place_link", "project_cache", "prune"]

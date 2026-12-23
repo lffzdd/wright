@@ -58,7 +58,7 @@ def test_hooks_run_with_the_place_of_their_plugin(installed, tmp_path):
     manager = load_lifecycle_manager(tmp_path, "s", trace_dir=tmp_path / "traces", plugins=PluginLibrary())
     assert manager.loaded_hooks == ()  # Settings show the person's own file.
     decision = manager.emit("pre_tool_use", {"tool_name": "shell", "arguments": {}})
-    assert str(plugin.root) in str(decision)
+    assert decision.decision == "deny" and decision.reason == str(plugin.root)
 
 
 def test_plugin_folders_are_read_and_never_written(installed, home, tmp_path):
