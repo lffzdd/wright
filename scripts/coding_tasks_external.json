@@ -52,7 +52,7 @@
   "targets": [
    "TestGraph::test_views_do_not_create_reference_cycles"
   ],
-  "task": "Memory grows in our service because graphs are only freed by the cyclic garbage collector. As soon as `G.edges`, `G.degree`, `G.in_edges` and so on have been read once (even `str(G)` or `G.number_of_edges()` does it), the graph and its cached view refer to each other, so `del G` no longer frees it by reference counting. Please make a graph go away with its last reference even after its views were read. Views must stay usable when the graph was only a temporary, for example `nx.Graph(edges).degree(weight=\"w\")` or `list(G.copy().edges([1]))`, and `copy.deepcopy` and `pickle` of a graph whose views were read must give a graph whose views (`D.edges._graph is D`) belong to the copy."
+  "task": "Memory grows in our service because graphs are only freed by the cyclic garbage collector. As soon as `G.edges`, `G.degree`, `G.in_edges` and so on have been read once (even `str(G)` or `G.number_of_edges()` does it), the graph and its cached view refer to each other, so `del G` no longer frees it by reference counting. Please make a graph go away with its last reference even after its views were read. Views must stay usable when the graph was only a temporary, for example `nx.Graph(edges).degree(weight=\"w\")` or `list(G.copy().edges([1]))`, and `copy.deepcopy` and `pickle` of a graph whose views were read must give a graph whose views (`D.edges._graph is D`) belong to the copy. A view must still be created only once and stay cached in the `__dict__` of the graph, as now; the existing tests of that must keep passing unchanged."
  },
  {
   "id": "pylint-assigned-later",
@@ -65,7 +65,7 @@
    "test_functional[used_before_assignment_issue10195]",
    "test_functional[used_before_assignment_issue85]"
   ],
-  "task": "False positive: pylint says `used-before-assignment` where the name is only *possibly* unassigned, if the same name is assigned again further down.\n\n```python\ndef f(cond, n):\n    if cond:\n        v = 2\n    print(v)  # reported: used-before-assignment; expected: possibly-used-before-assignment\n    v = n\n    return v\n```\n\nWithout the last assignment the right message is given. The same happens if the later assignment is in an `else` branch of another `if`, or a walrus. Names that really have no assignment before the use, including one used in an `except` handler before that handler assigns it, must still get `used-before-assignment`. In short, the later assignment should make no difference at all: the same message with the same confidence as if it were not there. That may change the confidence in expected results of existing tests.",
+  "task": "False positive: pylint says `used-before-assignment` where the name is only *possibly* unassigned, if the same name is assigned again further down.\n\n```python\ndef f(cond, n):\n    if cond:\n        v = 2\n    print(v)  # reported: used-before-assignment; expected: possibly-used-before-assignment\n    v = n\n    return v\n```\n\nWithout the last assignment the right message is given. The same happens if the later assignment is in an `else` branch of another `if`, or a walrus. Names that really have no assignment before the use, including one used in an `except` handler before that handler assigns it, must still get `used-before-assignment`. In short, the later assignment should make no difference at all: the same message with the same confidence as if it were not there. The one exception is a name that is also a builtin (`if cond: len = print`, then `print(len)`, then `len = 3`): that stays `used-before-assignment`. That may change the confidence in expected results of existing tests.",
   "ignore": [
    "test_functional[missing_timeout]",
    "test_functional[wrong_import_order]"
@@ -81,7 +81,7 @@
   "targets": [
    "test_functional[unreachable]"
   ],
-  "task": "pylint reports `unreachable` after a statement that contains `sys.exit()` (or another call that never returns) even if that call only runs on some paths:\n\n```python\n_ = sys.exit(1) if condition else 2\nprint(\"reachable\")   # wrongly reported\n_ = condition and sys.exit(1)\nprint(\"reachable\")   # wrongly reported\n```\n\nThe same goes for every other place in an expression that may be skipped: comprehension elements and conditions, later operands of a chained comparison, the message of an `assert`, and so on. It should still report code after a call that always runs, including where a constant decides it: `sys.exit(1) if True else 2`, `False or sys.exit(1)`, the iterable of the first `for` of a comprehension.",
+  "task": "pylint reports `unreachable` after a statement that contains `sys.exit()` (or another call that never returns) even if that call only runs on some paths:\n\n```python\n_ = sys.exit(1) if condition else 2\nprint(\"reachable\")   # wrongly reported\n_ = condition and sys.exit(1)\nprint(\"reachable\")   # wrongly reported\n```\n\nThe same goes for every other place in an expression that may be skipped: comprehension elements and conditions, later operands of a chained comparison, the message of an `assert`, and so on. It should still report code that no path reaches: after calls that together end every path (`sys.exit(1) if condition else os._exit(2)`, `condition and sys.exit(1) or sys.exit(2)`), and after a call that always runs, including where a constant decides it: `sys.exit(1) if True else 2`, `False or sys.exit(1)`, the iterable of the first `for` of a comprehension.",
   "ignore": [
    "test_functional[missing_timeout]",
    "test_functional[wrong_import_order]"
@@ -97,7 +97,7 @@
   "targets": [
    "test_functional[metaclass_uninferable_attribute]"
   ],
-  "task": "pylint crashes with an astroid `InferenceError` on classes whose metaclass has an attribute that cannot be inferred, for example\n\n```python\nclass Meta(type):\n    pass\n\nMeta.__match_args__, _ = foo   # foo is undefined\n\nclass C(metaclass=Meta):\n    pass\n\nmatch C():\n    case C(1):\n        pass\n```\n\nIt is not only `match`: the same crash happens in other checks with `__getattr__`, `__enter__` and similar attributes on such a metaclass, also with `\"{0.attr}\".format(C())`. Find the places and treat the attribute as unknown instead of crashing.",
+  "task": "pylint crashes with an astroid `InferenceError` on classes whose metaclass has an attribute that cannot be inferred, for example\n\n```python\nclass Meta(type):\n    pass\n\nMeta.__match_args__, _ = foo   # foo is undefined\n\nclass C(metaclass=Meta):\n    pass\n\nmatch C():\n    case C(1):\n        pass\n```\n\nIt is not only `match`: the same crash happens in other checks with `__getattr__`, `__enter__` and similar attributes on such a metaclass, also with `\"{0.attr}\".format(C())`. Find the places and treat the attribute as unknown instead of crashing. That includes a class with `__slots__` that assigns `self.x` when `x` is such an attribute of its metaclass: no message there.",
   "ignore": [
    "test_functional[missing_timeout]",
    "test_functional[wrong_import_order]"
@@ -159,7 +159,7 @@
    "TestHttpsWithCrawler::test_response_ssl_certificate_empty_body",
    "TestHttpsWithCrawler::test_response_ip_address_empty_body"
   ],
-  "task": "`response.certificate` and `response.ip_address` are None for HTTP/1.1 responses that have no body (for example a 200 with `Content-Length: 0`), although they are set for the same server when there is a body. They should always be set.",
+  "task": "`response.certificate` and `response.ip_address` are None for HTTP/1.1 responses that have no body (for example a 200 with `Content-Length: 0`), although they are set for the same server when there is a body. They should always be set.\n\nMany existing tests of the HTTP/1.1 handler and of `tests/test_crawl.py` fail in this environment before any change, because of a DeprecationWarning from w3lib or because they need the network. Add `-W ignore::DeprecationWarning` to pytest to get past the first kind.",
   "ignore": [
    "TestHttpProxy::test_download_with_proxy",
    "TestHttpProxy::test_download_without_proxy",
