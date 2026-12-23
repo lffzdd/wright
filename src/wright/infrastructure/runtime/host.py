@@ -41,12 +41,17 @@ def launch_own(command: str, cwd: Path, scratch: Path, cwd_file: Path):
 
 
 def own_environment() -> dict[str, str]:
-    """The process environment without the API keys that Wright read from its own file."""
-    keys = DotenvSecretStore().stored()
+    """``person_environment`` for a command whose output is read, not shown in a terminal."""
     # There is no terminal behind the command: a pager would wait for keys that never come.
     return {"PAGER": "cat", "GIT_PAGER": "cat",
-            **{key: value for key, value in os.environ.items() if keys.get(key) != value and key not in _PAGERS},
+            **{key: value for key, value in person_environment().items() if key not in _PAGERS},
             "TERM": "dumb"}
+
+
+def person_environment() -> dict[str, str]:
+    """The process environment without the API keys that Wright read from its own file."""
+    keys = DotenvSecretStore().stored()
+    return {key: value for key, value in os.environ.items() if keys.get(key) != value}
 
 
 _PAGERS = {"PAGER", "GIT_PAGER"}

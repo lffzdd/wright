@@ -67,6 +67,11 @@ def hook_transcript_path(session_id: str) -> Path:
     return wright_home() / "cache" / "hook-transcripts" / f"{session_id}.jsonl"
 
 
+def prompt_history_path(workspace: Path) -> Path:
+    """What was typed in the project's terminals, for recall and search."""
+    return project_state_dir(workspace) / "prompt_history.jsonl"
+
+
 def request_log_dir(workspace: Path) -> Path:
     """Each session's model requests, for the timeline's request view."""
     return project_state_dir(workspace) / "requests"

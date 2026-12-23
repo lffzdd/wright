@@ -12,6 +12,7 @@ FileKind = Literal["file", "directory", "symlink", "other", "missing"]
 __all__ = [
     "CompletedProcess",
     "DirectoryEntry",
+    "EditorUnavailable",
     "ExecutionPath",
     "FileKind",
     "FileMetadata",
@@ -19,6 +20,10 @@ __all__ = [
     "SearchMatch",
     "SearchSkips",
 ]
+
+
+class EditorUnavailable(OSError):
+    """The person's text editor does not start. Carries the command that was tried."""
 
 
 @dataclass(frozen=True)

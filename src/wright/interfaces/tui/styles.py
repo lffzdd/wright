@@ -328,6 +328,28 @@ ChoiceButton.deny {
     margin: 1 0;
 }
 
+#history-list {
+    height: auto;
+    max-height: 12;
+    margin: 1 0;
+    padding: 0;
+    border: none;
+    background: #191f27;
+    color: #b9c8d8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#history-list > .option-list--option-highlighted {
+    background: #2b4059;
+    color: #f0f0f0;
+}
+
+#history-preview {
+    max-height: 8;
+    color: #8fa3b8;
+}
+
 Tooltip {
     background: #253241;
     color: #e0e8f2;

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...application.composition.runtime import WrightRuntime
+from ...application.composition.terminal_input import prompt_history
 from ...application.session.service import SessionService
 from ..i18n import t
 from .console_renderer import ConsoleRenderer
@@ -70,6 +71,7 @@ class Repl:
             directory=getattr(self, "directory", None),
             resume_chooser=getattr(self, "resume_chooser", None),
             listener_id=getattr(self, "listener_id", None),
+            past_prompts=prompt_history(session_state.project_root or session_state.workspace_dir),
         )
         if joined is not None:
             controller.join(joined)

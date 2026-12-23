@@ -14,11 +14,12 @@ from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
-from prompt_toolkit import PromptSession, prompt
+from prompt_toolkit import prompt
 from prompt_toolkit.formatted_text import HTML
 
 from ...application.session.controls import interpret_control
 from ...application.session_runtime.errors import SessionServiceError
+from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..command_names import session_commands, unknown_session_command
@@ -30,6 +31,7 @@ from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..typed_input import send_typed
 from .console_renderer import ConsoleRenderer
+from .main_prompt import main_prompt
 from .prompter import ConsolePrompter
 from .startup import joined_text
 
@@ -51,7 +53,9 @@ class CliInputController:
         directory: Any = None,
         resume_chooser: Any = None,
         listener_id: str | None = None,
+        past_prompts: PromptHistory | None = None,
     ) -> None:
+        self._past_prompts = past_prompts
         self._service = service
         self._idle = agent_idle
         # One thing at a time changes which session is drawn: this thread, or a session that has to be redrawn.
@@ -413,7 +417,7 @@ class CliInputController:
         """唯一读 stdin 的线程：主指令、权限/提问收集都走这里。"""
 
         def read() -> None:
-            self._prompt_session = PromptSession() if self._read_main is None else None
+            self._prompt_session = main_prompt(self._past_prompts) if self._read_main is None else None
             hub = self._hub
             if hub is not None:
                 hub.bind_collector(interrupt=self.interrupt_main_prompt)

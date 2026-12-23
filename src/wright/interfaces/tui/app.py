@@ -13,7 +13,7 @@ from typing import Any, ClassVar
 from uuid import uuid4
 
 from rich.text import Text
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
@@ -22,6 +22,7 @@ from textual.widgets import Static
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
 from ...application.composition.settings import load_settings
+from ...application.composition.terminal_input import edit_text, prompt_history
 from ...application.session.controls import (
     ControlAction,
     apply_control,
@@ -37,6 +38,8 @@ from ...application.session.service import (
 )
 from ...core.logger import get_logger
 from ...core.true_paths import resolved
+from ...domain.gateway.prompt_history import PromptHistory
+from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
@@ -67,6 +70,7 @@ from .blocks import (
 )
 from .composer import MultilineComposer
 from .format import _context_ring, _json_text, _short_tokens, _task_usage_detail
+from .history_search import HistorySearchModal
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
@@ -131,6 +135,8 @@ class WrightTUI(App):
         Binding("ctrl+x", "stop_turn", "Stop", priority=True),
         Binding("ctrl+shift+x", "stop_all", "Stop all", priority=True),
         Binding("ctrl+e", "toggle_tools", "Toggle tools", show=False),
+        Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
+        Binding("ctrl+r", "search_history", "Search messages", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
     ]
 
@@ -255,9 +261,11 @@ class WrightTUI(App):
         for item in history:
             sent.setdefault(str(item.get("turn_id") or ""), str(item.get("user") or ""))
         waiting = [active, *queued] if active else queued
-        self.query_one("#composer", MultilineComposer).set_history(
-            [*sent.values(), *(text for item in waiting if (text := str(item.get("prompt") or "")))]
-        )
+        here = [*sent.values(), *(text for item in waiting if (text := str(item.get("prompt") or "")))]
+        past = self._prompt_history()
+        # The messages of this session come first; behind them, those of the project's other sessions.
+        others = [prompt.text for prompt in past.entries() if prompt.text not in here] if past is not None else []
+        self.query_one("#composer", MultilineComposer).set_history([*others, *here])
         if history or active:
             for item in history:
                 turn_id = str(item.get("turn_id") or "")
@@ -607,6 +615,9 @@ class WrightTUI(App):
         if value in {"/exit", "/quit"}:
             self._request_quit()
             return
+        past = self._prompt_history()
+        if past is not None:
+            past.add(value)
         if value == "/help":
             self.renderer.on_system_notice(tui_help_text())
             return
@@ -677,6 +688,10 @@ class WrightTUI(App):
             self.run_worker(self._send_elsewhere(self.service, value, documents, block), exit_on_error=False)
             return
         self._send(self.service, value, documents, block)
+
+    def _prompt_history(self) -> PromptHistory | None:
+        root = getattr(getattr(self.rt, "session_state", None), "project_root", None)
+        return prompt_history(root) if root is not None else None
 
     def _mcp_prompts(self) -> tuple[SlashCommand, ...]:
         """What the MCP servers of this session offer to type."""
@@ -1075,6 +1090,39 @@ class WrightTUI(App):
         any_collapsed = any(t.collapsed for t in tools)
         for tool in tools:
             tool.collapsed = not any_collapsed
+
+    def action_edit_message(self) -> None:
+        """Hand the terminal to the person's editor with the message in it. Wright keeps working meanwhile."""
+        composer = self.query_one("#composer", MultilineComposer)
+        edited, problem = None, None
+        try:
+            with self.suspend():
+                # An error must not leave the block, or the screen would never come back.
+                try:
+                    edited = edit_text(composer.text)
+                except EditorUnavailable as exc:
+                    problem = t("tui.editor.unavailable", editor=exc)
+                except (OSError, UnicodeError) as exc:
+                    problem = str(exc)
+        except SuspendNotSupported:
+            problem = t("tui.editor.no_terminal")
+        if problem:
+            self.notify(problem, severity="error", markup=False)
+        elif edited is not None:
+            composer.set_text(edited)
+        composer.focus()
+
+    def action_search_history(self) -> None:
+        past = self._prompt_history()
+
+        def use(text: str | None) -> None:
+            composer = self.query_one("#composer", MultilineComposer)
+            if text is not None:
+                composer.remember(composer.text.strip())
+                composer.set_text(text)
+            composer.focus()
+
+        self.push_screen(HistorySearchModal(past.entries() if past is not None else []), use)
 
     def action_scroll_end(self) -> None:
         self._follow_output()
