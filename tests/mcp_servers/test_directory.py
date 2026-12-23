@@ -95,11 +95,13 @@ def test_the_windows_start_uses_the_project_too(tmp_path, monkeypatch):
     """Windows looks a program up before it changes directory, so a relative one must be made absolute."""
     started = []
 
-    async def create(command, args, env, stderr, cwd=None):
-        started.append((command, cwd))
+    async def create(command, cwd, **options):
+        started.append((command[0], cwd))
+        return SimpleNamespace(pid=1)
 
-    monkeypatch.setattr(mcp_stdio, "mcp_windows", SimpleNamespace(
-        get_windows_executable_command=lambda command: command, create_windows_process=create))
+    monkeypatch.setattr(mcp_stdio, "anyio", SimpleNamespace(open_process=create))
+    monkeypatch.setattr(mcp_stdio, "mcp_windows", SimpleNamespace(get_windows_executable_command=lambda command: command))
+    monkeypatch.setattr(mcp_stdio, "windows_job", SimpleNamespace(CREATE_FLAGS=0, ProcessJob=lambda pid: None))
     for command in ("./tools/run.cmd", "npx"):
         asyncio.run(mcp_stdio._start_windows(command, [], {}, 2, tmp_path))
     asyncio.run(mcp_stdio._start_windows("./run.cmd", [], {}, 2, None))

@@ -3,9 +3,10 @@
 The MCP SDK has a stdio transport, but it writes the server's stderr straight
 to the terminal, logs a traceback for every stray line on stdout, does not say
 how the process ended, and leaves the server's own children running when the
-server itself exits politely. This module replaces it. On Windows it still
-starts and ends the process with the SDK's helpers, which find ``npx.cmd`` for
-``npx`` and keep the server and its children in one Job Object.
+server itself exits politely. This module replaces it. On Windows it uses the
+SDK's search for the program, which finds ``npx.cmd`` for ``npx``. It does not
+use the SDK's Job Object: that is put around a server that already runs, so
+what a launcher starts at once can be outside it and stay behind.
 """
 
 from __future__ import annotations
@@ -22,15 +23,20 @@ from pathlib import Path
 from typing import Any
 
 from ...core.lazy_import import lazy_module
+from ...core.logger import get_logger
+
+logger = get_logger(__name__)
 
 anyio = lazy_module("anyio")
 mcp_types = lazy_module("mcp.types")
 mcp_message = lazy_module("mcp.shared.message")
 mcp_stdio = lazy_module("mcp.client.stdio")
 mcp_windows = lazy_module("mcp.os.win32.utilities")
+windows_job = lazy_module("wright.infrastructure.runtime.windows_job")
 
 _EXIT_GRACE = 2.0
 _TERM_GRACE = 1.5
+_JOB_GRACE = 5.0
 # One message longer than this is a runaway server, not an answer.
 _MAX_LINE_BYTES = 64 * 1024 * 1024
 _TAIL_LINES = 20
@@ -109,9 +115,18 @@ async def _start_posix(command: str, args: list[str], env: dict[str, str], stder
 
 
 async def _start_windows(command: str, args: list[str], env: dict[str, str], stderr: int, cwd: Path | None) -> Any:
-    return await mcp_windows.create_windows_process(
-        mcp_windows.get_windows_executable_command(program_in(command, cwd)), args, env, stderr, cwd,
+    program = mcp_windows.get_windows_executable_command(program_in(command, cwd))
+    process = await anyio.open_process(
+        [program, *args], env=env, stderr=stderr, cwd=cwd, creationflags=windows_job.CREATE_FLAGS,
     )
+    # It waits to be let go, so that nothing it starts can be outside the job.
+    try:
+        process.job = windows_job.ProcessJob(process.pid)
+    except BaseException:  # it has ended the process
+        with anyio.CancelScope(shield=True):
+            await process.aclose()
+        raise
+    return process
 
 
 @asynccontextmanager
@@ -200,17 +215,9 @@ def _parse(line: bytes) -> Any:
 
 
 async def _stop_windows(process: Any) -> None:
-    """End the server's Job Object, and with it everything the server started."""
-    job = getattr(process, "_job_object", None)
-    if job:
-        # Ending a job does not wait. A launcher such as a venv's python.exe is gone
-        # before the server it started, which may still hold its files and ports.
-        with suppress(Exception), anyio.move_on_after(1.0):
-            jobs = mcp_windows.win32job
-            jobs.TerminateJobObject(job, 1)
-            while jobs.QueryInformationJobObject(job, jobs.JobObjectBasicAccountingInformation)["ActiveProcesses"]:
-                await anyio.sleep(0.02)
-    await mcp_windows.terminate_windows_process_tree(process)
+    """End the server and everything it started."""
+    if not await process.job.end(_JOB_GRACE, anyio.sleep):
+        logger.warning("an MCP server had not ended %g seconds after it was stopped", _JOB_GRACE)
     with anyio.move_on_after(1.0):
         await process.wait()
 
