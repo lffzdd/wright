@@ -49,6 +49,8 @@ _SLOW = frozenset({
 # How long a call waits while the session moves to another process.
 MOVE_SECONDS = 15.0
 _RETRY_SECONDS = 0.1
+# How long a session without an owner is kept for a page that is being loaded again.
+_RETURN_SECONDS = 5.0
 _IDLE_SECONDS = 1.0
 
 # These name themselves with a command id, so sending them again after the
@@ -162,8 +164,9 @@ class AttachedSession:
     """See the module text. ``find_owner`` makes one attempt to go on after the owner is gone.
 
     It returns a new ``Link``, a local ``OpenSession`` that continues this one,
-    or None to try again. ``wanted`` says whether anybody here still uses the
-    session; without that it is left instead of continued.
+    or None to try again. ``shown`` says whether somebody here has the session
+    in front of them, ``wanted`` whether somebody had a moment ago. It is left
+    when it is not wanted, and continued here only if it is shown or asked for.
     """
 
     def __init__(
@@ -175,6 +178,7 @@ class AttachedSession:
         operations: Callable[[], SessionOperations],
         find_owner: Callable[[AttachedSession], Any],
         wanted: Callable[[], bool] = lambda: True,
+        shown: Callable[[], bool] = lambda: True,
         saved_sessions: Callable[..., list[dict[str, Any]]] = lambda limit: [],
     ) -> None:
         self.session_id = link.owner.session_id
@@ -187,6 +191,8 @@ class AttachedSession:
         self._operations = operations
         self._find_owner = find_owner
         self._wanted = wanted
+        self._shown = shown
+        self._waiting = 0  # calls that wait for the session to be usable again
         self.saved_sessions = saved_sessions
         self._link: Link | None = link
         self._bye = ""
@@ -292,7 +298,11 @@ class AttachedSession:
                         SessionUnreachableError("the session is moving to another Wright process"),
                         "error.session_moving",
                     )
-                self._changed.wait(remaining)
+                self._waiting += 1
+                try:
+                    self._changed.wait(remaining)
+                finally:
+                    self._waiting -= 1
 
     # The mirrored state
 
@@ -471,10 +481,16 @@ class AttachedSession:
 
     def _continue(self) -> Link | None:
         """Wait for a new owner, or become it."""
+        until = time.monotonic() + _RETURN_SECONDS
         while not self.ended.is_set():
-            if not self._wanted():
-                self._leave()
-                return None
+            with self._changed:
+                needed = self._waiting > 0 or self._shown()
+                if not needed and time.monotonic() >= until and not self.ended.is_set():
+                    self._finish()
+                    return None
+            if not needed:
+                time.sleep(_RETRY_SECONDS)
+                continue
             try:
                 found = self._find_owner(self)
             except Exception as exc:

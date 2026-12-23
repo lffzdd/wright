@@ -195,6 +195,7 @@ class RuntimeManager:
                 session_id=None if resume or continue_latest else session_id,
                 client_request_id=client_request_id,
                 wanted=_Watched(publisher),
+                shown=lambda: publisher.has_subscribers,
             )
         except SessionDirectoryError as exc:
             broker.close()
