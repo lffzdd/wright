@@ -43,6 +43,8 @@ Write what the agent should always know in an `AGENTS.md` file: how to run the t
 2. `AGENTS.md` in the project. If you open a directory inside a Git repository, the ones above it up to the top of the repository count too.
 3. `AGENTS.md` in subdirectories. The agent sees where they are and reads one before it changes files there.
 
+A directory that has no `AGENTS.md` is read from its `CLAUDE.md` or `.claude/CLAUDE.md`, so a project set up for Claude Code works as it is. If it has both, only `AGENTS.md` counts.
+
 Where two disagree, the more specific one wins. Wright cuts each file at 20,000 characters. The agent cannot change your personal file. Edit it yourself, or open it from the file list in the Web console settings.
 
 ## Run a hook

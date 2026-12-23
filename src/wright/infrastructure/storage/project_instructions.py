@@ -1,4 +1,9 @@
-"""Standing instructions for agents, read from AGENTS.md files."""
+"""Standing instructions for agents, read from AGENTS.md files.
+
+Many projects have only the CLAUDE.md of Claude Code. A directory without an
+AGENTS.md is read from that instead; with both, AGENTS.md alone counts, because
+the other usually repeats it or points to it.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +14,8 @@ from ...core.git import git_command
 from ...core.paths import user_instructions_path
 
 PROJECT_INSTRUCTIONS_FILE = "AGENTS.md"
+# What a directory's instructions may be called; the first that says something counts.
+_NAMES = (PROJECT_INSTRUCTIONS_FILE, "CLAUDE.md", ".claude/CLAUDE.md")
 # A long file is cut here, so one project cannot crowd out the rest of the context.
 MAX_PROJECT_INSTRUCTIONS_CHARS = 20_000
 MAX_NESTED_INSTRUCTIONS = 30
@@ -27,13 +34,12 @@ def read_project_instructions(root: Path | None) -> str:
     root = Path(root)
     parts = [
         (f"the user's own instructions for every project ({user_instructions_path()})", _read(user_instructions_path())),
-        *((str(folder / PROJECT_INSTRUCTIONS_FILE), _read(folder / PROJECT_INSTRUCTIONS_FILE))
-          for folder in _enclosing_directories(root)),
+        *(_of_directory(folder) for folder in _enclosing_directories(root)),
     ]
-    own = _read(root / PROJECT_INSTRUCTIONS_FILE)
+    own_source, own = _of_directory(root)
     parts = [(source, text) for source, text in parts if text]
     if parts and own:
-        parts.append((str(root / PROJECT_INSTRUCTIONS_FILE), own))
+        parts.append((own_source, own))
     # A project with a single file needs no word on where it is from.
     text = "\n\n".join(f"[From {source}]\n{text}" for source, text in parts) or own
     nested = _nested_instructions(root)
@@ -43,8 +49,8 @@ def read_project_instructions(root: Path | None) -> str:
     if len(nested) > MAX_NESTED_INSTRUCTIONS:
         lines.append(f"- and {len(nested) - MAX_NESTED_INSTRUCTIONS} more")
     pointer = (
-        "Some directories have their own AGENTS.md. Before you change files in one of "
-        "them, read its AGENTS.md; for that directory it wins over the instructions above.\n"
+        "Some directories have instructions of their own. Before you change files in one of "
+        "them, read its file; for that directory it wins over the instructions above.\n"
     )
     return "\n\n".join(part for part in (text, pointer + "\n".join(lines)) if part)
 
@@ -57,8 +63,16 @@ def read_user_instructions() -> str:
 def read_repository_instructions(root: Path) -> str:
     """Only what the repository says, the most specific last."""
     root = Path(root)
-    texts = [_read(folder / PROJECT_INSTRUCTIONS_FILE) for folder in (*_enclosing_directories(root), root)]
+    texts = [_of_directory(folder)[1] for folder in (*_enclosing_directories(root), root)]
     return "\n\n".join(text for text in texts if text)
+
+
+def _of_directory(folder: Path) -> tuple[str, str]:
+    """Where a directory's instructions are, and what they say."""
+    for name in _NAMES:
+        if text := _read(folder / name):
+            return str(folder / name), text
+    return str(folder / PROJECT_INSTRUCTIONS_FILE), ""
 
 
 def _read(path: Path) -> str:
@@ -67,7 +81,7 @@ def _read(path: Path) -> str:
     except OSError:
         return ""
     if len(text) > MAX_PROJECT_INSTRUCTIONS_CHARS:
-        text = text[:MAX_PROJECT_INSTRUCTIONS_CHARS].rstrip() + f"\n\n[{PROJECT_INSTRUCTIONS_FILE} was cut here]"
+        text = text[:MAX_PROJECT_INSTRUCTIONS_CHARS].rstrip() + f"\n\n[{path.name} was cut here]"
     return text
 
 
@@ -87,13 +101,19 @@ def _nested_instructions(root: Path) -> list[str]:
     try:
         listed = subprocess.run(
             git_command(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-                        "--", f":(glob)**/{PROJECT_INSTRUCTIONS_FILE}"),
+                        "--", *(f":(glob)**/{name}" for name in _NAMES)),
             capture_output=True, check=True, timeout=5,
         ).stdout.decode("utf-8", errors="replace").split("\0")
     except (OSError, subprocess.SubprocessError):
         return []
     # A name with control characters could pass for lines of the prompt.
-    return sorted({path for path in listed if "/" in path and path.isprintable() and (root / path).is_file()})
+    found: dict[str, dict[str, str]] = {}
+    for path in listed:
+        name = next((name for name in reversed(_NAMES) if ("/" + path).endswith("/" + name)), "")
+        # That of the project itself is given in full.
+        if name and path != name and path.isprintable() and (root / path).is_file():
+            found.setdefault(path.removesuffix("/" + name), {})[name] = path
+    return sorted(next(names[name] for name in _NAMES if name in names) for names in found.values())
 
 
 __all__ = [

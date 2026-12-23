@@ -10,6 +10,7 @@ from wright.infrastructure.storage.project_instructions import (
     MAX_NESTED_INSTRUCTIONS,
     MAX_PROJECT_INSTRUCTIONS_CHARS,
     read_project_instructions,
+    read_repository_instructions,
 )
 
 
@@ -105,3 +106,24 @@ def test_the_agent_cannot_rewrite_the_personal_instructions(tmp_path):
     from wright.infrastructure.config.permission_store import protected_permission_paths
 
     assert user_instructions_path().resolve() in protected_permission_paths(tmp_path)
+
+
+def test_a_directory_without_agents_md_is_read_from_claude_md(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for name, text in (
+        ("CLAUDE.md", "Use tabs."), ("web/CLAUDE.md", "x"), ("api/AGENTS.md", "x"), ("api/CLAUDE.md", "x"), ("cli/.claude/CLAUDE.md", "x"),
+    ):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    text = read_project_instructions(tmp_path)
+    assert text.startswith("Use tabs.") and read_repository_instructions(tmp_path) == "Use tabs."
+    assert text.endswith("- api/AGENTS.md\n- cli/.claude/CLAUDE.md\n- web/CLAUDE.md")
+
+    (tmp_path / "AGENTS.md").write_text("Use spaces.", encoding="utf-8")
+    assert "Use tabs." not in read_project_instructions(tmp_path)
+    (tmp_path / "AGENTS.md").unlink()
+    (tmp_path / "CLAUDE.md").rename(tmp_path / ".claude.md")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "CLAUDE.md").write_text("Inside the folder.", encoding="utf-8")
+    text = read_project_instructions(tmp_path)
+    assert text.startswith("Inside the folder.") and "- .claude/CLAUDE.md" not in text

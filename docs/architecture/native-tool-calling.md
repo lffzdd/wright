@@ -188,7 +188,8 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 
 `# Project instructions` 依次放个人的 `~/.wright/AGENTS.md`、仓库顶层到工作目录沿途的
 `AGENTS.md`，越具体的越靠后、优先级越高；只有项目自己一份时不写来源。个人那份列在受保护
-路径里，Agent 不能改，否则一次注入就能长期影响所有项目。
+路径里，Agent 不能改，否则一次注入就能长期影响所有项目。目录里没有 `AGENTS.md` 时改读
+`CLAUDE.md`，再没有就读 `.claude/CLAUDE.md`；同一目录只取一份。
 
 子目录里的 `AGENTS.md` 只列路径（最多 30 个，不含 Git 忽略的），正文由 Agent 在改动对应
 目录前自己读：多数任务用不到它们，写进提示会白占上下文。不是 Git 仓库时不列。
