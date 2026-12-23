@@ -104,6 +104,12 @@
 - 什么时候做：出现长时间运行、又依赖晚连上的服务器的子 Agent 时
 - 相关：`src/wright/application/composition/mcp_tools.py`
 
+### 服务器刚重启时，Windows 上的第一次 HTTP 调用偶尔失败
+
+- 现状：旧的保持连接被复用时报 `ReadError`，无法证明请求没有送达，所以不自动重发，提示“调用可能已生效”，下一次调用会重新连接。2026-12-23 在 Windows CI 上让 `test_a_restarted_http_server_is_found_again_without_a_failed_call` 失败一次
+- 为什么没做：行为是安全的，只见过一次，macOS 和 Linux 上没有出现
+- 什么时候该做：CI 再次失败，或有用户在重启本地 MCP 服务器后遇到
+
 ## 编辑器接入（ACP）
 
 ### 没有在真实编辑器里验证过
