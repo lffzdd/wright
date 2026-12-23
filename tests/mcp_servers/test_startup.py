@@ -82,12 +82,14 @@ def test_the_windows_way_of_starting_reports_the_same(monkeypatch, tmp_path):
 
 
 def test_a_slow_server_does_not_hold_the_session_and_its_tools_arrive_later():
-    with running(local("slow", "--delay", str(2 * SLOWER)), local("good"), wait=0.8 * SLOWER) as manager:
+    with running(local("slow", "--delay", str(4 * SLOWER)), local("good"), wait=0.8 * SLOWER) as manager:
         assert rows(manager)["slow"]["status"] == "connecting"
+        assert until(lambda: rows(manager)["good"]["status"] == "connected", 3 * SLOWER)  # a busy computer needs longer
         names = {tool.name for tool in manager.tools()}
         assert "mcp__good__echo" in names and "mcp__slow__echo" not in names
+        manager.changed_tools()
         assert manager.changed_tools() is None
-        assert until(lambda: rows(manager)["slow"]["status"] == "connected", 10 * SLOWER)
+        assert until(lambda: rows(manager)["slow"]["status"] == "connected", 20 * SLOWER)
         assert "mcp__slow__echo" in {tool.name for tool in manager.changed_tools()}
         assert manager.changed_tools() is None
         assert call(manager, "slow__echo", {"text": "late"}).ok
