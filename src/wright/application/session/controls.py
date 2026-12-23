@@ -31,6 +31,7 @@ _IMMEDIATE = {
     "/permission": "permission",
     "/ref": "reference",
     "/doc": "document",
+    "/rewind": "rewind",
     "/mcp": "mcp",
     "/env": "environment",
     "/environment": "environment",
@@ -108,6 +109,8 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     if action.name == "document":
         path_text, data = _read_user_file(action.argument)
         return service.add_document(service.session_id, path_text, data)
+    if action.name == "rewind":
+        return _rewind(service, action.argument)
     if action.name == "mcp":
         return _mcp(service, action.argument)
     if action.name == "environment":
@@ -134,6 +137,38 @@ def _mcp(service: Any, argument: str) -> dict[str, Any]:
     else:
         rows = service.set_mcp_server(name, verb == "on")
     return {"mcp_servers": rows}
+
+
+def _rewind(service: Any, argument: str) -> dict[str, Any]:
+    """List the messages to go back to, or go back to before the one with that number.
+
+    When files can be restored too, ``files`` or ``chat`` after the number says
+    whether they are. Without either, the result only says what would happen.
+    """
+    points = service.rewind_points()
+    if not argument:
+        return {"points": points}
+    number, _, what = argument.partition(" ")
+    what = what.strip()
+    if what not in {"", "files", "chat"}:
+        raise ValueError("use /rewind, /rewind NUMBER, /rewind NUMBER files or /rewind NUMBER chat")
+    point = next((item for item in points if str(item["number"]) == number.removeprefix("#")), None)
+    if point is None:
+        return {"unknown": number, "points": points}
+    plan = service.rewind_files(point["message_id"])
+    if not what and restorable_files(plan):
+        return {"point": point, "plan": plan}
+    return rewind_to(service, point, plan, files=what == "files")
+
+
+def restorable_files(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    return [item for item in plan["files"] if item["action"] in {"restore", "delete"}]
+
+
+def rewind_to(service: Any, point: dict[str, Any], plan: dict[str, Any], *, files: bool) -> dict[str, Any]:
+    """Take ``point`` and what followed back; with ``files``, also what ``plan`` can restore."""
+    taken = service.take_back(point["message_id"], **({"files_revision": plan["revision"]} if files else {}))
+    return {"point": point, "plan": plan, "taken": taken}
 
 
 def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:
@@ -163,4 +198,4 @@ def _read_user_file(argument: str) -> tuple[str, bytes]:
     return path.name, path.read_bytes()
 
 
-__all__ = ["ControlAction", "apply_control", "interpret_control", "unknown_command"]
+__all__ = ["ControlAction", "apply_control", "interpret_control", "restorable_files", "rewind_to", "unknown_command"]

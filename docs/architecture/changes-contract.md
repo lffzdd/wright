@@ -38,6 +38,9 @@ dialog lists the files those turns changed and offers to restore them.
   Each file has `action` `restore`, `delete` (created since), `unchanged` or
   `blocked` with a `reason`. `POST /sessions/{id}/rewind` restores files only
   when it gets that `revision` as `files_revision`.
+- In the terminals, `/rewind` does the same through `SessionService.take_back`,
+  which returns the message to the input line instead of sending it again. Its
+  images are attached to the next message; other added files are only named.
 - A file goes back to its bytes and mode just before the first dropped call
   that wrote it, so edits made before that call stay, the user's own included.
 - A file is blocked when anything else wrote it since that call, when a call

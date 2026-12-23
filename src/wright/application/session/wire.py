@@ -27,9 +27,9 @@ from ..workspace.schedule_api import ScheduleApiError
 SERVICE_OPERATIONS = frozenset({
     "activity", "add_attachment", "add_document", "cancel_queued", "cancel_subagent", "command_status",
     "history", "mcp_servers", "model_choices", "queued_messages", "reconnect_mcp_server", "relabel", "remove_attachment",
-    "respond_interaction", "rewind", "rewind_files", "set_effort", "set_execution_policy",
+    "respond_interaction", "rewind", "rewind_files", "rewind_points", "set_effort", "set_execution_policy",
     "set_mcp_server", "set_model", "set_skill", "skills", "stage_reference", "staged_references",
-    "stop_all", "stop_current", "subagent_timeline", "submit", "summary", "touch", "view",
+    "stop_all", "stop_current", "subagent_timeline", "submit", "summary", "take_back", "touch", "view",
 })
 
 _BYTES = "$bytes"

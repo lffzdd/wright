@@ -21,6 +21,13 @@ from textual.widgets import Static
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
+from ...application.session.controls import (
+    ControlAction,
+    apply_control,
+    interpret_control,
+    rewind_to,
+    unknown_command,
+)
 from ...application.session.service import (
     SessionService,
     SessionServiceError,
@@ -75,6 +82,8 @@ from .modals import (
     ModelModal,
     PermissionModal,
     ResumeModal,
+    RewindFilesModal,
+    RewindModal,
 )
 from .renderer import TUIRenderer
 from .session_control import available_models
@@ -575,12 +584,6 @@ class WrightTUI(App):
         if value == "/help":
             self.renderer.on_system_notice(tui_help_text())
             return
-        from ...application.session.controls import (
-            apply_control,
-            interpret_control,
-            unknown_command,
-        )
-
         action = interpret_control(value)
         if action is not None and action.name == "new":
             self._open_other(environment=action.argument or "local")
@@ -602,6 +605,9 @@ class WrightTUI(App):
                 self._set_model(action.argument)
             else:
                 self.run_worker(self._choose_model(), group="session-control")
+            return
+        if action is not None and action.name == "rewind":
+            self.run_worker(self._rewind(action), group="session-control", exit_on_error=False)
             return
         if action is not None:
             assert self.service is not None
@@ -790,6 +796,38 @@ class WrightTUI(App):
         session_id = await self.push_screen_wait(ResumeModal(sessions))
         if session_id:
             self._open_other(resume=str(session_id))
+
+    async def _rewind(self, action: ControlAction) -> None:
+        """Go back to before a message, asking for what the command left open."""
+        service = self.service
+        assert service is not None
+        try:
+            result = await asyncio.to_thread(apply_control, service, action)
+            if not action.argument and result["points"]:
+                number = await self.push_screen_wait(RewindModal(result["points"]))
+                if number is None:
+                    return
+                result = await asyncio.to_thread(apply_control, service, replace(action, argument=str(number)))
+            if result.get("plan") and not result.get("taken"):
+                point, plan = result["point"], result["plan"]
+                choice = await self.push_screen_wait(RewindFilesModal(point, plan))
+                if choice is None:
+                    return
+                result = await asyncio.to_thread(rewind_to, service, point, plan, files=choice == "files")
+        except (SessionServiceError, ValueError, OSError) as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            return
+        if self.service is not service:
+            return  # another session was opened meanwhile
+        taken = result.get("taken")
+        if taken:
+            opened = self.directory.active(service.session_id) if self.directory is not None else None
+            if opened is not None:
+                self._show(opened)  # now, so that the notice below comes after what is left
+            composer = self.query_one("#composer", MultilineComposer)
+            composer.set_text("\n".join(part for part in (taken["prompt"], composer.text) if part.strip()))
+        self.renderer.on_system_notice(control_text(action, result, {}))
+        self._refresh_status()
 
     async def _choose_model(self) -> None:
         if not self._model_change_available():

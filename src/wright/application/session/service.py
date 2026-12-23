@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.git import head_branch
 from ...core.logger import get_logger
 from ...domain.model.agent.control import (
@@ -27,6 +28,7 @@ from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.session import HistoryRewriteError
+from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
@@ -37,7 +39,7 @@ from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
-from ..workspace.references import capture_turn_references
+from ..workspace.references import capture_turn_references, split_captures
 from ..workspace.timeline import project_subagent_timeline
 from .history_projection import project_history, seed_ids
 from .runner import RuntimeShutdown, SessionRunner
@@ -599,6 +601,18 @@ class SessionService:
             raise SessionServiceError(str(exc)) from exc
         return {"files": plan["files"], "revision": plan["revision"]}
 
+    def rewind_points(self) -> list[dict[str, Any]]:
+        """The messages that started a turn, oldest first: what :meth:`rewind` and :meth:`take_back` accept."""
+        points: list[dict[str, Any]] = []
+        for record in list(self.runtime.session_state.message_records):
+            if record.source == USER_INPUT_SOURCE and record.message.get("role") == "user":
+                text, _files = split_captures(str(record.message.get("content") or ""))
+                points.append({
+                    "number": len(points) + 1, "message_id": record.id, "prompt": text,
+                    "images": len(record.message.get("attachments") or []),
+                })
+        return points
+
     def rewind(
         self, message_id: str, command_id: str, prompt: str | None = None, *, files_revision: str | None = None,
     ) -> dict[str, Any]:
@@ -611,10 +625,38 @@ class SessionService:
         self._require_accepting_input()
         if prompt is not None and not prompt.strip():
             raise SessionServiceError("prompt cannot be empty")
+        original, attachment_ids, _restored = self._drop_from(message_id, files_revision)
+        return self.submit(
+            original if prompt is None else prompt, command_id, attachment_ids, references=[],
+        )
+
+    def take_back(self, message_id: str, *, files_revision: str | None = None) -> dict[str, Any]:
+        """Like :meth:`rewind`, but give the message back to be changed instead of sending it again.
+
+        Its images wait for the next message. ``files`` names what else was
+        added to it and has to be added again.
+        """
+        self._require_accepting_input()
+        original, attachment_ids, restored = self._drop_from(message_id, files_revision)
+        prompt, files = split_captures(original)
+        drafts = getattr(self.runtime, "draft_attachments", None)
+        images = drafts.put_back(attachment_ids) if drafts is not None and attachment_ids else []
+        self.touch()
+        return {
+            "prompt": prompt, "files": files, "restored": restored,
+            "images": [record.filename for record in images],
+        }
+
+    def _drop_from(self, message_id: str, files_revision: str | None) -> tuple[str, list[str], list[str]]:
+        """Cut the history before ``message_id``; its text, its images and the files that were restored."""
+        restored: list[str] = []
         with self._lock:
             if not self.is_evictable():
-                raise SessionServiceError(
-                    "wait until the session is idle, with nothing queued or running in the background"
+                raise coded(
+                    SessionServiceError(
+                        "wait until the session is idle, with nothing queued or running in the background"
+                    ),
+                    "error.rewind_busy",
                 )
             state = self.runtime.session_state
             try:
@@ -631,7 +673,7 @@ class SessionService:
                 kept, dropped = state.calls_split_at(index)
                 try:
                     with change_operation(self):
-                        SessionChangeJournal(state).rewind(dropped, kept, expected_revision=files_revision)
+                        restored = SessionChangeJournal(state).rewind(dropped, kept, expected_revision=files_revision)
                 except (ChangeJournalError, ChangeBusyError) as exc:
                     raise SessionServiceError(str(exc)) from exc
             runs_before = {run.run_id: (run.root_run_id or run.run_id) for run in state.runs.values()}
@@ -645,9 +687,7 @@ class SessionService:
                 memory.discard_turns(state, [root for run_id, root in runs_before.items() if run_id not in state.runs])
             self.publisher.history_rewritten()
             self._checkpoint()
-        return self.submit(
-            original if prompt is None else prompt, command_id, attachment_ids, references=[],
-        )
+        return original, attachment_ids, restored
 
     def interjection_waiting(self) -> bool:
         """Whether ``take_interjections`` would hand over a message now."""

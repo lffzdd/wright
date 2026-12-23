@@ -254,6 +254,13 @@ class DraftAttachments:
                 removed.append(record)
         return list(reversed(removed))
 
+    def put_back(self, ids: list[str]) -> list[AttachmentRecord]:
+        """Attach images of a message that was taken back to the next one, as far as there is room."""
+        added = [item for item in dict.fromkeys(ids) if item in self.records and item not in self.ids]
+        added = added[: max(0, MAX_ATTACHMENTS_PER_TURN - len(self.ids))]
+        self.ids.extend(added)
+        return [self.records[item] for item in added]
+
     def consume(self) -> list[str]:
         ids = list(self.ids)
         self.ids.clear()

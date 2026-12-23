@@ -281,6 +281,11 @@ ModalScreen {
     color: #c8c8c8;
 }
 
+/* Leaves room for the title and the three answers in a small window. */
+.rewind-files {
+    max-height: 40vh;
+}
+
 .dialog-choices {
     height: auto;
     margin-top: 1;

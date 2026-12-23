@@ -14,6 +14,7 @@ from textual.events import DescendantFocus, Event, Key, Resize
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
+from ..commands import rewind_plan_text, rewind_point_line
 from ..i18n import t
 from ..rendering.permission import choice_text, request_rows
 
@@ -204,6 +205,72 @@ class ResumeModal(ModalScreen[str | None]):
         except (ValueError, IndexError):
             return
         self.dismiss(str(session["session_id"]))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class RewindModal(ModalScreen[int | None]):
+    """Which message to go back to, newest first. Answers with its number."""
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape", "cancel", "Cancel", show=False),
+        Binding("up", "app.focus_previous", show=False, priority=True),
+        Binding("down", "app.focus_next", show=False, priority=True),
+    ]
+
+    def __init__(self, points: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.points = points
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static("/rewind", classes="dialog-kicker", markup=False)
+            yield Static(t("tui.rewind.title"), classes="dialog-title")
+            with VerticalScroll(classes="dialog-options", can_focus=False):
+                for point in reversed(self.points):
+                    yield ChoiceButton(Content(rewind_point_line(point)), id=f"point-{point['number']}", compact=True)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(int((event.button.id or "").removeprefix("point-")))
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class RewindFilesModal(ModalScreen[str | None]):
+    """Whether files go back along with the conversation: ``files``, ``chat`` or None."""
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape", "cancel", "Cancel", show=False),
+        Binding("up", "app.focus_previous", show=False, priority=True),
+        Binding("down", "app.focus_next", show=False, priority=True),
+        Binding("pageup", "scroll_details(-1)", show=False, priority=True),
+        Binding("pagedown", "scroll_details(1)", show=False, priority=True),
+    ]
+
+    def __init__(self, point: dict[str, Any], plan: dict[str, Any]) -> None:
+        super().__init__()
+        self.point = point
+        self.plan = plan
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(Content(f"/rewind {rewind_point_line(self.point)}"), classes="dialog-kicker")
+            yield Static(t("tui.rewind.confirm"), classes="dialog-title")
+            with VerticalScroll(classes="dialog-details rewind-files", can_focus=False):
+                yield Static(rewind_plan_text(self.plan), markup=False)
+            with Vertical(classes="dialog-choices"):
+                yield ChoiceButton(t("tui.rewind.both"), id="files", compact=True)
+                yield ChoiceButton(t("tui.rewind.chat"), id="chat", compact=True)
+                yield ChoiceButton(t("tui.rewind.cancel"), id="cancel", compact=True, classes="deny")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id if event.button.id in {"files", "chat"} else None)
+
+    def action_scroll_details(self, pages: int) -> None:
+        details = self.query_one(".dialog-details")
+        details.scroll_relative(y=pages * max(1, details.size.height - 1), animate=False)
 
     def action_cancel(self) -> None:
         self.dismiss(None)

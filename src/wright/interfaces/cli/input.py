@@ -95,9 +95,17 @@ class CliInputController:
 
     def redraw(self) -> None:
         """What is on screen no longer continues the session, as after it was rewound in another window."""
-        threading.Thread(target=self._redraw, args=(self._service,), name="wright-redraw", daemon=True).start()
+        threading.Thread(
+            target=self._redraw, args=(self._service, self._listener_id), name="wright-redraw", daemon=True,
+        ).start()
 
-    def _redraw(self, service: Any) -> None:
+    def _redraw(self, service: Any, listener_id: str | None) -> None:
+        with self._view_lock:
+            # With another listener it was drawn again since, or another session is shown.
+            if listener_id == self._listener_id:
+                self._draw_again(service)
+
+    def _draw_again(self, service: Any) -> None:
         with self._view_lock:
             if self._service is not service or self._renderer is None or self._listener_id is None:
                 return
@@ -108,6 +116,11 @@ class CliInputController:
             except SessionServiceError as exc:
                 self._listener_id = None
                 self._renderer.on_system_notice(error_text(exc))
+
+    def _show_rewound(self, prompt: str) -> None:
+        """Draw what is left of the conversation now, so that the answer to the command comes after it."""
+        self._draft = prompt
+        self._draw_again(self._service)
 
     def show_changed_modes(self) -> None:
         """Say so when another window changed the model or what Wright may do."""
@@ -201,6 +214,8 @@ class CliInputController:
                 return True
             with self._own_change():
                 result = apply_control(self._service, action)
+                if result.get("taken"):
+                    self._show_rewound(result["taken"]["prompt"])
         except (SessionDirectoryError, SessionServiceError, CheckpointError, WorktreeError, ValueError, OSError) as exc:
             if renderer is not None:
                 renderer.on_system_notice(error_text(exc))

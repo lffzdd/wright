@@ -44,7 +44,8 @@ CALL_SECONDS = 20.0
 # These may run Git hooks, install a sandbox, read documents or contact servers.
 _SLOW_CALL_SECONDS = 600.0
 _SLOW = frozenset({
-    "add_document", "change_action", "reconnect_mcp_server", "review_action", "rewind", "sandbox", "set_mcp_server", "upload_document",
+    "add_document", "change_action", "reconnect_mcp_server", "review_action", "rewind", "sandbox", "set_mcp_server", "take_back",
+    "upload_document",
 })
 # How long a call waits while the session moves to another process.
 MOVE_SECONDS = 15.0
@@ -57,7 +58,7 @@ _IDLE_SECONDS = 1.0
 # connection was lost cannot do anything twice. Reading again is harmless too.
 _REPEATABLE = frozenset({
     "submit", "stop_current", "stop_all", "cancel_queued", "respond_interaction", "activity", "command_status",
-    "history", "mcp_servers", "model_choices", "skills", "staged_references", "subagent_timeline", "summary", "touch",
+    "history", "mcp_servers", "model_choices", "rewind_files", "rewind_points", "skills", "staged_references", "subagent_timeline", "summary", "touch",
     "view",
 })
 

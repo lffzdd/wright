@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from ..application.session.controls import ControlAction
+from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from ..application.settings.command import USAGE as SETTINGS_USAGE
 from .i18n import effort_notice, queue_text, t
@@ -31,6 +31,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/stop", t("tui.command.stop"), "/stop"),
         SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
         SlashCommand("/cancel", t("tui.command.cancel"), "/cancel [NUMBER]"),
+        SlashCommand("/rewind", t("tui.command.rewind"), "/rewind [NUMBER [files|chat]]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),
         SlashCommand("/effort", t("tui.command.effort"), "/effort [default|low|medium|high|max]"),
         SlashCommand("/mode", t("tui.command.mode"), "/mode agent|plan|ask"),
@@ -64,6 +65,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return text if action.argument else f"{text}\n{t(f'control.{action.name}.usage')}"
     if action.name == "cancel_queued":
         return _queue_text(action.argument, result)
+    if action.name == "rewind":
+        return _rewind_text(result)
     if action.name == "effort":
         return effort_notice(result)
     if action.name == "mcp":
@@ -120,6 +123,69 @@ def _queued_line(item: dict[str, Any]) -> str:
     return f"{item['number']}  {_start(str(item.get('prompt') or '') or files, 60)}"
 
 
+# A long session lists only its newest messages; the numbers of the others still work.
+_POINTS_SHOWN = 20
+
+
+def _rewind_text(result: dict[str, Any]) -> str:
+    if result.get("taken"):
+        return _rewound_text(result)
+    if result.get("plan"):
+        number = result["point"]["number"]
+        return "\n".join([rewind_point_line(result["point"]), rewind_plan_text(result["plan"]),
+                          t("control.rewind.choose", number=number)])
+    if result.get("unknown"):
+        return t("control.rewind.unknown", number=_start(result["unknown"], 20))
+    points = result["points"]
+    if not points:
+        return t("control.rewind.none")
+    earlier = len(points) - _POINTS_SHOWN
+    return "\n".join([
+        t("control.rewind"),
+        *([f"  {t('control.rewind.more', count=earlier)}"] if earlier > 0 else ()),
+        *(f"  {rewind_point_line(item)}" for item in points[-_POINTS_SHOWN:]),
+        t("control.rewind.usage"),
+    ])
+
+
+def rewind_point_line(point: dict[str, Any]) -> str:
+    text = _start(point["prompt"], 60) or t("control.rewind.images_only", count=point["images"])
+    return f"{point['number']}  {text}"
+
+
+def rewind_plan_text(plan: dict[str, Any]) -> str:
+    """Which files would go back, and which would not and why."""
+    back = [
+        t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"]
+        for item in restorable_files(plan)
+    ]
+    lines = [t("control.rewind.restorable"), *(f"  {line}" for line in back)] if back else []
+    lines.extend(_left_lines(plan))
+    if back:
+        lines.append(t("control.rewind.shell"))
+    return "\n".join(lines)
+
+
+def _left_lines(plan: dict[str, Any]) -> list[str]:
+    left = [f"  {item['path']} ({item['reason']})" for item in plan["files"] if item["action"] == "blocked"]
+    return [t("control.rewind.left"), *left] if left else []
+
+
+def _rewound_text(result: dict[str, Any]) -> str:
+    taken = result["taken"]
+    lines = [t("control.rewind.done" if taken["prompt"] else "control.rewind.done_empty", number=result["point"]["number"])]
+    if taken["restored"]:
+        lines.append(t("control.rewind.restored", listing=", ".join(taken["restored"])))
+    elif restorable_files(result["plan"]):
+        lines.append(t("control.rewind.kept"))
+    lines.extend(_left_lines(result["plan"]))
+    if taken["images"]:
+        lines.append(t("control.rewind.images", listing=", ".join(taken["images"])))
+    if taken["files"]:
+        lines.append(t("control.rewind.files", listing=", ".join(taken["files"])))
+    return "\n".join(lines)
+
+
 def _start(text: str, limit: int) -> str:
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
@@ -139,4 +205,4 @@ def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "session_commands"]
+__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line", "session_commands"]
