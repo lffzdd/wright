@@ -136,7 +136,7 @@ def test_explicit_background_command_does_not_update_session_cwd(tmp_path):
     task_id = result.data["command_id"]
 
     observed = shell_output(task_id, runtime=runtime)
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30  # an emulated shell can take seconds to start
     while time.monotonic() < deadline and not observed.data["terminal"]:
         time.sleep(0.01)
         observed = shell_output(task_id, runtime=runtime)
@@ -163,7 +163,7 @@ def test_timed_out_background_command_does_not_overwrite_later_cwd(tmp_path):
     task_id = result.data["command_id"]
 
     observed = shell_output(task_id, runtime=runtime)
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + 30  # an emulated shell can take seconds to start
     while time.monotonic() < deadline and not observed.data["terminal"]:
         time.sleep(0.01)
         observed = shell_output(task_id, runtime=runtime)
