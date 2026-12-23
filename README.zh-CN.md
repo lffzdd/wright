@@ -50,6 +50,7 @@ uv tool install git+https://github.com/lffzdd/wright
 | `wright --ui tui` | 终端界面 |
 | `wright --ui cli` | 纯文本 REPL |
 | `wright -p "…"` | 执行[一个任务](docs/zh-CN/scripting.md)后退出 |
+| `wright --ui acp` | 在 Zed 等[编辑器](docs/zh-CN/editors.md)里使用 |
 | `wright --ui headless` | 无界面运行[定时任务](docs/zh-CN/schedules.md) |
 
 ## 长期记忆

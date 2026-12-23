@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -21,6 +23,8 @@ class RuntimeConfig:
     with_rag: bool = False
     mode: str = "coding"
     execution_mode: str | None = None
+    # Servers the client of this one session supplied, in mcp.json form. Never saved.
+    mcp_servers: Mapping[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
 
 __all__ = ["RuntimeConfig"]

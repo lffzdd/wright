@@ -69,6 +69,7 @@ from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
     McpManager,
     load_mcp_configs,
+    parse_mcp_servers,
 )
 from ...infrastructure.tools.skill_tools import resident_skill_tools
 from ...infrastructure.tools.web_search import optional_web_search_tools
@@ -747,7 +748,12 @@ def assemble_runtime(
         )
     try:
         mcp_configs = load_mcp_configs(mcp_paths)
-        mcp_manager = McpManager(mcp_configs, artifact_store=artifact_store)
+        supplied = parse_mcp_servers(config.mcp_servers)
+        names = {server.name for server in supplied}
+        mcp_manager = McpManager(
+            [*(server for server in mcp_configs if server.name not in names), *supplied],
+            artifact_store=artifact_store,
+        )
         opened.mcp_manager = mcp_manager
         mcp_tools = mcp_manager.start()
     except Exception:

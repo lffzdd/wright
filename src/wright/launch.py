@@ -77,6 +77,11 @@ def launch(args: argparse.Namespace) -> None:
         except KeyboardInterrupt:
             return
         return
+    if args.ui == "acp":
+        from .interfaces.acp import run_acp
+
+        run_acp(args)
+        return
     # A fullscreen app only makes sense on an interactive terminal. Keep the
     # default pleasant for people while preserving text behavior for scripts.
     if args.ui == "tui" and sys.stdin.isatty() and sys.stdout.isatty():

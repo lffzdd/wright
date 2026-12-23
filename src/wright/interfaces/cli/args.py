@@ -69,7 +69,7 @@ def parse_cli_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--ui",
-        choices=("cli", "tui", "web", "headless"),
+        choices=("cli", "tui", "web", "headless", "acp"),
         default="web",
         help=t("cli.help.ui"),
     )

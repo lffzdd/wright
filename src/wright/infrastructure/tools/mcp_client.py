@@ -33,7 +33,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import AsyncExitStack
@@ -112,7 +112,13 @@ def load_mcp_config(path: Path, *, include_disabled: bool = False) -> list[McpSe
     servers = raw.get("mcpServers")
     if not isinstance(servers, dict):
         return []
+    return parse_mcp_servers(servers, path, include_disabled=include_disabled)
 
+
+def parse_mcp_servers(
+    servers: Mapping[str, Any], path: Path | None = None, *, include_disabled: bool = False,
+) -> list[McpServerConfig]:
+    """解析 ``mcpServers`` 对象本身；``path`` 是它的来源文件，编辑器等直接传入的没有。"""
     configs: list[McpServerConfig] = []
     for name, entry in servers.items():
         if not isinstance(entry, dict):
