@@ -69,3 +69,42 @@ def test_links_out_of_the_plugin_are_not_followed(make, tmp_path):
     except OSError:
         return  # Windows without the right to make links
     assert [skill.id for skill in _read(root, tmp_path).skills] == ["release:notes"]
+
+
+def test_language_servers_come_from_the_plugin_or_from_the_list(make, tmp_path):
+    go = {"command": "gopls", "args": ["serve"], "extensionToLanguage": {".go": "go"}}
+    root = make(**{
+        ".lsp.json": {"go": {"command": "old", "extensionToLanguage": {".go": "go"}}, "own": {
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/serve", "extensionToLanguage": {".x": "x"}, "startupTimeout": 120000,
+            "env": {"DATA": "${CLAUDE_PLUGIN_DATA}/x"}, "initializationOptions": {"a": 1}, "settings": {"b": 2},
+            "workspaceFolder": "${CLAUDE_PROJECT_DIR}/app", "transport": "stdio", "restartOnCrash": True,
+        }},
+        ".claude-plugin/plugin.json": {"name": "release", "lspServers": ["./more.json", {"go": go}]},
+        "more.json": {"lspServers": {"css": {"command": "css-server", "extensionToLanguage": {".css": "css"}}}},
+    })
+    found = _read(root, tmp_path)
+    assert found.problems == ()
+    servers = {server.name: server for server in found.language_servers}
+    assert (servers["go"].command, servers["go"].args, servers["css"].command) == ("gopls", ("serve",), "css-server")
+    own = servers["own"]
+    assert (own.command, own.start_seconds, own.folder) == (f"{root}/bin/serve", 120, "${CLAUDE_PROJECT_DIR}/app")
+    assert own.env["DATA"] == f"{tmp_path / 'data'}/x" and own.env["CLAUDE_PLUGIN_ROOT"] == str(root)
+    assert (own.options, own.settings, own.readable) == ({"a": 1}, {"b": 2}, (root, tmp_path / "data"))
+
+    # The usual form of a public list: the folder itself holds only a README.
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    listed = _read(bare, tmp_path, {"name": "gopls-lsp", "strict": False, "lspServers": {"gopls": go}})
+    assert [server.name for server in listed.language_servers] == ["gopls"] and not listed.is_empty
+
+
+def test_a_language_server_that_cannot_work_is_named(make, tmp_path):
+    good = {"command": "x", "extensionToLanguage": {".x": "x"}}
+    root = make(**{".lsp.json": {
+        "one": {**good, "command": "x --stdio"}, "two": {"command": "x"}, "three": {**good, "extensionToLanguage": {"x": "x"}},
+        "four": {**good, "diagnostics": False}, "five": {**good, "args": ["${user_config.key}"]}, "six": "x",
+        "seven": {**good, "env": {"A=B;": "x"}}, "eight": {**good, "settings": "x"}, "nine": {**good, "args": "x"}, "ten": good,
+    }})
+    found = _read(root, tmp_path)
+    assert [server.name for server in found.language_servers] == ["ten"]
+    assert len(found.problems) == 9 and all(problem.startswith("language server ") for problem in found.problems)

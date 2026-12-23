@@ -47,7 +47,7 @@ When a language server for a file is installed, Wright checks every edit with it
 | Rust | `rust-analyzer` |
 | C, C++ | `clangd`, with a `compile_commands.json` |
 
-Install it in the project (`.venv` or `node_modules`) or anywhere in `PATH`. `wright --doctor` lists what it finds. The server runs in the sandbox without network access and cannot change your project. On Windows this does not work yet. Set `tools.check_edits` to `false` to turn it off.
+[Plugins](plugins.md) add more languages. Install the server in the project (`.venv` or `node_modules`) or anywhere in `PATH`. `wright --doctor` lists what it finds. The server runs in the sandbox without network access and cannot change your project. On Windows this does not work yet. Set `tools.check_edits` to `false` to turn it off.
 
 ## Give standing instructions
 

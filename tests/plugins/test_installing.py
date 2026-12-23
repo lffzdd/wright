@@ -4,6 +4,11 @@ import json
 
 import pytest
 
+from wright.application.composition import doctor
+from wright.application.composition.plugins import (
+    PluginService,
+    plugin_language_servers,
+)
 from wright.infrastructure.config.plugin_list import plugin_folders, plugins_dir
 from wright.infrastructure.storage.plugins import repository_url
 from wright.interfaces.cli.plugins import run_plugin_command
@@ -97,3 +102,38 @@ def test_other_sources_are_refused(home, source):
 def test_short_and_full_addresses():
     assert repository_url("owner/repo.name") == "https://github.com/owner/repo.name"
     assert repository_url("git@host.test:a/b.git") == "git@host.test:a/b.git"
+
+
+def test_a_language_server_needs_no_yes_but_its_program(home, make):
+    entry = {"command": "surely-not-installed", "extensionToLanguage": {".x": "x"}}
+    root = make(**{".lsp.json": {"x": entry, "sh": {**entry, "command": "git"}}})
+    service = PluginService()
+    outcome = service.install(str(root))
+    assert outcome["status"] == "installed"  # it runs in the sandbox
+    [row] = service.rows()
+    assert row["language_servers"] == ["x", "sh"] and row["programs"] == []
+    assert [problem for problem in row["problems"] if "language server" in problem] == [
+        "language server x: surely-not-installed is not installed or not in PATH"]
+    assert [server.name for server in plugin_language_servers()] == ["release:x", "release:sh"]
+    service.set_enabled("release", False)
+    assert plugin_language_servers() == []
+
+
+def test_a_server_that_the_sandbox_cannot_run_is_named_and_not_started(home, make, monkeypatch):
+    monkeypatch.setattr("sys.platform", "darwin")
+    root = make(**{".lsp.json": {"swift": {"command": "sourcekit-lsp", "extensionToLanguage": {".swift": "swift"}}}})
+    service = PluginService()
+    service.install(str(root))
+    assert "language server swift: it needs a service of macOS" in "\n".join(service.rows()[0]["problems"])
+    assert plugin_language_servers() == []
+
+
+def test_doctor_names_what_a_plugin_cannot_do_here(home, make, tmp_path):
+    hook = {"hooks": [{"type": "prompt", "prompt": "Is this safe?"}]}
+    root = make(**{
+        "hooks/hooks.json": {"hooks": {"PreToolUse": [hook]}},
+        ".lsp.json": {"x": {"command": "surely-not-installed", "extensionToLanguage": {".x": "x"}}},
+    })
+    PluginService().install(str(root))
+    found = [line for status, line in doctor._plugins(tmp_path) if status == doctor.WARNING]
+    assert len(found) == 2 and "surely-not-installed" in found[0] and "hook" in found[1]

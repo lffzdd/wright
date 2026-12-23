@@ -17,6 +17,7 @@ from ...infrastructure.runtime.sandbox import egress_mode
 from ..permission.service import PermissionService
 from ..tool_execution import capabilities as _capabilities
 from ..tool_execution.capabilities import CapabilityAssembly
+from .plugins import plugin_language_servers
 from .settings import (
     TemporaryRoots,
     check_edits,
@@ -28,7 +29,9 @@ from .settings import (
 
 
 def _check_edit(*arguments: Any, **options: Any) -> list[tuple[Path, CodeProblem]]:
-    return language_servers.check_edit(*arguments, **options) if check_edits() else []
+    if not check_edits():
+        return []
+    return language_servers.check_edit(*arguments, of_plugins=plugin_language_servers(), **options)
 
 
 def bind_local_runtime(permissions: PermissionService) -> PermissionService:

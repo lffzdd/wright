@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
   name: "release", version: "1.0", description: "Ship it", enabled: true, source: "me/release", commit: "abc", ref: "",
-  skills: ["release:notes"], agents: [], mcp_servers: [], programs: [], unsupported_hooks: [], problems: [], ...patch,
+  skills: ["release:notes"], agents: [], mcp_servers: [], language_servers: [], programs: [], unsupported_hooks: [], problems: [], ...patch,
 });
 
 function Page({ changed }: { changed: () => void }) {

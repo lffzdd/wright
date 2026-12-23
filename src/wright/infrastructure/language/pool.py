@@ -19,7 +19,7 @@ from ...domain.policy.permission.types import InvocationGrant, InvocationIdentit
 from ..runtime.command_cache import add_installed, link_into_home, project_cache
 from ..runtime.sandbox import launch
 from ..runtime.sandbox_profile import SandboxUnavailable
-from .catalog import LanguageServer, installed_command, project_of, server_for
+from .catalog import LanguageServer, installed_command, project_of, servers_for
 from .connection import ServerGone
 from .server import RunningServer
 
@@ -28,6 +28,8 @@ logger = get_logger(__name__)
 # The first edit also pays for the start of the server and a look at the code before it.
 _FIRST_LIMIT = 12.0
 _LIMIT = 6.0
+# One that needs minutes to start must not hold up every edit until then.
+_STARTING_LIMIT = 1.0
 _IDLE_SECONDS = 15 * 60
 _MAX_RUNNING = 4
 _MAX_CHARS = 1_000_000
@@ -38,7 +40,7 @@ _Key = tuple[str, Path]
 
 
 class LanguageServers:
-    def __init__(self, start: Callable[[list[str], Path, Path], tuple[Any, Path]] | None = None) -> None:
+    def __init__(self, start: Callable[[LanguageServer, list[str], Path, Path], tuple[Any, Path]] | None = None) -> None:
         self._start = start or _start_in_sandbox
         self._running: dict[_Key, RunningServer] = {}
         self._failed: dict[_Key, float] = {}
@@ -47,18 +49,18 @@ class LanguageServers:
 
     def check_edit(
         self, path: Path, before: str | None, after: str, *, workspace: Path, hidden: Iterable[Path] = (),
-        cancelled: Callable[[], bool] = lambda: False,
+        cancelled: Callable[[], bool] = lambda: False, of_plugins: Iterable[LanguageServer] = (),
     ) -> list[tuple[Path, CodeProblem]]:
         """What an edit broke. Never raises and never takes long: an edit does not depend on it."""
-        server = server_for(path)
-        if server is None or not path.is_relative_to(workspace) or max(len(before or ""), len(after)) > _MAX_CHARS:
+        if not path.is_relative_to(workspace) or max(len(before or ""), len(after)) > _MAX_CHARS:
             return []
-        project = project_of(server, path, workspace)
-        if project is None:
+        chosen = _choose(path, workspace, of_plugins)
+        if chosen is None:
             return []
+        server, project, command = chosen
         key = (server.name, project)
         try:
-            running, limit = self._server(key, server, workspace)
+            running, limit = self._server(key, server, command, workspace)
             if running is None:
                 return []
             if not running.lock.acquire(timeout=limit):
@@ -78,20 +80,22 @@ class LanguageServers:
         hidden = tuple(hidden)
         return [item for item in found if not any(item[0].is_relative_to(place) for place in hidden)]
 
-    def _server(self, key: _Key, server: LanguageServer, workspace: Path) -> tuple[RunningServer | None, float]:
+    def _server(
+        self, key: _Key, server: LanguageServer, command: list[str], workspace: Path,
+    ) -> tuple[RunningServer | None, float]:
+        stopped = []
         with self._lock:
             running = self._running.get(key)
             if running is not None and running.alive:
-                return running, _LIMIT
+                if running.server == server:
+                    return running, _LIMIT if running.ready else _STARTING_LIMIT
+                stopped.append(self._running.pop(key))  # its plugin has changed
             if time.monotonic() < self._failed.get(key, 0):
                 return None, 0
-            command = installed_command(server, key[1], workspace)
-            if command is None:
-                return None, 0
-            process, scratch = self._start(command, key[1], workspace)
+            process, scratch = self._start(server, command, key[1], workspace)
             running = self._running[key] = RunningServer(server, key[1], process, scratch)
             surplus = sorted(self._running, key=lambda item: self._running[item].used_at)[:-_MAX_RUNNING]
-            stopped = [self._running.pop(item) for item in surplus]
+            stopped += [self._running.pop(item) for item in surplus]
             self._sweep_later()
         _stop_in_background(stopped)
         return running, _FIRST_LIMIT
@@ -129,12 +133,23 @@ class LanguageServers:
             running.stop(grace=0.2)
 
 
+def _choose(
+    path: Path, workspace: Path, of_plugins: Iterable[LanguageServer],
+) -> tuple[LanguageServer, Path, list[str]] | None:
+    """The first server for ``path`` that is installed, its project and its command."""
+    for server in servers_for(path, of_plugins):
+        project = project_of(server, path, workspace)
+        if project is not None and (command := installed_command(server, project, workspace)) is not None:
+            return server, project, command
+    return None
+
+
 def _stop_in_background(servers: list[RunningServer]) -> None:
     for running in servers:
         threading.Thread(target=running.stop, name="wright-language-stop", daemon=True).start()
 
 
-def _start_in_sandbox(command: list[str], project: Path, workspace: Path) -> tuple[Any, Path]:
+def _start_in_sandbox(server: LanguageServer, command: list[str], project: Path, workspace: Path) -> tuple[Any, Path]:
     """Start the server like a command of the agent, but offline and unable to change the project.
 
     A server runs code of the project, such as TypeScript plugins and Rust build
@@ -151,8 +166,12 @@ def _start_in_sandbox(command: list[str], project: Path, workspace: Path) -> tup
         cwd = ExecutionPath("local", str(project))
         grant = InvocationGrant(
             InvocationIdentity("language-server"), "local", cwd, frozenset({"shell"}),
-            shell_readable=(ExecutionPath("local", str(workspace)),), shell_writable=(ExecutionPath("local", str(scratch)),),
+            shell_readable=tuple(
+                ExecutionPath("local", str(place)) for place in (workspace, *server.readable) if place.is_dir()),
+            shell_writable=(ExecutionPath("local", str(scratch)),),
         )
+        values = [f"{name}={value.replace('${CLAUDE_PROJECT_DIR}', str(workspace))}" for name, value in server.env.items()]
+        command = ["env", *values, f"CLAUDE_PROJECT_DIR={workspace}", *command] if server.env else command
         line = f"exec {shlex.join(command)} 2>{shlex.quote(str(scratch / 'stderr.log'))}"
         process, _lease = launch(line, grant, scratch, scratch / "cwd", cache=cache, interactive=True)
     except BaseException:

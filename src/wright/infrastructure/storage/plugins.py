@@ -28,6 +28,7 @@ from ...domain.model.plugin import (
     PluginChoiceError,
     PluginContents,
     PluginError,
+    PluginLanguageServer,
 )
 from ...domain.model.publication import PublicationError
 from ...domain.model.skills import SkillDefinition
@@ -146,7 +147,7 @@ class PluginStore:
     def _candidate(self, plugin: InstalledPlugin, contents: PluginContents, fetched: Path | None = None) -> Candidate:
         if contents.is_empty:
             reason = "; ".join(contents.problems) or (
-                "none of its hooks can run in Wright" if contents.unsupported_hooks else "it has no skills, subagents, MCP servers or hooks"
+                "none of its hooks can run in Wright" if contents.unsupported_hooks else "it has no skills, subagents, MCP servers, language servers or hooks"
             )
             raise coded(PluginError(f"nothing in {plugin.name} can be used: {reason}"), "error.plugin_empty", name=plugin.name, reason=reason)
         return Candidate(plugin, contents, fetched)
@@ -294,6 +295,10 @@ class PluginLibrary:
         for _, contents in self.loaded():
             servers.update(contents.mcp_servers)
         return servers
+
+    def language_servers(self) -> list[tuple[str, PluginLanguageServer]]:
+        """With the names of their plugins."""
+        return [(plugin.name, server) for plugin, contents in self.loaded() for server in contents.language_servers]
 
     def hooks(self) -> list[tuple[InstalledPlugin, PluginContents]]:
         return [(plugin, contents) for plugin, contents in self.loaded() if contents.hooks_file is not None or contents.claude_hooks]

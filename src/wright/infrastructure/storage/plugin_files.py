@@ -12,6 +12,7 @@ import json
 import os
 import re
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from ...domain.model.plugin import (
     ROOT_VARIABLES,
     PluginContents,
     PluginError,
+    PluginLanguageServer,
 )
 from ...domain.model.skills import (
     MAX_SKILL_BODY_CHARS,
@@ -104,7 +106,8 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
     hooks_file, claude_hooks, unsupported_hooks = reader.read_hooks()
     return PluginContents(
         name=manifest["name"], version=_text(manifest.get("version"), 100), description=_text(manifest.get("description"), 500),
-        skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(), hooks_file=hooks_file,
+        skills=skills, agents=tuple(reader.agents()), mcp_servers=reader.mcp_servers(),
+        language_servers=tuple(reader.language_servers()), hooks_file=hooks_file,
         claude_hooks=claude_hooks, unsupported_hooks=unsupported_hooks, problems=tuple(reader.problems),
     )
 
@@ -128,7 +131,7 @@ def expand(value: Any, variables: Mapping[str, str]) -> Any:
 class _Reader:
     def __init__(self, root: Path, manifest: Mapping[str, Any], data: Path) -> None:
         self.root, self.manifest, self.name = root, manifest, str(manifest["name"])
-        self.variables = plugin_variables(root, data)
+        self.data, self.variables = data, plugin_variables(root, data)
         self.problems: list[str] = []
 
     def _places(self, key: str) -> Iterator[Path]:
@@ -250,14 +253,7 @@ class _Reader:
     # Programs
 
     def mcp_servers(self) -> dict[str, Any]:
-        servers: dict[str, Any] = {}
-        named = self.manifest.get("mcpServers")
-        sources: list[Any] = [".mcp.json", *(named if isinstance(named, list) else [named] if named else [])]
-        for source in sources:
-            try:
-                servers.update(self._servers_in(source, optional=source == ".mcp.json"))
-            except PluginError as exc:
-                self.problems.append(f"MCP servers: {exc}")
+        servers = self._servers("mcpServers", ".mcp.json", "MCP servers")
         ready: dict[str, Any] = {}
         for name, entry in servers.items():
             if isinstance(entry, dict):
@@ -270,7 +266,27 @@ class _Reader:
             ready[title] = entry
         return ready
 
-    def _servers_in(self, source: Any, *, optional: bool) -> dict[str, Any]:
+    def language_servers(self) -> Iterator[PluginLanguageServer]:
+        for name, entry in self._servers("lspServers", ".lsp.json", "language servers").items():
+            try:
+                server = _language_server(name, expand(entry, self.variables))
+            except PluginError as exc:
+                self.problems.append(f"language server {name}: {exc}")
+                continue
+            yield replace(server, env={**self.variables, **server.env}, readable=(self.root, self.data))
+
+    def _servers(self, key: str, usual: str, what: str) -> dict[str, Any]:
+        """The servers of one kind from their usual file and from the manifest; the later of a name wins."""
+        servers: dict[str, Any] = {}
+        named = self.manifest.get(key)
+        for source in [usual, *(named if isinstance(named, list) else [named] if named else [])]:
+            try:
+                servers.update(self._servers_in(source, key, optional=source == usual))
+            except PluginError as exc:
+                self.problems.append(f"{what}: {exc}")
+        return servers
+
+    def _servers_in(self, source: Any, key: str, *, optional: bool) -> dict[str, Any]:
         if isinstance(source, str):
             path = (self.root / source).resolve()
             if not path.is_relative_to(self.root.resolve()):
@@ -280,9 +296,9 @@ class _Reader:
             source = read_json(path)
         if not isinstance(source, dict):
             raise PluginError("must be an object or the name of a file")
-        servers = source.get("mcpServers", source)
+        servers = source.get(key, source)
         if not isinstance(servers, dict):
-            raise PluginError("mcpServers must be an object")
+            raise PluginError(f"{key} must be an object")
         return servers
 
     def read_hooks(self) -> tuple[Path | None, tuple[ClaudeHook, ...], tuple[str, ...]]:
@@ -314,6 +330,36 @@ class _Reader:
             hooks.extend(found)
             unsupported.extend(left_out)
         return None, tuple(hooks), tuple(dict.fromkeys(unsupported))
+
+
+def _language_server(name: str, entry: Any) -> PluginLanguageServer:
+    if not isinstance(entry, dict):
+        raise PluginError("must be an object")
+    command = entry.get("command")
+    if not isinstance(command, str) or not command.strip():
+        raise PluginError("it has no command")
+    if not Path(command).is_absolute() and re.search(r"[\s/\\]", command):
+        raise PluginError("its command must be the name of a program or a full path, with the arguments in args")
+    if entry.get("diagnostics") is False:
+        raise PluginError("it is not meant to report errors, and Wright uses it for nothing else")
+    if "${user_config." in json.dumps(entry):
+        raise PluginError("it needs values from user_config, which Wright does not ask for")
+    parts = {key: entry.get(key) or {} for key in ("extensionToLanguage", "env", "initializationOptions", "settings")}
+    args = entry.get("args") or []
+    if not all(isinstance(part, dict) for part in parts.values()) or not isinstance(args, list):
+        raise PluginError("one of its fields has the wrong form")
+    languages = {str(ending): str(language) for ending, language in parts["extensionToLanguage"].items()}
+    if not languages or not all(ending.startswith(".") for ending in languages):
+        raise PluginError("extensionToLanguage must name file endings such as .go")
+    if not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) for key in parts["env"]):
+        raise PluginError("env has a name that no variable can have")
+    seconds = entry.get("startupTimeout")
+    return PluginLanguageServer(
+        name=name, command=command, languages=languages, args=tuple(map(str, args)),
+        env={key: str(value) for key, value in parts["env"].items()}, options=parts["initializationOptions"],
+        settings=parts["settings"], folder=str(entry.get("workspaceFolder") or ""),
+        start_seconds=seconds / 1000 if isinstance(seconds, (int, float)) and seconds > 0 else None,
+    )
 
 
 def lenient_frontmatter(text: str) -> tuple[dict[str, Any], str]:

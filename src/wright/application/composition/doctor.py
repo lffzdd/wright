@@ -25,7 +25,7 @@ from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.plugins import PluginLibrary
 from ...infrastructure.tools.mcp_stdio import program_in
-from .plugins import PluginService
+from .plugins import PluginService, plugin_language_servers
 from .settings import permission_defaults, settings_service
 
 OK, WARNING, ERROR = "ok", "warning", "error"
@@ -128,7 +128,7 @@ def _programs(_root: Path) -> Iterator[tuple[str, str]]:
 
 
 def _language_servers(root: Path) -> Iterator[tuple[str, str]]:
-    found = [f"{server.name}: {command[0]}" for server in LANGUAGE_SERVERS
+    found = [f"{server.name}: {command[0]}" for server in (*plugin_language_servers(), *LANGUAGE_SERVERS)
              if (command := installed_command(server, root, root)) is not None]
     # Optional, so their absence is nothing to fix.
     yield OK, ", ".join(found) or "none installed; with one, such as pyright, the model sees which errors an edit causes"
@@ -171,8 +171,8 @@ def _plugins(_root: Path) -> Iterator[tuple[str, str]]:
     for row in rows:
         for problem in row["problems"]:
             yield WARNING, f"{row['name']}: {problem}"
-        if row["foreign_hooks"]:
-            yield WARNING, f"{row['name']}: its hooks are written for Claude Code and do not run in Wright"
+        for reason in row["unsupported_hooks"]:
+            yield WARNING, f"{row['name']}: a hook does not run in Wright: {reason}"
     yield OK, f"plugins installed: {', '.join(row['name'] for row in rows) or 'none'}"
 
 

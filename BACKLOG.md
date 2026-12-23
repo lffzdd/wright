@@ -128,11 +128,11 @@
 - 什么时候做：看到步数或失败集中在找代码上时
 - 相关：`scripts/coding_eval.py` 的 `large` 题集
 
-### 修改检查在 Windows 上不运行，也不读插件里的语言服务器
-- 现状：Windows 的沙箱启动器不能给进程接标准输入，所以不启动语言服务器。支持的语言是固定的五组，Claude Code 插件的 `.lsp.json` 和 `lspServers` 会被忽略
-- 为什么没做：Windows 需要先改沙箱启动器并在真机上验证；五组语言已覆盖大部分项目
-- 什么时候做：Windows 沙箱支持交互进程后；或有人需要其他语言时先做插件部分
-- 相关：`src/wright/infrastructure/language/catalog.py`、`src/wright/infrastructure/runtime/windows_sandbox.py`
+### 修改检查在 Windows 上不运行，在 macOS 上不支持 Swift
+- 现状：Windows 的沙箱启动器不能给进程接标准输入，所以不启动语言服务器。macOS 的 `sourcekit-lsp` 要通过 XPC 使用 `SourceKitService`，沙箱不允许，服务器会在打开第一个文件时退出，所以不启动，并在插件列表里说明
+- 为什么没做：Windows 需要先改沙箱启动器并在真机上验证。`SourceKitService` 由系统在沙箱外启动，放行后项目里的宏就能在沙箱外运行；进程内版本（`sourcekitdInProc`）没有公开的开关
+- 什么时候做：Windows 沙箱支持交互进程后；sourcekit-lsp 提供进程内开关，或有人用 Wright 写 Swift 时
+- 相关：`src/wright/infrastructure/language/catalog.py` 的 `cannot_run`、`src/wright/infrastructure/runtime/windows_sandbox.py`
 
 ### `/init` 写 AGENTS.md 时会被出口检查拦一次
 - 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒

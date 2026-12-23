@@ -115,6 +115,8 @@ def _describe(row: dict[str, Any]) -> str:
         lines.append(f"  {t('cli.plugin.agents')}: {', '.join(row['agents'])}")
     if row["mcp_servers"]:
         lines.append(f"  {t('cli.plugin.servers')}: {', '.join(row['mcp_servers'])}")
+    if row["language_servers"]:
+        lines.append(f"  {t('cli.plugin.language_servers')}: {', '.join(row['language_servers'])}")
     if hooks := sum(line.startswith("hook ") for line in row["programs"]):
         lines.append(f"  {t('cli.plugin.hooks')}: {hooks}")
     lines.extend(f"  {t('cli.plugin.unsupported_hook')}: {reason}" for reason in row["unsupported_hooks"])

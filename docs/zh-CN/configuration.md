@@ -47,7 +47,7 @@
 | Rust | `rust-analyzer` |
 | C、C++ | `clangd`，并且有 `compile_commands.json` |
 
-可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭。
+其他语言可以用[插件](plugins.md)添加。语言服务器可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭。
 
 ## 写下长期有效的说明
 

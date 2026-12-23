@@ -2,7 +2,7 @@
 
 [简体中文](zh-CN/plugins.md)
 
-A plugin is a folder that brings skills, subagents, MCP servers and hooks along, installed in one step. Wright uses the layout of Claude Code plugins, so many of those work as they are.
+A plugin is a folder that brings skills, subagents, MCP servers, language servers and hooks along, installed in one step. Wright uses the layout of Claude Code plugins, so many of those work as they are.
 
 ## Install one
 
@@ -20,6 +20,12 @@ New sessions use the plugin:
 - **Subagents** are called `plugin:agent`. Ask for one by name.
 - **MCP servers** are called `plugin-server`. A server of the same name in your own `mcp.json` wins. See [MCP servers](mcp.md).
 - **Hooks** run in every session, beside the ones in your hooks file. What a hook tells you appears as a notice; what it tells the model is added to the conversation.
+
+- **Language servers** report the errors an edit causes, for more languages than Wright [covers by itself](configuration.md#see-the-errors-an-edit-causes). They run in the sandbox, so installing one asks nothing. Install the program it needs yourself, for example `intelephense` for PHP:
+
+```bash
+wright plugin install anthropics/claude-plugins-official php-lsp
+```
 
 ## Manage them
 
@@ -46,10 +52,11 @@ my-plugin/
   commands/ship.md              a skill in a single file
   agents/tester.md              a subagent, see subagents.md
   .mcp.json                     the format of mcp.json
+  .lsp.json                     language servers, in the format of Claude Code
   hooks/hooks.json              the format of Claude Code, or of Wright's hooks file
 ```
 
-Every part except `plugin.json` is optional. `.wright-plugin/plugin.json` works too and wins over the other. In skills, MCP servers and hooks, `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` a folder that survives updates; the same names with `WRIGHT_` work as well.
+Every part except `plugin.json` is optional. `.wright-plugin/plugin.json` works too and wins over the other. In skills, MCP servers, language servers and hooks, `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` a folder that survives updates; the same names with `WRIGHT_` work as well.
 
 Install your folder with `wright plugin install ./my-plugin`. It is used where it is, so each new session sees your changes.
 
@@ -60,4 +67,5 @@ Install your folder with `wright plugin install ./my-plugin`. It is used where i
 - A hook that answers "allow" saves you a question only inside the session's scope. It does not lift your own rules, a sandbox's network limit or the confirmation of a push.
 - On Windows, hooks run in Git Bash when Git for Windows is installed, otherwise in PowerShell.
 - A subagent's `model` such as `sonnet` is ignored; it uses the same model as other subagents. A subagent that limits itself with `disallowedTools` cannot be used.
-- Output styles, language servers and status lines are ignored.
+- Language servers only check edits, without network access and without write access to the project. Those that need `user_config` cannot be used, nor can `sourcekit-lsp` (Swift) on macOS. None run on Windows yet.
+- Output styles and status lines are ignored.

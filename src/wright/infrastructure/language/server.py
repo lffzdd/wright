@@ -23,7 +23,6 @@ from .connection import Connection, ServerGone
 logger = get_logger(__name__)
 
 _MAX_OPEN = 30
-_START_LIMIT = 60.0
 # A server that reports on its own may do so in steps: syntax first, then types. One that
 # does not say which version of a file it means may also still be busy with the last one.
 _SETTLE_UNVERSIONED = 0.4
@@ -64,10 +63,10 @@ class RunningServer:
         self.used_at = time.monotonic()
         self.alive = True
         self._process, self._scratch = process, scratch
-        self._settings = server.settings(project, scratch)
+        self._settings = server.all_settings(project, scratch)
         self._documents: OrderedDict[Path, _Document] = OrderedDict()
         self._changed = threading.Condition()
-        self._ready = False
+        self.ready = False
         # How to ask for the problems of a file. None: the server reports them on its own.
         self._ask: Callable[[Path, float], tuple[CodeProblem, ...]] | None = None
         self._connection = Connection(
@@ -88,7 +87,7 @@ class RunningServer:
                 "workspaceFolders": [{"uri": uri, "name": self.project.name}],
                 "capabilities": _CAPABILITIES,
                 "initializationOptions": {**self.server.options, **self._settings.get(self.server.first_section, {})},
-            }, timeout=_START_LIMIT)
+            }, timeout=self.server.start_seconds)
         except (ServerGone, TimeoutError) as exc:
             logger.warning("language server %s did not start: %s %s", self.server.name, exc, self._last_words())
             self._ended()
@@ -102,7 +101,7 @@ class RunningServer:
         self._connection.notify("initialized", {})
         self._connection.notify("workspace/didChangeConfiguration", {"settings": self._settings})
         with self._changed:
-            self._ready = True
+            self.ready = True
             self._changed.notify_all()
 
     def _last_words(self) -> str:
@@ -114,7 +113,7 @@ class RunningServer:
     def stop(self, grace: float = 1.0) -> None:
         self.alive = False
         try:
-            if self._ready:
+            if self.ready:
                 self._connection.request("shutdown", None, timeout=grace)
                 self._connection.notify("exit", None)
         except (ServerGone, TimeoutError):
@@ -147,9 +146,9 @@ class RunningServer:
         deadline = time.monotonic() + limit
         self.used_at = time.monotonic()
         with self._changed:
-            while self.alive and not self._ready and not cancelled() and time.monotonic() < deadline:
+            while self.alive and not self.ready and not cancelled() and time.monotonic() < deadline:
                 self._changed.wait(0.1)
-            if not self._ready or not self.alive:
+            if not self.ready or not self.alive:
                 return []
         self._reload_others(path)
         document = self._documents.get(path)
@@ -196,7 +195,7 @@ class RunningServer:
         if document is None:
             document = self._documents[path] = _Document(text)
             self._connection.notify("textDocument/didOpen", {"textDocument": {
-                "uri": uri, "languageId": self.server.languages[path.suffix.lower()], "version": 1, "text": text,
+                "uri": uri, "languageId": self.server.language_of(path), "version": 1, "text": text,
             }})
             self._close_oldest()
         elif document.text != text:

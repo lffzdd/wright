@@ -54,6 +54,25 @@ class InstalledPlugin:
 
 
 @dataclass(frozen=True)
+class PluginLanguageServer:
+    """A program that finds errors in files, as a plugin describes it. Paths of the plugin are filled in."""
+
+    name: str
+    command: str
+    # File ending -> the language id the protocol wants.
+    languages: Mapping[str, str]
+    args: tuple[str, ...] = ()
+    env: Mapping[str, str] = field(default_factory=dict)
+    options: Mapping[str, Any] = field(default_factory=dict)
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    # The folder to start it for, when that is not the project.
+    folder: str = ""
+    start_seconds: float | None = None
+    # The plugin's own folders, which the sandbox has to show it.
+    readable: tuple[Path, ...] = ()
+
+
+@dataclass(frozen=True)
 class PluginContents:
     """What is in a plugin's folder now."""
 
@@ -64,6 +83,7 @@ class PluginContents:
     agents: tuple[AgentEntry, ...] = ()
     # In the form of ``mcp.json``, by the name a session gives them.
     mcp_servers: Mapping[str, Any] = field(default_factory=dict)
+    language_servers: tuple[PluginLanguageServer, ...] = ()
     # Hooks in Wright's own format, or in the one of Claude Code.
     hooks_file: Path | None = None
     claude_hooks: tuple[ClaudeHook, ...] = ()
@@ -74,7 +94,7 @@ class PluginContents:
 
     @property
     def is_empty(self) -> bool:
-        return not (self.skills or self.agents or self.mcp_servers or self.hooks_file or self.claude_hooks)
+        return not (self.skills or self.agents or self.mcp_servers or self.language_servers or self.hooks_file or self.claude_hooks)
 
 
 __all__ = [
@@ -86,4 +106,5 @@ __all__ = [
     "PluginChoiceError",
     "PluginContents",
     "PluginError",
+    "PluginLanguageServer",
 ]

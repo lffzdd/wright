@@ -814,7 +814,7 @@ export type McpServerRow = {
 export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;
   source: string; commit: string; ref: string;
-  skills: string[]; agents: string[]; mcp_servers: string[];
+  skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
   programs: string[]; unsupported_hooks: string[]; problems: string[];
 };
 /** What came of installing or updating: done, or a question to answer first. */

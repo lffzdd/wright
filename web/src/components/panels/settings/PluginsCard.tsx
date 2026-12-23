@@ -135,7 +135,7 @@ function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
   items.push({ label: tr("web.plugins.remove"), icon: <Icon name="trash" size={14} />, danger: true, onSelect: onRemove });
   const lists = [
     ["skills", plugin.skills.map((id) => `/${id}`)], ["agents", plugin.agents],
-    ["servers", plugin.mcp_servers], ["programs", plugin.programs],
+    ["servers", plugin.mcp_servers], ["language_servers", plugin.language_servers], ["programs", plugin.programs],
   ] as const;
   return <li className={`mcp-server${plugin.enabled ? "" : " off"}`}>
     <div className="mcp-server-row">

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import shutil
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,9 +19,15 @@ from ...domain.model.plugin import (
     PluginError,
 )
 from ...infrastructure.config.plugin_list import plugins_dir
+from ...infrastructure.language.catalog import (
+    LanguageServer,
+    cannot_run,
+    server_of_plugin,
+)
 from ...infrastructure.storage.plugin_files import expand, plugin_variables
 from ...infrastructure.storage.plugins import (
     Candidate,
+    PluginLibrary,
     PluginStore,
     plugin_data_dir,
 )
@@ -146,6 +153,24 @@ def programs(plugin: InstalledPlugin, contents: PluginContents) -> tuple[str, ..
     return tuple(line.replace(str(plugin.root), str(_installed_root(plugin))) for line in lines)
 
 
+_library = PluginLibrary()
+
+
+def plugin_language_servers() -> list[LanguageServer]:
+    """The language servers of the enabled plugins; reads files again only after a change."""
+    return [server_of_plugin(name, server) for name, server in _library.language_servers() if not cannot_run(server.command)]
+
+
+def _idle_servers(contents: PluginContents) -> list[str]:
+    """A plugin for a language server does not bring the program itself."""
+    reasons = {
+        server.name: cannot_run(server.command) or (
+            "" if shutil.which(server.command) else f"{server.command} is not installed or not in PATH")
+        for server in contents.language_servers
+    }
+    return [f"language server {name}: {reason}" for name, reason in reasons.items() if reason]
+
+
 def _installed_root(plugin: InstalledPlugin) -> Path:
     return plugins_dir() / "content" / plugin.name if plugin.commit else plugin.root
 
@@ -156,8 +181,10 @@ def _view(plugin: InstalledPlugin, contents: PluginContents, runs: tuple[str, ..
         "source": plugin.source, "commit": plugin.commit, "ref": plugin.ref,
         "skills": [skill.id for skill in contents.skills],
         "agents": [entry.name for entry in contents.agents if entry.definition is not None],
-        "mcp_servers": list(contents.mcp_servers), "programs": list(runs), "unsupported_hooks": list(contents.unsupported_hooks), "problems": list(contents.problems),
+        "mcp_servers": list(contents.mcp_servers), "language_servers": [server.name for server in contents.language_servers],
+        "programs": list(runs), "unsupported_hooks": list(contents.unsupported_hooks),
+        "problems": [*contents.problems, *_idle_servers(contents)],
     }
 
 
-__all__ = ["PluginChange", "PluginService", "programs"]
+__all__ = ["PluginChange", "PluginService", "plugin_language_servers", "programs"]

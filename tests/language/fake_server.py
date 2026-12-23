@@ -1,7 +1,7 @@
 """A language server for tests. A line ``BAD x`` is an error, and so is ``need x`` unless an open file has ``have x``.
 
 Arguments choose its manners: ``pull`` answers questions, ``push`` reports on its own,
-``silent`` never reports, ``crash`` ends at the first open file, ``refuse`` does not start.
+``silent`` never reports, ``mute`` does not even answer the first question, ``crash`` ends at the first open file, ``refuse`` does not start.
 """
 
 import json
@@ -42,7 +42,7 @@ while True:
         break
     message = json.loads(sys.stdin.buffer.read(length))
     method, params, number = message.get("method"), message.get("params") or {}, message.get("id")
-    if method == "initialize":
+    if method == "initialize" and manner != "mute":
         if manner == "refuse":
             print("no such project", file=sys.stderr)
             break
