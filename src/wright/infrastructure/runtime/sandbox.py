@@ -182,13 +182,17 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         profile.append(f'(allow file-read* (subpath {quote(path)}))')
     for path in (*writable, scratch):
         profile.append(f'(allow file-read* file-write* (subpath {quote(path)}))')
-    # Python's mimetypes, and with it many web projects, opens this file on import
-    # and stops when it exists but cannot be read.
-    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/apache2/mime.types"):
+    # Python's mimetypes, and with it many web projects, opens mime.types on import
+    # and stops when it exists but cannot be read. The hosts file is what resolves
+    # "localhost" here: the system's DNS service stays blocked, it could carry data out.
+    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/private/etc/apache2/mime.types",
+                 "/private/etc/hosts"):
         profile.append(f'(allow file-read* (literal {quote(path)}))')
     # System TLS configuration and CA certificates (Linux binds /etc/ssl too);
     # without them TLS clients abort before any connection.
     profile.append('(allow file-read* (subpath "/private/etc/ssl"))')
+    # /usr/share/zoneinfo and /etc/localtime are links into this directory.
+    profile.append('(allow file-read* (subpath "/private/var/db/timezone"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
     for path in runtime:
         profile.append(f'(deny file-write* (subpath {quote(path)}))')

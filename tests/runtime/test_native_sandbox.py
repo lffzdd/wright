@@ -224,6 +224,26 @@ def test_python_programs_that_guess_file_types_start(sandbox):
     assert code == 0 and "text/html" in output, output
 
 
+LOCAL_NAMES = """
+import socket
+from datetime import datetime
+from zoneinfo import ZoneInfo
+print("local", sorted({item[4][0] for item in socket.getaddrinfo("localhost", 80)}))
+print("offset", datetime(2026, 1, 1, tzinfo=ZoneInfo("Europe/Berlin")).utcoffset())
+try:
+    print("outside", socket.getaddrinfo("example.com", 80)[0][4][0])
+except OSError:
+    print("outside unknown")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="these files are part of the Linux and Windows sandboxes")
+def test_localhost_and_time_zones_are_known_without_dns(sandbox):
+    code, output, _ = run_script(sandbox, LOCAL_NAMES)
+    assert code == 0, output
+    assert "127.0.0.1" in output and "offset 1:00:00" in output and "outside unknown" in output
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows lists its own tool directories")
 def test_a_virtual_environment_on_another_installed_python_starts(sandbox):
     from wright.infrastructure.runtime.sandbox_profile import interpreter_stores
