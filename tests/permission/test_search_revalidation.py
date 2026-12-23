@@ -13,6 +13,8 @@ from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBac
 from wright.infrastructure.runtime import authorized as authorized_module
 from wright.infrastructure.tools.file.search import grep_tool
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 FILES = 300
 
 

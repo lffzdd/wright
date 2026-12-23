@@ -1,3 +1,5 @@
+import pytest
+
 from tests.permission_helpers import permission_directories
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.permission.workflow import AuthorizationWorkflow
@@ -11,6 +13,8 @@ from wright.infrastructure.tools.file import (
     write_file_tool,
 )
 from wright.interfaces.rendering.silent import SilentRenderer
+
+pytestmark = pytest.mark.usefixtures("asks_first")
 
 
 class _MockRenderer(SilentRenderer):

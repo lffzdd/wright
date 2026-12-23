@@ -113,7 +113,7 @@ Each fact shows whether you said it or Wright inferred it. Facts taken from tool
 
 Wright stores sessions locally under `~/.wright` and keeps model requests for 14 days by default. Your provider receives the context for each call, which can include code, tool output and [recalled memories](docs/how-memory-works.md#what-can-leave-the-machine).
 
-Shell commands run in a sandbox by default. Some read-only commands run automatically. Edits and network access normally require [approval](docs/permissions.md).
+Shell commands run in a sandbox by default. Inside the project, edits and sandboxed commands run without asking. Network access and anything outside the project normally require [approval](docs/permissions.md).
 
 ## Documentation
 

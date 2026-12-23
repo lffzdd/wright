@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from tests.responses import event, response
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent import (
@@ -20,6 +22,8 @@ from wright.domain.policy import (
 )
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.tools.command import execute_command
+
+pytestmark = pytest.mark.usefixtures("asks_first")
 
 
 def _tool(name, **arguments):

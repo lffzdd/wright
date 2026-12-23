@@ -224,6 +224,7 @@ print(json.dumps(results))
 
 @pytest.mark.native_sandbox
 @pytest.mark.skipif(sys.platform != "darwin", reason="Seatbelt integration requires macOS")
+@pytest.mark.usefixtures("asks_first")
 @pytest.mark.parametrize("choice", ["allow_once", "allow_session_rule", "allow_once_network"])
 def test_macos_approved_dispatch_starts_real_shell(tmp_path, monkeypatch, choice):
     import os

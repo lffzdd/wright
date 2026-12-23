@@ -55,7 +55,9 @@ def test_modes():
     assert resolve(SERVE, mode="bypass")[0].decision == "allow"
     # On the host nothing confines the program, whatever the mode.
     assert resolve(SERVE, mode="bypass", execution_mode="host")[0].decision == "deny"
-    assert resolve(SERVE, mode="acceptEdits")[1]
+    assert resolve(SERVE, mode="acceptEdits")[0].decision == "allow"
+    assert resolve(SERVE, mode="acceptEdits", execution_mode="host")[1]
+    assert resolve(SERVE, mode="default")[1]
     assert resolve(SERVE, interaction="plan", choice="allow_once")[0].decision == "deny"
     assert reviewable_question("permission.local_server")
 

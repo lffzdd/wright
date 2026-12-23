@@ -14,14 +14,14 @@ If the session you resume is running in another Wright, your message becomes its
 
 ## Permissions
 
-Nobody can approve anything during the run. Whatever would normally ask is refused and listed on standard error. Your saved rules still apply. Use `--permission-mode` to allow more for this run only:
+Nobody can approve anything during the run. Whatever would normally ask is refused and listed on standard error. Your saved rules still apply. A run uses the mode you saved there; unless you changed it, that is `acceptEdits`. Use `--permission-mode` to choose another for this run only:
 
 | Value | Runs without asking |
 |---|---|
 | `default` | Reading and some read-only commands |
-| `acceptEdits` | The above, plus file edits inside the project |
+| `acceptEdits` | The above, plus file edits inside the project and offline commands in the sandbox |
 | `auto` | File edits inside the project, and what a [reviewer model](permissions.md#auto-review) lets through. What it blocks or is unsure about is refused |
-| `bypass` | `acceptEdits`, plus commands in the sandbox and tools of your [MCP servers](mcp.md#approving-tools) |
+| `bypass` | `acceptEdits`, plus pushes to the project's own repository and tools of your [MCP servers](mcp.md#approving-tools) |
 
 The mode is not saved with the session, so continuing it later asks as usual. Unlike in the Web console, `bypass` does not add network access: commands reach only the hosts that your saved rules allow. A session saved in Plan mode stays read-only.
 

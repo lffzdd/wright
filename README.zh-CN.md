@@ -119,7 +119,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 会话保存在本机 `~/.wright` 下，模型请求默认保留 14 天。每次调用的上下文会发给你选择的模型厂商，可能包含代码、工具输出和[召回的记忆](docs/zh-CN/how-memory-works.md#哪些信息可能离开本机)。
 
-Shell 命令默认在沙箱里运行。部分只读命令会自动执行，修改文件和联网通常需要[批准](docs/zh-CN/permissions.md)。
+Shell 命令默认在沙箱里运行。项目内的编辑和沙箱命令直接执行；联网和项目外的操作通常需要[批准](docs/zh-CN/permissions.md)。
 
 ## 文档
 

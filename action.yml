@@ -14,7 +14,7 @@ inputs:
     description: The model, as PROVIDER/MODEL. Left out, the default model is used.
     default: ""
   permission-mode:
-    description: default (read only), acceptEdits, auto or bypass (edits, and commands in the sandbox).
+    description: default (read only), acceptEdits (edits and offline commands in the sandbox), auto or bypass.
     default: default
   allow:
     description: Rules to allow, one per line, such as shell(npm test *).

@@ -33,6 +33,8 @@ from wright.infrastructure.tools.file import (
     write_file_tool,
 )
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):

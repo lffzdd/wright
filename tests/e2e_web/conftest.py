@@ -109,6 +109,8 @@ def stack(tmp_path_factory):
     # The fake endpoint is a user provider that lists fake-model.
     home = root / "home"
     (home / "cache" / "models").mkdir(parents=True)
+    # These tests answer approvals; the shipped mode asks for few of them.
+    (home / "permission_settings.json").write_text(json.dumps({"version": 2, "mode": "default"}))
     (home / "providers.json").write_text(json.dumps(
         {"providers": {"fake": {"name": "Fake", "base_url": f"http://127.0.0.1:{llm_port}/v1"}}}
     ))

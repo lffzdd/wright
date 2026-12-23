@@ -19,6 +19,8 @@ from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.web_search import optional_web_search_tools
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 [web_search_tool] = optional_web_search_tools({"TAVILY_API_KEY": "test"})
 
 

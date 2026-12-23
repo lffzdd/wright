@@ -34,6 +34,8 @@ from wright.infrastructure.tools.file import read_file_tool, write_file_tool
 from wright.infrastructure.tools.web_tools import http_request_tool
 from wright.interfaces.interaction import InteractionHub
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 class _Choices:
     def __init__(self, *choices: str) -> None:

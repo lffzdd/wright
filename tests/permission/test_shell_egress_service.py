@@ -12,6 +12,8 @@ from wright.infrastructure.config.permission_store import FilePermissionReposito
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 @pytest.fixture
 def boundary(tmp_path):

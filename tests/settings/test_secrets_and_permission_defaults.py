@@ -62,13 +62,13 @@ def test_a_key_set_outside_the_file_is_left_alone(secrets):
 
 def test_default_mode_is_written_to_the_user_file_and_bad_modes_are_refused(tmp_path):
     defaults = permission_defaults(tmp_path)
-    assert defaults.describe()["mode"] == "default"
-    assert defaults.set_mode("acceptEdits")["mode"] == "acceptEdits"
+    assert defaults.describe()["mode"] == "acceptEdits"
+    assert defaults.set_mode("default")["mode"] == "default"
     stored = json.loads(user_permission_settings_path().read_text(encoding="utf-8"))
-    assert stored["mode"] == "acceptEdits"
+    assert stored["mode"] == "default"
     with pytest.raises(PermissionDefaultsError):
         defaults.set_mode("yolo")
-    assert defaults.describe()["mode"] == "acceptEdits"
+    assert defaults.describe()["mode"] == "default"
 
 
 def test_rules_can_be_tightened_and_builtins_stay_locked(tmp_path):

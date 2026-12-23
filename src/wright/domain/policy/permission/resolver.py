@@ -242,6 +242,10 @@ def _session_temp(call: _Call) -> _Outcome | None:
 _MODE_FALLBACK = (
     (frozenset({"acceptEdits", "auto", "bypass"}), frozenset({"file_read", "file_write"}),
      "Workspace editing is enabled", "permission.accept_edits"),
+    # The sandbox keeps an offline command to the files that may be edited anyway,
+    # so asking about it would protect nothing. Auto mode has its reviewer read it.
+    (frozenset({"acceptEdits"}), frozenset({"shell", "local_server"}),
+     "Commands in the sandbox are enabled", "permission.sandboxed_command"),
     # Subagents, loops and commands of this session: what each of them does is
     # judged by itself. Auto mode has its reviewer look at a new subagent's task.
     (frozenset({"default", "acceptEdits"}), frozenset({"internal_read", "execution_control"}),

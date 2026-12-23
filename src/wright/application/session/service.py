@@ -1174,10 +1174,10 @@ class SessionService:
             return result
 
     def _grant_project_auto_network(self, state) -> None:
-        """Entering Project auto in the sandbox also opts this session into network.
+        """Entering bypass in the sandbox also opts this session into network.
 
         It is an ordinary session grant: visible in the Permissions tab and
-        revocable there. Saving Project auto again does not restore it once
+        revocable there. Saving bypass again does not restore it once
         revoked; only switching into the mode does. Host mode has no network
         isolation to relax, and a failed grant leaves network asking.
         """
@@ -1196,7 +1196,7 @@ class SessionService:
                 snapshot.version,
             )
         except Exception:
-            logger.warning("could not grant sandbox network for Project auto", exc_info=True)
+            logger.warning("could not grant sandbox network for bypass", exc_info=True)
 
     def add_document(self, session_id: str, filename: str, data: bytes) -> dict[str, Any]:
         self._require_accepting_input()

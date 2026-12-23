@@ -127,7 +127,7 @@ describe("composer input", () => {
       currentModel="model-a" permissionMode="bypass" onPolicy={async () => undefined}
       context={<span>meter</span>} />);
     const permission = screen.getByRole("button", { name: /permission mode|权限模式/i });
-    expect(permission.textContent).toContain("Project auto");
+    expect(permission.textContent).toContain("Full auto");
     expect(permission.getAttribute("title")).toMatch(/authorized directories|已授权目录/);
     expect(screen.getByText("model-a")).toBeTruthy();
     expect(screen.getByText("meter")).toBeTruthy();

@@ -107,6 +107,7 @@ def test_json_output_describes_the_run_and_permitted_edits_happen(once):
     assert result["session_id"] and "total_tokens" in result["usage"]
 
 
+@pytest.mark.usefixtures("asks_first")
 def test_stream_json_reports_progress_and_ends_with_the_result(once):
     code, out, _err, _model = once(
         "-p", "write it", "--output", "stream-json",
@@ -134,6 +135,7 @@ def test_a_reader_that_goes_away_does_not_stop_the_run(monkeypatch):
     progress.write("message", text="more")
 
 
+@pytest.mark.usefixtures("asks_first")
 def test_what_needs_approval_is_refused_and_reported(once):
     code, out, err, _model = once(
         "-p", "write it", replies=[response(calls=[WRITE]), response(content="could not write")],
@@ -193,6 +195,7 @@ def test_an_answer_sent_back_for_completion_is_shown_only_without_a_later_one(la
     assert final_answers([turn("Before."), turn("Fixed.", approved=False), *map(turn, later)]) == shown
 
 
+@pytest.mark.usefixtures("asks_first")
 @pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])
 def test_the_permission_mode_is_never_saved_with_the_session(once, monkeypatch, mode):
     seen = []

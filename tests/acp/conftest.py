@@ -34,6 +34,8 @@ class Setup:
         (home / "providers.json").write_text(json.dumps(
             {"providers": {"fake": {"name": "Fake", "base_url": f"http://127.0.0.1:{port}/v1"}}}
         ))
+        # These tests answer approvals; the shipped mode asks for few of them.
+        (home / "permission_settings.json").write_text(json.dumps({"version": 2, "mode": "default"}))
         (home / "cache" / "models" / "fake.json").write_text(json.dumps(
             {"models": ["fake-model", "other-model"], "fetched_at": time.time(), "error": ""}
         ))

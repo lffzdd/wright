@@ -368,7 +368,7 @@ def test_plan_projection_publishes_after_root_lifecycle_and_reset(
     ("mode", "inside", "outside"),
     [
         ("default", ["allow", "ask", "ask"], ["ask", "ask", "ask"]),
-        ("acceptEdits", ["allow", "allow", "ask"], ["ask", "ask", "ask"]),
+        ("acceptEdits", ["allow", "allow", "allow"], ["ask", "ask", "ask"]),
         ("bypass", ["allow", "allow", "allow"], ["ask", "ask", "ask"]),
         ("plan", ["allow", "deny", "deny"], ["ask", "deny", "deny"]),
     ],
@@ -560,6 +560,7 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
         assert blocked.grant is None and not prompts
 
 
+@pytest.mark.usefixtures("asks_first")
 def test_scripted_web_session_projects_diff_wait_policy_and_history(
     tmp_path, monkeypatch
 ):

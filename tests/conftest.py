@@ -17,6 +17,15 @@ def isolated_permission_state(tmp_path, monkeypatch, request):
     monkeypatch.delenv("WRIGHT_PERMISSION_CONFIG", raising=False)
 
 
+@pytest.fixture
+def asks_first(monkeypatch):
+    """New permission files start in ``default`` mode, for tests of the questions themselves."""
+    from wright.infrastructure.config import permission_store
+
+    shipped = permission_store.packaged_permission_document
+    monkeypatch.setattr(permission_store, "packaged_permission_document", lambda: {**shipped(), "mode": "default"})
+
+
 @pytest.fixture(autouse=True)
 def isolated_temporary_folders(tmp_path_factory, monkeypatch):
     """Sessions of a test leave nothing in the account's real temporary folder."""

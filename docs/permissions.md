@@ -2,7 +2,7 @@
 
 [User guide](README.md) · [简体中文](zh-CN/permissions.md)
 
-Wright asks before it changes files, runs commands that could have side effects or goes online. This page explains what you are approving and how to change the defaults.
+Wright works freely inside your project and asks before it goes online, leaves the project or runs something destructive. This page explains what you are approving and how to change the defaults.
 
 ## Review a request
 
@@ -25,9 +25,11 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | Setting | Runs without asking | Still asks |
 |---|---|---|
 | **Ask before changes** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
-| **Auto-approve file edits** (`acceptEdits`) | The above, plus file edits inside the project | Commands and network access |
+| **Work freely in the project** (`acceptEdits`), the default | The above, plus file edits inside the project and offline commands in the [sandbox](#where-commands-run) | Network access, commands on your own system, `rm`, `sudo` and pushes |
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
-| **Auto-approve in-project edits and sandboxed commands** (`bypass`) | The above, plus sandbox commands, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
+| **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
+
+In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Commands can also delete files, so keep work you care about in Git. Choose **Ask before changes** to confirm every step.
 
 Switching a sandbox session to `bypass` also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 
@@ -59,7 +61,7 @@ What npm, uv, Cargo, Go and similar tools download is kept for later commands of
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
-A server the agent starts for you, such as a development server, is approved like any other command. The question names its port. The agent can then [open its pages](browser.md), and its later commands can connect to it.
+A server the agent starts for you, such as a development server, runs like any other command. If Wright asks, the question names its port. The agent can then [open its pages](browser.md), and its later commands can connect to it.
 
 On macOS, sandboxed commands can also use `localhost` freely, so tests that start their own servers work. This lets them reach every other service on your computer, such as a database. To limit them to the servers the agent started, turn off **Settings → Permissions → Local servers**.
 

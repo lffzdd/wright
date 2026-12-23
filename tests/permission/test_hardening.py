@@ -36,6 +36,8 @@ from wright.infrastructure.tools.file import (
 from wright.infrastructure.tools.web_search import optional_web_search_tools
 from wright.infrastructure.tools.web_tools import http_request_tool
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 class CountingRepository(FilePermissionRepository):
     reads = 0
