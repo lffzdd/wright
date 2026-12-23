@@ -20,6 +20,16 @@ uv tool install git+https://github.com/lffzdd/wright
 
 If you later ask Wright to run tests, check the command and directory before approving. On Windows 11, [initialize the sandbox](permissions.md) before running shell commands.
 
+## Work only in the terminal
+
+1. Connect a provider. Put its key in `~/.wright/.env`, for example `DEEPSEEK_API_KEY=...`, or run `wright --chatgpt-login` to use a [ChatGPT plan](models.md).
+2. Run `wright --ui tui` in your project. Until a default model is set, it lists the models you can use. Start with one of them, for example `wright --ui tui --model deepseek/deepseek-v4-pro`.
+3. Type `/settings set llm.model PROVIDER/MODEL` to make that model the default. From then on, `wright --ui tui` is enough.
+
+Type `/` for the commands, `@` to include a file and `/help` for the keys. `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. On leaving, Wright prints the command that continues the session.
+
+If something does not work, run `wright --doctor`.
+
 ## Continue in a terminal
 
 A session can be open in only one place at a time, so close it in the Web console first. From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.

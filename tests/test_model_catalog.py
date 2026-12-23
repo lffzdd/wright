@@ -393,6 +393,23 @@ def test_a_resumed_responses_conversation_stays_on_responses(tmp_path):
     assert session.llm_transport == "responses"
 
 
+@pytest.mark.parametrize("chosen, used", [(None, "low"), ("high", "high"), ("no-such-level", "low")])
+def test_the_effort_chosen_in_a_session_wins_over_the_setting(tmp_path, chosen, used):
+    from wright.application.composition.runtime import (
+        RuntimeConfig,
+        _create_llm_clients,
+    )
+    from wright.domain.model.settings import LlmSettings
+
+    session = Session.create("goal", tmp_path)
+    session.reasoning_effort = chosen
+    llm, _ = _create_llm_clients(
+        RuntimeConfig(workspace=tmp_path), session, "gpt-4o", None, None,
+        llm=LlmSettings(reasoning_effort="low", plan_model="gpt-4o"), router=_router(),
+    )
+    assert (llm.reasoning_effort, llm.plan_client.reasoning_effort) == (used, used)
+
+
 def test_a_running_session_offers_models_from_the_settings_as_they_are_now(monkeypatch, tmp_path):
     from wright.application.composition import runtime as assembly
     from wright.domain.model.settings import LlmSettings, SettingsError, WrightSettings

@@ -7,9 +7,7 @@ import re
 from io import BytesIO
 from pathlib import PurePath
 
-from pypdf import PdfReader
-from pypdf.errors import PdfReadError as PdfError
-
+from ....core.lazy_import import lazy_module
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -27,6 +25,10 @@ from .common import (
     _stamp_read_view,
     _unchanged_read_view,
 )
+
+# Loaded by the first PDF.
+pypdf = lazy_module("pypdf")
+pypdf_errors = lazy_module("pypdf.errors")
 
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
 MAX_PDF_PAGES = 50
@@ -84,7 +86,7 @@ def _read_pdf(safe_path, runtime: ToolRuntime, pages: str | None, max_chars: int
     if size > MAX_ATTACHMENT_BYTES:
         return ToolResult.fail("PDF is larger than 20 MiB", data={"content": ""})
     try:
-        reader = PdfReader(BytesIO(_backend(runtime).read_bytes(safe_path, MAX_ATTACHMENT_BYTES + 1)))
+        reader = pypdf.PdfReader(BytesIO(_backend(runtime).read_bytes(safe_path, MAX_ATTACHMENT_BYTES + 1)))
         if reader.is_encrypted:
             return ToolResult.fail("PDF is encrypted", data={"content": ""})
         selected = _page_range(pages, len(reader.pages))
@@ -92,7 +94,7 @@ def _read_pdf(safe_path, runtime: ToolRuntime, pages: str | None, max_chars: int
         for index in selected:
             runtime.raise_if_cancelled()
             chunks.append(f"--- page {index + 1} ---\n{(reader.pages[index].extract_text() or '').strip()}")
-    except PdfError as exc:
+    except pypdf_errors.PdfReadError as exc:
         return ToolResult.fail(f"PDF cannot be read: {exc}", data={"content": ""})
     text = "\n\n".join(chunks)
     truncated = len(text) > max_chars

@@ -114,6 +114,8 @@ class SessionRepository:
         if not _REMOTE.fullmatch(name) or ".." in name:
             raise PublicationError(f"{name!r} is not a remote name; pass a name such as origin, not an address")
         config = self.common / "config"
+        if not config.resolve().is_relative_to(self.common):
+            raise PublicationError("The repository's configuration is a link to another place, so Wright does not read it")
         found: dict[str, list[str]] = {}
         for key in ("url", "pushurl"):
             result = self._read("config", "--file", str(config), "--no-includes", "--null", "--get-all", f"remote.{name}.{key}")

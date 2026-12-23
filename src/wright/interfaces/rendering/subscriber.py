@@ -10,9 +10,13 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from ...application.session_runtime.events import UiEventEnvelope, model_turn_started
+from ...application.session_runtime.events import (
+    UiEventEnvelope,
+    model_turn_started,
+    notice_display,
+)
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import format_issues, present, t
+from ..i18n import failure_text, format_issues, present, t
 from .contracts import Renderer
 
 
@@ -104,7 +108,9 @@ class RendererEventSubscriber:
             else:
                 self.renderer.on_system_notice(_notice_text(payload))
         elif event.type == "turn.failed" and payload.get("error"):
-            self.renderer.on_system_notice(t("notice.turn_failed", detail=str(payload.get("error"))))
+            code, params = notice_display(event.type, payload)
+            detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))
+            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail))
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":

@@ -386,6 +386,40 @@ def test_set_model_rolls_back_on_checkpoint_failure(monkeypatch, tmp_path):
     handle.close()
 
 
+def test_effort_is_kept_with_the_session_and_used_by_its_models(monkeypatch, tmp_path):
+    saved = []
+    store = SimpleNamespace(save=lambda state: saved.append(state.reasoning_effort))
+    handle, llm = _handle_with_model(monkeypatch, tmp_path, model="openai/gpt-6-luna", store=store)
+    llm.plan_client = SimpleNamespace(reasoning_effort="default")
+    summary = handle.set_effort(" High ")
+    assert (summary["reasoning_effort"], summary["takes_effort"]) == ("high", True)
+    assert llm.reasoning_effort == llm.plan_client.reasoning_effort == "high"
+    assert saved == ["high"]
+    with pytest.raises(RuntimeManagerError, match="must be one of"):
+        handle.set_effort("extreme")
+    handle.set_model("deepseek-chat")
+    assert handle.summary()["takes_effort"] is False
+    changed = [event.payload for event in handle.publisher.retained_events() if event.type == "session.status_changed"]
+    assert {"session_id": handle.session_id, "reasoning_effort": "high"} in changed
+    handle.close()
+
+
+def test_a_refused_effort_changes_nothing(monkeypatch, tmp_path):
+    def boom(_state):
+        raise RuntimeError("disk full")
+
+    handle, llm = _handle_with_model(monkeypatch, tmp_path, store=SimpleNamespace(save=boom))
+    with pytest.raises(RuntimeManagerError, match="disk full"):
+        handle.set_effort("high")
+    assert handle.runtime.session_state.reasoning_effort is None
+    assert not hasattr(llm, "reasoning_effort")
+    handle.close()
+    running, _llm = _handle_with_model(monkeypatch, tmp_path, idle=False)
+    with pytest.raises(RuntimeManagerError, match="while turn is running"):
+        running.set_effort("high")
+    running.close()
+
+
 def test_manager_set_model_missing_session_is_404(tmp_path):
     manager = RuntimeManager(tmp_path, capacity=1, base_args=argparse.Namespace())
     with pytest.raises(RuntimeManagerError, match="not found") as exc_info:

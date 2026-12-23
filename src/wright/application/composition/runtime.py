@@ -15,6 +15,7 @@ from dotenv import dotenv_values, load_dotenv
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import (
     agent_directories,
@@ -37,7 +38,12 @@ from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
-from ...domain.model.settings import LlmSettings, SettingsError, WrightSettings
+from ...domain.model.settings import (
+    REASONING_EFFORTS,
+    LlmSettings,
+    SettingsError,
+    WrightSettings,
+)
 from ...domain.model.tool_definition import Tool
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
@@ -64,6 +70,7 @@ from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
     McpManager,
     load_mcp_configs,
+    parse_mcp_servers,
 )
 from ...infrastructure.tools.publish_tools import publish_tools
 from ...infrastructure.tools.skill_tools import resident_skill_tools
@@ -98,6 +105,7 @@ from .memory_assembly import (
     egress_guard,
     memory_tools,
 )
+from .runtime_config import RuntimeConfig
 from .settings import (
     disabled_skills,
     load_settings,
@@ -161,22 +169,13 @@ class WrightRuntime:
 class RuntimeAssemblyError(RuntimeError):
     """A runtime could not be opened; CLI exits, Web returns the message."""
 
+    kind = "config"
 
-@dataclass(frozen=True)
-class RuntimeConfig:
-    """Explicit runtime inputs shared by CLI, TUI and Web assembly."""
 
-    workspace: Path | None = None
-    resume: str | None = None
-    continue_latest: bool = False
-    no_session_persistence: bool = False
-    hooks_config: Path | None = None
-    model: str | None = None
-    transport: str | None = None
-    trust_project_mcp: bool = False
-    with_rag: bool = False
-    mode: str = "coding"
-    execution_mode: str | None = None
+class ModelNotChosenError(RuntimeAssemblyError):
+    """Nothing says which model to use, as on a new installation."""
+
+    kind = "no_model"
 
 
 def _make_interaction_handler(prompter: UserPrompter):
@@ -505,6 +504,9 @@ def _create_llm_clients(
         client.max_output_tokens = llm.output_limit
         client.reasoning_effort = llm.reasoning_effort
         client.session_attachments = session_state.attachments
+    if session_state.reasoning_effort in REASONING_EFFORTS:
+        for client in {llm_client, plan_llm, fallback_llm} - {None}:
+            client.reasoning_effort = session_state.reasoning_effort
     llm_client.fast_client = fast_llm if llm.fast_model else None
     llm_client.plan_client = plan_llm
     llm_client.compact_client = compact_llm
@@ -618,7 +620,10 @@ def assemble_runtime(
     workspace_dir = project_context.execution_root
     project_root = project_context.project_root
     if not workspace_dir.is_dir():
-        raise RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}")
+        raise coded(
+            RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}"),
+            "error.directory_missing", path=workspace_dir,
+        )
     try:
         settings = load_settings(project_root)
     except SettingsError as exc:
@@ -651,7 +656,7 @@ def assemble_runtime(
     # in that session, falling back to llm.model for new/legacy sessions.
     model = requested_model or session_state.model_name or configured_model
     if not model:
-        raise ValueError("Set llm.model in settings (or OPENAI_MODEL), or pass --model")
+        raise ModelNotChosenError("No model is set: choose one in Settings > Models, or pass --model")
     session_state.model_name = model
     attachment_store = AttachmentStore(attachment_dir(project_root), session_state.session_id)
     artifact_store = ArtifactStore(artifact_dir(project_root))
@@ -756,7 +761,12 @@ def assemble_runtime(
         )
     try:
         mcp_configs = load_mcp_configs(mcp_paths)
-        mcp_manager = McpManager(mcp_configs, artifact_store=artifact_store)
+        supplied = parse_mcp_servers(config.mcp_servers)
+        names = {server.name for server in supplied}
+        mcp_manager = McpManager(
+            [*(server for server in mcp_configs if server.name not in names), *supplied],
+            artifact_store=artifact_store,
+        )
         opened.mcp_manager = mcp_manager
         mcp_tools = mcp_manager.start()
     except Exception:

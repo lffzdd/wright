@@ -72,6 +72,7 @@ def _populated_session(tmp_path):
 def test_checkpoint_round_trips_complete_session_state(tmp_path):
     original = _populated_session(tmp_path)
     original.model_name = "selected-model"
+    original.reasoning_effort = "high"
     assert original.active_run() is not None
     original.active_run().model_config = {
         "model": "run-selected-model", "transport": "responses"
@@ -99,6 +100,7 @@ def test_checkpoint_round_trips_complete_session_state(tmp_path):
     )
     assert restored.total_usage == original.total_usage
     assert restored.model_name == "selected-model"
+    assert restored.reasoning_effort == "high"
     assert restored.current_run() is not None
     assert restored.current_run().model_config == {
         "model": "run-selected-model", "transport": "responses"

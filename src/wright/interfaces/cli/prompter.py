@@ -7,15 +7,86 @@ an interaction hub. The input controller and ``RoutedPrompter`` do that.
 
 from __future__ import annotations
 
+import asyncio
+import sys
+import time
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from prompt_toolkit import prompt
+from prompt_toolkit.application import get_app, get_app_session
 from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.input.typeahead import clear_typeahead
+from prompt_toolkit.keys import Keys
 
 from ...domain.policy.permission.types import PermissionPrompt
 from ..i18n import t
-from ..rendering.publication import publication_lines
 from .console_renderer import ConsoleRenderer
+
+# A request may appear while the person is typing. Keys count as an answer only
+# after this long without one, as in the TUI.
+_TYPING_PAUSE = 0.5
+
+Cancelled = Callable[[], bool]
+
+
+def _never() -> bool:
+    return False
+
+
+def _discard_typed_text(cancelled: Cancelled) -> None:
+    """Drop what was typed before the request was on screen, and the rest of that sentence."""
+    source = get_app_session().input
+    clear_typeahead(source)
+    # Only a person pauses; from a pipe, drop what has arrived so far.
+    pause = _TYPING_PAUSE if _is_terminal() else 0.0
+    with source.raw_mode():
+        last_key = time.monotonic()
+        while not cancelled():
+            keys = [press.key for press in (*source.read_keys(), *source.flush_keys())]
+            if Keys.ControlC in keys:
+                raise KeyboardInterrupt
+            if keys:
+                last_key = time.monotonic()
+            elif time.monotonic() - last_key >= pause:
+                return
+            else:
+                time.sleep(0.02)
+
+
+def _is_terminal() -> bool:
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+def _ask(prompt_text: HTML, cancelled: Cancelled) -> str:
+    """Read one line. A request cancelled meanwhile ends it like the end of input."""
+
+    def close_when_cancelled() -> None:
+        app = get_app()
+
+        async def watch() -> None:
+            while not cancelled():
+                await asyncio.sleep(0.1)
+            app.exit(exception=EOFError)
+
+        app.create_background_task(watch())
+
+    if cancelled():
+        raise EOFError
+    return prompt(prompt_text, pre_run=close_when_cancelled).strip()
+
+
+def _chosen(answer: str, choices: Iterable[dict[str, Any]]) -> str | None:
+    """The choice an answer names, or None when it names none."""
+    ids = [str(choice["id"]) for choice in choices]
+    answer = answer.lower()
+    if answer == "n":
+        return "deny"
+    if answer == "y":
+        answer = "allow_once"
+    elif answer.isdecimal() and 1 <= int(answer) <= len(ids):
+        return ids[int(answer) - 1]
+    return answer if answer in ids else None
 
 
 class ConsolePrompter:
@@ -39,48 +110,28 @@ class ConsolePrompter:
             "options": options,
         })
 
-    def collect_permission(self, payload: dict[str, Any]) -> str:
-        choices = payload.get("choices") or ()
-        publication = payload.get("publication")
-        self._renderer.present_permission(
-            tool_name=str(payload.get("tool_name", "")),
-            subject=str(payload.get("subject", "")),
-            risk_flags=payload.get("risk_flags") or (),
-            reason=str(payload.get("reason", "")),
-            targets=payload.get("targets") or (),
-            choices=choices,
-            principal=str(payload.get("principal", "")),
-            operation=str(payload.get("operation", "")),
-            grant_summary=str(payload.get("grant_summary", "")),
-            preview=publication_lines(publication) if publication else str(payload.get("preview", "")),
-            cwd=str(payload.get("cwd", "")),
-            command=str(payload.get("command", "")),
-            http_method=str(payload.get("http_method", "")),
-            http_target=str(payload.get("http_target", "")),
-            shell_note=str(payload.get("shell_note", "")),
-            execution_mode=str(payload.get("execution_mode", "sandbox")),
-            reason_code=str(payload.get("reason_code", "")),
-            reason_params=payload.get("reason_params") or {},
-            summary_code=str(payload.get("summary_code", "")),
-            summary_params=payload.get("summary_params") or {},
-        )
+    def collect_permission(self, payload: dict[str, Any], cancelled: Cancelled = _never) -> str:
+        """The chosen answer. Anything but a clear one refuses or asks again, never approves."""
+        choices = tuple(payload.get("choices") or ())
+        self._renderer.present_permission(payload)
         prompt_text = HTML(f"  <b><ansiyellow>{t('cli.allow_prompt')} </ansiyellow></b>")
+        once = any(choice["id"] == "allow_once" for choice in choices)
+        accepted = t("cli.allow_unclear" if once else "cli.allow_unclear_no_once", count=len(choices))
         try:
-            answer = prompt(prompt_text).strip().lower()
-            choice_ids = {str(choice["id"]) for choice in choices}
-            if answer == "y":
-                answer = "allow_once"
-            elif answer == "n" or not answer:
-                answer = "deny"
-            elif answer.isdecimal() and 1 <= int(answer) <= len(choices):
-                answer = str(choices[int(answer) - 1]["id"])
-            return answer if answer in choice_ids else "deny"
+            _discard_typed_text(cancelled)
+            while True:
+                choice = _chosen(_ask(prompt_text, cancelled), choices)
+                if choice is not None:
+                    return choice
+                if not _is_terminal():
+                    return "deny"  # nobody there to ask again
+                self._renderer.show_line(accepted, style="yellow")
         except (EOFError, KeyboardInterrupt):
             return "deny"
         finally:
             self._renderer.resume_display()
 
-    def collect_user(self, payload: dict[str, Any]) -> str | None:
+    def collect_user(self, payload: dict[str, Any], cancelled: Cancelled = _never) -> str | None:
         options = tuple(payload.get("options") or ())
         self._renderer.present_question(
             question=str(payload.get("question", "")),
@@ -88,14 +139,15 @@ class ConsolePrompter:
             options=options,
         )
         prompt_text = HTML(f"<b><ansicyan>{t('cli.answer_prompt')} ❯ </ansicyan></b>")
-        while True:
-            try:
-                answer = prompt(prompt_text).strip()
-            except (EOFError, KeyboardInterrupt):
-                self._renderer.show_blank()
-                self._renderer.resume_display()
-                return None
-            if answer:
-                self._renderer.resume_display()
-                return answer
-            self._renderer.show_line(t("cli.answer_empty"), style="yellow")
+        try:
+            _discard_typed_text(cancelled)
+            while True:
+                answer = _ask(prompt_text, cancelled)
+                if answer:
+                    return answer
+                self._renderer.show_line(t("cli.answer_empty"), style="yellow")
+        except (EOFError, KeyboardInterrupt):
+            self._renderer.show_blank()
+            return None
+        finally:
+            self._renderer.resume_display()

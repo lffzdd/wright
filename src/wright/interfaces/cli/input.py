@@ -16,7 +16,11 @@ from uuid import uuid4
 from prompt_toolkit import PromptSession, prompt
 from prompt_toolkit.formatted_text import HTML
 
-from ..i18n import t
+from ...application.session.controls import interpret_control
+from ...application.session_runtime.errors import SessionServiceError
+from ...domain.model.workspace.worktree import WorktreeError
+from ..commands import control_text, help_text, session_commands
+from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
@@ -50,15 +54,27 @@ class CliInputController:
         self._resume_chooser = resume_chooser
         self._listener_id = listener_id
         self._prompt_session: Any = None
+        self._documents: list[str] = []
+        # What was being typed when a request took over the terminal.
+        self._draft = ""
 
     def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
         app = getattr(session, "app", None)
         if app is None or not getattr(app, "is_running", False):
             return
+
+        def leave() -> None:
+            try:
+                app.exit(result=PROMPT_INTERRUPTED)
+            except Exception:  # ptk 的 exit() 在 race 时抛 Exception
+                pass
+
+        # Called from the agent's thread; the prompt's own loop would otherwise
+        # notice only at the next key.
         try:
-            app.exit(result=PROMPT_INTERRUPTED)
-        except Exception:  # ptk 的 exit() 在 race 时抛 Exception
+            app.loop.call_soon_threadsafe(leave)
+        except (AttributeError, RuntimeError):  # the prompt just ended
             pass
 
     def fulfill(self, request: InteractionRequest) -> None:
@@ -67,9 +83,9 @@ class CliInputController:
             if prompter is None:
                 result: Any = None if request.kind == "ask_user" else "deny"
             elif request.kind == "permission":
-                result = prompter.collect_permission(request.payload)
+                result = prompter.collect_permission(request.payload, request.done.is_set)
             elif request.kind == "ask_user":
-                result = prompter.collect_user(request.payload)
+                result = prompter.collect_user(request.payload, request.done.is_set)
             else:
                 result = "deny"
         except Exception:  # 必须结束这次请求，否则 Agent 线程会挂
@@ -77,16 +93,34 @@ class CliInputController:
         respond = getattr(self._service, "respond_interaction", None)
         if not callable(respond):
             raise TypeError("interaction answers must go through the session service")
-        respond(uuid4().hex, request.request_id, result)
+        if request.done.is_set():
+            return  # cancelled meanwhile, which already refused it
+        try:
+            respond(uuid4().hex, request.request_id, result)
+        except SessionServiceError:
+            pass  # closing the session cancels its requests; a late answer changes nothing
 
     def _dispatch_control(self, value: str) -> bool:
-        from ...application.session.controls import apply_control, interpret_control
-        from ...application.session.service import SessionServiceError
+        from ...application.session.controls import (
+            apply_control,
+            unknown_command,
+        )
+        from ...application.session.directory import SessionDirectoryError
 
         action = interpret_control(value)
+        renderer = self._renderer
+        if renderer is not None and value == "/help":
+            renderer.on_system_notice(help_text(session_commands()))
+            return True
+        skills = getattr(self._service, "skills", None)
+        if renderer is not None and callable(skills) and value.startswith("/"):
+            known = [command.name for command in session_commands()]
+            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in skills())])
+            if unknown:
+                renderer.on_system_notice(t("cli.command.unknown", command=unknown))
+                return True
         if action is None or action.name == "exit":
             return False
-        renderer = self._renderer
         try:
             if action.name in {"new", "resume"}:
                 self._switch_session(action.name, action.argument)
@@ -99,24 +133,25 @@ class CliInputController:
                     renderer.on_system_notice("session closed")
                 return True
             result = apply_control(self._service, action)
-        except (SessionServiceError, ValueError, OSError) as exc:
+        except (SessionDirectoryError, SessionServiceError, WorktreeError, ValueError, OSError) as exc:
             if renderer is not None:
-                renderer.on_system_notice(str(exc))
+                renderer.on_system_notice(error_text(exc))
             return True
-        if renderer is not None and action.name == "status":
-            session = result.get("session", {})
-            renderer.on_system_notice(
-                " ".join(
-                    part for part in (
-                        str(session.get("execution") or ""),
-                        str(session.get("queue_reason") or ""),
-                        str(session.get("environment") or ""),
-                        str(session.get("execution_root") or ""),
-                    ) if part
-                )
-            )
-        elif renderer is not None and action.name == "reference":
-            renderer.on_system_notice(str(result.get("path") or result.get("references") or "reference"))
+        if action.name == "document":
+            self._documents.append(str(result["id"]))
+        if renderer is None:
+            return True
+        if action.name == "document":
+            text = t("control.reference", listing=result["filename"])
+        elif action.name == "model" and action.argument:
+            text = t("control.model.changed", model=action.argument)
+        elif action.name == "model":
+            choices = "\n".join(f"  {name}" for name in self._service.model_choices())
+            text = t("control.model", model=result.get("model"), choices=choices)
+        else:
+            text = control_text(action, result, self._service.summary())
+        if text:
+            renderer.on_system_notice(text)
         return True
 
     def _switch_session(self, kind: str, argument: str) -> None:
@@ -190,20 +225,32 @@ class CliInputController:
         session = self._prompt_session
         try:
             if session is not None:
-                val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending)
+                draft, self._draft = self._draft, ""
+                val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending, default=draft)
             else:
                 val = prompt(prompt_text, pre_run=_abort_if_interaction_pending)
-        except (EOFError, KeyboardInterrupt):
+        except KeyboardInterrupt:
+            renderer.show_blank()
+            if self._agent_idle.is_set():
+                # The run may have ended while its queue prompt was still open.
+                return "" if queueing else None
+            # As in a shell, Ctrl+C ends the work in progress, not the program.
+            self._service.stop_current()
+            renderer.on_system_notice(t("tui.stopping"))
+            return ""
+        except EOFError:
             renderer.show_blank()
             return None
 
         if val is PROMPT_INTERRUPTED:
+            if session is not None:
+                self._draft = session.default_buffer.text
             return PROMPT_INTERRUPTED  # type: ignore[return-value]
         if not isinstance(val, str):
             return None
         val = val.strip()
         if val and val not in {"/exit", "/quit"}:
-            renderer.show_submitted_input(val, queued=queueing)
+            renderer.show_submitted_input(val, queued=queueing and interpret_control(val) is None)
         return val
 
     def start(self) -> threading.Thread:
@@ -235,7 +282,9 @@ class CliInputController:
                     if self._agent_idle.is_set():
                         self._agent_idle.clear()
                     if hasattr(self._service, "submit"):
-                        self._service.submit(value)
+                        # Documents were stored by /doc and go out with this message.
+                        self._service.submit(value, **({"document_ids": self._documents} if self._documents else {}))
+                        self._documents = []
                     else:
                         self._service.put(("USER_INPUT", value))
 

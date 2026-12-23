@@ -6,6 +6,7 @@ turn an empty resume id into "start fresh".
 
 from __future__ import annotations
 
+from ...common.errors import coded
 from ...domain.model.session.errors import CheckpointError
 
 DEFAULT_ENVIRONMENT = "local"
@@ -64,8 +65,11 @@ def load_resume_checkpoint(
                 kind="not_found",
             )
         if not recent:
-            raise OpenIntentError("no saved session to resume", kind="not_found")
-        resume_id = str(resume_chooser(recent) or "").strip()
+            raise coded(OpenIntentError("no saved session to resume", kind="not_found"), "error.no_saved_session")
+        try:
+            resume_id = str(resume_chooser(recent) or "").strip()
+        except CheckpointError as exc:
+            raise OpenIntentError(str(exc), kind="not_found") from exc
         if not resume_id:
             raise OpenIntentError("no session was selected", kind="not_found")
     try:

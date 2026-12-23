@@ -11,7 +11,7 @@ import argparse
 from pathlib import Path
 
 from ... import __version__
-from ...application.composition.runtime import RuntimeConfig
+from ...application.composition.runtime_config import RuntimeConfig
 from ..i18n import t
 
 
@@ -69,7 +69,7 @@ def parse_cli_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--ui",
-        choices=("cli", "tui", "web", "headless"),
+        choices=("cli", "tui", "web", "headless", "acp"),
         default="web",
         help=t("cli.help.ui"),
     )

@@ -29,6 +29,7 @@ from wright.application.workspace.references import (
 from wright.core.paths import project_id
 from wright.domain.model.session import SessionAuthorization
 from wright.interfaces.cli.args import parse_cli_args
+from wright.interfaces.i18n import effort_notice
 
 
 def test_new_sessions_default_local_and_worktree_is_explicit(tmp_path):
@@ -115,6 +116,24 @@ def test_stop_controls_share_one_scope(tmp_path):
     finally:
         release.set()
         service.close(wait_timeout=1)
+
+
+def test_effort_is_shown_or_set_the_same_way_everywhere():
+    class Service:
+        effort = "default"
+
+        def set_effort(self, effort):
+            self.effort = effort
+            return self.summary()
+
+        def summary(self):
+            return {"reasoning_effort": self.effort, "takes_effort": True, "model": "gpt-6"}
+
+    service = Service()
+    assert apply_control(service, interpret_control("/effort"))["reasoning_effort"] == "default"
+    result = apply_control(service, interpret_control("/effort high"))
+    assert result == {"reasoning_effort": "high", "takes_effort": True}
+    assert "high" in effort_notice(result)
 
 
 def test_file_references_are_identity_until_execution(tmp_path):

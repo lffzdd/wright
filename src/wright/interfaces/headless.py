@@ -15,6 +15,7 @@ from ..application.composition.runtime import (
     shutdown_runtime,
 )
 from ..application.session_runtime.interaction import DeniedPrompter
+from .i18n import error_text
 
 
 def run_headless_host(
@@ -32,7 +33,7 @@ def run_headless_host(
             automation_session_id=source_session_id,
         )
     except RuntimeAssemblyError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise SystemExit(error_text(exc)) from exc
     host = runtime.application_host
     if host is None:
         raise RuntimeError("headless runtime has no application host")

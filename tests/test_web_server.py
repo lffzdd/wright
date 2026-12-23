@@ -453,8 +453,10 @@ def test_project_owned_by_another_process_is_an_actionable_409(tmp_path, monkeyp
 
     assert response.status_code == 409
     detail = response.json()["detail"]
-    assert str(project) in detail
-    assert "Close the other Wright" in detail
+    assert detail["code"] == "error.project_in_use"
+    assert detail["params"] == {"path": str(project)}
+    assert str(project) in detail["message"]
+    assert "Close the other Wright" in detail["message"]
 
 
 def test_folders_route_lists_directories_and_requires_auth(tmp_path):

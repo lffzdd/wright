@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.knowledge import KnowledgeUnavailable
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 
 class ApiReranker:

@@ -24,6 +24,9 @@ class RunRecord:
     ended_at: float | None = None
     result: str = ""
     error: str = ""
+    # Which common failure ``error`` is, for interfaces that explain it in their language.
+    error_code: str = ""
+    error_params: dict[str, str] = field(default_factory=dict)
     model_config: dict[str, str] = field(default_factory=dict)
     plan: dict = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})

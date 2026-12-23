@@ -5,6 +5,7 @@
 ## Sessions and interfaces · 会话与界面
 
 - [Web 控制台](web-console.md)
+- [编辑器接入（ACP）](acp.md)
 - [工作台的状态与交互边界](workspace-ui.md)
 - [Changes review contract](changes-contract.md)
 - [Windows 启动与文件锁](windows.md)

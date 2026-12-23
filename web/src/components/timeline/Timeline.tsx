@@ -260,7 +260,8 @@ export function Timeline({
     if (item.kind === "text") return renderReply(item);
     if (item.kind === "status") {
       if (!item.text && turnSummaries.get(segmentKey(segment) ?? "")?.ended === item.status) return null;
-      return <TurnOutcome key={item.id} status={item.status} detail={item.text} enter={entering(item.id)} />;
+      return <TurnOutcome key={item.id} status={item.status} enter={entering(item.id)}
+        detail={present(item.code, item.params, item.text ?? "")} />;
     }
     if (item.kind === "compaction") return <CompactionDivider key={item.id} text={item.text || ""} />;
     if (item.kind === "approval" && item.interaction && item.decision) {

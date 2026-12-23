@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from textual.message import Message
@@ -24,15 +25,7 @@ class DraftFreeze(Message):
 class ToolUpsert(Message):
     def __init__(self, tool: ToolView) -> None:
         super().__init__()
-        self.tool = ToolView(
-            key=tool.key,
-            name=tool.name,
-            arguments=tool.arguments,
-            status=tool.status,
-            result=tool.result,
-            error=tool.error,
-            output=tool.output,
-        )
+        self.tool = replace(tool)  # the renderer goes on changing its own
 
 
 class FinalAnswer(Message):

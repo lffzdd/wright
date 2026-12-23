@@ -6,11 +6,15 @@
 
 In **Settings → Models**, enable the provider, supply its key and select a default model. For Qwen, enter the endpoint for your own workspace. If a model is missing, add its exact ID under the provider. Start a new session and send a short question to check the connection. The provider may charge for this request.
 
-For terminal use, put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Keep keys out of chat, Git and `settings.json`.
+For terminal use, put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Pick a model with `--model PROVIDER/MODEL`, or with `/model` in a session, and make it the default with `/settings set llm.model PROVIDER/MODEL`. Keep keys out of chat, Git and `settings.json`.
 
 ## Use a ChatGPT plan
 
 Run `wright --chatgpt-login`, complete sign-in in the browser and check `wright --chatgpt-status`. Choose an OpenAI model. An OpenAI API key takes precedence over plan access. Use `wright --chatgpt-logout` to disconnect.
+
+## Set the reasoning effort
+
+OpenAI's GPT-5 and later and its o series can reason more or less before answering. Higher effort helps with hard problems, takes longer and uses more tokens. Set it for one conversation with `/effort high` in the terminal, or in the model menu under the message box in the Web console. `default` leaves the choice to the provider. The choice is saved with the conversation. **Settings → Models → Reasoning effort** sets it for new conversations.
 
 ## Connect a compatible server
 

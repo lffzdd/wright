@@ -59,3 +59,11 @@ MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkp
 - CLI：`wright --interface-language zh-CN` 保存偏好并在本进程生效；`--help` 也使用已保存的语言。运行中的 CLI 不会切换。
 - TUI：`/language` 查看当前语言，`/language en` 或 `/language zh-CN` 立即更新界面并保存，不重建 Agent、不清空会话、不中断任务。
 - Web：顶栏的 Interface language 立即生效并保存同一个偏好，当前会话和运行中的任务不受影响。
+
+### 常见错误的代码
+
+常见错误带一个稳定的代码（`error.*`）和参数，界面按代码显示原因和下一步；没有代码的错误显示原文。
+
+- 产生错误的地方用 `common/errors.py` 的 `coded()` 标上代码，`error_display()` 沿 `raise ... from` 链读取，中间层不用转抄。模型请求的失败由 `domain/model/llm/model_errors.py` 归类，只在能确定原因时给代码；原文先去掉 Key 和请求头。
+- 回合失败时，代码随 `RunRecord` 保存，并写进 `turn.failed` 的 `code` 和 `params`，与其他通知相同，由 `web/src/notice-contract.json` 约束。HTTP 错误的 `detail` 是 `{message, code, params}`。
+- 终端和 Web 的下一步不同（`.env` 和命令行，或“设置 > 模型”），所以 `i18n/catalog.py` 和 `web/src/i18n.ts` 各写一份。新增代码时两边都要加，`tests/test_error_codes.py` 会检查。

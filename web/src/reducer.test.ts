@@ -141,6 +141,11 @@ describe("UI event reducer", () => {
     expect(next.timeline?.find((item) => item.call_id === "c")?.result).toEqual(result);
   });
 
+  it("applies the reasoning effort from session.status_changed", () => {
+    const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", reasoning_effort: "high" }));
+    expect(next.session.reasoning_effort).toBe("high");
+  });
+
   it("applies model from session.status_changed", () => {
     const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", model: "gpt-4o-mini" }));
     expect(next.session.model).toBe("gpt-4o-mini");
@@ -395,6 +400,16 @@ describe("UI event reducer", () => {
     next = applyEvent(next, event(5, "turn.completed", {}, "abc:2"));
     const kinds = next.timeline?.map((item) => item.kind === "status" ? `status:${item.status}:${item.text}` : `${item.role}:${item.text}`);
     expect(kinds).toEqual(["user:one", "status:failed:Model request failed (HTTP 400): bad", "user:two", "assistant:fine"]);
+  });
+});
+
+it("keeps the stable code of a failure with the turn it ended", () => {
+  let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "one", run_id: "r1" }));
+  next = applyEvent(next, event(2, "turn.failed", {
+    run_id: "r1", error: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
+  }));
+  expect(next.timeline?.at(-1)).toMatchObject({
+    kind: "status", text: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
   });
 });
 

@@ -34,6 +34,7 @@ from ...application.session.service import (
 from ...application.session_runtime.events import notice_display, notice_text
 from ...application.session_runtime.publisher import EventPublisher
 from ...application.session_runtime.tool_projection import tool_phase
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import project_id
 from ...domain.model.attachment import AttachmentError, AttachmentRecord
@@ -527,6 +528,13 @@ class SessionHandle:
             raise RuntimeManagerError(str(exc)) from exc
         return self.summary()
 
+    def set_effort(self, effort: str) -> dict[str, Any]:
+        try:
+            self.service.set_effort(effort)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+        return self.summary()
+
     def set_mcp_server(self, name: str, enabled: bool) -> list[dict[str, Any]]:
         try:
             return self.service.set_mcp_server(name, enabled)
@@ -601,6 +609,9 @@ class RuntimeManager:
 
     def set_model(self, session_id: str, model: str) -> dict[str, Any]:
         return self.get(session_id).set_model(model)
+
+    def set_effort(self, session_id: str, effort: str) -> dict[str, Any]:
+        return self.get(session_id).set_effort(effort)
 
     def set_mcp_server(self, session_id: str, name: str, enabled: bool) -> list[dict[str, Any]]:
         return self.get(session_id).set_mcp_server(name, enabled)
@@ -714,7 +725,7 @@ class RuntimeManager:
             publisher.close()
             if exc.kind == "not_found":
                 status = 404
-            elif exc.kind in ("history_only", "config"):
+            elif exc.kind in ("history_only", "config", "no_model"):
                 status = 409
             else:
                 status = None
@@ -758,7 +769,10 @@ class RuntimeManager:
         with self._lock:
             handle = self._handles.get(session_id)
         if handle is None or handle.closed:
-            raise RuntimeManagerError("session not found", status_code=404)
+            raise coded(
+                RuntimeManagerError("session not found", status_code=404),
+                "error.session_not_found", session_id=session_id,
+            )
         return handle
 
     def run_history(self, run_id: str) -> dict[str, Any]:
@@ -927,7 +941,7 @@ class RuntimeManager:
                 return directory.subagent_timeline(session_id, task_id)
             except SessionDirectoryError as exc:
                 error = exc
-        raise RuntimeManagerError(str(error), status_code=404)
+        raise RuntimeManagerError(str(error), status_code=404) from error
 
     def preview(self, session_id: str, *, registered_id: str | None = None) -> dict[str, Any]:
         if registered_id:
@@ -973,7 +987,7 @@ class RuntimeManager:
                 if exc.kind != "not_found":
                     raise RuntimeManagerError(str(exc), status_code=409) from exc
                 first = first or exc
-        raise RuntimeManagerError(str(first or "session not found"), status_code=404)
+        raise RuntimeManagerError(str(first or "session not found"), status_code=404) from first
 
     def relabel(self, session_id: str, label: str, *, registered_id: str | None = None) -> dict[str, Any]:
         with self._lock:

@@ -53,7 +53,7 @@ function boot(compact: boolean, permission = false, changedFile = false) {
 it("opens a compact inspector with the first shortcut and closes its backdrop on Escape", async () => {
   boot(true);
   await screen.findByRole("heading", { name: "Review task" });
-  expect(document.querySelector(".inspector.is-closed")).toBeTruthy();
+  await waitFor(() => expect(document.querySelector(".inspector.is-closed")).toBeTruthy());
   const opener = screen.getByRole("button", { name: /^Open inspector/ });
   opener.focus();
   fireEvent.keyDown(window, { key: "j", ctrlKey: true });

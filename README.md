@@ -36,7 +36,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 To upgrade later, run `uv tool upgrade wright`. See [Getting started](docs/getting-started.md#update-or-remove-wright) to remove it.
 
-Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md).
+Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md). To stay in the terminal, follow [these steps](docs/getting-started.md#work-only-in-the-terminal).
 
 In a new session, ask Wright to find the test command.
 
@@ -50,6 +50,7 @@ Open **View model requests** under the reply to check which files the model saw.
 | `wright --ui tui` | Terminal UI |
 | `wright --ui cli` | Plain REPL |
 | `wright -p "…"` | [One task](docs/scripting.md), then exit |
+| `wright --ui acp` | [Inside an editor](docs/editors.md) such as Zed |
 | `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
 ## Long-term memory

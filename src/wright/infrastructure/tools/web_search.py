@@ -18,12 +18,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ..runtime.network import request_target
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 logger = get_logger(__name__)
 

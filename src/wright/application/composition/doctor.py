@@ -75,7 +75,9 @@ def _models(root: Path) -> Iterator[tuple[str, str]]:
     for key, problem in problems.items():
         # Without its own model a session cannot start; the others have a fallback.
         yield ERROR if key == "llm.model" else WARNING, f"{key}: {problem}"
-    if "llm.model" not in problems:
+    if not llm.model:
+        yield ERROR, "no model is set: choose one in Settings > Models, or start with --model PROVIDER/MODEL"
+    elif "llm.model" not in problems:
         yield OK, f"{llm.model} (credential found, not tried)"
 
 

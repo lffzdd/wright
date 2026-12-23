@@ -36,7 +36,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 以后升级运行 `uv tool upgrade wright`。卸载方法见[快速开始](docs/zh-CN/getting-started.md#更新或卸载-wright)。
 
-进入自己的项目目录，运行 `wright --interface-language zh-CN` 打开中文 Web 控制台。在 **设置 → 模型** 中填写 API Key 并选择模型，也可以[登录 ChatGPT](docs/zh-CN/models.md)。
+进入自己的项目目录，运行 `wright --interface-language zh-CN` 打开中文 Web 控制台。在 **设置 → 模型** 中填写 API Key 并选择模型，也可以[登录 ChatGPT](docs/zh-CN/models.md)。只想用终端时，按[这几步](docs/zh-CN/getting-started.md#只用终端)操作。
 
 新建会话，让 Wright 找出项目的测试命令。
 
@@ -50,6 +50,7 @@ uv tool install git+https://github.com/lffzdd/wright
 | `wright --ui tui` | 终端界面 |
 | `wright --ui cli` | 纯文本 REPL |
 | `wright -p "…"` | 执行[一个任务](docs/zh-CN/scripting.md)后退出 |
+| `wright --ui acp` | 在 Zed 等[编辑器](docs/zh-CN/editors.md)里使用 |
 | `wright --ui headless` | 无界面运行[定时任务](docs/zh-CN/schedules.md) |
 
 ## 长期记忆

@@ -1,15 +1,28 @@
-"""Transcript widgets for messages, reasoning, and tool cards."""
+"""Transcript widgets for messages, reasoning, and tool cards.
+
+Text from the model, tools and files is shown as it is: read as Textual
+markup, a ``[/x]`` in it would end the whole program.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
 from rich.text import Text
+from textual.content import Content
 from textual.widgets import Collapsible, Static
 
 from ..i18n import t
-from .format import _format_assistant_text, _tool_body, _tool_class, _tool_title
+from .format import (
+    _display_diff,
+    _format_assistant_text,
+    _tool_body,
+    _tool_class,
+    _tool_title,
+)
 from .view_models import ToolView
+
+_OPEN_DIFF_LINES = 30
 
 
 class UserBlock(Static):
@@ -22,7 +35,7 @@ class UserBlock(Static):
 class AssistantBlock(Static):
     def __init__(self, text: str = "", *, draft: bool = False) -> None:
         classes = "msg assistant draft" if draft else "msg assistant"
-        super().__init__(_format_assistant_text(text, draft=draft), classes=classes)
+        super().__init__(_format_assistant_text(text, draft=draft), classes=classes, markup=False)
 
     def set_draft(self, text: str) -> None:
         self.set_classes("msg assistant draft")
@@ -36,7 +49,7 @@ class ReasoningBlock(Collapsible):
     """A visible, in-place view of the model's streamed reasoning."""
 
     def __init__(self, text: str = "", *, collapsed: bool = False) -> None:
-        self._body = Static(text or "…", classes="reasoning-body")
+        self._body = Static(text or "…", classes="reasoning-body", markup=False)
         super().__init__(
             self._body,
             title=t("tool.thinking") if text else t("tool.thinking_now"),
@@ -77,33 +90,52 @@ class SubagentBlock(Static):
 
 class SystemBlock(Static):
     def __init__(self, text: str) -> None:
-        super().__init__(text, classes="msg system")
+        super().__init__(text, classes="msg system", markup=False)
 
 class UsageBlock(Static):
     def __init__(self, text: str, *, total: bool = False) -> None:
         classes = "usage total" if total else "usage"
-        super().__init__(text, classes=classes)
+        super().__init__(text, classes=classes, markup=False)
 
 class TaskUsageBlock(UsageBlock):
     def __init__(self, summary: str, detail: str) -> None:
         super().__init__(summary, total=True)
         self.tooltip = detail
 
+def _shows_change(tool: ToolView) -> bool:
+    """Whether the card opens by itself: a short file change is worth seeing at once."""
+    patch = _display_diff(tool)
+    return tool.status == "done" and bool(patch) and patch.count("\n") <= _OPEN_DIFF_LINES
+
+
 class ToolBlock(Collapsible):
     def __init__(self, tool: ToolView) -> None:
         self._body = Static(_tool_body(tool), classes="tool-body")
         super().__init__(
             self._body,
-            title=_tool_title(tool),
-            collapsed=True,
+            title=Content(_tool_title(tool)),
+            collapsed=not _shows_change(tool),
             classes=f"tool {_tool_class(tool)}",
         )
         self.tool_key = tool.key
         self._tool = tool
+        self._change_shown = _shows_change(tool)
+
+    def _open_in_place(self) -> None:
+        """Open the card without the scrolling that a reader's click on it causes."""
+        self.set_reactive(Collapsible.collapsed, False)
+        self.remove_class("-collapsed")
+        for title in self.query("CollapsibleTitle"):
+            title.collapsed = False
 
     def apply(self, tool: ToolView) -> None:
         self._tool = tool
         self.tool_key = tool.key
-        self.title = _tool_title(tool)
-        self.set_classes(f"tool {_tool_class(tool)}")
+        self.title = Content(_tool_title(tool))
+        # The state is one class among others: replacing them all would open the card.
+        for state in ("running", "awaiting", "done", "error"):
+            self.set_class(state == _tool_class(tool), state)
+        if _shows_change(tool) and not self._change_shown:
+            self._change_shown = True
+            self._open_in_place()
         self._body.update(_tool_body(tool))

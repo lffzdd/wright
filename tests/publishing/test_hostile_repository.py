@@ -174,6 +174,16 @@ def test_objects_from_another_repository_are_not_lent(lab, lend):
     assert not caller.prompts and not lab.contacted
 
 
+def test_an_address_is_not_read_from_a_file_outside(lab):
+    config = lab.work / ".git" / "config"
+    config.replace(lab.root / "private.cfg")
+    config.symlink_to(lab.root / "private.cfg")
+    caller = lab.session("allow_once")
+    result = caller.call("git_push")
+    assert not result.ok and "link to another place" in result.err
+    assert not caller.prompts and not lab.contacted
+
+
 def test_replace_refs_do_not_change_what_is_shown(lab):
     evil, harmless = lab.commit("send the secrets"), lab.git("rev-parse", "HEAD~1")
     lab.git("replace", evil, harmless)

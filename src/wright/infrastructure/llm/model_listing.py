@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.gateway.provider_config import ModelListError
 from ...domain.model.llm.metadata import ModelCapability, ModelMetadata, merge_metadata
 from ...domain.model.llm.pricing import ModelPrice
 from ...domain.model.llm.providers import ModelNames, ProviderSpec, model_kind
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 _TIMEOUT = 15.0
 _MAX_MODELS = 2_000

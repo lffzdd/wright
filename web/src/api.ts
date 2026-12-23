@@ -4,9 +4,11 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
-  ProviderStatus, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
+  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
+  SessionSummary,
   SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
+import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
 
@@ -20,6 +22,13 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public latest?: Grants) { super(message); }
 }
 
+/** The reason in an error answer. A common failure has a code, explained in the interface language. */
+async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
+  const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
+  const message = String(detail?.message ?? detail ?? response.statusText);
+  return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -27,9 +36,8 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({ detail: response.statusText }));
-    const message = String(detail.detail?.message ?? detail.detail ?? response.statusText);
-    throw new ApiError(message, response.status, detail.detail?.latest);
+    const { message, latest } = await readFailure(response);
+    throw new ApiError(message, response.status, latest);
   }
   return response.json() as Promise<T>;
 }
@@ -166,16 +174,14 @@ export const api = {
   ),
   rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string; files_revision?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
   fork: (id: string, messageId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/fork`, { method: "POST", body: JSON.stringify(messageId ? { message_id: messageId } : {}) }),
-  setModel: (id: string, model: string) => json(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
+  setEffort: (id: string, effort: ReasoningEffort) => json<SessionSummary>(`/api/v1/sessions/${id}/effort`, { method: "POST", body: JSON.stringify({ effort }) }),
+  setModel: (id: string, model: string) => json<SessionSummary>(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
   commandStatus: (id: string, commandId: string) => json<{ command_id: string; status: string }>(`/api/v1/sessions/${id}/commands/${commandId}`),
   uploadAttachment: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/attachments`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json();
   },
   deleteAttachment: (id: string, attachmentId: string) => json(`/api/v1/sessions/${id}/attachments/${attachmentId}`, { method: "DELETE" }),
@@ -262,10 +268,7 @@ export const api = {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/documents`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json() as Promise<{ id: string; filename: string }>;
   },
 };

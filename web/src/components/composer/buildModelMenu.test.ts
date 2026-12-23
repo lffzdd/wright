@@ -33,6 +33,17 @@ describe("buildComposerModelMenu", () => {
     expect(openSettings).not.toHaveBeenCalled();
   });
 
+  it("offers the reasoning effort of this conversation when the model takes one", () => {
+    const pick = vi.fn();
+    const rows = (effort?: Parameters<typeof buildComposerModelMenu>[6]) =>
+      buildComposerModelMenu(["gpt-4o"], "gpt-4o", overview, tr, vi.fn(), undefined, effort).filter(isRow);
+    expect(rows().map((row) => row.label)).toEqual(["GPT-4o"]);
+    const efforts = rows({ current: "high", pick }).slice(1);
+    expect(efforts.filter((row) => row.checked).map((row) => row.label)).toEqual(["web.setting.choice.llm.reasoning_effort.high"]);
+    efforts.at(-1)?.onSelect?.();
+    expect(pick).toHaveBeenCalledWith("max");
+  });
+
   it("groups models the catalog does not know under their provider prefix", () => {
     const pick = vi.fn();
     const items = buildComposerModelMenu(["local/llama-4", "local/qwen-4", "odd-model"], "local/qwen-4", undefined, tr, pick);

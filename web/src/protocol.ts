@@ -1,3 +1,4 @@
+import { REASONING_EFFORTS } from "./types";
 import type { UiEvent } from "./types";
 import contract from "./ui-event-contract.json";
 
@@ -7,6 +8,7 @@ const STATUS_VALUES: Record<string, readonly string[]> = {
   lifecycle: ["open", "closing", "closed"],
   execution: ["idle", "running", "queued", "waiting_for_input", "cancelling"],
   turn_signal: ["model_turn_started"],
+  reasoning_effort: [...REASONING_EFFORTS],
 };
 const STATUS_FIELDS = new Set(["session_id", "model", "queue_reason", "agent_depth", "agent_task_id", ...Object.keys(STATUS_VALUES)]);
 

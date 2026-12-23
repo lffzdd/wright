@@ -30,7 +30,9 @@ wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 
 ## 读取结果
 
-`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。
+`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。
+
+`error` 是给人看的说明，使用界面语言。脚本请检查固定不变的 `error_code`，例如 `error.key_refused`、`error.model_unreachable` 或 `error.session_not_found`。其他错误的 `error_code` 为空。
 
 `--output stream-json` 会在运行过程中报告进度，每行一个 JSON 对象，都带有 `type`：
 

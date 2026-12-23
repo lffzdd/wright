@@ -80,7 +80,8 @@ def _serialize_session(session: Session) -> dict[str, Any]:
                     "source": run.source, "goal": run.goal, "parent_run_id": run.parent_run_id,
                     "root_run_id": run.root_run_id, "status": run.status,
                     "started_at": run.started_at, "ended_at": run.ended_at, "result": run.result,
-                    "error": run.error, "model_config": _json_safe(run.model_config),
+                    "error": run.error, "error_code": run.error_code,
+                    "error_params": dict(run.error_params), "model_config": _json_safe(run.model_config),
                     "plan": _json_safe(run.plan), "usage": _json_safe(run.usage),
                     "step_ids": list(run.step_ids), "tool_execution_ids": list(run.tool_execution_ids),
                 } for run_id, run in session.runs.items()
@@ -105,6 +106,7 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "total_usage": _serialize_usage(session.total_usage),
             "task_usage_start": _serialize_usage(session.task_usage_start),
             "model_name": session.model_name,
+            "reasoning_effort": session.reasoning_effort,
             "llm_transport": session.llm_transport,
             "request_context_breakdown": _json_safe(
                 getattr(session, "request_context_breakdown", {}) or {}
@@ -386,6 +388,7 @@ def _deserialize_session(payload: Any) -> Session:
         task_usage_start=_deserialize_usage(data["task_usage_start"], "task_usage_start", baseline=True)
         or UsageRecord(),
         model_name=_optional_string(data.get("model_name"), "model_name"),
+        reasoning_effort=_optional_string(data.get("reasoning_effort"), "reasoning_effort"),
         llm_transport=_optional_string(data.get("llm_transport"), "llm_transport"),
         request_context_breakdown=_object(
             data.get("request_context_breakdown", {}), "request_context_breakdown"
@@ -410,7 +413,7 @@ def _restore_runs(session: Session, value: Any, active_run_id: Any) -> None:
         if not isinstance(run_id, str) or not isinstance(row, dict):
             raise CheckpointError("Invalid run record")
         run = RunRecord(run_id, session.session_id, _string(row.get("source"), "run source"), _string(row.get("goal"), "run goal", allow_empty=True))
-        for key in ("parent_run_id", "root_run_id", "status", "started_at", "ended_at", "result", "error", "model_config", "plan", "usage", "step_ids", "tool_execution_ids"):
+        for key in ("parent_run_id", "root_run_id", "status", "started_at", "ended_at", "result", "error", "error_code", "error_params", "model_config", "plan", "usage", "step_ids", "tool_execution_ids"):
             if key in row:
                 setattr(run, key, row[key])
         session.runs[run_id] = run

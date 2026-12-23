@@ -4,10 +4,12 @@ from __future__ import annotations
 import socket
 from collections.abc import Callable
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.policy.permission.hosts import is_public_address, normalize_host
 from ...domain.policy.permission.types import InvocationGrant
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 Resolver = Callable[[str, int], list[str]]
 
@@ -96,7 +98,7 @@ class AuthorizedNetwork:
                  resolver: Resolver | None = None):
         self.grant = grant
         self._validator = validator
-        self._transport = transport or httpx.request
+        self._transport = transport
         # An injected transport never reaches the system resolver unless asked.
         self._resolver = resolver if resolver is not None else (resolve_addresses if transport is None else None)
 
@@ -127,4 +129,5 @@ class AuthorizedNetwork:
             parsed = httpx.URL(target)
             ensure_public_destination(parsed.host, parsed.port or (443 if parsed.scheme == 'https' else 80),
                                       resolver=self._resolver)
-        return self._transport(method, url, params=params, follow_redirects=False, **kwargs)
+        send = self._transport or httpx.request
+        return send(method, url, params=params, follow_redirects=False, **kwargs)

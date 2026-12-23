@@ -1,8 +1,20 @@
 import type { UiEvent, ViewState } from "./types";
 
+/** The code an event itself carries, such as a common failure or a plain notice. */
+export function ownCode(payload: UiEvent["payload"]): { code?: string; params?: Record<string, string> } {
+  if (typeof payload.code !== "string" || !payload.code) return {};
+  const raw = payload.params;
+  const params = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([key, value]) => [key, String(value)]))
+    : undefined;
+  return { code: payload.code, params };
+}
+
 // Locked against Python notice_display/notice_text by notice-contract.json.
 function noticeMeta(event: UiEvent): { code?: string; params?: Record<string, string> } {
   if (event.type === "turn.failed") {
+    const own = ownCode(event.payload);
+    if (own.code) return own;
     return { code: "notice.turn_failed", params: { detail: String(event.payload.error || event.payload.status || "unknown error") } };
   }
   if (event.type === "turn.cancelled") return { code: "notice.turn_cancelled" };
@@ -13,14 +25,7 @@ function noticeMeta(event: UiEvent): { code?: string; params?: Record<string, st
   if (event.payload.kind === "context_compact") {
     return { code: "notice.context_compact", params: { count: String(Math.trunc(Number(event.payload.folded_count || 0))) } };
   }
-  if (typeof event.payload.code === "string" && event.payload.code) {
-    const raw = event.payload.params;
-    const params = raw && typeof raw === "object" && !Array.isArray(raw)
-      ? Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([key, value]) => [key, String(value)]))
-      : undefined;
-    return { code: event.payload.code, params };
-  }
-  return {};
+  return ownCode(event.payload);
 }
 
 function noticeText(event: UiEvent): string {

@@ -1,7 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
-import type { FileReference, SessionSummary, ViewState } from "../types";
+import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
 import { rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
@@ -134,15 +134,23 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     const generation = epoch.current;
     if (!sessionId) return;
     try {
-      await api.setModel(sessionId, model);
+      const { takes_effort } = await api.setModel(sessionId, model);
       if (epoch.current !== generation) return;
       setState((current) => current && current.session.session_id === sessionId
-        ? { ...current, session: { ...current.session, model } }
+        ? { ...current, session: { ...current.session, model, takes_effort } }
         : current);
       refreshLater();
     } catch (error) {
       if (epoch.current === generation) setFatal(String(error));
     }
+  };
+
+  const changeEffort = async (effort: ReasoningEffort) => {
+    const sessionId = await resumeSelected();
+    const { reasoning_effort } = await api.setEffort(sessionId, effort);
+    setState((current) => current && current.session.session_id === sessionId
+      ? { ...current, session: { ...current.session, reasoning_effort } }
+      : current);
   };
 
   const updatePolicy = async (body: { interaction_mode?: string; permission_mode?: string }) => {
@@ -309,7 +317,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   } : undefined;
 
   return {
-    beginTurn, resumeSelected, changeModel, updatePolicy, archiveSession, restoreSession, deleteSession, closeSession,
-    renameSession, selectSession, findSession, messageActions,
+    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, archiveSession, restoreSession, deleteSession,
+    closeSession, renameSession, selectSession, findSession, messageActions,
   };
 }

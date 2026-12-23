@@ -6,7 +6,7 @@ import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
-import type { Attachment, ExecutionMode, FileReference, ViewState } from "../../types";
+import type { Attachment, ExecutionMode, FileReference, ReasoningEffort, ViewState } from "../../types";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
@@ -81,7 +81,7 @@ export function ComposerHints() {
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, onManageModels, onPolicy,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, effort, onEffort, onManageModels, onPolicy,
   projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context,
 }: {
   sessionId: string;
@@ -101,6 +101,9 @@ export function Composer({
   sendWithModifier?: boolean;
   onManageModels?: () => void;
   onModel?: (model: string) => void;
+  /** Left out when the model has no reasoning effort to set. */
+  effort?: ReasoningEffort;
+  onEffort?: (effort: ReasoningEffort) => void;
   onPolicy?: (body: { interaction_mode?: string; permission_mode?: string }) => Promise<void>;
   projectId?: string | null;
   chooseEnvironment?: boolean;
@@ -213,8 +216,9 @@ export function Composer({
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
   const modelMenuItems = useMemo(
-    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels) : []),
-    [models, currentModel, modelOverview, tr, onModel, onManageModels],
+    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels,
+      effort && onEffort ? { current: effort, pick: onEffort } : undefined) : []),
+    [models, currentModel, modelOverview, tr, onModel, onManageModels, effort, onEffort],
   );
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;

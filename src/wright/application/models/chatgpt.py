@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ...common.errors import coded
 from ...domain.gateway.chatgpt import ChatGPTAuth, ChatGPTAuthError
 from ...domain.gateway.credentials import CredentialError
 from ...domain.model.chatgpt import disconnected
@@ -54,7 +55,10 @@ class ChatGPTSignIn:
         try:
             return self._service.access_token()
         except ChatGPTAuthError as exc:
-            raise CredentialError(f"{exc}; sign in with ChatGPT again in Settings > Models") from exc
+            raise coded(
+                CredentialError(f"{exc}; sign in with ChatGPT again in Settings > Models"),
+                "error.sign_in", detail=exc,
+            ) from exc
 
 
 __all__ = ["ChatGPTAuthError", "ChatGPTService", "ChatGPTSignIn"]

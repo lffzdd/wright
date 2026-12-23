@@ -16,6 +16,8 @@ SettingScope = Literal["user", "project"]
 SettingSource = Literal["default", "user", "project", "env"]
 SettingKind = Literal["str", "int", "bool", "choice", "path", "list"]
 
+REASONING_EFFORTS = ("default", "low", "medium", "high", "max")
+
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})
 
@@ -243,7 +245,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("llm.fallback_model", "str", "", env=("WRIGHT_FALLBACK_MODEL",),
                 description="Fallback when a provider returns a retriable failure before sending output."),
     SettingSpec("llm.reasoning_effort", "choice", "default", env=("WRIGHT_REASONING_EFFORT",),
-                choices=("default", "low", "medium", "high", "max"), description="Reasoning effort for supported models."),
+                choices=REASONING_EFFORTS, description="Reasoning effort for supported models."),
     SettingSpec("llm.auto_compact", "bool", True, env=("WRIGHT_AUTO_COMPACT",), description="Fold older tool results."),
     SettingSpec("llm.compact_threshold", "choice", "75", env=("WRIGHT_COMPACT_THRESHOLD",),
                 choices=("50", "55", "60", "65", "70", "75", "80", "85", "90", "95"),

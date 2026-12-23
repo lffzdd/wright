@@ -76,6 +76,14 @@
 - 什么时候做：优先级很低，主流编程 Agent 基本不做。要做的话：设置项默认关；回合结束后用便宜的模型另起一次调用生成，不让主模型在回复末尾顺带写（会污染回复和上下文）；接到现有 `suggestions` 口
 - 相关：`web/src/components/timeline/TurnFooter.tsx`、`web/src/types.ts`（`TimelineItem.suggestions`）
 
+## 编辑器接入（ACP）
+
+### 没有在真实编辑器里验证过
+- 现状：进程级测试、官方 v1 schema 校验和 gpt-6-luna 端到端检查都通过，客户端是测试脚本，没有在 Zed 等编辑器里实际操作过
+- 为什么没做：开发时没有可用的编辑器环境
+- 什么时候做：对外介绍这个功能之前。重点看审批卡片、差异、模式切换和历史会话
+- 相关：`src/wright/interfaces/acp/`、`docs/architecture/acp.md`
+
 ## 设置
 
 ### 项目 `.env` 白名单和 settings 分层是两套机制
@@ -405,6 +413,20 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
+## 终端界面
+
+### TUI 里不能用 `/resume` 切换到仍打开的会话
+- 现状：`/new` 之后原会话仍在后台打开，再用 `/resume` 选它会提示“已经打开”，只能用 `/close` 逐个关闭当前会话退回去
+- 为什么没做：整理错误提示时发现，切换会话不在那次范围内；提示里已写明 `/close` 的办法
+- 什么时候做：下次改 TUI 会话切换时，对已打开的会话直接显示它
+- 相关：`src/wright/interfaces/tui/app.py`（`_open_other`）
+
+### 子 Agent 和编辑器里的常见错误仍是英文原文
+- 现状：Key 错误、连不上模型等在 CLI、TUI、`-p` 和 Web 里按代码显示中英文和下一步；子 Agent 卡片（Web 和终端）以及 ACP 编辑器收到的仍是英文原文
+- 为什么没做：子 Agent 的错误同时会交给主 Agent 阅读，要另加字段传代码；ACP 错误的显示由编辑器决定
+- 什么时候做：下次改子 Agent 卡片或 ACP 错误时，沿用 `common/errors.py` 的 `error_display`
+- 相关：`src/wright/common/errors.py`、`web/src/components/timeline/subagentText.ts`、`src/wright/interfaces/acp/session.py`
+
 ## 文档与界面用词
 
 ### 记忆层级在界面里有两套叫法
@@ -418,3 +440,16 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 为什么没做：需要真实运行 Web 控制台和模型重新录制，和文字修改分开做
 - 什么时候做：下次重录演示时一起做，统一 1600×1000；录制脚本在被忽略的 `scripts/local/readme-assets/`
 - 相关：`README.md`、`README.zh-CN.md`
+
+## 启动速度
+
+### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒
+- 现状：`wright -p` 到发出第一个模型请求约 0.95 秒，其中约 0.65 秒是 `openai` 和 `openai.resources` 自己的导入：它们一次加载全部接口的类型，SDK 没有提供只加载 chat 的入口。交互界面在首屏之后由后台线程提前加载，不受影响；`-p` 试过边打开会话边加载，没有变快（都在争用解释器锁）。
+- 为什么没做：要省掉它只能不用 SDK、自己用 HTTP 发请求和解析事件流，会同时换掉重试、超时和错误类型，风险比收益大。
+- 什么时候做：SDK 支持按需加载时升级；或 `-p` 被脚本高频调用、这 0.65 秒成为瓶颈时。
+- 相关：`src/wright/infrastructure/llm/llm.py`、`src/wright/application/composition/model_sdk.py`
+
+### 网页首屏同时带中英文两套文案
+- 现状：`web/src/i18n.ts` 约占主包四成（540 KB 里的约 240 KB），中英文都在首屏加载。
+- 为什么没做：界面语言要等偏好接口返回才知道，拆开后中文界面会先闪一下英文或晚一拍显示；本机加载下省的时间只有几毫秒。
+- 什么时候做：文案继续明显增长，或网页要经网络远程访问时。

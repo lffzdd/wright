@@ -47,16 +47,15 @@ def test_console_prints_repository_text_literally():
     output = io.StringIO()
     renderer = ConsoleRenderer()
     renderer._console = Console(file=output, width=200)
-    renderer.present_permission(
-        tool_name="create_pull_request", subject="gh pr create", risk_flags=(), reason="", targets=(), choices=(),
-        preview=publication_lines(PULL_REQUEST),
-    )
+    renderer.present_permission({
+        "tool_name": "create_pull_request", "subject": "gh pr create", "preview": "plain text", "publication": PULL_REQUEST,
+    })
     assert "[bold]it[/bold]" in output.getvalue() and "Last line" in output.getvalue()
 
 
 def test_a_long_text_leaves_the_buttons_on_screen():
     long = {**PULL_REQUEST, "body": "line\n" * 300}
-    modal = PermissionModal("create_pull_request", "gh pr create", (), "", publication=long, choices=(
+    modal = PermissionModal("create_pull_request", subject="gh pr create", publication=long, choices=(
         {"id": "allow_once", "label": "Allow once"}, {"id": "deny", "label": "Deny"}))
 
     class Host(App):
@@ -69,7 +68,7 @@ def test_a_long_text_leaves_the_buttons_on_screen():
             await pilot.pause()
             button = modal.query_one("#choice-allow_once")
             assert modal.query_one("#dialog").region.contains_region(button.region)
-            assert modal.query_one(".dialog-publication").max_scroll_y > 0
+            assert modal.query_one(".dialog-details").max_scroll_y > 0
 
     asyncio.run(show())
 

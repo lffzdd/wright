@@ -88,7 +88,8 @@ whose cache write prices are outside the available bound.
 Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
 optional named models. Use `llm.disabled_models` for provider-qualified
 exclusions. `llm.reasoning_effort` applies to OpenAI's GPT-5 and later and to its o series;
-other models ignore it.
+other models ignore it. A conversation can choose its own effort (`/effort`, or the Web model menu), which is
+saved in the session and wins over the setting.
 `llm.auto_compact` turns automatic compaction on or off; `llm.compact_strategy`
 picks how it works and `llm.compact_threshold` (a share of the context window) says
 when it starts.

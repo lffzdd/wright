@@ -1,0 +1,245 @@
+"""Common failures keep a stable code from where they happen to where they are shown."""
+
+from __future__ import annotations
+
+import argparse
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.test_oneshot import once  # noqa: F401 - fixture
+from wright.application.composition.host import ProjectHostBusyError
+from wright.application.session.directory import SessionDirectory, SessionDirectoryError
+from wright.application.session_runtime.events import UiEventEnvelope
+from wright.application.workspace.timeline import project_timeline
+from wright.common.errors import coded, error_display
+from wright.domain.gateway.credentials import CredentialError
+from wright.domain.model.llm.catalog import ModelRouteError
+from wright.domain.model.llm.model_errors import (
+    describe_model_error,
+    model_error_display,
+)
+from wright.domain.model.session import Session
+from wright.infrastructure.persistence.session.repository import FileSessionRepository
+from wright.interfaces.cli.input import CliInputController
+from wright.interfaces.i18n import catalog, error_text, set_locale
+from wright.interfaces.rendering.subscriber import RendererEventSubscriber
+from wright.interfaces.web.auth import BootstrapAuth
+from wright.interfaces.web.runtime_manager import RuntimeManager
+from wright.interfaces.web.server import create_app
+
+ROOT = Path(__file__).resolve().parents[1]
+REQUEST = httpx.Request("POST", "https://api.example.test/v1/chat/completions")
+
+
+def _status(status, message="no", **body):
+    return openai.APIStatusError(
+        message, response=httpx.Response(status, request=REQUEST), body={"error": {"message": message, **body}},
+    )
+
+
+def _unreachable():
+    error = openai.APIConnectionError(request=REQUEST)
+    error.__cause__ = httpx.ConnectError("[Errno 61] Connection refused")
+    return error
+
+
+# --- naming the failure
+
+
+@pytest.mark.parametrize(("error", "code"), [
+    (_status(401), "error.key_refused"),
+    (_status(400, code="invalid_api_key"), "error.key_refused"),
+    (_status(429, "slow down"), "error.rate_limited"),
+    (_status(429, code="insufficient_quota"), "error.usage_limit"),
+    (_status(402, "Insufficient Balance"), "error.usage_limit"),
+    (_status(400, "Your credit balance is too low"), "error.usage_limit"),
+    (_status(429, code="subscription_sharing_usage_limit_exceeded"), "error.chatgpt_limit"),
+    (RuntimeError("subscription_sharing_usage_unavailable"), "error.chatgpt_limit"),
+    (_status(404, "The model `x` does not exist", code="model_not_found"), "error.model_unknown"),
+    (_status(404, "model: claude-nope"), "error.model_unknown"),
+    (_unreachable(), "error.model_unreachable"),
+    (openai.APITimeoutError(request=REQUEST), "error.model_unreachable"),
+    (httpx.ReadError("connection reset"), "error.model_unreachable"),
+    # The provider's own words say more than a guess would.
+    (_status(400, "context length exceeded"), ""),
+    (_status(403, "country not supported"), ""),
+    (_status(404, "no such route"), ""),
+    (_status(500, "overloaded"), ""),
+    (ValueError("odd"), ""),
+])
+def test_model_failures_get_a_code_only_when_it_is_certain(error, code):
+    assert model_error_display(error, "local/m")[0] == code
+
+
+def test_a_failure_is_named_through_the_errors_it_was_raised_from():
+    try:
+        try:
+            raise coded(CredentialError("Set X"), "error.key_missing", model="m")
+        except CredentialError as exc:
+            raise ModelRouteError("wrapped") from exc
+    except ModelRouteError as exc:
+        assert error_display(exc) == ("error.key_missing", {"model": "m"})
+        assert model_error_display(exc, "other") == ("error.key_missing", {"model": "m"})
+    assert error_display(ValueError("odd")) == ("", {})
+
+
+@pytest.mark.parametrize("message", [
+    "Incorrect API key provided: SECRET-key-1. See the docs",
+    "Authentication Fails, Your api key: SECRET-key-1 is invalid",
+    "bad header Authorization: Bearer SECRET-key-1",
+    "{'x-api-key': 'SECRET-key-1'}",
+    "Invalid token: SECRET-key-1",
+    "Incorrect API key provided: sk-SECRET-key-1",
+    "sk-abcd****SECRET",
+])
+def test_a_refused_key_is_never_shown(message):
+    for error in (_status(401, message), _status(429, message), _status(400, message), RuntimeError(message)):
+        code, params = model_error_display(error, "local/m")
+        shown = describe_model_error(error) + str(params) + (catalog.EN.get(code) or "")
+        assert "SECRET" not in shown
+
+
+# --- every interface knows the same codes
+
+
+def test_an_answer_about_the_key_hides_any_word_that_may_be_it():
+    text = describe_model_error(_status(401, "Key abcSECRET123 is disabled for this project"))
+    assert text == "Model request failed (HTTP 401): Key [redacted] is disabled for this project"
+
+
+def _web_catalogs():
+    text = (ROOT / "web/src/i18n.ts").read_text(encoding="utf-8")
+    english, chinese = text.split("const ZH", 1)
+    pattern = r'^\s*"(error\.\w+)": "(.*)",$'
+    return [dict(re.findall(pattern, part, re.MULTILINE)) for part in (english, chinese)]
+
+
+def test_the_terminals_and_the_web_console_explain_every_code():
+    used = set()
+    for path in (ROOT / "src/wright").rglob("*.py"):
+        if "interfaces" not in path.parts:
+            used |= set(re.findall(r'"(error\.\w+)"', path.read_text(encoding="utf-8")))
+    assert len(used) > 10
+    for table in (catalog.EN, catalog.ZH, *_web_catalogs()):
+        assert used - set(table) == set()
+        for code in used:
+            assert set(re.findall(r"{(\w+)}", table[code])) - {"env_file"} <= set(re.findall(r"{(\w+)}", catalog.EN[code]))
+
+
+def test_an_unknown_error_keeps_its_own_words():
+    set_locale("zh-CN")
+    assert error_text(ValueError("odd thing")) == "odd thing"
+    assert error_text(coded(ValueError("from a newer version"), "error.not_yet_known")) == "from a newer version"
+
+
+# --- opening a session
+
+
+def _busy(*_args, **_kwargs):
+    raise ProjectHostBusyError(Path("/work"))
+
+
+def _directory(tmp_path, monkeypatch, assemble=_busy):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    return SessionDirectory(project, assemble=assemble)
+
+
+def test_opening_failures_say_the_next_step_in_the_interface_language(tmp_path, monkeypatch):
+    set_locale("zh-CN")
+    directory = _directory(tmp_path, monkeypatch)
+    for arguments, expected in (
+        ({"resume": "nope"}, ("nope", "--resume")),
+        ({"resume": "../etc"}, ("../etc", "--resume")),
+        ({"continue_latest": True}, ("还没有保存过会话",)),
+        ({}, ("/work", "--environment worktree")),
+    ):
+        with pytest.raises(SessionDirectoryError) as caught:
+            directory.open(**arguments)
+        assert all(text in error_text(caught.value) for text in expected)
+    with pytest.raises(SessionDirectoryError) as caught:
+        SessionDirectory(tmp_path / "gone")
+    assert "工作目录不存在" in error_text(caught.value)
+
+
+def test_resuming_an_unknown_session_in_the_console_is_a_message_and_not_the_end(tmp_path, monkeypatch):
+    notices: list[str] = []
+    controller = CliInputController(
+        service=SimpleNamespace(), agent_idle=None, directory=_directory(tmp_path, monkeypatch),
+        renderer=SimpleNamespace(on_system_notice=notices.append),
+    )
+    assert controller._dispatch_control("/resume nope") is True
+    assert "no saved session nope" in notices[-1]
+
+
+# --- a turn that fails
+
+
+def _failed_event(**payload):
+    return UiEventEnvelope(2, "s", "e", 1, "now", "p", "session", "turn.failed", payload)
+
+
+def test_a_failed_turn_is_explained_in_the_terminal():
+    set_locale("zh-CN")
+    notices: list[str] = []
+    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append))
+    show(_failed_event(error="HTTP 401", code="error.key_refused", params={"model": "openai/m"}))
+    show(_failed_event(error="odd {thing}"))
+    assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "wright --chatgpt-login" in notices[0]
+    assert notices[1] == "本轮失败：odd {thing}"
+
+
+def test_a_failed_run_keeps_its_code_when_the_session_is_saved(tmp_path):
+    session = Session.create("system", tmp_path)
+    session.begin_user_turn("hello")
+    session.append_user_message("hello")
+    session.mark_failed("HTTP 401", "error.key_refused", {"model": "m"})
+    session.mark_failed("later", "error.rate_limited", {})  # the first reason stays
+    store = FileSessionRepository(tmp_path / "sessions")
+    store.save(session)
+    saved = store.load(session.session_id)
+    status = [item for item in project_timeline(saved, []) if item["kind"] == "status"]
+    assert [(item["text"], item["code"], item["params"]) for item in status] == [
+        ("HTTP 401", "error.key_refused", {"model": "m"}),
+    ]
+
+
+def test_a_one_shot_run_names_the_failure(once):  # noqa: F811
+    import json
+
+    code, out, _err, _model = once("-p", "hi", "--output", "json", replies=[_status(401, "bad sk-SECRET")])
+    result = json.loads(out)
+    assert code == 1 and result["error_code"] == "error.key_refused"
+    assert "local/m" in result["error"] and "SECRET" not in out
+
+    code, out, _err, _model = once("-p", "hi", "--output", "json", replies=[ValueError("odd")])
+    result = json.loads(out)
+    assert result["error_code"] == "" and "odd" in result["error"]
+
+    set_locale("zh-CN")
+    code, _out, err, _model = once("-p", "hi", "--resume", "nope", replies=[])
+    assert code == 1 and "没有已保存的会话 nope" in err
+
+
+# --- the web console
+
+
+def test_the_web_console_receives_the_code_with_the_original_text(tmp_path, monkeypatch):
+    directory = _directory(tmp_path, monkeypatch)
+    manager = RuntimeManager(directory.project_root, base_args=argparse.Namespace(), directory=directory)
+    client = TestClient(create_app(manager, BootstrapAuth("secret"), static_dir=tmp_path))
+    headers = {"origin": "http://testserver"}
+    client.post("/api/v1/auth/exchange", json={"token": "secret"}, headers=headers)
+    answer = client.post("/api/v1/sessions", json={"resume": "nope"}, headers=headers)
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == {
+        "message": "checkpoint not found: nope", "code": "error.session_not_found", "params": {"session_id": "nope"},
+    }
+    assert client.get("/api/v1/sessions/nope/preview").json()["detail"]["code"] == "error.session_not_found"

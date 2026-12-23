@@ -6,11 +6,15 @@
 
 在 **设置 → 模型** 中启用厂商，填写 API Key，选择默认模型。通义千问还需要填写自己工作空间的接口地址。列表里找不到模型时，可以在对应厂商下手动添加准确的模型 ID。新建会话，发一个简短问题验证连接。这次请求可能产生费用。
 
-习惯使用终端的话，可以把 Key 写入 `~/.wright/.env`，使用各厂商独立的变量名，例如 `DEEPSEEK_API_KEY`。不要把密钥放进对话、Git 或 `settings.json`。
+习惯使用终端的话，可以把 Key 写入 `~/.wright/.env`，使用各厂商独立的变量名，例如 `DEEPSEEK_API_KEY`。启动时用 `--model 厂商/模型` 选择模型，也可以在会话里用 `/model` 切换，用 `/settings set llm.model 厂商/模型` 设为默认。不要把密钥放进对话、Git 或 `settings.json`。
 
 ## 使用 ChatGPT 套餐
 
 运行 `wright --chatgpt-login`，在浏览器完成登录，用 `wright --chatgpt-status` 查看状态，然后选择 OpenAI 模型。已配置的 OpenAI API Key 优先于套餐登录。用 `wright --chatgpt-logout` 退出登录。
+
+## 设置思考强度
+
+OpenAI 的 GPT-5 及之后的模型和 o 系列，可以调整回答前思考多少。强度越高，越适合难题，耗时和 token 用量也越多。只调整当前对话时，在终端输入 `/effort high`，或在 Web 控制台输入框下方的模型菜单里选择。`default` 表示由厂商决定。选择会随对话保存。新对话的默认值在 **设置 → 模型 → 思考强度** 里修改。
 
 ## 连接兼容服务
 

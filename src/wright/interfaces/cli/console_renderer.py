@@ -22,6 +22,7 @@ from rich.text import Text
 from ..i18n import format_issues, present, t
 from ..rendering.contracts import Renderer
 from ..rendering.history import collect_history_entries
+from ..rendering.permission import choice_text, request_rows
 
 
 def _format_diff(diff_text: str) -> Text:
@@ -44,17 +45,6 @@ def _tool_error(result: dict) -> str:
     params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
     return present(code, params, fallback=str(result.get("err") or t("error.unknown")))
 
-
-def _choice_text(choice: dict) -> tuple[str, str, str]:
-    choice_id = str(choice.get("id") or "")
-    label = present(f"permission.choice.{choice_id}", fallback=str(choice.get("label") or ""))
-    scope_keys = {
-        "allow_once": "permission.scope.once",
-        "deny": "permission.scope.none",
-    }
-    scope = present(scope_keys.get(choice_id, ""), fallback=str(choice.get("scope") or ""))
-    persistence = present(f"permission.lifetime.{choice.get('lifetime', 'once')}", fallback=str(choice.get("persistence") or ""))
-    return label, scope, persistence
 
 _COMMAND_OUTPUT_LINES = 24
 
@@ -477,7 +467,7 @@ class ConsoleRenderer(Renderer):
         with self._prompt_lock:
             self._commit(settled=False)
             self._console.print()
-            self._console.print(f"[yellow]{t('verification.rejected', detail=detail)}[/]")
+            self._console.print(t("verification.rejected", detail=detail), style="yellow", markup=False)
 
     def on_final(self, answer) -> None:
         with self._prompt_lock:
@@ -485,10 +475,10 @@ class ConsoleRenderer(Renderer):
             self._commit(settled=True)
 
     def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
-        del params
+        del code, params
         with self._prompt_lock:
             self._suspend_live()
-            self._console.print(text, markup=False if code == "commitment_due" else None)
+            self._console.print(text, markup=False)
             self._ensure_live()
 
     def pause_display(self) -> None:
@@ -512,83 +502,20 @@ class ConsoleRenderer(Renderer):
 
     def show_line(self, text: str, *, style: str | None = None) -> None:
         if style:
-            self._console.print(text, style=style)
+            self._console.print(text, style=style, markup=False)
         else:
-            self._console.print(text)
+            self._console.print(text, markup=False)
 
-    def present_permission(
-        self,
-        *,
-        tool_name: str,
-        subject: str,
-        risk_flags: list[str] | tuple[str, ...],
-        reason: str,
-        targets: list[str] | tuple[str, ...],
-        choices: list[dict[str, str]] | tuple[dict[str, str], ...],
-        principal: str = "",
-        operation: str = "",
-        grant_summary: str = "",
-        preview: str = "",
-        cwd: str = "",
-        command: str = "",
-        http_method: str = "",
-        http_target: str = "",
-        shell_note: str = "",
-        execution_mode: str = "sandbox",
-        reason_code: str = "",
-        reason_params: dict | None = None,
-        summary_code: str = "",
-        summary_params: dict | None = None,
-    ) -> None:
-        reason_text = present(reason_code, reason_params or {}, fallback=reason)
-        summary_text = present(summary_code, summary_params or {}, fallback=grant_summary)
-        shell_text = (
-            present("permission.host_shell_note" if execution_mode == "host" else "permission.shell_note", {"cwd": cwd}, fallback=shell_note)
-            if shell_note
-            else ""
-        )
+    def present_permission(self, payload: dict[str, Any]) -> None:
+        """Show an approval request and its numbered answers."""
         with self._prompt_lock:
             self._suspend_live()
             info = Text()
-            info.append(t("permission.field.tool"), style="bold")
-            info.append(f"{tool_name}\n")
-            if operation:
-                info.append(t("permission.field.operation"), style="bold")
-                info.append(f"{operation}\n")
-            if subject:
-                info.append(t("permission.field.target"), style="bold")
-                info.append(f"{subject}\n")
-            info.append(t("permission.field.reason"), style="bold")
-            info.append(f"{reason_text}\n")
-            info.append(t("permission.field.risk"), style="bold")
-            info.append(", ".join(risk_flags))
-            if summary_text:
-                info.append("\n" + t("permission.field.grant"), style="bold")
-                info.append(summary_text)
-            if command:
-                info.append("\n" + t("permission.field.command"), style="bold")
-                info.append(command)
-            if cwd:
-                info.append("\n" + t("permission.field.directory"), style="bold")
-                info.append(cwd)
-            if shell_text:
-                info.append("\n" + t("permission.field.boundary"), style="bold")
-                info.append(shell_text)
-            if http_method or http_target:
-                info.append("\nHTTP: ", style="bold")
-                info.append(f"{http_method} {http_target}".strip())
-            if preview:
-                info.append("\n" + t("permission.field.preview"), style="bold")
-                info.append(preview)
-            if targets:
-                info.append("\n" + t("permission.field.resources"), style="bold")
-                info.append("; ".join(targets))
-            if principal:
-                info.append("\n" + t("permission.field.principal"), style="bold")
-                info.append(principal)
-            for index, choice in enumerate(choices, 1):
-                label, scope, persistence = _choice_text(choice)
-                info.append(f"\n{index}. {choice.get('id', '')}: {label} | {scope} | {persistence}")
+            info.append(f"{t('permission.tool')}  ", style="bold")
+            info.append(str(payload.get("tool_name", "")))
+            for name, value in request_rows(payload):
+                info.append(f"\n{name}  ", style="bold")
+                info.append(value)
             self._console.print()
             self._console.print(
                 Panel(
@@ -598,10 +525,10 @@ class ConsoleRenderer(Renderer):
                     padding=(0, 1),
                 )
             )
-            for index, choice in enumerate(choices, 1):
-                label, scope, persistence = _choice_text(choice)
+            for index, choice in enumerate(payload.get("choices") or (), 1):
+                label, scope, persistence = choice_text(choice)
                 self._console.print(
-                    f"  {index}. [bold]{choice['id']}[/] {escape(f'{label} — {scope} ({persistence})')}"
+                    f"  {index}. [bold]{escape(label)}[/] {escape(f'— {scope} ({persistence})')}"
                 )
 
     def present_question(
@@ -637,7 +564,7 @@ class ConsoleRenderer(Renderer):
                 preview = text.replace("\n", " ")
                 if len(preview) > 80:
                     preview = preview[:77] + "..."
-                self._console.print(f"[dim]{t('cli.queued_preview', preview=preview)}[/]")
+                self._console.print(t("cli.queued_preview", preview=preview), style="dim", markup=False)
                 return
             sys.stdout.write("\033[A\033[2K\033[A\033[2K\r")
             sys.stdout.flush()
