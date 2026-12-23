@@ -13,7 +13,7 @@ import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { useDrafts } from "./app/useDrafts";
-import { inspectorLinks, useFocusRequests } from "./app/useFocusRequests";
+import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
@@ -113,7 +113,7 @@ export default function App() {
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
-  const { openFileAt, openSubagent, showInspectorTab } = inspectorLinks(selected, focus, openInspector);
+  const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
   const startDraft = () => { setPage(null); list.showDraft(); setState(null); };
 
   useGlobalShortcuts({

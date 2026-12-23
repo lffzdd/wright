@@ -1,5 +1,5 @@
 import { ListBullets, X } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import { useT } from "../../i18n";
 import type { TocItem } from "./toc";
 
@@ -26,7 +26,7 @@ const OUTLINE_CLOSE_DELAY_MS = 250;
  * The list floats over the conversation instead of taking a column, so opening
  * it never reflows the transcript. Hovering opens it; the button pins it.
  */
-export function ConversationOutline({
+export const ConversationOutline = memo(function ConversationOutline({
   items,
   activeId,
   tickTops,
@@ -143,4 +143,4 @@ export function ConversationOutline({
       </div>
     </div>
   );
-}
+});

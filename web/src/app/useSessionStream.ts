@@ -70,7 +70,7 @@ export function useSessionStream({
     const sessionId = selected;
     const generation = epoch.current;
     const timer = window.setTimeout(() => {
-      api.snapshot(sessionId).then((snapshot) => {
+      api.sessionPanels(sessionId).then((snapshot) => {
         if (epoch.current !== generation) return;
         setState((current) => current?.session.session_id === sessionId && snapshot.last_seq >= current.last_seq ? {
           ...current,

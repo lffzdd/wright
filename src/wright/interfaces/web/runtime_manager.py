@@ -260,8 +260,12 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, *, transcript: bool = True) -> dict[str, Any]:
         """Project the view at one sequence watermark.
+
+        ``transcript=False`` leaves out ``history``, ``timeline`` and the running
+        turn: a page that follows the event stream has them, and only refreshes
+        the panels beside them.
 
         ``capture`` holds the publisher lock only while copying state. The
         returned ``last_seq`` is that watermark, not a later read.
@@ -323,16 +327,23 @@ class SessionHandle:
                 }
                 for item in service_snapshot["queued_commands"]
             ]
-            return {
-                "stream_id": stream_id,
-                "last_seq": seq,
-                "session": self.summary(),
+            conversation = {
                 "history": project_history(
                     state,
                     set(self.publisher.display.published_turns),
                     set(self.publisher.display.published_runs),
                 ),
                 "active_turn": active,
+                "timeline": project_timeline(
+                    state, service_snapshot["pending_interactions"], live_turn=view["active_turn"],
+                    stopped=view["active_turn"] is None and idle is not None and idle.is_set(),
+                ),
+            } if transcript else {}
+            return {
+                "stream_id": stream_id,
+                "last_seq": seq,
+                "session": self.summary(),
+                **conversation,
                 "agents": view["agents"],
                 "plan": project_plan(
                     state.plan_manager.snapshot(), service_snapshot["pending_interactions"],
@@ -367,10 +378,6 @@ class SessionHandle:
                     ),
                 },
                 "context_breakdown": breakdown,
-                "timeline": project_timeline(
-                    state, service_snapshot["pending_interactions"], live_turn=view["active_turn"],
-                    stopped=view["active_turn"] is None and idle is not None and idle.is_set(),
-                ),
                 "subagents": project_subagents(state),
                 "accessed_files": project_accessed_files(state),
                 "mcp_servers": self.service.mcp_servers(),

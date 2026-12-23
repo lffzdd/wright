@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { markRevealed, onReaderInput } from "../ui/revealMark";
 import type { RevealCall } from "./StepGroup";
 
@@ -15,15 +15,15 @@ export function useEntrance(sessionId: string) {
   if (ref.current.session !== sessionId) ref.current = { session: sessionId, ready: false, born: new Map() };
   const tracker = ref.current;
   useEffect(() => { tracker.ready = true; });
-  const now = Date.now();
-  return (key: string) => {
+  return useCallback((key: string) => {
+    const now = Date.now();
     let born = tracker.born.get(key);
     if (born === undefined) {
       born = tracker.ready ? now : 0;
       tracker.born.set(key, born);
     }
     return born > 0 && now - born < ENTER_MS;
-  };
+  }, [tracker]);
 }
 
 /** Values that grow the conversation: history and timeline lengths, the live reply, reasoning and tools. */

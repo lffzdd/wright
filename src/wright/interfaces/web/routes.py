@@ -267,10 +267,11 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         return {"results": manager.search_references(q)}
 
     @router.get("/sessions/{session_id}/snapshot")
-    def snapshot(session_id: str, request: Request) -> dict[str, Any]:
+    def snapshot(session_id: str, request: Request, transcript: bool = True) -> dict[str, Any]:
+        """``transcript=false`` leaves out the conversation, which grows with the session."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).snapshot()
+            return manager.get(session_id).snapshot(transcript=transcript)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
