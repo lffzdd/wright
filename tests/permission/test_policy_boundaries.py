@@ -10,6 +10,8 @@ from wright.application.permission.resources import resource_change
 from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.tool_execution.dispatch import ToolDispatchService
+from wright.core.paths import builtin_skills_dir
+from wright.core.true_paths import resolved
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall
 from wright.domain.policy import PermissionResponse
@@ -99,7 +101,8 @@ def test_read_only_grant_on_an_ancestor_keeps_the_workspace_writable(setup, tmp_
     grant = command.resolution.grant
     assert str(session.workspace_dir) in {path.value for path in grant.shell_writable}
     assert str(tmp_path) in {path.value for path in grant.shell_readable}
-    assert grant.shell_readonly == ()
+    # Only the skills that come with Wright are, not the workspace.
+    assert [path.value for path in grant.shell_readonly] == [str(resolved(builtin_skills_dir()))]
 
 
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "bypass"])

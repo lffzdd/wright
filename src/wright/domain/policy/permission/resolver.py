@@ -440,7 +440,7 @@ class PermissionResolver:
         if "shell" in access.operations and not scope.contains(fixed_cwd.value):
             return self._deny(arguments, "Authorize the working directory before running Shell", source="scope", reason_code="permission.outside_scope")
         try:
-            _blocked_paths(backend, fixed_cwd, scope.protected)
+            _blocked_paths(backend, fixed_cwd, scope.blocked)
         except Exception as exc:
             return self._deny(arguments, f"Protected boundary could not be resolved: {exc}", source="protected_path", reason_code="permission.protected_path")
         resolved = self._resolve_targets(access.targets, backend, fixed_cwd, scope)
@@ -573,7 +573,7 @@ class PermissionResolver:
                     path = backend.resolve_path(target.value, cwd=cwd)
                 except Exception:
                     return None
-                result.append(ResolvedTarget(target, path, scope.classify(path.value)))
+                result.append(ResolvedTarget(target, path, scope.classify(path.value, write=target.operation == "file_write")))
             else:
                 result.append(ResolvedTarget(target, None, None))
         return tuple(result)
@@ -614,7 +614,7 @@ class PermissionResolver:
             grant_targets,
             access.subject,
             access.subject if "shell" in access.operations else None,
-            _blocked_paths(backend, cwd, scope.protected),
+            _blocked_paths(backend, cwd, scope.blocked),
             tuple(backend.resolve_path(str(root), cwd=cwd) for root in scope.roots) if backend else (),
             tuple(backend.resolve_path(str(root), cwd=cwd) for root in scope.writable_roots) if backend else (),
             network_enabled,
@@ -631,6 +631,7 @@ class PermissionResolver:
             temporary=str(scope.temporary[0]) if scope.temporary else "",
             shell_files=tuple(ExecutionPath(cwd.environment_id, str(path)) for path in scope.files),
             listen_ports=_listen_ports(access),
+            shell_readonly=tuple(backend.resolve_path(str(root), cwd=cwd) for root in scope.extensions) if backend else (),
         )
         return PermissionResolution(
             arguments,

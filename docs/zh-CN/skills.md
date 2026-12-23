@@ -15,7 +15,7 @@ description: 检查发布说明中是否缺少升级步骤。
 对照 README 检查发布说明，列出缺失的升级步骤并注明文件，不要修改文件。
 ```
 
-名称必须和目录名一致。所有项目共用的技能放在 `~/.wright/skills/review-notes/SKILL.md`。同名时项目技能优先。新建会话，发送「用 review-notes 检查发布说明」，在时间线中确认技能加载情况。更多参考见[技能示例](../../examples/skills/)。
+名称必须和目录名一致。所有项目共用的技能放在 `~/.wright/skills/review-notes/SKILL.md`。同名时项目技能优先。技能可以附带文件，例如 `references/style.md` 或 `scripts/check.sh`，在正文里写明即可。Wright 读取它们不用批准，也不会改动 `~/.wright/skills` 里的文件。新建会话，发送「用 review-notes 检查发布说明」，在时间线中确认技能加载情况。更多参考见[技能示例](../../examples/skills/)。
 
 ## 按名称运行技能
 

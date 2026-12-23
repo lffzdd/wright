@@ -237,6 +237,11 @@ class FilePermissionRepository:
             settings.ask.extend(_stamp_lifetime(rule, "project") for rule in project.ask)
         return settings, self.protected_paths()
 
+    def extension_paths(self) -> tuple[str, ...]:
+        from ...core.paths import extension_directories
+
+        return tuple(str(path) for path in extension_directories())
+
     def protected_paths(self) -> tuple[str, ...]:
         return tuple(str(path) for path in protected_permission_paths(self.project))
 

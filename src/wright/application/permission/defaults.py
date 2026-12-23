@@ -121,8 +121,9 @@ class PermissionDefaults:
         try:
             path = path.resolve()
             protected = tuple(Path(value) for value in self.repository.protected_paths())
-            boundary = AccessScope(self.project_root or Path.home(), protected=protected)
-            if boundary.classify(path).value == "forbidden":
+            extensions = tuple(Path(value) for value in self.repository.extension_paths())
+            boundary = AccessScope(self.project_root or Path.home(), protected=protected, extensions=extensions)
+            if boundary.classify(path, write="file_write" in operations).value == "forbidden":
                 raise PermissionDefaultsError("Protected permission resources cannot be authorized")
             if kind == "directory" and "file_write" in operations and Path.home().resolve().is_relative_to(path):
                 raise PermissionDefaultsError("A writable grant cannot cover the home directory or an ancestor")

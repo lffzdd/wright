@@ -15,7 +15,7 @@ description: Review release notes for missing upgrade instructions.
 Compare release notes with the README. List missing upgrade steps and cite the files. Do not edit.
 ```
 
-The name must match the directory. For all projects use `~/.wright/skills/review-notes/SKILL.md`. A project skill wins on name collisions. Start a new session and ask *“Use review-notes to check our release notes.”* Check the timeline for the skill load. For more examples, see [sample skills](../examples/skills/).
+The name must match the directory. For all projects use `~/.wright/skills/review-notes/SKILL.md`. A project skill wins on name collisions. A skill can bring files along, such as `references/style.md` or `scripts/check.sh`, and name them in its text. Wright reads them without asking and never changes them in `~/.wright/skills`. Start a new session and ask *“Use review-notes to check our release notes.”* Check the timeline for the skill load. For more examples, see [sample skills](../examples/skills/).
 
 ## Run a skill by name
 

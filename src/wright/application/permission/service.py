@@ -95,7 +95,12 @@ class PermissionService:
         return service
 
     def sessionless_scope(self, workspace: Path) -> AccessScope:
-        return AccessScope(workspace, protected=tuple(Path(path) for path in self._repository.protected_paths()))
+        return AccessScope(
+            workspace, protected=tuple(Path(path) for path in self._repository.protected_paths()), extensions=self._extensions(),
+        )
+
+    def _extensions(self) -> tuple[Path, ...]:
+        return tuple(Path(path) for path in self._repository.extension_paths())
 
     def bind_checkpoint(self, session_id: str, participant: CheckpointParticipant) -> None:
         self._checkpoints[session_id] = participant
@@ -226,6 +231,7 @@ class PermissionService:
             writable,
             self._temporary(session, protected),
             files,
+            self._extensions(),
         )
         payload = {
             "session_revisions": session_versions,
@@ -243,6 +249,7 @@ class PermissionService:
             "workspace": str(session.workspace_dir),
             "protected": tuple(str(p) for p in scope.protected),
             "writable": tuple(str(p) for p in scope.writable_roots),
+            "extensions": tuple(str(p) for p in scope.extensions),
             "project_root": str(scope.project_root),
         }
         version = hashlib.sha256(
@@ -271,7 +278,7 @@ class PermissionService:
         nodes = session.authorization.lineage()
         states = tuple(item.snapshot() for item in nodes)
         return (self._repository.revision_token(tuple(item.session_id for item in nodes if not item.is_overlay)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
-                self._temporary(session, self._repository.protected_paths()))
+                self._temporary(session, self._repository.protected_paths()), self._extensions())
 
     def validate(self, session, version: str) -> None:
         if self.snapshot(session).version != version:

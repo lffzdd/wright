@@ -94,6 +94,11 @@ def skill_directories(workspace: Path) -> list[Path]:
     return [project_skills_dir(workspace), user_skills_dir(), builtin_skills_dir()]
 
 
+def extension_directories() -> list[Path]:
+    """Where installed skills keep their files, as far as the folders exist."""
+    return [resolved(path) for path in (user_skills_dir(), builtin_skills_dir()) if path.is_dir()]
+
+
 def user_agents_dir() -> Path:
     return wright_home() / "agents"
 

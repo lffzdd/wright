@@ -71,6 +71,9 @@ class AccessScope:
     # Files the user authorized by name for every tool. They open a credential
     # or ``.env`` file that sandboxed commands may not read otherwise.
     files: tuple[Path, ...] = ()
+    # Folders of installed skills and plugins. Their files may be read and run
+    # like the project's, also below a protected folder, but never changed.
+    extensions: tuple[Path, ...] = ()
 
     def __post_init__(self) -> None:
         origin = _absolute(self.origin)
@@ -100,6 +103,11 @@ class AccessScope:
         object.__setattr__(self, "writable", tuple(writable))
         object.__setattr__(self, "temporary", tuple(_absolute(path) for path in self.temporary))
         object.__setattr__(self, "files", tuple(dict.fromkeys(_absolute(path) for path in self.files)))
+        # Someone who works on a skill opens its folder as the project.
+        object.__setattr__(self, "extensions", tuple(
+            root for root in dict.fromkeys(_absolute(path) for path in self.extensions)
+            if not _is_under(str(root), str(origin)) and not _is_under(str(origin), str(root))
+        ))
         if self.project_root is not None:
             object.__setattr__(self, "project_root", _absolute(self.project_root))
         object.__setattr__(self, "origin", origin)
@@ -107,7 +115,12 @@ class AccessScope:
 
     @property
     def roots(self) -> tuple[Path, ...]:
-        return tuple(dict.fromkeys((self.origin, *self.additional, *self.temporary)))
+        return tuple(dict.fromkeys((self.origin, *self.additional, *self.temporary, *self.extensions)))
+
+    @property
+    def blocked(self) -> tuple[Path, ...]:
+        """The protected paths that stay closed for reading, too."""
+        return tuple(path for path in self.protected if not self._in_extension(str(path)))
 
     @property
     def writable_roots(self) -> tuple[Path, ...]:
@@ -129,7 +142,7 @@ class AccessScope:
 
     def with_additional(self, directories: tuple[Path, ...] | list[Path]) -> AccessScope:
         return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable,
-                           self.temporary, self.files)
+                           self.temporary, self.files, self.extensions)
 
     def contains(self, path: Path | str) -> bool:
         value = str(path)
@@ -137,10 +150,15 @@ class AccessScope:
 
     def can_write(self, path: Path | str) -> bool:
         value = str(path)
-        return any(_is_under(value, str(root)) for root in self.writable_roots)
+        return not self._in_extension(value) and any(_is_under(value, str(root)) for root in self.writable_roots)
 
-    def classify(self, path: Path | str) -> PathClass:
+    def _in_extension(self, value: str) -> bool:
+        return any(_is_under(value, str(root)) for root in self.extensions)
+
+    def classify(self, path: Path | str, *, write: bool = False) -> PathClass:
         value = str(path)
+        if self._in_extension(value):
+            return PathClass.FORBIDDEN if write else PathClass.IN_GRANTED
         if any(_is_under(value, str(forbidden)) for forbidden in self.protected):
             return PathClass.FORBIDDEN
         if _is_under(value, str(self.origin)):
