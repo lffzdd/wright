@@ -26,7 +26,7 @@ uv tool install git+https://github.com/lffzdd/wright
 2. 在项目目录运行 `wright --ui tui`。还没有默认模型时，它会列出现在能用的模型。选一个启动，例如 `wright --ui tui --model deepseek/deepseek-v4-pro`。
 3. 输入 `/settings set llm.model 厂商/模型`，把它设为默认。以后直接运行 `wright --ui tui` 即可。
 
-输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。退出时会打印继续这个会话的命令。
+输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。退出时会打印继续这个会话的命令。
 
 遇到问题先运行 `wright --doctor`。
 
