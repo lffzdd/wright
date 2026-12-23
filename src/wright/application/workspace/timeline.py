@@ -6,6 +6,7 @@ does not by itself mark a sub-agent or a tool as finished.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from ...domain.model.agent.control import result_preview
@@ -139,8 +140,15 @@ def project_timeline(
 _UNSUCCESSFUL = frozenset({"failed", "cancelled", "interrupted"})
 
 
-def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
-    """Elapsed, usage and model-round count for a finished user run's result row."""
+def _rounds_by_run(session: Any) -> Counter[str]:
+    return Counter(str(getattr(turn, "run_id", "") or "") for turn in getattr(session, "turns", None) or [])
+
+
+def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None = None) -> dict[str, Any]:
+    """Elapsed, usage and model-round count for a finished user run's result row.
+
+    Pass ``rounds_by_run`` when asking about many runs, so the steps are counted once.
+    """
     fields: dict[str, Any] = {}
     started = getattr(run, "started_at", None)
     ended = getattr(run, "ended_at", None)
@@ -164,10 +172,7 @@ def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
                 turn_usage["cost_usd"] = float(cost)
             fields["turn_usage"] = turn_usage
     run_id = str(getattr(run, "run_id", "") or "")
-    rounds = sum(
-        1 for turn in getattr(session, "turns", None) or []
-        if str(getattr(turn, "run_id", "") or "") == run_id
-    )
+    rounds = (_rounds_by_run(session) if rounds_by_run is None else rounds_by_run)[run_id]
     if rounds:
         fields["model_turns"] = rounds
     return fields
@@ -246,13 +251,14 @@ def _with_run_outcomes(
         pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
         boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
         end_of = dict(zip(user_positions, boundaries, strict=True))
+    rounds = _rounds_by_run(session)
     for position, run in pairs:
         if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
             continue
         end = end_of[position]
         if end <= 0:
             continue
-        items[end - 1].update(run_result_fields(run, session))
+        items[end - 1].update(run_result_fields(run, session, rounds))
     return items
 
 
