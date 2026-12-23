@@ -36,6 +36,7 @@ def _newest(directory: Path) -> list[tuple[float, Path]]:
 
 
 def _runs_in(path: Path) -> list[dict[str, Any]]:
+    """Newest first, so that sorting by time keeps that order for runs of the same moment."""
     try:
         with path.open("rb") as handle:
             size = handle.seek(0, 2)
@@ -56,7 +57,7 @@ def _runs_in(path: Path) -> list[dict[str, Any]]:
         run = _run(row) if isinstance(row, dict) else None
         if run is not None:
             runs.append(run)
-    return runs
+    return runs[::-1]
 
 
 def _run(row: dict[str, Any]) -> dict[str, Any] | None:
