@@ -27,7 +27,7 @@ from wright.interfaces.i18n import set_locale
 from wright.interfaces.interaction import InteractionHub
 from wright.interfaces.rendering.attach import attach_renderer
 from wright.interfaces.tui.app import WrightTUI
-from wright.interfaces.tui.messages import SystemNotice
+from wright.interfaces.tui.messages import StreamRefresh, SystemNotice, TaskUsage
 from wright.interfaces.tui.modals import AskUserModal
 from wright.interfaces.tui.renderer import TUIRenderer
 
@@ -133,6 +133,33 @@ def _count(app, text) -> int:
 
 
 # --- TUI
+
+
+@pytest.mark.anyio
+async def test_past_tools_stand_above_the_answer_they_led_to(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        first = tui.service.session_id
+        await _say(pilot, "ask me")
+        await _until(pilot, lambda: isinstance(tui.screen, AskUserModal), "the question")
+        tui.screen.dismiss("blue")
+        await _until(pilot, lambda: _count(tui, "noted blue"), "the answer")
+        await _until(pilot, tui.rt.agent_idle.is_set, "the end of the turn")
+        tui._open_other(environment="local")
+        tui._open_other(resume=first)
+        await pilot.pause()
+        blocks = _blocks(tui)
+        tool = next(index for index, block in enumerate(blocks) if "ask_user" in block or "ToolBlock" in block)
+        assert tool < next(index for index, block in enumerate(blocks) if "noted blue" in block)
+
+
+@pytest.mark.anyio
+async def test_events_that_arrive_while_the_app_closes_are_ignored(tui):
+    async with tui.run_test(size=(100, 40)) as pilot:
+        await tui.query_one("#transcript").remove()
+        tui.post_message(TaskUsage("tokens", "detail"))
+        tui.post_message(StreamRefresh())
+        await pilot.pause()
+    # run_test raises what a handler raised
 
 
 @pytest.mark.anyio

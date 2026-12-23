@@ -76,11 +76,11 @@ _QUIT_SECONDS = 2.0
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
-    """Skip what another session's renderer drew before this one was shown."""
+    """Skip what another session's renderer drew before this one was shown, and what comes while the app closes."""
 
     @wraps(handler)
     def handle(self: Any, event: Any) -> None:
-        if not event.outdated:
+        if not event.outdated and self.query("#transcript"):
             handler(self, event)
 
     return handle
@@ -223,9 +223,6 @@ class WrightTUI(App):
                     ))
                     shown_turn = turn_id
                     restored = True
-                if item.get("assistant"):
-                    transcript.mount(AssistantBlock(str(item["assistant"])))
-                    restored = True
                 for tool in item.get("tools") or []:
                     if not isinstance(tool, dict):
                         continue
@@ -240,6 +237,9 @@ class WrightTUI(App):
                         error=str(tool.get("err") or ""),
                         failure=tool,
                     )))
+                    restored = True
+                if item.get("assistant"):
+                    transcript.mount(AssistantBlock(str(item["assistant"])))
                     restored = True
             if restored:
                 transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
