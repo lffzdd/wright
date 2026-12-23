@@ -71,7 +71,8 @@ def test_mcp_result_preserves_structured_content_images_and_errors():
     converted = to_tool_result(result)
     assert converted.ok
     assert converted.data["structured_content"] == {"count": 2}
-    assert converted.content[1]["type"] == "image"
+    assert converted.data["content"].startswith("hello")  # the text is sent once, not in ``content`` as well
+    assert [item["type"] for item in converted.content] == ["image"]
 
     failed = to_tool_result(SimpleNamespace(content=[SimpleNamespace(type="text", text="bad")], structuredContent={"code": "x"}, isError=True))
     assert not failed.ok
