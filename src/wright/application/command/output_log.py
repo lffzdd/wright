@@ -21,6 +21,8 @@ class OutputSlice:
     next_offset: int | None
     stored_bytes: int
     storage_truncated: bool
+    # The text also holds the end of the output; ``next_offset`` is where the part left out begins.
+    ends: bool = False
 
     @property
     def truncated(self) -> bool:
@@ -76,6 +78,34 @@ class CommandOutputLog:
             next_offset=next_offset,
             stored_bytes=stored,
             storage_truncated=truncated,
+        )
+
+    def read_ends(self, limit: int) -> OutputSlice:
+        """All of a short output; the beginning and the end of a longer one.
+
+        What matters most is often at the end, such as the summary of a test run.
+        """
+        whole = self.read(0, limit)
+        if whole.next_offset is None:
+            return whole
+        with self._lock:
+            raw = self.path.read_bytes()[:self._size]
+            truncated = self.storage_truncated
+        head = _utf8_boundary(raw, 0, limit // 2)
+        # Whole lines read better, unless a line is so long that it is most of the output.
+        head = raw.rfind(b"\n", head - head // 4, head) + 1 or head
+        tail = len(raw) - (limit - limit // 2)
+        while tail < len(raw) and raw[tail] & 0xC0 == 0x80:
+            tail += 1
+        tail = raw.find(b"\n", tail, tail + limit // 8) + 1 or tail
+        note = f"\n[{tail - head} bytes left out here; shell_output with offset={head} reads them]\n"
+        return OutputSlice(
+            text=raw[:head].decode("utf-8", errors="replace") + note + raw[tail:].decode("utf-8", errors="replace"),
+            offset=0,
+            next_offset=head,
+            stored_bytes=len(raw),
+            storage_truncated=truncated,
+            ends=True,
         )
 
     def discard(self) -> None:

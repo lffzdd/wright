@@ -30,7 +30,9 @@ Model
 命令执行：
 
 - `shell` 在后台启动或超时转后台时返回 `command_id`
-- `shell_output` 读取一页输出；带 `timeout` 时先等待命令结束（超时不终止命令）
+- `shell_output` 读取输出；带 `timeout` 时先等待命令结束（超时不终止命令）
+- 输出太长时，`shell` 和不带 `offset` 的 `shell_output` 返回开头和结尾，中间用一行注明省略的字节数；
+  从 `next_offset` 起按页读取被省略的部分
 - `shell_kill` 终止命令及其进程组
 - `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
   `include_all_turns=true` 只扩展到当前 session

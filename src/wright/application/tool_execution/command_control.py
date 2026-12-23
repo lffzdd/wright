@@ -20,12 +20,12 @@ def _commands(runtime: ToolRuntime | None):
 
 def shell_output(
     command_id: str,
-    offset: int = 0,
+    offset: int | None = None,
     limit: int = 8000,
     timeout: float | None = None,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
-    """Read one output page; with timeout, first wait up to that long for the end."""
+    """Read the output, or one page from an offset; with timeout, first wait up to that long for the end."""
     try:
         commands = _commands(runtime)
         if timeout is not None:
@@ -76,15 +76,16 @@ def list_commands(
 shell_output_tool = Tool(
     name="shell_output",
     description=(
-        "Read one page of a background shell command's output and its status. "
+        "Read a background shell command's output and its status. "
         "Set timeout (seconds) to wait for it to end first; a timeout does not "
-        "terminate it. Continue large output with offset=next_offset."
+        "terminate it. Of a large output you get the beginning and the end; "
+        "set offset to read one page from there, and continue with offset=next_offset."
     ),
     parameters={
         "type": "object",
         "properties": {
             "command_id": {"type": "string"},
-            "offset": {"type": "integer", "default": 0, "minimum": 0},
+            "offset": {"type": "integer", "minimum": 0, "description": "Byte to read from; omit for the beginning and the end"},
             "limit": {"type": "integer", "default": 8000, "minimum": 1},
             "timeout": {"type": "number", "minimum": 0, "description": "Seconds to wait for the command to end before reading; omit to read now"},
         },

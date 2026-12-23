@@ -82,7 +82,8 @@ execute_command_tool = Tool(
         "Long-running commands auto-background after timeout and return a command_id. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
-        "Large output includes offset, next_offset, and truncated so you can keep reading."
+        "Of a large output you get the beginning and the end; read what is left out with "
+        "shell_output(offset=next_offset)."
     ),
     parameters={
         "type": "object",
