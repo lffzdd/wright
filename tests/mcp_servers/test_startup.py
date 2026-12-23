@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import signal
+import sys
 import time
+from contextlib import suppress
 from types import SimpleNamespace
 
 import anyio
@@ -55,8 +59,19 @@ def test_the_exit_code_is_named():
         assert "exited with code 7" in rows(manager)["s"]["error"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the real one is used there")
 def test_the_windows_way_of_starting_reports_the_same(monkeypatch, tmp_path):
-    """The SDK's Windows helpers run anywhere, without the Job Object; the rest is shared code."""
+    """Everything but the Job Object itself runs anywhere."""
+    class Job:
+        def __init__(self, pid):
+            self.pid = pid
+
+        async def end(self, seconds, sleep):
+            with suppress(ProcessLookupError):
+                os.kill(self.pid, signal.SIGTERM)
+            return True
+
+    monkeypatch.setattr(mcp_stdio, "windows_job", SimpleNamespace(CREATE_FLAGS=0, ProcessJob=Job))
     monkeypatch.setattr(mcp_stdio, "_start_posix", mcp_stdio._start_windows)
     monkeypatch.setattr(mcp_stdio, "_stop_posix", mcp_stdio._stop_windows)
     log = tmp_path / "log"
@@ -144,21 +159,33 @@ def test_credentials_stay_out_of_errors_output_and_logs(capfd, tmp_path, monkeyp
     assert "secret-value" not in everything
 
 
-def test_ending_a_windows_server_waits_for_all_it_started(monkeypatch):
-    steps = []
-    left = [2, 1, 0]
-    jobs = SimpleNamespace(
-        JobObjectBasicAccountingInformation=1,
-        TerminateJobObject=lambda job, code: steps.append("end"),
-        QueryInformationJobObject=lambda job, kind: steps.append(left[0]) or {"ActiveProcesses": left.pop(0)},
-    )
+@pytest.mark.skipif(sys.platform != "win32", reason="Job Objects")
+def test_nothing_a_windows_launcher_starts_is_outside_the_job(tmp_path):
+    """A venv's python.exe starts the real one at once. Neither may be missed, or still be there after the end."""
+    from wright.infrastructure.runtime.windows_job import CREATE_FLAGS, ProcessJob
 
-    async def close(process):
-        steps.append("close")
+    async def once(log):
+        code = (
+            "import os, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+            f"open({str(log)!r}, 'a').write(f'pid {{os.getpid()}}\\npid {{child.pid}}\\n')\n"
+            "time.sleep(600)"
+        )
+        process = await anyio.open_process([sys.executable, "-c", code], creationflags=CREATE_FLAGS)
+        job = ProcessJob(process.pid)
+        with anyio.fail_after(60):
+            while len(pids(log)) < 2:
+                await anyio.sleep(0.02)
+        started = {process.pid, *pids(log)}
+        assert started <= set(job.members())
+        members = job.members()
+        assert await job.end(10, anyio.sleep)
+        assert [pid for pid in members if alive(pid)] == []
+        await process.aclose()
 
-    async def wait():
-        steps.append("exited")
+    async def several():
+        async with anyio.create_task_group() as tasks:
+            for number in range(8):
+                tasks.start_soon(once, tmp_path / f"log{number}")
 
-    monkeypatch.setattr(mcp_stdio, "mcp_windows", SimpleNamespace(win32job=jobs, terminate_windows_process_tree=close))
-    anyio.run(mcp_stdio._stop_windows, SimpleNamespace(_job_object=7, wait=wait))
-    assert steps == ["end", 2, 1, 0, "close", "exited"]
+    anyio.run(several)
