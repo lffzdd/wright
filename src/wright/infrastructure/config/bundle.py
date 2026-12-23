@@ -19,6 +19,7 @@ from ...core.paths import (
     user_settings_path,
 )
 from ...domain.model.llm.providers import providers_from_config
+from ...domain.model.mcp import mask_mcp_args
 from ...domain.policy.permission.settings import PermissionSettings
 from ...domain.policy.settings import flatten, validate_write
 from ..permission_transaction import atomic_write, read_bytes, transaction
@@ -30,7 +31,7 @@ _PREFS = {
     "interface_language", "theme", "inspector_open", "inspector_width", "sidebar_open", "sidebar_width", "thought_style",
     "turn_steps",
 }
-_MCP_FIELDS = {"type", "command", "args", "url", "enabled"}
+_MCP_FIELDS = {"type", "command", "args", "url", "enabled", "timeout", "startup_timeout"}
 _MISSING = object()
 
 
@@ -67,6 +68,9 @@ def _mcp_servers(raw: dict, old: dict, *, exporting: bool) -> dict:
     for name, entry in _object(raw.get("mcpServers", {})).items():
         entry = _object(entry)
         clean = {k: entry[k] for k in _MCP_FIELDS if k in entry}
+        if exporting and isinstance(clean.get("args"), list):
+            # A hidden value cannot be used on import, but it must not leave this machine.
+            clean["args"] = mask_mcp_args([str(arg) for arg in clean["args"]])
         if clean.get("url"):
             try:
                 _url(clean["url"])
@@ -86,6 +90,11 @@ def _mcp_servers(raw: dict, old: dict, *, exporting: bool) -> dict:
             if "enabled" in clean and not isinstance(clean["enabled"], bool):
                 raise ValueError("MCP enabled must be true or false")
             previous = _object(old.get("mcpServers", {})).get(name, {})
+            kept = previous.get("args")
+            # Never hand a stored credential to another program: only the same server gets it back.
+            same_server = all(previous.get(key) == clean.get(key) for key in ("type", "url", "command"))
+            if same_server and isinstance(kept, list) and mask_mcp_args([str(arg) for arg in kept]) == clean.get("args"):
+                clean["args"] = kept
             address = ("type", "url", "command", "args")
             if all(previous.get(key) == clean.get(key) for key in address):
                 for key in ("headers", "env"):
