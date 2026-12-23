@@ -17,6 +17,7 @@ from tests.runtime_helpers import free_port
 from wright.application.composition import runtime as composition
 from wright.core import temp_files
 from wright.core.local_ports import port_in_use
+from wright.core.paths import user_permission_settings_path
 from wright.domain.model.llm.events import ContentDelta
 from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
@@ -234,6 +235,68 @@ def test_the_folder_named_in_the_prompt_is_the_one_the_agent_may_write_to(once, 
     assert code == 0 and "Refused" not in err, err
     [folder] = (temp_files.temp_base() / "sessions").iterdir()
     assert (folder / "note.txt").read_text() == "kept\n"
+
+
+def _shell(command):
+    return {"name": "shell", "arguments": {"command": command}}
+
+
+def test_rules_of_the_command_line_hold_for_this_run_only(once, tmp_path):
+    ask_first = [_shell("rm -f gone.txt"), WRITE]
+    code, out, _err, _model = once(
+        "-p", "go", "--output", "json", "--allow", "write", "--allow", "shell(rm *)", "--deny", "edit",
+        replies=[response(calls=ask_first), response(content="done")],
+    )
+    first = json.loads(out)
+    # Naming ``rm`` answers the confirmation that Wright itself asks for.
+    assert (code, first["refused"]) == (0, []) and (once.workspace / "a.txt").exists()
+    told = []
+
+    def answer(messages):
+        told.extend(str(item.get("content")) for item in messages if item.get("role") == "tool")
+        return response(content="refused")
+
+    _code, out, _err, _model = once(
+        "-p", "again", "--output", "json", "--resume", first["session_id"], "--allow", "write", "--deny", "write",
+        replies=[response(calls=ask_first), answer],
+    )
+    assert [item["tool"] for item in json.loads(out)["refused"]] == ["shell"]
+    assert any("Matched a deny rule" in text for text in told)
+    assert any("say in your answer what you could not do" in text for text in told)
+    assert not list(tmp_path.rglob("*-once.json"))
+
+
+@pytest.mark.parametrize(("rules", "runs"), [(["shell(touch *)", "shell(rm *)"], True), (["shell(touch *)"], False)])
+def test_every_program_of_a_longer_command_needs_a_rule(once, rules, runs):
+    options = [part for rule in rules for part in ("--allow", rule)]
+    _code, out, _err, _model = once(
+        "-p", "go", "--output", "json", *options,
+        replies=[response(calls=[_shell("touch b.txt c.txt && rm c.txt")]), response(content="done")],
+    )
+    assert (json.loads(out)["refused"] == []) is runs
+    assert (once.workspace / "b.txt").exists() is runs
+
+
+def test_an_ask_rule_of_the_users_own_outlasts_the_command_line(once):
+    path = user_permission_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 2, "permissions": {"ask": ["shell(touch *)"]}}))
+    _code, out, _err, _model = once(
+        "-p", "go", "--output", "json", "--allow", "shell(touch *)",
+        replies=[response(calls=[_shell("touch b.txt")]), response(content="refused")],
+    )
+    assert [item["tool"] for item in json.loads(out)["refused"]] == ["shell"]
+
+
+@pytest.mark.parametrize(("option", "rule", "told"), [
+    ("--allow", "Bash(npm test:*)", "did you mean shell(npm test *)?"),
+    ("--deny", "Raed", "did you mean read?"),
+    ("--allow", "edit(src/*)", "cannot be limited this way"),
+])
+def test_a_rule_that_would_do_nothing_stops_the_run(once, option, rule, told):
+    with pytest.raises(SystemExit) as caught:
+        once("-p", "go", option, rule, replies=[])
+    assert told in str(caught.value) and rule in str(caught.value)
 
 
 @pytest.mark.parametrize("kept", [True, False])

@@ -185,12 +185,19 @@ class PermissionService:
         settings, protected = self._repository.read()
         authorization = session.authorization
         session_versions = []
+        run_allow: tuple[PermissionRule, ...] = ()
+        run_deny: tuple[PermissionRule, ...] = ()
         for ancestor in nodes:
+            if ancestor.is_overlay:
+                run_allow, run_deny = (*run_allow, *ancestor.run_allow), (*run_deny, *ancestor.run_deny)
+                continue
             latest, revision = self._repository.read_session(
                 ancestor.session_id, self._records(ancestor.rules)
             )
             ancestor.replace_rules(PermissionRule.from_mapping(rule) for rule in latest)
             session_versions.append((ancestor.session_id, revision))
+        if run_allow or run_deny:
+            settings = replace(settings, allow=[*settings.allow, *run_allow], deny=[*settings.deny, *run_deny])
         states = tuple(item.snapshot() for item in nodes)
         records = tuple(rule for state in states for rule in state.rules)
         modes = [(state.permission_mode, state.interaction_mode) for state in states]
@@ -227,6 +234,7 @@ class PermissionService:
                 key: [rule.to_persistent() for rule in getattr(settings, key)]
                 for key in ("allow", "deny", "ask")
             },
+            "run_allow": len(run_allow),
             "session": [rule.to_persistent() for rule in records],
             "mode": mode,
             "execution_mode": session.execution_mode,
@@ -240,7 +248,7 @@ class PermissionService:
         version = hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode()
         ).hexdigest()
-        snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings), records, scope, version, mode, interaction, states)
+        snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings, run_allow), records, scope, version, mode, interaction, states)
         return snapshot
 
     def rules_without_effect(self, session) -> tuple[str, ...]:
@@ -260,8 +268,9 @@ class PermissionService:
         return self.temporary_roots(session.authorization.conversation_id(), tuple(map(Path, apart)))
 
     def _token(self, session):
-        states = tuple(item.snapshot() for item in session.authorization.lineage())
-        return (self._repository.revision_token(tuple(state.session_id for state in states)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
+        nodes = session.authorization.lineage()
+        states = tuple(item.snapshot() for item in nodes)
+        return (self._repository.revision_token(tuple(item.session_id for item in nodes if not item.is_overlay)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
                 self._temporary(session, self._repository.protected_paths()))
 
     def validate(self, session, version: str) -> None:
@@ -269,8 +278,8 @@ class PermissionService:
             raise PermissionConflict("Permissions changed; request approval again")
 
     def commit(self, change: AuthorizationChange, session, *, expected_version: str | None = None) -> None:
-        with self._repository.transaction(), session.authorization.locked_lineage() as nodes:
-            owner = nodes[-1]
+        with self._repository.transaction(), session.authorization.locked_lineage():
+            owner = session.authorization.owner()
             if expected_version is not None:
                 self.validate(session, expected_version)
             self.snapshot(session)
@@ -297,8 +306,8 @@ class PermissionService:
         self._notify(session)
 
     def revoke(self, session, identity: str, lifetime: str, version: str) -> None:
-        with self._repository.transaction(), session.authorization.locked_lineage() as nodes:
-            owner = nodes[-1]
+        with self._repository.transaction(), session.authorization.locked_lineage():
+            owner = session.authorization.owner()
             self.validate(session, version)
             snapshot = self.snapshot(session)
             before = owner.rules
@@ -327,8 +336,8 @@ class PermissionService:
 
     def move_session_rule(self, session, identity: str, version: str, *, undo: bool = False) -> str:
         """Move one exact rule between its owning session and the user file."""
-        with self._repository.transaction(), session.authorization.locked_lineage() as nodes:
-            owner = nodes[-1]
+        with self._repository.transaction(), session.authorization.locked_lineage():
+            owner = session.authorization.owner()
             self.validate(session, version)
             snapshot = self.snapshot(session)
             before = owner.rules

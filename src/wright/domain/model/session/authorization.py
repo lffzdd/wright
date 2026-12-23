@@ -36,12 +36,18 @@ class SessionAuthorization:
         permission_mode: PermissionMode | None = None,
         interaction_mode: InteractionMode = "agent",
         overlay: bool = False,
+        run_allow: Iterable[PermissionRule] = (),
+        run_deny: Iterable[PermissionRule] = (),
     ) -> None:
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("Authorization requires a session identity")
         self._session_id = session_id
         # A limit laid over a conversation for one run, not a conversation itself.
         self._overlay = overlay
+        # Rules in force for that run only; unlike a conversation's own they are never stored.
+        self.run_allow, self.run_deny = tuple(run_allow), tuple(run_deny)
+        if not overlay and (self.run_allow or self.run_deny):
+            raise ValueError("Only an overlay holds rules for one run")
         self._lock = threading.RLock()
         self._parent: SessionAuthorization | None = None
         self._rules: tuple[PermissionRule, ...] = ()
@@ -55,6 +61,10 @@ class SessionAuthorization:
     @property
     def session_id(self) -> str:
         return self._session_id
+
+    @property
+    def is_overlay(self) -> bool:
+        return self._overlay
 
     @property
     def rules(self) -> tuple[PermissionRule, ...]:
@@ -153,11 +163,12 @@ class SessionAuthorization:
             return tuple(ancestors)
 
     def owner(self) -> SessionAuthorization:
-        return self.lineage()[-1]
+        """The outermost conversation, which keeps what the user allows."""
+        return next((item for item in reversed(self.lineage()) if not item._overlay), self)
 
     def conversation_id(self) -> str:
         """The outermost conversation: what its subagents share with it."""
-        return next((item.session_id for item in reversed(self.lineage()) if not item._overlay), self.session_id)
+        return self.owner().session_id
 
     def snapshot(self) -> AuthorizationState:
         with self._lock:

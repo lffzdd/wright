@@ -25,6 +25,8 @@ from ..application.session_runtime.errors import SessionClosedError
 from ..application.session_runtime.events import notice_display, notice_text
 from ..common.errors import coded, error_display
 from ..domain.model.session.authorization import SessionAuthorization
+from ..domain.policy.permission.rule_names import rule_for_run
+from ..domain.policy.permission.settings import PermissionRule
 from .cli.args import runtime_config_from_args
 from .cli.startup import open_error_text
 from .i18n import present, queue_text, t
@@ -150,6 +152,7 @@ def run_once(args: argparse.Namespace) -> int:
         raise SystemExit(t("cli.once.empty"))
     if args.resume == "":
         raise SystemExit(t("cli.once.resume_id"))
+    allow, deny = _rules(args.allow, "allow"), _rules(args.deny, "deny")
     config = runtime_config_from_args(args)
     workspace = Path(config.workspace or Path.cwd())
     hub = RefusingHub()
@@ -167,7 +170,7 @@ def run_once(args: argparse.Namespace) -> int:
             continue_latest=config.continue_latest, interaction_broker=hub,
             fork=bool(getattr(args, "fork_session", False)),
         )
-        result = _run_in_open_session(opened, prompt, args) if opened.attached else _run(opened, prompt, args, hub)
+        result = _run_in_open_session(opened, prompt, args) if opened.attached else _run(opened, prompt, args, hub, allow, deny)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     finally:
@@ -178,10 +181,24 @@ def run_once(args: argparse.Namespace) -> int:
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
 
 
-def _run(opened: Any, prompt: str, args: argparse.Namespace, hub: RefusingHub) -> dict[str, Any]:
+def _rules(texts: list[str], effect: str) -> tuple[PermissionRule, ...]:
+    """The rules of ``--allow`` or ``--deny``. One that would do nothing ends the run before it starts."""
+    rules = []
+    for text in texts:
+        try:
+            rules.append(rule_for_run(text, effect))
+        except (TypeError, ValueError) as exc:
+            raise SystemExit(t("cli.once.bad_rule", option=f"--{effect}", rule=text, reason=str(exc))) from exc
+    return tuple(rules)
+
+
+def _run(
+    opened: Any, prompt: str, args: argparse.Namespace, hub: RefusingHub,
+    allow: tuple[PermissionRule, ...], deny: tuple[PermissionRule, ...],
+) -> dict[str, Any]:
     service, state = opened.service, opened.runtime.session_state
-    if args.permission_mode:
-        _allow_for_this_run(state, args.permission_mode)
+    if args.permission_mode or allow or deny:
+        _allow_for_this_run(state, args.permission_mode, allow, deny)
     if args.max_steps:
         state.max_steps = args.max_steps
     if args.output == "stream-json":
@@ -223,7 +240,8 @@ def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> 
     """
     refused = [
         flag for flag, value in (
-            ("--model", args.model), ("--permission-mode", args.permission_mode), ("--max-steps", args.max_steps),
+            ("--model", args.model), ("--permission-mode", args.permission_mode),
+            ("--allow", args.allow), ("--deny", args.deny), ("--max-steps", args.max_steps),
         ) if value
     ]
     if refused:
@@ -334,13 +352,15 @@ class _WaitNotice:
             print(t("cli.once.waiting", reason=reason), file=sys.stderr, flush=True)
 
 
-def _allow_for_this_run(state: Any, mode: str) -> None:
-    """Put ``mode`` in force without saving it, so not even a crash leaves it in the session.
+def _allow_for_this_run(
+    state: Any, mode: str | None, allow: tuple[PermissionRule, ...] = (), deny: tuple[PermissionRule, ...] = (),
+) -> None:
+    """Put the mode and rules in force without saving them, so not even a crash leaves them in the session.
 
     The outermost authorization decides the mode, and checkpoints hold only the
     session's own. A saved Plan limit still holds, and no network grant is added.
     """
-    state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode, overlay=True))
+    state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode, overlay=True, run_allow=allow, run_deny=deny))
 
 
 def _wait(service: Any) -> None:

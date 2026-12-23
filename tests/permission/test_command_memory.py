@@ -363,6 +363,23 @@ def test_session_program_rules_cover_compound_commands_but_not_new_programs():
     assert [item.argv[0] for item in remembered.changes.session_rules] == ["/usr/bin/python3", "/usr/bin/uv"]
 
 
+@pytest.mark.parametrize("command,decision", [
+    ("python3 -V && uv --version", "allow"),
+    ("python3 -V | uv --version; python3 -V", "allow"),
+    ("python3 -V && uv sync", "ask"),
+    ("python3 -V && uv --version && python3 $(evil)", "ask"),
+    ("python3 -V > out && uv --version", "ask"),
+])
+def test_written_rules_cover_a_command_line_program_by_program(command, decision):
+    settings = PermissionSettings(allow=[PermissionRule.parse(text) for text in ("shell(python3 *)", "shell(uv --version)")])
+    asked = []
+    result = AuthorizationWorkflow(PermissionPolicy(settings), lambda request: asked.append(request) or PermissionResponse("deny")).resolve(
+        ToolCall("shell", {"command": command}, "call"), execute_command_tool, backend=Paths(),
+        scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"),
+    )
+    assert (result.decision, bool(asked)) == (("allow", False) if decision == "allow" else ("deny", True))
+
+
 @pytest.mark.parametrize("command,compound", [("rm a.txt", False), ("rm a.txt; python3 -m pytest", True)])
 def test_a_refusal_says_why_it_was_asked_and_what_it_covers(command, compound):
     settings = PermissionSettings(ask=[PermissionRule.parse("shell(rm *)", effect="ask")])

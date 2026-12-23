@@ -1756,9 +1756,11 @@ class PermissionConfiguration:
     project_rules: tuple[PermissionRule, ...]
     revision: str
     read_only_commands: bool = True
+    # The part of ``allow`` that a script wrote down for this run; see ``_restrictions``.
+    run_allow: tuple[PermissionRule, ...] = ()
 
     def __post_init__(self) -> None:
-        for name in ("allow", "deny", "ask", "project_rules"):
+        for name in ("allow", "deny", "ask", "project_rules", "run_allow"):
             rules = tuple(getattr(self, name))
             for rule in rules:
                 if not isinstance(rule, PermissionRule):
@@ -1767,6 +1769,6 @@ class PermissionConfiguration:
             object.__setattr__(self, name, rules)
 
     @classmethod
-    def from_settings(cls, settings: PermissionSettings) -> PermissionConfiguration:
+    def from_settings(cls, settings: PermissionSettings, run_allow: tuple[PermissionRule, ...] = ()) -> PermissionConfiguration:
         return cls(settings.mode, tuple(settings.allow), tuple(settings.deny), tuple(settings.ask), tuple(settings.project_rules),
-                   settings.revision, settings.read_only_commands)
+                   settings.revision, settings.read_only_commands, run_allow)

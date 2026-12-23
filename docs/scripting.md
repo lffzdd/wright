@@ -10,7 +10,7 @@ wright -p "Which command runs the tests? Answer with the command only."
 
 Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
-If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
+If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
 
 ## Permissions
 
@@ -30,6 +30,17 @@ See [Approvals and shell isolation](permissions.md) for what each mode still ref
 ```bash
 wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 ```
+
+To allow only what the task needs, name it with `--allow`. `--deny` refuses something whatever else allows it. Both can be repeated, hold for this run only and take the rules of **Settings → Permissions**: a tool such as `edit`, commands such as `shell(npm test *)`, or [tools of an MCP server](mcp.md#approving-tools).
+
+```bash
+wright -p "Fix the failing test" --allow edit --allow 'shell(npm test *)' --allow 'mcp__github__get_*' --deny 'shell(git push *)'
+```
+
+- A command joined with `&&`, `||`, `;` or `|` runs when each of its programs is allowed.
+- `--allow 'shell(rm *)'` also answers the confirmation that Wright asks for before such commands. Ask and deny rules you wrote yourself still hold.
+- `--allow 'network(example.com)'` lets commands reach that host.
+- A rule that names no tool stops the run before it starts, with the likely spelling.
 
 A run ends when its work is done, commands in the background included. A server that the agent started for a check is stopped then.
 

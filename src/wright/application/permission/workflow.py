@@ -144,7 +144,7 @@ class AuthorizationWorkflow:
         return grouped
 
     @staticmethod
-    def _denied_text(choice: str, reason: str, tool_name: str, command: str) -> str:
+    def _denied_text(choice: str, reason: str, tool_name: str, command: str, attended: bool = True) -> str:
         """What the model reads: why it was asked, and that the refusal covers the call as a whole."""
         # The reason may quote a long command, which the model has just written itself.
         shown = reason if len(reason) <= 200 else reason[:200] + "…"
@@ -153,6 +153,12 @@ class AuthorizationWorkflow:
             text += (
                 ". None of this command ran. The refusal is for the command as a whole; "
                 "parts that need no approval can run in a call of their own"
+            )
+        if not attended:
+            # Models otherwise try again, or answer as if the call had worked.
+            text += (
+                ". The call did not run and has no result. Nobody can approve anything in this run, so the same call "
+                "will be refused again: go on without it, and say in your answer what you could not do"
             )
         return text
 
@@ -319,7 +325,7 @@ class AuthorizationWorkflow:
             return PermissionResolution(
                 arguments,
                 "deny",
-                self._denied_text(response.choice, reason, subject.name, access_subject),
+                self._denied_text(response.choice, reason, subject.name, access_subject, self.attended),
                 effective_access.risk_flags,
                 "approval",
                 prompt=prompt,

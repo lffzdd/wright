@@ -10,7 +10,7 @@ wright -p "用什么命令运行测试？只回答命令。"
 
 用 `-p -` 从标准输入读取提示。`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
 
-如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode` 和 `--max-steps` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
+如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny` 和 `--max-steps` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
 
 ## 权限
 
@@ -30,6 +30,17 @@ wright -p "用什么命令运行测试？只回答命令。"
 ```bash
 wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 ```
+
+如果只想放行任务需要的操作，用 `--allow` 写明。`--deny` 用来拒绝某项操作，优先于其他任何许可。两者都可以重复使用，只对本次运行有效，写法与**设置 → 权限**里的规则相同：工具名（如 `edit`）、命令（如 `shell(npm test *)`），或 [MCP 服务器的工具](mcp.md#批准工具)。
+
+```bash
+wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --allow 'mcp__github__get_*' --deny 'shell(git push *)'
+```
+
+- 用 `&&`、`||`、`;` 或 `|` 连接的命令，其中每个程序都已允许才会执行。
+- `--allow 'shell(rm *)'` 同时视为确认了 Wright 对这类命令的询问。你自己写的 ask 和 deny 规则仍然有效。
+- `--allow 'network(example.com)'` 让命令可以访问这个主机。
+- 规则对不上任何工具时，运行不会开始，并提示可能的写法。
 
 工作全部完成后运行才结束，包括后台命令。Agent 为检查而启动的服务会在那时停掉。
 

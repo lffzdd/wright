@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
@@ -14,7 +15,7 @@ from ...model.tool_names import SHELL
 from .approval import (
     ResolvedTarget,
 )
-from .auto_review import is_sensitive_file, reviewable_question
+from .auto_review import STOCK_ASK_RULES, is_sensitive_file, reviewable_question
 from .hosts import normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
@@ -97,10 +98,36 @@ def _restrictions(call: _Call) -> _Outcome | None:
     if _matches(settings.deny, call.tool_name, call.subject, effect="deny", context=call.context):
         return ("deny", f"Matched a deny rule: {call.tool_name}({call.subject})",
                 "rule_config", "permission.deny_rule", params)
-    if _matches(settings.ask, call.tool_name, call.subject, effect="ask", context=call.context):
+    ask = settings.ask
+    if _named_for_run(call, settings):
+        # Whoever starts a run and names the command has confirmed it. Ask rules
+        # of the user's own still hold; those that come with Wright are only caution.
+        ask = tuple(rule for rule in ask if _rule_text(rule) not in STOCK_ASK_RULES)
+    if _matches(ask, call.tool_name, call.subject, effect="ask", context=call.context):
         return ("ask", f"Matched an ask rule and needs confirmation: {call.tool_name}({call.subject})",
                 "rule_config", "permission.ask_rule", params)
     return None
+
+
+def _named_for_run(call: _Call, settings: PermissionConfiguration) -> bool:
+    """Whether the run's own rules name the call, or every program of it that Wright's ask rules are about."""
+    if not settings.run_allow:
+        return False
+    if _matches(settings.run_allow, call.tool_name, call.subject, effect="allow", context=call.context):
+        return True
+    if call.tool_name != SHELL or call.context is None:
+        return False
+    cautions = [rule for rule in settings.ask if _rule_text(rule) in STOCK_ASK_RULES]
+    programs = command_segments(call.subject, dialect=command_dialect(call.context.cwd))
+    return bool(programs) and all(
+        any(_pattern_allows(rule, words) for rule in settings.run_allow)
+        for words in programs if _matches(cautions, SHELL, shlex.join(words), effect="ask", context=call.context)
+    )
+
+
+def _pattern_allows(rule: PermissionRule, words: tuple[str, ...]) -> bool:
+    """Whether a written ``shell(...)`` rule allows one program of a longer command line."""
+    return rule.kind == "shell" and not rule.exact and rule.matches(SHELL, shlex.join(words), effect="allow")
 
 
 def _publication(call: _Call) -> _Outcome | None:
@@ -487,8 +514,9 @@ class PermissionResolver:
                         source="resolver",
                         reason_code="permission.unresolved_command",
                     )
-                missing = [item for item in segments if not any(
-                    rule.tool_name == subject.name and rule.covers(item[0], item[1], item[2], self.execution_mode)
+                missing = [item for item, words in zip(segments, analyzed, strict=True) if not any(
+                    rule.tool_name == subject.name and (rule.covers(item[0], item[1], item[2], self.execution_mode)
+                                                        or _pattern_allows(rule, words))
                     for rule in all_rules)]
                 if segments and not missing:
                     # Deny and ask rules still run first; this only answers the allow step.

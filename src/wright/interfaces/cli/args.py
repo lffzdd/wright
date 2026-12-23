@@ -34,6 +34,8 @@ def parse_cli_args() -> argparse.Namespace:
         "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
         help=t("cli.help.permission_mode"),
     )
+    once.add_argument("--allow", action="append", default=[], metavar="RULE", help=t("cli.help.allow"))
+    once.add_argument("--deny", action="append", default=[], metavar="RULE", help=t("cli.help.deny"))
     once.add_argument("--max-steps", type=int, default=None, metavar="N", help=t("cli.help.max_steps"))
     resume_group = parser.add_mutually_exclusive_group()
     resume_group.add_argument(
@@ -141,8 +143,8 @@ def parse_cli_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.max_steps is not None and args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
-    if args.prompt is None and (args.output != "text" or args.permission_mode or args.max_steps):
-        parser.error("--output, --permission-mode and --max-steps need --prompt")
+    if args.prompt is None and (args.output != "text" or args.permission_mode or args.allow or args.deny or args.max_steps):
+        parser.error("--output, --permission-mode, --allow, --deny and --max-steps need --prompt")
     if args.fork_session and args.resume is None and not args.continue_latest:
         parser.error(t("cli.fork_needs_resume"))
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:
