@@ -37,15 +37,13 @@ def asks_first(monkeypatch):
     monkeypatch.setattr(permission_store, "packaged_permission_document", lambda: {**shipped(), "mode": "default"})
 
 
-@pytest.fixture(scope="session", autouse=True)
-def isolated_temporary_folders(tmp_path_factory):
+@pytest.fixture(autouse=True)
+def isolated_temporary_folders(tmp_path_factory, monkeypatch):
     """Sessions of a test leave nothing in the account's real temporary folder."""
     from wright.core import temp_files
 
     root = tmp_path_factory.getbasetemp().resolve()
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(temp_files, "_parent", lambda: root)
-        yield
+    monkeypatch.setattr(temp_files, "_parent", lambda: root)
 
 
 @pytest.fixture(autouse=True)
