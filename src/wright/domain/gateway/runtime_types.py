@@ -15,7 +15,9 @@ __all__ = [
     "ExecutionPath",
     "FileKind",
     "FileMetadata",
+    "FoundEntries",
     "SearchMatch",
+    "SearchSkips",
 ]
 
 
@@ -30,6 +32,23 @@ class FileMetadata:
 class DirectoryEntry:
     path: ExecutionPath
     metadata: FileMetadata
+
+
+@dataclass(frozen=True)
+class FoundEntries:
+    """What a glob found. Not ``complete`` when its time ran out first."""
+
+    entries: tuple[DirectoryEntry, ...]
+    complete: bool = True
+
+
+@dataclass
+class SearchSkips:
+    """What a search had to leave out, counted while it runs."""
+
+    unreadable: int = 0
+    binary: int = 0
+    oversized: int = 0
 
 
 @dataclass(frozen=True)

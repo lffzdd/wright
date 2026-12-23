@@ -6,7 +6,9 @@ from ...domain.gateway.runtime_types import (
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
+    FoundEntries,
     SearchMatch,
+    SearchSkips,
 )
 from .authorized import AuthorizedExecution
 from .local import LocalExecutionBackend, LocalProcessHandle
@@ -18,8 +20,10 @@ __all__ = [
     "ExecutionBackend",
     "ExecutionPath",
     "FileMetadata",
+    "FoundEntries",
     "LocalExecutionBackend",
     "LocalProcessHandle",
     "ProcessHandle",
     "SearchMatch",
+    "SearchSkips",
 ]
