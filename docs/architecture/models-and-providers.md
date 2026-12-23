@@ -165,6 +165,12 @@ keeps the picture for a later model. When the answer is unknown the pictures
 are sent, and if the provider refuses them because the model has no image
 input, the request goes out once more without them and the client remembers.
 
+Pictures go out through `infrastructure/storage/images.py`: upright, at most
+2576 pixels on the long side and 3.75 MB. Claude refuses a request with more
+than 20 images when one has a side above 3000, so a single large screenshot
+could otherwise block a long session for good. The stored original keeps its
+size.
+
 Pricing follows the same precedence: `llm.prices`, then prices reported by the
 serving provider (such as OpenRouter), then cached `models.dev` metadata, then
 the built-in fallback price table.

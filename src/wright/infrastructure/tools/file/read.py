@@ -10,7 +10,12 @@ from typing import Any
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
-from ...storage.attachments import MAX_ATTACHMENT_BYTES, AttachmentError, inspect_image
+from ...storage.attachments import (
+    MAX_ATTACHMENT_BYTES,
+    AttachmentError,
+    inspect_image,
+    supported_image,
+)
 from .common import (
     FILE_UNCHANGED,
     MAX_PAGES,
@@ -29,13 +34,18 @@ from .common import (
 from .notebook import MAX_IMAGES, Notebook, parse_notebook, show_cell
 from .pdf import read_pdf
 
-_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+_IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\0", b"MM\0*")
 # A text file is loaded whole, in several times its size of memory.
 MAX_TEXT_BYTES = 100_000_000
 
 
 def _is_image(head: bytes) -> bool:
-    return head.startswith(_IMAGE_MAGIC) or (head.startswith(b"RIFF") and head[8:12] == b"WEBP")
+    return (
+        head.startswith(_IMAGE_MAGIC)
+        or (head.startswith(b"RIFF") and head[8:12] == b"WEBP")
+        or head[4:12] == b"ftypavif"
+        or (head.startswith(b"BM") and head[6:10] == bytes(4))
+    )
 
 
 def _read_image(safe_path, runtime: ToolRuntime) -> ToolResult:
@@ -47,8 +57,8 @@ def _read_image(safe_path, runtime: ToolRuntime) -> ToolResult:
     size = _backend(runtime).metadata(safe_path).size
     if size > MAX_ATTACHMENT_BYTES:
         return ToolResult.fail("Image is larger than 20 MiB", data={"content": ""})
-    data = _backend(runtime).read_bytes(safe_path, MAX_ATTACHMENT_BYTES + 1)
     try:
+        data = supported_image(_backend(runtime).read_bytes(safe_path, MAX_ATTACHMENT_BYTES + 1))
         media_type, _suffix, width, height = inspect_image(BytesIO(data))
     except AttachmentError as exc:
         return ToolResult.fail(str(exc), data={"content": ""})
@@ -259,7 +269,7 @@ read_file_tool = Tool(
     description=(
         "Read a workspace file. Each returned line is prefixed with N| for reference; "
         "do not copy those prefixes into edit. An identical unchanged re-read "
-        "returns a short stub. PNG, JPEG and WebP images are shown to you as images. "
+        "returns a short stub. Images are shown to you as images. "
         "PDFs return extracted text per page, and a picture of each page with hardly any text, such as a scan; "
         "use pages (e.g. \"1-5\") for long documents, and images to see charts, layout or text that came out garbled. "
         "Jupyter notebooks return their cells with ids and outputs; pages then means cells."

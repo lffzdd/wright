@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from ...domain.model.tool import ArtifactRef
 from .attachments import MAX_ATTACHMENT_BYTES, inspect_image
+from .images import data_url
 
 
 class ArtifactStore:
@@ -90,5 +91,5 @@ class ArtifactStore:
             data = handle.read(MAX_ATTACHMENT_BYTES + 1)
         if len(data) > MAX_ATTACHMENT_BYTES or len(data) != ref.size:
             raise ValueError("artifact bytes failed size check")
-        self._validate_image(data, ref.media_type)
-        return f"data:{ref.media_type};base64,{base64.b64encode(data).decode('ascii')}"
+        # Checked when it was registered.
+        return data_url(data, ref.media_type)

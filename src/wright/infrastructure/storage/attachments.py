@@ -12,9 +12,12 @@ import os
 import shutil
 import tempfile
 import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from uuid import uuid4
 
 from ...core.lazy_import import lazy_module
@@ -23,13 +26,16 @@ from ...domain.model.attachment import (
     AttachmentError,
     AttachmentRecord,
 )
+from .images import first_frame
 
 # Loaded by the first image.
 PIL = lazy_module("PIL")
 Image = lazy_module("PIL.Image")
+ImageOps = lazy_module("PIL.ImageOps")
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
-MAX_IMAGE_PIXELS = 40_000_000
+# Phones take pictures of 50 megapixels.
+MAX_IMAGE_PIXELS = 80_000_000
 _FORMATS = {
     "JPEG": ("image/jpeg", ".jpg"),
     "PNG": ("image/png", ".png"),
@@ -37,29 +43,48 @@ _FORMATS = {
 }
 
 
-def inspect_image(path: Path | BinaryIO) -> tuple[str, str, int, int]:
-    """Validate uploads and tool artifacts with the same format/decode limits."""
+@contextmanager
+def _decoding() -> Iterator[None]:
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(path) as image:
-                if image.width * image.height > MAX_IMAGE_PIXELS:
-                    raise AttachmentError("image exceeds 40 megapixel limit")
-                image.verify()
-            with Image.open(path) as image:
-                image.load()
-                if image.format not in _FORMATS:
-                    raise AttachmentError("only PNG, JPEG, and WebP images are supported")
-                if getattr(image, "is_animated", False):
-                    raise AttachmentError("animated images are not supported")
-                media_type, suffix = _FORMATS[image.format]
-                return media_type, suffix, image.width, image.height
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # the size is checked here
+            yield
+    except Image.DecompressionBombError as exc:
         raise AttachmentError("image is unsafe to decode") from exc
     except PIL.UnidentifiedImageError as exc:
         raise AttachmentError("file is not a valid image") from exc
-    except OSError as exc:
+    except (OSError, SyntaxError) as exc:
         raise AttachmentError("image cannot be decoded") from exc
+
+
+def _check_size(image: Any) -> None:
+    if image.width * image.height > MAX_IMAGE_PIXELS:
+        raise AttachmentError(f"image exceeds {MAX_IMAGE_PIXELS // 1_000_000} megapixel limit")
+
+
+def inspect_image(path: Path | BinaryIO) -> tuple[str, str, int, int]:
+    """Validate uploads and tool artifacts with the same format/decode limits."""
+    with _decoding():
+        with Image.open(path) as image:
+            _check_size(image)
+            image.verify()
+        with Image.open(path) as image:
+            image.load()
+            if image.format not in _FORMATS:
+                raise AttachmentError("only PNG, JPEG, and WebP images are supported")
+            if getattr(image, "is_animated", False):
+                raise AttachmentError("animated images are not supported")
+            media_type, suffix = _FORMATS[image.format]
+            return media_type, suffix, image.width, image.height
+
+
+def supported_image(data: bytes) -> bytes:
+    """``data`` itself, or a PNG of its first frame when it moves or has a format that models do not read."""
+    with _decoding(), Image.open(BytesIO(data)) as image:
+        _check_size(image)
+        if image.format in _FORMATS and not getattr(image, "is_animated", False):
+            return data
+        return first_frame(image)
 
 
 class AttachmentStore:
@@ -89,8 +114,6 @@ class AttachmentStore:
     ) -> AttachmentRecord:
         if len(data) > MAX_ATTACHMENT_BYTES:
             raise AttachmentError("image exceeds 20 MiB limit")
-        from io import BytesIO
-
         return self._register_stream(filename, BytesIO(data), records)
 
     def _register_stream(
@@ -99,23 +122,20 @@ class AttachmentStore:
         source: BinaryIO,
         records: dict[str, AttachmentRecord],
     ) -> AttachmentRecord:
+        data = source.read(MAX_ATTACHMENT_BYTES + 1)
+        if len(data) > MAX_ATTACHMENT_BYTES:
+            raise AttachmentError("image exceeds 20 MiB limit")
+        data = supported_image(data)
+        media_type, suffix, width, height = inspect_image(BytesIO(data))
+        size, checksum = len(data), hashlib.sha256(data).hexdigest()
         self.session_root.mkdir(parents=True, exist_ok=True)
         fd, temporary_name = tempfile.mkstemp(prefix=".upload-", dir=self.session_root)
         temporary = Path(temporary_name)
-        digest = hashlib.sha256()
-        size = 0
         try:
             with os.fdopen(fd, "wb") as target:
-                while chunk := source.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_ATTACHMENT_BYTES:
-                        raise AttachmentError("image exceeds 20 MiB limit")
-                    digest.update(chunk)
-                    target.write(chunk)
+                target.write(data)
                 target.flush()
                 os.fsync(target.fileno())
-            media_type, suffix, width, height = inspect_image(temporary)
-            checksum = digest.hexdigest()
             for record in records.values():
                 if record.sha256 == checksum and record.size == size:
                     temporary.unlink(missing_ok=True)
@@ -144,6 +164,7 @@ class AttachmentStore:
         target = self.session_root / f"{attachment_id}.thumb.webp"
         try:
             with Image.open(source) as image:
+                image = ImageOps.exif_transpose(image)
                 image.thumbnail((320, 320))
                 if image.mode not in {"RGB", "RGBA"}:
                     image = image.convert("RGB")

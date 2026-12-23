@@ -49,7 +49,7 @@ export function EnvironmentChoice({
 }
 
 /** Image types the attachment endpoint accepts; anything else is uploaded as a document. */
-const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const IMAGE_TYPES = new Set(["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"].map((kind) => `image/${kind}`));
 const isImage = (file: File) => IMAGE_TYPES.has(file.type);
 
 export { visibleModels } from "./visibleModels";

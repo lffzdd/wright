@@ -59,7 +59,7 @@ Name the file in your request, for example *“Plot the monthly totals in `sales
 - **Files from elsewhere**: drop them into the web console, or use `/doc PATH` in a terminal. Any type works, up to 40 MB each. Wright gets its own copy in the session's temporary folder, so your original stays as it is.
 - **Jupyter notebooks**: Wright sees each cell with its output, charts included, and changes, adds or removes single cells. The rest of the file stays as it was. Replacing a code cell clears its old output. Ask Wright to run the notebook if you want new results; that needs Jupyter in your project's environment. Permission rules for `edit` hold for notebooks too.
 - **PDFs**: Wright reads the text, page by page. The model also sees a picture of each page with hardly any text, such as a scan. Ask Wright to look at the pages when charts or layout matter. Files up to 100 MB work; one that needs a password to open does not.
-- **PNG, JPEG and WebP images**: the model sees the picture. A model that takes text only is told that a picture was left out, and the conversation goes on.
+- **Images**: the model sees the picture. PNG, JPEG, WebP, GIF (its first frame), BMP, TIFF and AVIF work. Wright sends large screenshots and photos in a smaller size, so that no provider refuses them. A model that takes text only is told that a picture was left out, and the conversation goes on.
 
 ## Update or remove Wright
 

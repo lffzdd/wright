@@ -13,7 +13,6 @@ LLM 传输层：屏蔽"流式 / 非流式"的差异，对外统一吐出事件�
     不需要知道也不关心底层走的是哪条路径。
 """
 
-import base64
 import importlib
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -58,6 +57,7 @@ from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.tool import ArtifactRef
 from ..storage.artifacts import ArtifactStore
 from ..storage.attachments import AttachmentError, AttachmentStore
+from ..storage.images import data_url
 from .anthropic_client import (
     CONNECT_TIMEOUT,
     STREAM_MAX_TOKENS,
@@ -516,8 +516,7 @@ class LLMClient(ILLMProvider):
         record = self.session_attachments.get(attachment_id)
         if record is None:
             raise AttachmentError("unknown attachment id")
-        data = base64.b64encode(self.attachment_store.read_bytes(record)).decode("ascii")
-        return f"data:{record.media_type};base64,{data}"
+        return data_url(self.attachment_store.read_bytes(record), record.media_type)
 
     def _chat_tools(self, tools: Any) -> Any:
         return openai.omit if tools is openai.omit else self.chat_adapter.encode_tools(tools)
