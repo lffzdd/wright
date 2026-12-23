@@ -61,6 +61,8 @@ from ..composition.stores import (
     project_checkpoints,
     project_session_links,
     project_worktrees,
+    saved_artifact_path,
+    saved_attachment_path,
 )
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
@@ -670,6 +672,28 @@ class SessionDirectory:
         if view is None:
             raise SessionDirectoryError(f"no transcript kept for subagent {task_id}", kind="not_found")
         return view
+
+    def saved_file(self, session_id: str, kind: str, file_id: str) -> dict[str, Any]:
+        """An image or a tool's file of a saved session, as ``run_on_session`` gives it for an open one."""
+        try:
+            saved, _saved_at = self.checkpoints.load_with_saved_at(session_id)
+        except CheckpointError as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        root = (saved.project_root or self.project_root).resolve()
+        try:
+            if kind == "artifact_file":
+                ref = saved.artifact(file_id)
+                if ref is not None:
+                    return {"path": str(saved_artifact_path(root, ref)), "media_type": ref.media_type, "filename": ref.name}
+            elif (record := saved.attachments.get(file_id)) is not None:
+                if kind == "attachment_thumbnail":
+                    path = saved_attachment_path(root, session_id, record, thumbnail=True)
+                    return {"path": str(path), "media_type": "image/webp"}
+                path = saved_attachment_path(root, session_id, record)
+                return {"path": str(path), "media_type": record.media_type, "filename": record.filename}
+        except (OSError, ValueError) as exc:
+            raise SessionDirectoryError(str(exc), kind="not_found") from exc
+        raise SessionDirectoryError("no such file in this session", kind="not_found")
 
     def preview(self, session_id: str) -> dict[str, Any]:
         """Read a checkpoint without starting a runtime or a worktree."""

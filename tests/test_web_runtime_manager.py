@@ -2,6 +2,7 @@ import argparse
 import queue
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -736,6 +737,37 @@ def test_repeated_and_concurrent_web_resume_reuses_one_live_session_at_capacity(
     assert len(manager.directory._sessions) == 1
     assert not first.closed
     assert calls == []
+
+
+def test_images_of_a_session_that_is_only_looked_at(offline_manager, tmp_path):
+    from tests.test_attachments import _png_bytes
+    from wright.core.paths import artifact_dir
+    from wright.domain.model.session import ToolExecutionRecord
+    from wright.infrastructure.storage.artifacts import ArtifactStore
+
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    session_id, session = handle.session_id, handle.runtime.session_state
+    pasted = handle.upload_attachment("mine.png", _png_bytes())["id"]
+    handle.submit("look at this", "look", [pasted])
+    _wait_completed(handle, "look")
+    ref = ArtifactStore(artifact_dir(manager.project_root)).register_bytes(
+        _png_bytes(), name="shot.png", media_type="image/png", run_id="r", call_id="c")
+    session.tool_executions["c"] = ToolExecutionRecord(
+        ToolCall("read", {}, "c"), ToolResult.success({}, artifacts=(ref,)), 1, "succeeded")
+    manager.directory.checkpoints.save(session)
+    manager.close(session_id)
+
+    shot = manager.session_file(session_id, "artifact_file", ref.id)
+    assert Path(shot["path"]).read_bytes() == _png_bytes() and shot["filename"] == "shot.png"
+    assert Path(manager.session_file(session_id, "attachment_file", pasted)["path"]).is_file()
+    assert manager.session_file(session_id, "attachment_thumbnail", pasted)["media_type"] == "image/webp"
+    # Looking opens nothing, and a file is only found in the session it belongs to.
+    assert manager.directory.active(session_id) is None
+    for wanted in ((session_id, "artifact_file", "artifact_other"), ("nobody", "artifact_file", ref.id)):
+        with pytest.raises(RuntimeManagerError) as error:
+            manager.session_file(*wanted)
+        assert error.value.status_code == 404
 
 
 def test_all_project_history_has_stable_owners_and_explicit_actions_ignore_ui_selection(offline_manager, tmp_path):

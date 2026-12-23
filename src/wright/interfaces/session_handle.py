@@ -150,17 +150,13 @@ class SessionHandle:
 
     def artifact_path(self, artifact_id: str) -> tuple[ArtifactRef, Path]:
         """Resolve only references recorded in this Session's tool history."""
-        for execution in self.runtime.session_state.tool_executions.values():
-            result = execution.result
-            if result is None:
-                continue
-            for ref in result.artifacts:
-                if ref.id == artifact_id:
-                    try:
-                        return ref, self.runtime.artifact_store.path_for(ref)
-                    except (FileNotFoundError, ValueError) as exc:
-                        raise RuntimeManagerError(str(exc), status_code=404) from exc
-        raise RuntimeManagerError("artifact not found in this session", status_code=404)
+        ref = self.runtime.session_state.artifact(artifact_id)
+        if ref is None:
+            raise RuntimeManagerError("artifact not found in this session", status_code=404)
+        try:
+            return ref, self.runtime.artifact_store.path_for(ref)
+        except (FileNotFoundError, ValueError) as exc:
+            raise RuntimeManagerError(str(exc), status_code=404) from exc
 
     def submit(
         self, prompt: str, command_id: str, attachment_ids: list[str] | None = None,

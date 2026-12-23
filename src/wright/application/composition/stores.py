@@ -5,15 +5,23 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from ...core.paths import attachment_dir, request_log_dir, session_dir, task_db_path
+from ...core.paths import (
+    artifact_dir,
+    attachment_dir,
+    request_log_dir,
+    session_dir,
+    task_db_path,
+)
 from ...core.temp_files import delete_session_temp
 from ...domain.gateway.session_links import SessionLinks
 from ...domain.gateway.skills import ISkillStore
 from ...domain.model.attachment import AttachmentRecord
+from ...domain.model.tool import ArtifactRef
 from ...infrastructure.ipc.links import FileSessionLinks
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
 from ...infrastructure.persistence.session.repository import FileSessionRepository
+from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import AttachmentStore
 from ...infrastructure.storage.skills import FileSkillStore
 from ...infrastructure.workspace.worktrees import WorktreeManager
@@ -43,6 +51,17 @@ def copy_session_attachments(
 ) -> dict[str, AttachmentRecord]:
     """Give a forked session its own copy of the source session's images."""
     return AttachmentStore(attachment_dir(project_root), source_id).copy_to(target_id, records)
+
+
+def saved_attachment_path(project_root: Path, session_id: str, record: AttachmentRecord, *, thumbnail: bool = False) -> Path:
+    """Where an image of a session is kept, open or not. Raises AttachmentError when it is gone."""
+    store = AttachmentStore(attachment_dir(project_root), session_id)
+    return store.thumbnail_path_for(record) if thumbnail else store.path_for(record)
+
+
+def saved_artifact_path(project_root: Path, ref: ArtifactRef) -> Path:
+    """Where a file a tool delivered is kept. Raises FileNotFoundError when it is gone."""
+    return ArtifactStore(artifact_dir(project_root)).path_for(ref)
 
 
 def delete_session_files(project_root: Path, session_id: str) -> None:

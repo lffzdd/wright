@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.core.paths import user_instructions_path
 from wright.domain.model.tool import ArtifactRef
+from wright.interfaces.session_operations import run_on_session
 from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
 from wright.interfaces.web.runtime_manager import RuntimeManagerError
 from wright.interfaces.web.server import _listen, create_app
@@ -49,6 +50,9 @@ class FakeManager:
         if session_id != "session":
             raise RuntimeError("missing")
         return self.handle
+
+    def session_file(self, session_id, kind, file_id):
+        return run_on_session(self.get(session_id), kind, file_id)
 
     def set_model(self, session_id, model):
         if session_id != "session":

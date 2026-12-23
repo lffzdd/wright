@@ -460,7 +460,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def get_attachment(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            file = run_on_session(manager.get(session_id), "attachment_file", attachment_id)
+            file = manager.session_file(session_id, "attachment_file", attachment_id)
             return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
@@ -469,7 +469,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def get_attachment_thumbnail(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            return FileResponse(**run_on_session(manager.get(session_id), "attachment_thumbnail", attachment_id))
+            return FileResponse(**manager.session_file(session_id, "attachment_thumbnail", attachment_id))
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
@@ -478,7 +478,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         """Authenticated delivery of a registered tool artifact only."""
         _require_auth(request, auth)
         try:
-            file = run_on_session(manager.get(session_id), "artifact_file", artifact_id)
+            file = manager.session_file(session_id, "artifact_file", artifact_id)
             return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc

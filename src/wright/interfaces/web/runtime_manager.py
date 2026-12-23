@@ -23,7 +23,7 @@ from ...core.paths import project_id
 from ...domain.model.workspace.worktree import ArchiveResult
 from ..interaction import InteractionBroker
 from ..session_handle import RuntimeManagerError, SessionHandle, session_handle
-from ..session_operations import AttachedHandle, session_operations
+from ..session_operations import AttachedHandle, run_on_session, session_operations
 
 logger = get_logger(__name__)
 
@@ -262,6 +262,24 @@ class RuntimeManager:
             if directory.runs_elsewhere(session_id):
                 return self._open_on(directory, environment=None, model=None, prompt=None, resume=session_id)
         return None
+
+    def session_file(self, session_id: str, kind: str, file_id: str) -> dict[str, Any]:
+        """An image or a tool's file, also of a session that is only looked at and not open."""
+        try:
+            handle = self.get(session_id)
+        except RuntimeManagerError as exc:
+            if exc.status_code != 404:
+                raise
+        else:
+            return run_on_session(handle, kind, file_id)
+        with self._lock:
+            candidates = [self._ui_directory(), self.directory, *getattr(self, "_directories", {}).values()]
+        for directory in dict.fromkeys(candidates):
+            try:
+                return directory.saved_file(session_id, kind, file_id)
+            except SessionDirectoryError:
+                continue
+        raise RuntimeManagerError("file not found in this session", status_code=404)
 
     def run_history(self, run_id: str) -> dict[str, Any]:
         try:

@@ -17,7 +17,7 @@ from ..attachment import AttachmentRecord
 from ..command.record import CommandRecord
 from ..llm.usage import UsageRecord
 from ..planning import PlanError, PlanManager
-from ..tool import ToolCall, ToolResult
+from ..tool import ArtifactRef, ToolCall, ToolResult
 from .authorization import SessionAuthorization
 from .conversation import (
     USER_INPUT_SOURCE,
@@ -373,6 +373,11 @@ class Session:
         if any(item is None for item in records):
             raise ValueError("unknown attachment id")
         return [item for item in records if item is not None]
+
+    def artifact(self, artifact_id: str) -> ArtifactRef | None:
+        """A file one of this session's tools delivered; other sessions' files are not found."""
+        results = (execution.result for execution in self.tool_executions.values())
+        return next((ref for result in results if result is not None for ref in result.artifacts if ref.id == artifact_id), None)
 
     def _append_assistant_message(self, content: str) -> MessageId:
         """把这轮 assistant 原文落进 wire 记录,返回它的稳定 id。
