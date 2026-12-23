@@ -3,8 +3,10 @@
 import io
 import json
 import re
+import shlex
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -256,7 +258,11 @@ def test_saved_tool_results_go_with_a_session_that_is_not_kept(once, kept):
 )
 def test_a_server_the_run_started_does_not_keep_it_open(once):
     port = free_port()
-    serve = {"name": "shell", "arguments": {"command": f"python3 -m http.server --bind 127.0.0.1 {port}", "ports": [port]}}
+    # Not python3 from PATH: under `uv run` that is this checkout's .venv, which the sandbox hides.
+    python = shlex.quote(str(Path(sys._base_executable).resolve()))
+    serve = {"name": "shell", "arguments": {
+        "command": f"{python} -m http.server --bind 127.0.0.1 {port}", "ports": [port],
+    }}
     results = []
 
     def answer(messages):
