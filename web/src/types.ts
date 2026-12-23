@@ -542,10 +542,14 @@ export type Snapshot = {
  */
 export type McpServerView = {
   name: string;
-  status: "connected" | "failed" | "auth_required" | "disabled";
+  status: "connected" | "connecting" | "disconnected" | "failed" | "auth_required" | "disabled";
   tool_count: number;
   tokens?: number | null;
   error?: string | null;
+  /** Why it is not usable, as a short code the console has advice for. */
+  reason?: string;
+  /** Tools of a connected server that were left out, and why. */
+  notes?: string[];
   toggleable?: boolean;
 };
 

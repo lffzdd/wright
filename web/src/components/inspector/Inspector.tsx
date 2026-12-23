@@ -382,6 +382,7 @@ export function Inspector({
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
         mcpServers={state.mcp_servers} onCommand={onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
+        onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
         loadDetail={historyOnly ? undefined : loadContextDetail}
         loadRequest={historyOnly ? undefined : loadContextRequest}
