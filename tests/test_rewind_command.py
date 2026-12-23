@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from tests import test_session_switching
@@ -221,3 +223,24 @@ async def test_the_tui_asks_for_the_message_and_the_files(tui):
 
         await _say(pilot, "carry on")
         await _until(pilot, lambda: _count(tui, "heard carry on"), "the next answer")
+
+
+def test_a_message_that_is_changed_and_sent_again_keeps_its_files(session):
+    service = session.service
+    record = service.add_document(session.session_id, "data.bin", b"\0\1")
+    command = service.submit("look", document_ids=[record["id"]])["payload"]["command_id"]
+    _until_done(service, command)
+    [*_, point] = service.rewind_points()
+    assert point["prompt"] == "look"
+    command = service.rewind(point["message_id"], "again", "look closer")["payload"]["command_id"]
+    _until_done(service, command)
+    content = session.runtime.session_state.message_records
+    sent = next(item.message["content"] for item in reversed(content) if item.message["role"] == "user")
+    copy = Path(sent.rsplit(" at ", 1)[1].removesuffix("]"))
+    assert sent.startswith("look closer\n\n[attached file data.bin size=2 at ") and copy.read_bytes() == b"\0\1"
+
+
+def _until_done(service, command):
+    test_session_switching.Terminal.wait(
+        None, lambda: service.command_status(command)["status"] == "completed" and service.is_evictable(), command,
+    )

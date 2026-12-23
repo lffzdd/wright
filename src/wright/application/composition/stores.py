@@ -26,6 +26,7 @@ from ...infrastructure.storage.attachments import AttachmentStore
 from ...infrastructure.storage.skills import FileSkillStore
 from ...infrastructure.workspace.worktrees import WorktreeManager
 from ..execution.directory import DirectoryExecutionCoordinator
+from ..workspace.documents import delete_documents
 
 
 def open_autonomy_store(project_root: Path, session_id: str) -> AutonomyStore:
@@ -65,8 +66,9 @@ def saved_artifact_path(project_root: Path, ref: ArtifactRef) -> Path:
 
 
 def delete_session_files(project_root: Path, session_id: str) -> None:
-    """Remove what a session stored beside its checkpoint: images and request logs."""
+    """Remove what a session stored beside its checkpoint: images, attached files and request logs."""
     shutil.rmtree(AttachmentStore(attachment_dir(project_root), session_id).session_root, ignore_errors=True)
+    delete_documents(project_root, session_id)
     delete_session_temp(session_id)
     (request_log_dir(project_root) / f"{session_id}.jsonl").unlink(missing_ok=True)
 

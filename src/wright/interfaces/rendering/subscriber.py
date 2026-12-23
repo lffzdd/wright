@@ -17,6 +17,7 @@ from ...application.session_runtime.events import (
     model_turn_started,
     notice_display,
 )
+from ...application.workspace.references import shown_words
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
 from .contracts import Renderer, is_own_command
@@ -173,7 +174,7 @@ class RendererEventSubscriber:
         command = payload.get("command")
         if command == "turn.submit":
             names = ", ".join(str(item.get("filename") or "image") for item in payload.get("attachments") or [])
-            text = "\n".join(part for part in (str(payload.get("prompt") or ""), f"🖼 {names}" if names else "") if part)
+            text = "\n".join(part for part in (shown_words(str(payload.get("prompt") or "")), f"🖼 {names}" if names else "") if part)
             self.renderer.on_user_message(text, queued=bool(payload.get("queued")))
         elif command in {"turn.cancel", "turn.cancel_all"}:
             self.renderer.on_system_notice(t("session.stopped_elsewhere"))

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...application.session.history_projection import project_history, seed_ids
+from ...application.workspace.references import shown_words
 from ..i18n import t
 
 
@@ -42,7 +43,7 @@ def collect_history_pairs(
 
     pairs: list[tuple[str, str]] = []
     for item in _items(session_state, max_turns=max_turns):
-        user_text = str(item.get("user") or "")
+        user_text = shown_words(str(item.get("user") or ""))
         answer = str(item.get("assistant") or "")
         if user_text or answer:
             pairs.append((user_text, answer))
@@ -68,7 +69,7 @@ def collect_history_entries(
             for attachment in item.get("attachments") or []
             if isinstance(attachment, dict)
         )
-        user_text = str(item.get("user") or "")
+        user_text = shown_words(str(item.get("user") or ""))
         answer = str(item.get("assistant") or "")
         # A run without any reply is listed under its own id, and its text already is the reason.
         if answer and item.get("status") == "interrupted" and item.get("turn_id") != item.get("run_id"):

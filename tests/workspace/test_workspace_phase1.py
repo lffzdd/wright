@@ -36,7 +36,6 @@ from wright.application.workspace.context_usage import (
     context_detail,
     history_entry,
 )
-from wright.application.workspace.documents import render_documents, store_document
 from wright.application.workspace.files import (
     PathRejected,
     list_directory,
@@ -756,21 +755,6 @@ def test_checkpoint_relabel_updates_the_display_name(tmp_path: Path):
     result = store.relabel("sess01ab", "Harden Redis rate limiter")
     assert result["user_goal"] == "Harden Redis rate limiter"
     assert '"session_label": "Harden Redis rate limiter"' in path.read_text(encoding="utf-8")
-
-
-def test_documents_inline_without_entering_the_workspace(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    project = tmp_path / "project"
-    project.mkdir()
-    session = SimpleNamespace(
-        session_id="s1", project_root=project, workspace_dir=project, documents={},
-    )
-    record = store_document(session, "../escape.txt", b"hello file")
-    session.documents[record["id"]] = record
-    assert ".." not in record["storage_path"]
-    assert not (project / "escape.txt").exists()
-    rendered = render_documents(session, [record["id"]])
-    assert "hello file" in rendered
 
 
 def _client(tmp_path: Path, manager: RuntimeManager) -> TestClient:

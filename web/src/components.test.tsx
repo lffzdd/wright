@@ -41,6 +41,14 @@ describe("message copy buttons", () => {
     expect(writeText).toHaveBeenCalledWith("fix @src/a.ts please");
   });
 
+  it("names attached files instead of showing what is in them", () => {
+    render(<UserMessage text={"sum up\n\n[attached file a.pdf size=3 at /tmp/s/attachments/a.pdf]\n\n[attached file b.md size=4]\nsecret"} />);
+    expect(screen.getByText("sum up")).toBeDefined();
+    expect(screen.getByText("a.pdf")).toBeDefined();
+    expect(screen.getByText("b.md")).toBeDefined();
+    expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
   it("keeps the copy label when the clipboard refuses the write", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

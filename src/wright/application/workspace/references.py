@@ -188,7 +188,7 @@ def render_captures(prompt: str, captures: list[dict[str, Any]]) -> str:
 _CAPTURE_HEADER = re.compile(
     r"^\[(?:file (?P<path>.+?) (?:sha256=[0-9a-f]* (?:captured|captured truncated|binary size=\S+|too_large size=\S+)"
     r"|missing when the turn started|not read: .*)"
-    r"|attached file (?P<name>.+?)(?: sha256=[0-9a-f]+ size=\d+ binary)?)\]$",
+    r"|attached file (?P<name>.+?)(?: sha256=[0-9a-f]+ size=\d+ binary| size=\d+(?: at .+)?)?)\]$",
     re.MULTILINE,
 )
 
@@ -205,6 +205,22 @@ def split_captures(content: str) -> tuple[str, list[str]]:
     names = dict.fromkeys(match["path"] or match["name"] for match in headers)
     mentioned = set(parse_explicit_mentions(typed))
     return typed, [name for name in names if name not in mentioned]
+
+
+def shown_words(content: str) -> str:
+    """A sent message as a terminal shows it: what was typed, then the names of the files added to it."""
+    typed, names = split_captures(content)
+    return "\n".join(filter(None, (typed, f"📎 {', '.join(names)}" if names else "")))
+
+
+def attached_part(content: str) -> str:
+    """The files attached to a sent message, as they stand in it; "" when there are none."""
+    headers = list(_CAPTURE_HEADER.finditer(content))
+    first = next((index for index, match in enumerate(headers) if match["name"]), None)
+    if first is None:
+        return ""
+    end = next((match.start() for match in headers[first:] if match["path"]), len(content))
+    return content[headers[first].start():end].rstrip()
 
 
 def _capture_one(
@@ -316,12 +332,14 @@ __all__ = [
     "MAX_REFERENCE_BYTES",
     "ReferenceError",
     "active_mention_query",
+    "attached_part",
     "capture_references",
     "identify_reference",
     "parse_explicit_mentions",
     "prepare_submission_references",
     "render_captures",
     "search_file_references",
+    "shown_words",
     "split_captures",
 ]
 

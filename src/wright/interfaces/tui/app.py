@@ -40,6 +40,7 @@ from ...application.session.service import (
     SessionServiceError,
     set_session_model,
 )
+from ...application.workspace.references import active_mention_query, shown_words
 from ...core.logger import get_logger
 from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
@@ -322,7 +323,7 @@ class WrightTUI(App):
                     if (record := session.attachments.get(attachment_id)) is not None
                 ]
                 transcript.mount(UserBlock(
-                    user_text + ("\n🖼 " + "  ".join(labels) if labels else "")
+                    shown_words(user_text) + ("\n🖼 " + "  ".join(labels) if labels else "")
                 ))
                 shown_turn = user_key
                 restored = True
@@ -938,8 +939,6 @@ class WrightTUI(App):
     def on_multiline_composer_slash_changed(
         self, event: MultilineComposer.SlashChanged,
     ) -> None:
-        from ...application.workspace.references import active_mention_query
-
         query = active_mention_query(event.text)
         directory = self.directory
         if query is not None and directory is not None:
@@ -978,8 +977,6 @@ class WrightTUI(App):
 
     def _insert_mention(self, path: str) -> None:
         """Put the chosen file into the sentence, where it can still be read and deleted."""
-        from ...application.workspace.references import active_mention_query
-
         composer = self.query_one("#composer", MultilineComposer)
         query = active_mention_query(composer.text) or ""
         before = composer.text[: len(composer.text) - len(query) - 1]
@@ -1254,7 +1251,7 @@ def _message_text(item: dict[str, Any]) -> str:
         f"[{index}] {image.get('filename')} ({image.get('width')}×{image.get('height')})"
         for index, image in enumerate(item.get("attachments") or [], 1)
     ]
-    return str(item.get("text") or "") + ("\n🖼 " + "  ".join(labels) if labels else "")
+    return shown_words(str(item.get("text") or "")) + ("\n🖼 " + "  ".join(labels) if labels else "")
 
 
 def _plan_brief(session_state: Any) -> str:

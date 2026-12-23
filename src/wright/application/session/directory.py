@@ -67,6 +67,7 @@ from ..composition.stores import (
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
 from ..session_runtime.publisher import EventPublisher
+from ..workspace.documents import copy_documents
 from ..workspace.git_status import current_branch
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
@@ -841,6 +842,8 @@ class SessionDirectory:
             forked.attachments = copy_session_attachments(
                 self.project_root, session_id, fork_id, forked.attachments,
             )
+        if forked.documents:
+            forked.documents = copy_documents(self.project_root, fork_id, forked.documents)
         self.checkpoints.save(forked)
         return fork_id
 

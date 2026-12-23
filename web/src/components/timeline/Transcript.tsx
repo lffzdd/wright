@@ -2,6 +2,7 @@ import { memo, useMemo, type ReactNode } from "react";
 import { present, useT } from "../../i18n";
 import type { TimelineItem, ViewState } from "../../types";
 import { AssistantMessage, UserMessage } from "../cards/Messages";
+import { splitSentText } from "../session/sentText";
 import { CompactionDivider } from "./CompactionDivider";
 import { HistoryTurns } from "./HistoryTurns";
 import { LatestPlanContext } from "./latestPlan";
@@ -128,7 +129,7 @@ export const Transcript = memo(function Transcript({
   const sessionId = state.session?.session_id;
   const renderUser = (item: TimelineItem) => {
     const enterKey = item.turn_id !== undefined && !item.interjection ? `user:${item.turn_id}` : item.id;
-    const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, item.text || "") : undefined;
+    const onEdit = actions && item.id === editableId ? () => actions.edit(item.id, splitSentText(item.text || "").typed) : undefined;
     return <UserMessage key={item.id} text={item.text || ""} userLabel={userLabel} timestamp={timestamp} tocId={item.id}
       interjection={item.interjection} enter={entering(enterKey)} onEdit={onEdit} />;
   };

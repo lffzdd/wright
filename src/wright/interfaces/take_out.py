@@ -11,6 +11,7 @@ from typing import Any
 
 from ..application.composition.terminal_input import copy_text
 from ..application.session.controls import ControlAction
+from ..application.workspace.references import shown_words
 from .i18n import t
 
 
@@ -53,7 +54,7 @@ def conversation_markdown(title: str, history: list[dict[str, Any]]) -> str:
     blocks: list[str] = []
     shown = ""
     for item in history:
-        turn, said = str(item.get("turn_id") or ""), str(item.get("user") or "").strip()
+        turn, said = str(item.get("turn_id") or ""), shown_words(str(item.get("user") or "")).strip()
         names = [str(file.get("filename") or "") for file in item.get("attachments") or ()]
         said = "\n\n".join(filter(None, (said, ", ".join(filter(None, names)))))
         if item.get("run_id") and said and turn != shown:

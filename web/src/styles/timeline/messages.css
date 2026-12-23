@@ -35,6 +35,14 @@
 }
 .msg-row.user-msg .msg-card-head { display: none; }
 .msg-row.user-msg .msg-body { overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body); }
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-body + .msg-files { margin-top: 8px; }
+.msg-files > span {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 240px; padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--bg-sub); font: 12px var(--font-mono);
+}
+.msg-files > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-files svg { flex: none; }
 .msg-row.assistant-msg .msg-body .markdown-body > :last-child > :last-child,
 .msg-row.assistant-msg .msg-body .markdown-body > p:last-child { margin-bottom: 0; }
 .msg-row:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }

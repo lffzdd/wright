@@ -11,11 +11,11 @@ import re
 
 # Starts the part of a message that an editor attached.
 ATTACHED_CONTENT_HEADER = "[attached by the editor]"
-# The header lines ``application/workspace/references.py`` writes per file.
+# The header lines ``references.py`` and ``documents.py`` in ``application/workspace`` write per file.
 _ATTACHMENT = re.compile(
     r"(?m)^(?:"
     + re.escape(ATTACHED_CONTENT_HEADER)
-    + r"$|\[file [^\n]* (?:sha256=[0-9a-f]{64} (?:captured|binary|too_large)|missing when the turn started|not read: ))"
+    + r"$|\[file [^\n]* (?:sha256=[0-9a-f]{64} (?:captured|binary|too_large)|missing when the turn started|not read: )|\[attached file [^\n]+\]$)"
 )
 
 

@@ -14,6 +14,7 @@ import { useStableActions, useStableHandler } from "./stable";
 import { RequestHistoryDialog } from "../inspector/RequestHistoryDialog";
 import { ConversationOutline } from "./ConversationOutline";
 import { OUTLINE_DOCK_MIN_ITEMS, TimelineTOC, useTimelineTOC } from "./toc";
+import { sentText } from "../session/sentText";
 
 export type { MessageActions } from "./TurnBlock";
 
@@ -38,7 +39,7 @@ export function QueuedCommands({ items, onCancel }: {
   return <div className="queue">
     {items.map((item, index) => <div className="queue-item q-item" key={item.command_id}>
       <span className="q-tag">{tr("web.queue_n", { n: index + 1 })}</span>
-      <span className="q-text">{item.prompt}</span>
+      <span className="q-text">{sentText(item.prompt)}</span>
       <button type="button" className="icon-button" onClick={() => onCancel(item.command_id)}
         aria-label={tr("web.remove_queued")}><X size={13} /></button>
     </div>)}

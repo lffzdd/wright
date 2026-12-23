@@ -42,7 +42,11 @@ from ..workspace.change_lock import ChangeBusyError, change_operation
 from ..workspace.context_usage import calibrate, empty_context
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
-from ..workspace.references import capture_turn_references, split_captures
+from ..workspace.references import (
+    attached_part,
+    capture_turn_references,
+    split_captures,
+)
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
 from .history_projection import project_history, seed_ids
@@ -550,11 +554,20 @@ class SessionService:
         cleaned = self._with_mcp_prompt(prompt.strip())
         attachment_ids = list(attachment_ids or [])
         attachments = self._attachments(attachment_ids)
-        from ..workspace.documents import DocumentError, render_documents
+        from ..workspace.documents import (
+            DocumentError,
+            render_documents,
+            restore_copies,
+        )
         from ..workspace.references import ReferenceError, prepare_submission_references
 
         try:
-            document_text = render_documents(self.runtime.session_state, list(document_ids or []))
+            state = self.runtime.session_state
+            folder = None
+            if getattr(state, "documents", None):
+                folder = self.runtime.agent.executor.permissions.temporary_folder(state)
+                restore_copies(state, folder)
+            document_text = render_documents(state, list(document_ids or []), folder)
         except DocumentError as exc:
             raise SessionServiceError(str(exc)) from exc
         if document_text:
@@ -681,7 +694,8 @@ class SessionService:
         self, message_id: str, command_id: str, prompt: str | None = None, *, files_revision: str | None = None,
     ) -> dict[str, Any]:
         """Forget the turn started by ``message_id`` and everything after it,
-        then send that message again, or ``prompt`` in its place.
+        then send that message again, or ``prompt`` in its place. Files and
+        images attached to it are sent again either way.
 
         With the ``revision`` of :meth:`rewind_files`, the files it lists go
         back to how they were before that turn. Without it files stay as they are.
@@ -690,6 +704,9 @@ class SessionService:
         if prompt is not None and not prompt.strip():
             raise SessionServiceError("prompt cannot be empty")
         original, attachment_ids, _restored = self._drop_from(message_id, files_revision)
+        files = attached_part(original)
+        if prompt is not None and files and not attached_part(prompt):
+            prompt = f"{prompt.rstrip()}\n\n{files}"
         return self.submit(
             original if prompt is None else prompt, command_id, attachment_ids, references=[],
         )
