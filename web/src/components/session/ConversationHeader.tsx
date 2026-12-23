@@ -7,12 +7,14 @@ import { CopyIcon, PanelIcon, ShareIcon } from "../ui/chromeIcons";
 import { HeaderTitle } from "./HeaderTitle";
 import { conversationMarkdown, markdownFileName } from "./session";
 
-export function BranchChip({ branch, dirty }: { branch: string; dirty: number }) {
+/** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
+export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
   const tr = useT();
   if (!branch) return null;
-  return <span className="branch-pill chip" title={branch}>
-    <GitBranch size={12} /><span>{branch}</span>
-    {dirty > 0 ? <span className="dirty">{tr("web.uncommitted", { count: dirty })}</span> : null}
+  return <span className="branch-pill chip">
+    <GitBranch size={12} /><span title={branch}>{branch}</span>
+    {uncommitted ? <span className="dirty" title={tr("web.uncommitted_help")}>
+      {tr("web.uncommitted", { count: uncommitted })}</span> : null}
   </span>;
 }
 

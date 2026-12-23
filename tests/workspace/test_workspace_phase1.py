@@ -951,6 +951,10 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
     other = tmp_path / "other"
     launch.mkdir()
     other.mkdir()
+    for root, dirty in ((launch, 1), (other, 2)):
+        subprocess.run(["git", "init", "-q", "-b", root.name, str(root)], check=True)
+        for index in range(dirty):
+            (root / f"new{index}.txt").write_text("new\n")
     manager = RuntimeManager(launch, base_args=argparse.Namespace())
     client = _client(tmp_path, manager)
     try:
@@ -973,6 +977,11 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
             json={"project_id": project_id(launch)},
             headers={"origin": "http://testserver"},
         )
+        # The header asks per directory: the project in view, and the session's own one.
+        assert client.get(f"/api/v1/workspaces/{project_id(launch)}/git").json()["uncommitted_count"] == 1
+        own = client.get(f"/api/v1/sessions/{session_id}/git").json()
+        assert (own["git"], own["branch"], own["uncommitted_count"]) == (True, "other", 2)
+        assert client.get("/api/v1/sessions/missing/git").status_code == 404
         again = client.get(f"/api/v1/sessions/{session_id}/workspace")
         assert Path(again.json()["execution_root"]) == other.resolve()
         policy = client.post(

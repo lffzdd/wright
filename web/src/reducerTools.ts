@@ -43,3 +43,13 @@ export function toolPhase(event: UiEvent): string | undefined {
   if (event.type === "tool.finished") return event.payload.ok ? "succeeded" : "failed";
   return event.type.slice("tool.".length);
 }
+
+const TURN_ENDS = new Set(["turn.completed", "turn.failed", "turn.cancelled"]);
+/** Tools that only look at files, under today's names and older ones. */
+const READ_ONLY = new Set(["read", "read_file", "ls", "list_directory", "glob", "grep"]);
+
+/** Whether files on disk may differ after this event, a subagent's or a background command's included. */
+export function mayChangeFiles(event: UiEvent): boolean {
+  if (event.type === "tool.finished") return !READ_ONLY.has(String(event.payload.name ?? ""));
+  return TURN_ENDS.has(event.type) || event.type === "task.updated";
+}

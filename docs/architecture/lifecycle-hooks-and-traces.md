@@ -66,7 +66,7 @@ Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调�
 用户显式指定：启动时传 `--hooks-config`，或在用户设置里写 `hooks.config`（环境变量
 `WRIGHT_HOOKS_CONFIG`，Web 设置页 Tools → Lifecycle hooks）。命令行参数优先。`hooks.config`
 只能写在用户设置文件里，项目文件不能设置；它是 fail closed 的路径，文件不存在或解析失败时
-会话直接报错，不会在没有 Hook 的情况下继续运行。设置页只读列出解析出的 Hook，修改请直接编辑文件。
+会话直接报错，不会在没有 Hook 的情况下继续运行。
 
 ```bash
 python -m wright.main --hooks-config path/to/hooks.json
@@ -93,6 +93,20 @@ Hook 可不输出内容，或在 stdout 输出一个 JSON 对象：
 - `matcher` 使用大小写敏感 glob，匹配工具名；省略时匹配全部。
 - `updated_input` 目前只在 `pre_tool_use` 生效；`additional_context` 目前在
   `user_prompt_submit` 生效。
+
+### 在设置页查看
+
+网页能写 Hook 就等于网页能在本机执行命令，所以设置页只能查看，修改仍然编辑文件。
+
+- **什么时候生效**：会话打开时读一次文件，之后一直用那一份（`LifecycleManager.loaded_hooks`）。
+  改文件或点“重新加载并校验”都不会改变已打开的会话，页面会说明有几个会话还在用之前加载的 Hook。
+  文件里只写命令行，命令指向的脚本每次运行都读磁盘上的当前内容。
+- **校验**：和打开会话用同一个 `read_hook_config`，只解析，不执行。错误带 `error.hooks_*` 代码，写明位置。
+  文件无效时，新会话无法打开。
+- **在编辑器中打开**：路径只来自 `--hooks-config` 或 `hooks.config`，请求里不带路径。
+  有些系统的“打开”会直接运行文件，所以只打开已存在的 `.json` 文件，链接指向的文件也要是 `.json`。
+- **最近执行记录**：从本项目最新的 20 个 trace 的末尾 512 KB 里读 `hook_result` 和 `hook_error`，最多 30 条。
+  只取时间、事件、名称、结果、耗时（`duration_ms`）和原因，遮盖凭据后截断；不返回改写后的参数和附加上下文。
 
 ## 与 Verifier 的区别
 

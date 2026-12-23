@@ -265,8 +265,9 @@ all of them.
   [permissions.md](permissions.md#在设置页修改默认值). Loosening values ask first.
 - Tools edits the search provider and its keys, the MCP servers in
   `~/.wright/mcp.json` and the project's `.wright/mcp.json`, the skill
-  switches (`skills.disabled`) and the hooks file, whose hooks are listed
-  read-only.
+  switches (`skills.disabled`) and the hooks file. The page lists its hooks
+  and their recent runs, checks the file and opens it in the editor, but never
+  writes it; see [lifecycle-hooks-and-traces.md](lifecycle-hooks-and-traces.md#在设置页查看).
 - API key fields are write-only: set, replace or remove.
 - Advanced lists the configuration files with a read-only view (API key
   values masked), a button that opens the file in the desktop's editor, and
@@ -313,11 +314,14 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
+| `GET /settings/hooks/runs` | the last 30 hook runs in this project, read from the end of its newest traces, with secrets masked; empty without a project |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
 /api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET
-/api/v1/settings/hooks`, which parses the file `hooks.config` names,
+/api/v1/settings/hooks`, which parses the hooks file in effect (`--hooks-config`,
+else `hooks.config`), `POST /api/v1/settings/hooks/open`, which opens that file in
+the desktop's text editor and takes no path,
 `POST /api/v1/settings/chatgpt/login` (opens the system browser; the
 callback is `GET /auth/callback` on this process), and `DELETE
 /api/v1/settings/chatgpt`. Those ChatGPT routes never return tokens.

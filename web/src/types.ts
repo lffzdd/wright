@@ -431,6 +431,8 @@ export type ChangesSummary = {
   revision?: string;
   changes: GitChange[];
 };
+/** One directory's branch and how many of its files are not committed; null when Git did not answer. */
+export type GitStatus = { git: boolean; branch: string | null; uncommitted_count: number | null };
 export type ChangePatch = {
   path: string;
   patch: string;
@@ -582,6 +584,8 @@ export type UiEvent = {
 
 export type ViewState = Snapshot & {
   permissions_revision?: number;
+  /** The last event after which files in the session's directory may differ. */
+  files_revision?: number;
   seen: string[];
   connection: "connecting" | "connected" | "reconnecting" | "disconnected" | "closed";
   resync?: boolean;
@@ -812,9 +816,25 @@ export type McpServerForm = {
   previous?: string;
 };
 
+export type HookRun = {
+  id: string; time: number; event: string; hook: string;
+  result: "allowed" | "denied" | "changed" | "failed" | "failed_blocked";
+  /** Null for runs recorded before durations were. */
+  duration_ms: number | null;
+  /** Why it was denied, or the error; empty otherwise. */
+  detail: string;
+};
 export type HooksView = {
+  /** The file sessions opened from now on will read; empty for none. */
   path: string;
+  /** Named by --hooks-config rather than by the setting. */
+  from_option?: boolean;
   error: string | null;
+  code?: string;
+  params?: Record<string, string>;
+  /** Sessions open in this console, and those whose loaded hooks differ from the file. */
+  open_sessions?: number;
+  outdated_sessions?: number;
   hooks: Array<{ event: string; name: string; matcher: string; command: string[]; timeout: number }>;
 };
 

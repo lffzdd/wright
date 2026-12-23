@@ -4,7 +4,7 @@ import { validSessionStatus } from "./protocol";
 import { addNotice, ownCode } from "./reducerNotices";
 import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
-import { eventOutput, knownNumber, toolPhase, toolResult, upsertTool } from "./reducerTools";
+import { eventOutput, knownNumber, mayChangeFiles, toolPhase, toolResult, upsertTool } from "./reducerTools";
 import { applyAgent, applyAgentTask, childIdentity } from "./reducerAgents";
 
 function turnKey(state: ViewState, event: UiEvent): string {
@@ -135,6 +135,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     queued_commands: state.queued_commands ?? [],
     seen,
     last_seq: event.seq,
+    files_revision: mayChangeFiles(event) ? event.seq : state.files_revision,
     resync: false,
   };
   if (agentTask) return applyAgentTask(next, event.payload);

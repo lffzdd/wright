@@ -305,9 +305,24 @@ describe("Inspector request and content state", () => {
       ...Array.from({ length: 10 }, (_, index) => ({ path: `f${index}.ts`, access: "read" })),
       { path: "/project/f0.ts", access: "write" },
     ];
-    render(inspector(state));
+    render(<Inspector state={state} sessionId="a" open uncommitted={1} close={() => undefined} />);
     fireEvent.click(screen.getByRole("tab", { name: /Files\s*10$/ }));
-    expect(await screen.findByRole("tab", { name: /Changes\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Changes\s*1$/ })).toBeTruthy();
+  });
+
+  it("shows the header's uncommitted count whichever view the Changes panel is in, and never 0 when it is unknown", async () => {
+    vi.mocked(api.review).mockResolvedValue({ changes: ["a", "b", "c"].map((path) => ({ path, state: "task" })) });
+    const shown = (uncommitted: number | null) => <Inspector state={view()} sessionId="a" open
+      uncommitted={uncommitted} close={() => undefined} />;
+    const { rerender } = render(shown(1));
+    expect(screen.getByRole("button", { name: /^Uncommitted changes\s*1 file$/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Changes/ }));
+    pickChangeScope("session");
+    expect(await screen.findByText("3 files")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Changes\s*1$/ })).toBeTruthy();
+    rerender(shown(null));
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+    expect(screen.getByRole("button", { name: /^Uncommitted changes\s*—$/ })).toBeTruthy();
   });
 
   it("does not write a review action result into a different session", async () => {

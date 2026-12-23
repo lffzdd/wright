@@ -25,6 +25,8 @@ class LifecycleManager:
         self.session_id = session_id
         self.recorder = recorder
         self._hooks: dict[str, list[HookRegistration]] = {}
+        # The hooks file as this session read it when it opened; later edits do not reach it.
+        self.loaded_hooks: tuple[Any, ...] = ()
         self._sequence = recorder.last_sequence() if recorder is not None else 0
         self._lock = threading.RLock()
 
@@ -55,12 +57,13 @@ class LifecycleManager:
         for registration in hooks:
             if not registration.matches(current_payload):
                 continue
+            started = time.monotonic()
             try:
                 decision = HookDecision.from_value(
                     registration.callback(lifecycle_event)
                 )
             except Exception as exc:  # 已记入 hook_error；只有工具闸门失败时拒绝，其余 fail-open
-                self._record_hook_error(lifecycle_event, registration.name, exc)
+                self._record_hook_error(lifecycle_event, registration.name, exc, _elapsed_ms(started))
                 if event == "pre_tool_use":
                     return HookDecision(
                         decision="deny",
@@ -69,7 +72,7 @@ class LifecycleManager:
                         additional_context=aggregate.additional_context,
                     )
                 continue
-            self._record_hook_result(lifecycle_event, registration.name, decision)
+            self._record_hook_result(lifecycle_event, registration.name, decision, _elapsed_ms(started))
             if decision.updated_input is not None:
                 current_payload["arguments"] = dict(decision.updated_input)
                 aggregate = HookDecision(
@@ -128,6 +131,7 @@ class LifecycleManager:
         source: LifecycleEvent,
         hook_name: str,
         error: Exception,
+        duration_ms: int,
     ) -> None:
         with self._lock:
             event = self._new_event(
@@ -137,6 +141,7 @@ class LifecycleManager:
                     "source_event_id": source.event_id,
                     "hook": hook_name,
                     "error": f"{type(error).__name__}: {error}"[:2_000],
+                    "duration_ms": duration_ms,
                 },
                 agent_task_id=source.agent_task_id,
                 root_turn_id=source.root_turn_id,
@@ -148,6 +153,7 @@ class LifecycleManager:
         source: LifecycleEvent,
         hook_name: str,
         decision: HookDecision,
+        duration_ms: int,
     ) -> None:
         with self._lock:
             event = self._new_event(
@@ -160,8 +166,13 @@ class LifecycleManager:
                     "reason": decision.reason,
                     "updated_input": decision.updated_input,
                     "additional_context": decision.additional_context,
+                    "duration_ms": duration_ms,
                 },
                 agent_task_id=source.agent_task_id,
                 root_turn_id=source.root_turn_id,
             )
             self._record(event)
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)

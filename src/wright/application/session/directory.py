@@ -65,6 +65,7 @@ from ..composition.stores import (
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
 from ..session_runtime.publisher import EventPublisher
+from ..workspace.git_status import current_branch
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
 from .history_projection import seed_ids
@@ -257,15 +258,12 @@ class SessionDirectory:
             "capacity": self.capacity,
             "active_count": active_count,
             "default_environment": "local",
-            "dirty_checkout": bool(
-                self.worktrees.is_git
-                and self.worktrees.inspect(ProjectContext.local(self.project_root))["dirty"]
-            ),
             "default_model": base_model,
             "default_execution": getattr(self.base_args, "execution_mode", None) or settings.sandbox.default_execution,
             "default_permission_mode": default_permission_mode,
             "models": list(model_choices(llm)),
-            **_git_fields(self.project_root),
+            # The page asks for the uncommitted count on its own: a slow `git status` must not delay it.
+            "branch": current_branch(self.project_root),
         }
 
     def open(
@@ -1232,20 +1230,6 @@ def _single_call(link: Link, name: str, *args: Any) -> Any:
     if "error" in message:
         raise unpack_error(message["error"])
     return unpack(message.get("result"))
-
-
-def _git_fields(root: Path) -> dict[str, Any]:
-    try:
-        from ..workspace.git_status import summarize_git
-
-        summary = summarize_git(root)
-    except Exception:
-        logger.exception("git summary failed")
-        return {"branch": None, "uncommitted_count": 0}
-    return {
-        "branch": summary.get("branch"),
-        "uncommitted_count": summary.get("uncommitted_count", 0),
-    }
 
 
 __all__ = ["OpenSession", "SessionDirectory", "SessionDirectoryError"]

@@ -72,7 +72,7 @@ export function SettingsPage({
   const permissions = usePermissionDefaults(projectId, status.run, onPermissionDefault);
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
-  const hooks = useHooks(status.run);
+  const hooks = useHooks(projectId, String(runtime.item("hooks.config")?.value ?? ""), status.run);
   const trustProject = runtime.item("mcp.trust_project")?.value;
   const prevTrustProject = useRef<unknown>(undefined);
   const reloadMcp = mcp.reload;

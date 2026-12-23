@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -586,7 +587,12 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def require(request: Request) -> None:
         _require_auth(request, auth)
 
-    add_settings_routes(router, require, lambda registered_id: resolve_project_root(manager, registered_id))
+    hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
+    add_settings_routes(
+        router, require, lambda registered_id: resolve_project_root(manager, registered_id),
+        hooks_option=Path(hooks_option) if hooks_option else None,
+        session_hooks=lambda: manager.session_hooks(),
+    )
     return router
 
 

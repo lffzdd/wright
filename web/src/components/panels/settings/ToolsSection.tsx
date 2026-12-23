@@ -2,11 +2,12 @@ import { useT } from "../../../i18n";
 import { toolLabel } from "../../cards/toolKinds";
 import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
 import { TextSetting } from "./fields";
+import { HooksCard } from "./HooksCard";
 import { McpCard } from "./McpCard";
-import type { HooksState, SkillSwitchesState } from "./resources";
+import type { SkillSwitchesState } from "./resources";
 import { SecretRow } from "./SecretField";
 
 const TOOL_ICONS = {
@@ -59,7 +60,7 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
     })),
     { id: "skills", group: "skills", terms: skillTerms, node: <SkillsCard skills={ctx.skills} onOpenSkills={ctx.onOpenSkills} /> },
     ctx.row("hooks.config", {}, "hooks"),
-    { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksList hooks={ctx.hooks} /> },
+    { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksCard hooks={ctx.hooks} /> },
   ]);
 }
 
@@ -102,20 +103,4 @@ function SkillsCard({ skills, onOpenSkills }: { skills: SkillSwitchesState; onOp
       {tr("web.skills.manage_open")}<Icon name="chevron" size={12} />
     </button>}
   </div>;
-}
-
-function HooksList({ hooks }: { hooks: HooksState }) {
-  const tr = useT();
-  const view = hooks.data;
-  if (!view) return null;
-  if (view.error) return <p className="settings-problem settings-gated" role="alert">{view.error}</p>;
-  if (!view.hooks.length) return <p className="hint settings-gated">{tr(view.path ? "web.hooks.empty" : "web.hooks.none")}</p>;
-  return <ul className="hook-list">
-    {view.hooks.map((hook, index) => <li key={`${hook.event}-${index}`}>
-      <Tag>{hook.event}</Tag>
-      <span className="settings-label row-t">{hook.name}</span>
-      {hook.matcher !== "*" && <span className="hint">{tr("web.hooks.matcher", { matcher: hook.matcher })}</span>}
-      <code>{hook.command.join(" ")}</code>
-    </li>)}
-  </ul>;
 }
