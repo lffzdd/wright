@@ -1,7 +1,8 @@
 import json
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
+from ...common.errors import storage_failure
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.request_log import RequestLog
@@ -53,10 +54,6 @@ logger = get_logger(__name__)
 
 
 class Agent:
-    _TERMINAL_MARKERS: ClassVar[dict[str, str]] = {
-        "failed": "mark_failed",
-        "max_steps": "mark_max_steps",
-    }
     def __init__(
         self,
         llm: ILLMProvider,
@@ -345,9 +342,9 @@ class Agent:
                 }
             )
             if prompt_decision is not None and prompt_decision.decision == "deny":
-                self.session_state.mark_failed()
-                self.ui.on_final(
-                    f"A lifecycle hook rejected the request: {prompt_decision.reason}"
+                self.session_state.mark_failed(
+                    error=f"A lifecycle hook rejected the request: {prompt_decision.reason}",
+                    code="error.hook_rejected", params={"reason": str(prompt_decision.reason)},
                 )
                 self._checkpoint()
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
@@ -534,8 +531,10 @@ class Agent:
         except Exception as exc:
             # Persistence is a reliability sidecar: surface the failure for
             # callers/tests, but do not destroy an otherwise valid agent turn.
+            repeated = self.last_checkpoint_error is not None
             self.last_checkpoint_error = exc
-            self.ui.on_checkpoint_error(f"{type(exc).__name__}: {exc}")
+            if not repeated:  # every step saves; one notice covers a disk that stays full
+                self.ui.on_checkpoint_error(storage_failure(exc))
 
     def checkpoint(self) -> None:
         """Persist process-local orchestration fields changed outside Agent."""
@@ -588,10 +587,18 @@ class Agent:
         reason: str,
         message: str,
         record_memory: bool,
+        code: str = "",
+        params: dict[str, str] | None = None,
     ) -> None:
-        """Single exit path: render, mark, persist memory, checkpoint, emit."""
-        self.ui.on_final(message)
-        getattr(self.session_state, self._TERMINAL_MARKERS[status])()
+        """Single exit path: mark, persist memory, checkpoint, emit.
+
+        The Run says why it ended, and every interface shows that in its own
+        language. The text already streamed stays what it is.
+        """
+        if status == "max_steps":
+            self.session_state.mark_max_steps()
+        else:
+            self.session_state.mark_failed(error=message, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)
@@ -604,6 +611,10 @@ class Agent:
         self._checkpoint()
         self._run_events.agent_stop(status, reason=reason)
 
+    def _model_label(self) -> str:
+        # A subagent's session does not record its model; the client knows it.
+        return self.session_state.model_name or str(getattr(self.llm, "model", "") or "")
+
     def _fail_run(self, exc: BaseException, *, record_memory: bool) -> None:
         detail = describe_model_error(exc)
         # The reason reaches every surface through the Run; the traceback is
@@ -613,9 +624,7 @@ class Agent:
         self.last_error = detail
         if self.session_state.current_run_status() in {"completed", "failed", "cancelled", "interrupted"}:
             return
-        # A subagent's session does not record its model; the client knows it.
-        model = self.session_state.model_name or str(getattr(self.llm, "model", "") or "")
-        code, params = model_error_display(exc, model)
+        code, params = model_error_display(exc, self._model_label())
         self.session_state.mark_failed(error=detail, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:
@@ -636,12 +645,16 @@ class Agent:
             if record_memory:
                 self._finalize_memory(answer, extract_semantic=extract_semantic)
 
-        def terminate(status: str, *, reason: str, message: str) -> None:
+        def terminate(
+            status: str, *, reason: str, message: str, code: str = "", params: dict[str, str] | None = None,
+        ) -> None:
             self._terminate(
                 status,
                 reason=reason,
                 message=message,
                 record_memory=record_memory,
+                code=code,
+                params={"model": self._model_label(), **(params or {})},
             )
 
         return TurnControl(
@@ -768,6 +781,8 @@ class Agent:
                     reason="context budget exceeded",
                     message=f"The context could not be built inside the budget: {exc}",
                     record_memory=record_memory,
+                    code="error.context_full",
+                    params={"model": self._model_label(), "detail": str(exc)},
                 )
                 return None
             content = response.content

@@ -39,6 +39,9 @@ class ChangeJournalError(ValueError):
     pass
 
 
+_UNCERTAIN = "It changed while a background command ran, so the edit may be yours; undo would lose it."
+
+
 class _JournalLock:
     """Reentrant within a thread, exclusive across instances and processes."""
 
@@ -133,19 +136,24 @@ class SessionChangeJournal:
             return captured
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
-                       tool_name: str) -> None:
+                       tool_name: str, uncertain: bool = False) -> None:
+        """Record what changed since ``before``; ``uncertain`` when the person may have made some of it."""
         with self._lock:
-            self._apply_delta(before, self._snapshot(), call_id=call_id, tool_name=tool_name)
+            self._apply_delta(before, self._snapshot(), call_id=call_id, tool_name=tool_name, uncertain=uncertain)
 
     def hold(self, command_id: str, before: dict[str, dict[str, Any]], *, call_id: str) -> None:
+        """A command goes on in the background: record its changes so far, and watch for more."""
         with self._lock:
-            self._held[command_id] = {"before": before, "call_id": call_id}
+            self.commit_capture(before, call_id=call_id, tool_name="shell")
+            self._held[command_id] = {"before": self.capture(), "call_id": call_id}
 
     def finish_held(self, command_id: str) -> None:
         with self._lock:
             held = self._held.pop(command_id, None)
         if held is not None:
-            self.commit_capture(held["before"], call_id=held["call_id"], tool_name="shell")
+            # A server can run for hours while the person edits the same files.
+            # Contents do not tell whose change it was, so none of it is undone.
+            self.commit_capture(held["before"], call_id=held["call_id"], tool_name="shell", uncertain=True)
 
     def ensure_baseline(self) -> None:
         with self._lock:
@@ -186,6 +194,8 @@ class SessionChangeJournal:
                     reason = "The file was changed outside this task; undo would overwrite later edits."
                 elif live == "unsafe" or details.get("unavailable"):
                     reason = str(details.get("reason") or "Stored bytes are unavailable for safe undo.")
+                elif raw.get("uncertain"):
+                    reason = _UNCERTAIN
                 elif committed:
                     reason = "This task edit is already committed; inspect it as history."
                 elif contains_committed:
@@ -386,6 +396,9 @@ class SessionChangeJournal:
         if now == target:
             row["action"] = "unchanged"
             return row
+        if any(call.get("uncertain") for call in tail):
+            row["reason"] = _UNCERTAIN
+            return row
         steps_join = all(_call_token(a, "after") == _call_token(b, "before") for a, b in pairwise(tail))
         if current.get("unsupported"):
             row["reason"] = str(current["unsupported"])
@@ -449,6 +462,7 @@ class SessionChangeJournal:
             after_mode=before["before_mode"] if same else last.get("after_mode"),
             kind="add" if not head.get("before_exists") else "modify" if exists else "delete",
             recorded_head=last.get("head", head.get("recorded_head")),
+            uncertain=any(call.get("uncertain") for call in calls),
         )
         if all("before_exists" in call for call in calls):
             head["ownership_conflict"] = any(
@@ -504,7 +518,7 @@ class SessionChangeJournal:
     def _record_task(self, relative: str, *, kind: str, before: bytes | None,
                      after: bytes | None, call_id: str, tool_name: str,
                      before_info: dict[str, Any] | None = None,
-                     after_info: dict[str, Any] | None = None) -> None:
+                     after_info: dict[str, Any] | None = None, uncertain: bool = False) -> None:
         self._target(relative)
         call_id = self._owner_call or call_id
         with self._lock:
@@ -542,16 +556,18 @@ class SessionChangeJournal:
                 "commit_base": (previous or {}).get("commit_base", (previous or {}).get("recorded_head", old.get("head_commit", self._git_head()))),
                 "contains_committed_edits": contains_committed,
                 "ownership_conflict": bool((previous or {}).get("ownership_conflict") or (previous and previous.get("after_sha256") != before_sha)),
+                "uncertain": bool(uncertain or (previous or {}).get("uncertain")),
                 "calls": [*(previous.get("calls", []) if previous else []),
                           {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha,
                            "after_exists": after_exists, "after_mode": new.get("mode"),
                            "before_sha256": before_sha, "before_exists": old.get("exists", kind != "add"),
-                           "before_mode": old.get("mode"), "head": old.get("head_commit", self._git_head())}],
+                           "before_mode": old.get("mode"), "head": old.get("head_commit", self._git_head()),
+                           **({"uncertain": True} if uncertain else {})}],
             }
             self._save(state)
 
     def _apply_delta(self, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
-                     *, call_id: str, tool_name: str) -> None:
+                     *, call_id: str, tool_name: str, uncertain: bool = False) -> None:
         recorded = getattr(before, "recorded", {})
         heads = self._load().get("heads") or {}
         for path in sorted(set(before) | set(after)):
@@ -571,7 +587,7 @@ class SessionChangeJournal:
                        "bytes": self._recorded_bytes(last.get("after_sha256"))}
             self._record_task(path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
                               before=old.get("bytes"), after=new.get("bytes"),
-                              before_info=old, after_info=new, call_id=call_id, tool_name=tool_name)
+                              before_info=old, after_info=new, call_id=call_id, tool_name=tool_name, uncertain=uncertain)
 
     def _recorded_bytes(self, sha: str | None) -> bytes | None:
         try:

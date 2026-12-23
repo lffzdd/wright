@@ -504,6 +504,7 @@ def _create_llm_clients(
         client.session_id = session_state.session_id
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
+        client.idle_timeout = float(llm.idle_timeout)
         client.reasoning_effort = llm.reasoning_effort
         client.session_attachments = session_state.attachments
     if session_state.reasoning_effort in REASONING_EFFORTS:
@@ -1047,10 +1048,8 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
             rt.attachment_store.remove(record)
             del rt.session_state.attachments[attachment_id]
     if rt.agent.checkpoint_store is not None:
-        try:
-            rt.agent.checkpoint_store.save(rt.session_state)
-        except Exception as exc:
-            rt.event_renderer.on_checkpoint_error(str(exc))
+        rt.agent.last_checkpoint_error = None  # the last chance to save: tell again if it fails
+        rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
     if rt.owns_application_host and rt.application_host is not None:

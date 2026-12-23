@@ -13,6 +13,7 @@ from wright.application.workspace.journal import (
     ChangeJournalError,
     SessionChangeJournal,
 )
+from wright.infrastructure.tools.command.command import execute_command
 
 
 @pytest.fixture
@@ -171,3 +172,86 @@ def test_one_blocked_path_blocks_a_whole_chain_of_renames(workspace):
     assert rewind(journal, dropped) == []
     assert (root / "c.txt").read_text() == "precious\n"
     assert (root / "z.txt").read_text() == "by hand\n"
+
+
+def test_edits_by_hand_while_a_background_command_runs_are_not_taken_back(workspace):
+    """Nobody can tell whose edit it was, so it is shown and kept."""
+    root, journal = workspace
+    before = journal.capture()
+    (root / "early.txt").write_text("the command, before it went to the background\n")
+    journal.hold("cmd", before, call_id="dev-server")
+    (root / "a.txt").write_text("typed by hand while the server runs\n")
+    journal.finish_held("cmd")
+
+    plan = {row["path"]: row for row in journal.rewind_plan({"dev-server"}, set())["files"]}
+    assert plan["early.txt"]["action"] == "delete"
+    assert plan["a.txt"]["action"] == "blocked"
+    assert "background" in plan["a.txt"]["reason"]
+    [change] = [row for row in journal.projection()["changes"] if row["path"] == "a.txt"]
+    assert not change["can_revert"] and "background" in change["reason"]
+    assert not journal.revert(["a.txt"], confirm=True)["ok"]
+    rewind(journal, {"dev-server"})
+    assert (root / "a.txt").read_text() == "typed by hand while the server runs\n"
+    assert not (root / "early.txt").exists()
+
+
+def test_a_file_edited_after_a_background_command_changed_it_stays_blocked(workspace):
+    root, journal = workspace
+    journal.hold("cmd", journal.capture(), call_id="watcher")
+    (root / "a.txt").write_text("by hand or by the watcher\n")
+    journal.finish_held("cmd")
+    edit(journal, root, text="wright\n", call="two")
+    [change] = journal.projection()["changes"]
+    assert not change["can_revert"]
+    # The edit itself is Wright's, and taking back only that one loses nothing.
+    assert rewind(journal, {"two"}, {"watcher"}) == ["a.txt"]
+    assert (root / "a.txt").read_text() == "by hand or by the watcher\n"
+    assert not journal.projection()["changes"][0]["can_revert"]
+
+
+def test_a_killed_rewind_can_be_finished(workspace, monkeypatch):
+    """The second attempt finds some files back already and restores the others."""
+    root, journal = workspace
+    edit(journal, root, text="new a\n", call="one")
+    edit(journal, root, "b.txt", "new b\n", "one")
+    write = SessionChangeJournal._write_bytes
+
+    def killed(self, target, *args, **kwargs):
+        if target.name == "b.txt":
+            raise KeyboardInterrupt  # like a kill: nothing after this line runs
+        return write(self, target, *args, **kwargs)
+
+    monkeypatch.setattr(SessionChangeJournal, "_write_bytes", killed)
+    with pytest.raises(KeyboardInterrupt):
+        rewind(journal, {"one"})
+    monkeypatch.setattr(SessionChangeJournal, "_write_bytes", write)
+    assert (root / "a.txt").read_text() == "base\n"
+    assert actions(journal, {"one"}) == {"a.txt": "unchanged", "b.txt": "restore"}
+    assert rewind(journal, {"one"}) == ["b.txt"]
+    assert (root / "b.txt").read_text() == "other\n"
+    assert journal.projection()["changes"] == []
+
+
+def test_a_damaged_journal_does_not_stop_commands(workspace):
+    root, journal = workspace
+    edit(journal, root, call="one")
+    (journal.directory / "journal.json").write_text("{cut")
+    ran = []
+
+    def execute(**_kwargs):
+        ran.append(1)
+        return SimpleNamespace(ok=True, cancelled=False, data={"returncode": 0}, error="")
+
+    runtime = SimpleNamespace(
+        capabilities=SimpleNamespace(
+            commands=SimpleNamespace(execute=execute), set_cwd=None,
+            scope=SimpleNamespace(root_turn_id="", run_id=""),
+        ),
+        execution=object(), file_journal=journal, tool_call_id="two", allow_background_tasks=True,
+        emit_output=None, is_cancelled=lambda: False, access_scope=None,
+    )
+    assert execute_command("make", runtime=runtime).ok
+    assert ran == [1]
+    assert (journal.directory / "journal.json").read_text() == "{cut"
+    with pytest.raises(ChangeJournalError, match="damaged"):
+        journal.rewind_plan({"one"}, set())

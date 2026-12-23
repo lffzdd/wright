@@ -3,11 +3,36 @@
 Keep the imports here light: ``wright --version`` and ``--help`` run nothing else.
 """
 
+import errno
+from pathlib import Path
+
+from .common.errors import storage_failure
+from .core.paths import wright_home
 from .interfaces.cli.args import parse_cli_args
-from .interfaces.i18n import activate_saved_locale, set_locale
+from .interfaces.i18n import activate_saved_locale, set_locale, t
+
+_CANNOT_STORE = frozenset({
+    errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC, errno.EDQUOT, errno.EEXIST, errno.ENOTDIR,
+})
 
 
 def main() -> None:
+    try:
+        _run()
+    except OSError as exc:
+        home = wright_home()
+        if exc.errno not in _CANNOT_STORE or not exc.filename or not _within(str(exc.filename), home):
+            raise
+        raise SystemExit(t("cli.home_unwritable", home=home, detail=storage_failure(exc))) from exc
+
+
+def _within(name: str, home: Path) -> bool:
+    # Creating the folder itself fails with its own name or a parent's.
+    path = Path(name).resolve()
+    return path.is_relative_to(home) or home.is_relative_to(path)
+
+
+def _run() -> None:
     activate_saved_locale()
     args = parse_cli_args()
     if getattr(args, "interface_language", None):

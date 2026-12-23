@@ -244,6 +244,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
     SettingSpec("llm.output_limit", "int", 0, env=("WRIGHT_LLM_OUTPUT_LIMIT",), minimum=0,
                 description="Maximum output tokens per model request. Zero uses the provider default."),
+    SettingSpec("llm.idle_timeout", "int", 300, env=("WRIGHT_LLM_IDLE_TIMEOUT",), minimum=10,
+                description="Seconds a model may send nothing before the request is given up."),
     SettingSpec("llm.fast_model", "str", "", env=("WRIGHT_FAST_MODEL",), description="Model for titles and light tasks."),
     SettingSpec("llm.plan_model", "str", "", env=("WRIGHT_PLAN_MODEL",), description="Model for Plan mode."),
     SettingSpec("llm.fallback_model", "str", "", env=("WRIGHT_FALLBACK_MODEL",),
@@ -289,6 +291,7 @@ class LlmSettings:
     monthly_budget: int = 0
     budget_alert: bool = True
     output_limit: int = 0
+    idle_timeout: int = 300
     fast_model: str = ""
     plan_model: str = ""
     fallback_model: str = ""

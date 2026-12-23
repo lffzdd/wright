@@ -8,11 +8,13 @@ import os
 import queue
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from dataclasses import replace
 from itertools import islice
 from pathlib import Path
@@ -24,6 +26,7 @@ from ...domain.gateway.runtime_types import (
     FileMetadata,
     SearchMatch,
 )
+from .orphan_guard import orphan_guard
 from .process_group import OwnedProcessGroup
 
 
@@ -38,6 +41,8 @@ class LocalProcessHandle:
         self._cwd_result: ExecutionPath | None = None
         self._cwd_consumed = False
         self._group = OwnedProcessGroup(process.pid, reap=process.poll)
+        if process.poll() is None:
+            orphan_guard.add(self._group.pgid)
         self._output: queue.Queue[bytes | None] = queue.Queue(maxsize=128)
         self._pending = b""
         self._eof = False
@@ -77,12 +82,14 @@ class LocalProcessHandle:
 
     def wait(self, timeout: float | None = None) -> int:
         result = self._process.wait(timeout=timeout)
+        orphan_guard.remove(self._group.pgid)
         self._consume_cwd_result()
         return result
 
     def poll(self) -> int | None:
         value = self._process.poll()
         if value is not None:
+            orphan_guard.remove(self._group.pgid)
             self._consume_cwd_result()
         return value
 
@@ -208,9 +215,10 @@ class LocalExecutionBackend:
             return source.read()
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None:
-        descriptor = _open_nofollow(self._local(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
-        with os.fdopen(descriptor, "w", encoding=encoding, newline="") as target:
-            target.write(content)
+        local, data = self._local(path), content.encode(encoding)
+        if _replace_file(local, data):
+            return
+        _write_all(_open_nofollow(local, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), data)
 
     def ensure_directory(self, path: ExecutionPath) -> None:
         self._local(path).mkdir(parents=True, exist_ok=True)
@@ -429,6 +437,48 @@ def _open_nofollow(path: Path, flags: int) -> int:
         os.close(descriptor)
         raise
     return descriptor
+
+
+def _replace_file(path: Path, data: bytes) -> bool:
+    """Swap in the new contents whole, so a full disk or a kill leaves the old ones.
+
+    False where only writing into the file itself keeps what belongs to it (a
+    hard link, another owner) or where the folder takes no new file.
+    """
+    try:
+        # Opening it for writing checks the permission a rename would bypass.
+        descriptor = _open_nofollow(path, os.O_WRONLY)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(descriptor, "wb") as existing:
+        status = os.fstat(existing.fileno())
+    if not stat.S_ISREG(status.st_mode) or status.st_nlink > 1:
+        return False
+    if hasattr(os, "geteuid") and status.st_uid != os.geteuid():
+        return False
+    try:
+        descriptor, name = tempfile.mkstemp(prefix=".wright-write-", dir=path.parent)
+    except PermissionError:
+        return False
+    try:
+        _write_all(descriptor, data)
+        if hasattr(os, "chown") and os.stat(name).st_gid != status.st_gid:
+            os.chown(name, -1, status.st_gid)
+        os.chmod(name, stat.S_IMODE(status.st_mode))
+        os.replace(name, path)
+    except PermissionError:  # a group we may not give, or a file Windows has open
+        return False
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(name)
+    return True
+
+
+def _write_all(descriptor: int, data: bytes) -> None:
+    with os.fdopen(descriptor, "wb") as target:
+        target.write(data)
+        target.flush()
+        os.fsync(target.fileno())
 
 
 def _start_rg(argv: list[str]) -> subprocess.Popen:

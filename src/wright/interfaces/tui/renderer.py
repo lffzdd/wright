@@ -292,7 +292,7 @@ class TUIRenderer(Renderer):
         self.on_system_notice(msg)
 
     def on_checkpoint_error(self, error: str) -> None:
-        self.on_system_notice(f"checkpoint failed: {error}")
+        self.on_system_notice(t("notice.checkpoint_failed", detail=error))
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
         status = str(event.get("status", "unknown"))

@@ -42,6 +42,7 @@ wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 | `message` | `text` the agent wrote before it used a tool |
 | `tool_start` | `id`, `tool`, `arguments` |
 | `tool_end` | `id`, `tool`, `ok`, and `error` when it failed |
+| `notice` | `text`: trouble on the way, such as a failed model request that is tried again, or a session that could not be saved |
 | `result` | The fields of `--output json`. Always the last line |
 
 Lines from a subagent also have `agent`. Ignore types and fields you do not know, because later versions can add some.

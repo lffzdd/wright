@@ -198,6 +198,29 @@ refuses anything but `responses`. A resumed conversation whose history holds
 Responses state stays on `responses`, and switching such a conversation to a
 model on a Chat endpoint is refused.
 
+## When a request fails
+
+`infrastructure/llm/attempts.py` is the only place that retries, for all three
+protocols; the SDKs' own retries are off. Each attempt runs on its own thread,
+so stopping works while the model is silent and while Wright waits to try
+again. A turn that is stopped leaves that thread to end with the next piece of
+data or at the idle timeout.
+
+| What happened | What Wright does |
+|---|---|
+| Connection, HTTP 408, 409, 429, 5xx, or the same errors inside a stream, before any output | up to 5 attempts, 1, 2, 4 and 8 seconds apart plus a little, or as long as `Retry-After` asks (up to 120 seconds) |
+| Silence for `llm.idle_timeout`, or an answer that is no model reply | one more attempt |
+| Used-up quota, refused key, bad certificate, any other 4xx, a longer `Retry-After` | fails at once |
+| The connection breaks after output started | the part is kept and the agent loop asks again, up to 3 unusable replies in a row |
+| The reply hits the output limit | the model is told to be shorter or to work in smaller steps, same limit of 3 |
+| The model or a content filter refuses | the turn ends |
+
+Every retry shows a notice with the cause and the wait. Tools run only from a
+complete reply, so no retry can run one twice. With `llm.monthly_budget` set, a
+request gets one attempt, because its cost is reserved once. The final error
+has a stable `error.*` code (`domain/model/llm/model_errors.py`), which every
+interface turns into its own language with the next step.
+
 ## HTTP API
 
 Under `/api/v1`, user layer only:
