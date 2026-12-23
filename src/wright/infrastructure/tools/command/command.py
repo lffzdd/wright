@@ -27,10 +27,11 @@ def execute_command(
     timeout: float | None = None,
     run_in_background: bool = False,
     network: bool = False,
+    ports: list[int] | None = None,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
-    del network  # The immutable grant alone controls networking.
+    del network, ports  # The immutable grant alone controls networking.
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
@@ -102,6 +103,9 @@ execute_command_tool = Tool(
         "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
         "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
         "scheduled job, which have no background, they are stopped instead. "
+        "To start a server, such as a development server, name the ports it listens on in ports: without that the "
+        "sandbox stops it from listening. The command then runs in the background, the call returns once the "
+        "server answers, and the page can be opened with browser_open. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
         "Of a large output you get the beginning and the end; read what is left out with "
@@ -115,6 +119,15 @@ execute_command_tool = Tool(
                 "description": "The shell command to execute",
             },
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. On Windows it is the only way to get network access."},
+            "ports": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": (
+                    "Ports of this computer the command listens on. Make the program use exactly these (for example "
+                    "vite --port 5173 --strictPort) and only localhost, not 0.0.0.0. Start servers that talk to each "
+                    "other in one command, with every port listed. Needs approval; not available on Windows"
+                ),
+            },
             "timeout": {
                 "type": "integer",
                 "description": (

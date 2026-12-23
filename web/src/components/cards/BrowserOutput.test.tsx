@@ -1,0 +1,61 @@
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { setLocale } from "../../i18n";
+import type { TimelineItem } from "../../types";
+import { toolCardFromTimeline } from "./ToolCard";
+
+beforeEach(() => setLocale("en"));
+afterEach(cleanup);
+
+const image = { id: "art_1", media_type: "image/png", name: "screenshot.png", size: 9 };
+
+function card(
+  name: string, args: Record<string, unknown>, data: unknown, artifacts: unknown[] = [], live = true, unfold = true,
+) {
+  const item = {
+    id: "1", kind: name === "shell" ? "shell" : "tool", name, call_id: "1", phase: "succeeded", arguments: args,
+    result: { ok: true, err: "", data, artifacts },
+  } as TimelineItem;
+  const { container } = render(<>{toolCardFromTimeline(item, "s1", false, live)}</>);
+  const head = container.querySelector(".tool-head") as HTMLElement;
+  if (unfold && head.getAttribute("aria-expanded") !== "true") fireEvent.click(head);
+  return container;
+}
+
+it("shows a screenshot right away and says when its file is gone", () => {
+  const view = card("browser_screenshot", {}, { type: "image", url: "http://localhost:5173/", size: 9 }, [image], false, false);
+  // Also in a finished turn: the person asked to see it.
+  const picture = view.querySelector("img") as HTMLImageElement;
+  expect(picture.getAttribute("src")).toBe("/api/v1/sessions/s1/artifacts/art_1");
+  fireEvent.error(picture);
+  expect(view.querySelector("img")).toBeNull();
+  expect(view.textContent).toContain("screenshot.png is no longer available.");
+});
+
+it("shows the address, problems, blocked addresses and text of a page instead of JSON", () => {
+  const view = card("browser_open", { url: "http://localhost:5173/" }, {
+    url: "http://localhost:5173/", title: "Shop", size: "390x844", page: "- heading Cart", problems: ["[error] boom"],
+    blocked: ["fonts.example.com:443"],
+  });
+  expect(view.querySelector(".tool-arg")?.textContent).toContain("http://localhost:5173/");
+  expect(view.querySelector(".browser-where a")?.getAttribute("href")).toBe("http://localhost:5173/");
+  for (const text of ["Shop · 390x844", "- heading Cart", "[error] boom", "fonts.example.com:443"]) expect(view.textContent).toContain(text);
+  expect(view.querySelector(".so-raw")).toBeNull();
+});
+
+it("does not link an address a page made up", () => {
+  const view = card("browser_eval", { script: "1" }, { url: "javascript:alert(1)", value: "1" });
+  expect(view.querySelector(".browser-where a")).toBeNull();
+});
+
+it("names the action in the head of a click", () => {
+  expect(card("browser_act", { action: "click", ref: "e5" }, { page: "x" }).querySelector(".tool-arg")?.textContent).toContain("click e5");
+});
+
+it("links what a command serves and warns when the network can reach it", () => {
+  const view = card("shell", { command: "npm run dev", ports: [5173] }, {
+    command_id: "cmd_1", status: "running", serving: ["http://localhost:5173"], open_to_network: [5173],
+  });
+  expect(view.querySelector(".served-ports a")?.getAttribute("href")).toBe("http://localhost:5173");
+  expect(view.querySelector(".served-exposed")?.textContent).toContain("5173");
+});

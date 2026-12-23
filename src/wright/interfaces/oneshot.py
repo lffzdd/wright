@@ -347,7 +347,7 @@ def _wait(service: Any) -> None:
     idle_since = None
     while idle_since is None or time.monotonic() - idle_since < _SETTLE_SECONDS:
         time.sleep(_POLL_SECONDS)
-        if not service.is_evictable():
+        if not service.is_finished():
             idle_since = None
         elif idle_since is None:
             idle_since = time.monotonic()

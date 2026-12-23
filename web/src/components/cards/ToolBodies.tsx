@@ -244,7 +244,7 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
 
 type WebHit = { title: string; url: string; snippet: string };
 
-function httpUrl(value: string): string {
+export function httpUrl(value: string): string {
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";

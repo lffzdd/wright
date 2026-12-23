@@ -710,3 +710,17 @@ a.web-hit-title:hover { color: var(--accent); }
 .agent-output-task { margin: 0; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-output-note { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
 .agent-output-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
+
+/* ── Browser calls: pictures, the page's address and what went wrong in it ── */
+.tool-images { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; }
+.tool-images a { display: block; max-width: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+.tool-images img { display: block; max-width: 100%; max-height: 380px; }
+.browser-output { display: grid; gap: 8px; padding: 10px 14px; min-width: 0; }
+.browser-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font-size: var(--text-sm); }
+.browser-where a, .served-ports a { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: var(--accent); }
+.browser-about { color: var(--text-muted); }
+.browser-lines-title { display: flex; align-items: center; gap: 5px; font-size: var(--text-sm); color: var(--text-secondary); }
+.browser-lines-title svg, .served-exposed svg { flex: none; color: var(--warning); }
+.browser-lines ul { margin: 4px 0 0; padding-left: 18px; font: 12px/1.6 var(--font-mono); color: var(--text-secondary); overflow-wrap: anywhere; }
+.served-ports { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-top: 6px; font-size: var(--text-sm); }
+.served-exposed { display: inline-flex; align-items: center; gap: 5px; color: var(--text-secondary); }

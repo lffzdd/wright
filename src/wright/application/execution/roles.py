@@ -53,6 +53,8 @@ def _foreground_command(tool: Tool) -> Tool:
             "default": False,
             "description": "Must be false; this Agent cannot leave background processes",
         }
+        # A server only makes sense in the background.
+        properties.pop("ports", None)
     return replace(
         tool,
         description=(

@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ...core.local_ports import listen_on_loopback
 from ...domain.gateway.runtime_protocols import EgressDecider
 from ...domain.gateway.runtime_types import ExecutionPath
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
@@ -116,8 +117,12 @@ def sandbox_status() -> dict:
 
 
 def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress: tuple[Path, Path, Path] | None = None) -> list[str]:
-    """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network."""
+               egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = ()) -> list[str]:
+    """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network.
+
+    ``listeners`` are (port, descriptor) pairs of host sockets the launcher relays to the
+    command's own servers.
+    """
     program = _provider()
     readable, writable = profile_paths(grant)
     argv = [program, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
@@ -162,7 +167,7 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     if egress is not None:
         socket_path, filter_path, launcher = egress
         shell = [_interpreter(), "-I", "-S", str(launcher), str(NAMESPACE_EGRESS_PORT), str(socket_path),
-                 str(filter_path), "--", *shell]
+                 str(filter_path), *(f"{port}={descriptor}" for port, descriptor in listeners), "--", *shell]
     return [*argv, "--", *shell]
 
 
@@ -228,6 +233,11 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         # computer, so a server listening on 0.0.0.0 may be reached from outside.
         profile.append('(allow network-bind network-inbound (local ip "localhost:*"))')
         profile.append('(allow network-outbound (remote ip "localhost:*"))')
+    else:
+        # Approved one by one: other programs' ports stay out of reach.
+        for port in grant.listen_ports:
+            profile.append(f'(allow network-bind network-inbound (local ip "localhost:{int(port)}"))')
+            profile.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
     script = bash_launch_script(command, scratch, cwd_file)
     return [program, "-p", "\n".join(profile), "/bin/bash", "--noprofile", "--norc", "-c", script]
 
@@ -315,6 +325,8 @@ def launch(
     ``egress`` decides for; without a decider it runs offline. ``local_servers``
     opens localhost on macOS; on Linux a command has a localhost of its own.
     """
+    if grant.listen_ports and egress_mode(egress_setting) != "proxy":
+        raise SandboxUnavailable("Listening on a port needs macOS or Linux and the sandbox.egress setting at its default")
     if sys.platform == "win32":
         from .windows_sandbox import launch as windows_launch
         return windows_launch(command, grant, scratch, cwd_file), None
@@ -341,6 +353,9 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
     grant = replace(grant, network_enabled=False)
     env = _sandbox_environment(scratch, grant.temporary)
     lease = None
+    if grant.listen_ports and decider is None:
+        raise SandboxUnavailable("Listening on a port is off while the sandbox network is denied")
+    listeners: list[tuple[int, socket.socket]] = []
     try:
         if sys.platform == "darwin":
             port = None
@@ -367,12 +382,23 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
         shutil.copyfile(Path(__file__).with_name("sandbox_launcher.py"), launcher)
         lease = open_unix_lease(decider, bridge / "proxy.sock")
         env.update(egress_environment(NAMESPACE_EGRESS_PORT))
-        argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher))
-        return _spawn(argv, grant.cwd.value, env), lease
+        # A socket keeps the namespace it was made in: these listen on the host, and
+        # the launcher's relay inside passes each connection to the command's server.
+        for port in grant.listen_ports:
+            if port == NAMESPACE_EGRESS_PORT:
+                raise SandboxUnavailable(f"Port {port} is taken inside the sandbox; use another one")
+            listeners.append((port, listen_on_loopback(port)))
+        descriptors = tuple((port, listener.fileno()) for port, listener in listeners)
+        argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher),
+                          listeners=descriptors)
+        return _spawn(argv, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors)), lease
     except BaseException:
         if lease is not None:
             lease.close()
         raise
+    finally:
+        for _, listener in listeners:
+            listener.close()
 
 
 class LocalSandboxControl:

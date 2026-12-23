@@ -22,6 +22,7 @@ _KINDS = {
     "edit": "edit", "write": "edit",
     "glob": "search", "grep": "search", "tool_search": "search", "knowledge_search": "search", "memory_search": "search",
     "web_search": "fetch", "web_fetch": "fetch", "http_request": "fetch",
+    "browser_open": "fetch", "browser_read": "fetch", "browser_screenshot": "fetch",
     "shell": "execute",
     "update_plan": "think",
 }

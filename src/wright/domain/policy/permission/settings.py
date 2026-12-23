@@ -12,6 +12,7 @@ from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from ...model.tool_names import (
+    BROWSER_OPEN,
     CREATE_PULL_REQUEST,
     GIT_PUSH,
     SHELL,
@@ -22,7 +23,7 @@ from .scope import path_module
 
 PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
 _VALID_MODES = ("default", "acceptEdits", "auto", "bypass", "plan")
-_NETWORK_TOOLS = frozenset({"http_request", "web_fetch"})
+_NETWORK_TOOLS = frozenset({"http_request", "web_fetch", BROWSER_OPEN})
 # Host rules bind every channel that names a host: HTTP tools and Shell egress.
 HOST_RULE_TOOLS = frozenset({*_NETWORK_TOOLS, SHELL})
 PUBLISH_TOOLS = frozenset({GIT_PUSH, CREATE_PULL_REQUEST})
@@ -70,6 +71,8 @@ class MatchContext:
     # Every program the shell command runs is a known reader (see read_only.py),
     # installed outside the session's directories. Only the sandbox trusts this.
     read_only: bool = False
+    # Ports of this computer the command asks to listen on.
+    ports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1044,6 +1047,8 @@ class PermissionRule:
     path_match: str = "origin"
     host_match: str = "exact"
     allow_private: bool = False
+    # Exact shell commands: the ports of this computer they may listen on.
+    ports: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         # Legacy names (``execute_command`` …) keep their scope: a stored or
@@ -1281,7 +1286,12 @@ class PermissionRule:
             pattern = str(data.get("pattern", ""))
             if common["exact"] and (not pattern or not common["cwd"]):
                 raise ValueError("remembered shell commands require an exact command and cwd")
-            return cls(tool_name, pattern or None, kind="shell", pattern=pattern, **common)
+            ports = data.get("ports", [])
+            if not isinstance(ports, (list, tuple)) or any(not isinstance(port, str) or not port.isdigit() for port in ports):
+                raise TypeError("ports must be an array of port numbers as strings")
+            if ports and not common["exact"]:
+                raise ValueError("only a remembered exact command can keep its ports")
+            return cls(tool_name, pattern or None, kind="shell", pattern=pattern, ports=tuple(ports), **common)
         rule = cls(tool_name, None, kind="tool", operations=tuple(operations), **common)
         rule.validate_grant()
         return rule
@@ -1407,6 +1417,8 @@ class PermissionRule:
             payload.update(operations=list(self.operations))
         elif self.kind == "shell":
             payload.update(pattern=self.subject_glob or self.pattern)
+            if self.ports:
+                payload.update(ports=list(self.ports))
         if self.unresolved:
             payload["unresolved"] = True
             payload["legacy_text"] = self.legacy_text or self.tool_name
@@ -1512,7 +1524,7 @@ class PermissionRule:
             return argv is not None and self.covers(context.executable, context.executable_target, argv[1:], context.execution_mode)
         if self.kind == "shell":
             if self.exact:
-                return subject == self.pattern and context is not None and context.cwd == self.cwd and (not self.sandbox_key or context.sandbox_key == self.sandbox_key)
+                return subject == self.pattern and context is not None and set(context.ports) <= set(self.ports) and context.cwd == self.cwd and (not self.sandbox_key or context.sandbox_key == self.sandbox_key)
             return shell_rule_matches(self.subject_glob, subject, effect=effect)
         if self.kind == "network":
             if effect != "allow" and self.scheme and not self.host:

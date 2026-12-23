@@ -21,6 +21,7 @@ from wright.infrastructure.runtime.local import LocalExecutionBackend
 from wright.infrastructure.runtime.sandbox import egress_mode, sandbox_status
 
 pytestmark = pytest.mark.native_sandbox
+proxy_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the all-or-nothing network switch")
 
 
 @pytest.fixture
@@ -219,6 +220,46 @@ def test_local_servers_need_the_setting(sandbox, enabled, policy, own, mode):
     assert f"own {own}" in output and "outside refused" in output
 
 
+@proxy_only
+def test_a_command_serves_on_its_approved_port_only(sandbox):
+    """The browser reaches the approved port; other ports stay closed in both directions."""
+    from wright.core.local_ports import port_open_to_network, port_serves
+
+    backend, grant, workspace, *_ = sandbox
+    with socket.create_server(("127.0.0.1", 0)) as spare:
+        port = spare.getsockname()[1]
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        script = workspace / "serve.py"
+        script.write_text(f"""import http.server, socket
+def attempt(action):
+    try: action(); return "open"
+    except OSError: return "refused"
+seen = attempt(lambda: socket.create_connection(("127.0.0.1", {other.getsockname()[1]}), 2))
+if {sys.platform == "darwin"}: seen += " " + attempt(lambda: socket.create_server(("127.0.0.1", 0)))
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(seen.encode())
+    def log_message(self, *args): pass
+http.server.HTTPServer(("127.0.0.1", {port}), Page).serve_forever()
+""")
+        process = backend.start_shell(command(script), cwd=grant.cwd, grant=replace(grant, listen_ports=(port,)),
+                                      egress=AllowHosts())
+        try:
+            deadline = time.monotonic() + 15
+            while not port_serves(port) and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            import urllib.request
+            seen = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5).read().decode()
+            assert seen == ("refused refused" if sys.platform == "darwin" else "refused")
+            assert not port_open_to_network(port)
+        finally:
+            process.terminate()
+    deadline = time.monotonic() + 5
+    while port_serves(port) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not port_serves(port)
+
+
 def test_python_programs_that_guess_file_types_start(sandbox):
     # mimetypes stops when the list macOS keeps under /etc exists but cannot be read.
     code, output, _ = run_script(sandbox, "import mimetypes; print(mimetypes.guess_type('a.html')[0])")
@@ -371,7 +412,6 @@ def echo_server():
     server.close()
 
 
-proxy_only = pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps the all-or-nothing network switch")
 
 
 @proxy_only

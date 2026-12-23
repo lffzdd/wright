@@ -4,6 +4,8 @@ import {
   DIFF_PREVIEW_ROWS, DiffBody, DirectoryTree, NumberedContent, PlainOutput, ReadToolbar, SandboxDenialHint,
   SearchResults, TestFailureOutput, WebResults, isNumbered, searchMatches, webHits, type SandboxDenial,
 } from "./ToolBodies";
+import { BrowserOutput, isBrowserTool, ServedPorts, ToolImages } from "./BrowserOutput";
+import type { ArtifactRef } from "../../types";
 import { AGENT_TOOLS, AgentOutput, agentRecord } from "./AgentOutput";
 import { parseJsonOutput } from "./StructuredOutput";
 import { isDirectoryTool } from "./toolKinds";
@@ -32,6 +34,7 @@ export type ToolView = {
   diffTruncated: boolean;
   display?: unknown;
   sessionId?: string;
+  images: ArtifactRef[];
 };
 
 const exitFailed = (view: ToolView) => view.code !== null && view.code !== 0;
@@ -90,6 +93,7 @@ function ResultView({ view }: { view: ToolView }) {
   if (hits && phase === "succeeded") return <WebResults hits={hits} />;
   if (content !== null && isNumbered(content)) return <NumberedContent text={content} path={path} />;
   if (!body) return null;
+  if (isBrowserTool(view.name) && view.metricSource) return <BrowserOutput data={view.metricSource} />;
   const agent = AGENT_TOOLS.has(view.name) ? agentRecord(parseJsonOutput(body)) : null;
   if (agent) return <AgentOutput name={view.name} record={agent} display={view.display} />;
   if (view.family === "edit") return <DiffBody text={body} limit={DIFF_PREVIEW_ROWS} path={path} />;
@@ -103,6 +107,7 @@ function ShellBody({ view }: { view: ToolView }) {
     {command && <div className="term-cmd"><span className="term-prompt">$ </span>{command}</div>}
     {view.rejected && body && <p className="plan-rejection">{body}</p>}
     {body && <TextOutput view={view} structured={false} />}
+    <ServedPorts data={view.metricSource} />
     {code !== null && view.phase !== "running"
       && <div className={`term-exit${code !== 0 ? " failed" : ""}`}>{tr("web.exit_code", { code })}</div>}
     <DenialHint view={view} />
@@ -120,6 +125,7 @@ export function ToolCardBody({ view }: { view: ToolView }) {
   }
   return <>
     {readRange && path && <ReadToolbar path={path} line={readRange.start} />}
+    {view.images.length > 0 && view.sessionId && <ToolImages images={view.images} sessionId={view.sessionId} />}
     <ResultView view={view} />
     <DenialHint view={view} />
     {view.hasDiff && !body && <p className="empty-small">{tr("web.no_diff")}</p>}

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import platform
 import shutil
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from ...core.paths import agent_directories, wright_home
 from ...domain.gateway.mcp_config import McpConfigUnreadable
 from ...domain.model.mcp import mcp_entry_problem, mcp_transport
 from ...domain.model.settings import SettingsError
+from ...infrastructure.browser import INSTALL_HINT, browser_available
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
@@ -105,6 +107,16 @@ def _sandbox(_root: Path) -> Iterator[tuple[str, str]]:
         yield ERROR, f"{status['provider']}: {status['detail'] or status['state']}"
 
 
+def _browser(_root: Path) -> Iterator[tuple[str, str]]:
+    # Optional, so its absence is nothing to fix.
+    if sys.platform == "win32":
+        yield OK, "not available on Windows yet"
+    elif browser_available():
+        yield OK, "Playwright is installed; it uses Chrome, Edge or its own Chromium"
+    else:
+        yield OK, f"not installed. {INSTALL_HINT}"
+
+
 def _programs(_root: Path) -> Iterator[tuple[str, str]]:
     git = shutil.which("git")
     yield (OK, git) if git else (WARNING, "git is missing: no change review, worktrees or undo by commit")
@@ -155,7 +167,7 @@ def _project(root: Path) -> Iterator[tuple[str, str]]:
 
 _CHECKS: dict[str, Callable[[Path], Iterator[tuple[str, str]]]] = {
     "wright": _wright, "data": _data, "settings": _settings, "permissions": _permissions, "model": _models,
-    "sandbox": _sandbox, "programs": _programs, "mcp": _mcp, "agents": _agents, "project": _project,
+    "sandbox": _sandbox, "browser": _browser, "programs": _programs, "mcp": _mcp, "agents": _agents, "project": _project,
 }
 
 __all__ = ["ERROR", "OK", "WARNING", "Check", "diagnose"]

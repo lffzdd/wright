@@ -1,9 +1,10 @@
 import { CaretRight } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
-import type { TimelineItem, ToolState } from "../../types";
+import type { ArtifactRef, TimelineItem, ToolState } from "../../types";
 import { RevealCallContext } from "../timeline/revealCall";
 import { ApprovalTag, approvalOf, refusalOf, RefusedCall } from "./PermissionRecord";
+import { browserSubject, isBrowserTool } from "./BrowserOutput";
 import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
@@ -30,10 +31,10 @@ function editDiffSource(
 
 /**
  * Expand while the call is in flight and fold once it finishes, except that edits stay open
- * for the rest of their live turn and a failed command stays open so its output is in view.
+ * stay open for the rest of their live turn, and pictures and a failed command's output stay in view.
  */
-function defaultToolExpanded(phase: string | undefined, family: string, live: boolean, failedCommand: boolean) {
-  return phase === "running" || (live && family === "edit") || failedCommand;
+function defaultToolExpanded(phase: string | undefined, family: string, live: boolean, inView: boolean) {
+  return phase === "running" || (live && family === "edit") || inView;
 }
 
 function rawOutput(output: string | undefined, result: Record<string, unknown> | null | undefined) {
@@ -78,8 +79,10 @@ function ToolArg({ family, name, command, pattern, path }: {
 
 export const ToolCard = memo(function ToolCard({
   name, phase, args, result, data, display, duration, output, kind, sessionId, enter, callId, live = false, audit,
-  approval: stamped,
+  approval: stamped, artifacts,
 }: {
+  /** Files the tool returned; the card shows the pictures among them. */
+  artifacts?: ArtifactRef[];
   /** How the permission check decided this call. */
   audit?: ToolState["permission_audit"];
   approval?: ToolState["approval"];
@@ -117,8 +120,10 @@ export const ToolCard = memo(function ToolCard({
   useEffect(() => {
     if (revealId && callId && revealId === callId) setToggled(true);
   }, [revealId, revealRequest, callId]);
+  const images = (artifacts ?? []).filter((artifact) => artifact.media_type.startsWith("image/"));
   const command = arg(args, ["command", "cmd"]);
-  const path = arg(args, ["path", "file", "file_path", "target", "directory"]);
+  const path = arg(args, ["path", "file", "file_path", "target", "directory"])
+    || (isBrowserTool(name) ? browserSubject(name, args) : "");
   const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex"]);
   const code = family === "shell" ? exitCode(result, data) : null;
   const metricSource = data && typeof data === "object" ? data as Record<string, unknown> : result;
@@ -147,7 +152,8 @@ export const ToolCard = memo(function ToolCard({
   const failed = !rejection && !stopped && !unrun && (phase === "failed" || (code !== null && code !== 0));
   const refKind = referenceToolKind(name, kind);
   const failedCommand = family === "shell" && phase !== "running" && failed;
-  const open = toggled ?? (!folded && !rejection && defaultToolExpanded(phase, family, live, failedCommand));
+  const inView = failedCommand || images.length > 0;
+  const open = toggled ?? (!folded && !rejection && defaultToolExpanded(phase, family, live, inView));
   const Icon = toolIcon(name, category, refKind);
   const bodyLines = body.split("\n").filter(Boolean);
   const testFailed = family === "shell" && code !== null && code !== 0 && looksLikeTestFailure(body);
@@ -181,7 +187,7 @@ export const ToolCard = memo(function ToolCard({
   const view: ToolView = {
     name, family, refKind, phase, path, pattern, command, body, code, testFailed, rejected: Boolean(rejection), args,
     metricSource, directory, matches, hits, content, readRange, hasDiff,
-    diffTruncated: diffSource?.diff_truncated === true, display, sessionId,
+    diffTruncated: diffSource?.diff_truncated === true, display, sessionId, images,
   };
   return <div className={`tl-indent${enter ? " enter" : ""}`} data-call-id={callId || undefined}>
     <section className={`tool tool-card${compact ? " compact" : ""}${open ? " open" : ""}`}
@@ -236,6 +242,7 @@ function timelineTool(item: TimelineItem): ToolState {
     data: envelope ? result.data : result,
     display: envelope ? result.display : undefined,
     err: envelope ? textOf(result.err) : undefined,
+    artifacts: envelope && Array.isArray(result.artifacts) ? result.artifacts as ArtifactRef[] : undefined,
     permission_audit: envelope ? result.permission_audit as ToolState["permission_audit"] : undefined,
     approval: item.approval,
   };
@@ -268,7 +275,8 @@ export function toolCardFromTimeline(item: TimelineItem, sessionId?: string, ent
   if (planPayload) return <PlanToolCard key={item.id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={item.id} callId={tool.call_id} name={tool.name} phase={item.phase} args={tool.arguments}
     result={data} display={tool.display} duration={item.duration_ms} output={toolOutput(tool)} kind={item.kind}
-    sessionId={sessionId} enter={enter} live={live} audit={tool.permission_audit} approval={tool.approval} />;
+    sessionId={sessionId} enter={enter} live={live} audit={tool.permission_audit} approval={tool.approval}
+    artifacts={tool.artifacts} />;
 }
 
 export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: boolean, live?: boolean) {
@@ -282,5 +290,5 @@ export function toolCardFromState(tool: ToolState, sessionId?: string, enter?: b
   if (planPayload) return <PlanToolCard key={tool.call_id} callId={tool.call_id} {...planPayload} enter={enter} />;
   return <ToolCard key={tool.call_id} callId={tool.call_id} name={tool.name} phase={tool.phase} args={tool.arguments}
     data={tool.data} display={tool.display} output={toolOutput(tool)} sessionId={sessionId} enter={enter}
-    live={live} audit={tool.permission_audit} approval={tool.approval} />;
+    live={live} audit={tool.permission_audit} approval={tool.approval} artifacts={tool.artifacts} />;
 }

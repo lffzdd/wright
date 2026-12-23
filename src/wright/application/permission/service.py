@@ -498,7 +498,8 @@ class PermissionService:
                 return workflow.policy.settings, (), scope
             commit = None
         handler = workflow.approval_handler
-        background = tool_call.arguments.get("run_in_background") is True
+        # A command that serves a port goes on in the background as well.
+        background = tool_call.arguments.get("run_in_background") is True or bool(getattr(grant, "listen_ports", ()))
         approve = None
         if handler is not None and not background:
             approve = getattr(handler, "during_run", None) or handler

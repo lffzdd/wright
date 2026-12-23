@@ -3,7 +3,9 @@
 import io
 import json
 import re
+import socket
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -12,11 +14,13 @@ from tests.model_helpers import use_local_provider
 from tests.responses import event, response
 from wright.application.composition import runtime as composition
 from wright.core import temp_files
+from wright.core.local_ports import port_in_use
 from wright.domain.model.llm.events import ContentDelta
 from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
+from wright.infrastructure.runtime.sandbox import sandbox_status
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import ProgressLines, run_once
@@ -245,3 +249,26 @@ def test_saved_tool_results_go_with_a_session_that_is_not_kept(once, kept):
     assert code == 0
     assert (folders[0] / "mcp-result-x.txt").exists() is kept
     assert (folders[0] / "notes.txt").exists()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or not sandbox_status()["available"], reason="needs a sandbox that can serve ports",
+)
+def test_a_server_the_run_started_does_not_keep_it_open(once):
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    serve = {"name": "shell", "arguments": {"command": f"python3 -m http.server --bind 127.0.0.1 {port}", "ports": [port]}}
+    results = []
+
+    def answer(messages):
+        results.append(messages[-1]["content"])
+        return response(content="It works.")
+
+    started = time.monotonic()
+    code, out, _err, _model = once(
+        "-p", "check the page", "--permission-mode", "bypass",
+        replies=[response(calls=[serve]), answer],
+    )
+    assert (code, out) == (0, "It works.\n") and time.monotonic() - started < 20
+    assert f"http://localhost:{port}" in results[0] and not port_in_use(port)

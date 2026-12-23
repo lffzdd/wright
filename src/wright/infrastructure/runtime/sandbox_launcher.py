@@ -4,11 +4,13 @@ Runs inside Bubblewrap's private network namespace, where only ``lo``
 exists. It is copied into the command's scratch directory and started with
 the trusted interpreter, so it imports nothing from Wright:
 
-    python -I -S launcher.py PORT SOCKET FILTER -- /bin/bash ...
+    python -I -S launcher.py PORT SOCKET FILTER [SERVED=FD ...] -- /bin/bash ...
 
 1. listen on 127.0.0.1:PORT inside the namespace;
 2. fork a forwarder that relays each connection to the host proxy's Unix
-   SOCKET. The forwarder is non-dumpable and dies with the shell;
+   SOCKET. The forwarder is non-dumpable and dies with the shell. FD is a
+   socket listening on the host's loopback; the forwarder passes what arrives
+   there to the command's own server on port SERVED in the namespace;
 3. install the seccomp FILTER on this process (new sockets: AF_INET and
    AF_INET6 only, which here reach only ``lo``; no ptrace, no
    process_vm_*, no io_uring) and exec the command.
@@ -31,10 +33,30 @@ PR_SET_NO_NEW_PRIVS = 38
 SECCOMP_MODE_FILTER = 2
 
 
-def _relay(client, socket_path):
+def _to_proxy(socket_path):
     upstream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         upstream.connect(socket_path)
+        return upstream
+    except OSError:
+        upstream.close()
+        raise
+
+
+def _to_server(port):
+    try:
+        return socket.create_connection(("127.0.0.1", port))
+    except OSError:
+        return socket.create_connection(("::1", port))
+
+
+def _relay(client, connect, target):
+    try:
+        upstream = connect(target)
+    except OSError:
+        client.close()
+        return
+    try:
         pair = [client, upstream]
         while True:
             readable, _, broken = select.select(pair, [], pair)
@@ -55,13 +77,13 @@ def _relay(client, socket_path):
                 pass
 
 
-def _forward(listener, socket_path):
+def _forward(listener, connect, target):
     while True:
         try:
             client, _ = listener.accept()
         except OSError:
             return
-        threading.Thread(target=_relay, args=(client, socket_path), daemon=True).start()
+        threading.Thread(target=_relay, args=(client, connect, target), daemon=True).start()
 
 
 def _fail(message):
@@ -74,6 +96,7 @@ def main(argv):
         _fail("launcher usage error")
     separator = argv.index("--")
     port, socket_path, filter_path = int(argv[0]), argv[1], argv[2]
+    served = [tuple(int(part) for part in item.split("=")) for item in argv[3:separator]]
     command = argv[separator + 1:]
     libc = ctypes.CDLL(None, use_errno=True)
     # prctl takes unsigned long arguments; untyped ints could carry garbage
@@ -99,10 +122,15 @@ def main(argv):
             null = os.open(os.devnull, os.O_RDWR)
             for descriptor in (0, 1, 2):
                 os.dup2(null, descriptor)
-            _forward(listener, socket_path)
+            for number, descriptor in served:
+                server = socket.socket(fileno=descriptor)
+                threading.Thread(target=_forward, args=(server, _to_server, number), daemon=True).start()
+            _forward(listener, _to_proxy, socket_path)
         finally:
             os._exit(0)
     listener.close()
+    for _, descriptor in served:
+        os.close(descriptor)
     buffer = ctypes.create_string_buffer(program)
 
     class SockFprog(ctypes.Structure):

@@ -190,6 +190,12 @@ jobs:
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(); assert result['available'], result"
       - name: Real native isolation tests
         run: uv run pytest -q tests/runtime/test_native_sandbox.py
+      # The runners come with Chrome.
+      - name: The agent's browser against misbehaving pages
+        if: runner.os != 'Windows'
+        env:
+          WRIGHT_BROWSER_INTEGRATION: "1"
+        run: uv run --group e2e pytest -q -n 0 tests/runtime/test_browser.py
       - name: ripgrep
         if: runner.os == 'macOS'
         run: brew install ripgrep

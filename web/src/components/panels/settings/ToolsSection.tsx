@@ -18,6 +18,7 @@ const TOOL_ICONS = {
   write: "filePlus",
   shell: "terminal",
   web_fetch: "globe",
+  browser_open: "globe",
   spawn_agent: "sparkle",
 } as const satisfies Record<string, IconName>;
 

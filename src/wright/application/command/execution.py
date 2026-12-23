@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ...common.constants import MAX_TOOL_WAIT_SECONDS
+from ...core.local_ports import port_in_use, port_open_to_network, port_serves
 from ...core.logger import get_logger
 from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
@@ -48,6 +49,8 @@ _MESSAGE_GRACE_SECONDS = 10.0
 # How long to wait for the end of the output once every process has exited. A
 # child that left the process group can hold the pipe open, so it is bounded.
 _DRAIN_SECONDS = 1.0
+# How long a command that serves on a port may take until it answers there.
+_SERVER_SECONDS = 60.0
 
 
 class CommandCancelled(RuntimeError):
@@ -64,6 +67,7 @@ class _LiveCommand:
     notified: bool = False
     cwd_reset: bool = False
     cwd_message: str = ""
+    ports: tuple[int, ...] = ()
 
 
 class CommandExecution:
@@ -121,6 +125,8 @@ class CommandExecution:
         if self._closed:
             return CommandOutcome(False, "command runtime is closed", {"cwd": "."})
         background_allowed = self._allow_background and allow_background
+        ports = tuple(getattr(getattr(execution, "grant", None), "listen_ports", ()))
+        run_in_background = run_in_background or bool(ports)
         if run_in_background and not background_allowed:
             return CommandOutcome(
                 False,
@@ -129,6 +135,9 @@ class CommandExecution:
             )
         if execution is None:
             return CommandOutcome(False, "command tool requires an invocation authorization")
+        taken = [port for port in ports if port_in_use(port)]
+        if taken:
+            return CommandOutcome(False, self._ports_taken(taken), self._cwd_payload(execution))
         active = self._session.active_run()
         root_turn_id = self._session.agent_root_turn_id or root_turn_id
         if active is not None:
@@ -151,7 +160,7 @@ class CommandExecution:
         log = CommandOutputLog(
             self._log_dir, command_id, max_bytes=self._max_output_bytes
         )
-        live = _LiveCommand(process, log, threading.Event())
+        live = _LiveCommand(process, log, threading.Event(), ports=ports)
         with self._lock:
             self._live[command_id] = live
         live.reader = threading.Thread(
@@ -168,9 +177,13 @@ class CommandExecution:
             threading.Thread(target=lambda: (live.done.wait(), watchdog.cancel()), daemon=True).start()
         if run_in_background:
             self._publish(command_id, record, live)
-            return CommandOutcome(True, data=self._background_payload(
-                command_id, execution, timed_out=False
-            ))
+            servers = self._await_servers(
+                live, min(timeout, _SERVER_SECONDS), is_cancelled,
+                confined=getattr(execution.grant, "execution_mode", "") == "sandbox",
+            ) if ports else {}
+            return CommandOutcome(True, data={
+                **self._background_payload(command_id, execution, timed_out=False), **servers,
+            })
 
         started = time.monotonic()
         deadline = started + timeout
@@ -252,6 +265,53 @@ class CommandExecution:
             f"Command exited with code {process.returncode}",
             data,
         )
+
+    def served_ports(self) -> frozenset[int]:
+        """Ports this session's running commands were approved to serve on."""
+        with self._lock:
+            return frozenset(port for live in self._live.values() if not live.done.is_set() for port in live.ports)
+
+    def _ports_taken(self, taken: list[int]) -> str:
+        own = self.served_ports()
+        names = ", ".join(map(str, taken))
+        if own.issuperset(taken):
+            return f"Port {names} is served by a command you already started. Use it, or stop that command first (list_commands, shell_kill)."
+        return f"Port {names} is in use by another program on this computer. Choose another port."
+
+    @staticmethod
+    def _await_servers(
+        live: _LiveCommand, timeout: float, is_cancelled: Callable[[], bool], *, confined: bool,
+    ) -> dict:
+        deadline = time.monotonic() + timeout
+        waiting = list(live.ports)
+        while waiting and not live.done.is_set() and not is_cancelled() and time.monotonic() < deadline:
+            waiting = [port for port in waiting if not port_serves(port)]
+            if waiting:
+                live.done.wait(timeout=0.1)
+        ready = [port for port in live.ports if port not in waiting]
+        data: dict = {"serving": [f"http://localhost:{port}" for port in ready]}
+        notes = []
+        if live.done.is_set():
+            notes.append("The command ended, so nothing is served. Its output says why.")
+        elif waiting:
+            notes.append(
+                f"Nothing answers on port {', '.join(map(str, waiting))} yet. If the output names another port, stop the "
+                "command and start it again with that port in ports, or make the program use the port you asked for."
+            )
+        if ready and confined:
+            notes.append(
+                "Other commands run in a sandbox of their own and cannot connect to it. Check it with browser_open; "
+                "browser_eval can send it requests with fetch()."
+            )
+        if exposed := [port for port in ready if port_open_to_network(port)]:
+            data["open_to_network"] = exposed
+            notes.append(
+                f"Port {', '.join(map(str, exposed))} listens on all addresses, so other devices in the network may "
+                "reach it. Restart the server so that it listens on localhost only, unless the user wants this; tell them."
+            )
+        if notes:
+            data["server_note"] = " ".join(notes)
+        return data
 
     @staticmethod
     def _expire(live, record) -> None:
@@ -413,15 +473,17 @@ class CommandExecution:
             "task": body,
         }
 
-    def has_live(self) -> bool:
+    def has_live(self, *, servers: bool = True) -> bool:
         """Whether a command started by this session still has a process tree.
+
+        Without ``servers``, commands that serve a port do not count: they never end by themselves.
 
         ``done`` is set only after the owned group has exited, so a finished
         reader means that command's process tree is idle.
         """
 
         with self._lock:
-            return any(not live.done.is_set() for live in self._live.values())
+            return any(not live.done.is_set() and (servers or not live.ports) for live in self._live.values())
 
     def close(self) -> tuple[str, ...]:
         with self._lock:
@@ -611,6 +673,7 @@ class CommandExecution:
             "created_at": record.created_at,
             "started_at": record.started_at,
             "ended_at": record.ended_at,
+            **({"ports": list(live.ports)} if live is not None and live.ports else {}),
             **fields,
         }
         if status == "unknown":

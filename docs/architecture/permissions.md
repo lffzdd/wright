@@ -187,6 +187,28 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 已知限制：主机级控制挡不住向已允许主机上传数据，也挡不住经允许的共享 CDN 做域前置；允许通配子域后，数据可经子域名标签流向该域的 DNS 运营方。需要区分读写的 API 调用仍应使用 `http_request`，它按方法和路径审批，写操作只能单次批准。
 
+## 命令监听端口
+
+`shell` 的 `ports` 参数声明命令要在本机监听的端口（最多 8 个，1024–65535）。它对应操作 `local_server`，由 `_local_server` 阶段判断：只有命令本身的许可不够，因为监听会让本机其他程序连进来。
+
+* 不询问的情况只有三种：完整的 `shell` 工具允许规则；记住过的同一条命令，并且规则里的 `ports` 包含这些端口；sandbox 模式下的 `bypass`。host 模式没有隔离，照常询问。`auto` 可以审查这个问题。
+* 许可携带端口（`InvocationGrant.listen_ports`），后端只放行这些端口。macOS 在 Seatbelt 里逐个端口放行监听和连接；Linux 由宿主侧监听回环地址，把连接转进命令的网络命名空间。Windows、`sandbox.egress=legacy` 和没有出口代理时拒绝执行。
+* 端口已被占用时不启动，避免把别的程序当成新服务。带端口的命令总在后台运行，所以不会在运行中询问联网；子 Agent 没有后台，拿不到这个参数。
+* 其他沙箱命令连不到这个端口，要检查页面用浏览器工具。
+* 服务监听所有网卡时，结果里的 `open_to_network` 会给出提醒。Linux 沙箱只转发回环地址，局域网连不进来。
+
+## 浏览器
+
+浏览器工具（`infrastructure/tools/browser_tools.py`）只提供给主 Agent，一个会话一个浏览器（`application/browser/session.py`）。页面内容不可信，所以限制放在网络出口，不靠判断页面或模型的意图。
+
+* 浏览器在单独的进程里（`infrastructure/browser/worker.py`），带自己的出口代理。代理只放行本会话正在运行的命令所声明的端口，以及当前获准打开的那一个本机地址；命令结束，端口随即失效。其余连接一律拒绝，包括本机其他服务、内网和公网。
+* 回环地址不绕过代理；WebRTC 会用 UDP 绕过代理，用启动参数关掉了直连。`tests/runtime/test_browser.py` 用真实浏览器检查 fetch、WebSocket、`sendBeacon`、Worker、WebRTC 和新标签页。
+* 只能打开 `http(s)` 的本机地址。名字固定解析到回环地址，不查 DNS。
+* 自己启动的服务的页面是操作 `operate_page`，直接放行。其他本机地址再加 `network_read`，在所有模式下都询问，可以记住该地址；没有人回答时拒绝。`auto` 的审查模型不能替用户回答这个问题。Plan 和 Ask 模式不能操作页面。
+* 浏览器用全新的临时配置，没有用户的登录和 Cookie；不接受下载；对话框自动关闭并告诉模型。页面卡死时结束整个浏览器进程。空闲 15 分钟后关闭。
+
+已知限制：浏览器进程本身不在 OS 沙箱里，页面隔离依赖浏览器自己的沙箱。
+
 ## 推送和拉取请求
 
 `git_push` 和 `create_pull_request` 由 Wright 在沙箱外执行固定操作（`infrastructure/publishing`），只提供给主 Agent。

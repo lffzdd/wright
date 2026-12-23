@@ -62,7 +62,7 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (family === "shell") return "commands";
   if (family === "edit") return "edits";
   const lowered = name.toLowerCase();
-  if (lowered.startsWith("web_") || lowered.startsWith("http")) return "web";
+  if (lowered.startsWith("web_") || lowered.startsWith("http") || lowered.startsWith("browser_")) return "web";
   // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "commands";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".

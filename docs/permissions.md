@@ -47,6 +47,8 @@ Commands run in a **sandbox** by default. A sandboxed command can change files o
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 
+A server the agent starts for you, such as a development server, needs approval for its port. The agent can then [open its pages](browser.md).
+
 On macOS, tests that start a local server fail in the sandbox. Turn on **Settings → Permissions → Local servers** to let sandboxed commands listen on `localhost`. They can then also reach every other service on your computer, so it is off by default.
 
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.

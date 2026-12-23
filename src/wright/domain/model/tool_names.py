@@ -19,6 +19,7 @@ TOOL_SEARCH = "tool_search"
 SPAWN_AGENT = "spawn_agent"
 GIT_PUSH = "git_push"
 CREATE_PULL_REQUEST = "create_pull_request"
+BROWSER_OPEN = "browser_open"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -34,7 +35,7 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
 # Every tool Wright itself has, whether or not a session offers it. A permission rule for
 # another name never applies, and the person is told so.
 BUILTIN_TOOL_NAMES = frozenset({
-    "ask_user", "call_tool", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
+    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
     "commitment_update", "create_pull_request", "create_schedule", "edit", "get_agent", "get_agent_tree",
     "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
     "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
@@ -55,6 +56,7 @@ def legacy_tool_names(name: str) -> tuple[str, ...]:
 
 
 __all__ = [
+    "BROWSER_OPEN",
     "BUILTIN_TOOL_NAMES",
     "CREATE_PULL_REQUEST",
     "EDIT",

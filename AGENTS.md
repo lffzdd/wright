@@ -19,6 +19,7 @@ uv run python scripts/smoke_subagent.py
 
 ```bash
 WRIGHT_SANDBOX_INTEGRATION=1 uv run pytest -q tests/runtime/test_native_sandbox.py
+WRIGHT_BROWSER_INTEGRATION=1 uv run --group e2e pytest -q -n 0 tests/runtime/test_browser.py  # Agent 用的浏览器
 ```
 
 真实模型矩阵（要网络）：换默认模型、改工具协议、传输层或发给模型的内容（系统提示、上下文组装）后跑。
@@ -33,7 +34,7 @@ uv run python scripts/live_models.py --runs 1
 
 改动以下部分前，先读对应文档：
 
-- 权限、审批、沙箱：[docs/architecture/permissions.md](docs/architecture/permissions.md)
+- 权限、审批、沙箱、Agent 用的浏览器：[docs/architecture/permissions.md](docs/architecture/permissions.md)
 - 运行时设置（settings.json、分层、环境变量覆盖）：[docs/architecture/settings.md](docs/architecture/settings.md)
 - 模型厂商、Key、ChatGPT 登录、模型列表和路由：[docs/architecture/models-and-providers.md](docs/architecture/models-and-providers.md)
 - 工具调用协议：[docs/architecture/native-tool-calling.md](docs/architecture/native-tool-calling.md)

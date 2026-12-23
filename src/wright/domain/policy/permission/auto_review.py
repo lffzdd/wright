@@ -41,6 +41,7 @@ REVIEW_CATEGORIES = (
 _REVIEWED_QUESTIONS = frozenset({
     "permission.publish",
     "permission.network_requested",
+    "permission.local_server",
     "permission.unknown_operation",
     "permission.outside_scope",
     "permission.needs_approval",

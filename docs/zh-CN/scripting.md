@@ -31,6 +31,8 @@ wright -p "用什么命令运行测试？只回答命令。"
 wright -p "修好失败的测试" --permission-mode bypass --max-steps 50
 ```
 
+工作全部完成后运行才结束，包括后台命令。Agent 为检查而启动的服务会在那时停掉。
+
 ## 读取结果
 
 `--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。被 `auto` 的审查模型拦下的条目还带有 `reason`。

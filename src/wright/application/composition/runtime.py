@@ -47,6 +47,7 @@ from ...domain.model.settings import (
     WrightSettings,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import BROWSER_OPEN
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
@@ -54,6 +55,7 @@ from ...domain.policy import (
 )
 from ...domain.policy.verifier import Verifier
 from ...domain.prompt import get_role_instruction
+from ...infrastructure.browser import PlaywrightEngine, browser_available
 from ...infrastructure.ipc.links import FileSessionLinks
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -70,6 +72,7 @@ from ...infrastructure.storage.project_instructions import read_project_instruct
 from ...infrastructure.storage.saved_results import discard_saved_results
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
+from ...infrastructure.tools.browser_tools import browser_tools
 from ...infrastructure.tools.human_input import ask_user_tool
 from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
@@ -90,6 +93,7 @@ from ..agent import (
     ensure_system_prompt,
     prepare_model_tools,
 )
+from ..browser.session import BrowserSession
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..execution.services import RuntimeServices
 from ..lifecycle import LifecycleConfigError
@@ -730,6 +734,10 @@ def assemble_runtime(
         session_state.session_id,
         commands=command_execution,
         identity=identity,
+        browser=(
+            BrowserSession(PlaywrightEngine, command_execution.served_ports)
+            if config.mode != "general" and sys.platform != "win32" else None
+        ),
     )
     opened.runtime_resources = runtime_resources
     loop_registry = SessionLoopRegistry(event_queue, agent_idle)
@@ -888,6 +896,14 @@ def assemble_runtime(
         manage_loop_tool,
         # 推送和拉取请求每次都要问人，所以也只给主 Agent。
         *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
+        *(
+            tool for tool in (
+                browser_tools(runtime_resources.browser, installed=browser_available())
+                if runtime_resources.browser is not None else ()
+            )
+            # Without the one that opens a page the others have nothing to work on.
+            if not {tool.name, BROWSER_OPEN} & set(settings.tools.disabled)
+        ),
         *(memory_tools(memory_manager) if memory_manager is not None else ()),
         *skill_tools,
     ]

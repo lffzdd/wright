@@ -66,15 +66,33 @@ def is_execute_command_concurrency_safe(args: dict) -> bool:
     return names <= _READ_ONLY_COMMANDS
 
 
+MAX_PORTS = 8
+
+
+def listen_ports(args: dict) -> tuple[int, ...]:
+    ports = args.get("ports") or []
+    if not isinstance(ports, list) or any(isinstance(port, bool) or not isinstance(port, int) for port in ports):
+        raise ValueError("ports must be a list of port numbers")
+    if len(ports) > MAX_PORTS or any(not 1024 <= port <= 65535 for port in ports):
+        raise ValueError(f"ports takes up to {MAX_PORTS} numbers between 1024 and 65535")
+    return tuple(dict.fromkeys(ports))
+
+
 def describe_execute_command_access(args: dict) -> ToolAccess:
     command = str(args.get("command", ""))
+    ports = listen_ports(args)
     risk_flags = (
         "executes_shell",
         *_command_risk_flags(command),
     )
     return ToolAccess(
-        frozenset({"shell", "network_write"}) if args.get("network") is True else frozenset({"shell"}),
-        (AccessTarget("command", command, "shell", kind="command"),),
+        frozenset({
+            "shell",
+            *(("network_write",) if args.get("network") is True else ()),
+            *(("local_server",) if ports else ()),
+        }),
+        (AccessTarget("command", command, "shell", kind="command"),
+         *(AccessTarget("ports", str(port), "local_server") for port in ports)),
         subject=command,
         risk_flags=tuple(dict.fromkeys(risk_flags)),
         reason=_format_reason(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 
 import pytest
 
@@ -10,6 +11,7 @@ from tests.permission_helpers import memory_permissions
 from tests.responses import event, response
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent import AgentBackgroundRuntime, make_spawn_agent_tool
+from wright.application.composition import runtime as composition
 from wright.application.composition.job_runner import launch_job_run
 from wright.application.composition.runtime import (
     RuntimeConfig,
@@ -58,7 +60,8 @@ def every_tool(tmp_path):
 
 
 def _shell_is_foreground_only(schema) -> bool:
-    return schema["parameters"]["properties"]["run_in_background"].get("const") is False
+    properties = schema["parameters"]["properties"]
+    return properties["run_in_background"].get("const") is False and "ports" not in properties
 
 
 def test_child_tools(tmp_path, every_tool):
@@ -106,6 +109,7 @@ def test_durable_run_and_its_child_tools(tmp_path, every_tool):
 def test_root_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(composition, "browser_available", lambda: True)
     for name in ("TAVILY_API_KEY", "BRAVE_API_KEY", "WRIGHT_SEARCH_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
     runtime = assemble_runtime(RuntimeConfig(workspace=tmp_path, model="gpt-4o", with_rag=True), start_automation=False)
@@ -120,6 +124,8 @@ def test_root_tools(tmp_path, monkeypatch):
         "knowledge_search", "ask_user", "manage_loop", "git_push", "create_pull_request", "load_skill", "tool_search", "call_tool",
         "spawn_agent", "wait_agent", "get_agent", "cancel_agent", "get_agent_tree",
         "shell_output", "shell_kill", "list_commands",
+        *(() if sys.platform == "win32" else {
+            "browser_open", "browser_act", "browser_read", "browser_screenshot", "browser_eval"}),
         "create_schedule", "get_schedule", "list_schedules", "pause_schedule", "resume_schedule", "cancel_schedule",
         "list_schedule_runs", "get_schedule_run", "wait_schedule_run", "cancel_schedule_run",
     }

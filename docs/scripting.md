@@ -31,6 +31,8 @@ See [Approvals and shell isolation](permissions.md) for what each mode still ref
 wright -p "Fix the failing test" --permission-mode bypass --max-steps 50
 ```
 
+A run ends when its work is done, commands in the background included. A server that the agent started for a check is stopped then.
+
 ## Read the result
 
 `--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.

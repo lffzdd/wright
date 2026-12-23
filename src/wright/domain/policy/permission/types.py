@@ -85,6 +85,8 @@ class InvocationGrant:
     publication: Publication | None = None
     # The session's temporary folder, which commands get as TMPDIR.
     temporary: str = ""
+    # Ports of this computer the command may listen on.
+    listen_ports: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

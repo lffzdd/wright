@@ -1,0 +1,129 @@
+"""The real browser against pages that misbehave. Needs Playwright and a browser: WRIGHT_BROWSER_INTEGRATION=1."""
+
+import http.server
+import os
+import socket
+import subprocess
+import threading
+import time
+
+import pytest
+
+from wright.application.browser import session as browser_session
+from wright.application.browser.session import BrowserSession
+from wright.domain.gateway.browser import BrowserError
+from wright.infrastructure.browser import PlaywrightEngine
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("WRIGHT_BROWSER_INTEGRATION") != "1", reason="a real browser needs WRIGHT_BROWSER_INTEGRATION=1",
+)
+
+
+class Site:
+    def __init__(self, html="<h1>other</h1>"):
+        site = self
+        self.html, self.hits = html, []
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                site.hits.append(self.path)
+                self.send_response(200 if self.path not in {"/missing", "/favicon.ico"} else 404)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(site.html.encode())
+
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def site():
+    return Site()
+
+
+@pytest.fixture
+def open_page(site):
+    browser = BrowserSession(PlaywrightEngine, lambda: frozenset({site.port}))
+
+    def open_page(html=None, path="/"):
+        site.html = html or site.html
+        return browser.open(f"http://localhost:{site.port}{path}", width=1280, height=800, cancelled=lambda: False)
+
+    def request(operation, **arguments):
+        return browser.request(operation, arguments, cancelled=lambda: False)
+
+    open_page.request, open_page.browser = request, browser
+    yield open_page
+    browser.close()
+
+
+def ref(page, name):
+    line = next(line for line in page["page"].splitlines() if name in line)
+    return line.split("[ref=")[1].split("]")[0]
+
+
+def processes():
+    listing = subprocess.run(["ps", "ax", "-o", "command"], capture_output=True, text=True, check=False).stdout
+    return [
+        line for line in listing.splitlines()
+        if ("browser/worker.py" in line or "playwright_chromiumdev_profile" in line) and "sh -c" not in line
+    ]
+
+
+def test_a_form_is_filled_and_errors_are_reported(open_page):
+    page = open_page("""<label>Name <input></label><button onclick="alert('hi');console.error('boom');
+        document.body.append('Hello ' + document.querySelector('input').value)">Greet</button>
+        <script>fetch('/missing')</script>""")
+    assert page["status"] == 200 and any("/missing -> 404" in line for line in page["news"])
+    assert not any("favicon" in line for line in page["news"])
+    page = open_page.request("act", action="fill", ref=ref(page, "textbox"), text="Ann")
+    page = open_page.request("act", action="click", ref=ref(page, "button"))
+    assert "Hello Ann" in page["page"]
+    assert any("boom" in line for line in page["news"]) and any("alert dialog" in line for line in page["news"])
+    with pytest.raises(BrowserError, match="no element e999"):
+        open_page.request("act", action="click", ref="e999")
+    assert open_page.request("act", action="resize", width=390, height=844)["size"] == {"width": 390, "height": 844}
+    assert open_page.request("evaluate", script="innerWidth")["value"] == 390
+    assert len(open_page.request("screenshot")["image"]) > 100
+
+
+def test_nothing_leaves_but_to_the_served_port(open_page):
+    other = Site()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.bind(("127.0.0.1", 0))
+        udp.settimeout(1.5)
+        page = open_page(f"""<a href="https://out.example/tab" target=_blank>away</a><script>
+            fetch('http://127.0.0.1:{other.port}/read'); navigator.sendBeacon('http://localhost:{other.port}/send', 'x');
+            fetch('https://out.example/leak'); new WebSocket('ws://out.example/socket');
+            const peer = new RTCPeerConnection({{iceServers: [{{urls: 'stun:127.0.0.1:{udp.getsockname()[1]}'}}]}});
+            peer.createDataChannel('x'); peer.createOffer().then(offer => peer.setLocalDescription(offer));
+            new Worker(URL.createObjectURL(new Blob(["fetch('http://127.0.0.1:{other.port}/worker')"])));
+        </script>""")
+        with pytest.raises(TimeoutError):
+            udp.recv(100)
+    assert other.hits == []
+    assert {f"127.0.0.1:{other.port}", f"localhost:{other.port}", "out.example:443"} <= set(page["blocked"])
+    after = open_page.request("act", action="click", ref=ref(page, "away"))
+    assert after["url"].startswith("http://localhost") and "out.example:443" in after["blocked"]
+    assert any("new tab" in line for line in after["news"])
+
+
+def test_a_page_that_never_ends_costs_only_the_browser(open_page, monkeypatch):
+    open_page()
+    assert processes()
+    monkeypatch.setattr(browser_session, "_SECONDS", 2)
+    with pytest.raises(BrowserError, match="did not answer"):
+        open_page.request("evaluate", script="while (true) {}")
+    deadline = time.monotonic() + 5
+    while processes() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert processes() == []
+    with pytest.raises(BrowserError, match="No page is open"):
+        open_page.request("view")
+    assert open_page()["status"] == 200

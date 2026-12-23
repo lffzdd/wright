@@ -1142,6 +1142,13 @@ class SessionService:
         Such a session is fully described by its checkpoint, so the host may
         close it to make room and reopen it later without losing anything.
         """
+        return self._is_idle(servers_count=True)
+
+    def is_finished(self) -> bool:
+        """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
+        return self._is_idle(servers_count=False)
+
+    def _is_idle(self, *, servers_count: bool) -> bool:
         if self.runner.state not in {"new", "running"}:
             return True
         if self._execution("open")[0] != "idle":
@@ -1152,7 +1159,7 @@ class SessionService:
         resources = getattr(self.runtime, "runtime_resources", None)
         commands = getattr(resources, "commands", None)
         has_live = getattr(commands, "has_live", None)
-        if callable(has_live) and has_live():
+        if callable(has_live) and (has_live() if servers_count else has_live(servers=False)):
             return False
         plane = getattr(self.runtime.session_state, "control_plane", None)
         live_tasks = getattr(plane, "has_live_tasks", None)

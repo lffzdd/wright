@@ -128,3 +128,19 @@ def test_launcher_is_self_contained():
     imports = {alias.name.split(".")[0] for node in ast.walk(ast.parse(source))
                if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
     assert imports <= {"ctypes", "os", "select", "signal", "socket", "sys", "threading"}
+
+
+def test_linux_launcher_gets_the_host_sockets_it_relays(monkeypatch, grant, tmp_path):
+    monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/bwrap")
+    egress = (tmp_path / "proxy.sock", tmp_path / "filter.bpf", tmp_path / "launcher.py")
+    argv = sandbox.linux_argv("true", grant, tmp_path, tmp_path / "cwd", egress=egress, listeners=((5173, 9),))
+    assert argv[argv.index(str(egress[1])) + 1:][:2] == ["5173=9", "--"]
+
+
+@pytest.mark.parametrize("options", [{}, {"egress": object(), "egress_setting": "legacy"}])
+def test_a_port_is_never_opened_where_the_proxy_does_not_confine_the_command(monkeypatch, grant, tmp_path, options):
+    from dataclasses import replace
+
+    monkeypatch.setattr(sandbox, "_spawn", lambda *_args, **_options: pytest.fail("started"))
+    with pytest.raises(sandbox.SandboxUnavailable, match="Listening on a port"):
+        sandbox.launch("true", replace(grant, listen_ports=(5173,)), tmp_path, tmp_path / "cwd", **options)

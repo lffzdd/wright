@@ -12,6 +12,8 @@ PermissionOperation = Literal[
     "file_read",
     "file_write",
     "shell",
+    "local_server",  # listen on a port of this computer
+    "operate_page",  # open and use a page in Wright's browser
     "network_read",
     "network_write",
     "publish",

@@ -100,6 +100,26 @@
 - 什么时候做：下次整理会话打不开时的错误提示时
 - 相关：`src/wright/application/composition/runtime.py`、`src/wright/application/composition/lifecycle_loader.py`
 
+### 只用 `-p` 跑过的目录，在网页里打开它的会话会报错
+- 现状：会话列表能看到这个目录的会话，也能打开和继续；但目录没有登记过，读取它的记忆、技能、定时任务和终端都返回 404，右下角提示英文的“workspace is not registered”
+- 为什么没做：做浏览器功能时看到的，与那次改动无关；要先决定是打开会话时自动登记，还是由 `-p` 登记
+- 什么时候做：下次改会话列表或项目切换时
+- 相关：`src/wright/application/workspace/catalog.py`
+
+## 浏览器
+
+### 只能打开这台电脑上的页面，不支持 Windows，也没有实时画面
+- 现状：第一批只做了本机页面、macOS 和 Linux，网页控制台显示截图
+- 为什么没做：外部网站要另外设计审批（能不能提交表单、数据会发到哪里）；Windows 沙箱还不能只放行一个端口；实时画面不影响 Agent 自己检查
+- 什么时候做：第二批
+- 相关：`src/wright/application/browser/session.py`、`docs/architecture/permissions.md`（“浏览器”）
+
+### 沙箱里的命令连不到自己启动的服务
+- 现状：Agent 启动服务后，用 `curl` 或测试脚本去连这个端口会被沙箱拒绝，只能用浏览器工具检查，或在 `browser_eval` 里用 `fetch()` 发请求
+- 为什么没做：这会放宽沙箱，需要用户先同意。做法可以是只放行本会话正在运行、已经批准过的端口
+- 什么时候做：用户同意后
+- 相关：`src/wright/infrastructure/runtime/sandbox.py`、`src/wright/application/command/execution.py`（`served_ports`）
+
 ## MCP
 
 ### `-p --permission-mode bypass` 不能调用 MCP 工具
