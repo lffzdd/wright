@@ -85,6 +85,14 @@ class InteractionNeeded(Message):
     pass
 
 
+class TerminalWrite(Message):
+    """An escape sequence for the terminal itself, such as a notification."""
+
+    def __init__(self, sequence: str) -> None:
+        super().__init__()
+        self.sequence = sequence
+
+
 class StatusChanged(RendererMessage):
     pass
 

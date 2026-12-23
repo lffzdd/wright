@@ -32,6 +32,8 @@ uv tool install git+https://github.com/lffzdd/wright
 
 `/diff` 列出这个会话改过的文件，`/diff 2` 查看 2 号文件的改动，`/diff all` 查看全部。`/context` 查看上下文被什么占用，以及到目前为止的 token 和费用。
 
+终端在后台时，回合结束或需要你答复会发通知：iTerm2、Ghostty、kitty、WezTerm 和 Warp 弹桌面通知，其他终端和 tmux 里响铃。用 `/settings set ui.terminal_notifications off` 关闭，或设为 `bell` 只响铃，下次启动时生效。
+
 退出时会打印继续这个会话的命令。
 
 遇到问题先运行 `wright --doctor`。

@@ -7,9 +7,11 @@ Questions and main input are not part of this contract.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
+from ...application.session_runtime.events import UiEventEnvelope
 from ...domain.model.tool import ToolCall, ToolResult
 
 # What this process sends carries this mark, so that it is not drawn a second time when it
@@ -27,6 +29,9 @@ def is_own_command(command_id: str) -> bool:
 
 class Renderer(ABC):
     """Display events produced by a session. It does not collect input."""
+
+    # Gets every event of the session on screen, to call for the person when they look elsewhere.
+    notifier: Callable[[UiEventEnvelope], None] | None = None
 
     @abstractmethod
     def on_reasoning_delta(self, piece: str) -> None: ...

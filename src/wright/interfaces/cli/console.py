@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from ...application.composition.model_sdk import preload_model_sdk
+from ...application.composition.settings import load_settings
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
 from ...application.session_runtime.errors import SessionServiceError
 from ...core.true_paths import resolved
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
+from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
 from .args import runtime_config_from_args
 from .console_renderer import ConsoleRenderer
@@ -19,6 +22,14 @@ from .prompter import ConsolePrompter
 from .repl import Repl
 from .resume_select import choose_resume_session
 from .startup import open_error_text, session_saved_text, still_running_elsewhere
+
+
+def _write_terminal(sequence: str) -> None:
+    # Not sys.stdout, which the input line may have replaced to keep its place on screen.
+    stream = sys.__stdout__
+    if stream is not None:
+        stream.write(sequence)
+        stream.flush()
 
 
 def run_console(args: argparse.Namespace) -> None:
@@ -40,6 +51,8 @@ def run_console(args: argparse.Namespace) -> None:
         )
     except SessionDirectoryError as exc:
         raise SystemExit(open_error_text(exc, workspace)) from exc
+    if sys.stdout.isatty():
+        renderer.notifier = TurnNotifier(_write_terminal, load_settings(workspace).ui.terminal_notifications)
     joined = opened if opened.attached else None
     if joined is not None and config.model:
         try:

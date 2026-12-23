@@ -21,6 +21,7 @@ from textual.widgets import Static
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
+from ...application.composition.settings import load_settings
 from ...application.session.controls import (
     ControlAction,
     apply_control,
@@ -48,6 +49,7 @@ from ..interaction import InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
+from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
 from .blocks import (
     AssistantBlock,
@@ -72,6 +74,7 @@ from .messages import (
     StreamRefresh,
     SystemNotice,
     TaskUsage,
+    TerminalWrite,
     ToolUpsert,
     TurnBegin,
     UserMessage,
@@ -166,6 +169,25 @@ class WrightTUI(App):
         # Documents added to sessions that are open but not shown, by session id.
         self._other_documents: dict[str, list[str]] = {}
         self._quit_until = 0.0
+        # Whether the terminal has the focus. None until it reports a change; some never do.
+        self._in_view: bool | None = None
+
+    def notify_with(self, method: str) -> None:
+        """Call for the person when a turn ends or waits for them while they look elsewhere."""
+        self.renderer.notifier = TurnNotifier(
+            lambda sequence: self.post_message(TerminalWrite(sequence)), method, in_view=lambda: self._in_view,
+        )
+
+    def on_terminal_write(self, event: TerminalWrite) -> None:
+        if self._driver is not None:
+            self._driver.write(event.sequence)
+            self._driver.flush()
+
+    def on_app_focus(self) -> None:
+        self._in_view = True
+
+    def on_app_blur(self) -> None:
+        self._in_view = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="status"):
@@ -750,6 +772,7 @@ class WrightTUI(App):
         # A renderer of its own: what the previous one still has queued is not drawn here.
         renderer = TUIRenderer()
         renderer.attach(self)
+        renderer.notifier = self.renderer.notifier
         self.renderer.detach()
         self.renderer = renderer
         self._listener_id, view = rejoin_renderer(opened.service, renderer, reload=renderer.request_redraw)
@@ -1227,6 +1250,7 @@ def run_tui(args: Any) -> None:
         listener_id=listener_id,
         joined=joined,
     )
+    app.notify_with(load_settings(workspace).ui.terminal_notifications)
     preload_model_sdk(
         workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
     )

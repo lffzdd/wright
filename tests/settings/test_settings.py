@@ -50,6 +50,7 @@ _LEGACY = {
     "WRIGHT_UI_RESTORE_SESSION": ("ui.restore_session", "false", False),
     "WRIGHT_UI_NOTIFICATIONS": ("ui.notifications", "on", True),
     "WRIGHT_UI_APPROVAL_SOUND": ("ui.approval_sound", "on", True),
+    "WRIGHT_UI_TERMINAL_NOTIFICATIONS": ("ui.terminal_notifications", "bell", "bell"),
     "WRIGHT_UI_ACCENT": ("ui.accent", "teal", "teal"),
     "WRIGHT_UI_MESSAGE_SIZE": ("ui.message_size", "16", "16"),
     "WRIGHT_UI_MONO_FONT": ("ui.mono_font", "system", "system"),

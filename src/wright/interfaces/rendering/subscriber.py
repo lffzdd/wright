@@ -54,6 +54,8 @@ class RendererEventSubscriber:
 
     def _project(self, event: UiEventEnvelope) -> None:
         payload = event.payload
+        if (notifier := getattr(self.renderer, "notifier", None)) is not None:
+            notifier(event)
         if _agent_depth(payload) > 0:
             self._project_child(event)
             return

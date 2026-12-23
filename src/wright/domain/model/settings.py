@@ -227,6 +227,8 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("ui.restore_session", "bool", True, env=("WRIGHT_UI_RESTORE_SESSION",), description="Restore the last Web conversation and scroll position."),
     SettingSpec("ui.notifications", "bool", False, env=("WRIGHT_UI_NOTIFICATIONS",), description="Browser notifications for completion and approval."),
     SettingSpec("ui.approval_sound", "bool", False, env=("WRIGHT_UI_APPROVAL_SOUND",), description="Play a sound when an approval is requested."),
+    SettingSpec("ui.terminal_notifications", "choice", "auto", env=("WRIGHT_UI_TERMINAL_NOTIFICATIONS",), choices=("auto", "bell", "off"),
+                description="How a terminal session calls you when a turn ends or needs you."),
     SettingSpec("ui.accent", "choice", "indigo", env=("WRIGHT_UI_ACCENT",), choices=("indigo", "blue", "teal", "orange", "rose", "graphite"),
                 description="Web accent color."),
     SettingSpec("ui.message_size", "choice", "14", env=("WRIGHT_UI_MESSAGE_SIZE",), choices=("12", "13", "14", "15", "16", "17", "18"),
@@ -392,6 +394,7 @@ class UiSettings:
     restore_session: bool = True
     notifications: bool = False
     approval_sound: bool = False
+    terminal_notifications: str = "auto"
     accent: str = "indigo"
     message_size: str = "14"
     mono_font: str = "jetbrains"

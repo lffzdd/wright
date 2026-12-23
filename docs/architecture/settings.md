@@ -81,7 +81,9 @@ environment accept `1/true/yes/on` and `0/false/no/off`.
 Web preferences in `settings.json` use the `ui` section. The user layer holds
 `send_key`, `restore_session`, `notifications`, `approval_sound`, `accent`,
 `message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `reduce_motion` and `shortcuts`.
-See `.env.example` for their environment overrides. User-only
+See `.env.example` for their environment overrides. `ui.terminal_notifications`
+(`auto`, `bell` or `off`) is for the CLI and TUI: how they call you when a turn ends or waits
+for you while the terminal is not in view. User-only
 `session.reply_language` selects automatic, English or Simplified Chinese.
 
 `llm.output_limit` sets a per-request output ceiling (zero uses the provider

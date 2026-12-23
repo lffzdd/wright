@@ -32,6 +32,8 @@ Type `/` for the commands, `@` to include a file and `/help` for the keys. `ctrl
 
 `/diff` lists the files this conversation changed. `/diff 2` shows the changes in file 2 and `/diff all` shows every one. `/context` shows what fills the context, and the tokens and cost so far.
 
+When a turn ends or needs your answer while the terminal is in the background, Wright notifies you: with a desktop notification in iTerm2, Ghostty, kitty, WezTerm and Warp, and with the terminal bell elsewhere and in tmux. Turn it off with `/settings set ui.terminal_notifications off`, or choose `bell`. The choice applies from the next start.
+
 On leaving, Wright prints the command that continues the session.
 
 If something does not work, run `wright --doctor`.
