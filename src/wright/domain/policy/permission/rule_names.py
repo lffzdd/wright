@@ -14,7 +14,7 @@ from ...model.tool_names import (
     LEGACY_TOOL_NAMES,
     canonical_tool_name,
 )
-from .settings import ANY_TOOL, PermissionRule
+from .settings import ANY_TOOL, PermissionRule, mcp_name_prefix
 
 # Names other coding agents use for the same work.
 _ELSEWHERE = {
@@ -30,7 +30,8 @@ def names_a_tool(rule: PermissionRule) -> bool:
     if name == ANY_TOOL:
         return rule.kind != "tool"
     if name.startswith(_MCP):
-        # The whole name is compared: a server's name alone or a wildcard covers none of its tools.
+        if mcp_name_prefix(name):
+            return True
         parts = name.split("__", 2)
         return len(parts) == 3 and all(parts) and not any(char in name for char in "*?[")
     return name in BUILTIN_TOOL_NAMES

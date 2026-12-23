@@ -12,6 +12,14 @@ describe("approval choices", () => {
     expect(describeChoice(program("/usr/bin/wc"))).toBe("any arguments for wc · for this session");
   });
 
+  it("tells one tool of an MCP server from all of them", () => {
+    const tool = (name: string): Choice => ({
+      id: "x", label: "", scope: name, persistence: "", lifetime: "session", resource_kind: "tool", resource: { kind: "tool", tool_name: name },
+    });
+    expect(describeChoice(tool("mcp__github__get_issue"))).toBe("Use mcp__github__get_issue for this session");
+    expect(describeChoice(tool("mcp__github__*"))).toBe("Use every tool of github for this session");
+  });
+
   it("warns that any arguments means any code only for programs that run code", () => {
     expect(quickRuleDetails(program("/usr/bin/wc"), false)).toBe("Offline and limited by the OS sandbox.");
     expect(quickRuleDetails(program("/usr/bin/python3.12"), false)).toMatch(/^Includes running interpreter code/);

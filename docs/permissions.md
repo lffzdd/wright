@@ -27,7 +27,7 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | **Ask before changes** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
 | **Auto-approve file edits** (`acceptEdits`) | The above, plus file edits inside the project | Commands and network access |
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
-| **Auto-approve in-project edits and sandboxed commands** (`bypass`) | The above, plus sandbox commands, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
+| **Auto-approve in-project edits and sandboxed commands** (`bypass`) | The above, plus sandbox commands, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
 
 Switching a sandbox session to `bypass` also allows network access for that session. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 

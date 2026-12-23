@@ -91,6 +91,8 @@ export function describeChoice(choice: Choice, root?: string): string {
   if (kind === "publication") {
     return t(choice.resource?.tool_name === "git_push" ? "web.approval.rule_push" : "web.approval.rule_pull_request", { lifetime });
   }
+  const server = kind === "tool" ? /^mcp__(.+)__\*$/.exec(choice.resource?.tool_name || "") : null;
+  if (server) return t("web.approval.rule_mcp_server", { server: server[1], lifetime });
   if (kind === "tool") return t("web.approval.rule_tool", { tool: choice.resource?.tool_name || choice.scope, lifetime });
   return `${choice.label} · ${lifetime}`;
 }

@@ -8,6 +8,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from ...domain.gateway.execution import ExecutionPath, PathResolver
+from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
 from ...domain.model.tool import ToolAccess, ToolCall
 from ...domain.policy.permission.approval import (
     PermissionApprovalHandler,
@@ -487,6 +488,10 @@ class AuthorizationWorkflow:
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
                     choices.append(PermissionChoice(f"allow_{lifetime}_command_set", label, ", ".join(programs), label, lifetime, "command", ("shell",),
                         {"kind": "command", "command_match": "executable", "argv": programs[:1], "programs": programs}))
+            if remember_rule.kind == "tool" and mcp_server_of(remember_rule.tool_name):
+                # The subject names the server, which may hold ``__`` itself.
+                every = replace(remember_rule, tool_name=f"{MCP_TOOL_PREFIX}{subject.partition(':')[0]}__*")
+                candidates.append(("mcp_server", every, every.describe()))
             for suffix, candidate, candidate_scope in candidates:
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
                     # A destination already names one repository, whatever the project.

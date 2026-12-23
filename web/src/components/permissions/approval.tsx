@@ -275,7 +275,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
                   tr(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary"),
                 ].filter(Boolean).join(" ")}
               </small></>}
-              {choice.resource_kind === "tool" && <><br /><small>{tr("web.approval.tool_operations", { operations: (choice.operations ?? []).map((operation) => tr(`web.operation.${operation}`)).join(", ") })}</small></>}
+              {choice.resource_kind === "tool" && !choice.resource?.tool_name?.startsWith("mcp__") && <><br /><small>{tr("web.approval.tool_operations", { operations: (choice.operations ?? []).map((operation) => tr(`web.operation.${operation}`)).join(", ") })}</small></>}
             </span>
           </label>;
           })}

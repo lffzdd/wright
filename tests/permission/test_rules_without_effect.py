@@ -43,8 +43,8 @@ def _write(**rules):
     ("Read(~/.ssh/**)", ""),
     ("*", ""),
     ("deploy(x)", ""),
-    ("mcp__github", ""),
-    ("mcp__github__*", ""),
+    ("mcp__git*", ""),
+    ("mcp__github__*_issue", ""),
 ])
 def test_a_rule_for_no_tool_is_found_and_corrected_where_the_meaning_is_clear(text, meant):
     rule = PermissionRule.parse(text, effect="deny")
@@ -57,6 +57,7 @@ def test_a_rule_for_no_tool_is_found_and_corrected_where_the_meaning_is_clear(te
 @pytest.mark.parametrize("text", [
     "read(.env)", "read", "read_file(.env)", "execute_command(rm *)", "shell(sudo *)", "network(example.com)",
     "web_fetch(http://*)", "mcp__github__create_issue", "mcp__my_server__a__b", "call_tool",
+    "mcp__github", "mcp__github__*", "mcp__github__get_*", "mcp__*",
 ])
 def test_a_rule_for_a_tool_is_left_alone(text):
     assert names_a_tool(PermissionRule.parse(text, effect="deny"))
@@ -104,10 +105,10 @@ def _opened(tmp_path):
 
 
 def test_opening_a_session_tells_of_deny_and_ask_rules_only(tmp_path):
-    _write(deny=["Read(.env)"], ask=["mcp__github__*"], allow=["Grep"])
+    _write(deny=["Read(.env)"], ask=["mcp__git*"], allow=["Grep"])
     event, = _opened(tmp_path)
     assert event.payload["code"] == "notice.rules_without_effect"
-    assert event.payload["params"] == {"rules": "Read(.env) → read(.env); mcp__github__*"}
+    assert event.payload["params"] == {"rules": "Read(.env) → read(.env); mcp__git*"}
     # ``wright -p`` prints it on standard error.
     assert "Read(.env) → read(.env)" in oneshot._trouble(event)
 

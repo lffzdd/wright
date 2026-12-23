@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 from ...gateway.execution import ExecutionPath, PathResolver
+from ...model.mcp import mcp_server_of
 from ...model.tool import ToolAccess, ToolCall
 from ...model.tool_names import SHELL
 from .approval import (
@@ -151,7 +152,7 @@ def _sandbox_network(call: _Call) -> _Outcome | None:
 
 
 def _unknown_effects(call: _Call) -> _Outcome | None:
-    if call.effective.operations & {"external_unknown", "unknown"}:
+    if "unknown" in call.effective.operations:
         return "ask", "Unknown or undeclared external effects need approval for this invocation", "policy", "permission.unknown_operation", {}
     return None
 
@@ -209,7 +210,8 @@ _MODE_FALLBACK = (
      "Workspace editing is enabled", "permission.accept_edits"),
     # Durable writes (schedules, long-term memory) outlive this boundary, so
     # persistent_write is absent.
-    (frozenset({"bypass"}), frozenset({"shell", "local_server", "internal_read", "execution_control", "plan_update", "user_interaction"}),
+    (frozenset({"bypass"}), frozenset({"shell", "local_server", "internal_read", "execution_control", "plan_update", "user_interaction",
+                                      "external_unknown"}),
      "Sandbox command approval is disabled", "permission.bypass_allow"),
 )
 
@@ -250,6 +252,10 @@ def _default(call: _Call) -> _Outcome:
         ports = ", ".join(call.context.ports)
         return ("ask", f"This command wants to serve on this computer's port {ports}", "policy", "permission.local_server",
                 {"ports": ports})
+    if operations == {"external_unknown"}:
+        # What an MCP tool does is up to its server; a rule or bypass answers for it.
+        return ("ask", f"What this tool of a connected server does is not known to Wright: {call.subject}", "policy",
+                "permission.external_tool", {"tool_name": call.tool_name, "subject": call.subject})
     return "ask", "This operation needs approval", "policy", "permission.needs_approval", {}
 
 
@@ -740,6 +746,8 @@ def _rememberable_rule(
 
     if tool_name in {"web_search", "knowledge_search"} and access.operations == frozenset({"network_read"}):
         return PermissionRule(tool_name, kind="tool", operations=("network_read",))
+    if mcp_server_of(tool_name) and access.operations == frozenset({"external_unknown"}):
+        return PermissionRule(tool_name, kind="tool")
     if not rememberable_access(access):
         return None
 

@@ -116,12 +116,6 @@
 
 ## MCP
 
-### `-p --permission-mode bypass` 不能调用 MCP 工具
-- 现状：MCP 调用的外部影响未知，任何模式都要用户批准；脚本模式没有人可问，所以一律拒绝。脚本里只能用 `auto`，由审核模型决定，它也可能拒绝用户点名要求的调用
-- 为什么没做：放行会改变现有权限行为，要用户决定
-- 什么时候做：用户确认后。可以像 Claude Code 的 `--allowedTools` 那样，让脚本明确写出允许哪些服务器或工具
-- 相关：`src/wright/domain/policy/permission/`、`docs/architecture/permissions.md`
-
 ### 取消 MCP 调用依赖 SDK 的私有字段
 - 现状：SDK 在超时和取消时不通知服务器，Wright 读 `ClientSession._request_id` 得到请求编号后自己发 `notifications/cancelled`。`pyproject.toml` 把 `mcp` 限制在 2 以下，真实服务器的取消测试会发现字段变化
 - 为什么没做：SDK 没有公开的办法取得请求编号

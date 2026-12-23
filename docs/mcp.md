@@ -36,6 +36,21 @@ A session you open waits up to 5 seconds for its servers. A slower one keeps con
 
 When a call takes too long or you stop the turn, Wright tells the server to cancel it. If a server crashes, the call in progress fails and the next one connects again. Wright does not repeat a call that may have reached the server.
 
+## Approving tools
+
+Wright cannot tell what an MCP tool does, so it asks the first time one is used. You can allow that one call, remember the tool, or remember every tool of the server, for this conversation, this project or all projects. In the `bypass` setting it does not ask.
+
+You can also write rules under **Settings → Permissions**, to allow, ask or deny:
+
+| Rule | Covers |
+| --- | --- |
+| `mcp__github__create_issue` | One tool |
+| `mcp__github__get_*` | Tools whose name begins so |
+| `mcp__github__*` or `mcp__github` | Every tool of this server |
+| `mcp__*` | The tools of every server |
+
+Deny and ask rules come before allow rules and apply in every setting.
+
 ## Large results and files
 
 A result of more than 60,000 characters does not go into the conversation whole. Wright saves it as a file in the session's [temporary folder](permissions.md), shows the model its beginning and end, and names the file, which the model can search and read in parts without asking you. PDF, audio and other binary content is saved the same way.

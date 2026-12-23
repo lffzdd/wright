@@ -21,7 +21,7 @@ Nobody can approve anything during the run. Whatever would normally ask is refus
 | `default` | Reading and some read-only commands |
 | `acceptEdits` | The above, plus file edits inside the project |
 | `auto` | File edits inside the project, and what a [reviewer model](permissions.md#auto-review) lets through. What it blocks or is unsure about is refused |
-| `bypass` | `acceptEdits`, plus commands in the sandbox |
+| `bypass` | `acceptEdits`, plus commands in the sandbox and tools of your [MCP servers](mcp.md#approving-tools) |
 
 The mode is not saved with the session, so continuing it later asks as usual. Unlike in the Web console, `bypass` does not add network access: commands reach only the hosts that your saved rules allow. A session saved in Plan mode stays read-only.
 

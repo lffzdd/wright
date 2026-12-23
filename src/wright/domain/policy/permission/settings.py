@@ -11,6 +11,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
+from ...model.mcp import MCP_TOOL_PREFIX
 from ...model.tool_names import (
     BROWSER_OPEN,
     CREATE_PULL_REQUEST,
@@ -1009,6 +1010,35 @@ def lexical_relative(subject: str) -> str | None:
     return "/".join(parts)
 
 
+def mcp_name_prefix(name: str) -> str:
+    """What the names of the MCP tools begin with that a rule covers; empty for a rule that names one tool.
+
+    ``mcp__github`` and ``mcp__github__*`` cover a server, ``mcp__github__get_*``
+    some of its tools and ``mcp__*`` every server.
+    """
+    if not name.startswith(MCP_TOOL_PREFIX):
+        return ""
+    prefix = name.removesuffix("*")
+    if any(char in prefix for char in "*?["):
+        return ""
+    if prefix != name:
+        return prefix if prefix == MCP_TOOL_PREFIX or "__" in prefix[len(MCP_TOOL_PREFIX):].lstrip("_") else ""
+    server = name[len(MCP_TOOL_PREFIX):]
+    return f"{name}__" if server and "__" not in server else ""
+
+
+def _mcp_name_matches(rule_name: str, tool_name: str, subject: str, effect: str) -> bool:
+    prefix = mcp_name_prefix(rule_name)
+    if not prefix or not tool_name.startswith(prefix):
+        return False
+    if effect != "allow" or prefix == MCP_TOOL_PREFIX:
+        return True
+    # A server's name may hold ``__`` itself: a rule for ``a`` allows nothing of
+    # ``a__b``. The subject names the server the tool really belongs to.
+    server = subject.partition(":")[0]
+    return prefix.startswith(f"{MCP_TOOL_PREFIX}{server}__")
+
+
 @dataclass(frozen=True)
 class PermissionRule:
     """One permission rule.
@@ -1471,6 +1501,8 @@ class PermissionRule:
         if self.kind == "tool":
             if self.operations:
                 return f"{self.tool_name} ({', '.join(self.operations)} only)"
+            if mcp_name_prefix(self.tool_name):
+                return f"{self.tool_name} (every tool whose name begins so)"
             return f"{self.tool_name} (explicit full-tool rule)"
         return self.legacy_text or self.tool_name
 
@@ -1494,7 +1526,8 @@ class PermissionRule:
     ) -> bool:
         if self.is_host_rule:
             return tool_name in HOST_RULE_TOOLS and _host_rule_matches(self, effect, context)
-        if self.tool_name != tool_name and not (self.kind in {"file", "directory"} and self.tool_name == "*"):
+        if (self.tool_name != tool_name and not (self.kind in {"file", "directory"} and self.tool_name == "*")
+                and not (self.kind == "tool" and _mcp_name_matches(self.tool_name, tool_name, subject, effect))):
             return False
         if self.unresolved:
             # Ambiguous legacy allow must not grant anything. Ambiguous
