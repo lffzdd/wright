@@ -12,6 +12,7 @@
 
 ## 任务无法执行
 
+- **还没有设置模型。** 按打印的步骤操作，或参阅[只用终端](getting-started.md#只用终端)。
 - **没有可用模型或认证失败。** 检查厂商开关、接口地址、模型归属，再核对[凭据优先级](models.md)和 `--model` 参数。
 - **Shell 不可用。** 运行 `wright --sandbox-status` 并按[初始化说明](permissions.md)处理。Windows 11 请检查 MXC 支持、Node.js 和 PowerShell。只有清理旧版账户时需要管理员权限。
 - **定时任务没有执行。** 检查任务开关、[宿主进程](schedules.md)和原会话中的运行历史。

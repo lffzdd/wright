@@ -724,7 +724,7 @@ class RuntimeManager:
             publisher.close()
             if exc.kind == "not_found":
                 status = 404
-            elif exc.kind in ("history_only", "config"):
+            elif exc.kind in ("history_only", "config", "no_model"):
                 status = 409
             else:
                 status = None

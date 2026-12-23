@@ -336,7 +336,7 @@ class SessionDirectory:
                 raise SessionDirectoryError(str(exc), kind="host_busy") from exc
             except RuntimeAssemblyError as exc:
                 self._rollback_worktree(created_worktree, context)
-                raise SessionDirectoryError(str(exc), kind="config") from exc
+                raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
             except BaseException:
                 self._rollback_worktree(created_worktree, context)
                 raise

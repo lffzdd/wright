@@ -419,6 +419,26 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：记忆作为主要卖点对外展示之后，或用户反馈 Agent 引用了不存在的修改时。先写一个复现：worktree 会话产生 episode，回到主 checkout 新会话，检查召回内容
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
+## 终端界面
+
+### 排队的消息只能全部取消
+- 现状：`/cancel` 需要命令编号，但 TUI 和 CLI 都不显示这个编号，用户实际只能用 `/stop-all` 取消全部排队消息
+- 为什么没做：先修了审批、崩溃和首次启动的问题；这里要先决定怎么列出排队消息
+- 什么时候做：下次改排队或对话区时，让 `/cancel` 不带参数就列出排队消息供选择
+- 相关：`src/wright/application/session/controls.py`、`src/wright/interfaces/tui/app.py`
+
+### CLI 审批时输入普通文字会被当成拒绝
+- 现状：`--ui cli` 等待审批时，输入编号、`y`、`n` 以外的内容会直接拒绝操作，输入的文字也丢了
+- 为什么没做：失败时拒绝是安全的，改成重新询问要一起考虑输入流结束和取消
+- 什么时候做：下次改 CLI 输入时，对无法识别的回答提示后重新询问，中断和输入结束仍按拒绝处理
+- 相关：`src/wright/interfaces/cli/prompter.py`
+
+### 终端里部分错误仍是英文，也没有下一步
+- 现状：Key 错误、连不上模型、恢复不存在的会话等提示直接显示服务层的英文原文；中文界面也一样
+- 为什么没做：这些文字来自应用层，Web 也在用，需要先给错误加稳定的代码再翻译
+- 什么时候做：整理服务层错误时，为常见错误加代码，在 i18n 目录里写明下一步
+- 相关：`src/wright/application/session/service.py`、`src/wright/interfaces/i18n/catalog.py`
+
 ## 文档与界面用词
 
 ### 记忆层级在界面里有两套叫法

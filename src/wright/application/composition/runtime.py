@@ -167,6 +167,14 @@ class WrightRuntime:
 class RuntimeAssemblyError(RuntimeError):
     """A runtime could not be opened; CLI exits, Web returns the message."""
 
+    kind = "config"
+
+
+class ModelNotChosenError(RuntimeAssemblyError):
+    """Nothing says which model to use, as on a new installation."""
+
+    kind = "no_model"
+
 
 def _make_interaction_handler(prompter: UserPrompter):
     """Adapt ask_user to the dedicated interaction protocol."""
@@ -643,7 +651,7 @@ def assemble_runtime(
     # in that session, falling back to llm.model for new/legacy sessions.
     model = requested_model or session_state.model_name or configured_model
     if not model:
-        raise ValueError("Set llm.model in settings (or OPENAI_MODEL), or pass --model")
+        raise ModelNotChosenError("No model is set: choose one in Settings > Models, or pass --model")
     session_state.model_name = model
     attachment_store = AttachmentStore(attachment_dir(project_root), session_state.session_id)
     artifact_store = ArtifactStore(artifact_dir(project_root))

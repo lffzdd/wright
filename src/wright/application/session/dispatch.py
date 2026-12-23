@@ -262,8 +262,9 @@ def slash_command_matches(
     if not text.startswith("/") or any(char.isspace() for char in text):
         return ()
     prefix = text.lower()
-    commands = (*SLASH_COMMANDS.values(), *extra_commands)
-    return tuple(command for command in commands if command.name.startswith(prefix))
+    # An interface may describe a shared command in its own words; list it once.
+    commands = {**SLASH_COMMANDS, **{command.name: command for command in extra_commands}}
+    return tuple(command for command in commands.values() if command.name.startswith(prefix))
 
 
 def dispatch_slash(text: str, rt: WrightRuntime) -> bool:

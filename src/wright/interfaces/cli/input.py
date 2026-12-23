@@ -16,7 +16,8 @@ from uuid import uuid4
 from prompt_toolkit import PromptSession, prompt
 from prompt_toolkit.formatted_text import HTML
 
-from ..i18n import effort_notice, t
+from ..commands import control_text, help_text, session_commands
+from ..i18n import t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
@@ -50,6 +51,7 @@ class CliInputController:
         self._resume_chooser = resume_chooser
         self._listener_id = listener_id
         self._prompt_session: Any = None
+        self._documents: list[str] = []
 
     def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
@@ -80,13 +82,27 @@ class CliInputController:
         respond(uuid4().hex, request.request_id, result)
 
     def _dispatch_control(self, value: str) -> bool:
-        from ...application.session.controls import apply_control, interpret_control
+        from ...application.session.controls import (
+            apply_control,
+            interpret_control,
+            unknown_command,
+        )
         from ...application.session.service import SessionServiceError
 
         action = interpret_control(value)
+        renderer = self._renderer
+        if renderer is not None and value == "/help":
+            renderer.on_system_notice(help_text(session_commands()))
+            return True
+        skills = getattr(self._service, "skills", None)
+        if renderer is not None and callable(skills) and value.startswith("/"):
+            known = [command.name for command in session_commands()]
+            unknown = unknown_command(value, [*known, *(f"/{skill['id']}" for skill in skills())])
+            if unknown:
+                renderer.on_system_notice(t("cli.command.unknown", command=unknown))
+                return True
         if action is None or action.name == "exit":
             return False
-        renderer = self._renderer
         try:
             if action.name in {"new", "resume"}:
                 self._switch_session(action.name, action.argument)
@@ -103,22 +119,21 @@ class CliInputController:
             if renderer is not None:
                 renderer.on_system_notice(str(exc))
             return True
-        if renderer is not None and action.name == "status":
-            session = result.get("session", {})
-            renderer.on_system_notice(
-                " ".join(
-                    part for part in (
-                        str(session.get("execution") or ""),
-                        str(session.get("queue_reason") or ""),
-                        str(session.get("environment") or ""),
-                        str(session.get("execution_root") or ""),
-                    ) if part
-                )
-            )
-        elif renderer is not None and action.name == "effort":
-            renderer.on_system_notice(effort_notice(result))
-        elif renderer is not None and action.name == "reference":
-            renderer.on_system_notice(str(result.get("path") or result.get("references") or "reference"))
+        if action.name == "document":
+            self._documents.append(str(result["id"]))
+        if renderer is None:
+            return True
+        if action.name == "document":
+            text = t("control.reference", listing=result["filename"])
+        elif action.name == "model" and action.argument:
+            text = t("control.model.changed", model=action.argument)
+        elif action.name == "model":
+            choices = "\n".join(f"  {name}" for name in self._service.model_choices())
+            text = t("control.model", model=result.get("model"), choices=choices)
+        else:
+            text = control_text(action, result, self._service.summary())
+        if text:
+            renderer.on_system_notice(text)
         return True
 
     def _switch_session(self, kind: str, argument: str) -> None:
@@ -195,7 +210,16 @@ class CliInputController:
                 val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending)
             else:
                 val = prompt(prompt_text, pre_run=_abort_if_interaction_pending)
-        except (EOFError, KeyboardInterrupt):
+        except KeyboardInterrupt:
+            renderer.show_blank()
+            if self._agent_idle.is_set():
+                # The run may have ended while its queue prompt was still open.
+                return "" if queueing else None
+            # As in a shell, Ctrl+C ends the work in progress, not the program.
+            self._service.stop_current()
+            renderer.on_system_notice(t("tui.stopping"))
+            return ""
+        except EOFError:
             renderer.show_blank()
             return None
 
@@ -237,7 +261,9 @@ class CliInputController:
                     if self._agent_idle.is_set():
                         self._agent_idle.clear()
                     if hasattr(self._service, "submit"):
-                        self._service.submit(value)
+                        # Documents were stored by /doc and go out with this message.
+                        self._service.submit(value, **({"document_ids": self._documents} if self._documents else {}))
+                        self._documents = []
                     else:
                         self._service.put(("USER_INPUT", value))
 

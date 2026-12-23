@@ -6,7 +6,7 @@
 
 In **Settings → Models**, enable the provider, supply its key and select a default model. For Qwen, enter the endpoint for your own workspace. If a model is missing, add its exact ID under the provider. Start a new session and send a short question to check the connection. The provider may charge for this request.
 
-For terminal use, put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Keep keys out of chat, Git and `settings.json`.
+For terminal use, put the provider's key in `~/.wright/.env` under its own variable, such as `DEEPSEEK_API_KEY`. Pick a model with `--model PROVIDER/MODEL`, or with `/model` in a session, and make it the default with `/settings set llm.model PROVIDER/MODEL`. Keep keys out of chat, Git and `settings.json`.
 
 ## Use a ChatGPT plan
 

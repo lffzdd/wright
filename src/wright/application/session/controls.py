@@ -6,6 +6,9 @@ words are control syntax, not model instructions.
 
 from __future__ import annotations
 
+import os
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -51,6 +54,17 @@ def interpret_control(text: str) -> ControlAction | None:
     return ControlAction(name, tail.strip())
 
 
+def unknown_command(text: str, known: Iterable[str]) -> str:
+    """The mistyped command at the start of ``text``, or nothing when it is a message.
+
+    A message may start with a path, so only a single word that names no file counts.
+    """
+    head = text.split(maxsplit=1)[0] if text.strip() else ""
+    if not re.fullmatch(r"/[A-Za-z][\w-]*", head) or head.lower() in {*_IMMEDIATE, *known} or os.path.exists(head):
+        return ""
+    return head
+
+
 def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     """Perform a control against an open session.
 
@@ -77,6 +91,9 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
     if action.name == "effort":
         summary = service.set_effort(action.argument) if action.argument else service.summary()
         return {"reasoning_effort": summary["reasoning_effort"], "takes_effort": summary["takes_effort"]}
+    if action.name in {"mode", "permission"} and not action.argument:
+        summary = service.summary()
+        return {key: summary.get(key) for key in ("interaction_mode", "permission_mode")}
     if action.name == "mode":
         if action.argument not in {"agent", "plan", "ask"}:
             raise ValueError("mode must be agent, plan, or ask")
@@ -114,4 +131,4 @@ def _read_user_file(argument: str) -> tuple[str, bytes]:
     return path.name, path.read_bytes()
 
 
-__all__ = ["ControlAction", "apply_control", "interpret_control"]
+__all__ = ["ControlAction", "apply_control", "interpret_control", "unknown_command"]

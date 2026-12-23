@@ -23,6 +23,7 @@ from ..application.session.service import SessionServiceError
 from ..application.workspace.journal import SessionChangeJournal
 from ..domain.model.session.authorization import SessionAuthorization
 from .cli.args import runtime_config_from_args
+from .cli.startup import open_error_text
 from .i18n import t
 from .interaction import InteractionHub
 
@@ -112,7 +113,7 @@ def run_once(args: argparse.Namespace) -> int:
         )
         result = _run(opened, prompt, args)
     except (SessionDirectoryError, SessionServiceError) as exc:
-        result = {"status": "failed", "answer": "", "error": str(exc)}
+        result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace) if isinstance(exc, SessionDirectoryError) else str(exc)}
     finally:
         if directory is not None:
             directory.shutdown()

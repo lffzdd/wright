@@ -235,7 +235,7 @@ ModalScreen {
     width: 72;
     max-width: 95%;
     height: auto;
-    max-height: 80%;
+    max-height: 90%;
     background: #191f27;
     border: round #83a9d4;
     padding: 1 2;
@@ -266,13 +266,60 @@ ModalScreen {
     margin: 1 0;
 }
 
-.dialog-actions {
+/* PermissionModal sizes the details and the answers to the window. */
+#dialog.permission {
+    padding: 0 2;
+    max-height: 100%;
+}
+
+.permission .dialog-title {
+    margin: 0 0 1 0;
+}
+
+.dialog-details {
+    height: auto;
+    color: #c8c8c8;
+}
+
+.dialog-choices {
     height: auto;
     margin-top: 1;
 }
 
+.dialog-choice-detail {
+    height: auto;
+    max-height: 3;
+    padding: 0 1;
+    color: #9a9a9a;
+}
+
+.dialog-hint {
+    color: #8091a5;
+}
+
+ChoiceButton {
+    width: 100%;
+    height: 1;
+    background: #191f27;
+    color: #b9c8d8;
+    text-align: left;
+    content-align: left middle;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+ChoiceButton:focus {
+    background: #2b4059;
+    color: #f0f0f0;
+}
+
+ChoiceButton.deny {
+    color: #e49b9b;
+}
+
 .dialog-options {
     height: auto;
+    max-height: 60%;
     margin: 1 0;
 }
 

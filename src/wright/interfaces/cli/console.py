@@ -7,7 +7,6 @@ from pathlib import Path
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
-from ..i18n import t
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
 from .args import runtime_config_from_args
@@ -15,6 +14,7 @@ from .console_renderer import ConsoleRenderer
 from .prompter import ConsolePrompter
 from .repl import Repl
 from .resume_select import choose_resume_session
+from .startup import open_error_text, session_saved_text
 
 
 def run_console(args: argparse.Namespace) -> None:
@@ -23,8 +23,8 @@ def run_console(args: argparse.Namespace) -> None:
     prompter = ConsolePrompter(renderer)
     config = runtime_config_from_args(args)
     workspace = Path(config.workspace or Path.cwd()).expanduser().resolve()
-    directory = SessionDirectory(workspace, base_args=args)
     try:
+        directory = SessionDirectory(workspace, base_args=args)
         opened = directory.open(
             environment=getattr(args, "environment", None),
             model=config.model,
@@ -34,7 +34,7 @@ def run_console(args: argparse.Namespace) -> None:
             resume_chooser=choose_resume_session,
         )
     except SessionDirectoryError as exc:
-        raise SystemExit(str(exc)) from exc
+        raise SystemExit(open_error_text(exc, workspace)) from exc
     listener_id = attach_renderer(
         opened.publisher, renderer, session=opened.runtime.session_state,
     )
@@ -52,7 +52,8 @@ def run_console(args: argparse.Namespace) -> None:
         repl.run()
     finally:
         directory.shutdown()
-    print(t("cli.session_saved", session_id=opened.session_id))
+    if not config.no_session_persistence:
+        print(session_saved_text(args, repl.service.session_id, "cli"))
 
 
 __all__ = ["run_console"]
