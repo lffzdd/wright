@@ -412,8 +412,6 @@ def echo_server():
     server.close()
 
 
-
-
 @proxy_only
 def test_egress_proxy_is_the_only_way_out(sandbox, echo_server):
     assert egress_mode() == "proxy"

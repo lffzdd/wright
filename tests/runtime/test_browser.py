@@ -69,7 +69,8 @@ def ref(page, name):
 
 
 def processes():
-    listing = subprocess.run(["ps", "ax", "-o", "command"], capture_output=True, text=True, check=False).stdout
+    # Without ww, Linux cuts each line at 80 columns when nothing shows it.
+    listing = subprocess.run(["ps", "axww", "-o", "command"], capture_output=True, text=True, check=False).stdout
     return [
         line for line in listing.splitlines()
         if ("browser/worker.py" in line or "playwright_chromiumdev_profile" in line) and "sh -c" not in line
