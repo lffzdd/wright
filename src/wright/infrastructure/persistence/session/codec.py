@@ -51,6 +51,20 @@ _MESSAGE_ROLES = frozenset({"system", "user", "assistant", "tool", "developer"})
 
 
 def _serialize_session(session: Session) -> dict[str, Any]:
+    """The whole checkpoint. ``CheckpointEncoder`` writes the same document without rebuilding old records."""
+    payload = _serialize_frame(session)
+    payload["session"].update(
+        message_records=[_serialize_message(record) for record in session.message_records],
+        turns=[_serialize_turn(turn) for turn in session.turns],
+        tool_executions={
+            call_id: _serialize_execution(execution) for call_id, execution in session.tool_executions.items()
+        },
+    )
+    return payload
+
+
+def _serialize_frame(session: Session) -> dict[str, Any]:
+    """Everything but the session's own messages, turns and tool executions."""
     authorization = session.authorization.snapshot()
     return {
         "version": CHECKPOINT_VERSION,
@@ -73,8 +87,6 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "branch_name": session.branch_name,
             # Display only: the branch checked out when the session was saved.
             "git_branch": head_branch(session.workspace_dir),
-            "message_records": _serialize_messages(session.message_records),
-            "turns": [_serialize_turn(turn) for turn in session.turns],
             "runs": {
                 run_id: {
                     "source": run.source, "goal": run.goal, "parent_run_id": run.parent_run_id,
@@ -87,7 +99,6 @@ def _serialize_session(session: Session) -> dict[str, Any]:
                 } for run_id, run in session.runs.items()
             },
             "active_run_id": session.active_run_id,
-            "tool_executions": _serialize_executions(session.tool_executions),
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
             "agent_control": session.control_plane.snapshot(),
@@ -128,30 +139,24 @@ def _serialize_session(session: Session) -> dict[str, Any]:
     }
 
 
-def _serialize_messages(records: list[MessageRecord]) -> list[dict[str, Any]]:
-    return [
-        {"id": record.id, "message": _json_safe(record.message), "source": record.source}
-        for record in records
-    ]
+def _serialize_message(record: MessageRecord) -> dict[str, Any]:
+    return {"id": record.id, "message": _json_safe(record.message), "source": record.source}
 
 
-def _serialize_executions(executions: dict[str, ToolExecutionRecord]) -> dict[str, Any]:
+def _serialize_execution(execution: ToolExecutionRecord) -> dict[str, Any]:
     return {
-        call_id: {
-            "call": {
-                "id": execution.call.id,
-                "name": execution.call.name,
-                "arguments": _json_safe(execution.call.arguments),
-            },
-            "result": _json_safe(execution.result.to_dict()) if execution.result is not None else None,
-            "step": execution.step,
-            "status": execution.status,
-            "started_at": execution.started_at,
-            "ended_at": execution.ended_at,
-            "run_id": execution.run_id,
-            "step_id": execution.step_id,
-        }
-        for call_id, execution in executions.items()
+        "call": {
+            "id": execution.call.id,
+            "name": execution.call.name,
+            "arguments": _json_safe(execution.call.arguments),
+        },
+        "result": _json_safe(execution.result.to_dict()) if execution.result is not None else None,
+        "step": execution.step,
+        "status": execution.status,
+        "started_at": execution.started_at,
+        "ended_at": execution.ended_at,
+        "run_id": execution.run_id,
+        "step_id": execution.step_id,
     }
 
 
@@ -159,8 +164,10 @@ def _serialize_transcript(source: Any) -> dict[str, Any]:
     """A delegation's records; a child still running is copied first so it cannot change mid-write."""
     copy = source if isinstance(source, DelegatedTranscript) else DelegatedTranscript.of(source)
     return {
-        "message_records": _serialize_messages(copy.message_records),
-        "tool_executions": _serialize_executions(copy.tool_executions),
+        "message_records": [_serialize_message(record) for record in copy.message_records],
+        "tool_executions": {
+            call_id: _serialize_execution(execution) for call_id, execution in copy.tool_executions.items()
+        },
         "turns": [_serialize_turn(turn) for turn in copy.turns],
     }
 
