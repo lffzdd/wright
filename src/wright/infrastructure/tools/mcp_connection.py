@@ -514,6 +514,8 @@ def describe_failure(
         if output.exit_code is not None:
             how = f"was ended by signal {-output.exit_code}" if output.exit_code < 0 else f"exited with code {output.exit_code}"
             return "exited", f"the server process {how}", True
+        if isinstance(root, OSError) and cfg.cwd is not None and not cfg.cwd.is_dir():
+            return "failed", f"the project folder {cfg.cwd} cannot be opened", False
         if isinstance(root, FileNotFoundError):
             hint = "; put the arguments in args" if " " in str(cfg.command).strip() else ""
             return "command_not_found", f"command not found: {cfg.command}{hint}", False

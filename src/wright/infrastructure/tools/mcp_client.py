@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
+from ...core.paths import mcp_config_project
 from ...domain.model.mcp import (
     MCP_TOOL_PREFIX,
     mcp_entry_problem,
@@ -94,6 +95,8 @@ class McpServerConfig:
     command: str | None = None
     args: list[str] = field(default_factory=list, repr=False)
     env: dict[str, str] | None = field(default=None, repr=False)
+    # 在哪个目录里运行:项目 .wright/mcp.json 的条目是项目根目录,其他的 None 沿用 Wright 的当前目录。
+    cwd: Path | None = None
     # sse / http 用:
     url: str | None = field(default=None, repr=False)
     headers: dict[str, str] | None = field(default=None, repr=False)
@@ -147,6 +150,7 @@ def parse_mcp_servers(
 ) -> list[McpServerConfig]:
     """解析 ``mcpServers`` 对象本身；``path`` 是它的来源文件，编辑器等直接传入的没有。"""
     configs: list[McpServerConfig] = []
+    project = mcp_config_project(path) if path is not None else None
     for name, entry in servers.items():
         enabled = not (isinstance(entry, dict) and entry.get("enabled") is False)
         if not enabled and not include_disabled:
@@ -166,6 +170,7 @@ def parse_mcp_servers(
             command=entry["command"] if local else None,
             args=list(entry.get("args") or []) if local else [],
             env=dict(entry["env"]) if local and entry.get("env") is not None else None,
+            cwd=project if local else None,
             url=None if local else entry["url"],
             headers=dict(entry["headers"]) if not local and entry.get("headers") is not None else None,
             config_file=None if local else path,
@@ -280,7 +285,7 @@ class McpManager:
         if cfg.transport == "stdio":
             assert cfg.command is not None  # 解析配置时已保证
             read, write = await stack.enter_async_context(
-                stdio_transport(cfg.command, cfg.args, cfg.env, output or ServerOutput())
+                stdio_transport(cfg.command, cfg.args, cfg.env, output or ServerOutput(), cfg.cwd)
             )
         else:
             assert cfg.url is not None  # 解析配置时已保证

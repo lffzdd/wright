@@ -58,6 +58,9 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
   处理建议）和 `notes`（被略过的工具）。Context 面板据此更新，不轮询。
 - `POST /api/v1/sessions/<session>/mcp/<name>/reconnect` 立即返回，结果随后由同一事件送达。
   正在执行回合时只能重连没连上的服务器。
+- 项目 `.wright/mcp.json` 的本地服务器以项目根目录为工作目录（worktree 会话是 worktree 的根目录），用户条目沿用 Wright
+  的启动目录。目录在读配置时由 `core/paths.py` 的 `mcp_config_project` 定下，会话、定时任务、重连、“检查连接”和
+  `--doctor` 都用它。
 - 设置页的“检查连接”用单独的连接；检查通过后，如果当前会话里这个服务器没连上，页面再让会话重连。
 - 设置页读到的 `args` 和 `url` 里，凭据显示为 `[redacted]`。保存时原样送回的遮罩换回文件里的值；
   对不上时要求重新输入，不会把遮罩写进文件。

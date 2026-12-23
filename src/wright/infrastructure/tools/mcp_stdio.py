@@ -18,6 +18,7 @@ import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from typing import Any
 
 from ...core.lazy_import import lazy_module
@@ -74,15 +75,26 @@ class ServerOutput:
         return write_end
 
 
+def program_in(command: str, cwd: Path | None) -> str:
+    """``command`` with a relative path such as ``./server`` made absolute from ``cwd``.
+
+    Windows looks a program up from Wright's own directory, not the one the
+    server is given. A bare name is left alone: it is searched in PATH.
+    """
+    if cwd is None or not any(mark in command for mark in ("/", os.sep)):
+        return command
+    return str(cwd / command)
+
+
 @asynccontextmanager
 async def stdio_transport(
-    command: str, args: list[str], env: dict[str, str] | None, output: ServerOutput,
+    command: str, args: list[str], env: dict[str, str] | None, output: ServerOutput, cwd: Path | None = None,
 ) -> AsyncIterator[tuple[Any, Any]]:
-    """Start the server and yield its ``(read, write)`` message streams."""
+    """Start the server in ``cwd`` (Wright's own directory when None) and yield its ``(read, write)`` streams."""
     stderr = output.open_stderr()
     start, stop = (_start_windows, _stop_windows) if sys.platform == "win32" else (_start_posix, _stop_posix)
     try:
-        process = await start(command, args, {**mcp_stdio.get_default_environment(), **(env or {})}, stderr)
+        process = await start(command, args, {**mcp_stdio.get_default_environment(), **(env or {})}, stderr, cwd)
     finally:
         # The server holds its own copy; ours would keep the drain thread waiting.
         os.close(stderr)
@@ -90,13 +102,15 @@ async def stdio_transport(
         yield streams
 
 
-async def _start_posix(command: str, args: list[str], env: dict[str, str], stderr: int) -> Any:
-    return await anyio.open_process([command, *args], env=env, stderr=stderr, start_new_session=True)
+async def _start_posix(command: str, args: list[str], env: dict[str, str], stderr: int, cwd: Path | None) -> Any:
+    return await anyio.open_process(
+        [program_in(command, cwd), *args], env=env, stderr=stderr, cwd=cwd, start_new_session=True,
+    )
 
 
-async def _start_windows(command: str, args: list[str], env: dict[str, str], stderr: int) -> Any:
+async def _start_windows(command: str, args: list[str], env: dict[str, str], stderr: int, cwd: Path | None) -> Any:
     return await mcp_windows.create_windows_process(
-        mcp_windows.get_windows_executable_command(command), args, env, stderr,
+        mcp_windows.get_windows_executable_command(program_in(command, cwd)), args, env, stderr, cwd,
     )
 
 
@@ -224,4 +238,4 @@ def _group_alive(group: int) -> bool:
     return True
 
 
-__all__ = ["ServerOutput", "stdio_transport"]
+__all__ = ["ServerOutput", "program_in", "stdio_transport"]

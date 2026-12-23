@@ -20,6 +20,7 @@ from ...domain.model.settings import SettingsError
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
+from ...infrastructure.tools.mcp_stdio import program_in
 from .settings import settings_service
 
 OK, WARNING, ERROR = "ok", "warning", "error"
@@ -114,7 +115,8 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
                 yield WARNING, f"{where}: {problem}"
             elif mcp_transport(entry) == "stdio" and entry.get("enabled") is not False:
                 command = entry["command"]
-                if shutil.which(command, path=(entry.get("env") or {}).get("PATH")) is None:
+                folder = root.resolve() if scope == "project" else None
+                if shutil.which(program_in(command, folder), path=(entry.get("env") or {}).get("PATH")) is None:
                     yield WARNING, f"{where}: command not found: {command}"
     yield OK, f"{len(names)} servers configured (not contacted)"
 

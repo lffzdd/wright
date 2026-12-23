@@ -137,6 +137,14 @@ def project_mcp_config_path(workspace: Path) -> Path:
     return workspace.expanduser().resolve() / ".wright" / "mcp.json"
 
 
+def mcp_config_project(path: Path) -> Path | None:
+    """The project whose ``.wright/mcp.json`` this is; None for the user's own file and any other."""
+    path = path.expanduser().resolve()
+    if path.parent.name != ".wright" or path == user_mcp_config_path().resolve():
+        return None
+    return path.parent.parent
+
+
 def mcp_config_paths(workspace: Path) -> list[Path]:
     """User config first; project `.wright/mcp.json` overrides the same server name."""
     return [user_mcp_config_path(), project_mcp_config_path(workspace)]

@@ -93,6 +93,8 @@ def build(options: argparse.Namespace) -> Server:
             raise ValueError("bad thing")
         if name == "pid":
             return [types.TextContent(type="text", text=str(os.getpid()))]
+        if name == "cwd":
+            return [types.TextContent(type="text", text=os.getcwd())]
         if name == "secret":
             return types.CallToolResult(content=[types.TextContent(
                 type="text", text=f"rejected key {os.environ.get('FIXTURE_TOKEN', '')}")], isError=True)

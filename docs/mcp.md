@@ -12,7 +12,7 @@ MCP servers add tools to a session. A local server command runs software on your
 
 ## Project configuration
 
-Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. If connection fails, check executable paths and authentication before retrying.
+Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. A local server from this file runs in the project folder, so `"args": ["./tools/server.py"]` works wherever you started Wright. Servers in `~/.wright/mcp.json` run in the folder Wright was started in; use absolute paths there. If connection fails, check executable paths and authentication before retrying.
 
 ## Slow servers and long calls
 
