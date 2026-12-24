@@ -390,6 +390,15 @@ describe("SessionRail", () => {
     expect(screen.getAllByRole("button", { name: /Other project task/ })).toHaveLength(1);
   });
 
+  it("calls a session whose turn Wright's exit cut off interrupted, not failed", () => {
+    const { container } = render(<SessionRail
+      sessions={[{ session_id: "cut", user_goal: "Cut off", active: false, status: "closed", agent_status: "interrupted" }]}
+      selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open
+    />);
+    expect(screen.getByRole("button", { name: /Cut off/ }).textContent).toContain("Interrupted");
+    expect(container.querySelector(".error, .fail")).toBeNull();
+  });
+
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
   it("orders open and closed sessions together by recency and marks only live or failed ones", () => {

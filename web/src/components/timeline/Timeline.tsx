@@ -122,7 +122,7 @@ export function Timeline({
     >
     <div className="conversation-body">
     <div className="conversation-scroll-pane">
-    <div className="conversation-scroll" ref={scroller} onScroll={onScroll}>
+    <div className="conversation-scroll" data-at-end={stuck || undefined} ref={scroller} onScroll={onScroll}>
     <div className="conversation-main">
     <div className="timeline">
     <TimelineTOC {...toc} />
