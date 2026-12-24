@@ -91,7 +91,10 @@ function grantTitle(grant: Grant): string {
   return parts.filter(Boolean).join(" · ");
 }
 
-const GRANT_LIFETIMES = ["session", "project", "user"] as const;
+const GRANT_LIFETIMES = ["run", "session", "project", "user"] as const;
+
+/** Rules of the command line hold here only, so they are listed here and not in Settings. */
+const LISTED_SCOPES = ["project", "run"];
 
 type RuleAction = { label: string; busy: boolean; run: () => void };
 
@@ -206,10 +209,10 @@ export function PermissionGrants({
   // When Settings is reachable, link global/built-in rules there and list session/project rules here.
   const scopedGrants = onOpenGlobalRules ? grantItems.filter((grant) => grant.lifetime !== "user") : grantItems;
   const scopedPolicy = onOpenGlobalRules
-    ? policyRules.filter((rule) => !rule.locked && rule.scope === "project")
+    ? policyRules.filter((rule) => !rule.locked && LISTED_SCOPES.includes(rule.scope))
     : policyRules;
   const globalCount = grantItems.filter((grant) => grant.lifetime === "user").length
-    + policyRules.filter((rule) => rule.locked || rule.scope !== "project").length;
+    + policyRules.filter((rule) => rule.locked || !LISTED_SCOPES.includes(rule.scope)).length;
   const ordered = GRANT_LIFETIMES.flatMap((lifetime) => scopedGrants.filter((grant) => grant.lifetime === lifetime));
   const asks = scopedPolicy.filter((rule) => rule.effect === "ask");
   const denies = scopedPolicy.filter((rule) => rule.effect === "deny");
@@ -254,7 +257,7 @@ export function PermissionGrants({
           detail={grantDetail(grant)} title={grantTitle(grant)}
           promote={grant.lifetime === "session" && grant.resource_kind !== "shell"
             ? { label: tr("web.permissions.promote"), busy, run: () => void promote(grant) } : undefined}
-          revoke={{
+          revoke={grant.lifetime === "run" ? undefined : {
             label: tr("web.revoke_target", { target: grant.target }),
             busy,
             run: () => void mutate(

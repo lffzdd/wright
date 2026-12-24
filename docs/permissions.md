@@ -33,6 +33,20 @@ In the project, a sandboxed command can change only what an edit could change to
 
 Switching a sandbox session to `bypass` also allows network access for that session: commands, web requests and [websites in the browser](browser.md). Addresses on this computer or in your network are still asked about. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
 
+### Set permissions when you start Wright
+
+These options work with every interface except `--ui headless`:
+
+```bash
+wright --ui tui --permission-mode acceptEdits --add-dir ../shared-lib --allow 'network(api.example.com)' "Use the new client"
+```
+
+- `--permission-mode` sets the mode of new sessions, and of the session you name with `--resume` or `-c`. You can change it afterwards.
+- `--add-dir` lets the agent read and change another folder like the project. Credentials in it stay closed.
+- `--allow` and `--deny` take the same rules as **Settings → Permissions**. `--deny` wins over everything else.
+
+Rules and folders hold in every session of this Wright until it exits, and nothing is saved. All but `--permission-mode` can be repeated. [Scripts](scripting.md#permissions) take the same options.
+
 ### Deleting files
 
 A sandboxed command may delete files in the project without asking, such as `rm -rf build`. Wright still asks before `rm -r` on the whole project, on its `.git` folder, or on a folder that is neither in the project nor temporary. A script can delete files in ways Wright does not see, so keep work you care about in Git. `/rewind` brings back text files up to 1 MB that a command deleted, but not binary files or files Git ignores.

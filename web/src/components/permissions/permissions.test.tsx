@@ -627,3 +627,12 @@ it("lists every subagent of a batch and answers for all of them at once", async 
   fireEvent.click(screen.getByRole("button", { name: /Allow all 2/ }));
   await waitFor(() => expect(respond).toHaveBeenCalledWith("uuid", "allow_once_batch"));
 });
+
+it("lists what the command line allows without offering to revoke it", () => {
+  const added = { ...grants.grants[0], id: "added", source: "run", lifetime: "run", resource_kind: "directory", target: "/library" };
+  render(<PermissionGrants sessionId="s" grants={{ ...grants, grants: [added, ...grants.grants] }} update={() => undefined}
+    onOpenGlobalRules={() => undefined} />);
+  expect(screen.getByText(/Until Wright exits/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Revoke.*\/library/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Revoke.*\/project\/a/ })).toBeTruthy();
+});

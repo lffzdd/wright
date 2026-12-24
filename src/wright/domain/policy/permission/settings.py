@@ -1169,7 +1169,8 @@ class PermissionRule:
     unresolved: bool = False
     legacy_text: str = ""
     id: str = ""
-    lifetime: Literal["session", "project", "user"] = "session"
+    # "run" is never stored: what the command line gives for as long as the process runs.
+    lifetime: Literal["session", "project", "user", "run"] = "session"
     project_id: str = ""
     source: str = "approval"
     root_kind: Literal["absolute", "workspace"] = "absolute"

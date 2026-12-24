@@ -62,6 +62,10 @@ def launch(args: argparse.Namespace) -> None:
         from .interfaces.oneshot import run_once
 
         raise SystemExit(run_once(args))
+    if args.ui != "headless":
+        from .interfaces.start_permissions import start_permissions
+
+        args.start_permissions = start_permissions(args)
     if args.ui == "web":
         try:
             from .interfaces.web.server import run_web

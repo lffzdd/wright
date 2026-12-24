@@ -218,6 +218,8 @@ class PermissionService:
             session_versions.append((ancestor.session_id, revision))
         if run_allow or run_deny:
             settings = replace(settings, allow=[*settings.allow, *run_allow], deny=[*settings.deny, *run_deny])
+        # A folder that was added says where to work, not which commands were confirmed.
+        named = tuple(rule for rule in run_allow if rule.kind != "directory")
         states = tuple(item.snapshot() for item in nodes)
         records = tuple(rule for state in states for rule in state.rules)
         modes = [(state.permission_mode, state.interaction_mode) for state in states]
@@ -255,7 +257,7 @@ class PermissionService:
                 key: [rule.to_persistent() for rule in getattr(settings, key)]
                 for key in ("allow", "deny", "ask")
             },
-            "run_allow": len(run_allow),
+            "run_allow": len(named),
             "session": [rule.to_persistent() for rule in records],
             "mode": mode,
             "execution_mode": session.execution_mode,
@@ -270,7 +272,7 @@ class PermissionService:
         version = hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode()
         ).hexdigest()
-        snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings, run_allow), records, scope, version, mode, interaction, states)
+        snapshot = PermissionSnapshot(PermissionConfiguration.from_settings(settings, named), records, scope, version, mode, interaction, states)
         return snapshot
 
     def rules_without_effect(self, session) -> tuple[str, ...]:
@@ -284,6 +286,13 @@ class PermissionService:
     def temporary_folder(self, session) -> Path | None:
         """The session's own temporary folder, for its prompt."""
         return next((Path(path) for path in self.snapshot(session).scope.temporary), None)
+
+    def added_folders(self, session) -> tuple[tuple[Path, bool], ...]:
+        """Folders outside the project that rules open, and whether for writing, for the session's prompt."""
+        scope = self.snapshot(session).scope
+        return tuple(
+            (folder, folder in scope.writable) for folder in dict.fromkeys(scope.additional) if not folder.is_relative_to(scope.origin)
+        )
 
     def _temporary(self, session, protected) -> tuple[Path, ...]:
         apart = (session.workspace_dir, session.project_root or session.workspace_dir, *map(Path, protected))

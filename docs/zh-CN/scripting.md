@@ -25,7 +25,7 @@ wright -p "按钮为什么显示不全？" --attach screenshot.png --attach src/
 
 `--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
 
-如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--json-schema`、`--max-steps` 和 `--background-wait` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
+如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--add-dir`、`--json-schema`、`--max-steps` 和 `--background-wait` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
 
 ## 权限
 
@@ -56,6 +56,7 @@ wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --all
 - `--allow 'shell(rm *)'` 同时视为确认了 Wright 对这类命令的询问。你自己写的 ask 和 deny 规则仍然有效。
 - `--allow 'network(example.com)'` 让命令可以访问这个主机。
 - `--allow 'outside_sandbox(gh pr view *)'` 让 Agent 能[在沙箱外](permissions.md#在沙箱外运行命令)运行这条命令，可以用你的登录。`shell(...)` 规则不包含这项许可。
+- `--add-dir ../shared-lib` 让 Agent 像对项目一样读写另一个目录。
 - 规则对不上任何工具时，运行不会开始，并提示可能的写法。
 
 工作全部完成后运行才结束，包括后台命令。监听端口的命令算作服务：运行不等它们，结束时把它们停掉。在 Windows 上，Wright 只认得 Agent 写明了端口的服务。

@@ -1261,6 +1261,17 @@ class SessionService:
             }
             return result
 
+    def start_in_mode(self, permission_mode: str) -> None:
+        """Take the mode of the command line, before the session starts to work."""
+        state = self.runtime.session_state
+        previous = state.authorization.permission_mode
+        try:
+            self.runtime.permissions.set_modes(state, permission_mode=permission_mode)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise SessionServiceError(str(exc)) from exc
+        if permission_mode == "bypass" and previous != "bypass":
+            self._grant_project_auto_network(state)
+
     def _grant_project_auto_network(self, state) -> None:
         """Entering bypass in the sandbox also opts this session into network.
 

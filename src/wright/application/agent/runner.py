@@ -146,8 +146,10 @@ class Agent:
         self._project_instructions = project_instructions
         self._read_instructions = read_instructions
         # Captured once: a prompt prefix that changes mid-session loses the provider's cache.
+        permissions = self.tool_dispatcher.permissions
         environment = describe_environment(
-            session_state.workspace_dir, temporary=self.tool_dispatcher.permissions.temporary_folder(session_state),
+            session_state.workspace_dir, temporary=permissions.temporary_folder(session_state),
+            folders=permissions.added_folders(session_state),
         )
         self._prompt_manager = AgentPromptManager(
             session_state,

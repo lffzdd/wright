@@ -103,6 +103,7 @@ from ..execution.directory import DirectoryExecutionCoordinator
 from ..execution.services import RuntimeServices
 from ..lifecycle import LifecycleConfigError
 from ..permission.service import PermissionService
+from ..permission.start import StartPermissions
 from ..session_runtime.events import SessionEvents, session_status
 from ..session_runtime.interaction import RoutedPrompter, UserPrompter
 from ..session_runtime.live_resources import RuntimeResources
@@ -339,7 +340,7 @@ def load_env() -> None:
             os.environ[key] = value
 
 
-def _restore_permissions(project_root: Path, session_state: Session) -> PermissionService:
+def _restore_permissions(project_root: Path, session_state: Session, start: StartPermissions | None) -> PermissionService:
     permissions = local_permission_service(project_root)
     try:
         permissions.restore(session_state, permissions.backend_factory(session_state.workspace_dir, session_state.get_cwd))
@@ -347,6 +348,9 @@ def _restore_permissions(project_root: Path, session_state: Session) -> Permissi
             permissions.set_modes(session_state, permission_mode=permissions.snapshot(session_state).mode)
     except (OSError, ValueError, TypeError) as exc:
         raise RuntimeAssemblyError(f"Could not restore current permissions: {exc}") from exc
+    if start is not None:
+        # Last, so that the mode the session keeps is its own.
+        start.lay_over(session_state)
     return permissions
 
 
@@ -673,7 +677,7 @@ def assemble_runtime(
     except CheckpointError as exc:
         raise RuntimeAssemblyError(f"Could not resume the session: {exc}") from exc
 
-    permissions = _restore_permissions(project_root, session_state)
+    permissions = _restore_permissions(project_root, session_state, config.start)
 
     # An explicit --model wins. Otherwise resuming retains the model selected
     # in that session, falling back to llm.model for new/legacy sessions.

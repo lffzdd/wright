@@ -127,7 +127,9 @@ def ensure_system_prompt(
         "role": "system",
         "content": render_system_prompt(
             prepared, memory, role_instruction, project_instructions,
-            environment=describe_environment(session.workspace_dir, temporary=permissions.temporary_folder(session)),
+            environment=describe_environment(
+                session.workspace_dir, temporary=permissions.temporary_folder(session), folders=permissions.added_folders(session),
+            ),
         ),
     })
 

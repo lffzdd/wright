@@ -205,7 +205,7 @@ def test_the_usage_includes_subagents_and_nothing_from_before(once, monkeypatch)
     assert (usage["prompt_tokens"], usage["completion_tokens"], usage["total_tokens"]) == (300, 20, 320)
 
 
-@pytest.mark.parametrize("argv", [["--output", "json"], ["--permission-mode", "bypass"], ["-p", "x", "--max-steps", "0"]])
+@pytest.mark.parametrize("argv", [["--output", "json"], ["--max-steps", "3"], ["-p", "x", "--max-steps", "0"]])
 def test_options_that_make_no_sense_are_rejected(monkeypatch, argv):
     monkeypatch.setattr(sys, "argv", ["wright", *argv])
     with pytest.raises(SystemExit) as caught:
@@ -303,6 +303,18 @@ def test_rules_of_the_command_line_hold_for_this_run_only(once, tmp_path):
     assert any("Matched a deny rule" in text for text in told)
     assert any("say in your answer what you could not do" in text for text in told)
     assert not list(tmp_path.rglob("*-once.json"))
+
+
+def test_an_added_folder_opens_files_but_confirms_no_command(once, tmp_path):
+    other = tmp_path / "library"
+    other.mkdir()
+    write = {"name": "write", "arguments": {"file": str(other / "b.txt"), "content": "hi\n"}}
+    _code, out, _err, _model = once(
+        "-p", "go", "--output", "json", "--permission-mode", "acceptEdits", "--add-dir", str(other),
+        replies=[response(calls=[write, _shell("rm -rf .git")]), response(content="done")],
+    )
+    assert (other / "b.txt").exists()
+    assert [item["tool"] for item in json.loads(out)["refused"]] == ["shell"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PowerShell commands are not taken apart")

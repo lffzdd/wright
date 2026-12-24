@@ -184,6 +184,7 @@ class SessionDirectory:
             )
         self.capacity = capacity
         self.base_args = base_args or argparse.Namespace()
+        self._opened_any = False
         self.coordinator = coordinator or directory_coordinator()
         self.worktrees = project_worktrees(self.project_root)
         self.checkpoints = project_checkpoints(self.project_root)
@@ -247,7 +248,7 @@ class SessionDirectory:
         llm = settings.llm
         base_model = process_model_name(getattr(self.base_args, "model", None), llm.model)
         try:
-            default_permission_mode = permission_defaults(self.project_root).describe()["mode"]
+            default_permission_mode = self._start_mode() or permission_defaults(self.project_root).describe()["mode"]
         except PermissionDefaultsError:
             # A session would stop on the same file; the composer just shows the usual default.
             default_permission_mode = "default"
@@ -347,6 +348,10 @@ class SessionDirectory:
             )
         except OpenIntentError as exc:
             raise SessionDirectoryError(str(exc), kind=exc.kind) from exc
+        # A saved mode is replaced only in the session that the command line names, which is opened first.
+        base = self.base_args
+        named = not self._opened_any and bool(getattr(base, "resume", None) is not None or getattr(base, "continue_latest", False))
+        self._opened_any = True
         if resume_id is not None and fork:
             resume_id = self.fork(resume_id)
         interactions, publisher = interaction_broker, publisher
@@ -360,11 +365,14 @@ class SessionDirectory:
                     raise _already_open(resume_id)
         found = self._claim_or_join(session_id, new=resume_id is None)
         if isinstance(found, Link):
+            if named:
+                self._refuse_start_options(found)
             return self._attach(found, publisher, interactions, wanted, shown)
         try:
             opened = self._open_here(
                 found, session_id, resuming=resume_id is not None, environment=environment, model=model,
                 workspace=workspace, interaction_broker=interactions, publisher=publisher,
+                mode=self._start_mode() if named or resume_id is None else None,
             )
         except BaseException:
             found.release()
@@ -372,6 +380,23 @@ class SessionDirectory:
         if client_request_id:
             self._remember_request(client_request_id, opened.session_id)
         return opened
+
+    def _start_mode(self) -> str | None:
+        start = getattr(self.base_args, "start_permissions", None)
+        return start.own_mode if start is not None else None
+
+    def _refuse_start_options(self, link: Link) -> None:
+        """The process that runs a session decides what is allowed in it."""
+        start = getattr(self.base_args, "start_permissions", None)
+        # A single run names all of its options that cannot be used, not only these.
+        if start is None or not start.options or start.for_run_only:
+            return
+        link.end()
+        options = ", ".join(start.options)
+        raise coded(
+            SessionDirectoryError(f"{options} cannot be used with a session that is running elsewhere", kind="conflict"),
+            "error.once_session_running", options=options, session_id=link.owner.session_id,
+        )
 
     def _claim_or_join(self, session_id: str, *, new: bool) -> SessionClaim | Link:
         """Become the owner of a session, or a connection to the process that is."""
@@ -498,6 +523,7 @@ class SessionDirectory:
         publisher: EventPublisher | None,
         attached: AttachedSession | None = None,
         unsaved_reply: str = "",
+        mode: str | None = None,
     ) -> OpenSession:
         """Run a session in this process. The caller has its claim, and releases it if this fails.
 
@@ -610,6 +636,8 @@ class SessionDirectory:
                 execution_root=root,
             )
             try:
+                if mode is not None:
+                    opened.service.start_in_mode(mode)
                 opened.service.start()
             except BaseException:
                 shutdown_runtime(runtime)
@@ -671,7 +699,7 @@ class SessionDirectory:
                     return
             context = ProjectContext(project_root=self.project_root, execution_root=root)
             model = (getattr(self.base_args, "model", None) or "").strip() or None
-            config = replace(self._runtime_config(context=context, model=model, resume=None), no_session_persistence=True)
+            config = replace(self._runtime_config(context=context, model=model, resume=None), no_session_persistence=True, start=None)
             runtime = self._assemble(
                 config, project_context=context, prompter=DeniedPrompter(), directory_coordinator=self.coordinator,
             )
@@ -1280,6 +1308,7 @@ class SessionDirectory:
             trust_project_mcp=bool(getattr(base, "trust_project_mcp", False)),
             with_rag=bool(getattr(base, "with_rag", False)),
             mode=str(getattr(base, "mode", "coding") or "coding"),
+            start=getattr(base, "start_permissions", None),
         )
 
     def _rollback_worktree(self, created: bool, context: ProjectContext | None) -> None:

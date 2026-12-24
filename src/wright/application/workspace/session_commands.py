@@ -71,6 +71,8 @@ def close_path(service: Any, path: str) -> dict[str, Any]:
     """Take back what :func:`open_path` authorized."""
     resolved = service.runtime.agent.executor.backend.resolve_path(path).value
     rows = [row for row in opened_paths(service) if row["path"] == resolved and row["lifetime"] == "session"]
+    if not rows and any(row["path"] == resolved and row["lifetime"] == "run" for row in opened_paths(service)):
+        raise coded(SessionServiceError(f"{resolved} was opened with --add-dir"), "error.allow_from_start", path=resolved)
     if not rows:
         raise coded(SessionServiceError(f"{resolved} is not allowed for this session"), "error.allow_unknown", path=resolved)
     for row in rows:

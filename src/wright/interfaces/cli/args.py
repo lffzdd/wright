@@ -38,17 +38,19 @@ def parse_cli_args() -> argparse.Namespace:
     once.add_argument("-p", "--prompt", nargs="?", const="", metavar="TEXT", default=None, help=t("cli.help.prompt"))
     once.add_argument("--output", choices=("text", "json", "stream-json"), default="text", help=t("cli.help.output"))
     once.add_argument("--json-schema", metavar="SCHEMA", default=None, help=t("cli.help.json_schema"))
-    once.add_argument(
-        "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
-        help=t("cli.help.permission_mode"),
-    )
-    once.add_argument("--allow", action="append", default=[], metavar="RULE", help=t("cli.help.allow"))
-    once.add_argument("--deny", action="append", default=[], metavar="RULE", help=t("cli.help.deny"))
     once.add_argument("--max-steps", type=int, default=None, metavar="N", help=t("cli.help.max_steps"))
     once.add_argument(
         "--background-wait", type=float, default=BACKGROUND_WAIT_SECONDS, metavar="SECONDS",
         help=t("cli.help.background_wait"),
     )
+    access = parser.add_argument_group(t("cli.help.access"))
+    access.add_argument(
+        "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
+        help=t("cli.help.permission_mode"),
+    )
+    access.add_argument("--allow", action="append", default=[], metavar="RULE", help=t("cli.help.allow"))
+    access.add_argument("--deny", action="append", default=[], metavar="RULE", help=t("cli.help.deny"))
+    access.add_argument("--add-dir", action="append", default=[], metavar="DIR", help=t("cli.help.add_dir"))
     resume_group = parser.add_mutually_exclusive_group()
     resume_group.add_argument(
         "--resume",
@@ -159,8 +161,10 @@ def parse_cli_args() -> argparse.Namespace:
         parser.error("--max-steps must be at least 1")
     if not args.background_wait >= 0:
         parser.error("--background-wait must be at least 0")
-    if args.prompt is None and (args.output != "text" or args.json_schema is not None or args.permission_mode or args.allow or args.deny or args.max_steps or args.background_wait != BACKGROUND_WAIT_SECONDS):
-        parser.error("--output, --json-schema, --permission-mode, --allow, --deny, --max-steps and --background-wait need --prompt")
+    if args.prompt is None and (args.output != "text" or args.json_schema is not None or args.max_steps or args.background_wait != BACKGROUND_WAIT_SECONDS):
+        parser.error("--output, --json-schema, --max-steps and --background-wait need --prompt")
+    if args.prompt is None and args.ui == "headless" and (args.permission_mode or args.allow or args.deny or args.add_dir):
+        parser.error(t("cli.access_interfaces"))
     if args.fork_session and args.resume is None and not args.continue_latest:
         parser.error(t("cli.fork_needs_resume"))
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:

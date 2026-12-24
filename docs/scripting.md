@@ -25,7 +25,7 @@ wright -p "Why is the button cut off?" --attach screenshot.png --attach src/butt
 
 `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
-If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--json-schema`, `--max-steps` and `--background-wait` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
+If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--add-dir`, `--json-schema`, `--max-steps` and `--background-wait` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
 
 ## Permissions
 
@@ -56,6 +56,7 @@ wright -p "Fix the failing test" --allow edit --allow 'shell(npm test *)' --allo
 - `--allow 'shell(rm *)'` also answers the confirmation that Wright asks for before such commands. Ask and deny rules you wrote yourself still hold.
 - `--allow 'network(example.com)'` lets commands reach that host.
 - `--allow 'outside_sandbox(gh pr view *)'` lets the agent run that command [outside the sandbox](permissions.md#commands-outside-the-sandbox), with your sign-ins. `shell(...)` rules do not allow this.
+- `--add-dir ../shared-lib` lets the agent read and change another folder like the project.
 - A rule that names no tool stops the run before it starts, with the likely spelling.
 
 A run ends when its work is done, commands in the background included. Commands that listen on a port are servers: the run does not wait for them and stops them at the end. On Windows, Wright knows only the servers whose ports the agent named.
