@@ -18,7 +18,9 @@ from wright.application.composition import runtime as composition
 from wright.core import temp_files
 from wright.core.local_ports import port_in_use
 from wright.core.paths import user_permission_settings_path
+from wright.domain.model.llm import UsageRecord
 from wright.domain.model.llm.events import ContentDelta
+from wright.domain.model.session import Session
 from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
 from wright.infrastructure.persistence.session.codec import _serialize_session
@@ -167,6 +169,14 @@ def test_a_saved_session_can_be_continued_with_its_own_counts(once):
     result = json.loads(second)
     assert (result["session_id"], result["answer"], result["steps"]) == (session_id, "2", 1)
     assert any("one" in text for text in model.prompts[0])
+
+
+def test_the_usage_includes_subagents_and_nothing_from_before(once, monkeypatch):
+    totals = iter([UsageRecord(100, 10, 110), UsageRecord(400, 30, 430)])
+    monkeypatch.setattr(Session, "session_usage", lambda _session: next(totals))
+    _code, out, _err, _model = once("-p", "one", "--output", "json", replies=[response(content="1")])
+    usage = json.loads(out)["usage"]
+    assert (usage["prompt_tokens"], usage["completion_tokens"], usage["total_tokens"]) == (300, 20, 320)
 
 
 @pytest.mark.parametrize("argv", [["--output", "json"], ["--permission-mode", "bypass"], ["-p", "x", "--max-steps", "0"]])

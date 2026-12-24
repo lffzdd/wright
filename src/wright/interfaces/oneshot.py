@@ -231,7 +231,7 @@ def _run(
     service.publisher.add_listener(hub.on_event)
     earlier, turns_before = set(state.runs), len(state.turns)
     calls_before = frozenset(state.tool_executions)
-    usage_before = vars(state.total_usage).copy()
+    usage_before = vars(state.session_usage())
     command_id = uuid4().hex
     others = _OtherTurns(state, command_id)
     service.publisher.add_listener(others)
@@ -246,7 +246,7 @@ def _run(
         run for run_id, run in state.runs.items()
         if run_id not in earlier and not run.parent_run_id and (others.runs is None or run_id in others.runs)
     ]
-    usage = {name: value - usage_before[name] for name, value in vars(state.total_usage).items()}
+    usage = {name: value - usage_before[name] for name, value in vars(state.session_usage()).items()}
     result = report_runs(state, runs, state.turns[turns_before:others.turns], usage)
     if interrupted:
         result["status"] = "cancelled"
