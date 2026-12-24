@@ -56,21 +56,6 @@ def _context_ring(tokens: int | None, limit: int | None) -> tuple[str, str, str]
     )
     return compact, detail, "warning" if ratio >= 0.75 else "normal"
 
-def _short_tokens(tokens: int) -> str:
-    return f"{tokens / 1_000:.1f}k" if tokens >= 1_000 else str(tokens)
-
-def duration_text(seconds: float) -> str:
-    minutes, rest = divmod(int(max(0.0, seconds)), 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours}h {minutes:02d}m"
-    return f"{minutes}m {rest:02d}s" if minutes else f"{rest}s"
-
-def usage_line(tokens: int, seconds: float | None = None) -> str:
-    """What stands at the end of a turn."""
-    used = t("tui.usage", tokens=_short_tokens(tokens))
-    return used if seconds is None else f"{duration_text(seconds)}  ·  {used}"
-
 def _task_usage_detail(prompt: int, completion: int, total: int) -> str:
     return (
         "Task usage:\n"

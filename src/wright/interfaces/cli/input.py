@@ -9,6 +9,7 @@ prompt and resumes it afterwards.
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -36,7 +37,7 @@ from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
 from .console_renderer import ConsoleRenderer
 from .main_prompt import main_prompt
-from .prompter import ConsolePrompter
+from .prompter import ConsolePrompter, is_terminal
 from .startup import joined_text
 
 MainInput = Callable[[Any, bool], str | None]
@@ -150,9 +151,9 @@ class CliInputController:
     def settle_queue_prompt(self) -> None:
         """The work is done, perhaps in another window: what is typed from here on does not wait."""
         if self._queue_prompt_open and not self._working:
-            self.interrupt_main_prompt(erase=True)
+            self.interrupt_main_prompt()
 
-    def interrupt_main_prompt(self, *, erase: bool = False) -> None:
+    def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
         app = getattr(session, "app", None)
         if app is None or not getattr(app, "is_running", False):
@@ -160,7 +161,6 @@ class CliInputController:
 
         def leave() -> None:
             try:
-                app.erase_when_done = erase
                 app.exit(result=PROMPT_INTERRUPTED)
             except Exception:  # ptk 的 exit() 在 race 时抛 Exception
                 pass
@@ -365,18 +365,15 @@ class CliInputController:
         if renderer is None:
             return None
         if not queueing:
-            renderer.settle_for_prompt()
             label = t("cli.prompt_idle")
             prompt_text = HTML(
-                f"<b><ansicyan>╭─ {label} </ansicyan></b>\n"
+                f"\n<b><ansicyan>╭─ {label} </ansicyan></b>\n"
                 "<b><ansicyan>╰─❯ </ansicyan></b>"
             )
         else:
-            prompt_text = HTML(f"<b><ansibrightblack>{t('cli.prompt_queued')} ❯ </ansibrightblack></b>")
+            prompt_text = HTML("<b><ansicyan>❯ </ansicyan></b>")
 
         def _abort_if_interaction_pending() -> None:
-            if session is not None:
-                session.app.erase_when_done = False
             hub = self._hub
             if hub is None or not hub.has_pending():
                 return
@@ -392,25 +389,33 @@ class CliInputController:
                 draft, self._draft = self._draft, ""
                 self._queue_prompt_open = queueing
                 try:
-                    val = session.prompt(prompt_text, pre_run=_abort_if_interaction_pending, default=draft)
+                    with renderer.screen.line() as begun:
+                        def pre_run() -> None:
+                            begun()
+                            _abort_if_interaction_pending()
+
+                        val = session.prompt(renderer.screen.above(prompt_text), pre_run=pre_run, default=draft)
                 finally:
                     self._queue_prompt_open = False
             else:
                 val = prompt(prompt_text, pre_run=_abort_if_interaction_pending)
         except KeyboardInterrupt:
-            renderer.show_blank()
             if self._agent_idle.is_set():
                 # The run may have ended while its queue prompt was still open.
                 return "" if queueing else None
             # As in a shell, Ctrl+C ends the work in progress, not the program.
             try:
                 self._service.stop_current(own_command_id())
-                renderer.on_system_notice(t("cli.stopping"))
+                renderer.show_stopping()
             except SessionServiceError as exc:
                 renderer.on_system_notice(error_text(exc))
             return ""
         except EOFError:
-            renderer.show_blank()
+            if self._working and not is_terminal():
+                # The piped input ended, the work it asked for did not.
+                while self._working and not (self._hub is not None and self._hub.has_pending()):
+                    time.sleep(0.05)
+                return ""
             return None
 
         if val is PROMPT_INTERRUPTED:

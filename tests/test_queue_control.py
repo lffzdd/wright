@@ -11,6 +11,7 @@ from tests.test_session_service import _runtime
 from wright.application.session.controls import apply_control, interpret_control
 from wright.application.session.service import SessionService
 from wright.interfaces.cli.input import CliInputController
+from wright.interfaces.cli.screen import Screen
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.tui.app import WrightTUI
@@ -136,7 +137,9 @@ def test_the_console_does_not_call_a_control_queued(busy):
     shown: list[tuple[str, bool]] = []
     controller = CliInputController(
         service=busy.service, agent_idle=threading.Event(),
-        renderer=SimpleNamespace(show_submitted_input=lambda text, queued: shown.append((text, queued))),
+        renderer=SimpleNamespace(
+            show_submitted_input=lambda text, queued: shown.append((text, queued)), screen=Screen(),
+        ),
     )
     for line in ("/cancel 2", "a message"):
         controller._prompt_session = SimpleNamespace(prompt=lambda *_args, line=line, **_kwargs: line)

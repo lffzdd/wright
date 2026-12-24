@@ -572,7 +572,7 @@ def test_a_mode_without_a_value_is_shown(line):
 def _console_input(service, monkeypatch, *lines):
     notices: list[str] = []
     renderer = SimpleNamespace(
-        on_system_notice=notices.append, show_blank=lambda: None, settle_for_prompt=lambda: None,
+        on_system_notice=notices.append, show_stopping=lambda: None,
         show_submitted_input=lambda *_args, **_kwargs: None,
     )
     pending = iter(lines)

@@ -60,6 +60,7 @@ from ..commands import control_text, mcp_waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
+from ..rendering.activity import usage_line
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
@@ -82,7 +83,6 @@ from .format import (
     _context_ring,
     _json_text,
     _task_usage_detail,
-    usage_line,
 )
 from .history_search import HistorySearchModal
 from .messages import (

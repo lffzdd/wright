@@ -138,4 +138,7 @@ def main_prompt(
             buffer.text = edited
             buffer.cursor_position = len(edited)
 
-    return PromptSession(history=_PastPrompts(prompts, pasted_texts) if prompts is not None else None, key_bindings=keys)
+    # Erased when left: the console prints what was sent, and what Wright was doing goes on above the next line.
+    return PromptSession(
+        history=_PastPrompts(prompts, pasted_texts) if prompts is not None else None, key_bindings=keys, erase_when_done=True,
+    )

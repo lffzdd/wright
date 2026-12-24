@@ -18,6 +18,7 @@ from wright.interfaces.cli import prompter as module
 from wright.interfaces.cli.console_renderer import ConsoleRenderer
 from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.cli.prompter import ConsolePrompter
+from wright.interfaces.cli.screen import Screen
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.interaction import InteractionHub
 
@@ -32,7 +33,7 @@ REQUEST = {"tool_name": "write", "subject": "a.py", "choices": CHOICES}
 def terminal(monkeypatch):
     """A prompter reading from a pipe that counts as a person's terminal."""
     set_locale("en")
-    monkeypatch.setattr(module, "_is_terminal", lambda: True)
+    monkeypatch.setattr(module, "is_terminal", lambda: True)
     monkeypatch.setattr(module, "_TYPING_PAUSE", 0.1)
     asking, ask = threading.Event(), module._ask
 
@@ -114,7 +115,7 @@ def test_closed_input_refuses(terminal):
 
 
 def test_without_a_person_an_unclear_answer_refuses_instead_of_asking_again(terminal, monkeypatch):
-    monkeypatch.setattr(module, "_is_terminal", lambda: False)
+    monkeypatch.setattr(module, "is_terminal", lambda: False)
     _type(terminal, "hello\r", "1\r")
     assert terminal.prompter.collect_permission(REQUEST) == "deny"
 
@@ -176,7 +177,7 @@ def test_a_request_keeps_the_message_being_typed(terminal):
 
     from wright.interfaces.interaction import PROMPT_INTERRUPTED
 
-    renderer = SimpleNamespace(settle_for_prompt=lambda: None, show_submitted_input=lambda *_a, **_k: None)
+    renderer = SimpleNamespace(show_submitted_input=lambda *_a, **_k: None, screen=Screen())
     controller = CliInputController(service=None, agent_idle=threading.Event(), renderer=renderer)
     controller._prompt_session = PromptSession()
     _type(terminal, "half a mess", answering=False)
@@ -186,3 +187,21 @@ def test_a_request_keeps_the_message_being_typed(terminal):
     assert time.monotonic() - started < 2
     _type(terminal, "age\r", answering=False)
     assert controller.read_main_input() == "half a message"
+
+
+def test_the_end_of_piped_input_lets_the_work_finish(monkeypatch):
+    monkeypatch.setattr("wright.interfaces.cli.input.is_terminal", lambda: False)
+    def ended(*_args, **_kwargs):
+        raise EOFError
+
+    monkeypatch.setattr("wright.interfaces.cli.input.main_prompt", lambda *_args: None)
+    monkeypatch.setattr("wright.interfaces.cli.input.prompt", ended)
+    closed = threading.Event()
+    service = SimpleNamespace(busy=True, close=lambda **_kwargs: closed.set())
+    idle = threading.Event()
+    controller = CliInputController(service=service, agent_idle=idle, renderer=SimpleNamespace())
+    controller.start()
+    assert not closed.wait(0.4)
+    service.busy = False
+    idle.set()
+    assert closed.wait(2)

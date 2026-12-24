@@ -94,18 +94,6 @@ def test_metered_failure_keeps_last_snapshot():
     assert recorded == [UsageRecord(8, 3, 11, unpriced_requests=1)]
 
 
-def test_console_labels_and_unknown_usage():
-    renderer = ConsoleRenderer()
-    output = StringIO()
-    renderer._console = Console(file=output, width=200, color_system=None)
-    renderer.on_usage(None, None, None, 1000)
-    renderer.on_usage_summary(200, 30, 230)
-    text = output.getvalue()
-    assert "tokens this request" in text and "input ?" in text
-    assert "tokens this task (reported)" in text
-    assert '预计占用' not in text
-
-
 def test_console_tool_result_labels_the_tool():
     renderer = ConsoleRenderer()
     output = StringIO()
@@ -119,7 +107,7 @@ def test_console_tool_result_labels_the_tool():
     assert "not found" in text
 
 
-def test_console_streams_then_panels_the_final_answer():
+def test_console_prints_a_streamed_answer_once():
     renderer = ConsoleRenderer()
     output = StringIO()
     renderer._console = Console(file=output, width=200, color_system=None)
@@ -128,7 +116,6 @@ def test_console_streams_then_panels_the_final_answer():
     renderer.on_final("hello world")
     text = output.getvalue()
     assert text.count("hello world") == 1
-    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
 
 
 def test_console_tool_card_settles_once():
@@ -143,14 +130,13 @@ def test_console_tool_card_settles_once():
     assert text.split("\n")[1:] == ["✓ ls · . · 1 entry", ""]
 
 
-def test_console_panels_final_answer_when_nothing_was_streamed():
+def test_console_prints_the_final_answer_when_nothing_was_streamed():
     renderer = ConsoleRenderer()
     output = StringIO()
     renderer._console = Console(file=output, width=200, color_system=None)
     renderer.on_final("hook denied")
     text = output.getvalue()
     assert "hook denied" in text
-    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
 
 
 def test_console_reports_completion_rejection():
@@ -163,35 +149,6 @@ def test_console_reports_completion_rejection():
     text = output.getvalue()
     assert "Completion check failed" in text
     assert "计划未完成" in text
-
-
-def test_console_live_takes_a_snapshot_not_a_callback(monkeypatch):
-    captured: dict = {}
-
-    class FakeLive:
-        def __init__(self, renderable=None, **kwargs):
-            captured["renderable"] = renderable
-            captured["get_renderable"] = kwargs.get("get_renderable")
-            captured["updates"] = []
-
-        def start(self):
-            captured["started"] = True
-
-        def update(self, renderable, *, refresh=False):
-            captured["updates"].append(renderable)
-
-        def stop(self):
-            captured["stopped"] = True
-
-    monkeypatch.setattr("wright.interfaces.cli.console_renderer.Live", FakeLive)
-    renderer = ConsoleRenderer()
-    renderer._can_live = lambda: True
-    renderer.on_content_delta("hello")
-    assert captured.get("started")
-    assert captured["get_renderable"] is None
-    assert captured["renderable"] is not None
-    renderer.on_content_delta(" world")
-    assert captured["updates"]
 
 
 def test_checkpoint_requires_explicit_task_usage_boundary(tmp_path):

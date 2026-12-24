@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import threading
 import time
-from datetime import datetime, timezone
 from typing import Any
 
 from rich.text import Text
 
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import agent_failure_text, format_issues, t
+from ..rendering.activity import started_at, usage_line
 from ..rendering.contracts import Renderer
-from .format import usage_line
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
@@ -38,17 +37,6 @@ from .view_models import (
     tool_call_name,
     tool_view,
 )
-
-
-def _started_at(value: str) -> float | None:
-    """The monotonic time of a wall-clock one, which may come from another process."""
-    try:
-        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
-    return time.monotonic() - max(0.0, (datetime.now(timezone.utc) - started).total_seconds())
 
 
 class TUIRenderer(Renderer):
@@ -127,7 +115,7 @@ class TUIRenderer(Renderer):
         del session
         turn = view["active_turn"] or {}
         with self._lock:
-            self.turn_started = _started_at(str(turn.get("started_at") or ""))
+            self.turn_started = started_at(str(turn.get("started_at") or ""))
             self.reasoning = str(turn.get("reasoning") or "")
             self.content = str(turn.get("content") or "")
             self.tools = [
@@ -151,7 +139,7 @@ class TUIRenderer(Renderer):
     def on_turn_ended(self, outcome: str) -> None:
         self.turn_started = None
         if outcome == "cancelled":
-            self.on_system_notice(t("tui.stopped"))
+            self.on_system_notice(t("turn.stopped"))
 
     def running_tools(self) -> list[ToolView]:
         """The calls of the model's last reply that have not ended."""

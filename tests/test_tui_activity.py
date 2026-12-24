@@ -7,9 +7,9 @@ import pytest
 
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.domain.model.tool import ToolCall, ToolResult
+from wright.interfaces.rendering.activity import duration_text
 from wright.interfaces.rendering.subscriber import RendererEventSubscriber
 from wright.interfaces.tui.activity import activity_text
-from wright.interfaces.tui.format import duration_text
 from wright.interfaces.tui.renderer import TUIRenderer
 
 
