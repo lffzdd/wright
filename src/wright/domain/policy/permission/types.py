@@ -33,6 +33,8 @@ class PermissionSubject:
     # A hook that judged this call: "allow" or "ask", and why.
     hook_answer: tuple[str, str] = ("", "")
     user_links: Callable[[], tuple[str, ...]] = tuple
+    # The diff of a file edit, from its arguments and the resolved path.
+    proposed_change: Callable[[dict, ExecutionPath], dict | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,8 @@ class PermissionPrompt:
     sandbox_reads_openly: bool = False
     # A push or pull request in structured form; ``preview`` has the same as text.
     publication: Mapping[str, object] | None = None
+    # What a file edit changes: ``diff``, ``additions``, ``deletions``, ``diff_truncated``.
+    change: Mapping[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -207,6 +211,8 @@ class PermissionPrompt:
         }
         if self.publication is not None:
             payload["publication"] = dict(self.publication)
+        if self.change is not None:
+            payload["change"] = dict(self.change)
         if self.reason_code:
             payload["reason_code"] = self.reason_code
             payload["reason_params"] = dict(self.reason_params)

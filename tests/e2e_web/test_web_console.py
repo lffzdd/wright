@@ -168,12 +168,12 @@ def test_regenerating_restores_the_files_the_turn_changed(stack, console):
         ]},
         {"content": "First answer.", "finish_reason": "stop"},
     ])
-    console.send("change files", wait_ms=3500)
-    for _ in range(2):
-        if button := console.page.query_selector(".approval-card button.primary"):
-            button.click()
-            console.page.wait_for_timeout(2500)
-    assert "First answer." in console.timeline()
+    console.send("change files", wait_ms=0)
+    for name in ("hello.txt", "created.txt"):
+        card = console.page.locator(".approval-card", has_text=name)
+        card.locator("button.primary").click()
+        card.wait_for(state="detached")
+    console.page.locator(".timeline").get_by_text("First answer.").wait_for()
     assert "changed" in kept.read_text() and (stack.workspace / "created.txt").exists()
 
     stack.script([{"content": "Second answer.", "finish_reason": "stop"}])
@@ -184,8 +184,8 @@ def test_regenerating_restores_the_files_the_turn_changed(stack, console):
     assert "hello.txt" in text and "created.txt (created since, will be deleted)" in text
     assert dialog.get_by_role("checkbox").is_checked()
     dialog.get_by_role("button", name="Regenerate").click()
-    console.page.wait_for_timeout(3500)
-    assert "Second answer." in console.timeline() and "First answer." not in console.timeline()
+    console.page.locator(".timeline").get_by_text("Second answer.").wait_for()
+    assert "First answer." not in console.timeline()
     assert kept.read_text() == before
     assert not (stack.workspace / "created.txt").exists()
 

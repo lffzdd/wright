@@ -24,6 +24,7 @@ from .common import (
 )
 from .diff import edit_diff
 from .notebook import parse_notebook
+from .proposed import proposed_edit
 
 
 def _line_count(content: str) -> int:
@@ -194,21 +195,15 @@ def edit_file(
         return ToolResult.fail(str(e))
 
 
-def _approval_preview(args: dict) -> dict:
-    edits = args.get("edits")
-    if isinstance(edits, list):
-        blocks = [
-            f"replace:\n{item.get('old_text', '')}\nwith:\n{item.get('new_text', '')}"
-            for item in edits if isinstance(item, dict)
-        ]
-        return {"preview": "\n\n".join(blocks)}
-    return {"preview": "replace:\n" + str(args.get("old_text", "")) + "\nwith:\n" + str(args.get("new_text", ""))}
+def _proposed_change(args: dict, path: Any, runtime: ToolRuntime) -> dict[str, Any] | None:
+    planned = _normalized_edits(args.get("old_text"), args.get("new_text"), bool(args.get("replace_all")), args.get("edits"))
+    return None if isinstance(planned, str) else proposed_edit(planned, path, runtime)
 
 
 edit_file_tool = Tool(
     name="edit",
     roles=ALL_ROLES,
-    approval_details=lambda args, cwd: _approval_preview(args),
+    proposed_change=_proposed_change,
     description=(
         "Replace exact text in an existing file. old_text must occur exactly once "
         "unless replace_all is true, and must not include the N| prefixes from "

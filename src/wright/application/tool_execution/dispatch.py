@@ -474,7 +474,8 @@ class ToolDispatchService:
             self.capabilities.scope.agent_task_id,
         )
         subject = PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
-            lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details)
+            lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details,
+            proposed_change=None if tool.proposed_change is None else lambda arguments, path: tool.proposed_change(arguments, path, runtime))
         try:
             if tool.publication_request is not None:
                 publication = self.permissions.plan_publication(

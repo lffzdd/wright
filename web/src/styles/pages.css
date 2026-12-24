@@ -186,7 +186,7 @@
 
 /* ── .welcome-starter ── */
 .welcome-starter {
-  display: grid; gap: 3px; padding: 14px 14px 13px; text-align: left; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
+  display: grid; align-content: start; gap: 3px; padding: 14px 14px 13px; text-align: left; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
   background: var(--bg-card); color: var(--text-primary);
   transition: border-color var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+from functools import partial
 from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
@@ -12,12 +13,13 @@ from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.execution import ExecutionPath
 from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool_runtime import ToolRuntime
 from wright.domain.policy.permission.resolver import (
     PermissionPolicy,
 )
 from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import PermissionRule, PermissionSettings
-from wright.domain.policy.permission.types import InvocationIdentity
+from wright.domain.policy.permission.types import InvocationIdentity, PermissionSubject
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import write_file_tool
 from wright.infrastructure.tools.web_search import optional_web_search_tools
@@ -52,6 +54,10 @@ class FixturePaths:
         )
 
 
+def _proposed(tool, arguments, path):
+    return tool.proposed_change(arguments, path, ToolRuntime())
+
+
 @patch.object(workflow, "SHELL_READS_OPENLY", True)  # as on macOS and Linux, wherever this runs
 def permission_fixtures() -> dict:
     prompts = {}
@@ -71,7 +77,10 @@ def permission_fixtures() -> dict:
     ):
         result = AuthorizationWorkflow().resolve(
             ToolCall(tool.name, arguments, f"approval-{name}"),
-            tool,
+            PermissionSubject(
+                tool.name, tool.requires_user_interaction, tool.describe_access, lambda _: None, tool.approval_details,
+                proposed_change=partial(_proposed, tool) if tool.proposed_change else None,
+            ),
             backend=FixturePaths(),
             scope=AccessScope(PurePosixPath("/project")),
             identity=InvocationIdentity("session-permission"),

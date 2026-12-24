@@ -19,6 +19,7 @@ import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { PublicationSummary } from "./PublicationSummary";
+import { DiffBody } from "../cards/ToolBodies";
 import { SubagentBadge } from "../timeline/SubagentBadge";
 import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
@@ -26,6 +27,9 @@ import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
   isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
+
+/** Longer changes start folded: the answers should stay in view. */
+const CHANGE_ROWS = 40;
 
 export { DIGIT_ARM_MS, describeChoice, displayPath, quickChoice } from "./approvalChoices";
 
@@ -214,6 +218,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
+        {interaction.change?.diff && <div className="approval-change tool-card-body">
+          <DiffBody text={interaction.change.diff} path={shownTarget} limit={CHANGE_ROWS} />
+        </div>}
+        {interaction.change?.diff_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}
         {interaction.preview && !interaction.publication && <details className="permission-preview approval-preview" open={action === "file_write"}>
           <summary>{tr("web.content_preview")}</summary>
           <pre>{interaction.preview}</pre>

@@ -105,3 +105,8 @@ export function useWorkspaceLayout() {
     openInspector, closeInspector, toggleInspector, applyPreferences,
   };
 }
+
+/** Moves the cursor to the message box once the view has changed. On a phone that also brings up the keyboard. */
+export function focusComposer() {
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+}

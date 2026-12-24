@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from rich.text import Text
@@ -22,6 +23,13 @@ def diff_text(patch: str) -> Text:
     return styled
 
 
+def without_file_names(patch: str) -> str:
+    """The changed lines alone, for a place that has named the file already."""
+    if len(re.findall(r"^--- ", patch, re.MULTILINE)) == 1:
+        return re.sub(r"\A--- .*\n\+\+\+ .*\n", "", patch)
+    return patch
+
+
 def caused_errors_text(data: Any) -> str:
     """The errors an edit caused, as its result lists them."""
     errors = data.get("new_errors") if isinstance(data, dict) else None
@@ -33,4 +41,4 @@ def caused_errors_text(data: Any) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["caused_errors_text", "diff_text"]
+__all__ = ["caused_errors_text", "diff_text", "without_file_names"]

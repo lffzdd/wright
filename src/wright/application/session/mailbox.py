@@ -33,7 +33,7 @@ def decision_record(kind: InteractionKind, answer: Any, payload: dict[str, Any])
 
 
 def audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    hidden = {"preview", "headers", "body", "authorization"}
+    hidden = {"preview", "change", "headers", "body", "authorization"}
     return {key: value for key, value in payload.items() if key not in hidden}
 
 

@@ -19,6 +19,7 @@ from .common import (
     _write_text,
 )
 from .diff import edit_diff
+from .proposed import proposed_write
 
 
 def write_file(
@@ -77,7 +78,7 @@ def write_file(
 write_file_tool = Tool(
     name="write",
     roles=ALL_ROLES,
-    approval_details=lambda args, cwd: {"preview": str(args.get("content", ""))},
+    proposed_change=proposed_write,
     description=(
         "Create or overwrite a workspace file. Creates parent directories. "
         "Overwriting an existing file requires a complete read first. new_errors in the "

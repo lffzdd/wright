@@ -544,6 +544,9 @@ class ConsoleRenderer(Renderer):
             info.append(str(payload.get("tool_name", "")))
             for name, value in request_rows(payload):
                 info.append(f"\n{name}  ", style="bold")
+                if isinstance(value, Text):
+                    info.append("\n")
+                    value = shorten(value, _CHANGE_LINES)
                 info.append(value)
             self._console.print()
             self._console.print(

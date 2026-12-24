@@ -60,3 +60,13 @@ it("stops following when the reader scrolls up", () => {
   fireEvent.scroll(box.node);
   expect(box.node.dataset.stuck).toBe("false");
 });
+
+it("offers the way back only from further up, and once new output makes it far", () => {
+  const box = setup();
+  box.move(520);
+  fireEvent.scroll(box.node);
+  expect(box.node.dataset.stuck).toBe("true");
+  box.resize(1400);
+  expect(box.top()).toBe(520);
+  expect(box.node.dataset.stuck).toBe("false");
+});

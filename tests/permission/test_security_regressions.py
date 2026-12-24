@@ -455,7 +455,7 @@ def test_approval_cancel_deny_and_allow_end_the_dispatch(tmp_path):
     allowed.join(timeout=2)
     assert (workspace / "kept.txt").read_text(encoding="utf-8") == "yes"
     prompt = prompts[-1]
-    assert "yes" in prompt.preview
+    assert "+yes" in prompt.change["diff"]
     assert prompt.reason
     assert "kept.txt" in prompt.grant_summary
     assert prompt.choices[0].scope == "This invocation only"

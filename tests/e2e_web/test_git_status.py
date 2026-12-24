@@ -38,11 +38,11 @@ def test_the_uncommitted_count_follows_tools_commits_and_focus(stack, console):
         ]},
         {"content": "All written.", "finish_reason": "stop", "hold": "after-writes"},
     ])
-    console.send("write three files", wait_ms=2500)
-    for _ in range(3):
-        if button := page.query_selector(".approval-card button.primary"):
-            button.click()
-            page.wait_for_timeout(1000)
+    console.send("write three files", wait_ms=0)
+    for index in range(3):
+        card = page.locator(".approval-card", has_text=f"made{index}.txt")
+        card.locator("button.primary").click()
+        card.wait_for(state="detached")
     # The turn is still running; the number already counts what its tools wrote.
     assert page.get_by_role("button", name="Stop", exact=False).first.is_visible()
     _wait_for(page, "3 uncommitted", "3")

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from ...core.logger import get_logger
 from ...domain.gateway.execution import ExecutionPath, PathResolver
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
 from ...domain.model.tool import ToolAccess, ToolCall
@@ -52,6 +53,7 @@ from ...domain.policy.permission.types import (
 )
 from .review import Review, Reviewer
 
+logger = get_logger(__name__)
 _PREVIEW_LIMIT = 800
 _BATCH_CHOICE = "allow_once_batch"
 
@@ -203,6 +205,7 @@ class AuthorizationWorkflow:
             reason_code=reason_code,
             reason_params=reason_params,
             details=subject.approval_details(arguments, fixed_cwd.value) if subject.approval_details else {},
+            change=_proposed_change(subject, arguments, resolved) if decision == "ask" else None,
             executable=prepared.executable,
             executable_target=prepared.executable_target,
             missing_command_rules=prepared.missing_command_rules,
@@ -453,6 +456,7 @@ class AuthorizationWorkflow:
         reason_code: str = "",
         reason_params: dict[str, str] | None = None,
         details: dict | None = None,
+        change: dict | None = None,
         executable: str = "",
         executable_target: str = "",
         missing_command_rules: tuple[PermissionRule, ...] = (),
@@ -577,6 +581,7 @@ class AuthorizationWorkflow:
             summary_params=_pairs(summary_params),
             preview_truncated=preview_truncated,
             publication=publication,
+            change=change,
             risk_level="elevated" if set(access.risk_flags) & {
                 "deletes_files", "recursive_delete", "moves_files", "modifies_git_state", "mutates_remote_state",
             } else "review",
@@ -687,6 +692,18 @@ def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], 
                     directory, label, lifetime, "directory", ops, record.to_persistent(),
                     whole_project=same(directory) == same(str(scope.origin))))
     return choices
+
+
+def _proposed_change(subject: PermissionSubject, arguments: dict, targets: tuple[ResolvedTarget, ...]) -> dict | None:
+    path = next((item.path for item in targets if item.path is not None), None)
+    if subject.proposed_change is None or path is None:
+        return None
+    try:
+        return subject.proposed_change(arguments, path)
+    except Exception:
+        # The question is still asked; the arguments remain on the call itself.
+        logger.warning("could not show what %s would change", subject.name, exc_info=True)
+        return None
 
 
 def _display_details(details: dict, cwd: str) -> tuple[str, str, str, str, str, bool]:

@@ -212,6 +212,21 @@ const shellInteraction: Interaction = {
 };
 const readyGrants: Grants = { ...grants, sandbox: { available: true, state: "ready", provider: "Windows", platform: "win32" } };
 
+it("shows what a file edit changes as a diff, folding a long one", () => {
+  const rows = Array.from({ length: 80 }, (_, index) => `+added ${index}`).join("\n");
+  const diff = `--- a/a.py\n+++ b/a.py\n@@ -3,1 +3,80 @@\n-old line\n${rows}\n`;
+  const { container } = render(<InteractionCard sessionId="s" interaction={{
+    request_id: "edit", kind: "permission", tool_name: "edit", operation: "file_write", subject: "a.py", choices,
+    change: { diff, additions: 80, deletions: 1, diff_truncated: false },
+  }} respond={vi.fn()} />);
+  expect(container.querySelector(".diff-del .diff-text")?.textContent).toBe("old line");
+  expect(container.querySelector(".diff-del .diff-line-old")?.textContent).toBe("3");
+  expect(container.textContent).not.toContain("added 79");
+  fireEvent.click(container.querySelector(".diff-more")!);
+  expect(container.textContent).toContain("added 79");
+  expect(container.querySelector(".permission-preview")).toBeNull();
+});
+
 it("keeps file target and content separate, including long paths and a shortened preview", () => {
   const path = "/external/" + "long-directory/".repeat(20) + "result.txt";
   const { container } = render(<InteractionCard sessionId="s" interaction={{ request_id: "file", kind: "permission", tool_name: "write", operation: "file_write", subject: path, targets: [path, path], preview: "new file content", preview_truncated: true, choices }} respond={vi.fn()} />);

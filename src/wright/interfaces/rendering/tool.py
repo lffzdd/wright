@@ -15,7 +15,7 @@ from rich.text import Text
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..i18n import t
-from .diff import caused_errors_text, diff_text
+from .diff import caused_errors_text, diff_text, without_file_names
 
 _PATH_ARGUMENTS = ("path", "file_path", "file", "directory")
 _QUERY_ARGUMENTS = ("query", "pattern")
@@ -103,10 +103,7 @@ def _change(data: Any, display: dict[str, Any]) -> Outcome:
     patch = display["diff"]
     if not patch.strip():
         return Outcome(summary=t("tool.no_changes"))
-    # The title names the file, so the two lines that name it again can go.
-    if len(re.findall(r"^--- ", patch, re.MULTILINE)) == 1:
-        patch = re.sub(r"\A--- .*\n\+\+\+ .*\n", "", patch)
-    detail = diff_text(patch)
+    detail = diff_text(without_file_names(patch))
     if caused := caused_errors_text(data):
         detail.append(caused, style="red")
     added, removed = display.get("additions"), display.get("deletions")

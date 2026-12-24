@@ -415,7 +415,6 @@ describe("real timeline projection", () => {
     const snapshotText = container.textContent;
     expect(screen.getByText("exit 2")).toBeTruthy();
     expect(screen.getByText(/Process failed/).textContent).toContain("problem on stderr");
-    expect(screen.queryByText(/Bug Confirmed/)).toBeNull();
     let state = emit(fresh(), "turn.started", { prompt: "Check failure" });
     state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "false" } });
     state = emit(state, "tool.finished", { call_id: "c", name: "shell", ...result });

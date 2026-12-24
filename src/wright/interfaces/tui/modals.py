@@ -6,6 +6,7 @@ import time
 from collections.abc import Sequence
 from typing import Any, ClassVar
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
@@ -25,7 +26,7 @@ from ..rendering.permission import (
 
 PERMISSION_FIELDS = (
     "tool_name", "subject", "risk_flags", "reason", "targets", "choices", "principal", "operation",
-    "grant_summary", "preview", "cwd", "command", "http_method", "http_target", "shell_note",
+    "grant_summary", "preview", "change", "cwd", "command", "http_method", "http_target", "shell_note",
     "execution_mode", "reason_code", "reason_params", "summary_code", "summary_params", "publication",
 )
 # Enter counts as an answer only after this long without a key: a request may
@@ -68,7 +69,8 @@ class PermissionModal(ModalScreen[str]):
             with VerticalScroll(classes="dialog-details", can_focus=False):
                 for name, value in request_rows(self.request):
                     gap = "\n" if "\n" in value else "  "
-                    yield Static(Content.assemble((name, "#c4a35a"), gap, value))
+                    shown = Content.from_rich_text(value) if isinstance(value, Text) else value
+                    yield Static(Content.assemble((name, "#c4a35a"), gap, shown))
                 for choice in self.choices:
                     if _has_tasks(choice):
                         label, scope, _ = choice_text(choice)

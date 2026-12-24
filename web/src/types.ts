@@ -201,6 +201,8 @@ export type Interaction = {
   grant_summary?: string;
   preview?: string;
   preview_truncated?: boolean;
+  /** What a file edit is going to change. */
+  change?: { diff?: string; additions?: number; deletions?: number; diff_truncated?: boolean };
   risk_level?: "review" | "elevated";
   cwd?: string;
   command?: string;

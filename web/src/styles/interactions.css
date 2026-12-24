@@ -77,6 +77,8 @@ html.light .permission-preview {
   background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--bg-card);
   box-shadow: var(--shadow-md); font-size: var(--text-sm); line-height: 1.5;
 }
+/* A change is what the answer depends on, so it gets more of the window. */
+.approval-card:has(.approval-change) { max-height: min(60vh, 560px); }
 .approval-card.elevated { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: linear-gradient(color-mix(in srgb, var(--danger) 6%, transparent), color-mix(in srgb, var(--danger) 6%, transparent)), var(--bg-card); }
 
 /* ── .approval-head ── */
@@ -166,6 +168,7 @@ html.light .permission-preview {
 .approval-publication pre { margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 12.5px/1.55 var(--font-mono); }
 .approval-copy { flex: 0 0 auto; color: var(--text-muted); }
 .approval-meta { margin: -4px 0 0; color: var(--text-muted); font-family: var(--font-mono); overflow-wrap: anywhere; font-size: var(--text-xs); }
+.approval-change { min-height: 96px; overflow: auto; }
 .approval-preview pre { max-height: 160px; overflow: auto; }
 .approval-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 

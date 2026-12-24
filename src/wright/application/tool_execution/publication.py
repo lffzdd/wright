@@ -26,7 +26,8 @@ def publication_subject(tool: Tool, arguments: dict, publication: Publication) -
 
     details = {"publication": publication.to_display(), "preview": publication_text(publication)}
     return PermissionSubject(
-        tool.name, tool.requires_user_interaction, lambda _args: resolved, validate, lambda _args, _cwd: details, publication,
+        tool.name, tool.requires_user_interaction, lambda _args: resolved, validate, lambda _args, _cwd: details,
+        publication=publication,
     )
 
 

@@ -67,10 +67,10 @@ function lineRange(source: Record<string, unknown> | null | undefined) {
 }
 
 /** The call's argument in the header: the command, or the pattern and path it worked on. */
-function ToolArg({ family, name, command, pattern, path }: {
-  family: string; name: string; command: string; pattern: string; path: string;
+function ToolArg({ family, command, pattern, path }: {
+  family: string; command: string; pattern: string; path: string;
 }) {
-  if (family === "shell") return <span className="tool-arg mono" title={command || name}>{command || name}</span>;
+  if (family === "shell") return command ? <span className="tool-arg mono" title={command}>{command}</span> : null;
   if (!pattern && !path) return null;
   return <span className="tool-arg mono" title={[pattern, path].filter(Boolean).join(" ")}>
     {pattern}{pattern && path ? <span className="tool-arg-dim"> {path}</span> : path}
@@ -180,8 +180,7 @@ export const ToolCard = memo(function ToolCard({
   }
   if (readRange) metaParts.push(tr("web.n_lines", { count: readRange.end - readRange.start + 1 }));
   if (code !== null && code !== 0) {
-    const note = testFailed ? ` (${tr("web.bug_confirmed")})` : "";
-    metaParts.push(<span className="edit-del">exit {code}{note}</span>);
+    metaParts.push(<span className="edit-del">exit {code}</span>);
   }
   if (typeof duration === "number") metaParts.push(formatDuration(duration));
   const view: ToolView = {
@@ -196,7 +195,7 @@ export const ToolCard = memo(function ToolCard({
         onClick={() => setToggled(!(toggled ?? open))}>
         <span className="tool-ic" aria-hidden="true"><Icon size={14} /></span>
         <span className="tool-name">{toolLabel(name)}</span>
-        <ToolArg family={family} name={name} command={command} pattern={pattern} path={path} />
+        <ToolArg family={family} command={command} pattern={pattern} path={path} />
         <span className="tool-meta">
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           <ApprovalTag approval={approval} audit={audit} />

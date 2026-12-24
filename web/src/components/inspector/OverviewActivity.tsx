@@ -4,7 +4,7 @@ import {
 import { useT } from "../../i18n";
 import type { ShellCall } from "../cards/ToolCard";
 import { CommandMeta, CommandOutput } from "../terminal/AgentCommands";
-import { callDuration, callFailed, callRunning } from "../terminal/agentCalls";
+import { callDuration, callFailed, callRunning, callWaiting } from "../terminal/agentCalls";
 import { SubagentGlyph } from "../timeline/SubagentGlyph";
 import { subagentTitle, type SubagentInfo } from "../timeline/subagentIndex";
 import {
@@ -82,11 +82,13 @@ export function SubagentActivity({ agents, scroll, onOpen, locate }: {
 }
 
 function commandTone(call: ShellCall): SubagentTone {
+  if (callWaiting(call)) return "warn";
   if (callRunning(call)) return "running";
   return callFailed(call) ? "failed" : "ok";
 }
 
 function commandStatus(call: ShellCall, tr: ReturnType<typeof useT>): string {
+  if (callWaiting(call)) return tr("web.subagent.status.waiting");
   if (callRunning(call)) return tr("web.status.running");
   if (call.refused) return tr("web.tool_denied");
   if (!callFailed(call)) return callDuration(call) || tr("web.status.completed");
@@ -112,7 +114,7 @@ export function CommandActivity({ calls, onFix, locate }: {
   const tr = useT();
   const [opened, setOpened] = useState<string | null>(null);
   return <ActivityCard label={tr("web.overview.commands")} count={calls.length} running={calls.filter(callRunning).length}>
-    {runningFirst(calls, callRunning).map((call) => {
+    {runningFirst(calls, (call) => callWaiting(call) || callRunning(call)).map((call) => {
       const open = opened === call.callId;
       return <div key={call.callId}>
         <ActivityRow tone={commandTone(call)} status={commandStatus(call, tr)} code title={call.command}

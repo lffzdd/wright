@@ -6,7 +6,10 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from rich.text import Text
+
 from ..i18n import present, t
+from .diff import diff_text, without_file_names
 from .publication import publication_lines
 
 
@@ -146,7 +149,7 @@ _RISKS = frozenset({
 })
 
 
-def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
+def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     """Name and value of what helps to answer; the answers themselves say what they allow.
 
     What is about to happen comes first, because a small window cuts the end off.
@@ -165,12 +168,16 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
     risks = [flag for flag in dict.fromkeys(payload.get("risk_flags") or ()) if flag in _RISKS]
     targets = "; ".join(str(target) for target in payload.get("targets") or ())
     publication = payload.get("publication")
-    preview = publication_lines(publication) if publication else text.get("preview", "")
+    preview: str | Text = publication_lines(publication) if publication else text.get("preview", "")
+    change = payload.get("change")
+    if isinstance(change, dict) and change.get("diff"):
+        preview = diff_text(without_file_names(str(change["diff"])))
+        preview.rstrip()
     rows = [
         ("permission.subject", subject if subject != command else ""),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
-        ("permission.preview", preview),
+        ("permission.change" if isinstance(preview, Text) else "permission.preview", preview),
         ("permission.directory", "" if boundary else cwd),
         ("permission.reason", present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
         ("permission.grant", grant),

@@ -22,7 +22,7 @@ import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
 import { useSettingsDialog } from "./app/useSettingsDialog";
 import { useTurnCancel } from "./app/useTurnCancel";
-import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
+import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
@@ -117,7 +117,7 @@ export default function App() {
   const cancelTurn = useTurnCancel(sendCommand);
 
   const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
-  const startDraft = () => { setPage(null); list.showDraft(); setState(null); };
+  const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
 
   useGlobalShortcuts({
     overrides: ui.shortcuts,
@@ -197,7 +197,7 @@ export default function App() {
     if (!selected) return;
     updateDraft(selected, patch);
     if (compactViewport) closeInspector();
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+    focusComposer();
   };
   const appendPrompt = (text: string) => toComposer((current) => ({
     ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,

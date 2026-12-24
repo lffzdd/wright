@@ -3,7 +3,9 @@ import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
 import { isShellItem, shellCallFromTimeline, type ShellCall } from "../cards/ToolCard";
 
-export const callRunning = (call: ShellCall) => call.phase === "running";
+export const callRunning = (call: ShellCall) => call.phase === "running" || call.phase === "planned";
+/** Waiting for the person to allow it. */
+export const callWaiting = (call: ShellCall) => call.phase === "awaiting_approval";
 export const callFailed = (call: ShellCall) => call.phase === "failed" || (call.code !== null && call.code !== 0);
 
 export function callDuration({ durationMs: ms }: ShellCall): string {

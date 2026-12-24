@@ -4,12 +4,13 @@ import type { ShellCall } from "../cards/ToolCard";
 import { copyText } from "../../app/browser";
 import { Icon } from "../ui/Icon";
 import { SegmentedControl } from "../ui/SegmentedControl";
-import { callDuration, callFailed, callRunning } from "./agentCalls";
+import { callDuration, callFailed, callRunning, callWaiting } from "./agentCalls";
 
 type Filter = "all" | "failed";
 
 function StatusIcon({ call }: { call: ShellCall }) {
   if (callRunning(call)) return <span className="agent-command-spin" aria-hidden="true" />;
+  if (callWaiting(call)) return <Icon name="shield" size={13} />;
   return <Icon name={callFailed(call) ? "alert" : "check"} size={13} />;
 }
 
@@ -23,6 +24,7 @@ type Actions = {
 export function CommandMeta({ call, onShow, onRun, onFix }: Actions & { call: ShellCall }) {
   const tr = useT();
   return <div className="agent-command-meta">
+    {callWaiting(call) && <span>{tr("web.subagent.status.waiting")}</span>}
     {call.refused && <span className="agent-command-code err">{tr("web.tool_denied")}</span>}
     {call.code !== null && <span className={`agent-command-code ${call.code === 0 ? "ok" : "err"}`}>
       {tr("web.exit_code", { code: call.code })}</span>}
@@ -53,7 +55,7 @@ function CommandRow({ call, open, onToggle, ...actions }: Actions & {
 }) {
   const tr = useT();
   let state = callFailed(call) ? "err" : "ok";
-  if (callRunning(call)) state = "run";
+  if (callRunning(call) || callWaiting(call)) state = "run";
   return <li className={`agent-command ${state}${open ? " open" : ""}`}>
     <button type="button" className="agent-command-title" aria-expanded={open} onClick={onToggle}>
       <span className="agent-command-status"><StatusIcon call={call} /></span>

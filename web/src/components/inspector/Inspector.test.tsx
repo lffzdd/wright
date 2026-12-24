@@ -540,6 +540,15 @@ describe("Inspector overview activity", () => {
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-2" });
   });
 
+  it("says that a command waits for approval instead of calling it done", () => {
+    const state = view();
+    state.timeline = [{ ...shell(1, 0), phase: "awaiting_approval", result: null, output: "", duration_ms: null },
+      shell(2, 0)] as unknown as ViewState["timeline"];
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} />);
+    expect(names("Shell commands")).toEqual(["step 1", "step 2"]);
+    expect(screen.getByRole("button", { name: /step 1.*Waiting for approval/ })).toBeTruthy();
+  });
+
   it("locates a nested subagent at the card of the one the session started", () => {
     const state = view();
     state.subagents = [

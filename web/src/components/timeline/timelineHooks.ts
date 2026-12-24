@@ -29,6 +29,11 @@ export function useEntrance(sessionId: string) {
 /** Values that grow the conversation: history and timeline lengths, the live reply, reasoning and tools. */
 type Growth = { history: number; content?: string; reasoning?: string; tools?: number; timeline?: number };
 
+/** How far from the end the button back to it appears. */
+const JUMP_FROM = 160;
+/** Close to the end the way back is short, and the button would cover the answers of a card there. */
+const nearEnd = (node: HTMLElement) => node.scrollHeight - node.scrollTop - node.clientHeight < JUMP_FROM;
+
 /**
  * Keeps the conversation pinned to the bottom while new output arrives, until
  * the reader scrolls up or jumps elsewhere. A change in any `growth` value
@@ -71,7 +76,7 @@ export function useStickyScroll(
     lastTop.current = node.scrollTop;
     if (near) stick.current = true;
     else if (movedUp) stick.current = false;
-    setStuck(stick.current);
+    setStuck(stick.current || nearEnd(node));
     if (restore) {
       try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
     }
@@ -94,6 +99,7 @@ export function useStickyScroll(
     if (!node || !content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (stick.current) pin();
+      else setStuck(nearEnd(node));
     });
     observer.observe(content);
     // The approval dock takes height from the scroller, not from its content.
