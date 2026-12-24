@@ -14,6 +14,8 @@ from ... import __version__
 from ...application.composition.runtime_config import RuntimeConfig
 from ..i18n import t
 
+BACKGROUND_WAIT_SECONDS = 600.0
+
 
 def parse_cli_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=t("cli.help.description"))
@@ -38,6 +40,10 @@ def parse_cli_args() -> argparse.Namespace:
     once.add_argument("--allow", action="append", default=[], metavar="RULE", help=t("cli.help.allow"))
     once.add_argument("--deny", action="append", default=[], metavar="RULE", help=t("cli.help.deny"))
     once.add_argument("--max-steps", type=int, default=None, metavar="N", help=t("cli.help.max_steps"))
+    once.add_argument(
+        "--background-wait", type=float, default=BACKGROUND_WAIT_SECONDS, metavar="SECONDS",
+        help=t("cli.help.background_wait"),
+    )
     resume_group = parser.add_mutually_exclusive_group()
     resume_group.add_argument(
         "--resume",
@@ -144,8 +150,10 @@ def parse_cli_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.max_steps is not None and args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
-    if args.prompt is None and (args.output != "text" or args.json_schema is not None or args.permission_mode or args.allow or args.deny or args.max_steps):
-        parser.error("--output, --json-schema, --permission-mode, --allow, --deny and --max-steps need --prompt")
+    if not args.background_wait >= 0:
+        parser.error("--background-wait must be at least 0")
+    if args.prompt is None and (args.output != "text" or args.json_schema is not None or args.permission_mode or args.allow or args.deny or args.max_steps or args.background_wait != BACKGROUND_WAIT_SECONDS):
+        parser.error("--output, --json-schema, --permission-mode, --allow, --deny, --max-steps and --background-wait need --prompt")
     if args.fork_session and args.resume is None and not args.continue_latest:
         parser.error(t("cli.fork_needs_resume"))
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:

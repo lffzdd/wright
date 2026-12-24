@@ -1346,13 +1346,30 @@ class SessionService:
         Such a session is fully described by its checkpoint, so the host may
         close it to make room and reopen it later without losing anything.
         """
-        return self._is_idle(servers_count=True)
+        commands = self._running_commands()
+        return self._is_idle() and not (commands is not None and commands.has_live())
 
     def is_finished(self) -> bool:
         """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
-        return self._is_idle(servers_count=False)
+        return self._is_idle() and not self.unfinished_commands()
 
-    def _is_idle(self, *, servers_count: bool) -> bool:
+    def waits_only_for_commands(self) -> bool:
+        """Nothing but commands in the background can still bring this session a turn."""
+        return self._is_idle() and bool(self.unfinished_commands())
+
+    def unfinished_commands(self) -> list[str]:
+        """Commands running in the background that may end by themselves."""
+        commands = self._running_commands()
+        return commands.unfinished() if commands is not None else []
+
+    def _running_commands(self) -> Any:
+        """The command service, or None for a session that has ended."""
+        if self.runner.state not in {"new", "running"}:
+            return None
+        return getattr(getattr(self.runtime, "runtime_resources", None), "commands", None)
+
+    def _is_idle(self) -> bool:
+        """Idle as far as turns, messages and subagents go; commands are not looked at."""
         if self.runner.state not in {"new", "running"}:
             return True
         if self._execution("open")[0] != "idle":
@@ -1360,11 +1377,6 @@ class SessionService:
         with self._lock:
             if self._queued or self._active_command:
                 return False
-        resources = getattr(self.runtime, "runtime_resources", None)
-        commands = getattr(resources, "commands", None)
-        has_live = getattr(commands, "has_live", None)
-        if callable(has_live) and (has_live() if servers_count else has_live(servers=False)):
-            return False
         plane = getattr(self.runtime.session_state, "control_plane", None)
         live_tasks = getattr(plane, "has_live_tasks", None)
         if callable(live_tasks) and live_tasks():

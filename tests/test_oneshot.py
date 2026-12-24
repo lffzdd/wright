@@ -13,7 +13,7 @@ import pytest
 
 from tests.model_helpers import use_local_provider
 from tests.responses import event, response
-from tests.runtime_helpers import free_port
+from tests.runtime_helpers import free_port, posix_only
 from wright.application.composition import runtime as composition
 from wright.core import temp_files
 from wright.core.local_ports import port_in_use
@@ -402,6 +402,48 @@ def test_a_server_the_run_started_does_not_keep_it_open(once):
     assert (code, out) == (0, "It works.\n") and time.monotonic() - started < 20
     assert f"http://localhost:{port}" in results[0], results[0]
     assert not port_in_use(port)
+
+
+@posix_only
+def test_a_server_whose_port_was_not_named_does_not_keep_the_run_open(once):
+    port = free_port()
+    python = shlex.quote(str(Path(sys._base_executable).resolve()))
+    serve = {"name": "shell", "arguments": {
+        "command": f"sleep 1; {python} -m http.server --bind 127.0.0.1 {port}; true", "run_in_background": True,
+    }}
+    started = time.monotonic()
+    code, out, _err, _model = once(
+        "-p", "start it", "--permission-mode", "bypass", "--output", "json",
+        replies=[response(calls=[serve]), response(content="It runs.")],
+    )
+    result = json.loads(out)
+    assert (code, result["answer"], result["unfinished"]) == (0, "It runs.", [])
+    assert time.monotonic() - started < 20
+    assert not port_in_use(port)
+
+
+@posix_only
+def test_a_command_that_never_ends_is_stopped_after_the_wait(once):
+    watch = {"name": "shell", "arguments": {"command": "tail -f /dev/null", "run_in_background": True}}
+    started = time.monotonic()
+    code, out, err, _model = once(
+        "-p", "watch", "--permission-mode", "bypass", "--background-wait", "1",
+        replies=[response(calls=[watch]), response(content="Watching.")],
+    )
+    assert (code, out) == (0, "Watching.\n") and "tail -f /dev/null" in err
+    assert time.monotonic() - started < 20
+
+
+@posix_only
+def test_the_result_of_a_command_in_the_background_is_waited_for(once):
+    build = {"name": "shell", "arguments": {"command": "sleep 2; echo built", "run_in_background": True}}
+    code, out, _err, model = once(
+        "-p", "build", "--permission-mode", "bypass", "--output", "json",
+        replies=[response(calls=[build]), response(content="Started."), response(content="It is built.")],
+    )
+    result = json.loads(out)
+    assert code == 0 and "It is built." in result["answer"] and result["unfinished"] == []
+    assert not model.replies
 
 
 def test_a_command_that_does_not_exist_is_not_sent_to_the_model(once):

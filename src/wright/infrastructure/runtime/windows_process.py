@@ -54,6 +54,9 @@ class WindowsProcessHandle:
             raise subprocess.TimeoutExpired("sandbox", timeout)
         return self.poll()
 
+    def listens(self):
+        return False
+
     def group_alive(self):
         with self._lock:
             alive = bool(self.job and native.job_active(self.job))

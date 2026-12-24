@@ -107,6 +107,30 @@ def run_script(sandbox, body, *, online=False, timeout=20, egress=None, handle_o
         handle.terminate(grace_seconds=0)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not tell which ports a command listens on")
+@pytest.mark.parametrize("serves", [True, False])
+def test_a_command_that_listens_is_known_to_be_a_server(sandbox, serves):
+    backend, _, workspace, *_ = sandbox
+    # Beside a grant that lets it listen; the sandbox's own relay must not count for either.
+    backend._local_servers = lambda: True
+    handle = start_script(sandbox, f"""import pathlib, socket, time
+server = socket.socket()
+server.bind(("127.0.0.1", 0))
+{"server.listen()" if serves else ""}
+pathlib.Path("ready").touch()
+time.sleep(60)
+""", egress=AllowHosts())
+    try:
+        deadline = time.monotonic() + 20
+        while not (workspace / "ready").exists():
+            assert time.monotonic() < deadline and handle.poll() is None, handle.read_output(65536)
+            time.sleep(0.05)
+        assert handle.listens() is serves
+    finally:
+        assert handle.terminate(grace_seconds=0)
+    assert not handle.listens()
+
+
 @pytest.mark.parametrize("resource", ["outside", "protected", "readonly"])
 def test_reads_and_writes_obey_native_boundaries(sandbox, resource):
     _, _, workspace, outside, protected, readonly = sandbox

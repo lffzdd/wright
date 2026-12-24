@@ -521,6 +521,12 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：有 Windows 11 或 Linux 桌面时，各复制一张截图和一个图片文件试一遍
 - 相关：`src/wright/infrastructure/runtime/clipboard.py`
 
+### `wright -p` 在 Windows 上只认得写明了端口的服务
+- 现状：macOS 和 Linux 上，命令只要监听端口就算服务，`-p` 不等它结束。Windows 上 Agent 没写 `ports` 的服务要等到 `--background-wait`（默认 10 分钟）才停
+- 为什么没做：要用 `GetExtendedTcpTable` 按作业里的进程查端口，本机没有 Windows 可以验证
+- 什么时候做：有 Windows 机器可以调试，或有人反映 `-p` 在 Windows 上迟迟不退出时
+- 相关：`src/wright/infrastructure/runtime/listeners.py`、`windows_process.py` 的 `listens`
+
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

@@ -10,7 +10,7 @@ wright -p "用什么命令运行测试？只回答命令。"
 
 用 `-p -` 从标准输入读取提示。`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
 
-如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--json-schema` 和 `--max-steps` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
+如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--json-schema`、`--max-steps` 和 `--background-wait` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
 
 ## 权限
 
@@ -42,11 +42,13 @@ wright -p "修好失败的测试" --allow edit --allow 'shell(npm test *)' --all
 - `--allow 'network(example.com)'` 让命令可以访问这个主机。
 - 规则对不上任何工具时，运行不会开始，并提示可能的写法。
 
-工作全部完成后运行才结束，包括后台命令。Agent 为检查而启动的服务会在那时停掉。
+工作全部完成后运行才结束，包括后台命令。监听端口的命令算作服务：运行不等它们，结束时把它们停掉。在 Windows 上，Wright 只认得 Agent 写明了端口的服务。
+
+有些命令永远不会结束，例如监视文件变化的命令。Agent 做完后，运行最多再等后台命令 10 分钟，然后停掉它们，并在标准错误里列出。用 `--background-wait` 指定别的秒数，0 表示不等。
 
 ## 读取结果
 
-`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）和 `refused`。被 `auto` 的审查模型拦下的条目还带有 `reason`。
+`--output json` 输出一个 JSON 对象，包含 `status`、`answer`、`error`、`error_code`、`session_id`、`steps`、`seconds`、`usage`、`changes`（本会话和它的子 Agent 改过的文件）、`unfinished`（仍在后台运行时被停掉的命令）和 `refused`。被 `auto` 的审查模型拦下的条目还带有 `reason`。
 
 `error` 是给人看的说明，使用界面语言。脚本请检查固定不变的 `error_code`，例如 `error.key_refused`、`error.model_unreachable` 或 `error.session_not_found`。其他错误的 `error_code` 为空。
 

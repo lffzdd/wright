@@ -29,7 +29,7 @@ from ..domain.model.session.authorization import SessionAuthorization
 from ..domain.policy.permission.rule_names import rule_for_run
 from ..domain.policy.permission.settings import PermissionRule
 from ..domain.policy.verifier import submitted_result
-from .cli.args import runtime_config_from_args
+from .cli.args import BACKGROUND_WAIT_SECONDS, runtime_config_from_args
 from .cli.startup import open_error_text
 from .command_names import unknown_session_command
 from .i18n import present, queue_text, t
@@ -182,6 +182,7 @@ def run_once(args: argparse.Namespace) -> int:
     finally:
         if directory is not None:
             directory.shutdown()
+    result.setdefault("unfinished", [])
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
@@ -236,9 +237,9 @@ def _run(
     others = _OtherTurns(state, command_id)
     service.publisher.add_listener(others)
     service.submit(prompt, command_id, references=[])
-    interrupted = False
+    interrupted, unfinished = False, []
     try:
-        _wait(service)
+        unfinished = _wait(service, args.background_wait)
     except KeyboardInterrupt:
         interrupted = True
         service.stop_all()
@@ -248,6 +249,7 @@ def _run(
     ]
     usage = {name: value - usage_before[name] for name, value in vars(state.session_usage()).items()}
     result = report_runs(state, runs, state.turns[turns_before:others.turns], usage)
+    result["unfinished"] = unfinished
     if interrupted:
         result["status"] = "cancelled"
     if args.json_schema is not None:
@@ -273,6 +275,7 @@ def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> 
         flag for flag, value in (
             ("--model", args.model), ("--json-schema", args.json_schema), ("--permission-mode", args.permission_mode),
             ("--allow", args.allow), ("--deny", args.deny), ("--max-steps", args.max_steps),
+            ("--background-wait", args.background_wait != BACKGROUND_WAIT_SECONDS),
         ) if value
     ]
     if refused:
@@ -394,14 +397,26 @@ def _allow_for_this_run(
     state.authorization.bind_parent(SessionAuthorization(f"{state.session_id}-once", permission_mode=mode, overlay=True, run_allow=allow, run_deny=deny))
 
 
-def _wait(service: Any) -> None:
-    idle_since = None
+def _wait(service: Any, background_seconds: float) -> list[str]:
+    """Wait for the end of the work, and return the commands that were not waited for any longer.
+
+    Some commands never end, such as one that watches files. The time starts again
+    with every turn, so work the agent follows up on is not cut off.
+    """
+    idle_since = commands_since = None
     while idle_since is None or time.monotonic() - idle_since < _SETTLE_SECONDS:
         time.sleep(_POLL_SECONDS)
         if not service.is_finished():
             idle_since = None
         elif idle_since is None:
             idle_since = time.monotonic()
+        if not service.waits_only_for_commands():
+            commands_since = None
+        elif commands_since is None:
+            commands_since = time.monotonic()
+        elif time.monotonic() - commands_since >= max(background_seconds, _SETTLE_SECONDS):
+            return service.unfinished_commands()
+    return []
 
 
 def _print(result: dict[str, Any], output: str) -> None:
@@ -415,6 +430,8 @@ def _print(result: dict[str, Any], output: str) -> None:
         print(result["answer"])
     if result["error"]:
         print(t("cli.once.failed", error=result["error"]), file=sys.stderr)
+    for command in result["unfinished"]:
+        print(t("cli.once.unfinished", command=command), file=sys.stderr)
     for item in result["refused"]:
         reason = f" ({item['reason']})" if item.get("reason") else ""
         print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]) + reason, file=sys.stderr)

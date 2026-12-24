@@ -56,6 +56,8 @@ _SERVER_SECONDS = 60.0
 
 class CommandCancelled(RuntimeError):
     """The invoking turn was cancelled. The owned process group was signaled."""
+# Asking the system what a command listens on starts a program.
+_SERVES_CHECK_SECONDS = 1.0
 
 
 @dataclass
@@ -70,6 +72,8 @@ class _LiveCommand:
     cwd_message: str = ""
     ports: tuple[int, ...] = ()
     search_text: Callable[..., Iterable[SearchMatch]] | None = None
+    serves: bool = False
+    serves_checked: float = float("-inf")
 
 
 class CommandExecution:
@@ -481,17 +485,37 @@ class CommandExecution:
             "task": body,
         }
 
-    def has_live(self, *, servers: bool = True) -> bool:
+    def has_live(self) -> bool:
         """Whether a command started by this session still has a process tree.
-
-        Without ``servers``, commands that serve a port do not count: they never end by themselves.
 
         ``done`` is set only after the owned group has exited, so a finished
         reader means that command's process tree is idle.
         """
 
         with self._lock:
-            return any(not live.done.is_set() and (servers or not live.ports) for live in self._live.values())
+            return any(not live.done.is_set() for live in self._live.values())
+
+    def unfinished(self) -> list[str]:
+        """The running commands that may still end by themselves; one that serves a port does not."""
+        with self._lock:
+            running = [(command_id, live) for command_id, live in self._live.items() if not live.done.is_set()]
+        found = []
+        for command_id, live in running:
+            record = self._session.get_command(command_id)
+            if not self._is_server(live) and record is not None:
+                found.append(record.command)
+        return found
+
+    @staticmethod
+    def _is_server(live: _LiveCommand) -> bool:
+        """Named with ``ports``, or found to listen. A program may take a while to begin with that."""
+        if live.ports or live.serves:
+            return True
+        if time.monotonic() - live.serves_checked >= _SERVES_CHECK_SECONDS:
+            listens = getattr(live.process, "listens", None)
+            live.serves = bool(callable(listens) and listens())
+            live.serves_checked = time.monotonic()
+        return live.serves
 
     def close(self) -> tuple[str, ...]:
         with self._lock:

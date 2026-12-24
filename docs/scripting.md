@@ -10,7 +10,7 @@ wright -p "Which command runs the tests? Answer with the command only."
 
 Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
-If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--json-schema` and `--max-steps` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
+If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--json-schema`, `--max-steps` and `--background-wait` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
 
 ## Permissions
 
@@ -42,11 +42,13 @@ wright -p "Fix the failing test" --allow edit --allow 'shell(npm test *)' --allo
 - `--allow 'network(example.com)'` lets commands reach that host.
 - A rule that names no tool stops the run before it starts, with the likely spelling.
 
-A run ends when its work is done, commands in the background included. A server that the agent started for a check is stopped then.
+A run ends when its work is done, commands in the background included. Commands that listen on a port are servers: the run does not wait for them and stops them at the end. On Windows, Wright knows only the servers whose ports the agent named.
+
+Some commands never end, such as one that watches files. Once the agent is done, the run waits up to 10 minutes for commands in the background, then stops them and lists them on standard error. Choose another time in seconds with `--background-wait`; 0 does not wait.
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed), `unfinished` (commands stopped while they still ran in the background) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.
 
 `error` is written for people, in the interface language. Scripts should check `error_code`, which stays the same, such as `error.key_refused`, `error.model_unreachable` or `error.session_not_found`. It is empty for other errors.
 
