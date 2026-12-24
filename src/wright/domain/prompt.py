@@ -65,10 +65,6 @@ def build_system_prompt(
             "at the same time where that is safe and in order otherwise. Use a separate reply "
             "only when a call needs the result of an earlier one."
         )
-        if "update_plan" in names:
-            together += (
-                " Send update_plan together with the first call of the next step, not in a reply of its own."
-            )
         paragraphs.append(together)
     if {"edit", "write"} <= names:
         edit_advice = (

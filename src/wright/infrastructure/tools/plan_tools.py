@@ -95,9 +95,11 @@ update_plan_tool = Tool(
     name="update_plan",
     roles=ALL_ROLES,
     description=(
-        "Write the task plan as a list of steps with their status. Use it when the "
-        "work has several steps, multiple tools, or needs progress tracking; skip it "
-        "for a one-step question. Start a plan with an objective and its steps, e.g. "
+        "Write the task plan as a list of steps with their status. Use it for long work "
+        "whose progress the user will want to follow: several separate parts, or many "
+        "files. Skip it for a question, and for a fix or a small feature with its tests, "
+        "however many calls that takes. Use it whenever the user asks for a plan or a "
+        "list of steps. Start a plan with an objective and its steps, e.g. "
         "{objective: 'Fix the login bug', steps: [{title: 'Reproduce', status: "
         "'in_progress'}, {title: 'Fix', status: 'pending'}]}. Steps are numbered "
         "step_1, step_2, ... in order (ids you give new steps in that form are kept). "

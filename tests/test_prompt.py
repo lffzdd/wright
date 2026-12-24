@@ -47,9 +47,7 @@ def test_system_prompt_omits_search_when_nothing_is_deferred():
 
 def test_independent_calls_are_asked_for_in_one_reply():
     assert "together in one reply" not in build_system_prompt([_tool("read")])
-    several = build_system_prompt([_tool("read"), _tool("grep")])
-    assert "together in one reply" in several and "update_plan" not in several
-    assert "Send update_plan together with" in build_system_prompt([_tool("read"), _tool("update_plan")])
+    assert "together in one reply" in build_system_prompt([_tool("read"), _tool("grep")])
 
 
 def test_code_lookup_comes_before_grep_only_where_it_exists():
