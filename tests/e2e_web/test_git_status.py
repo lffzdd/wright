@@ -13,7 +13,8 @@ pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run
 
 def _shown(page) -> tuple[str, str]:
     header, tab = page.locator(".branch-pill .dirty"), page.get_by_role("tab", name="Changes")
-    return header.inner_text() if header.count() else "", tab.inner_text().replace("Changes", "").strip()
+    # Read at once: the count goes away between two questions about it.
+    return "".join(header.all_inner_texts()), tab.inner_text().replace("Changes", "").strip()
 
 
 def _wait_for(page, header: str, tab: str) -> None:

@@ -70,13 +70,24 @@ def ref(page, name):
     return line.split("[ref=")[1].split("]")[0]
 
 
+_seen: set[int] = set()
+
+
 def processes():
+    """Browser processes this test process started; other tests may run browsers of their own."""
     # Without ww, Linux cuts each line at 80 columns when nothing shows it.
-    listing = subprocess.run(["ps", "axww", "-o", "command"], capture_output=True, text=True, check=False).stdout
-    return [
-        line for line in listing.splitlines()
-        if ("browser/worker.py" in line or "playwright_chromiumdev_profile" in line) and "sh -c" not in line
-    ]
+    listing = subprocess.run(["ps", "axww", "-o", "pid=,ppid=,command="], capture_output=True, text=True, check=False).stdout
+    rows = [(int(pid), int(parent), command) for pid, parent, command in (line.split(None, 2) for line in listing.splitlines() if len(line.split(None, 2)) == 3)]
+    ours = {os.getpid()}
+    while more := {pid for pid, parent, _ in rows if parent in ours} - ours:
+        ours |= more
+    found = {
+        pid: command for pid, _, command in rows
+        if ("browser/worker.py" in command or "playwright_chromiumdev_profile" in command) and "sh -c" not in command
+    }
+    # One that outlived its parent is no longer below this process.
+    _seen.update(found.keys() & ours)
+    return [command for pid, command in found.items() if pid in _seen]
 
 
 def test_a_form_is_filled_and_errors_are_reported(open_page):
