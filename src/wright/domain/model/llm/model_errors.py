@@ -34,6 +34,8 @@ _SERVER_CODES = {
     "server_is_overloaded", "server_overloaded", "service_unavailable", "slow_down", "timeout_error",
 }
 _FILTER_CODES = {"content_filter", "content_policy_violation"}
+# OpenAI sends this with the code it also uses for malformed requests.
+_FLAGGED = re.compile(r"flagged as potentially violating", re.IGNORECASE)
 _CONTEXT_CODES = {"context_length_exceeded", "string_above_max_length", "request_too_large"}
 # Providers have no common code for this one.
 _CONTEXT_FULL = re.compile(
@@ -199,7 +201,7 @@ def model_error_display(exception: BaseException, model: str) -> tuple[str, dict
         return "error.model_unknown", {"model": model}
     if codes & _CONTEXT_CODES or status == 413 or (status in {400, 422, None} and _CONTEXT_FULL.search(message)):
         return "error.context_full", named
-    if codes & _FILTER_CODES:
+    if codes & _FILTER_CODES or _FLAGGED.search(message):
         return "error.model_refused", {"model": model}
     if status == 403:
         return "error.model_denied", named
