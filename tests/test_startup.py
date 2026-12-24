@@ -34,13 +34,20 @@ def test_cli_help_starts_in_a_fresh_interpreter(tmp_path):
     assert "--ui" in result.stdout
 
 
+# Like ``python -m wright.main``, but one that hangs says where before the test gives up.
+_TELLS_WHERE_IT_HANGS = (
+    "import faulthandler, runpy; faulthandler.dump_traceback_later(50); "
+    "runpy.run_module('wright.main', run_name='__main__', alter_sys=True)"
+)
+
+
 def test_web_entry_point_serves_the_frontend(tmp_path):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     process = subprocess.Popen(
         [
-            sys.executable, "-m", "wright.main", "--no-open",
+            sys.executable, "-c", _TELLS_WHERE_IT_HANGS, "--no-open",
             "--web-port", str(port), "--workspace", str(tmp_path),
         ],
         cwd=REPO_ROOT,
@@ -64,7 +71,8 @@ def test_web_entry_point_serves_the_frontend(tmp_path):
                 assert "text/html" in response.headers["content-type"]
                 break
             else:
-                raise AssertionError("Web entry point did not start in time")
+                process.kill()
+                raise AssertionError(f"Web entry point did not start in time\n{process.communicate(timeout=5)[1]}")
     finally:
         if process.poll() is None:
             process.terminate()
