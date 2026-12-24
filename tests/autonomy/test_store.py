@@ -198,12 +198,12 @@ def test_scheduler_dispatches_web_change_with_injected_probe(tmp_path):
         store,
         events,
         poll_interval=0.01,
-        web_probe=lambda url: next(fingerprints),
+        web_probe=lambda url: next(fingerprints, {"sha256": "second"}),  # a slow machine asks again first
     )
     scheduler.start()
 
     event_type, run_id = events.get(timeout=1)
-    assert event_type == "DURABLE_RUN_DUE"
+    assert event_type == "DURABLE_RUN_DUE", run_id
     assert store.get_run(str(run_id)).trigger_type == "web_change"
     store.start_run(str(run_id))
     scheduler.finish_run(str(run_id), status="completed")
