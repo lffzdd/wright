@@ -13,6 +13,12 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 
 To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
 
+## Plan first
+
+For a large or risky change, switch the mode menu under the message box from **Agent** to **Plan**. Wright then reads the project and writes a plan, and changes nothing. To adjust the plan, reply with what should be different.
+
+When you agree, choose **Start** above the message box. Wright leaves Plan mode and carries the plan out, asking for approval as usual. **Start, accept edits** also stops the questions about file edits in the project. In a terminal or an editor, type `/start` or `/start acceptEdits`; `/mode plan` turns Plan mode on.
+
 ## Take a turn back
 
 Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.

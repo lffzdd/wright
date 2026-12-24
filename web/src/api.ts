@@ -239,6 +239,12 @@ export const api = {
   }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}`, projectId)),
   workspaceInfo: (sessionId: string) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/workspace`),
   policy: (sessionId: string, body: { interaction_mode?: string; permission_mode?: string; execution_mode?: ExecutionMode }) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/policy`, { method: "POST", body: JSON.stringify(body) }),
+  /** Leaves Plan mode and sends `prompt`, the go-ahead for the plan. */
+  startPlan: (sessionId: string, prompt: string, permissionMode?: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/plan/start`, {
+      method: "POST",
+      body: JSON.stringify({ prompt, command_id: crypto.randomUUID(), permission_mode: permissionMode }),
+    }),
   /** Only called for servers the snapshot marks `toggleable`. */
   contextRequest: (sessionId: string, raw = false) => json<ContextRequest>(`/api/v1/sessions/${sessionId}/context/request${raw ? "?raw=true" : ""}`),
   turnRequests: (sessionId: string, ordinal: number) => json<{ requests: string[] }>(`/api/v1/sessions/${sessionId}/turns/${ordinal}/requests`),

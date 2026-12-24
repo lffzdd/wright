@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from ...application.session.controls import interpret_control
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session.service import SessionServiceError
 from ...application.session_runtime.events import (
@@ -88,6 +89,7 @@ class _Prompt:
     cancelled: bool = False
     turn_started: bool = False
     interjected: bool = False
+    plan_ready: bool = False
     error: str = ""
     # ``error`` in the interface language, with the next step when the failure is a common one.
     explained: str = ""
@@ -168,6 +170,9 @@ class AcpSession:
             for command in SLASH_COMMANDS.values()
             if command.handler is not None and command.name != "/history"
         ]
+        commands.append({
+            "name": "start", "description": t("tui.command.start"), "input": {"hint": "[acceptEdits|auto|bypass]"},
+        })
         commands += [
             {"name": skill["id"], "description": str(skill.get("description") or skill["id"])}
             for skill in self.service.skills() if skill.get("enabled")
@@ -266,8 +271,13 @@ class AcpSession:
             attachments = [
                 self.service.add_attachment(self.session_id, name, data)["id"] for name, data in images
             ]
-            self.service.submit(text, prompt.command_id, attachments, references=[])
-        except SessionServiceError as exc:
+            action = interpret_control(text)
+            if action is not None and action.name == "start_plan":
+                self.service.start_plan(
+                    t("plan.start_message"), prompt.command_id, permission_mode=action.argument or None)
+            else:
+                self.service.submit(text, prompt.command_id, attachments, references=[])
+        except (SessionServiceError, ValueError) as exc:
             self._prompt = None
             raise invalid(error_text(exc)) from exc
         except BaseException:
@@ -398,6 +408,8 @@ class AcpSession:
             self._prompt = None
         for call_id in cut_off:
             self._send({"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "failed"})
+        if prompt.plan_ready:
+            self._notice(t("plan.ready"), in_answer=True)
         self._show_title()
         if isinstance(result, RpcError):
             self._connection.respond_error(prompt.request_id, result)
@@ -500,6 +512,8 @@ class AcpSession:
             elif kind == "turn.started" and mine:
                 prompt.turn_started = True
                 stop = prompt.cancelled  # a new turn clears a stop that came before it
+            elif kind == "turn.completed" and (mine or prompt.interjected):
+                prompt.plan_ready = bool(payload.get("plan_ready"))
             elif kind == "turn.failed" and (mine or prompt.interjected):
                 prompt.error = str(payload.get("error") or payload.get("status") or "the turn failed")
                 prompt.explained = failure_text(

@@ -119,6 +119,11 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
   `operations_allowed`。被拦下的调用返回失败结果，说明当前模式或哪个 server 已关闭，
   以及替代做法。`tool_search` 不返回已关闭 server 的工具。
 
+Plan 模式下，计划里留着没做的步骤就可以结束回合，完成检查（`domain/policy/verifier.py`）不会要求做完。
+用户批准后调用 `SessionService.start_plan`：切回 Agent 模式，再发送一条开始执行的消息。
+网页的按钮、终端和编辑器的 `/start` 都走这个入口。不用工具来请求批准，所以计划可以隔天再开始，
+也可以在另一个界面里开始。
+
 代价是模型仍能看到被禁止工具的名字，偶尔会去试一次；安全性不受影响。关掉 server
 也不再省掉它的占位 token（MCP 页的 token 数照实计入）。于是 `tools` 在整个会话里
 保持逐字节不变，唯一的例外是 MCP server 的工具真的变了。

@@ -57,7 +57,7 @@ _IDLE_SECONDS = 1.0
 # These name themselves with a command id, so sending them again after the
 # connection was lost cannot do anything twice. Reading again is harmless too.
 _REPEATABLE = frozenset({
-    "submit", "run_user_command", "stop_current", "stop_all", "cancel_queued", "respond_interaction", "activity", "command_status", "context_usage",
+    "submit", "start_plan", "run_user_command", "stop_current", "stop_all", "cancel_queued", "respond_interaction", "activity", "command_status", "context_usage",
     "history", "mcp_servers", "model_choices", "opened_paths", "rewind_files", "rewind_points", "session_changes", "skills", "staged_references", "subagent_timeline", "summary", "touch",
     "view",
 })
@@ -659,6 +659,9 @@ class AttachedService:
 
     def submit(self, prompt: str, command_id: str | None = None, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return self._session.call_service("submit", (prompt, command_id or uuid4().hex, *args), kwargs)
+
+    def start_plan(self, prompt: str, command_id: str | None = None, **options: Any) -> dict[str, Any]:
+        return self._session.call_service("start_plan", (prompt, command_id or uuid4().hex), options)
 
     def run_user_command(self, command: str, command_id: str | None = None) -> dict[str, Any]:
         return self._session.call_service("run_user_command", (command, command_id or uuid4().hex), {})

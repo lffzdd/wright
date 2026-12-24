@@ -247,6 +247,24 @@ def test_plan_updates(acp):
     assert client.updates("tool_call") == []
 
 
+def test_a_plan_is_started_with_one_command(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    client.call("session/set_mode", sessionId=session, modeId="plan")
+    acp.script(
+        tool("update_plan", objective="Do it", steps=[{"title": "Change", "status": "pending"}]), {"content": "planned"},
+    )
+    client.prompt(session, "plan it")
+    assert "/start" in client.text()
+
+    acp.script(tool("write", "call-2", file="new.txt", content="x"), tool(
+        "update_plan", "call-3", steps=[{"id": "step_1", "status": "completed"}]), {"content": "carried out"})
+    assert client.prompt(session, "/start acceptEdits")["result"]["stopReason"] == "end_turn"
+    assert (acp.workspace / "new.txt").read_text() == "x" and client.asked() == []
+    assert client.updates("current_mode_update")[-1]["currentModeId"] == "agent"
+
+
 def test_model_failure_is_an_error_response(acp):
     client = acp.client()
     client.start()

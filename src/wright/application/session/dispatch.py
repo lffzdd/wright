@@ -34,6 +34,7 @@ from ..session_runtime.loops import (
 )
 from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command
+from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
 from .history_projection import (
     current_run_id,
@@ -385,6 +386,7 @@ def _publish_turn_terminal(
     elif rt.cancellation_event.is_set():
         rt.publisher.publish("turn.cancelled", payload, turn_id=identity)
     elif session.current_run_status() == "completed":
+        payload["plan_ready"] = plan_ready(session)
         rt.publisher.publish("turn.completed", payload, turn_id=identity)
     else:
         payload["status"] = session.current_run_status()

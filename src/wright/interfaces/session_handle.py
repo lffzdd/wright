@@ -174,6 +174,13 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
+    def start_plan(self, prompt: str, command_id: str, permission_mode: str | None = None) -> dict[str, Any]:
+        """Leave Plan mode and carry out the plan written there."""
+        try:
+            return self.service.start_plan(prompt, command_id, permission_mode=permission_mode)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc), status_code=409) from exc
+
     def rewind_files(self, message_id: str) -> dict[str, Any]:
         """What restoring files along with a rewind to ``message_id`` would do."""
         try:

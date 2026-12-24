@@ -44,8 +44,8 @@
   padding-inline: var(--conversation-pad-x);
   box-sizing: border-box;
 }
-/* On a phone or in a narrow split the gutters give way to the text. */
-@container conversation (max-width: 480px) {
+/* On a phone or beside the panel the gutters give way to the text. */
+@container conversation (max-width: 600px) {
   .conversation-body { --conversation-pad-x: 4px; --timeline-gutter: 12px; }
 }
 .conversation-scroll-pane {

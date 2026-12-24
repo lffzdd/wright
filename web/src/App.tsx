@@ -25,8 +25,7 @@ import { useTurnCancel } from "./app/useTurnCancel";
 import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { withFileReference } from "./components/composer/draft";
-import { RunStatus } from "./components/composer/RunStatus";
-import { SubagentsBar } from "./components/composer/SubagentsBar";
+import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer, ComposerHints } from "./components/composer/Composer";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
@@ -46,7 +45,7 @@ import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
 import { SidebarIcon } from "./components/ui/chromeIcons";
-import { InteractionDock, QueuedCommands, Timeline } from "./components/timeline/Timeline";
+import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenFileContext } from "./components/code/openFile";
 import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
@@ -325,11 +324,11 @@ export default function App() {
           <div className="composer-wrap">
             <div className="composer-inner">
             {jump}
-            {browsing === "live" && <SubagentsBar state={state} onOpen={() => showInspectorTab("task")} />}
-            {browsing === "live" && <RunStatus state={state} onStop={() => { cancelTurn().catch(() => undefined); }} />}
-            {browsing === "live" && <QueuedCommands items={state.queued_commands} onCancel={(targetCommandId) => {
-              sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: targetCommandId }).catch(() => undefined);
-            }} />}
+            <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
+              onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
+              onCancelQueued={(target) => {
+                sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target }).catch(() => undefined);
+              }} onStartPlan={actions.startPlan} onError={fail} />
             <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}

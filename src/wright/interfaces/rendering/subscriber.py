@@ -137,6 +137,8 @@ class RendererEventSubscriber:
             code, params = notice_display(event.type, payload)
             detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))
             self.renderer.on_system_notice(t("notice.turn_failed", detail=detail))
+        elif event.type == "turn.completed" and payload.get("plan_ready"):
+            self.renderer.on_system_notice(t("plan.ready"))
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":

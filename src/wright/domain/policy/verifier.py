@@ -100,7 +100,9 @@ class Verifier:
         plan = session.plan_manager
         # blocked 表示计划在等外部条件，可以结束本轮去汇报或提问。
         # 从上一轮带过来、本轮没动过的计划不约束本轮回答，例如用户插了一句提问。
-        if plan.has_plan and not plan.carried and plan.status not in {"completed", "blocked"}:
+        # 计划模式里写好计划就是答完了，没做的步骤留给用户批准后执行。
+        planning = "plan" in session.authorization.effective_modes("default")
+        if plan.has_plan and not plan.carried and not planning and plan.status not in {"completed", "blocked"}:
             issues.append(VerificationIssue(
                 "plan_incomplete",
                 (

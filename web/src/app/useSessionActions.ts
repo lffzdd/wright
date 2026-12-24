@@ -169,6 +169,10 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     });
   };
 
+  const startPlan = async (permissionMode?: string) => {
+    await api.startPlan(await resumeSelected(), tr("web.plan.start_message"), permissionMode);
+  };
+
   const summaryOf = (session: { session_id: string }) => listed(session.session_id)
     ?? (state?.session.session_id === session.session_id ? state.session : session);
 
@@ -317,7 +321,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   } : undefined;
 
   return {
-    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, archiveSession, restoreSession, deleteSession,
-    closeSession, renameSession, selectSession, findSession, messageActions,
+    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, archiveSession, restoreSession,
+    deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };
 }

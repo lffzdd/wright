@@ -660,7 +660,7 @@ class WrightTUI(App):
                     self.renderer.on_system_notice(
                         take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
                     return
-                result = apply_control(self.service, action)
+                result = apply_control(self.service, action, plan_prompt=t("plan.start_message"))
             except (SessionServiceError, ValueError, OSError) as exc:
                 self.renderer.on_system_notice(error_text(exc))
                 return

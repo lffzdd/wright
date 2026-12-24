@@ -99,6 +99,12 @@ class ResolveFilesBody(BaseModel):
     context_paths: list[str] = Field(default_factory=list)
 
 
+class StartPlanBody(BaseModel):
+    prompt: str = Field(min_length=1)
+    command_id: str = Field(min_length=1)
+    permission_mode: Literal["default", "acceptEdits", "auto", "bypass"] | None = None
+
+
 class ConfirmBody(BaseModel):
     confirm: bool = False
     paths: list[str] = Field(default_factory=list)
@@ -438,6 +444,15 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 permission_mode=body.permission_mode,
                 execution_mode=body.execution_mode,
             )
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/plan/start")
+    def start_plan(session_id: str, body: StartPlanBody, request: Request) -> dict[str, Any]:
+        """Leave Plan mode and carry out the plan written there."""
+        require(request)
+        try:
+            return _handle(manager, session_id).start_plan(body.prompt, body.command_id, body.permission_mode)
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

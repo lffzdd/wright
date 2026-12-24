@@ -42,6 +42,7 @@ from ..workspace.change_lock import ChangeBusyError, change_operation
 from ..workspace.context_usage import calibrate, empty_context
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
+from ..workspace.modes import ceiling_for
 from ..workspace.references import (
     attached_part,
     capture_turn_references,
@@ -595,6 +596,24 @@ class SessionService:
             with self._lock:
                 self._staged_references.clear()
         return accepted
+
+    def start_plan(
+        self, prompt: str, command_id: str | None = None, *, permission_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Leave Plan mode and send ``prompt``, the go-ahead for the plan that was written there.
+
+        Sent again with the same ``command_id`` it does nothing twice: the mode is already changed then.
+        """
+        state = self.runtime.session_state
+        if state.plan_manager.status in {"empty", "completed"}:
+            raise coded(SessionServiceError("there is no plan to start"), "error.no_plan")
+        if ceiling_for(state) != "agent":
+            permission, _interaction = state.authorization.effective_modes("default")
+            self.set_execution_policy(
+                interaction_mode="agent",
+                permission_mode=permission_mode or ("default" if permission == "plan" else None),
+            )
+        return self.submit(prompt, command_id, references=[], own_turn=True)
 
     def run_user_command(self, command: str, command_id: str | None = None) -> dict[str, Any]:
         """Queue a shell command the person typed. It runs as them, unsandboxed, and starts no model request.

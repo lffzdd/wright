@@ -40,7 +40,7 @@ from .session_handle import RuntimeManagerError, session_handle
 _HANDLE_METHODS = (
     "cancel", "cancel_all", "cancel_queued", "cancel_subagent", "command_status", "context_detail",
     "context_request", "reconnect_mcp_server", "recorded_request", "remove_attachment", "respond", "rewind", "rewind_files",
-    "set_effort", "set_execution_policy", "set_mcp_server", "set_model", "set_skill", "skills", "snapshot",
+    "set_effort", "set_execution_policy", "set_mcp_server", "set_model", "set_skill", "skills", "snapshot", "start_plan",
     "subagent_timeline", "submit", "summary", "turn_requests", "upload_attachment", "upload_document",
 )
 

@@ -33,6 +33,7 @@ _IMMEDIATE = {
     "/effort": "effort",
     "/mode": "mode",
     "/permission": "permission",
+    "/start": "start_plan",
     "/allow": "allow",
     "/ref": "reference",
     "/doc": "document",
@@ -72,11 +73,14 @@ def unknown_command(text: str, known: Iterable[str]) -> str:
     return head
 
 
-def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
+def apply_control(
+    service: Any, action: ControlAction, *, plan_prompt: str = "Carry out the plan.",
+) -> dict[str, Any]:
     """Perform a control against an open session.
 
     Navigation (``new``, ``resume``, ``close``, ``exit``) is returned to the
     adapter, which also takes text out of the terminal (``copy``, ``export``). Stopping, answering policy, and staging references stay here.
+    ``plan_prompt`` is the message that ``/start`` sends.
     """
 
     if action.name in {"new", "resume", "close", "exit"}:
@@ -111,6 +115,10 @@ def apply_control(service: Any, action: ControlAction) -> dict[str, Any]:
         if action.argument not in {"default", "acceptEdits", "auto", "bypass", "plan"}:
             raise ValueError("permission must be default, acceptEdits, auto, bypass, or plan")
         return service.set_execution_policy(permission_mode=action.argument)
+    if action.name == "start_plan":
+        if action.argument not in {"", "default", "acceptEdits", "auto", "bypass"}:
+            raise ValueError("the permission mode must be default, acceptEdits, auto, or bypass")
+        return service.start_plan(plan_prompt, permission_mode=action.argument or None)
     if action.name == "allow":
         return _allow(service, action.argument)
     if action.name == "reference":

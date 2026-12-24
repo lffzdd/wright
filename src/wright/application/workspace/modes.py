@@ -10,6 +10,8 @@ invalidates the provider's prompt cache; the model learns the mode from
 
 from __future__ import annotations
 
+from typing import Any
+
 from ...domain.model.session.authorization import InteractionMode
 from ...domain.policy.permission.limits import ASK_OPERATIONS, PLAN_OPERATIONS
 
@@ -83,8 +85,19 @@ def tool_visible(name: str, session: object | None) -> bool:
 _MODE_SUMMARY = {
     "ask": "Ask mode is read-only: tools that write files, run commands or change state are refused.",
     "plan": (
-        "Plan mode is read-only except update_plan: investigate and write the plan; "
+        "Plan mode is read-only except update_plan: "
         "tools that write files, run commands or change state are refused."
+    ),
+}
+
+_MODE_ADVICE = {
+    "ask": "Do not try them; if the task needs changes, say so and ask the user to switch to agent mode.",
+    "plan": (
+        "Do not try them. For a task that needs changes, read what matters, record the steps of the work "
+        "itself with update_plan and end the turn with the plan: what changes in which files, how it will be "
+        "checked, and any decision that is the user's. Leave the steps still to be carried out pending; waiting "
+        "for the go-ahead is not blocked. The user is shown a way to start the plan next to your answer, so do "
+        "not tell them to change modes. If they ask for something else about the plan, revise it."
     ),
 }
 
@@ -95,19 +108,23 @@ def mode_notice(session: object | None) -> str | None:
     if ceiling == "agent":
         return None
     return (
-        f"<interaction-mode>{ceiling}. {_MODE_SUMMARY[ceiling]} Do not try them; "
-        "if the task needs changes, say so and ask the user to switch to agent "
-        "mode.</interaction-mode>"
+        f"<interaction-mode>{ceiling}. {_MODE_SUMMARY[ceiling]} {_MODE_ADVICE[ceiling]}</interaction-mode>"
     )
+
+
+def plan_ready(session: Any) -> bool:
+    """Whether the person can start a plan that was written in Plan mode."""
+    return ceiling_for(session) == "plan" and session.plan_manager.status not in {"empty", "completed"}
 
 
 def mode_blocked_message(name: str, session: object | None) -> str:
     ceiling = ceiling_for(session)
     if ceiling == "agent":
         return f"{name} is not allowed in this mode"
+    otherwise = "leave it as a step of the plan" if ceiling == "plan" else "ask the user to switch to agent mode"
     return (
         f"{name} is not available in {ceiling} mode. {_MODE_SUMMARY[ceiling]} "
-        "Use a read-only tool, or ask the user to switch to agent mode."
+        f"Use a read-only tool, or {otherwise}."
     )
 
 
@@ -132,5 +149,6 @@ __all__ = [
     "mode_notice",
     "operations_allowed",
     "permission_mode_of",
+    "plan_ready",
     "tool_visible",
 ]

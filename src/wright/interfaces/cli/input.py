@@ -222,7 +222,7 @@ class CliInputController:
                     renderer.on_system_notice(text)
                 return True
             with self._own_change():
-                result = apply_control(self._service, action)
+                result = apply_control(self._service, action, plan_prompt=t("plan.start_message"))
                 if result.get("taken"):
                     self._show_rewound(result["taken"]["prompt"])
         except (SessionDirectoryError, SessionServiceError, CheckpointError, WorktreeError, ValueError, OSError) as exc:
