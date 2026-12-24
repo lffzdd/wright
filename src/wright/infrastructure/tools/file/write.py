@@ -21,6 +21,7 @@ from .common import (
     _safe_path,
     _stamp_write_view,
     _unread_or_stale,
+    _with_line_ends_of,
     _write_text,
 )
 from .diff import edit_diff
@@ -61,6 +62,7 @@ def write_file(
                 else None
             )
             before = viewed.content if viewed is not None else ""
+            content = _with_line_ends_of(before, content)
             _backend(runtime).ensure_directory(safe_path.parent)
             _write_text(safe_path, content, encoding, runtime)
             _stamp_write_view(safe_path, runtime, content)
@@ -94,7 +96,7 @@ def _proposed_change(
             return blocked
         assert view is not None
         before = view.content
-    return edit_diff(before, str(args.get("content") or ""), path.name)
+    return edit_diff(before, _with_line_ends_of(before, str(args.get("content") or "")), path.name)
 
 
 write_file_tool = Tool(

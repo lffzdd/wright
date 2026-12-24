@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from ....core.text_encoding import SAMPLE_BYTES, text_encoding
 from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
@@ -53,12 +54,7 @@ def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:
 
 
 def _detect_encoding(path: ExecutionPath, runtime: ToolRuntime) -> str:
-    head = _backend(runtime).read_bytes(path, 4)
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return "utf-16"
-    if head.startswith(b"\xef\xbb\xbf"):
-        return "utf-8-sig"
-    return "utf-8"
+    return text_encoding(_backend(runtime).read_bytes(path, SAMPLE_BYTES))
 
 
 def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = False) -> tuple[str, str]:
@@ -67,7 +63,26 @@ def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = Fal
     return _backend(runtime).read_text(path, encoding=encoding, errors=errors), encoding
 
 
+def _with_line_ends_of(existing: str, text: str) -> str:
+    """``text`` with the line ends of the file it goes into, when all of that file's are Windows ones.
+
+    Models write ``\\n`` whatever a file has; taken as it is, their text would not be found
+    there, or leave the file with both kinds.
+    """
+    windows = existing.count("\r\n")
+    if not windows or windows != existing.count("\n"):
+        return text
+    return re.sub(r"\r?\n", "\r\n", text)
+
+
 def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolRuntime) -> None:
+    try:
+        content.encode(encoding)
+    except UnicodeEncodeError as exc:
+        raise ValueError(
+            f"the file is in {encoding}, which has no {exc.object[exc.start]!r}. "
+            "Leave that character out, or convert the file to UTF-8 with a command first if that is wanted"
+        ) from exc
     journal = getattr(runtime, "file_journal", None)
     before = None
     existed = False

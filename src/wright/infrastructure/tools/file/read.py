@@ -279,6 +279,8 @@ def read_file(
             "next_start_line": next_start_line,
             "next_start_column": next_start_column,
             "truncated": truncated,
+            # An edit keeps it; a script that writes the file has to name it.
+            **({"encoding": encoding} if encoding not in {"utf-8", "utf-8-sig"} else {}),
             **({"note": _CUT_TO_FIT} if truncated and fitting < max_chars else {}),
         })
     except Exception as e:

@@ -24,6 +24,7 @@ from .common import (
     _remembered_file_view,
     _safe_path,
     _stamp_write_view,
+    _with_line_ends_of,
     _write_text,
 )
 from .diff import edit_diff
@@ -136,6 +137,7 @@ def _apply_edits(
     updated = content
     replacements = 0
     for index, (old, new, every) in enumerate(planned):
+        old, new = _with_line_ends_of(content, old), _with_line_ends_of(content, new)
         prefix = f"edits[{index}]: " if batched else ""
         if not old:
             return ToolResult.fail(f"{prefix}old_text must be non-empty")
@@ -250,7 +252,7 @@ edit_file_tool = Tool(
         "to one file, pass edits (applied in order, all or nothing) instead of "
         "old_text/new_text. new_errors in the result lists errors this edit caused, also in other "
         "files: fix them, unless a later edit will. Prefer this for in-place edits. Use write to create a "
-        "file or rewrite it whole."
+        "file or rewrite it whole. Both keep the encoding and the line endings a file has."
     ),
     parameters={
         "type": "object",

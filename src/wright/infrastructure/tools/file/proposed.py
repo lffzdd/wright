@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .common import FileView
+from .common import FileView, _with_line_ends_of
 from .diff import edit_diff
 
 _HUNK = re.compile(r"^@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@", re.MULTILINE)
@@ -17,6 +17,7 @@ def likely_change(planned: list[tuple[str, str, bool]], view: FileView | None, n
         return _pieces(planned, name)
     updated = view.content
     for old, new, every in planned:
+        old, new = _with_line_ends_of(view.content, old), _with_line_ends_of(view.content, new)
         if not old or old not in updated:
             return _pieces(planned, name)
         updated = updated.replace(old, new, -1 if every else 1)
