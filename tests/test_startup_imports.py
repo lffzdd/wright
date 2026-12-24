@@ -90,7 +90,7 @@ from wright.core.lazy_import import lazy_module
 uses = [
     lambda: lazy_module("mcp").ClientSession, lambda: lazy_module("mcp.types").Tool,
     lambda: lazy_module("mcp.client.stdio").stdio_client, lambda: lazy_module("mcp.client.stdio").StdioServerParameters,
-    lambda: lazy_module("httpx").Client(), lambda: lazy_module("anyio").run,
+    lambda: lazy_module("httpx").Client(trust_env=False), lambda: lazy_module("anyio").run,
 ]
 start, failed = threading.Barrier(len(uses)), []
 def use(it):
