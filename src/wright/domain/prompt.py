@@ -136,6 +136,12 @@ def build_system_prompt(
                 "npx, or a virtual environment in the temporary folder. Never call work done that "
                 "you have not checked, and say what you could not check."
             )
+            if "read" in names:
+                paragraphs.append(
+                    "After making a picture, such as a chart, a diagram or a screenshot, look at it "
+                    "with read before you call it done: text that is cut off, overlaps or shows as "
+                    "empty boxes because the font lacks the characters gives no error."
+                )
     paragraphs.append(
         "Ask before actions that are hard to undo or reach beyond this workspace, "
         "such as deleting files or data, force-pushing, rewriting git history, or "
