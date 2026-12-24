@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -147,7 +150,43 @@ class ProgressLines:
             self.write("notice", text=text, **agent)
 
 
+@contextmanager
+def _stopped_like_ctrl_c() -> Iterator[list[int]]:
+    """Let a time limit, a cancelled job or a closed terminal end the run as Ctrl-C does, with a report.
+
+    Holds the signal that came. A second one kills. One that the caller ignores, as ``nohup`` does, stays ignored.
+    """
+    received: list[int] = []
+    before: dict[int, Any] = {}
+
+    def restore() -> None:
+        while before:
+            signal.signal(*before.popitem())
+
+    def handle(number: int, _frame: object) -> None:
+        received.append(number)
+        restore()
+        raise KeyboardInterrupt
+
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGHUP"):
+            number = getattr(signal, name, None)
+            if number is not None and signal.getsignal(number) == signal.SIG_DFL:
+                before[number] = signal.signal(number, handle)
+    try:
+        yield received
+    finally:
+        restore()
+
+
 def run_once(args: argparse.Namespace) -> int:
+    """Run ``args.prompt`` to the end and return the exit code, that of the signal when one ended it."""
+    with _stopped_like_ctrl_c() as received:
+        code = _run_once(args)
+    return 128 + received[0] if received else code
+
+
+def _run_once(args: argparse.Namespace) -> int:
     """Run ``args.prompt`` to the end, background work included, and return the exit code."""
     message = one_shot_message(args)
     prompt = message.text
@@ -179,6 +218,8 @@ def run_once(args: argparse.Namespace) -> int:
         result = _run_in_open_session(opened, message, args) if opened.attached else _run(opened, message, args, hub)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
+    except KeyboardInterrupt:  # before the task began
+        result = {"status": "cancelled", "answer": "", "error": "", "error_code": ""}
     finally:
         if directory is not None:
             directory.shutdown()

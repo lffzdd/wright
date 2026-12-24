@@ -99,4 +99,4 @@ Lines from a subagent also have `agent`. Ignore types and fields you do not know
 
 ### Exit code
 
-The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.
+The exit code is 0 when the run completed, 1 when it failed and 130 when it was interrupted with Ctrl+C. A run that is ended with `SIGTERM`, by `timeout` or a cancelled CI job for instance, stops its commands, still prints its result with the status `cancelled`, and exits with 143. A completed run can still have refused steps or an unfinished task, so check `refused` and test the changes.

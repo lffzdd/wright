@@ -2,8 +2,10 @@
 
 import io
 import json
+import os
 import re
 import shlex
+import signal
 import sys
 import time
 from pathlib import Path
@@ -27,7 +29,7 @@ from wright.domain.prompt import SINGLE_RUN_INSTRUCTION
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.runtime.sandbox import sandbox_status
-from wright.interfaces import run_report
+from wright.interfaces import oneshot, run_report
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import ProgressLines, run_once
@@ -495,3 +497,30 @@ def test_a_file_and_the_prompt_reach_the_model_together(once, tmp_path):
     code, _out, _err, model = once("-p", "--attach", str(log), "what failed?", replies=[response(content="the disk")])
     asked = next(text for text in model.prompts[0] if "what failed?" in text)
     assert code == 0 and "attached file server.log" in asked and "ERROR disk full" in asked
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+@pytest.mark.parametrize(("name", "code"), [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 130)])
+def test_a_run_that_is_told_to_stop_still_reports(once, monkeypatch, name, code):
+    number = getattr(signal, name)
+    # A runner started in the background ignores SIGINT.
+    before = signal.default_int_handler if name == "SIGINT" else signal.SIG_DFL
+    outside = signal.signal(number, before)
+
+    def stopped(*_args):
+        os.kill(os.getpid(), number)
+        time.sleep(5)
+        raise AssertionError("the signal did not end the wait")
+
+    monkeypatch.setattr(oneshot, "_wait", stopped)
+    status, out, _err, _model = once("-p", "hello", "--output", "json", replies=[response(content="Hi")])
+    assert status == code
+    assert json.loads(out)["status"] == "cancelled"
+    assert signal.signal(number, outside) == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
+def test_a_run_that_is_told_to_stop_while_it_opens_reports_too(once, monkeypatch):
+    monkeypatch.setattr(oneshot.SessionDirectory, "open", lambda *_a, **_k: os.kill(os.getpid(), signal.SIGTERM) or time.sleep(5))
+    status, out, _err, _model = once("-p", "hello", "--output", "json", replies=[])
+    assert (status, json.loads(out)["status"]) == (143, "cancelled")
