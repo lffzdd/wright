@@ -174,6 +174,31 @@ def test_a_call_with_the_arguments_of_another_tool_says_which(tmp_path, argument
     assert not outcome.result.ok and expected in outcome.result.err
 
 
+def test_a_call_that_can_only_be_meant_for_another_tool_becomes_one(tmp_path):
+    tools = [
+        _file_tool("shell", ["command"], ["timeout"]), _file_tool("read", ["file"], ["start_line"]),
+        _file_tool("write", ["file", "content"]), _file_tool("web_fetch", ["url"]), _file_tool("http_request", ["url"], ["method"]),
+        _file_tool("mcp__x__open", ["path"]),
+    ]
+    service = ToolDispatchService(
+        {tool.name: tool for tool in tools}, assemble_tool_capabilities(None, None, None, workspace_dir=tmp_path),
+    )
+
+    def meant(name, **arguments):
+        return service.intended_name(ToolCall(name, arguments, "c1"))
+
+    assert meant("shell", file="a.py", start_line=1) == "read"
+    assert meant("shell", file="a.py", content="") == "write"
+    # Two tools would do, one argument is the shell's own, an MCP server's tool, a proper call, no such tool.
+    assert meant("shell", url="https://example.com") == "shell"
+    assert meant("shell", file="a.py", timeout=3) == "shell"
+    assert meant("shell", path="a.py") == "shell"
+    assert meant("read", file="a.py") == "read"
+    assert meant("nothing", file="a.py") == "nothing"
+    service.model_callable_names = frozenset({"shell", "write"})
+    assert meant("shell", file="a.py") == "shell"
+
+
 def test_an_empty_command_is_named_as_such():
     problem = validate_tool_arguments(execute_command_tool, {"command": ""})
     assert problem is not None and "command" in problem.err and "non-empty" in problem.err

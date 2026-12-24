@@ -118,11 +118,30 @@ def validate_model_call(tool: Tool, arguments: dict[str, Any]) -> ToolResult | N
     )
 
 
+def intended_tool(named: Tool, arguments: dict[str, Any], tools: Iterable[Tool]) -> Tool | None:
+    """The one tool these arguments are for, when they cannot be meant for ``named``.
+
+    Models sometimes put the arguments of one tool under the name of another, such as
+    ``shell`` with nothing but a file and its content. The tools of MCP servers are left
+    out on both sides: Wright does not know what their arguments mean.
+    """
+    if not arguments or named.name.startswith(MCP_TOOL_PREFIX) or set(arguments) & set(named.parameters.get("properties") or ()):
+        return None
+    if validate_model_call(named, arguments) is None:
+        return None
+    fitting = [
+        tool for tool in tools
+        if tool is not named and not tool.name.startswith(MCP_TOOL_PREFIX) and validate_model_call(tool, arguments) is None
+        and set(arguments) <= set(tool.parameters.get("properties") or ())
+    ]
+    return fitting[0] if len(fitting) == 1 else None
+
+
 def with_intended_tool(result: ToolResult, arguments: dict[str, Any], tools: Iterable[Tool]) -> ToolResult:
     """Add to a failed validation which call was probably meant, when the arguments show it.
 
-    Models sometimes put the arguments of one tool under the name of another, or
-    wrap several calls in one. The call is not redirected: that would be a guess.
+    ``intended_tool`` settled the clear cases before; here several tools would fit, or
+    the model wrapped several calls in one.
     """
     if isinstance(arguments.get("tool_uses"), list):
         hint = "Calls are not wrapped: make each of these a tool call of its own, all in the same reply"

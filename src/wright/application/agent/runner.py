@@ -34,7 +34,7 @@ from .components import AgentComponents, PreparedTools, ToolSource
 from .context import ContextBudgetExceeded
 from .interjections import InterjectionInbox, deliver_interjections
 from .model_turn import ModelTurnRunner
-from .parse import TurnAbort, parse_turn
+from .parse import TurnAbort, parse_turn, rename_call
 from .prompt import AgentPromptManager
 from .run_events import AgentRunEvents, append_hook_context
 from .system_prompt import describe_environment, render_system_prompt
@@ -850,6 +850,12 @@ class Agent:
                     call.name = self._tool_names.get(call.name, call.name)
                     recorded["name"] = call.name
                 self.executor.model_callable_names = frozenset(self._tool_names.values())
+                for call in turn.tool_calls:
+                    meant = self.tool_dispatcher.intended_name(call)
+                    if meant != call.name:
+                        logger.info("a call of %s was meant for %s", call.name, meant)
+                        wire = next((wire for wire, real in self._tool_names.items() if real == meant), meant)
+                        rename_call(turn, call, meant, wire)
                 counters.invalid = 0
                 if turn.kind == "final":
                     answer, outcome = self._handle_final_turn(

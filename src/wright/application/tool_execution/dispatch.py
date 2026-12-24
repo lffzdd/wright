@@ -65,7 +65,12 @@ from .tool_search import (
     unwrap_call_tool,
     with_schema_hint,
 )
-from .validation import validate_model_call, validate_tool_arguments, with_intended_tool
+from .validation import (
+    intended_tool,
+    validate_model_call,
+    validate_tool_arguments,
+    with_intended_tool,
+)
 
 logger = get_logger(__name__)
 
@@ -216,6 +221,17 @@ class ToolDispatchService:
             agent_task_id=self.capabilities.scope.agent_task_id,
             root_turn_id=self.capabilities.scope.root_turn_id,
         )
+
+    def intended_name(self, call: ToolCall) -> str:
+        """The tool a call is for: its own name, or another when only that one can be meant."""
+        named, offered = self.tool_registry.get(call.name), self.model_callable_names
+        if named is None or (offered is not None and call.name not in offered):
+            return call.name
+        found = intended_tool(named, call.arguments, (
+            tool for tool in self.tool_registry.values()
+            if (offered is None or tool.name in offered) and tool_visible(tool.name, self.session)
+        ))
+        return found.name if found is not None else call.name
 
     def _prepare_tool_call(
         self, tool_call: ToolCall
