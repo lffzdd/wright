@@ -19,6 +19,7 @@ from functools import lru_cache
 
 _PROC_PIDTBSDINFO = 3
 _MAXCOMLEN = 16
+_EXIT_WAIT = 2.0
 
 
 class _ProcBsdInfo(ctypes.Structure):
@@ -128,8 +129,14 @@ class OwnedProcessGroup:
         # fails on macOS when a short command has already ended.
         self.pgid = leader_pid
         self._start = process_start(leader_pid)
-        if self._start is None and (reap is None or reap() is None):
-            raise RuntimeError("the start time of the spawned process could not be read")
+        # A short command may be on its way out: its start time is gone, but it
+        # cannot be reaped yet. On a busy machine that takes a moment.
+        deadline = time.monotonic() + _EXIT_WAIT
+        while self._start is None and (reap is None or reap() is None):
+            if reap is None or time.monotonic() >= deadline:
+                raise RuntimeError("the start time of the spawned process could not be read")
+            time.sleep(0.005)
+            self._start = process_start(leader_pid)
 
     def leader_reused(self) -> bool:
         """True when ``leader_pid`` now names a different process.
