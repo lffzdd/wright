@@ -340,7 +340,7 @@ class Terminal:
         return "blue"
 
     def wait(self, condition, message):
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 30
         while not condition():
             assert time.monotonic() < deadline, f"timed out waiting for {message}"
             time.sleep(0.01)

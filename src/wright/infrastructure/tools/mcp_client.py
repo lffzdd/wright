@@ -82,6 +82,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # 没有配置 MCP server 时用不到这些 SDK,连接第一个 server 时才加载。
+httpx = lazy_module("httpx")
 mcp = lazy_module("mcp")
 mcp_types = lazy_module("mcp.types")
 mcp_sse = lazy_module("mcp.client.sse")
@@ -91,6 +92,18 @@ referencing = lazy_module("referencing")
 
 # 会话启动最多等这么久;更慢的 server 在后台继续连,连上后工具在下一次模型请求时出现。
 START_WAIT = 5.0
+
+
+def _http_client(headers: dict[str, str] | None = None, timeout: Any = None, auth: Any = None) -> Any:
+    """SDK 默认客户端的同等设置,但空闲连接不留着复用。
+
+    服务器重启或刚好关掉空闲连接时,复用它会让请求失败,而且分不清工具有没有执行过,
+    不能自动重发(Windows 上甚至看不出连接已关)。每次新建连接只多一次握手。
+    """
+    return httpx.AsyncClient(
+        headers=headers, auth=auth, timeout=timeout or httpx.Timeout(30.0, read=300.0), follow_redirects=True,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
 
 
 @dataclass
@@ -348,6 +361,7 @@ class McpManager:
             assert cfg.url is not None  # 解析配置时已保证
             options: dict[str, Any] = {"auth": auth} if auth is not None else {}
             # 一次长调用期间服务器可以一直不说话,读超时不能比调用超时短。
+            options["httpx_client_factory"] = _http_client
             options["sse_read_timeout"] = max(300.0, (cfg.timeout or self.call_timeout) + 60)
             if cfg.transport == "sse":
                 read, write = await stack.enter_async_context(

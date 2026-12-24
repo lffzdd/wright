@@ -69,12 +69,28 @@ def test_a_restarted_http_server_is_found_again_without_a_failed_call():
             assert call(manager, "s__echo", {"text": "same"}).data["content"] == "same"
 
 
-def running_after(kind, port):
+def test_a_closed_connection_is_not_used_again(monkeypatch):
+    """Windows does not say that the other side closed an idle connection; a request sent on it fails."""
+    from httpcore._backends.anyio import AnyIOStream
+
+    known = AnyIOStream.get_extra_info
+    monkeypatch.setattr(
+        AnyIOStream, "get_extra_info", lambda self, info: False if info == "is_readable" else known(self, info),
+    )
+    port = free_port()
+    with running_after("http", port, "--json") as (manager, process):
+        process.kill()
+        process.wait()
+        with web_server("http", port, "--json"):
+            assert call(manager, "s__echo", {"text": "same"}).data["content"] == "same"
+
+
+def running_after(kind, port, *faults):
     from contextlib import contextmanager
 
     @contextmanager
     def both():
-        with web_server(kind, port) as process, running(remote(kind, port)) as manager:
+        with web_server(kind, port, *faults) as process, running(remote(kind, port)) as manager:
             assert call(manager, "s__echo", {"text": "hi"}).ok
             yield manager, process
 

@@ -151,6 +151,7 @@ def main() -> None:
     parser.add_argument("--sse", type=int)
     parser.add_argument("--require-token")
     parser.add_argument("--delay", type=float, default=0)
+    parser.add_argument("--json", action="store_true", help="answer over HTTP with plain JSON, which leaves the connection open")
     parser.add_argument("--noise", action="store_true", help="print log lines on stdout, which belongs to the protocol")
     parser.add_argument("--stderr", type=int, default=0, help="KB written to stderr before serving")
     parser.add_argument("--tools", help="comma separated tool names to offer instead of the usual ones")
@@ -205,7 +206,7 @@ def serve_web(server: Server, init: InitializationOptions, options: argparse.Nam
     if options.http:
         from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
-        manager = StreamableHTTPSessionManager(app=server)
+        manager = StreamableHTTPSessionManager(app=server, json_response=options.json)
 
         @contextlib.asynccontextmanager
         async def lifespan(_app):

@@ -25,7 +25,6 @@
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 为什么没做：剩下的没有测试名，也没能复现
-- 2026-12-24：Windows CI 上 `test_a_restarted_http_server_is_found_again_without_a_failed_call` 失败一次。日志是 `ReadError`：旧连接在请求发出后才断，Wright 分不清服务器有没有收到，所以不重发。要在 Windows 上确认是不是空闲连接复用造成的，再考虑调用前先探活；只读工具（`readOnlyHint`）可以直接重发
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
 ### `read` 不能分段读超过 100 MB 的文本文件
@@ -92,12 +91,6 @@
 - 为什么没做：子 Agent 通常很短，且角色会筛选工具，中途换列表要重新筛选
 - 什么时候做：出现长时间运行、又依赖晚连上的服务器的子 Agent 时
 - 相关：`src/wright/application/composition/mcp_tools.py`
-
-### 服务器刚重启时，Windows 上的第一次 HTTP 调用偶尔失败
-
-- 现状：旧的保持连接被复用时报 `ReadError`，无法证明请求没有送达，所以不自动重发，提示“调用可能已生效”，下一次调用会重新连接。2026-12-23 在 Windows CI 上让 `test_a_restarted_http_server_is_found_again_without_a_failed_call` 失败一次
-- 为什么没做：行为是安全的，只见过一次，macOS 和 Linux 上没有出现
-- 什么时候该做：CI 再次失败，或有用户在重启本地 MCP 服务器后遇到
 
 ## 编辑器接入（ACP）
 
