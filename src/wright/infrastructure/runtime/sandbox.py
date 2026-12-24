@@ -62,9 +62,10 @@ def egress_mode(configured: str = "proxy") -> str:
 def egress_environment(port: int) -> dict[str, str]:
     """Proxy settings common clients read. Clients that ignore them stay offline."""
     http = f"http://127.0.0.1:{port}"
-    socks = f"socks5h://127.0.0.1:{port}"
     env = {}
-    for name, value in (("HTTP_PROXY", http), ("HTTPS_PROXY", http), ("ALL_PROXY", socks),
+    # Never a socks:// address: httpx, and with it the OpenAI and Anthropic SDKs, cannot even make
+    # a client then unless the project installed an extra package.
+    for name, value in (("HTTP_PROXY", http), ("HTTPS_PROXY", http), ("ALL_PROXY", http),
                         ("NO_PROXY", _LOCAL_DESTINATIONS)):
         env[name] = env[name.lower()] = value
     env.update(npm_config_proxy=http, npm_config_https_proxy=http, NODE_USE_ENV_PROXY="1",

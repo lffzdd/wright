@@ -3,9 +3,11 @@
 import ast
 import socket
 import struct
+import sys
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 from tests.runtime_helpers import posix_only
@@ -72,8 +74,15 @@ def test_egress_environment_names_the_proxy_for_common_clients():
     env = sandbox.egress_environment(3128)
     for name in ("HTTP_PROXY", "https_proxy", "npm_config_https_proxy"):
         assert env[name] == "http://127.0.0.1:3128"
-    assert env["ALL_PROXY"] == "socks5h://127.0.0.1:3128"
+    assert env["ALL_PROXY"] == "http://127.0.0.1:3128"
     assert env["NO_PROXY"] == "localhost,127.0.0.1,::1"
+
+
+def test_a_python_http_client_can_be_made_with_the_proxy_settings(monkeypatch):
+    for name, value in sandbox.egress_environment(3128).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setitem(sys.modules, "socksio", None)  # as in most projects
+    httpx.Client().close()
 
 
 def test_egress_mode_switch(monkeypatch):
