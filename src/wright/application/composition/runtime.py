@@ -988,7 +988,6 @@ def assemble_runtime(
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_event.is_set,
         allow_background_tasks=True,
-        on_shell_task_done=lambda task_id: event_queue.put(("TASK_DONE", task_id)),
         lifecycle=lifecycle,
         execution_journal=None,
     )

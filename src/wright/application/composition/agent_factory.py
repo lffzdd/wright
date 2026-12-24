@@ -52,7 +52,6 @@ def create_agent(
     checkpoint_store: SessionRepository | None = None,
     usage_observer: Callable[[UsageRecord], None] | None = None,
     allow_background_tasks: bool = True,
-    on_shell_task_done: Callable[[str], None] | None = None,
     lifecycle=None,
     skills: ISkillCatalog | None = None,
     services: RuntimeServices | None = None,
@@ -107,7 +106,6 @@ def create_agent(
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_check,
         allow_background_tasks=allow_background_tasks,
-        on_shell_task_done=on_shell_task_done,
         lifecycle=lifecycle,
         execution_journal=execution_journal,
     )

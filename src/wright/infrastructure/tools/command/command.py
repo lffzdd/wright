@@ -72,9 +72,9 @@ def execute_command(
                 before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
             ))
         elif data.get("command_id"):
-            _journaled(lambda: journal.hold(
-                str(data["command_id"]), before, call_id=getattr(runtime, "tool_call_id", ""),
-            ))
+            command_id = str(data["command_id"])
+            _journaled(lambda: journal.hold(command_id, before, call_id=getattr(runtime, "tool_call_id", "")))
+            commands.at_end(command_id, lambda: _journaled(lambda: journal.finish_held(command_id)))
     return _project(outcome)
 
 

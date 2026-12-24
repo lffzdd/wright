@@ -113,7 +113,6 @@ class ToolDispatchService:
         on_command_output: Callable[[str], None] | None = None,
         on_tool_output: Callable[[str, str], None] | None = None,
         on_progress: Callable[[dict], None] | None = None,
-        on_shell_task_done: Callable[[str], None] | None = None,
         permission_policy: PermissionPolicy | None = None,
         permission_approval_handler: PermissionApprovalHandler | None = None,
         permission_workflow: AuthorizationWorkflow | None = None,
@@ -148,21 +147,10 @@ class ToolDispatchService:
         self.last_request: Callable[[], LastRequest | None] | None = None
         self.on_tool_output = on_tool_output
         self.lifecycle = lifecycle
-        def _shell_finished(command_id: str) -> None:
-            journal = getattr(self.runtime, "file_journal", None)
-            if journal is not None:
-                try:
-                    journal.finish_held(command_id)
-                except Exception:
-                    logger.exception("change journal could not close %s", command_id)
-            if on_shell_task_done is not None:
-                on_shell_task_done(command_id)
-
         self.runtime = ToolRuntime(
             capabilities=self.capabilities,
             emit_output=on_command_output,
             emit_progress=on_progress,
-            notify_background_done=_shell_finished,
             allow_background_tasks=allow_background_tasks,
             lifecycle=lifecycle,
         )

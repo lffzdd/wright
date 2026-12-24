@@ -168,6 +168,7 @@ def _command_operations(resources: RuntimeResources | None) -> CommandOperations
         terminate=execution.terminate,
         list=execution.list,
         notice=execution.notice,
+        at_end=execution.at_end,
         served_ports=execution.served_ports,
     )
 

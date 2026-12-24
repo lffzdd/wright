@@ -46,7 +46,6 @@ def assemble_agent_components(
     permission_workflow: AuthorizationWorkflow | None = None,
     cancellation_check: Callable[[], bool] | None = None,
     allow_background_tasks: bool = True,
-    on_shell_task_done: Callable[[str], None] | None = None,
     lifecycle=None,
     execution_journal=None,
 ) -> AgentComponents:
@@ -65,7 +64,6 @@ def assemble_agent_components(
         on_command_output=events.on_command_output,
         on_tool_output=events.on_tool_output,
         on_progress=events.on_agent_event,
-        on_shell_task_done=on_shell_task_done,
         permission_workflow=permission_workflow,
         session=session_state,
         cancellation_check=cancellation.is_cancelled,

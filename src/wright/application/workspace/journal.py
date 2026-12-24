@@ -146,10 +146,11 @@ class SessionChangeJournal:
         with self._lock:
             self.ensure_baseline()
             captured = _Capture(self._snapshot())
-            captured.recorded = {
-                path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()
-            }
+            captured.recorded = self._recorded_calls()
             return captured
+
+    def _recorded_calls(self) -> dict[str, int]:
+        return {path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()}
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
                        tool_name: str, uncertain: bool = False) -> None:
@@ -160,8 +161,11 @@ class SessionChangeJournal:
     def hold(self, command_id: str, before: dict[str, dict[str, Any]], *, call_id: str) -> None:
         """A command goes on in the background: record its changes so far, and watch for more."""
         with self._lock:
-            self.commit_capture(before, call_id=call_id, tool_name="shell")
-            self._held[command_id] = {"before": self.capture(), "call_id": call_id}
+            # One look at the files for both: the command writes on, and nothing may fall between two.
+            now = self.capture()
+            self._apply_delta(before, now, call_id=call_id, tool_name="shell")
+            now.recorded = self._recorded_calls()
+            self._held[command_id] = {"before": now, "call_id": call_id}
 
     def finish_held(self, command_id: str) -> None:
         with self._lock:

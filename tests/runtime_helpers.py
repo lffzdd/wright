@@ -50,6 +50,7 @@ def tool_runtime_for_session(
     workspace_dir=None,
     cwd_provider=None,
     execution_backend=None,
+    notify_background_done=None,
     **kwargs,
 ) -> ToolRuntime:
     """Build a bounded runtime for direct tool adapters and tests."""
@@ -65,7 +66,7 @@ def tool_runtime_for_session(
                 session,
                 runtime_resources.identity,
                 allow_background=kwargs.get("allow_background_tasks", True),
-                notify=kwargs.get("notify_background_done"),
+                notify=notify_background_done,
             )
     assembly = assemble_tool_capabilities(
         session,

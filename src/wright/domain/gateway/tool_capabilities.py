@@ -31,6 +31,8 @@ class CommandOperations:
     terminate: Callable[..., dict]
     list: Callable[..., dict]
     notice: Callable[[str], dict | None]
+    # Run something when a command has ended, before anyone waiting for it goes on.
+    at_end: Callable[[str, Callable[[], None]], None]
     served_ports: Callable[[], frozenset[int]] = frozenset
 
 

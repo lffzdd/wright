@@ -49,7 +49,6 @@ class ToolRuntime:
     scratch: dict[str, Any] = field(default_factory=dict)
     emit_output: Callable[[str], None] | None = None
     emit_progress: Callable[[dict[str, Any]], None] | None = None
-    notify_background_done: Callable[[str], None] | None = None
     cancellation_check: Callable[[], bool] | None = None
     cancellation_reason: Callable[[], str] | None = None
     # True while a message from the user waits to join this turn.

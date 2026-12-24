@@ -42,6 +42,8 @@ Model
 - 每条命令最多保存 8 MB（`tools.shell_output` 可调）：一半是开头，一半是最新的结尾，中间没保存的部分会写明字节数。
   偏移按完整输出计算，读到没保存的部分时跳到其后
 - `shell_kill` 终止命令及其进程组
+- 命令结束后要做的事用 `CommandOperations.at_end` 登记，在宣布结束之前执行。转后台的命令写的文件由此记入会话改动，
+  等到结束的一方（`shell_output`、`wright -p` 的结果）一定能看到；这些改动可能混有用户自己的编辑，不自动撤销；
 - `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
   `include_all_turns=true` 只扩展到当前 session
 

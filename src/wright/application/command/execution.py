@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 
 from ...common.constants import MAX_TOOL_WAIT_SECONDS
@@ -75,6 +75,8 @@ class _LiveCommand:
     search_text: Callable[..., Iterable[SearchMatch]] | None = None
     serves: bool = False
     serves_checked: float = float("-inf")
+    # What to do once it has ended, before anyone learns that it has. None from then on.
+    at_end: list[Callable[[], None]] | None = field(default_factory=list)
 
 
 class CommandExecution:
@@ -278,6 +280,27 @@ class CommandExecution:
             f"Command exited with code {process.returncode}",
             data,
         )
+
+    def at_end(self, command_id: str, action: Callable[[], None]) -> None:
+        """Run ``action`` when the command has ended, or now if it has.
+
+        Whoever waits for the command goes on only after it.
+        """
+        with self._lock:
+            live = self._live.get(command_id)
+            if live is not None and live.at_end is not None:
+                live.at_end.append(action)
+                return
+        action()
+
+    def _run_at_end(self, live: _LiveCommand) -> None:
+        with self._lock:
+            actions, live.at_end = live.at_end or [], None
+        for action in actions:
+            try:
+                action()
+            except Exception:
+                logger.exception("what was to follow a command failed")
 
     def served_ports(self) -> frozenset[int]:
         """Ports this session's running commands were approved to serve on."""
@@ -637,6 +660,7 @@ class CommandExecution:
             if not live.background:
                 self._apply_cwd(process, execution, access_scope, set_cwd, record)
         finally:
+            self._run_at_end(live)
             live.done.set()
             self._release_background(record.command_id)
             notify = False
