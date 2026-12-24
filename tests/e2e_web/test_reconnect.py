@@ -142,14 +142,16 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
     ])
     console.send("delegate this", wait_ms=0)
     _wait_text(console.page, "Can read files except credentials")
+    console.page.locator(".subagent-card .tool-card-head").first.click()
+    _wait_text(console.page, "Two at once.")
+    # The first call finishes although the step waits for the second one.
+    first = ".subagent-steps .tool-card >> nth=0"
+    _wait(console.page, lambda: "1 lines" in console.page.inner_text(first), "the first call never finished")
     _open(stack, other, "Can read files except credentials")
-    for page in (console.page, other):
-        page.locator(".subagent-card .tool-card-head").first.click()
-        _wait_text(page, "Two at once.")
+    other.locator(".subagent-card .tool-card-head").first.click()
+    _wait_text(other, "Two at once.")
     _assert_same(console.page, other)
-    # The first call has finished although the step waits for the second one.
-    calls = other.locator(".subagent-steps .tool-card")
-    assert "1 lines" in calls.nth(0).inner_text()
+    assert "1 lines" in other.inner_text(first)
 
     other.locator(".approval-card button.primary").first.click()
     _wait_text(console.page, "All done")
