@@ -161,7 +161,7 @@ def test_unstarted_terminal_steps_do_not_invent_elapsed_and_invalid_updates_are_
     )
     original = manager.snapshot()
     with pytest.raises(PlanError):
-        manager.apply_steps([{"title": "first", "status": "in_progress", "note": "x" * 241}])
+        manager.apply_steps([{"title": "first", "status": "in_progress"}, {"title": "x" * 161, "status": "pending"}])
     assert manager.snapshot() == original
     manager.apply_steps([{"title": "first", "status": "completed"}, {"title": "second", "status": "skipped"}])
     assert all(

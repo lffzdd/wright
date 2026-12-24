@@ -462,10 +462,5 @@ class PlanManager:
         if not isinstance(value, str):
             raise PlanError("note must be a string", code="plan.note_type")
         cleaned = value.strip()
-        if len(cleaned) > MAX_NOTE_LENGTH:
-            raise PlanError(
-                f"note cannot exceed {MAX_NOTE_LENGTH} characters",
-                code="plan.note_too_long",
-                limit=MAX_NOTE_LENGTH,
-            )
-        return cleaned
+        # A remark is not worth losing the whole update over.
+        return cleaned if len(cleaned) <= MAX_NOTE_LENGTH else cleaned[:MAX_NOTE_LENGTH - 1].rstrip() + "…"

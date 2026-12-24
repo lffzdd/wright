@@ -129,12 +129,18 @@ def test_prompt_block_is_empty_and_serializes_plan_as_data():
         ("x" * 241, _pending("a"), "objective cannot exceed"),
         ("goal", _pending("x" * 161), r"steps\[0\].title cannot exceed"),
         ("goal", _pending(*[str(index) for index in range(13)]), "steps cannot exceed"),
-        ("goal", [{"title": "a", "status": "pending", "note": "x" * 241}], "note cannot exceed"),
     ],
 )
 def test_plan_size_is_bounded(objective, steps, error):
     with pytest.raises(PlanError, match=error):
         PlanManager().apply_steps(steps, objective=objective)
+
+
+def test_a_long_note_is_shortened_and_does_not_lose_the_update():
+    manager = PlanManager()
+    manager.apply_steps([{"title": "a", "status": "in_progress", "note": "x" * 300}], objective="goal")
+    [step] = manager.snapshot()["steps"]
+    assert (step["status"], step["note"]) == ("in_progress", "x" * 239 + "…")
 
 
 def test_apply_steps_matches_titles_and_is_atomic():
