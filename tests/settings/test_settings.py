@@ -434,3 +434,18 @@ def test_describe_hides_unset_internal_test_env_hook(tmp_path):
     ).describe()
     active_names = {row["name"] for row in active["environment"]}
     assert "WRIGHT_PERMISSION_INTERACTIVE" in active_names
+
+
+@pytest.mark.parametrize(("env", "open_"), [
+    ({}, True),
+    ({"WRIGHT_SANDBOX_NETWORK_POLICY": "deny"}, True),
+    ({"WRIGHT_SANDBOX_NETWORK_POLICY": "deny", "WRIGHT_SANDBOX_LOCAL_SERVERS": "0"}, False),
+    ({"WRIGHT_SANDBOX_LOCAL_SERVERS": "0"}, False),
+])
+def test_localhost_has_a_switch_of_its_own(tmp_path, clean_env, env, open_):
+    from wright.application.composition.settings import sandbox_local_servers
+
+    clean_env.setenv("WRIGHT_HOME", str(tmp_path))
+    for name, value in env.items():
+        clean_env.setenv(name, value)
+    assert sandbox_local_servers() is open_

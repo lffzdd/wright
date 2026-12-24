@@ -291,7 +291,11 @@ def sandbox_package_registries() -> bool:
 
 
 def sandbox_local_servers() -> bool:
-    """``sandbox.local_servers`` from the user layer; off when the file cannot be read."""
+    """``sandbox.local_servers`` from the user layer; off when the file cannot be read.
+
+    ``sandbox.network_policy`` is about other computers and has no say here: tests that
+    start a server have to run without a network too.
+    """
     try:
         return settings_service(None).load().sandbox.local_servers
     except (SettingsError, OSError):

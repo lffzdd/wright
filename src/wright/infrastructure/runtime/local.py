@@ -599,7 +599,6 @@ class LocalExecutionBackend:
                 home = make_home(scratch, cache, grant, Path(cwd.value))
                 local_servers = self._local_servers()
                 if self._network_policy() not in {"ask", "allow"}:
-                    local_servers = False
                     grant = replace(grant, network_enabled=False)
                     egress = None
                 process, lease = sandbox_launch(

@@ -240,7 +240,7 @@ attempt("outside", lambda: socket.create_connection(("192.0.2.1", 80), timeout=1
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Linux gives each command its own localhost")
 @pytest.mark.parametrize(("enabled", "policy", "own"), [
-    (False, "ask", "refused"), (True, "ask", "ok"), (True, "deny", "refused"),
+    (False, "ask", "refused"), (True, "ask", "ok"), (True, "deny", "ok"),
 ])
 @pytest.mark.parametrize("mode", ["proxy", "legacy"])
 def test_local_servers_need_the_setting(sandbox, enabled, policy, own, mode):
