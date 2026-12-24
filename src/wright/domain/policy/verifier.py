@@ -1,9 +1,9 @@
 """Final-answer completion gate.
 
-Structural and deterministic: unfinished plans, in-flight tools, and claimed
-writes that are missing from disk. It runs after the model has already streamed
-a candidate answer, and only decides whether the agent loop may stop. A
-rejection is fed back so the agent can keep using its own tools.
+Structural and deterministic: unfinished plans and in-flight tools. It runs after
+the model has already streamed a candidate answer, and only decides whether the
+agent loop may stop. A rejection is fed back so the agent can keep using its own
+tools. A written file that is gone again is not checked: scratch files are removed.
 
 There is no second-model reviewer. Claims like "tests passed" are the main
 agent's job to substantiate with tool results.
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..model.session import Session
-from ..model.tool_names import FILE_CHANGE_TOOLS, SUBMIT_RESULT, called_tool
+from ..model.tool_names import SUBMIT_RESULT
 
 _RETRY_INSTRUCTION = (
     "Do not repeat the same final answer. Use the available tools to supply "
@@ -124,33 +124,6 @@ class Verifier:
                 f"Tool calls are still unfinished: {', '.join(unfinished)}",
                 {"call_ids": ", ".join(unfinished)},
             ))
-        issues.extend(Verifier._artifact_issues(session))
-        return issues
-
-    @staticmethod
-    def _artifact_issues(session: Session) -> list[VerificationIssue]:
-        """Re-stat files that successful first-party write tools claim to have made."""
-        issues: list[VerificationIssue] = []
-        workspace = session.workspace_dir.resolve()
-        for execution in session.tool_executions.values():
-            name, arguments = called_tool(execution.call.name, execution.call.arguments)
-            if (
-                execution.step <= session.active_turn_start_step
-                or execution.status != "succeeded"
-                or name not in FILE_CHANGE_TOOLS
-            ):
-                continue
-            raw_path = arguments.get("file")
-            if not isinstance(raw_path, str) or not raw_path:
-                continue
-            # Where it may write was decided when it ran; a temporary or approved
-            # folder outside the workspace is as good a place as any.
-            if not (workspace / raw_path).is_file():
-                issues.append(VerificationIssue(
-                    "artifact_missing",
-                    f"A tool reported a successful write, but the file is not on disk: {raw_path}",
-                    {"path": raw_path},
-                ))
         return issues
 
 
