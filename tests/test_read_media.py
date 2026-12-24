@@ -183,6 +183,13 @@ def test_slow_drawing_goes_on_and_can_be_stopped(monkeypatch):
         pdf.render_pages(_pdf(["a"]), [0], stop)
 
 
+def test_a_large_file_is_drawn_when_the_first_wait_is_too_short(monkeypatch):
+    monkeypatch.setattr(pdf, "POLL_SECONDS", 0.001)
+    monkeypatch.setattr(pdf, "RENDER_SECONDS", 20.0)
+    large = _pdf(["a"]) + b"\n%" + b"x" * 3_000_000
+    assert set(pdf.render_pages(large, [0], lambda: None)) == {0}
+
+
 def test_text_is_returned_when_no_picture_can_be_drawn(tmp_path, monkeypatch):
     (tmp_path / "scan.pdf").write_bytes(_pdf(["7"]))
     monkeypatch.setattr(pdf, "render_pages", lambda *_args: {})

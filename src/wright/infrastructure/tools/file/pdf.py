@@ -6,6 +6,7 @@ import base64
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from io import BytesIO
@@ -34,20 +35,22 @@ POLL_SECONDS = 0.2
 
 def render_pages(data: bytes, pages: Sequence[int], check: Callable[[], None]) -> dict[int, bytes]:
     """JPEG pictures by page index; a page that cannot be drawn is left out. ``check`` may raise to stop."""
-    process = subprocess.Popen(
-        [sys.executable, "-I", str(Path(__file__).with_name("pdf_worker.py")), *map(str, pages)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_environment(),
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    # A file and not a pipe: a communicate() that timed out does not send the rest of its input when called again.
+    with tempfile.TemporaryFile() as source:
+        source.write(data)
+        source.seek(0)
+        process = subprocess.Popen(
+            [sys.executable, "-I", str(Path(__file__).with_name("pdf_worker.py")), *map(str, pages)],
+            stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=clean_environment(),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
     deadline = time.monotonic() + RENDER_SECONDS
-    unsent: bytes | None = data
     try:
         while True:
             try:
-                output, _ = process.communicate(unsent, timeout=POLL_SECONDS)
+                output, _ = process.communicate(timeout=POLL_SECONDS)
                 break
             except subprocess.TimeoutExpired:
-                unsent = None  # the first call keeps sending it; a second copy is an error
                 check()
                 if time.monotonic() > deadline:
                     logger.warning("Drawing PDF pages took longer than %.0f seconds", RENDER_SECONDS)
