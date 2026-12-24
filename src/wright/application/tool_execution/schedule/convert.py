@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from ....domain.gateway.scheduling import SchedulingError
@@ -114,7 +114,8 @@ def _local_epoch(value: float | str) -> float:
 
 
 def local_time(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
+    # By way of UTC: Windows cannot tell the offset of a plain local time near 1970.
+    return datetime.fromtimestamp(epoch, timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
 def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
