@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
-import { clampInspectorWidth, defaultInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
+import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseInspectorWidth } from "../components/inspector/inspectorWidth";
 import { clampSidebarWidth, parseSidebarWidth, SIDEBAR_WIDTH_DEFAULT } from "../components/session/sidebarWidth";
 
 const COMPACT_QUERY = "(max-width: 1024px)";
+
+function onResize(changed: () => void) {
+  window.addEventListener("resize", changed);
+  return () => window.removeEventListener("resize", changed);
+}
 
 export type LayoutPreferences = {
   inspector_open: boolean;
@@ -86,10 +91,16 @@ export function useWorkspaceLayout() {
     setSidebarWidth(parseSidebarWidth(prefs.sidebar_width) ?? SIDEBAR_WIDTH_DEFAULT);
   }, []);
 
+  // Saved widths may come from a larger window: show what leaves room for the conversation, keep what was chosen.
+  const viewportWidth = useSyncExternalStore(onResize, () => window.innerWidth);
+  const shownSidebar = Math.min(sidebarWidth, clampSidebarWidth(sidebarWidth, viewportWidth));
+  const shownInspector = compactViewport ? inspectorWidth
+    : fitInspectorWidth(inspectorWidth, viewportWidth, sidebarOpen ? shownSidebar : 0);
+
   return {
     railOpen, setRailOpen,
-    sidebarOpen, setSidebarOpen, sidebarWidth, setSidebarWidth, commitSidebarWidth, toggleRail,
-    inspectorOpen, setInspectorOpen, inspectorWidth, setInspectorWidth, commitInspectorWidth,
+    sidebarOpen, setSidebarOpen, sidebarWidth: shownSidebar, setSidebarWidth, commitSidebarWidth, toggleRail,
+    inspectorOpen, setInspectorOpen, inspectorWidth: shownInspector, setInspectorWidth, commitInspectorWidth,
     narrowInspector, setNarrowInspector, compactViewport, visibility,
     openInspector, closeInspector, toggleInspector, applyPreferences,
   };

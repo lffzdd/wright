@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampInspectorWidth, defaultInspectorWidth, parseInspectorWidth } from "./inspectorWidth";
+import { clampInspectorWidth, defaultInspectorWidth, fitInspectorWidth, parseInspectorWidth } from "./inspectorWidth";
 
 describe("inspectorWidth", () => {
   it("picks responsive defaults", () => {
@@ -13,6 +13,13 @@ describe("inspectorWidth", () => {
     expect(clampInspectorWidth(420, 1200)).toBe(420);
     expect(clampInspectorWidth(900, 1440)).toBe(648);
     expect(clampInspectorWidth(900, 1920)).toBe(800);
+  });
+
+  it("leaves the conversation room in a smaller window", () => {
+    expect(fitInspectorWidth(655, 1920, 304)).toBe(655);
+    expect(fitInspectorWidth(655, 1280, 304)).toBe(496);
+    expect(fitInspectorWidth(655, 1280, 0)).toBe(655);
+    expect(fitInspectorWidth(655, 1030, 304)).toBe(280);
   });
 
   it("parses stored preferences", () => {

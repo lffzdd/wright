@@ -476,9 +476,10 @@ a.web-hit-title:hover { color: var(--accent); }
 
 /* ── .turn-foot ── original Loom endTurn. */
 .timeline .turn-foot {
-  display: flex; align-items: center; gap: 8px; margin-top: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px;
   font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; min-height: 26px;
 }
+.timeline .turn-foot > span { white-space: nowrap; }
 .timeline .turn-foot .ok { color: var(--green); }
 .timeline .turn-foot .warn { color: var(--amber); }
 .timeline .turn-foot .sep { opacity: .5; }
