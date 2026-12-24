@@ -53,10 +53,10 @@ def _acknowledge(plan: dict) -> str:
     if done + skipped == len(steps):
         return f"Plan updated: plan finished, {', '.join(parts)}."
     parts += [f"{step['id']} blocked" for step in steps if step["status"] == "blocked"]
-    active = next((step for step in steps if step["status"] == "in_progress"), None)
+    active = [step["id"] for step in steps if step["status"] == "in_progress"]
     upcoming = next((step for step in steps if step["status"] == "pending"), None)
-    if active is not None:
-        parts.append(f"{active['id']} in progress")
+    if active:
+        parts.append(f"{' and '.join(active)} in progress")
     elif upcoming is not None:
         parts.append(f"{upcoming['id']} next")
     return f"Plan updated: {', '.join(parts)}."
@@ -109,11 +109,12 @@ update_plan_tool = Tool(
         "title; a step the plan does not have yet is added and needs a title. Steps "
         "you leave out keep their status, so drop a step by marking it skipped. Mark "
         "a step in_progress when you start it and completed as soon as it is done; "
-        "at most one step is in_progress, and steps may finish in any order. If a "
+        "steps may finish in any order, and several are in_progress only while they "
+        "really run at the same time. If a "
         "step fails and you stop trying, mark it skipped with a note saying why; keep "
         "it in_progress while you retry, and use blocked when it waits on the user or "
-        "something outside your control. Completed steps are final; skipped ones can "
-        "reopen. To replace the plan, send a different objective with all-new steps "
+        "something outside your control. Reopen a finished step when a later check "
+        "shows it is not done. To replace the plan, send a different objective with all-new steps "
         "and no ids; a different objective with existing steps only renames the goal, "
         "so omit objective on ordinary updates. An unfinished plan carries into the "
         "next user turn, where you resume it or replace it. The current plan is "

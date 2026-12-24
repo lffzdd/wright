@@ -48,9 +48,11 @@ def test_plan_tool_errors_are_data_not_exceptions(tmp_path):
 
     missing_objective = update_plan(_steps(("a", "pending")), runtime=runtime)
     two_active = update_plan(_steps(("a", "in_progress"), ("b", "in_progress")), objective="goal", runtime=runtime)
+    twice = update_plan([{"id": "step_1", "status": "completed"}] * 2, runtime=runtime)
 
     assert not missing_objective.ok and "objective" in missing_objective.err
-    assert not two_active.ok and "in progress" in two_active.err
+    assert two_active.ok and "step_1 and step_2 in progress" in two_active.data
+    assert not twice.ok and "more than once" in twice.err
 
 
 def test_changing_the_list_keeps_omitted_steps_and_finished_history(tmp_path):
@@ -69,7 +71,7 @@ def test_changing_the_list_keeps_omitted_steps_and_finished_history(tmp_path):
         ("first", "completed"), ("new second", "completed"), ("old second", "skipped"),
     ]
     reopened = update_plan(_steps(("first", "pending")), runtime=runtime)
-    assert not reopened.ok and "completed" in reopened.err
+    assert reopened.ok and reopened.data == "Plan updated: 1/3 steps done, 1 skipped, step_1 next."
 
 
 def test_plan_tool_schema_accepts_step_ids():
@@ -109,14 +111,6 @@ def test_acknowledgement_counts_skipped_steps_apart_from_done(tmp_path):
     assert closed.data == "Plan updated: plan finished, 2/4 steps done, 2 skipped."
 
 
-def test_busy_error_names_only_real_statuses(tmp_path):
-    _, runtime = _runtime(tmp_path)
-
-    busy = update_plan(_steps(("a", "in_progress"), ("b", "in_progress")), objective="goal", runtime=runtime)
-
-    assert not busy.ok and "pause" not in busy.err and "skip" in busy.err
-
-
 def test_plan_tool_attaches_the_full_plan_for_display_only(tmp_path):
     from wright.domain.model.tool import ToolCall
     from wright.domain.protocol import build_tool_results_messages
@@ -138,15 +132,15 @@ def test_rejected_update_shows_the_unchanged_plan_and_why(tmp_path):
     _, runtime = _runtime(tmp_path)
     update_plan(_steps(("a", "completed"), ("b", "in_progress"), ("c", "pending")), objective="goal", runtime=runtime)
 
-    rejected = update_plan([{"id": "step_3", "title": "c", "status": "in_progress"}], runtime=runtime)
+    rejected = update_plan([{"id": "step_3", "status": "in_progress"}] * 2, runtime=runtime)
 
-    assert not rejected.ok and "step_2 is in progress" in rejected.err
+    assert not rejected.ok and "step_3 appears more than once" in rejected.err
     assert [(s["id"], s["status"]) for s in rejected.display["steps"]] == [
         ("step_1", "completed"), ("step_2", "in_progress"), ("step_3", "pending"),
     ]
     assert rejected.display["rejected"] == {
-        "code": "plan.step_busy",
-        "params": {"active_id": "step_2", "step_id": "step_3"},
+        "code": "plan.duplicate_step",
+        "params": {"step_id": "step_3"},
     }
     assert "display" not in rejected.to_model_dict()
 
