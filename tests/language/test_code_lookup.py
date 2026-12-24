@@ -44,7 +44,7 @@ class Project:
         answer = self.servers.look_up(
             CodeQuery(action, ExecutionPath("local", str(self.root / name)), symbol, line), workspace=self.root,
             files=lambda folder, endings: (path for path in folder.iterdir() if path.suffix in endings), **options)
-        return answer.text or sorted(f"{place.path.value.rpartition('/')[2]}:{place.line} {place.text}" for place in answer.places)
+        return answer.text or sorted(f"{Path(place.path.value).name}:{place.line} {place.text}" for place in answer.places)
 
 
 @pytest.fixture
@@ -206,7 +206,7 @@ def test_the_tool_finds_the_file_that_defines_a_name(tmp_path):
     asked = []
 
     def lookup(query, **_options):
-        asked.append((query.path.value.rpartition("/")[2], query.symbol, query.line))
+        asked.append((Path(query.path.value).name, query.symbol, query.line))
         return CodeAnswer(text="it")
 
     (tmp_path / "a.py").write_text("class Store:\n    def load(self): ...\n\ndef twice(): ...\n")
