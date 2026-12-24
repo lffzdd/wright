@@ -68,20 +68,20 @@ def test_a_session_open_in_two_terminals(project, owner_ui, guest_ui):
     # A message of the guest, and the approval it needs answered at the owner.
     project.script(tool("shell", command="echo run-by-guest"), {"content": "The guest was answered."})
     guest.send("asked by the guest")
-    owner.wait_for("asked by the guest")
     guest.wait_for("Command echo run-by-guest")
     allow_once(owner, "echo run-by-guest")
     for terminal in (owner, guest):
         terminal.wait_for("The guest was answered.")
+    owner.wait_for("asked by the guest")  # not sooner: a permission request may cover it at once
     guest.wait_until_gone("Permission required") if guest_ui == "tui" else guest.wait_for("answered or withdrawn elsewhere")
 
     # The other way round.
     project.script(tool("shell", "call-2", command="echo run-by-owner"), {"content": "The owner was answered."})
     owner.send("asked by the owner")
-    guest.wait_for("asked by the owner")
     allow_once(guest, "echo run-by-owner")
     for terminal in (owner, guest):
         terminal.wait_for("The owner was answered.")
+    guest.wait_for("asked by the owner")
 
     # Leaving ends nothing.
     leave(guest)
