@@ -1,5 +1,6 @@
 """The change journal reads a file again only when it may have changed, and never misses a change."""
 import os
+import shutil
 import subprocess
 from types import SimpleNamespace
 
@@ -182,3 +183,28 @@ def test_changes_recorded_before_a_failure_are_kept(journal, monkeypatch):
     with pytest.raises(OSError):
         _command(journal, lambda: [(folder / "0.txt").write_text("first\n"), (folder / "1.txt").write_text("second\n")])
     assert set(_changes(journal)) == {"sub/0.txt"}
+
+
+@pytest.mark.parametrize("repository", [True, False])
+def test_what_a_package_manager_installs_is_not_a_change(journal, repository):
+    root = journal.execution_root
+    if not repository:
+        shutil.rmtree(root / ".git")
+
+    def install():
+        for path in ("node_modules/ms/index.js", "web/node_modules/ms/index.js", "sub/__pycache__/a.pyc", ".venv/bin/python",
+                     "tools/env/pyvenv.cfg", "tools/env/lib/flask.py", "tools/environment.py", "package.json"):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text("installed\n")
+
+    _command(journal, install)
+    assert set(_changes(journal)) == {"tools/environment.py", "package.json"}
+
+
+def test_a_tracked_file_in_such_a_folder_is_still_a_change(journal):
+    vendored = journal.execution_root / "node_modules" / "own.js"
+    vendored.parent.mkdir()
+    vendored.write_text("one\n")
+    subprocess.run(["git", "-C", str(journal.execution_root), "add", "-f", "node_modules/own.js"], check=True)
+    _command(journal, lambda: vendored.write_text("two\n"))
+    assert "node_modules/own.js" in _changes(journal)

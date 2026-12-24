@@ -85,6 +85,17 @@ class _Capture(dict[str, dict[str, Any]]):
     recorded: dict[str, int]
 
 
+# Written by package managers and interpreters. Files in them are nobody's work,
+# also where no .gitignore says so yet; ones that Git tracks still count.
+_INSTALLED_FOLDERS = frozenset({"node_modules", "__pycache__", ".venv"})
+
+
+def _outside_environments(paths: set[str]) -> set[str]:
+    """``paths`` without those in a Python virtual environment, whatever its folder is called."""
+    environments = tuple(path[:-len("pyvenv.cfg")] for path in paths if path.endswith("/pyvenv.cfg"))
+    return {path for path in paths if not path.startswith(environments)} if environments else paths
+
+
 class SessionChangeJournal:
     def __init__(self, session: Any) -> None:
         project = Path(getattr(session, "project_root", None) or session.workspace_dir)
@@ -624,13 +635,15 @@ class SessionChangeJournal:
         """Every file as it is now. Next to ``before``, files that are still the same may come without bytes."""
         if not self.execution_root.is_dir():
             raise ChangeJournalError("the execution workspace no longer exists")
-        result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"), capture_output=True, check=False)
+        result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard",
+                                            *(f"--exclude={name}/" for name in _INSTALLED_FOLDERS), "-z"), capture_output=True, check=False)
         if result.returncode == 0:
-            paths = set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0")))
+            paths = _outside_environments(set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0"))))
         else:
             paths = set()
             for directory, folders, files in os.walk(self.execution_root, followlinks=False):
-                folders[:] = [name for name in folders if name not in {".git", ".wright", "node_modules", ".venv"} and not (Path(directory) / name).is_symlink()]
+                folders[:] = [name for name in folders if name not in _INSTALLED_FOLDERS | {".git", ".wright"}
+                              and not (Path(directory) / name / "pyvenv.cfg").exists() and not (Path(directory) / name).is_symlink()]
                 paths.update((Path(directory) / name).relative_to(self.execution_root).as_posix() for name in files)
         state = self._load()
         paths.update(state.get("baseline", {}))
