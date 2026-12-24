@@ -112,13 +112,23 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
     )
 
 
+def read_agent_files(root: Path, project: Path) -> tuple[list[SkillDefinition], list[AgentEntry], list[str]]:
+    """The skills, commands and subagents of a folder such as ``.claude``, under their plain names, and the problems.
+
+    Such a folder may link to another one of the ``project``.
+    """
+    reader = _Reader(root, {"name": ""}, root, within=project)
+    return reader.skills(), reader.agents(), reader.problems
+
+
 def plugin_variables(root: Path, data: Path) -> dict[str, str]:
     """What a plugin's programs find in their environment."""
     return {**dict.fromkeys(ROOT_VARIABLES, str(root)), **dict.fromkeys(DATA_VARIABLES, str(data))}
 
 
 class _Reader:
-    def __init__(self, root: Path, manifest: Mapping[str, Any], data: Path) -> None:
+    def __init__(self, root: Path, manifest: Mapping[str, Any], data: Path, within: Path | None = None) -> None:
+        self.within = (within or root).resolve()
         self.root, self.manifest, self.name = root, manifest, str(manifest["name"])
         self.data, self.variables = data, plugin_variables(root, data)
         self.problems: list[str] = []
@@ -127,21 +137,23 @@ class _Reader:
         """The usual folder of one kind of file, and the further places the manifest names."""
         named = self.manifest.get(key)
         named = [named] if isinstance(named, str) else named if isinstance(named, list) else []
-        real = self.root.resolve()
         named = [item for item in named if isinstance(item, str)]
         # Several plugins of one list can share a folder; then the list says which files are whose.
         usual = [] if named and find_file(self.root, MANIFESTS) is None else [key]
         for place in dict.fromkeys([*usual, *named]):
             path = (self.root / place).resolve()
-            if not path.is_relative_to(real):
+            if not path.is_relative_to(self.within):
                 self.problems.append(f"{key}: {place} is outside the plugin")
             elif path.exists():
                 yield path
             elif place != key:
                 self.problems.append(f"{key}: {place} is missing")
 
+    def _full_name(self, name: str) -> str:
+        return f"{self.name}:{name}" if self.name else name
+
     def _markdown(self, path: Path, limit: int) -> tuple[dict[str, Any], str]:
-        if path.is_symlink() or not path.resolve().is_relative_to(self.root.resolve()):
+        if path.is_symlink() or not path.resolve().is_relative_to(self.within):
             raise PluginError("links are not followed")
         if path.stat().st_size > limit:
             raise PluginError("the file is too large")
@@ -198,7 +210,7 @@ class _Reader:
         if "!`" in body:
             body = f"[Where this text has !`command`, run that command and read its output there.]\n\n{body}"
         description = _text(meta.get("description"), MAX_SKILL_DESCRIPTION_CHARS) or _text(body.lstrip("#[ ").splitlines()[0], 200)
-        identifier = f"{self.name}:{name}"
+        identifier = self._full_name(name)
         return SkillDefinition(SkillMeta(
             id=identifier, name=identifier, description=description, allowed_tools=tuple(_tools(meta.get("allowed-tools"))), path=path,
         ), body)
@@ -211,7 +223,7 @@ class _Reader:
             for path in [place] if place.is_file() else sorted(place.glob("*.md")):
                 if path.suffix != ".md" or path.name.lower() == "readme.md" or len(found) >= MAX_AGENTS_PER_DIRECTORY:
                     continue
-                name = f"{self.name}:{path.stem.lower()}"
+                name = self._full_name(path.stem.lower())
                 try:
                     entry = AgentEntry(name, path, self._agent(name, path))
                 except (PluginError, OSError, UnicodeDecodeError) as exc:
@@ -398,4 +410,4 @@ def _children(folder: Path) -> list[Path]:
         return []
 
 
-__all__ = ["MARKETPLACES", "expand", "find_file", "lenient_frontmatter", "plugin_variables", "read_json", "read_manifest", "read_plugin"]
+__all__ = ["MARKETPLACES", "expand", "find_file", "lenient_frontmatter", "plugin_variables", "read_agent_files", "read_json", "read_manifest", "read_plugin"]

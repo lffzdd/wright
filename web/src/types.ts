@@ -794,7 +794,7 @@ export type MemorySummaryView = {
   scope: "project" | "global";
 };
 
-export type SkillScope = "project" | "user" | "plugin" | "builtin";
+export type SkillScope = "project" | "shared" | "user" | "plugin" | "builtin";
 export type SkillFileRow = {
   id: string; scope: SkillScope; description: string; enabled: boolean;
   /** Another skill of the same name is used in its place. */

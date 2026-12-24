@@ -45,6 +45,7 @@ from ...infrastructure.persistence.model_metadata_cache import JsonModelMetadata
 from ...infrastructure.runtime import LocalExecutionBackend
 from ...infrastructure.runtime.file_opener import SystemFileOpener
 from ...infrastructure.storage.plugins import PluginLibrary
+from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools.mcp_client import McpManager, load_mcp_config
 from ..memory.service import MemoryService
@@ -182,7 +183,8 @@ def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, au
 def skill_switches(project_root: Path | None) -> EnabledSkills:
     """The skill catalog with its on/off switches, without a session."""
     directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
-    return EnabledSkills(SkillRegistry(directories, PluginLibrary()), disabled_skills(project_root), write_disabled_skills(project_root))
+    shared = SharedFolders(project_root) if project_root is not None else None
+    return EnabledSkills(SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root))
 
 
 def load_settings(project_root: Path | None) -> WrightSettings:

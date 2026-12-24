@@ -31,6 +31,8 @@ The text below the fields is the subagent's instructions. For all projects, put 
 
 Start a new session and ask *“Use bug-hunter on src/parser.py.”* Wright can also pick it on its own when the description fits.
 
+Wright also uses the subagents in the project's `.claude/agents`. Their tools are matched to Wright's, a model such as `sonnet` is replaced by the one subagents normally use, and a file in `.wright/agents` with the same name wins.
+
 ## What it may do
 
 A definition can only take tools away. It never gives a subagent more than the session has, and [approvals and shell isolation](permissions.md) work as they do without it. A defined subagent cannot start other subagents, ask you questions or use memory.

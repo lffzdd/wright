@@ -281,7 +281,7 @@ class PluginLibrary:
         for plugin in self._store.installed():
             rows.append((plugin.name, plugin.enabled, plugin.commit, str(plugin.root)))
             if plugin.enabled:
-                rows.extend(_stamps(plugin.root))
+                rows.extend(file_stamps(plugin.root))
         return tuple(rows)
 
     def skills(self) -> list[SkillDefinition]:
@@ -304,7 +304,7 @@ class PluginLibrary:
         return [(plugin, contents) for plugin, contents in self.loaded() if contents.hooks_file is not None or contents.claude_hooks]
 
 
-def _stamps(root: Path) -> list[tuple]:
+def file_stamps(root: Path) -> list[tuple]:
     """Times and sizes of the Markdown and JSON files a plugin is read from."""
     rows = []
     for folder, names, files in os.walk(root):
@@ -320,4 +320,4 @@ def _stamps(root: Path) -> list[tuple]:
     return rows
 
 
-__all__ = ["Candidate", "PluginLibrary", "PluginStore", "plugin_data_dir", "repository_url"]
+__all__ = ["Candidate", "PluginLibrary", "PluginStore", "file_stamps", "plugin_data_dir", "repository_url"]

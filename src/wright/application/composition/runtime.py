@@ -75,6 +75,7 @@ from ...infrastructure.storage.attachments import (
 from ...infrastructure.storage.plugins import PluginLibrary
 from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ...infrastructure.storage.saved_results import discard_saved_results
+from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
 from ...infrastructure.tools.browser_tools import browser_tools
@@ -886,8 +887,9 @@ def assemble_runtime(
     # stays: facts may already be in a resumed transcript.
     services.egress_guard = egress_guard(store_manager)
     memory_manager = store_manager if settings.memory.enabled else None
+    shared_folders = SharedFolders(workspace_dir)
     skill_registry = EnabledSkills(
-        SkillRegistry(skill_directories(workspace_dir), plugins),
+        SkillRegistry(skill_directories(workspace_dir), plugins, shared_folders),
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
     )
@@ -905,7 +907,7 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
-            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins),
+            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders),
         ),
         ask_user_tool,
         manage_loop_tool,

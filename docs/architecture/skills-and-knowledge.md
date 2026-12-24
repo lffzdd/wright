@@ -46,7 +46,10 @@ load_skill
 人在网页的 Skills 页面管理技能文件，走 `application/workspace/skill_files.py`：按原文读写
 整个 `SKILL.md`，所以页面不认识的 frontmatter 字段不会丢，加载失败的文件也能打开修好。
 写入前先解析一遍，不合格就不落盘；保存要带打开时的 `revision`，磁盘上已变则拒绝（409）。
-内置技能和插件技能只读。模型没有对应的工具。
+内置技能、插件技能和下面的共用技能只读。模型没有对应的工具。
+
+项目的 `.claude` 和 `.agents` 里的技能、命令和子 Agent 由 `storage/shared_folders.py` 读取，复用插件的宽松解析（`plugin_files.py`），但不加前缀。
+优先级在 `.wright` 之后、用户目录之前。这两个文件夹可以链接到项目里的另一个文件夹，不能链接到项目外。里面的钩子和设置不读，因为那会运行用户没为 Wright 批准过的程序。
 
 `tool_search` 只发现被 `defer_to_model` 标出的工具。技能不走这条路：
 目录直接给出 id 和用途，`load_skill` 在有技能时属于当轮 schema。

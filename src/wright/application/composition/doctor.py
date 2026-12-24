@@ -24,6 +24,7 @@ from ...infrastructure.language.catalog import LANGUAGE_SERVERS, installed_comma
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.plugins import PluginLibrary
+from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.tools.mcp_client import filled_entry_problem, filled_in_entry
 from ...infrastructure.tools.mcp_stdio import program_in
 from .plugins import PluginService, plugin_language_servers
@@ -160,10 +161,15 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
 
 
 def _agents(root: Path) -> Iterator[tuple[str, str]]:
-    entries = FileAgentDefinitions(agent_directories(root), PluginLibrary()).entries()
+    shared = SharedFolders(root)
+    entries = FileAgentDefinitions(agent_directories(root), PluginLibrary(), shared).entries()
+    others = {entry.path for entry in shared.agents()}
     for entry in entries:
-        if entry.error:
+        if entry.error and entry.path not in others:
             yield ERROR, f"{entry.path}: {entry.error}"
+    # Written for another program, so Wright does without what it cannot use.
+    for problem in shared.problems():
+        yield WARNING, problem
     names = ", ".join(entry.name for entry in entries if not entry.error)
     yield OK, f"subagents defined: {names or 'none'}"
 

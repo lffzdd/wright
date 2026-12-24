@@ -66,7 +66,7 @@ STOCK_ASK_RULES = (
 # an ordinary edit, so ``auto`` has it reviewed.
 _SENSITIVE_DIRECTORIES = frozenset({
     ".git", ".github", ".gitlab", ".circleci", ".husky", ".vscode", ".idea", ".cargo", ".devcontainer", ".yarn", ".mvn",
-    ".wright", ".claude", ".codex", ".cursor", ".ssh", ".aws", ".kube",
+    ".wright", ".agents", ".claude", ".codex", ".cursor", ".ssh", ".aws", ".kube",
 })
 _SENSITIVE_FILES = frozenset({
     ".gitconfig", ".gitmodules", ".gitattributes", ".bashrc", ".bash_profile", ".bash_login", ".bash_logout",

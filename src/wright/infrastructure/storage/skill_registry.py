@@ -14,6 +14,7 @@ from ...domain.model.skills import (
     SkillStoreError,
 )
 from .plugins import PluginLibrary
+from .shared_folders import SharedFolders
 from .skills import (
     load_skill_file,
     normalize_skill_id,
@@ -27,8 +28,11 @@ logger = get_logger(__name__)
 class SkillRegistry:
     """一组 skill 目录上的线程安全只读视图。前面的目录同 id 优先。会话注入状态不在这里。"""
 
-    def __init__(self, directory: Path | str | Sequence[Path | str], plugins: PluginLibrary | None = None) -> None:
+    def __init__(self, directory: Path | str | Sequence[Path | str], plugins: PluginLibrary | None = None,
+                 shared: SharedFolders | None = None) -> None:
         self._plugins = plugins
+        # Next in line after the first directory, the project's own.
+        self._shared = shared
         if isinstance(directory, (str, Path)):
             dirs = [Path(directory)]
         else:
@@ -104,6 +108,10 @@ class SkillRegistry:
             errors.extend(dir_errors)
             for item in definitions:
                 merged.setdefault(item.id, item)
+            if self._shared is not None and directory == self.directory:
+                errors.extend(self._shared.problems())
+                for item in self._shared.skills():
+                    merged.setdefault(item.id, item)
         if self._plugins is not None:
             merged.update((item.id, item) for item in self._plugins.skills())
         self._skills = merged
@@ -133,7 +141,11 @@ class SkillRegistry:
                     continue
                 rows.append((f"{directory}:{child.name}", stat.st_mtime_ns, stat.st_size))
         rows.sort()
-        return (*rows, *(self._plugins.stamp() if self._plugins is not None else ()))
+        return (
+            *rows,
+            *(self._shared.stamp() if self._shared is not None else ()),
+            *(self._plugins.stamp() if self._plugins is not None else ()),
+        )
 
 
 __all__ = ["SkillRegistry"]

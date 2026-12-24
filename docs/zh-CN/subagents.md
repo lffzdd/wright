@@ -31,6 +31,8 @@ model: openai/gpt-6-luna
 
 新建会话，发送「用 bug-hunter 检查 src/parser.py」。描述合适时，Wright 也会自己选用它。
 
+项目 `.claude/agents` 里的子 Agent 也能直接用。其中的工具会对应到 Wright 的工具，`sonnet` 这类模型名会换成子 Agent 平时用的模型。同名时以 `.wright/agents` 里的文件为准。
+
 ## 它能做什么
 
 定义文件只能减少工具，不会让子 Agent 拥有会话没有的工具。[审批和 Shell 隔离](permissions.md)照常生效。自定义的子 Agent 不能再启动其他子 Agent，不能向你提问，也不能使用记忆。

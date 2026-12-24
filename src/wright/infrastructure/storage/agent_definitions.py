@@ -1,4 +1,4 @@
-"""Subagent definitions: ``agents/<name>.md`` in the project and the user's Wright home."""
+"""Subagent definitions: ``agents/<name>.md`` in the project, also in ``.claude``, and in the user's Wright home."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from ...domain.model.agent.definition import (
 from ...domain.model.tool_names import canonical_tool_name
 from .frontmatter import FrontmatterError, parse_frontmatter
 from .plugins import PluginLibrary
+from .shared_folders import SharedFolders
 
 logger = get_logger(__name__)
 
@@ -100,6 +101,13 @@ def load_agent_file(path: Path) -> AgentDefinition:
     return parse_agent_markdown(path.stem, text, path)
 
 
+def _definition(entries: Sequence[AgentEntry], name: str) -> AgentDefinition | None:
+    entry = next((item for item in entries if item.name == name), None)
+    if entry is not None and entry.definition is None:
+        raise AgentDefinitionError(f"{entry.path}: {entry.error}")
+    return entry.definition if entry is not None else None
+
+
 class FileAgentDefinitions:
     """Definitions in several directories; for one name the first directory wins.
 
@@ -107,8 +115,11 @@ class FileAgentDefinitions:
     definition could run one with more tools than the file meant to allow.
     """
 
-    def __init__(self, directories: Sequence[Path], plugins: PluginLibrary | None = None) -> None:
+    def __init__(self, directories: Sequence[Path], plugins: PluginLibrary | None = None,
+                 shared: SharedFolders | None = None) -> None:
         self._plugins = plugins
+        # Next in line after the first directory, the project's own.
+        self._shared = shared
         self.directories = tuple(directories)
 
     def entries(self) -> list[AgentEntry]:
@@ -116,17 +127,21 @@ class FileAgentDefinitions:
         for directory in self.directories:
             for entry in self._scan(directory):
                 found.setdefault(entry.name, entry)
+            if directory == self.directories[0]:
+                for entry in self._of_shared():
+                    found.setdefault(entry.name, entry)
         found.update((entry.name, entry) for entry in self._of_plugins())
         return sorted(found.values(), key=lambda entry: entry.name)
 
     def _of_plugins(self) -> list[AgentEntry]:
         return self._plugins.agents() if self._plugins is not None else []
 
+    def _of_shared(self) -> list[AgentEntry]:
+        return self._shared.agents() if self._shared is not None else []
+
     def get(self, name: str) -> AgentDefinition:
-        if entry := next((item for item in self._of_plugins() if item.name == name), None):
-            if entry.definition is None:
-                raise AgentDefinitionError(f"{entry.path}: {entry.error}")
-            return entry.definition
+        if definition := _definition(self._of_plugins(), name):
+            return definition
         for directory in self.directories if _valid_name(name) else ():
             path = directory / f"{name}.md"
             try:
@@ -134,6 +149,8 @@ class FileAgentDefinitions:
                     return load_agent_file(path)
             except (AgentDefinitionError, OSError) as exc:
                 raise AgentDefinitionError(f"{path}: {exc}") from exc
+            if directory == self.directories[0] and (definition := _definition(self._of_shared(), name)):
+                return definition
         known = ", ".join(entry.name for entry in self.entries()) or "none"
         raise AgentDefinitionError(f"no such subagent; defined: {known}")
 

@@ -17,6 +17,8 @@ description: 检查发布说明中是否缺少升级步骤。
 
 名称必须和目录名一致。所有项目共用的技能放在 `~/.wright/skills/review-notes/SKILL.md`。同名时项目技能优先。技能可以附带文件，例如 `references/style.md` 或 `scripts/check.sh`，在正文里写明即可。Wright 读取它们不用批准，也不会改动 `~/.wright/skills` 里的文件。新建会话，发送「用 review-notes 检查发布说明」，在时间线中确认技能加载情况。更多参考见[技能示例](../../examples/skills/)。
 
+仓库里为其他编程 Agent 准备的技能也能直接用：`.claude/skills` 和 `.agents/skills` 里的技能，以及 `.claude/commands` 里的命令。同名时以 `.wright/skills` 里的为准。`.claude` 里的钩子和设置不会生效。
+
 ## 按名称运行技能
 
 在 Web 控制台或终端里输入 `/`，从列表中选一个技能；也可以直接输入 `/review-notes`，后面写上要处理的内容。Wright 自带四个：

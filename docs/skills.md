@@ -17,6 +17,8 @@ Compare release notes with the README. List missing upgrade steps and cite the f
 
 The name must match the directory. For all projects use `~/.wright/skills/review-notes/SKILL.md`. A project skill wins on name collisions. A skill can bring files along, such as `references/style.md` or `scripts/check.sh`, and name them in its text. Wright reads them without asking and never changes them in `~/.wright/skills`. Start a new session and ask *“Use review-notes to check our release notes.”* Check the timeline for the skill load. For more examples, see [sample skills](../examples/skills/).
 
+Wright also uses the skills your repository keeps for other coding agents, in `.claude/skills` and `.agents/skills`, and the commands in `.claude/commands`. For the same name, the one in `.wright/skills` wins. Hooks and settings in `.claude` are not used.
+
 ## Run a skill by name
 
 Type `/` in the web console or terminal and pick a skill, or type `/review-notes` followed by what it should work on. Wright comes with four:
