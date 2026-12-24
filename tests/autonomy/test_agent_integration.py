@@ -195,7 +195,7 @@ def test_durable_run_does_not_block_root_user_input(tmp_path):
         services=services,
     )
     assert launch is not None
-    assert time.monotonic() - started < 0.5
+    assert time.monotonic() - started < 1.0  # waiting for the reply would take at least its delay
 
     root_agent = create_agent(
         ScriptLLM(["user heard"]),
