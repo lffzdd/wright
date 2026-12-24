@@ -64,9 +64,13 @@ class RendererEventSubscriber:
         if event.type == "session.history_requested":
             self._render_history(payload)
             return
-        if event.type in {"turn.failed", "turn.cancelled"}:
-            # What was being written gets no end of its own. Settle it before saying why.
-            self.renderer.on_turn_begin()
+        if event.type == "turn.started":
+            self.renderer.on_turn_started()
+        elif event.type in {"turn.completed", "turn.failed", "turn.cancelled"}:
+            if event.type != "turn.completed":
+                # What was being written gets no end of its own. Settle it before saying why.
+                self.renderer.on_turn_begin()
+            self.renderer.on_turn_ended(event.type.removeprefix("turn."))
         if event.type == "command.accepted":
             self._project_command(payload)
             return

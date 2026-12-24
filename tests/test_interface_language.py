@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from wright.interfaces.i18n import (
     set_locale,
     t,
 )
+from wright.interfaces.i18n.catalog import EN, ZH
 
 
 @pytest.fixture(autouse=True)
@@ -122,3 +124,16 @@ def test_user_and_skill_text_stay_in_their_own_language(tmp_path: Path):
     }
     assert _is_persisted_memory_recall(old) is False
     assert _is_persisted_memory_recall(current) is True
+
+
+def test_every_text_the_code_names_exists_in_both_languages():
+    """A missing one would show its key to the person."""
+    named = {
+        (node.args[0].value, path.name)
+        for path in Path("src/wright/interfaces").rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "t" and node.args
+        and isinstance(node.args[0], ast.Constant)
+    }
+    assert len(named) > 200
+    assert sorted(item for item in named if item[0] not in EN or item[0] not in ZH) == []

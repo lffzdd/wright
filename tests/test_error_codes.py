@@ -183,7 +183,7 @@ def test_resuming_an_unknown_session_in_the_console_is_a_message_and_not_the_end
     notices: list[str] = []
     controller = CliInputController(
         service=SimpleNamespace(), agent_idle=None, directory=_directory(tmp_path, monkeypatch),
-        renderer=SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None),
+        renderer=SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None, on_turn_ended=lambda _outcome: None),
     )
     assert controller._dispatch_control("/resume nope") is True
     assert "no saved session nope" in notices[-1]
@@ -199,7 +199,7 @@ def _failed_event(**payload):
 def test_a_failed_turn_is_explained_in_the_terminal():
     set_locale("zh-CN")
     notices: list[str] = []
-    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None))
+    show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None, on_turn_ended=str))
     show(_failed_event(error="HTTP 401", code="error.key_refused", params={"model": "openai/m"}))
     show(_failed_event(error="odd {thing}"))
     assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "wright --chatgpt-login" in notices[0]

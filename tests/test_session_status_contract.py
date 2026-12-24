@@ -54,6 +54,7 @@ def test_agent_and_execution_producers_share_status_dialect_and_terminal_signal(
     publisher = EventPublisher(project_id="project", session_id="session")
     signals = []
     publisher.add_listener(RendererEventSubscriber(SimpleNamespace(
+        on_turn_started=lambda: None,
         on_turn_begin=lambda: signals.append("begin"),
         on_reasoning_delta=lambda _piece: None,
         on_waiting=lambda reason: signals.append(reason),

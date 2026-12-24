@@ -55,6 +55,12 @@ class Renderer(ABC):
     def on_turn_begin(self) -> None:
         """A new LLM turn is starting. Default: no-op."""
 
+    def on_turn_started(self) -> None:
+        """A message is being worked on; ``on_turn_begin`` follows for each reply of the model. Default: no-op."""
+
+    def on_turn_ended(self, outcome: str) -> None:
+        """That work is over: ``completed``, ``failed`` or ``cancelled``. Default: no-op."""
+
     def on_waiting(self, reason: str) -> None:
         """The message waits for other work in the directory. Default: no-op."""
 

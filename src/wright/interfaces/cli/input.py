@@ -405,7 +405,7 @@ class CliInputController:
             # As in a shell, Ctrl+C ends the work in progress, not the program.
             try:
                 self._service.stop_current(own_command_id())
-                renderer.on_system_notice(t("tui.stopping"))
+                renderer.on_system_notice(t("cli.stopping"))
             except SessionServiceError as exc:
                 renderer.on_system_notice(error_text(exc))
             return ""

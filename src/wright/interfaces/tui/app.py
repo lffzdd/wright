@@ -67,6 +67,7 @@ from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
 from ..take_out import take_out
 from ..typed_input import send_typed
+from .activity import Activity
 from .blocks import (
     AssistantBlock,
     ReasoningBlock,
@@ -74,18 +75,21 @@ from .blocks import (
     SystemBlock,
     TaskUsageBlock,
     ToolBlock,
-    UsageBlock,
     UserBlock,
 )
 from .composer import MultilineComposer
-from .format import _context_ring, _json_text, _short_tokens, _task_usage_detail
+from .format import (
+    _context_ring,
+    _json_text,
+    _task_usage_detail,
+    usage_line,
+)
 from .history_search import HistorySearchModal
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
     FinalAnswer,
     InteractionNeeded,
-    RequestUsage,
     SessionChanged,
     StatusChanged,
     StreamRefresh,
@@ -226,6 +230,7 @@ class WrightTUI(App):
             yield Static("○", id="context")
         yield VerticalScroll(id="transcript")
         with Vertical(id="composer-wrap"):
+            yield Activity()
             yield Static("", id="attachments", markup=False)
             yield Static("", id="slash-suggestions", markup=False)
             yield MultilineComposer(
@@ -383,19 +388,12 @@ class WrightTUI(App):
             if answer is not None:
                 transcript.mount(AssistantBlock(_json_text(answer)))
                 restored = True
-            if turn.usage is not None:
-                usage = turn.usage
-                transcript.mount(UsageBlock(
-                    f"{usage.prompt_tokens:,} in  ·  "
-                    f"{usage.completion_tokens:,} out",
-                ))
-                restored = True
         if restored:
             if session.current_run_status() != "running":
                 usage = session.task_usage()
                 if usage.total_tokens:
                     transcript.mount(TaskUsageBlock(
-                        f"usage  Σ {_short_tokens(usage.total_tokens)}",
+                        usage_line(usage.total_tokens),
                         _task_usage_detail(
                             usage.prompt_tokens,
                             usage.completion_tokens,
@@ -516,10 +514,6 @@ class WrightTUI(App):
         else:
             self._close_draft(event.text)
         self._refresh_status()
-
-    @_of_shown_session
-    def on_request_usage(self, event: RequestUsage) -> None:
-        self._transcript().mount(UsageBlock(event.text))
 
     @_of_shown_session
     def on_task_usage(self, event: TaskUsage) -> None:
@@ -1110,8 +1104,7 @@ class WrightTUI(App):
             screen.dismiss("deny")
         elif isinstance(screen, AskUserModal):
             screen.dismiss(None)
-        self.renderer.on_system_notice(t("tui.stopping"))
-        self._refresh_status()
+        self._refresh_status()  # says that it is stopping; the end of the turn says that it stopped
 
     def on_multiline_composer_escape_pressed(self) -> None:
         self._escape()
@@ -1257,6 +1250,7 @@ class WrightTUI(App):
                 staged = []
                 queue_reason = ""
                 modes = []
+            self.query_one(Activity).follow(self.renderer, execution)
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
             self.query_one("#composer-hint", Static).update(self._mode_hint or t("tui.hint"))

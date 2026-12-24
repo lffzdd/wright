@@ -7,6 +7,8 @@ permission collection belong to the Textual app, not this class.
 from __future__ import annotations
 
 import threading
+import time
+from datetime import datetime, timezone
 from typing import Any
 
 from rich.text import Text
@@ -14,11 +16,11 @@ from rich.text import Text
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import agent_failure_text, format_issues, t
 from ..rendering.contracts import Renderer
+from .format import usage_line
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
     FinalAnswer,
-    RequestUsage,
     SessionChanged,
     StatusChanged,
     StreamRefresh,
@@ -36,6 +38,17 @@ from .view_models import (
     tool_call_name,
     tool_view,
 )
+
+
+def _started_at(value: str) -> float | None:
+    """The monotonic time of a wall-clock one, which may come from another process."""
+    try:
+        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return time.monotonic() - max(0.0, (datetime.now(timezone.utc) - started).total_seconds())
 
 
 class TUIRenderer(Renderer):
@@ -58,12 +71,14 @@ class TUIRenderer(Renderer):
         self.tools: list[ToolView] = []
         # These are distinct views of usage. Context is the latest server-reported
         # request input, never an estimate of the next request.
-        self.request_usage = ""
         self.task_usage = ""
-        self._pending_request_usage = ""
         self.context_tokens: int | None = None
         self.context_limit: int | None = None
         self.notices: list[str] = []
+        # When the turn in progress started, on the monotonic clock. None between turns.
+        self.turn_started: float | None = None
+        # Tools before this one belong to earlier replies of the model.
+        self._reply_tools = 0
 
     def attach(self, target: Any) -> None:
         if self._target is None:
@@ -112,6 +127,7 @@ class TUIRenderer(Renderer):
         del session
         turn = view["active_turn"] or {}
         with self._lock:
+            self.turn_started = _started_at(str(turn.get("started_at") or ""))
             self.reasoning = str(turn.get("reasoning") or "")
             self.content = str(turn.get("content") or "")
             self.tools = [
@@ -129,21 +145,27 @@ class TUIRenderer(Renderer):
         # The status line has it too, but may be too narrow for who is being waited for.
         self.on_system_notice(t("cli.once.waiting", reason=reason))
 
+    def on_turn_started(self) -> None:
+        self.turn_started = time.monotonic()
+
+    def on_turn_ended(self, outcome: str) -> None:
+        self.turn_started = None
+        if outcome == "cancelled":
+            self.on_system_notice(t("tui.stopped"))
+
+    def running_tools(self) -> list[ToolView]:
+        """The calls of the model's last reply that have not ended."""
+        with self._lock:
+            return [tool for tool in self.tools[self._reply_tools:] if tool.status not in {"done", "error"}]
+
     def on_turn_begin(self) -> None:
         with self._lock:
+            self._reply_tools = len(self.tools)
             self.reasoning = ""
             self.content = ""
             self.final_answer = None
             self._refresh_posted = False
-            self._pending_request_usage = ""
         self._emit(TurnBegin())
-
-    def _flush_request_usage(self) -> None:
-        with self._lock:
-            text = self._pending_request_usage
-            self._pending_request_usage = ""
-        if text:
-            self._emit(RequestUsage(text))
 
     def on_reasoning_delta(self, piece: str) -> None:
         if not piece:
@@ -176,7 +198,6 @@ class TUIRenderer(Renderer):
             self.tools.append(view)
         if freeze:
             self._emit(DraftFreeze(freeze))
-        self._flush_request_usage()
         self._emit(ToolUpsert(view))
 
     def on_tool_phase(self, tool_call: ToolCall | dict, phase: str) -> None:
@@ -241,7 +262,6 @@ class TUIRenderer(Renderer):
             self.content = text
             self._refresh_posted = False
         self._emit(FinalAnswer(text))
-        self._flush_request_usage()
 
     def on_completion_rejected(self, issues: Any = ()) -> None:
         detail = format_issues(issues)
@@ -253,7 +273,6 @@ class TUIRenderer(Renderer):
             self._refresh_posted = False
         if freeze:
             self._emit(DraftFreeze(freeze))
-        self._flush_request_usage()
         self.on_system_notice(t("verification.rejected", detail=detail))
 
     def on_usage(
@@ -263,11 +282,7 @@ class TUIRenderer(Renderer):
         total_tokens: int | None,
         context_limit: int | None,
     ) -> None:
-        inp = f"{prompt_tokens:,}" if prompt_tokens is not None else "?"
-        out = f"{completion_tokens:,}" if completion_tokens is not None else "?"
         with self._lock:
-            self.request_usage = f"{inp} in  ·  {out} out"
-            self._pending_request_usage = self.request_usage
             self.context_tokens = prompt_tokens
             self.context_limit = context_limit
         self._emit(StatusChanged())
@@ -286,8 +301,8 @@ class TUIRenderer(Renderer):
                 f"{completion_tokens:,} out\n"
                 f"{total_tokens:,} total"
             )
-        total_short = f"{total_tokens / 1_000:.1f}k" if total_tokens >= 1_000 else str(total_tokens)
-        self._emit(TaskUsage(f"usage  Σ {total_short}", detail))
+            started = self.turn_started
+        self._emit(TaskUsage(usage_line(total_tokens, None if started is None else time.monotonic() - started), detail))
 
     def on_context_compact(
         self,

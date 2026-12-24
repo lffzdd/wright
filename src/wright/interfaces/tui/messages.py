@@ -46,12 +46,6 @@ class FinalAnswer(RendererMessage):
         self.text = text
 
 
-class RequestUsage(RendererMessage):
-    def __init__(self, text: str) -> None:
-        super().__init__()
-        self.text = text
-
-
 class TaskUsage(RendererMessage):
     def __init__(self, summary: str, detail: str) -> None:
         super().__init__()

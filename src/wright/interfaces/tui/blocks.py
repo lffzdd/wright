@@ -117,14 +117,11 @@ class SystemBlock(Static):
     def __init__(self, text: str | Text) -> None:
         super().__init__(text, classes="msg system", markup=False)
 
-class UsageBlock(Static):
-    def __init__(self, text: str, *, total: bool = False) -> None:
-        classes = "usage total" if total else "usage"
-        super().__init__(text, classes=classes, markup=False)
+class TaskUsageBlock(Static):
+    """Ends a turn: how long it took and what it used."""
 
-class TaskUsageBlock(UsageBlock):
     def __init__(self, summary: str, detail: str) -> None:
-        super().__init__(summary, total=True)
+        super().__init__(summary, classes="usage", markup=False)
         self.tooltip = detail
 
 def _shows_change(tool: ToolView) -> bool:

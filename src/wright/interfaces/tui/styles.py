@@ -75,6 +75,14 @@ Screen {
     padding: 0 2 1 2;
 }
 
+#activity {
+    height: 1;
+    padding: 0 2;
+    color: #d7bb82;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 #attachments {
     display: none;
     height: auto;
@@ -188,16 +196,7 @@ Screen {
     color: #8999ad;
 }
 
-.usage.total {
-    color: #a1bbd8;
-    width: auto;
-    padding: 0 1;
-    background: #202c39;
-    margin: 0 0 1 2;
-}
-
-.usage.total:hover {
-    background: #2b3c4e;
+.usage:hover {
     color: #dce3eb;
 }
 

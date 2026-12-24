@@ -335,11 +335,10 @@ def test_tui_renderer_completion_rejected_is_a_notice():
     assert any("计划未完成" in item for item in renderer.notices)
 
 
-def test_tui_usage_separates_request_task_and_context():
+def test_tui_usage_separates_task_and_context():
     renderer = TUIRenderer()
     renderer.on_usage(12_000, 800, 12_800, 128_000)
     renderer.on_usage_summary(20_000, 2_000, 22_000)
-    assert renderer.request_usage == "12,000 in  ·  800 out"
     assert renderer.task_usage == "task total  ·  20,000 in  ·  2,000 out  ·  22,000 total"
     assert (renderer.context_tokens, renderer.context_limit) == (12_000, 128_000)
 
