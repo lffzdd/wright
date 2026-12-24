@@ -65,7 +65,7 @@ Wright sees which host a command connects to, not what it sends. Some registries
 
 ### Links you give
 
-When you write a link in your message, Wright reads that page without asking. This covers the exact address, not the rest of the site.
+When you write a link in your message, Wright reads that page or opens it in its [browser](browser.md) without asking. This covers the exact address, not the rest of the site. In the browser, the agent can then also click and type on that website while it is open. `example.com` and `localhost:3000` count as links too. Addresses in your own network are still asked about.
 
 A link to a repository on GitHub, GitLab, Bitbucket, Codeberg or Gitee covers the whole repository. Commands may then also connect to that service for the rest of the conversation, so `git clone` works on macOS and Linux. Private repositories still need your sign-in, which the sandbox does not have.
 

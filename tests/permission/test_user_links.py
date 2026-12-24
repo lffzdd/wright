@@ -17,6 +17,7 @@ from wright.domain.policy.permission.user_links import (
 )
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
+from wright.infrastructure.tools.browser_tools import browser_tools
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.web_fetch import web_fetch_tool
 from wright.infrastructure.tools.web_tools import http_request_tool
@@ -32,7 +33,9 @@ REPOSITORY = "https://github.com/pallets/itsdangerous"
     ("[docs](https://example.com/docs) and <https://example.org>", ("https://example.com/docs", "https://example.org")),
     ("clone github.com/pallets/click please", ("https://github.com/pallets/click",)),
     ("see src/github.com/pallets/click and me@github.com/a/b", ()),
-    ("no link, example.com", ()),
+    ("打开example.com看看，还有 localhost:3000/login。", ("https://example.com", "https://localhost:3000/login")),
+    ("Is example.com:8443 up? Compare Example.org.", ("https://example.com:8443", "https://Example.org")),
+    ("write to john.doe@example.com", ()), ("fix app.py, README.md and src/main.rs in v1.2.3, e.g. today", ()),
 ])
 def test_links_are_found_in_plain_text(text, links):
     assert links_in([text]) == links
@@ -59,8 +62,11 @@ def test_a_repository_link_opens_the_repository(url, named):
     assert is_named_link(url, [REPOSITORY + "/blob/main/README.md"]) is named
 
 
-def test_local_addresses_are_never_opened_by_a_link():
-    for url in ("http://localhost:3000/", "http://169.254.169.254/latest", "http://192.168.1.1/reboot", "file:///etc/passwd"):
+def test_a_page_on_this_computer_counts_but_not_one_in_the_network():
+    assert is_named_link("http://localhost:3000/", links_in(["look at localhost:3000"]))
+    assert is_named_link("http://127.0.0.1:8000/a", ["http://127.0.0.1:8000/a"])
+    assert not is_named_link("http://localhost:3001/", ["http://localhost:3000/"])
+    for url in ("http://0.0.0.0:3000/", "http://169.254.169.254/latest", "http://192.168.1.1/reboot", "file:///etc/passwd"):
         assert not is_named_link(url, [url])
 
 
@@ -126,3 +132,18 @@ def test_a_linked_repository_can_be_cloned(chat):
     assert egress.decide("github.com", 443, private=False) and egress.decide("codeload.github.com", 443, private=False)
     for host, port, private in (("github.com", 22, False), ("github.com", 443, True), ("gist.github.com", 443, False)):
         assert not egress.decide(host, port, private=private)
+
+
+class Browser:
+    """Nothing is open yet, so every page needs an answer."""
+
+    def reaches_freely(self, _url):
+        return False
+
+
+def test_the_browser_opens_the_link_and_nothing_else(chat):
+    browser_open = browser_tools(Browser())[0]
+    says(chat[0], "Open example.com and http://localhost:3000 in the browser, not http://192.168.1.1")
+    for url, decision in (("https://example.com/", "allow"), ("http://localhost:3000/", "allow"),
+                          ("https://example.com/other", "deny"), ("http://192.168.1.1", "deny"), ("http://localhost:9000", "deny")):
+        assert decide(chat, browser_open, {"url": url}).resolution.decision == decision, url

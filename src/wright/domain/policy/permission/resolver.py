@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
 from ...model.tool import APPROVED_SITE, ToolAccess, ToolCall
-from ...model.tool_names import SHELL, WEB_FETCH, names_tool
+from ...model.tool_names import BROWSER_OPEN, SHELL, WEB_FETCH, names_tool
 from .approval import (
     ResolvedTarget,
 )
@@ -229,8 +229,8 @@ def _hook_allows(call: _Call) -> _Outcome | None:
 
 
 def _named_link(call: _Call) -> _Outcome | None:
-    """The user's own message holds this link, so reading it is what they asked for."""
-    if call.context is None or not call.context.named_link or call.effective.operations != frozenset({"network_read"}):
+    """The user's own message holds this link, so reading or opening it is what they asked for."""
+    if call.context is None or not call.context.named_link or not call.effective.operations <= {"network_read", "operate_page"}:
         return None
     return "allow", "You gave this link", "default", "permission.named_link", {}
 
@@ -568,7 +568,7 @@ class PermissionResolver:
             context = replace(context, destination=publication.destination, own_destination=publication.own)
         ports = _listen_ports(access)
         context = replace(context, ports=tuple(map(str, ports)), hook_answer=getattr(subject, "hook_answer", ("", "")))
-        if subject.name == WEB_FETCH:
+        if subject.name in {WEB_FETCH, BROWSER_OPEN}:
             context = replace(context, named_link=is_named_link(context.url, getattr(subject, "user_links", tuple)()))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))

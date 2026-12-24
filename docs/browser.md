@@ -31,6 +31,7 @@ Screenshots appear in the conversation. Select one to see it in full size.
 | Starting a server on a port | Like any command. The question names the port |
 | Opening, clicking and typing in pages of a server that this conversation started | No |
 | Opening a page of any other program on this computer | Yes, every time, unless you allowed that address |
+| Opening a [link you gave](permissions.md#links-you-give) in your message, also one on this computer | No |
 | Opening a website | Yes, once for each website. You can allow it for this conversation, this project or always |
 | Clicking and typing in a website you allowed | No |
 | Running a script of the agent's own in a website | Yes, every time |

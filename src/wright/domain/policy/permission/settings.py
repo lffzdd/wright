@@ -79,7 +79,7 @@ class MatchContext:
     ports: tuple[str, ...] = ()
     # What a hook answered for this call ("allow" or "ask"), and why.
     hook_answer: tuple[str, str] = ("", "")
-    # The user wrote the address that web_fetch is to read.
+    # The user wrote the address that web_fetch or browser_open is to open.
     named_link: bool = False
 
 
