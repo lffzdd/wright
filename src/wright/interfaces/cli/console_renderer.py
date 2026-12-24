@@ -30,7 +30,7 @@ from ..rendering.permission import (
     choice_text,
     request_rows,
 )
-from ..rendering.tool import ICONS, Outcome, call_subject, outcome, shorten, shown_call
+from ..rendering.tool import ICONS, call_subject, result_outcome, shorten, shown_call
 
 
 def _tool_error(result: dict) -> str:
@@ -145,9 +145,7 @@ class ConsoleRenderer(Renderer):
         if subject := call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
 
-        result = Outcome()
-        if ok or (done and name == "shell"):
-            result = outcome(name, block.result.get("data"), block.result.get("display"))
+        result = result_outcome(name, block.result)
         if result.summary and ok:
             title.append(f" · {result.summary}", style="dim")
         parts: list[Any] = [title]

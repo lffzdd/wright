@@ -129,9 +129,12 @@ class PermissionChoice:
     resource_kind: str = "invocation"
     operations: tuple[str, ...] = ()
     resource: Mapping[str, object] = field(default_factory=dict)
+    # The folder is the project itself, so interfaces can say that instead of a path.
+    whole_project: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
+            **({"whole_project": True} if self.whole_project else {}),
             "id": self.id,
             "label": self.label,
             "scope": self.scope,

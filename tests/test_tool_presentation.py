@@ -81,6 +81,13 @@ def test_a_failed_command_shows_its_output_and_the_reason():
     assert "no rule" in said and "code 2" in said
 
 
+def test_a_refused_call_shows_the_reason_and_no_internal_data():
+    refused = ToolResult.fail("Approval denied: deny", data={"permission": {"decision": "deny"}, "display_code": "permission.approval_denied"})
+    said = _console("shell", {"command": "make"}, refused)
+    assert said.split("\n")[0] == "✗ shell · $ make" and len(said.split("\n")) == 2
+    assert "permission" not in _tui("shell", {"command": "make"}, refused)[1]
+
+
 def test_the_persons_own_command_shows_everything():
     output = "\n".join(f"line {number}" for number in range(40))
     said = _console("shell", {"command": "ls"}, ToolResult.success({"returncode": 0, "output": output}), call_id="own_1")

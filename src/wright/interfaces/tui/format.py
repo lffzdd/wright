@@ -18,10 +18,10 @@ from ..i18n import t, tool_error_text
 from ..rendering.diff import diff_text
 from ..rendering.tool import (
     ICONS,
-    Outcome,
     call_subject,
     fields,
     outcome,
+    result_outcome,
     shorten,
     shown_call,
 )
@@ -126,7 +126,7 @@ def _tool_body(tool: ToolView) -> Any:
     failed = tool.status == "error"
     data = (tool.failure or {}).get("data") if failed else tool.result
     # A failed command still says in its output what went wrong.
-    result = outcome(name, data, tool.display) if not failed or name == "shell" else Outcome()
+    result = result_outcome(name, {"ok": not failed, "data": data, "display": tool.display})
     output = Text(tool.output) if tool.output and patch is None else result.detail
     if output.plain.strip():
         limit = _OWN_OUTPUT_LINES if is_user_command_id(tool.key) else _COMMAND_OUTPUT_LINES if name == "shell" else _DETAIL_LINES

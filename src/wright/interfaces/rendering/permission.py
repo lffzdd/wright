@@ -24,6 +24,8 @@ def answer_text(choice: dict[str, Any], cwd: str = "") -> str:
     """One answer as a sentence: what it allows, and for how long."""
     resource = choice.get("resource") or {}
     kind, scope = choice.get("resource_kind"), str(choice.get("scope") or "")
+    if _all_edits(choice) and choice.get("lifetime") in {"session", "project"}:
+        return t(f"terminal.answer.all_edits.{choice['lifetime']}")
     name, values = "", {}
     if kind == "command":
         argv = [str(part) for part in resource.get("argv") or ()]
@@ -49,6 +51,10 @@ def answer_text(choice: dict[str, Any], cwd: str = "") -> str:
     if not name or lifetime not in {"session", "project", "user"}:
         return choice_text(choice)[0]
     return t(f"terminal.answer.{name}", when=t(f"terminal.answer.when.{lifetime}"), **values)
+
+
+def _all_edits(choice: dict[str, Any]) -> bool:
+    return bool(choice.get("whole_project")) and "file_write" in (choice.get("operations") or ())
 
 
 def _program(path: str) -> str:
@@ -112,7 +118,9 @@ def _quick_choice(rules: Sequence[dict[str, Any]], payload: dict[str, Any], netw
         rule for rule in rules
         if rule.get("resource_kind") == "network" and (rule.get("resource") or {}).get("path_match") != "exact"
     ), None)
-    folder = None if outside else first("directory", writes=True) or first("directory")
+    # One folder at a time would ask again for the next one, so edits are offered for the project.
+    project = next((rule for rule in rules if _all_edits(rule)), None)
+    folder = None if outside else project or first("directory", writes=True) or first("directory")
     return (
         first("network_host") or first("command", command_match="argv_prefix") or first("command", command_match="executable")
         or origin or folder or first("file", writes=False) or first("file") or next(iter(rules), None)

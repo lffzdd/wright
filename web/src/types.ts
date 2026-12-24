@@ -219,6 +219,7 @@ export type Interaction = {
     scope: string;
     persistence: string;
     lifetime?: string; resource_kind?: string; operations?: string[]; resource?: PermissionResource;
+    whole_project?: boolean;
   }>;
 };
 

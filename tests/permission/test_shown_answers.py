@@ -55,11 +55,38 @@ def test_a_command_offers_its_program(asked):
     assert "sort (any arguments" in options[1]["name"]  # the program it is bound to
 
 
-def test_an_edit_offers_its_folder(asked):
-    (asked.project / "src").mkdir()
-    assert _shown(asked("write", file="src/a.py", content="x")) == [
-        "Allow once", "Allow edits to everything in src/ in this conversation", "Allow edits to everything in src/ in this project", "Deny",
+@pytest.mark.parametrize("folder", ["", "src/", "a/b/c/d/e/"])
+def test_an_edit_offers_all_edits_in_the_project(asked, folder):
+    (asked.project / folder).mkdir(parents=True, exist_ok=True)
+    request = asked("write", file=f"{folder}a.py", content="x")
+    assert _shown(request) == [
+        "Allow once", "Allow all edits in this project for this conversation", "Always allow all edits in this project", "Deny",
     ]
+    assert [option["kind"] for option in permission_options(request)] == ["allow_once", "allow_always", "reject_once"]
+    if folder == "src/":
+        rest = [answer_text(choice, request["cwd"]) for choice in arrange_choices(request)[1]]
+        assert "Allow edits to everything in src/ in this conversation" in rest
+
+
+def test_allowing_all_edits_covers_every_folder_and_nothing_else(start):
+    session = starting._open(start("--permission-mode", "default"))
+    for folder in ("a/b/c/d/e", "docs"):
+        (start.project / folder).mkdir(parents=True)
+    asked = []
+
+    def answer(event):
+        if event.type == "interaction.requested":
+            asked.append(event.payload["tool_name"])
+            quick = next((choice["id"] for choice in arrange_choices(event.payload)[0] if choice.get("whole_project")), "deny")
+            session.service.respond_interaction("answer", event.payload["request_id"], quick)
+
+    session.publisher.add_listener(answer)
+    starting._call(start, session, "write", file="a/b/c/d/e/one.py", content="1")
+    starting._call(start, session, "write", file="docs/two.md", content="2")
+    assert asked == ["write"] and (start.project / "docs/two.md").read_text() == "2"
+    starting._call(start, session, "write", file=str(start.project.parent / "outside.txt"), content="3")
+    starting._call(start, session, "shell", command="sort -o out.txt docs/two.md")
+    assert asked == ["write", "write", "shell"] and not (start.project.parent / "outside.txt").exists()
 
 
 def test_the_place_of_a_file_is_not_told_twice(asked):

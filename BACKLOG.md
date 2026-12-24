@@ -442,7 +442,7 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 相关：`web/src/i18n.ts`
 
 ### README 和演示截图有几张过时
-- 现状：`docs/assets/subagents.png` 截在回复写到一半，且是旧版子 Agent 卡片；`docs/assets/web-zh.png` 界面是中文，对话内容是英文；`docs/assets/tour-memory.gif` 第一帧邮箱后缀有一块异常高亮；演示截图有 1280 和 1600 两种宽度
+- 现状：`docs/assets/subagents.png` 截在回复写到一半，且是旧版子 Agent 卡片；`docs/assets/web-zh.png` 界面是中文，对话内容是英文；`docs/assets/tour-memory.gif` 第一帧邮箱后缀有一块异常高亮；演示截图有 1280 和 1600 两种宽度；`docs/assets/guides/permissions.*.png` 的推荐按钮还是“修改 src/ 下的所有文件”，现在是整个项目
 - 为什么没做：需要真实运行 Web 控制台和模型重新录制，和文字修改分开做
 - 什么时候做：下次重录演示时一起做，统一 1600×1000；录制脚本在被忽略的 `scripts/local/readme-assets/`
 - 相关：`README.md`、`README.zh-CN.md`

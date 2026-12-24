@@ -674,6 +674,7 @@ def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], 
     ))
     candidates = directory_grant_candidates(directories, scope, home=str(Path.home()))
     writes = "file_write" in access.operations
+    same = path_module(directories[0]).normcase
     choices: list[PermissionChoice] = []
     for lifetime, label in _LIFETIMES:
         for level, directory in enumerate(candidates):
@@ -683,7 +684,8 @@ def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], 
                     continue
                 record = PermissionRule("*", kind="directory", root=directory, recursive=True, operations=ops, lifetime=lifetime)
                 choices.append(PermissionChoice(f"allow_{lifetime}_directory_{access_kind}{suffix}", label,
-                    directory, label, lifetime, "directory", ops, record.to_persistent()))
+                    directory, label, lifetime, "directory", ops, record.to_persistent(),
+                    whole_project=same(directory) == same(str(scope.origin))))
     return choices
 
 

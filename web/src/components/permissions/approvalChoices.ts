@@ -52,10 +52,18 @@ function hostAuthority(host: string, port: number) {
   return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
+/** Edits anywhere in the project. */
+function isAllEdits(choice: Choice): boolean {
+  return Boolean(choice.whole_project && choice.operations?.includes("file_write"));
+}
+
 /** One readable line for a remembered rule: what, where, and for how long. */
 export function describeChoice(choice: Choice, root?: string): string {
   const kind = choice.resource_kind;
   const lifetime = t(`web.approval.lifetime.${choice.lifetime || "session"}`);
+  if (isAllEdits(choice) && (choice.lifetime === "session" || choice.lifetime === "project")) {
+    return t(`web.approval.rule_all_edits.${choice.lifetime}`);
+  }
   if (kind === "directory") {
     return t("web.approval.rule_directory", { ops: operationsLabel(choice), path: `${displayPath(choice.scope, root)}/`, lifetime });
   }
@@ -98,8 +106,8 @@ export function describeChoice(choice: Choice, root?: string): string {
 }
 
 /**
- * The one remembered rule worth a button of its own: session-scoped, and the
- * folder rather than the single file when the file is inside the project.
+ * The one remembered rule worth a button of its own: session-scoped, and for a
+ * file inside the project all edits there, so the next folder does not ask again.
  */
 export function quickChoice(choices: Choice[], outsideScope: boolean, network = false): Choice | undefined {
   const session = choices.filter((choice) => choice.lifetime === "session");
@@ -115,7 +123,8 @@ export function quickChoice(choices: Choice[], outsideScope: boolean, network = 
   const origin = session.find((choice) => choice.resource_kind === "network" && choice.resource?.path_match !== "exact");
   if (origin) return origin;
   if (!outsideScope) {
-    const folder = session.find((choice) => choice.resource_kind === "directory" && choice.operations?.includes("file_write"))
+    const folder = session.find(isAllEdits)
+      ?? session.find((choice) => choice.resource_kind === "directory" && choice.operations?.includes("file_write"))
       ?? session.find((choice) => choice.resource_kind === "directory");
     if (folder) return folder;
   }
@@ -181,7 +190,7 @@ export function quickRuleDetails(quick: Choice | undefined, host: boolean): stri
     const boundary = t(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary");
     return [commandRuleDetails(quick.resource ?? {}), boundary].filter(Boolean).join(" ");
   }
-  return quick?.resource_kind === "directory" ? t("web.approval.directory_recursive") : "";
+  return quick?.resource_kind === "directory" && !isAllEdits(quick) ? t("web.approval.directory_recursive") : "";
 }
 
 /** The answer a failed send kept, named the way its button was. */

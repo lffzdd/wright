@@ -71,6 +71,15 @@ class Outcome:
     from_end: bool = False
 
 
+def result_outcome(name: str, result: Any) -> Outcome:
+    """What a settled call shows besides its error. A failed command still says in its output what went wrong."""
+    result = result if isinstance(result, dict) else {}
+    data = result.get("data")
+    if result.get("ok") or (name in {"shell", "shell_output"} and isinstance(data, dict) and "output" in data):
+        return outcome(name, data, result.get("display"))
+    return Outcome()
+
+
 def outcome(name: str, data: Any, display: Any = None) -> Outcome:
     if isinstance(display, dict):
         if isinstance(display.get("diff"), str):
@@ -214,4 +223,4 @@ def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
     return Text("\n").join(kept)
 
 
-__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "shorten", "shown_call"]
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "result_outcome", "shorten", "shown_call"]

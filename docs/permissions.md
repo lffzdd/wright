@@ -9,7 +9,7 @@ Wright works freely inside your project and asks before it goes online, leaves t
 An approval card shows the file or command, the directory it runs in and whether it needs the network. Then choose how far the approval reaches.
 
 - **Allow once** covers only this action.
-- A **session** approval lets the same kind of action run again in this session, also after you resume it. For file edits you can pick a folder, such as all of `src/`.
+- A **session** approval lets the same kind of action run again in this session, also after you resume it. For file edits it covers the whole project; **More options** has a single folder, such as `src/`. Commands and files outside the project still ask.
 - A **project** approval also covers the project's other sessions and worktrees. In the web console it is under **More options**.
 
 The terminal shows the most useful of these answers. **More options** lists the rest, such as this exact command, a single file, all projects or network access. In `--ui tui`, choose with the arrow keys or a number. In `--ui cli`, type a number, `y` to allow once or `n` to refuse. Any other text asks again. Text typed before the request appeared does not count, and `ctrl+c` refuses.

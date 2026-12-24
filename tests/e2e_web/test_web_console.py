@@ -110,18 +110,18 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     ])
     console.send("edit twice", wait_ms=4000)
     assert "Wright wants to change a file" in console.page.inner_text(".approval-card")
-    console.page.get_by_role("button", name="Allow edits to everything in src/", exact=False).first.click()
+    console.page.get_by_role("button", name="Allow all edits in this project", exact=False).first.click()
     console.page.wait_for_timeout(4000)
     assert "Both edits done." in console.timeline()
     assert console.page.query_selector(".approval-card") is None
     assert (stack.workspace / "src" / "calc.py").read_text().strip().endswith("b + a")
     console.page.get_by_text("Permissions", exact=True).first.click()
     console.page.wait_for_timeout(1500)
-    # The one click left exactly one saved rule: this folder, reads and edits, this session only.
+    # The one click left exactly one saved rule: the project, reads and edits, this session only.
     rules = console.page.locator(".rule-row.allow")
     assert rules.count() == 1
     row = rules.first
-    assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/src/**")
+    assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/**")
     assert "This session" in row.inner_text() and "Write" in row.inner_text()
     assert "Edit anything in" in row.get_attribute("title")
 

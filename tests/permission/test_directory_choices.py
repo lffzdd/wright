@@ -54,6 +54,12 @@ def test_candidates_inside_the_workspace_stop_at_its_root():
     )
 
 
+def test_the_project_is_offered_for_a_deep_file_but_never_the_home_directory():
+    deep = directory_grant_candidates(("/work/project/a/b/c/d/e",), _scope(protected=("/work/project/.state/rules.json",)))
+    assert deep[0] == "/work/project/a/b/c/d/e" and deep[-1] == "/work/project"
+    assert "/work/project" not in directory_grant_candidates(("/work/project/a",), _scope(), home="/work/project")
+
+
 def test_several_targets_share_their_common_directory():
     assert directory_grant_candidates(("/srv/lib/a", "/srv/lib/b/c"), _scope())[0] == "/srv/lib"
 

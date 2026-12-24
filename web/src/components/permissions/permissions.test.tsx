@@ -36,6 +36,29 @@ it("offers the narrowest useful session rule as a one-click choice", async () =>
   await waitFor(() => expect(respond).toHaveBeenCalledWith("r", "allow_session_directory_write"));
 });
 
+it("suggests all edits in the project, and shows that folder as the picked one", async () => {
+  const respond = vi.fn().mockResolvedValue(true);
+  const folder = (id: string, scope: string, more = {}) => ({
+    id, label: "", scope, persistence: "", lifetime: "session", resource_kind: "directory", operations: ["file_read", "file_write"], ...more,
+  });
+  render(<InteractionCard sessionId="s" root="/project" interaction={{
+    request_id: "r", kind: "permission", tool_name: "edit", operation: "file_write", targets: ["/project/src/a.ts"],
+    choices: [
+      { id: "allow_once", label: "Once", scope: "", persistence: "", lifetime: "once" },
+      folder("allow_session_directory_write", "/project/src"),
+      folder("allow_session_directory_write_1", "/project", { whole_project: true }),
+      { id: "deny", label: "Deny", scope: "", persistence: "" },
+    ],
+  }} respond={respond} />);
+  const quick = screen.getByRole("button", { name: /Allow all edits in this project for this session/ });
+  fireEvent.click(screen.getByText("More options"));
+  const [radio] = screen.getAllByRole("radio") as HTMLInputElement[];
+  expect(radio.checked).toBe(true);
+  expect(radio.closest("label")?.textContent).toContain("All edits in this project for this session");
+  fireEvent.click(quick);
+  await waitFor(() => expect(respond).toHaveBeenCalledWith("r", "allow_session_directory_write_1"));
+});
+
 it("keeps outside-project access narrow: the quick rule is the single file", async () => {
   const respond = vi.fn().mockResolvedValue(true);
   render(<InteractionCard sessionId="s" root="/project" interaction={{

@@ -89,7 +89,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const [levelPick, setLevelPick] = useState<Record<string, string>>({});
   const shownLevel = (choice: Choice) => {
     const key = directoryGroup(choice);
-    return !key || (levelPick[key] ?? levels[key]?.[0]?.id) === choice.id;
+    if (!key) return true;
+    // The suggested folder is the one already selected, so its row has to show it.
+    const suggested = quick && directoryGroup(quick) === key ? quick.id : levels[key]?.[0]?.id;
+    return (levelPick[key] ?? suggested) === choice.id;
   };
   const listed = remembered
     .filter((choice) => (showGlobal || choice.lifetime !== "user") && shownLevel(choice))

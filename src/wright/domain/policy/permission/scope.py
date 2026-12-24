@@ -180,7 +180,8 @@ def directory_grant_candidates(directories: tuple[str, ...], scope: AccessScope,
     also stops before a top-level directory or one that contains a protected
     path, so one click never reaches across the whole account. A chain inside
     an approved root stops at that root: above it the grant would leave the
-    root the target belongs to.
+    root the target belongs to. The project itself is always offered for
+    targets inside it, however deep they are: protected files stay denied there.
     """
     if not directories:
         return ()
@@ -203,6 +204,13 @@ def directory_grant_candidates(directories: tuple[str, ...], scope: AccessScope,
         if parent == current:
             break
         current = parent
+    project = module.normpath(str(scope.origin))
+    if (
+        _is_under(nearest, project)
+        and module.normcase(project) not in map(module.normcase, candidates)
+        and _offerable(project, scope, home, module, nearest=True)
+    ):
+        candidates.append(project)
     return tuple(candidates)
 
 
