@@ -1,0 +1,28 @@
+#!/bin/sh
+# SwiftPM confines package manifests and plugins with sandbox-exec, which macOS
+# refuses inside another sandbox, so every build would fail. Wright's own sandbox
+# confines them already: leave the inner one out, also for Makefiles and scripts.
+here=${0%/*}
+
+IFS=:
+real=
+for folder in $PATH; do
+    if [ "$folder" != "$here" ] && [ -x "$folder/swift" ] && [ ! -d "$folder/swift" ]; then
+        real=$folder/swift
+        break
+    fi
+done
+unset IFS
+if [ -z "$real" ]; then
+    echo "swift: command not found" >&2
+    exit 127
+fi
+
+case ${1-} in
+    build | test | run | package)
+        subcommand=$1
+        shift
+        set -- "$subcommand" --disable-sandbox "$@"
+        ;;
+esac
+exec "$real" "$@"

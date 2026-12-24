@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import socket
@@ -281,3 +282,28 @@ def test_macos_approved_dispatch_starts_real_shell(tmp_path, monkeypatch, choice
     finally:
         broker.close()
         commands.close()
+
+
+@posix_only
+@pytest.mark.parametrize(("arguments", "passed"), [
+    (["test", "--filter", "a b"], "test|--disable-sandbox|--filter|a b|"),
+    (["package", "describe"], "package|--disable-sandbox|describe|"),
+    (["--version"], "--version|"),
+    (["script.swift", "build"], "script.swift|build|"),
+])
+def test_swift_leaves_its_own_sandbox_out(tmp_path, monkeypatch, arguments, passed):
+    """macOS refuses a sandbox inside a sandbox, so SwiftPM could build nothing."""
+    installed = tmp_path / "tool chain"
+    installed.mkdir()
+    (installed / "swift").write_text("#!/bin/sh\nprintf '%s|' \"$@\"\n")
+    (installed / "swift").chmod(0o755)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("PATH", f"{installed}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    env = sandbox._sandbox_environment(tmp_path)
+    found = shutil.which("swift", path=env["PATH"])
+    assert found != str(installed / "swift")
+    assert subprocess.run([found, *arguments], env=env, capture_output=True, text=True).stdout == passed
+
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    missing = subprocess.run([found, "build"], env=sandbox._sandbox_environment(tmp_path), capture_output=True, text=True)
+    assert (missing.returncode, missing.stderr) == (127, "swift: command not found\n")

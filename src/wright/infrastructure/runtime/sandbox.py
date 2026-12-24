@@ -268,6 +268,8 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     # Only what the program already holds open; `> >(tee log)` writes to one.
     profile.append(f'(allow {_READ} file-write* (subpath "/dev/fd"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
+    # The Swift compiler links in a folder of this name whatever TMPDIR says.
+    profile.append(rf'(allow {_READ} file-write* (regex #"^/private/tmp/TemporaryDirectory\.[A-Za-z0-9]+(/|$)"))')
     # A folder may be called .env too: an old virtual environment.
     profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")))')
     profile.append(f'(allow file-read-data (regex #"/{ENV_TEMPLATE}$"))')
@@ -409,12 +411,18 @@ def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
         start_new_session=True, pass_fds=pass_fds).result()
 
 
+# Stand-ins for programs that would start a sandbox of their own, which macOS refuses inside one.
+_MACOS_SHIMS = Path(__file__).with_name("macos_shims")
+
+
 def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
     env = clean_environment()
     temporary = temporary or str(scratch)
     # Homebrew git reads <prefix>/etc/gitconfig, which can hold credentials or name programs to run.
     env.update(tool_environment() if SHELL_READS_OPENLY else {})
     env.update(HOME=str(scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
+    if sys.platform == "darwin":
+        env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
     return env
 
 

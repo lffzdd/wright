@@ -51,9 +51,21 @@ _NEEDS_OUTSIDE = re.compile(
 )
 
 
+# macOS refuses a sandbox inside a sandbox, so programs that bring their own cannot start it.
+_NESTED = re.compile(r"sandbox_apply: Operation not permitted")
+
+
 def needs_outside_message(output: str, grant) -> str:
-    """What to do about a sign-in or service that only seems missing; empty when the output names none."""
-    if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or not _NEEDS_OUTSIDE.search(output):
+    """What to do when the command cannot work in the sandbox at all; empty when the output does not say so."""
+    if grant is None or getattr(grant, "execution_mode", "") != "sandbox":
+        return ""
+    if _NESTED.search(output):
+        return (
+            "This program starts a sandbox of its own, which macOS refuses inside Wright's sandbox. If it has an option to "
+            "leave its own out, such as --disable-sandbox, use that: Wright's sandbox still confines it. "
+            "Otherwise run the same command again with outside_sandbox=true, which asks the user."
+        )
+    if not _NEEDS_OUTSIDE.search(output):
         return ""
     return (
         "This command ran in the sandbox, which hides the user's sign-ins, keychain and local services, so they may well "
@@ -67,7 +79,7 @@ def describe_sandbox_denial(output: str, grant) -> dict | None:
     ``grant_file`` or ``grant_directory`` is what a click may open for reading,
     ``credential`` tells that it is a sign-in, kept back until the user opens it.
     """
-    if grant is None or getattr(grant, "execution_mode", "") != "sandbox":
+    if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or _NESTED.search(output):
         return None
     covered = _covered_credential(output, grant) if SHELL_READS_OPENLY else ""
     if not covered and not _ANY_DENIAL.search(output):

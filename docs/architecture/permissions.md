@@ -184,7 +184,7 @@ sandbox 会话里的单条命令也可以在沙箱外运行：模型给 `shell` 
 host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行，无系统文件或网络隔离，程序和子进程可以访问该账户能访问的宿主资源。审批策略照常生效：选择 host 不会自动选择 bypass；Plan/Ask 仍禁止 Shell。文件、HTTP 工具继续使用原授权入口和边界，但这些工具的授权不能限制宿主 Shell 内部的文件和网络行为。宿主审批显示该范围，不提供沙箱单次联网勾选，也不因沙箱组件不可用而禁止批准。
 
 * Linux：系统安装的 Bubblewrap，私有 PID、IPC、UTS、用户和离线网络命名空间，只读的整机视图、被盖住的凭据、私有临时目录。离线 seccomp 同时阻止新 socket 和 io_uring，避免已挂载 Unix socket 绕过网络隔离。需要允许用户命名空间及 seccomp 的内核配置。
-* macOS 12+：系统 `/usr/bin/sandbox-exec`，按许可生成 Seatbelt 文件和网络规则；可用性通过真实探针检查。
+* macOS 12+：系统 `/usr/bin/sandbox-exec`，按许可生成 Seatbelt 文件和网络规则；可用性通过真实探针检查。macOS 不允许在沙箱里再套沙箱，而 SwiftPM 默认会给清单和插件套一层，所以命令的 `PATH` 最前面是 `infrastructure/runtime/macos_shims`，其中的 `swift` 给 `build`、`test`、`run`、`package` 加上 `--disable-sandbox`，外层沙箱照旧生效。其他自带沙箱的程序失败时，结果会说明原因。
 * Windows 11：Microsoft MXC 的 ProcessContainer 在原生 PowerShell 中执行命令。按本次授权传入可读、可写和禁止路径，Git 控制文件只读。默认拒绝出口和主机回环，获得联网授权后允许出口和回环。SDK 的安装和启动验证见[Windows 说明](windows.md)。执行失败时不切换到 host。
 
 ## Web 控制台的用户终端

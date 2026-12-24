@@ -161,3 +161,9 @@ def test_a_sign_in_that_seems_missing_is_looked_for_outside(tmp_path, output):
 
 def test_an_ordinary_failure_does_not_point_outside(tmp_path):
     assert needs_outside_message("Tests: 1 failed\nAssertionError: expected 200, got 401", grant(tmp_path)) == ""
+
+
+def test_a_program_with_its_own_sandbox_is_not_a_blocked_path(tmp_path):
+    output = "error: Invalid manifest\nsandbox-exec: sandbox_apply: Operation not permitted"
+    assert describe_sandbox_denial(output, grant(tmp_path)) is None
+    assert "--disable-sandbox" in needs_outside_message(output, grant(tmp_path))

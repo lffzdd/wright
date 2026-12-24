@@ -527,6 +527,16 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：有 Windows 机器可以调试，或有人反映 `-p` 在 Windows 上迟迟不退出时
 - 相关：`src/wright/infrastructure/runtime/listeners.py`、`windows_process.py` 的 `listens`
 
+## 沙箱
+
+### 每条沙箱命令的 `HOME` 路径都不同
+
+现状：`HOME` 是每条命令各自的临时目录，下载缓存用链接接进去。把缓存的绝对路径写进产物的工具，下一条命令就对不上：第二次 `swift build` 报 `was compiled with module cache path`；在 `HOME` 里记下位置的其他工具（如 pnpm、Bazel、沙箱内下载的 Python）可能也受影响。
+
+为什么没做：2026-12-23 试 Swift 时发现，要连同凭据链接、Git 身份和并发命令一起重做。
+
+什么时候做：下一个就做。改成每个项目一个位置固定的 `HOME`。
+
 ## 启动速度
 
 ### `-p` 的首个请求要等 openai SDK 导入约 0.65 秒

@@ -674,3 +674,26 @@ attempt('remove', lambda: os.unlink(address))
         claim.release()
         if not long_home:
             shutil.rmtree(home, ignore_errors=True)
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swift"), reason="needs Swift on macOS")
+def test_swift_packages_build(sandbox):
+    """SwiftPM puts manifests in a sandbox of its own, which cannot start inside this one."""
+    backend, grant, workspace, *_ = sandbox
+    (workspace / "Sources" / "Hello").mkdir(parents=True)
+    (workspace / "Sources" / "Hello" / "Hello.swift").write_text("public let hello = 1\n")
+    (workspace / "Package.swift").write_text(
+        "// swift-tools-version:5.9\nimport PackageDescription\n"
+        'let package = Package(name: "Hello", targets: [.target(name: "Hello"), '
+        '.testTarget(name: "HelloTests", dependencies: ["Hello"])])\n')
+    (workspace / "Tests" / "HelloTests").mkdir(parents=True)
+    (workspace / "Tests" / "HelloTests" / "HelloTests.swift").write_text(
+        "import XCTest\n@testable import Hello\nfinal class HelloTests: XCTestCase {\n"
+        "    func testHello() { XCTAssertEqual(hello, 1) }\n}\n")
+    handle = backend.start_shell("swift test 2>&1", cwd=grant.cwd, grant=grant)
+    output = b""
+    while (chunk := handle.read_output(65536)) is not None:
+        output += chunk
+        time.sleep(0 if chunk else 0.05)
+    assert handle.wait() == 0, output.decode(errors="replace")[-3000:]
+    assert b"Executed 1 test, with 0 failures" in output
