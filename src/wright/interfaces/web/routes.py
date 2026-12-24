@@ -56,6 +56,10 @@ class LabelRequest(BaseModel):
     label: str
 
 
+class McpTrustRequest(BaseModel):
+    approved: bool
+
+
 class McpServerRequest(BaseModel):
     """An on/off switch: an MCP server or a skill."""
 
@@ -400,6 +404,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         _require_auth(request, auth)
         try:
             return {"mcp_servers": manager.reconnect_mcp_server(session_id, name)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/mcp/{name}/trust")
+    def trust_mcp_server(session_id: str, name: str, body: McpTrustRequest, request: Request) -> dict[str, Any]:
+        """Approve or refuse a server that the repository brings along."""
+        _require_auth(request, auth)
+        try:
+            return {"mcp_servers": manager.trust_mcp_server(session_id, name, body.approved)}
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 

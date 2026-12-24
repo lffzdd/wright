@@ -176,6 +176,10 @@ export const api = {
       `${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/enabled`,
       { method: "PUT", body: JSON.stringify({ enabled }) },
     ),
+  approveMcpServer: (projectId: string | null, name: string, approved: boolean) => json<McpConfigView>(
+    `${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}/trust`,
+    { method: "PUT", body: JSON.stringify({ approved }) },
+  ),
   checkMcp: (projectId: string | null, scope: SettingScope, name: string, authenticate: boolean) =>
     json<{ status: string; tool_count: number; log: string[]; error?: string | null }>(
       `${settingsPath(projectId)}/mcp/${scope}/${encodeURIComponent(name)}/check?authenticate=${authenticate}`,
@@ -272,6 +276,10 @@ export const api = {
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,
+    { method: "POST", body: JSON.stringify({ approved }) },
+  ),
   reconnectMcpServer: (sessionId: string, name: string) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/reconnect`, { method: "POST" },
   ),

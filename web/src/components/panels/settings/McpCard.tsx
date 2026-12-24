@@ -15,8 +15,8 @@ type LiveMcp = { id: string; servers: McpServerView[] };
 type SavedServer = { scope: SettingScope; name: string };
 
 /** MCP servers from the user and project configuration files. */
-export function McpCard({ mcp, hasProject, live, onTrustProject }: {
-  mcp: McpConfigState; hasProject: boolean; live?: LiveMcp; onTrustProject?: () => Promise<void>;
+export function McpCard({ mcp, hasProject, live }: {
+  mcp: McpConfigState; hasProject: boolean; live?: LiveMcp;
 }) {
   const tr = useT();
   const [editing, setEditing] = useState<McpServerRow | "new" | null>(null);
@@ -64,7 +64,7 @@ export function McpCard({ mcp, hasProject, live, onTrustProject }: {
         key={JSON.stringify([server.scope, server.name, server.transport, server.url, server.command, server.args])}
         server={server} live={live} check={mcp.check} setEnabled={mcp.setEnabled}
         autoCheckNonce={autoCheck?.scope === server.scope && autoCheck.name === server.name ? autoCheck.nonce : 0}
-        configPath={view.files[server.scope]?.path} onTrustProject={onTrustProject}
+        configPath={server.file ?? view.files[server.scope]?.path} approve={mcp.approve}
         onEdit={() => setEditing(server)} onRemove={() => { remove(server).catch(() => undefined); }}
         onCopyPath={(path) => { void copyPath(path); }} />)}
     </ul> : !editing && <p className="rule-empty">{tr("web.mcp.none")}</p>}
@@ -93,10 +93,10 @@ function shortCommandPart(value: string, index: number): string {
 }
 
 function McpServerCard({
-  server, live, check, setEnabled, autoCheckNonce, configPath, onTrustProject, onEdit, onRemove, onCopyPath,
+  server, live, check, setEnabled, autoCheckNonce, configPath, approve, onEdit, onRemove, onCopyPath,
 }: {
   server: McpServerRow; live?: LiveMcp; check: McpConfigState["check"]; setEnabled: McpConfigState["setEnabled"];
-  autoCheckNonce: number; configPath?: string; onTrustProject?: () => Promise<void>;
+  autoCheckNonce: number; configPath?: string; approve: McpConfigState["approve"];
   onEdit: () => void; onRemove: () => void; onCopyPath: (path: string) => void;
 }) {
   const tr = useT();
@@ -139,6 +139,15 @@ function McpServerCard({
     if (eligible && configEnabled) connectRef.current(false);
   }, [autoCheckNonce, eligible, configEnabled]);
 
+  const answer = (approved: boolean) => {
+    void run(async () => {
+      if (!await approve(server.name, approved) || !live) return;
+      // The open session has it waiting too; there it connects at once.
+      const waiting = live.servers.some((item) => item.name === server.name && item.status === "untrusted");
+      if (waiting) await api.trustMcpServer(live.id, server.name, approved);
+    });
+  };
+
   const toggleEnabled = (enabled: boolean) => {
     void run(async () => {
       const ok = await setEnabled(server.scope, server.name, enabled);
@@ -153,7 +162,7 @@ function McpServerCard({
   let state = result?.status ?? sessionServer?.status ?? "unchecked";
   if (server.problem || (!result && !sessionServer && error)) state = "failed";
   else if (server.shadowed) state = "shadowed";
-  else if (!server.active) state = "untrusted";
+  else if (!server.active) state = server.approval === "rejected" ? "rejected" : "untrusted";
   else if (!configEnabled) state = "disabled_config";
   if (busy) state = "checking";
   const off = state === "disabled" || state === "disabled_config";
@@ -215,8 +224,10 @@ function McpServerCard({
         <code className="mcp-server-target" title={target}>{targetLabel}</code>
       </div>
       <div className="mcp-server-actions">
-        {state === "untrusted" && onTrustProject && <button type="button" className="button sbtn" disabled={busy}
-          onClick={() => { void run(onTrustProject); }}>{tr("web.mcp.trust_project")}</button>}
+        {state === "untrusted" && <button type="button" className="button sbtn" disabled={busy}
+          onClick={() => answer(false)}>{tr("web.mcp.refuse")}</button>}
+        {!server.active && !busy && <button type="button" className="button sbtn"
+          onClick={() => answer(true)}>{tr("web.mcp.approve")}</button>}
         {showAuth && <button type="button" className="button sbtn" disabled={busy}
           onClick={() => connect(true)}>{tr("web.mcp.authorize")}</button>}
         {showRetry && <button type="button" className="button sbtn" disabled={busy} onClick={() => connect(false)}>

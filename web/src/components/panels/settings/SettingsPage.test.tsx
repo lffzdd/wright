@@ -671,10 +671,10 @@ describe("SettingsPage permissions", () => {
     openSection("Advanced");
     expect(await screen.findByRole("radiogroup", { name: "Sandbox network mode" })).toBeTruthy();
     expect(container.querySelector('[data-setting="sandbox.egress"]')?.className).toContain("dim");
-    expect(screen.getByRole("switch", { name: "Trust project MCP servers" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Start every project's MCP servers" })).toBeTruthy();
 
     openSection("MCP servers");
-    expect(screen.queryByRole("switch", { name: "Trust project MCP servers" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Start every project's MCP servers" })).toBeNull();
   });
 });
 
@@ -765,27 +765,17 @@ describe("SettingsPage tools", () => {
     await waitFor(() => expect(reconnects()).toEqual(["/api/v1/sessions/live/mcp/docs/reconnect"]));
   });
 
-  it("offers a contextual Trust project button only on untrusted project MCP cards", async () => {
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
-    const base = view();
-    const withTrust: RuntimeSettingsView = {
-      ...base,
-      settings: [...base.settings, setting("mcp.trust_project", { kind: "bool", default: false, value: false })],
-    };
-    const untrusted = mcp([{
+  it("asks about a server the repository brings along and keeps the answer", async () => {
+    const waiting = mcp([{
       name: "repo", scope: "project", transport: "http", command: "", args: [], url: "https://mcp.test/",
-      env: [], headers: [], enabled: true, problem: null, shadowed: false, active: false,
+      env: [], headers: [], enabled: true, problem: null, shadowed: false, active: false, approval: "unasked",
     }]);
-    const calls = stubServer({ settings: [withTrust], mcp: [untrusted] });
+    const calls = stubServer({ mcp: [waiting] });
     page("ws");
     openSection("MCP servers");
-    const trustBtn = await screen.findByRole("button", { name: "Trust project" });
-    fireEvent.click(trustBtn);
-    await vi.waitFor(() => expect(settingWrites(calls)).toEqual([
-      { scope: "user", key: "mcp.trust_project", value: true },
-    ]));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await vi.waitFor(() => expect(calls.filter((call) => call.url.endsWith("/mcp/repo/trust")).map((call) => call.body))
+      .toEqual([{ approved: true }]));
   });
 });
 

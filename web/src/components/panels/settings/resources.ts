@@ -108,6 +108,7 @@ export function useMcpConfig(projectId: string | null, run: Run) {
       resource.apply(() => api.setMcpServerEnabled(projectId, scope, name, enabled)),
     check: (scope: SettingScope, name: string, authenticate: boolean) =>
       api.checkMcp(projectId, scope, name, authenticate),
+    approve: (name: string, approved: boolean) => resource.apply(() => api.approveMcpServer(projectId, name, approved)),
     remove: (scope: SettingScope, name: string) => resource.apply(() => api.removeMcpServer(projectId, scope, name)),
   };
 }

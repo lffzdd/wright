@@ -45,7 +45,7 @@ CALL_SECONDS = 20.0
 _SLOW_CALL_SECONDS = 600.0
 _SLOW = frozenset({
     "add_attachment", "add_document", "change_action", "reconnect_mcp_server", "review_action", "rewind", "sandbox", "set_mcp_server", "take_back",
-    "upload_document",
+    "trust_mcp_server", "upload_document",
 })
 # How long a call waits while the session moves to another process.
 MOVE_SECONDS = 15.0

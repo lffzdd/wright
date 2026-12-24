@@ -23,7 +23,7 @@ from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..command_names import session_commands, unknown_session_command
-from ..commands import control_text, help_text
+from ..commands import control_text, help_text, mcp_waiting_text
 from ..first_message import FirstMessage
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
@@ -340,6 +340,11 @@ class CliInputController:
             )
             if joined:
                 renderer.on_system_notice(joined_text(opened))
+            self.show_waiting_servers()
+
+    def show_waiting_servers(self) -> None:
+        if self._renderer is not None and (waiting := mcp_waiting_text(self._service)):
+            self._renderer.on_system_notice(waiting)
 
     def read_main_input(self, *, queueing: bool = False) -> str | None:
         if self._read_main is not None:
@@ -447,6 +452,7 @@ class CliInputController:
 
     def start(self) -> threading.Thread:
         """唯一读 stdin 的线程：主指令、权限/提问收集都走这里。"""
+        self.show_waiting_servers()
 
         def read() -> None:
             self._prompt_session = main_prompt(self._past_prompts, self._images, self._texts) if self._read_main is None else None

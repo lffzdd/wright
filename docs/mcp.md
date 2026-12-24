@@ -45,7 +45,19 @@ wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://a
 
 ## Project configuration
 
-Wright ignores project `.wright/mcp.json` by default. After reviewing it, start with `wright --trust-project-mcp` to load it. A project entry can override a user server of the same name. A local server from this file runs in the project folder, so `"args": ["./tools/server.py"]` works wherever you started Wright. Servers in `~/.wright/mcp.json` run in the folder Wright was started in; use absolute paths there. If connection fails, check executable paths and authentication before retrying.
+A repository can bring its own servers, in `.mcp.json` at its top folder (the file other coding agents read too) or in `.wright/mcp.json`. If both have a server of the same name, `.wright/mcp.json` wins.
+
+These servers run commands the repository chose, so Wright does not start them until you agree. When you open such a project, Wright shows what each server would run:
+
+- **Web console:** choose **Start** or **Don't start** above the message box, or later in **Settings → MCP servers**.
+- **Terminal:** enter `/mcp trust NAME` or `/mcp distrust NAME`; `all` stands for every one that waits. The server connects in the open session.
+- **Shell:** `wright mcp trust` lists the servers that wait, `wright mcp trust NAME` or `--all` approves them. Use this before a run with `--prompt`, which cannot ask.
+
+Wright remembers your answer for the project. If the repository changes the server's command, address or variables, Wright asks again. Servers that you add yourself with `--scope project` or in Settings are approved already.
+
+To skip the question for one run, pass `--trust-project-mcp`. To skip it for every project, turn on **Start every project's MCP servers** in Settings. Do this only if you trust every repository you open. Servers you refused stay off either way.
+
+An approved project server replaces a user server of the same name. Local servers from project files run in the project folder, so `"args": ["./tools/server.py"]` works wherever you start Wright. Servers in `~/.wright/mcp.json` run in the folder where you start Wright, so use absolute paths there. If a connection fails, check the program's path and your sign-in first, then try again.
 
 ## Slow servers and long calls
 

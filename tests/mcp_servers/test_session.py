@@ -83,7 +83,7 @@ def test_a_late_server_joins_at_the_next_request_and_its_absence_is_explained(tm
         assert agent.run("go") == "done"
         assert agent.run("more") == "again"
 
-        assert "late (still connecting)" in llm.requests[0] and "mcp__late__" not in llm.tools[0]
+        assert r'\"late\" is still connecting' in llm.requests[0] and "mcp__late__" not in llm.tools[0]
         assert "mcp-servers-unavailable" not in llm.requests[1]
         assert "mcp__late__echo" in llm.tools[1] and "mcp__late__pid" not in llm.tools[1]
         # Same place as at the start, and byte-identical from then on, so the prompt cache holds.
@@ -117,7 +117,7 @@ def test_the_model_is_told_which_server_failed_but_not_the_servers_own_words(tmp
         llm = ScriptLLM(response(content="ok"))
         agent, _base = _agent(manager, llm, tmp_path)
         agent.run("go")
-        assert "bad (failed to connect)" in llm.requests[0] and "no-such-program" not in llm.requests[0]
+        assert r'\"bad\" failed to connect' in llm.requests[0] and "no-such-program" not in llm.requests[0]
         assert "good (" not in llm.requests[0]
 
 

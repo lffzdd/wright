@@ -312,7 +312,7 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/permissions/rules` | `{"effect": "deny" \| "ask", "scope", "text"}` adds a rule |
 | `DELETE /settings/permissions/rules/{scope}/{id}` | removes a rule; built-in rules are refused |
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
-| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
+| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `PUT /settings/mcp/{name}/trust`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
 | `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, how many documents and chunks the index holds, each file's state (indexed, or skipped and why), and whether search is hybrid |
 | `POST /settings/knowledge/rebuild` | drop the index and build it again; may call the embedding API |

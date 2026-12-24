@@ -5,7 +5,10 @@ MCP tools are named ``mcp__{server}__{tool}`` when they are registered.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
+import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 from urllib.parse import unquote_plus, urlsplit
@@ -92,6 +95,13 @@ def mcp_transport(entry: Mapping[str, Any]) -> str:
     return "stdio" if entry.get("command") else "http" if entry.get("url") else "unknown"
 
 
+def mcp_fingerprint(entry: object) -> str:
+    """Stands for what an entry runs or contacts. Switching it on or off does not change that."""
+    if isinstance(entry, Mapping):
+        entry = {key: value for key, value in entry.items() if key != "enabled"}
+    return hashlib.sha256(json.dumps(entry, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+
+
 def mcp_entry_problem(entry: object) -> str | None:
     """What is wrong with one ``mcpServers`` entry, starting with the field; None when it can be used."""
     if not isinstance(entry, Mapping):
@@ -176,6 +186,15 @@ def mask_mcp_url(url: str) -> str:
     return mask_secrets(url)
 
 
+def mcp_entry_summary(entry: Mapping[str, Any]) -> str:
+    """The command an entry runs or the address it contacts, as the file says it but without credentials."""
+    names = [str(name) for group in ("env", "headers") for name in (entry.get(group) or {})]
+    target = mask_mcp_url(entry["url"]) if entry.get("url") else shlex.join(
+        [str(entry.get("command") or ""), *mask_mcp_args(entry.get("args") or ())],
+    )
+    return f"{target} ({', '.join(names)})" if names else target
+
+
 def mcp_secrets(entry: Mapping[str, Any]) -> tuple[str, ...]:
     """Configured values that must not appear in logs, errors or tool output, longest first."""
     found: set[str] = set()
@@ -207,6 +226,6 @@ def redact(text: str, secrets: Iterable[str]) -> str:
 
 
 __all__ = [
-    "MCP_TOOL_PREFIX", "MCP_TRANSPORTS", "REDACTED", "mask_mcp_args", "mask_mcp_url", "mcp_entry_problem",
+    "MCP_TOOL_PREFIX", "MCP_TRANSPORTS", "REDACTED", "mask_mcp_args", "mask_mcp_url", "mcp_entry_problem", "mcp_entry_summary", "mcp_fingerprint",
     "mcp_prompt_arguments", "mcp_prompt_command", "mcp_prompt_usage", "mcp_secrets", "mcp_server_of", "mcp_tool_enabled", "mcp_transport", "redact",
 ]

@@ -923,7 +923,7 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
-    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr("wright.application.composition.project_mcp.load_mcp_configs", lambda *_args, **_options: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
     monkeypatch.setattr(
         assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"),

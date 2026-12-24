@@ -36,7 +36,7 @@ from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import AsyncExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -120,6 +120,10 @@ class McpServerConfig:
     startup_timeout: float | None = None
     # 这一条配置不能用的原因,含文件和字段;有它就不会启动,只在界面里列出来。
     problem: str = ""
+    # 仓库带来、用户还没同意的 server:"unasked" 没问过,"rejected" 拒绝过。同意之前不启动。
+    approval: str = ""
+    # 它执行的命令或连接的地址,照文件里写的,不含凭据;给要不要同意的人看。
+    summary: str = ""
 
     def secrets(self) -> tuple[str, ...]:
         return mcp_secrets({"env": self.env, "headers": self.headers, "args": self.args, "url": self.url})
@@ -277,29 +281,44 @@ class McpManager:
             if self._state != "new":
                 return self.tools()
             self._state = "running"
-            usable = [cfg for cfg in self.configs if not cfg.problem]
+            usable = [cfg for cfg in self.configs if not cfg.problem and not cfg.approval]
             if not usable:
                 return []
-            quiet_sdk_logs()
-            self.loop = asyncio.new_event_loop()
-            self._thread = threading.Thread(target=self.loop.run_forever, name="mcp-loop", daemon=True)
-            self._connections = {
-                cfg.name: McpConnection(
-                    cfg, self._connect_one, startup_timeout=self.startup_timeout, on_change=self._notify,
-                )
-                for cfg in usable
-            }
-            self._thread.start()
-            self._runs = [
-                asyncio.run_coroutine_threadsafe(connection.run(), self.loop)
-                for connection in self._connections.values()
-            ]
+            self._open(usable)
             longest = max(connection.startup_timeout for connection in self._connections.values()) + 5
             self._changed.wait_for(
                 lambda: self._state != "running" or all(item.settled.is_set() for item in self._connections.values()),
                 timeout=longest if wait is None else min(wait, longest),
             )
         return self.changed_tools(first=True) or []
+
+    def _open(self, configs: Sequence[McpServerConfig]) -> None:
+        if self.loop is None:
+            quiet_sdk_logs()
+            self.loop = asyncio.new_event_loop()
+            self._thread = threading.Thread(target=self.loop.run_forever, name="mcp-loop", daemon=True)
+            self._thread.start()
+        opened = {
+            cfg.name: McpConnection(cfg, self._connect_one, startup_timeout=self.startup_timeout, on_change=self._notify)
+            for cfg in configs
+        }
+        # 整个换掉:别的线程可能正在遍历旧的。
+        self._connections = {**self._connections, **opened}
+        self._runs.extend(asyncio.run_coroutine_threadsafe(connection.run(), self.loop) for connection in opened.values())
+
+    def decide(self, name: str, approved: bool) -> None:
+        """用户对一个等待同意的 server 的答复;同意后立即开始连接。不在等待的名称抛 KeyError。"""
+        with self._changed:
+            index, cfg = next(
+                ((index, cfg) for index, cfg in enumerate(self.configs) if cfg.name == name and cfg.approval), (0, None),
+            )
+            if cfg is None:
+                raise KeyError(name)
+            cfg = replace(cfg, approval="" if approved else "rejected")
+            self.configs = [*self.configs[:index], cfg, *self.configs[index + 1:]]
+            if approved and self._state == "running":
+                self._open([cfg])
+        self._notify()
 
     def _notify(self) -> None:
         with self._changed:
@@ -578,11 +597,17 @@ class McpManager:
     def servers(self) -> list[dict[str, Any]]:
         """每个已配置 server 的状态、工具名、失败原因(文字和代码)。
 
-        status:connecting / connected / disconnected / failed / auth_required。
+        status:connecting / connected / disconnected / failed / auth_required / untrusted。
         """
         result = []
         for cfg in self.configs:
             connection = self._connections.get(cfg.name)
+            if cfg.approval and not cfg.problem:
+                result.append({
+                    "name": cfg.name, "status": "untrusted", "tools": [], "prompts": [], "error": None,
+                    "reason": cfg.approval, "notes": [], "summary": cfg.summary,
+                })
+                continue
             if cfg.problem or connection is None:
                 result.append({
                     "name": cfg.name, "status": "failed", "tools": [], "prompts": [],

@@ -50,7 +50,7 @@ class SessionMcpTools:
     def unavailable(self) -> list[tuple[str, str]]:
         return [
             (row["name"], row["status"]) for row in self.manager.servers()
-            if row["status"] in {"connecting", "failed", "auth_required"}
+            if (row["status"] in {"connecting", "failed", "auth_required"} or row["reason"] == "unasked")
             and row["name"] not in self._session.disabled_mcp_servers
         ]
 

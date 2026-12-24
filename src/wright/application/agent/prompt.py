@@ -112,13 +112,14 @@ class AgentPromptManager:
         missing = self.tool_source.unavailable() if self.tool_source is not None else []
         if not missing:
             return None
-        words = {"connecting": "still connecting", "auth_required": "needs sign-in", "failed": "failed to connect"}
-        listing = ", ".join(f"{name} ({words.get(status, status)})" for name, status in missing)
+        words = {"connecting": "is still connecting", "auth_required": "needs sign-in", "failed": "failed to connect",
+                 "untrusted": "comes with this repository and waits for the user's approval with /mcp trust"}
+        listing = "; ".join(f'"{name}" {words.get(status, status)}' for name, status in missing)
         return {
             "role": "user",
             "content": (
-                f"<mcp-servers-unavailable>{listing}. Their tools cannot be used now. Only if the task needs one, "
-                "tell the user; /mcp shows the reason.</mcp-servers-unavailable>"
+                f"<mcp-servers-unavailable>MCP servers without usable tools right now: {listing}. Servers not named here work. "
+                "Only if the task needs one of these, tell the user; /mcp shows the reason.</mcp-servers-unavailable>"
             ),
         }
 

@@ -1,5 +1,6 @@
 import type { ViewState } from "../../types";
 import { QueuedCommands } from "../timeline/Timeline";
+import { ProjectMcpApproval, SessionMcpApproval } from "./McpApproval";
 import { PlanReady } from "./PlanReady";
 import { RunStatus } from "./RunStatus";
 import { SubagentsBar } from "./SubagentsBar";
@@ -20,6 +21,7 @@ export function ComposerBars({ state, live, busy, onOpenSubagents, onStop, onCan
     {live && <SubagentsBar state={state} onOpen={onOpenSubagents} />}
     {live && <RunStatus state={state} onStop={onStop} />}
     {live && <QueuedCommands items={state.queued_commands} onCancel={onCancelQueued} />}
+    {live ? <SessionMcpApproval state={state} /> : <ProjectMcpApproval projectId={state.session.project_id ?? null} />}
     <PlanReady state={state} busy={busy} onStart={onStartPlan} onError={onError} />
   </>;
 }

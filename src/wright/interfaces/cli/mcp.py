@@ -57,6 +57,10 @@ def _parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     for name in ("login", "enable", "disable", "remove"):
         found.append(actions.add_parser(name, help=t(f"cli.mcp.help.{name}")))
         found[-1].add_argument("name", metavar="NAME")
+    trust = actions.add_parser("trust", help=t("cli.mcp.help.trust"))
+    trust.add_argument("name", metavar="NAME", nargs="*")
+    trust.add_argument("--all", action="store_true", help=t("cli.mcp.help.trust_all"))
+    actions.add_parser("distrust", help=t("cli.mcp.help.distrust")).add_argument("name", metavar="NAME", nargs="+")
     for action in (add, pasted):
         action.add_argument("-s", "--scope", choices=_SCOPES, default="user", help=t("cli.mcp.help.scope"))
     for action in found:
@@ -160,9 +164,7 @@ def _save(servers: Mapping[str, Mapping[str, Any]], args: argparse.Namespace, se
     for name, entry in servers.items():
         service.save(args.scope, name, {**entry, "transport": mcp_transport(entry)})
         print(t("cli.mcp.added", name=name, path=service.store.path(args.scope)))
-    if args.scope == "project" and not service.project_trusted:
-        print(t("cli.mcp.untrusted"))
-    elif not args.no_check:
+    if not args.no_check:
         # The server is set up either way; what the check finds is for the person.
         _check_all([(args.scope, name) for name, entry in servers.items() if entry.get("enabled") is not False], root)
     return 0
@@ -179,14 +181,44 @@ def _list(args: argparse.Namespace, service: McpConfigService, _root: Path, _pro
     if not view["servers"]:
         print(t("cli.mcp.none"))
     for row in view["servers"]:
-        target = shlex.join([row.get("command", ""), *row.get("args", ())]) if row["transport"] == "stdio" else row.get("url", "")
         notes = [t(f"cli.mcp.scope.{row['scope']}")]
         notes += [t("cli.mcp.off")] if not row["enabled"] else []
-        notes += [t("cli.mcp.not_loaded")] if not row["active"] else []
+        notes += [t(f"cli.mcp.{row['approval']}")] if not row["active"] else []
         notes += [t("cli.mcp.shadowed")] if row["shadowed"] else []
-        print(f"{row['name']}  ({', '.join(notes)})\n  {row['transport']}: {target}")
+        print(f"{row['name']}  ({', '.join(notes)})\n  {row['transport']}: {_target(row)}")
         if row["problem"]:
             print(f"  {row['problem']}")
+    return 0
+
+
+def _target(row: Mapping[str, Any]) -> str:
+    return shlex.join([row.get("command", ""), *row.get("args", ())]) if row["transport"] == "stdio" else str(row.get("url", ""))
+
+
+def _trust(args: argparse.Namespace, service: McpConfigService, _root: Path, _program: list[str]) -> int:
+    rows = {row["name"]: row for row in service.describe()["servers"] if row["scope"] == "project"}
+    names = args.name or [name for name, row in rows.items() if row["approval"] == "unasked"]
+    if not names:
+        print(t("cli.mcp.none_waiting"))
+        return 0
+    if missing := [name for name in names if name not in rows]:
+        raise McpConfigError(t("cli.mcp.unknown", name=missing[0]))
+    if not args.name and not args.all:
+        # What it runs is what there is to decide on.
+        print(t("cli.mcp.waiting"))
+        for name in names:
+            print(f"  {name}  {_target(rows[name])}")
+        return 1
+    for name in names:
+        service.decide(name, True)
+        print(t("cli.mcp.trusted", name=name, target=_target(rows[name])))
+    return 0
+
+
+def _distrust(args: argparse.Namespace, service: McpConfigService, _root: Path, _program: list[str]) -> int:
+    for name in args.name:
+        service.decide(name, False)
+        print(t("cli.mcp.distrusted", name=name))
     return 0
 
 
@@ -252,6 +284,7 @@ def _remove(args: argparse.Namespace, service: McpConfigService, _root: Path, _p
 _ACTIONS: dict[str, Callable[[argparse.Namespace, McpConfigService, Path, list[str]], int]] = {
     "list": _list, "add": _add, "add-json": _add_json, "check": _check, "login": _login,
     "enable": _switch, "disable": _switch, "remove": _remove,
+    "trust": _trust, "distrust": _distrust,
 }
 
 __all__ = ["run_mcp_command"]

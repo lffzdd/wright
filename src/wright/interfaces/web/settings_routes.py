@@ -101,6 +101,10 @@ class SkillRequest(BaseModel):
     enabled: bool
 
 
+class McpTrustRequest(BaseModel):
+    approved: bool
+
+
 class McpServerRequest(BaseModel):
     scope: Scope
     transport: Literal["stdio", "http", "sse"]
@@ -337,6 +341,13 @@ def _add_project_routes(router: APIRouter, prefix: str, auth: Any, root_dependen
     ) -> dict[str, Any]:
         try:
             return _mcp(root).set_enabled(scope, name, body.enabled)
+        except McpConfigError as exc:
+            raise _refused(exc) from exc
+
+    @router.put(f"{base}/mcp/{{name}}/trust")
+    def trust_mcp(name: str, body: McpTrustRequest, _: None = auth, root: Path | None = root_dependency) -> dict[str, Any]:
+        try:
+            return _mcp(root).decide(name, body.approved)
         except McpConfigError as exc:
             raise _refused(exc) from exc
 

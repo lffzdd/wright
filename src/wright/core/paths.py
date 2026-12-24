@@ -159,9 +159,20 @@ def project_mcp_config_path(workspace: Path) -> Path:
     return workspace.expanduser().resolve() / ".wright" / "mcp.json"
 
 
+def shared_mcp_config_path(workspace: Path) -> Path:
+    """The file at the top of a repository that several coding agents read."""
+    return workspace.expanduser().resolve() / ".mcp.json"
+
+
+def mcp_trust_path() -> Path:
+    return wright_home() / "mcp_trust.json"
+
+
 def mcp_config_project(path: Path) -> Path | None:
-    """The project whose ``.wright/mcp.json`` this is; None for the user's own file and any other."""
+    """The project whose ``.wright/mcp.json`` or ``.mcp.json`` this is; None for the user's own file and any other."""
     path = path.expanduser().resolve()
+    if path.name == ".mcp.json":
+        return path.parent
     if path.parent.name != ".wright" or path == user_mcp_config_path().resolve():
         return None
     return path.parent.parent

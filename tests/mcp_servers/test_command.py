@@ -103,9 +103,22 @@ def test_a_server_is_tried_when_it_is_added(command):
     assert set(servers()) == {"good"}
 
 
-def test_a_project_server_says_that_it_needs_trust(command, tmp_path):
-    _code, out, _err = command("add", "-s", "project", "s", "npx", "x")
-    assert "only when you trust it" in out and "connected" not in out
+def test_a_repositorys_servers_are_shown_before_they_are_approved(command, tmp_path):
+    assert command("trust")[1].startswith("No server")
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {"a": {"command": "npx", "args": ["a"]}, "b": {"url": "https://b.test"}}}))
+    code, out, _err = command("trust")
+    assert code == 1 and "a  npx a" in out and "b  https://b.test" in out
+    assert "waiting for approval" in command("list")[1]
+    assert "Approved a: npx a" in command("trust", "a")[1]
+    assert command("distrust", "b")[0] == 0
+    assert "refused" in command("list")[1]
+    assert command("trust", "--all")[1].startswith("No server")
+    assert command("trust", "nope")[0] == 1
+
+
+def test_a_project_server_the_user_adds_is_approved(command, tmp_path):
+    assert command("add", "--no-check", "-s", "project", "s", "npx", "x")[0] == 0
+    assert "waiting" not in command("list")[1]
     assert set(servers(project_mcp_config_path(tmp_path))) == {"s"}
     command("add", "--no-check", "s", "npx", "y")
     code, _out, err = command("remove", "s")

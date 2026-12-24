@@ -9,6 +9,7 @@ const MCP_STATES: Record<string, string> = {
   failed: "web.mcp.failed",
   connecting: "web.mcp.connecting",
   disconnected: "web.mcp.disconnected",
+  untrusted: "web.mcp.untrusted",
 };
 const MCP_ADVICE = new Set([
   "config", "command_not_found", "exited", "timeout", "unreachable", "auth_required", "protocol", "lost",
@@ -48,10 +49,11 @@ function McpDetail({ server }: { server: McpServerView }) {
 }
 
 /** Configured MCP servers and what each one's tool definitions cost in context. */
-export function McpSection({ servers, onToggle, onReconnect, onShow }: {
+export function McpSection({ servers, onToggle, onReconnect, onTrust, onShow }: {
   servers: McpServerView[];
   onToggle?: (name: string, enabled: boolean) => Promise<unknown>;
   onReconnect?: (name: string) => Promise<unknown>;
+  onTrust?: (name: string) => Promise<unknown>;
   /** Opens the full request at the server's tool definitions; read-only. */
   onShow?: (name: string) => void;
 }) {
@@ -75,12 +77,15 @@ export function McpSection({ servers, onToggle, onReconnect, onShow }: {
     {error && <p className="form-error" role="alert">{error}</p>}
     <ul className="mcp-list">
       {servers.map((server) => <li key={server.name} className="mcp-item">
-        <div className={`mcp-row ${server.status}`} title={server.error ?? undefined}>
+        <div className={`mcp-row ${server.status}`} title={server.error || server.summary || undefined}>
           <span className="status-dot" aria-hidden="true" />
           <McpSummary server={server} onShow={onShow} />
           {canReconnect(server) && <button type="button" className="text-button" disabled={Boolean(busy)}
             aria-label={tr("web.mcp.reconnect_name", { name: server.name })}
             onClick={() => void change(server.name, () => onReconnect!(server.name))}>{tr("web.mcp.reconnect")}</button>}
+          {server.status === "untrusted" && onTrust && <button type="button" className="text-button" disabled={Boolean(busy)}
+            aria-label={tr("web.mcp.approve_name", { name: server.name })}
+            onClick={() => void change(server.name, () => onTrust(server.name))}>{tr("web.mcp.approve")}</button>}
           {server.toggleable && onToggle ? <button type="button" role="switch" className="switch" aria-checked={server.status !== "disabled"}
             aria-label={tr("web.mcp.toggle", { name: server.name })} disabled={Boolean(busy)} title={tr("web.mcp.toggle_hint")}
             onClick={() => void change(server.name, () => onToggle(server.name, server.status === "disabled"))}><span /></button> : null}

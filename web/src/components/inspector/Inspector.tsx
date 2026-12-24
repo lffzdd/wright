@@ -382,6 +382,7 @@ export function Inspector({
         mcpServers={state.mcp_servers} onCommand={onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
         onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
+        onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
         loadDetail={historyOnly ? undefined : loadContextDetail}
         loadRequest={historyOnly ? undefined : loadContextRequest}

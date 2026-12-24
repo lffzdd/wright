@@ -13,13 +13,14 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain.gateway.mcp_config import McpConfigStore, McpScope
+from ...domain.gateway.mcp_config import McpConfigStore, McpScope, McpTrust
 from ...domain.model.mcp import (
     MCP_TRANSPORTS,
     REDACTED,
     mask_mcp_args,
     mask_mcp_url,
     mcp_entry_problem,
+    mcp_entry_summary,
     mcp_transport,
 )
 
@@ -31,13 +32,29 @@ class McpConfigError(ValueError):
 
 
 class McpConfigService:
-    def __init__(self, store: McpConfigStore, *, project_trusted: bool) -> None:
+    def __init__(self, store: McpConfigStore, *, project_trusted: bool, trust: McpTrust | None = None) -> None:
         self.store = store
+        # Every project's servers may start, without an answer for each.
         self.project_trusted = project_trusted
+        self._trust = trust
+
+    def approval(self, name: str, entry: object) -> str:
+        """``approved``, ``rejected`` or, when nobody was asked about this entry, ``unasked``."""
+        answer = self._trust.answer(name, entry) if self._trust is not None else None
+        if answer is None:
+            return "approved" if self.project_trusted else "unasked"
+        return "approved" if answer else "rejected"
+
+    def decide(self, name: str, approved: bool) -> dict[str, Any]:
+        """Approve a server of the project as it is now, or refuse it."""
+        entry = self._servers("project").get(name)
+        if entry is None or self._trust is None:
+            raise McpConfigError(f"No project server named {name}")
+        self._trust.decide(name, entry, approved)
+        return self.describe()
 
     def describe(self) -> dict[str, Any]:
         layers: dict[str, Any] = {}
-        names: dict[str, set[str]] = {}
         for scope in ("user", "project"):
             path = self.store.path(scope)
             if path is None:
@@ -47,18 +64,21 @@ class McpConfigService:
                 error = None
             except ValueError as exc:
                 servers, error = {}, str(exc)
-            names[scope] = set(servers)
             layers[scope] = {"path": str(path), "error": error, "servers": servers}
+        approvals = {name: self.approval(name, entry) for name, entry in layers.get("project", {}).get("servers", {}).items()}
         rows = []
         for scope, layer in layers.items():
             for name, entry in layer["servers"].items():
+                approval = approvals[name] if scope == "project" else "approved"
                 rows.append({
                     **_public(entry),
                     "name": name,
                     "scope": scope,
-                    # A trusted project server of the same name replaces the user one.
-                    "shadowed": scope == "user" and self.project_trusted and name in names.get("project", set()),
-                    "active": scope == "user" or self.project_trusted,
+                    "file": str(self.store.file_of(scope, name) or layer["path"]),
+                    "approval": approval,
+                    # An approved project server of the same name replaces the user one.
+                    "shadowed": scope == "user" and approvals.get(name) == "approved",
+                    "active": approval == "approved",
                 })
         return {
             "project_trusted": self.project_trusted,
@@ -76,9 +96,15 @@ class McpConfigService:
         if previous and previous != name and name in stored:
             raise McpConfigError(f"A server named {name} already exists")
         entry = _entry(form, old)
+        # What the user writes here is approved, but editing an entry they were not asked about is no answer.
+        approve = scope == "project" and (not old or self.approval(old_name, stored.get(old_name)) == "approved")
         self.store.write_server(scope, name, entry)
         if previous and previous != name:
             self.store.write_server(scope, previous, None)
+        if approve and self._trust is not None:
+            self._trust.decide(name, entry, True)
+            if previous and previous != name:
+                self._trust.decide(previous, None, None)
         return self.describe()
 
     def set_enabled(self, scope: McpScope, name: str, enabled: bool) -> dict[str, Any]:
@@ -100,6 +126,8 @@ class McpConfigService:
         if name not in self._servers(scope):
             raise McpConfigError(f"No {scope} server named {name}")
         self.store.write_server(scope, name, None)
+        if scope == "project" and self._trust is not None:
+            self._trust.decide(name, None, None)
         return self.describe()
 
     def _servers(self, scope: McpScope) -> Mapping[str, Any]:
@@ -130,6 +158,7 @@ def _public(entry: object) -> dict[str, Any]:
         "headers": sorted(str(key) for key in headers),
         "enabled": entry.get("enabled") is not False,
         "problem": mcp_entry_problem(entry),
+        "summary": "" if mcp_entry_problem(entry) else mcp_entry_summary(entry),
     }
 
 

@@ -565,7 +565,7 @@ export type Snapshot = {
  */
 export type McpServerView = {
   name: string;
-  status: "connected" | "connecting" | "disconnected" | "failed" | "auth_required" | "disabled";
+  status: "connected" | "connecting" | "disconnected" | "failed" | "auth_required" | "disabled" | "untrusted";
   tool_count: number;
   tokens?: number | null;
   error?: string | null;
@@ -576,6 +576,8 @@ export type McpServerView = {
   /** Commands a person can type. */
   prompts?: { command: string; description: string; arguments: { name: string; required: boolean }[] }[];
   toggleable?: boolean;
+  /** What a server that waits for approval would run or contact. */
+  summary?: string;
 };
 
 export type UiEvent = {
@@ -824,6 +826,12 @@ export type McpServerRow = {
   problem: string | null;
   shadowed: boolean;
   active: boolean;
+  /** The file the entry is in. */
+  file?: string;
+  /** What it runs or contacts, without credentials. */
+  summary?: string;
+  /** The user's answer to a server the repository brings along. */
+  approval?: "approved" | "rejected" | "unasked";
 };
 export type PluginRow = {
   name: string; version: string; description: string; enabled: boolean;

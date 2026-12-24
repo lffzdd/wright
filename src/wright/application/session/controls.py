@@ -165,9 +165,16 @@ def _mcp(service: Any, argument: str) -> dict[str, Any]:
         return {"mcp_servers": service.mcp_servers()}
     verb, _, name = argument.partition(" ")
     name = name.strip()
-    if verb not in {"on", "off", "reconnect"} or not name:
-        raise ValueError("use /mcp, /mcp on NAME, /mcp off NAME or /mcp reconnect NAME")
-    if verb == "reconnect":
+    if verb not in {"on", "off", "reconnect", "trust", "distrust"} or not name:
+        raise ValueError(
+            "use /mcp, /mcp on NAME, /mcp off NAME, /mcp reconnect NAME, /mcp trust NAME or /mcp distrust NAME"
+        )
+    if verb in {"trust", "distrust"}:
+        rows = service.mcp_servers()
+        waiting = [row["name"] for row in rows if row["status"] == "untrusted"]
+        for one in waiting if name == "all" else [name]:
+            rows = service.trust_mcp_server(one, verb == "trust")
+    elif verb == "reconnect":
         rows = service.reconnect_mcp_server(name)
     else:
         rows = service.set_mcp_server(name, verb == "on")

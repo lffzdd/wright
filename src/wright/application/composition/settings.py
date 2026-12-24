@@ -28,6 +28,7 @@ from ...domain.model.settings import KnowledgeSettings, SettingsError, WrightSet
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
+from ...infrastructure.config.mcp_trust import JsonMcpTrust
 from ...infrastructure.config.permission_store import (
     FilePermissionRepository,
     default_settings_path,
@@ -138,18 +139,24 @@ def config_files(project_root: Path | None) -> ConfigFiles:
 
 
 def mcp_config_service(project_root: Path | None) -> McpConfigService:
-    """Project servers count as trusted only through the user-only mcp.trust_project."""
-    trusted = settings_service(None).load().mcp.trust_project
-    return McpConfigService(JsonMcpConfigStore(project_root), project_trusted=trusted)
+    """A project's servers need the user's approval: one by one, or all with the user-only mcp.trust_project."""
+    return McpConfigService(
+        JsonMcpConfigStore(project_root),
+        project_trusted=settings_service(None).load().mcp.trust_project,
+        trust=JsonMcpTrust(project_root) if project_root is not None else None,
+    )
 
 
 def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, authenticate: bool) -> dict:
-    store = JsonMcpConfigStore(project_root)
-    if scope == "project" and not settings_service(None).load().mcp.trust_project:
-        raise ValueError("Trust this project's MCP configuration first")
-    path = store.path(scope)
+    service = mcp_config_service(project_root)
+    path = service.store.path(scope)
     if path is None:
         raise ValueError("No project is open")
+    if scope == "project":
+        entry = service.store.servers(scope).get(name)
+        if entry is not None and service.approval(name, entry) != "approved":
+            raise ValueError(f"Approve the project's MCP server {name} first")
+        path = service.store.file_of(scope, name) or path
     known = load_mcp_config(path, include_disabled=True, include_invalid=True)
     config = next((value for value in known if value.name == name), None)
     if config is None:

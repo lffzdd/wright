@@ -91,6 +91,9 @@ class RuntimeManager:
     def reconnect_mcp_server(self, session_id: str, name: str) -> list[dict[str, Any]]:
         return self.get(session_id).reconnect_mcp_server(name)
 
+    def trust_mcp_server(self, session_id: str, name: str, approved: bool) -> list[dict[str, Any]]:
+        return self.get(session_id).trust_mcp_server(name, approved)
+
     def skills(self, session_id: str) -> list[dict[str, Any]]:
         return self.get(session_id).skills()
 

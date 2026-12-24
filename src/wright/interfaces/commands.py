@@ -150,12 +150,23 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
         lines.append(f"  {server['name']}  {state}")
         if server.get("error") and server["status"] != "connected":
             lines.extend(f"    {line}" for line in str(server["error"]).splitlines())
+        if server["status"] == "untrusted":
+            lines += [f"    {server['summary']}", "    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"])]
         if server.get("reason") in _MCP_ADVICE and server["status"] in {"failed", "auth_required"}:
             lines.append("    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"]))
         lines.extend(f"    {note}" for note in server.get("notes") or ())
         lines.extend(f"    {command.usage}  {command.description}" for command in mcp_prompt_commands([server]))
     lines.append(t("control.mcp.usage"))
     return "\n".join(lines)
+
+
+def mcp_waiting_text(service: Any) -> str:
+    """What to say when a session opens and its repository has servers nobody answered for; empty without one."""
+    waiting = [server for server in getattr(service, "mcp_servers", list)() if server.get("reason") == "unasked"]
+    if not waiting:
+        return ""
+    listed = "\n".join(f"  {server['name']}: {server['summary']}" for server in waiting)
+    return t("control.mcp.waiting", servers=listed, name=waiting[0]["name"] if len(waiting) == 1 else "all")
 
 
 def _allow_text(result: dict[str, Any]) -> str:

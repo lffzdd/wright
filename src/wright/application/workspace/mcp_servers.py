@@ -62,6 +62,8 @@ def project_mcp_servers(
             "prompts": [] if status == "disabled" else list(server.get("prompts") or ()),
             # A server that never connected has nothing to switch on.
             "toggleable": connected,
+            # What an untrusted server would run or contact.
+            "summary": str(server.get("summary") or ""),
         })
     return rows
 

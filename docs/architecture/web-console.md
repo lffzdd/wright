@@ -69,6 +69,7 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 
 - 服务器状态变化时发布 `session.mcp_updated`，每行带 `status`、`error`、`reason`（短代码，界面据此给出
   处理建议）和 `notes`（被略过的工具）。Context 面板据此更新，不轮询。
+- `POST /api/v1/sessions/<session>/mcp/<name>/trust`（`{"approved": true}`）答复仓库自带的服务器，批准后当场连接。
 - `POST /api/v1/sessions/<session>/mcp/<name>/reconnect` 立即返回，结果随后由同一事件送达。
   正在执行回合时只能重连没连上的服务器。
 - 项目 `.wright/mcp.json` 的本地服务器以项目根目录为工作目录（worktree 会话是 worktree 的根目录），用户条目沿用 Wright

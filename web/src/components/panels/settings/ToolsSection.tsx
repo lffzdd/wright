@@ -1,6 +1,5 @@
 import { useT } from "../../../i18n";
 import { toolLabel } from "../../cards/toolKinds";
-import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Switch } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
@@ -69,19 +68,10 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
 export function mcpEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const terms = [tr("web.mcp.title"), "MCP mcp.json", ...(ctx.mcp.data?.servers ?? []).map((server) => server.name)];
-  const trustItem = ctx.runtime.item("mcp.trust_project");
-  const onTrustProject = trustItem && !trustItem.env_override ? async () => {
-    const ok = await confirmDialog({
-      title: tr("web.permissions.confirm.mcp.trust_project"),
-      message: tr("web.permissions.confirm.mcp.trust_project.hint"),
-      danger: true,
-    });
-    if (ok) await ctx.runtime.save("mcp.trust_project", true, "user");
-  } : undefined;
   return [{
     id: "mcp", terms: terms.join(" "),
     node: <McpCard key={ctx.projectId ?? ""} mcp={ctx.mcp} hasProject={Boolean(ctx.projectId)}
-      live={ctx.liveMcp} onTrustProject={onTrustProject} />,
+      live={ctx.liveMcp} />,
   }];
 }
 

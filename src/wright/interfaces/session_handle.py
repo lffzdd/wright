@@ -489,6 +489,12 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 
+    def trust_mcp_server(self, name: str, approved: bool) -> list[dict[str, Any]]:
+        try:
+            return self.service.trust_mcp_server(name, approved)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
     def skills(self) -> list[dict[str, Any]]:
         return self.service.skills()
 

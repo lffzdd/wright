@@ -118,7 +118,11 @@ Web 设置页的 Permissions 分区不经过会话，直接修改新会话的默
 
 * 默认权限模式写入用户权限文件（`~/.wright/permission_settings.json` 或 `WRIGHT_PERMISSION_CONFIG` 指向的文件）的 `mode`，只接受 `default`、`acceptEdits`、`auto`、`plan`、`bypass`。写入复用权限事务：加锁、写前写后整份校验、更新 revision、原子替换；校验失败时文件不变。选择 `bypass` 前界面会确认。只影响新会话，已有会话保持自己的模式。
 * 新会话的 Shell 执行方式和沙箱出网方式是用户设置 `sandbox.default_execution`、`sandbox.egress`，见 [settings.md](settings.md)。改成 `host` 前界面会确认。
-* `mcp.trust_project` 决定是否启动项目 `.wright/mcp.json` 里的服务器，只能写在用户设置里，项目文件不能信任自己。开启前界面会确认。
+* 项目 `.mcp.json` 和 `.wright/mcp.json` 里的服务器由仓库指定命令，用户逐个批准后才启动。答复存在 `~/.wright/mcp_trust.json`
+  （受写保护，Agent 不能自己批准），按项目、名称和条目内容的指纹记录：仓库改了条目就重新询问，`enabled` 不算改动。读不懂这个文件时
+  一律视为未批准。未批准的条目以 `untrusted` 状态列在会话里，不会替代用户的同名服务器；批准后当场连接。用户在设置页或
+  `wright mcp add --scope project` 里新加的条目视为已批准，编辑一个还没问过的条目不算答复。
+* `mcp.trust_project` 跳过所有项目的询问，只能写在用户设置里，项目文件不能信任自己。开启前界面会确认。
 * 规则表列出用户层和项目层的 allow、ask、deny 规则。新增 deny 和 ask 使用现有规则文本（例如 `shell(terraform destroy*)`、`read(**/.env)`）。新增 allow 需确认类型、目标和作用域，服务端将其保存为类型化资源授权。文件和目录明确读写范围；沙箱程序授权解析实际可执行文件和参数前缀；主机授权沿用现有共享主机规则。任何非内置规则都可以删除，删除不会放行，之后由权限模式重新决定。内置 deny 规则锁定，不能删除。无法确定边界的规则（如 `web_fetch(https://x*)`）在写入前的校验中被拒绝。
 * 工具名写错的规则（如 Claude Code 写法的 `Read(.env)`）永远匹配不上。Wright 不改写也不拒绝它，因为猜错会改变授权范围，只负责告诉用户：设置页标“未生效”并给出可能的写法，`--doctor` 逐条列出，打开会话时对 deny 和 ask 各提示一次（`-p` 写到标准错误）。判断在 `domain/policy/permission/rule_names.py`，依据是 `domain/model/tool_names.py` 的 `BUILTIN_TOOL_NAMES`，新增内置工具时要加进去，有测试检查。MCP 工具要等 server 启动才知道有哪些，所以只检查名字是否写全。
 * MCP 工具的副作用由服务器决定，Wright 无从得知（操作 `external_unknown`），默认询问；允许规则和 `bypass` 可以放行。规则可以写一个工具、名字的前缀（`mcp__github__get_*`）、整个服务器（`mcp__github__*`、`mcp__github`）或全部（`mcp__*`），由 `mcp_name_prefix` 解析。服务器名本身可能含 `__`，所以允许规则还要核对工具实际所属的服务器，`a` 的规则放不行 `a__b` 的工具；拒绝和询问规则不核对，宁可多拦。服务器声明的 `readOnlyHint` 不可信，不参与判断。
@@ -298,7 +302,7 @@ sandbox 模式的命令能写工作区，所以 Wright 在沙箱外读取工作�
 * 主机侧 `git` 统一走 `core/git.py`。仓库本地配置只保留白名单内的键，其余（`core.fsmonitor`、`filter.*`、`diff.*`、`include` 引入的键以及今后新增的键）都被覆盖为空；钩子一律不运行，包括界面发起的提交。用户级和系统级 Git 配置仍然生效。
 * 沙箱内不能写 `.git/config`、`.git/config.worktree` 和 `.git/hooks`，启动时已存在的子模块 gitdir 里的这三项同样只读（命令运行中新初始化的子模块不会再次匹配），所以沙箱内的 `git config` 和安装钩子会失败，`git add`、`git commit` 正常。沙箱内也不能重命名 `.git`。
 * 项目 `.env` 只提供 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_CONTEXT_LIMIT`、`OPENAI_MEMORY_MODEL` 和 `TAVILY_API_KEY`。其他设置（全部 `WRIGHT_*`）放在 `~/.wright/.env` 或真实环境变量。模型厂商（决定 Key 发往哪里）只能写在用户的 `~/.wright/providers.json`，项目无法添加，所以 `OPENAI_API_KEY` 只会发给 OpenAI。
-* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
+* `~/.wright` 下影响主机执行的文件属于保护范围：`.env`、`mcp.json`、`mcp_trust.json`、`skills`、`agents`、`memory`、`preferences.json`、`workspaces.json`、`backups`、`chatgpt`（登录信息）和 `run`（会话的 socket 和回合排队）。`worktrees` 不在其中，因为 worktree 会话以它为工作区。`skills` 只保护写入：技能自带的参考文件和脚本可以读取、在沙箱里运行（`AccessScope.extensions`），但任何授权都不能写。
 * `pre_tool_use` 钩子失败时拒绝工具调用，其余事件的钩子失败只记录。
 
 macOS Seatbelt 的已知限制：`file-read-metadata` 全局开放，沙箱内可以 `stat` 工作区外的路径，得知文件是否存在及其大小，但不能列目录或读内容。收紧后经符号链接启动的运行时（uv、venv）无法启动，所以保留。Seatbelt 规则按路径生效，因此受保护路径的所有上级目录（到可写根为止）禁止重命名，这些目录本身的权限和时间戳也不能修改，其中的其他文件不受影响。

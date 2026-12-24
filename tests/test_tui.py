@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 from rich.console import Console
 
-from wright.application.composition.runtime import _trusted_mcp_config_paths
 from wright.application.session.directory import SessionDirectory
 from wright.application.session.dispatch import (
     dispatch_slash,
@@ -18,7 +17,6 @@ from wright.application.session.dispatch import (
 )
 from wright.application.session_runtime.interaction import RoutedPrompter
 from wright.domain.model.session import SessionAuthorization
-from wright.domain.model.settings import McpSettings, WrightSettings
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy import PermissionChoice, PermissionPrompt
 from wright.interfaces.cli.args import parse_cli_args
@@ -203,32 +201,6 @@ def test_project_mcp_is_not_trusted_by_default(monkeypatch):
 
     monkeypatch.setattr(sys, "argv", ["wright", "--trust-project-mcp"])
     assert parse_cli_args().trust_project_mcp is True
-
-
-def test_trusted_mcp_paths_exclude_project_config_until_opted_in(tmp_path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP", raising=False)
-    workspace = tmp_path / "workspace"
-    project_config = workspace / ".wright" / "mcp.json"
-    project_config.parent.mkdir(parents=True)
-    project_config.write_text("{}", encoding="utf-8")
-
-    settings = WrightSettings()
-    paths, ignored = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=False), settings
-    )
-    trusted_paths, trusted_ignored = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=True), settings
-    )
-    by_setting, _ = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=False), WrightSettings(mcp=McpSettings(trust_project=True))
-    )
-    assert by_setting[-1] == project_config
-
-    assert paths == [tmp_path / "home" / "mcp.json"]
-    assert ignored == project_config
-    assert trusted_paths[-1] == project_config
-    assert trusted_ignored is None
 
 
 def test_tui_requires_tty(monkeypatch):

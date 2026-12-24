@@ -723,7 +723,10 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     project_server = client.put(
         "/api/v1/workspaces/ws/settings/mcp/repo", json={"scope": "project", "transport": "http", "url": "https://mcp.test/"},
     ).json()
-    assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is False
+    assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is True
+    refused = client.put("/api/v1/workspaces/ws/settings/mcp/repo/trust", json={"approved": False}).json()
+    row = next(row for row in refused["servers"] if row["name"] == "repo")
+    assert (row["active"], row["approval"]) == (False, "rejected")
     assert client.delete("/api/v1/workspaces/ws/settings/mcp/project/repo").status_code == 200
 
     skill = tmp_path / "project" / ".wright" / "skills" / "lint"

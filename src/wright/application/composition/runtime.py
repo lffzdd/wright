@@ -24,13 +24,11 @@ from ...core.paths import (
     attachment_dir,
     ensure_project_state,
     project_id,
-    project_mcp_config_path,
     request_log_dir,
     session_dir,
     skill_directories,
     task_db_path,
     trace_dir,
-    user_mcp_config_path,
     wright_home,
 )
 from ...core.temp_files import session_temp
@@ -85,7 +83,6 @@ from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
     START_WAIT,
     McpManager,
-    load_mcp_configs,
     parse_mcp_servers,
 )
 from ...infrastructure.tools.publish_tools import publish_tools
@@ -125,6 +122,7 @@ from .memory_assembly import (
     egress_guard,
     memory_tools,
 )
+from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
 from .settings import (
     disabled_skills,
@@ -155,6 +153,7 @@ class WrightRuntime:
     agent_idle: threading.Event
     lifecycle: Any
     mcp_manager: McpManager
+    project_mcp: ProjectMcp
     checkpoint_store: FileSessionRepository
     autonomy_store: AutonomyStore
     permissions: PermissionService
@@ -338,20 +337,6 @@ def load_env() -> None:
         value = values.get(key)
         if value is not None and key not in os.environ:
             os.environ[key] = value
-
-
-def _trusted_mcp_config_paths(
-    workspace: Path, config: RuntimeConfig, settings: WrightSettings
-) -> tuple[list[Path], Path | None]:
-    """Return executable MCP configs and any ignored project config."""
-    paths = [user_mcp_config_path()]
-    project = project_mcp_config_path(workspace)
-    # mcp.trust_project is user-only, so a project file cannot trust itself.
-    trusted = config.trust_project_mcp or settings.mcp.trust_project
-    if trusted:
-        paths.append(project)
-        return paths, None
-    return paths, project if project.is_file() else None
 
 
 def _restore_permissions(project_root: Path, session_state: Session) -> PermissionService:
@@ -800,29 +785,32 @@ def assemble_runtime(
         root_turn_id=session_state.agent_root_turn_id,
     )
 
-    # User MCP config is an explicit local preference. Project config is code
-    # from the workspace and may start arbitrary stdio processes, so it is
-    # opt-in instead of being trusted merely because the repository was opened.
-    mcp_paths, ignored_project_mcp = _trusted_mcp_config_paths(workspace_dir, config, settings)
-    if ignored_project_mcp is not None:
+    # A project's servers may start any program, so opening it does not start them.
+    # mcp.trust_project is user-only, so a project file cannot trust itself.
+    project_mcp = ProjectMcp(
+        workspace_dir, project_root, trust_all=config.trust_project_mcp or settings.mcp.trust_project,
+    )
+    if single_run and (names := project_mcp.unanswered()):
+        # Nobody can answer here.
         logger.warning(
-            "Ignored untrusted project MCP config %s; turn on mcp.trust_project or pass --trust-project-mcp to load it",
-            ignored_project_mcp,
+            "This project's MCP servers were not approved and do not start: %s. "
+            "Approve them with wright mcp trust, or pass --trust-project-mcp",
+            ", ".join(names),
         )
     try:
         # Entries that cannot be used are included, so the interfaces list them with what to fix.
-        mcp_configs = load_mcp_configs(mcp_paths)
+        mcp_configs = project_mcp.usable
         supplied = parse_mcp_servers(config.mcp_servers, include_invalid=True)
         names = {server.name for server in supplied}
         # The person's own entry of a name wins over a plugin's, and what the client brings over both.
-        servers = [*(server for server in mcp_configs if server.name not in names), *supplied]
+        servers = [*(server for server in (*mcp_configs, *project_mcp.waiting) if server.name not in names), *supplied]
         names |= {server.name for server in servers}
         of_plugins = parse_mcp_servers(plugins.mcp_servers(), plugin_list_path(), include_invalid=True)
         mcp_manager = McpManager(
             [*(server for server in of_plugins if server.name not in names), *servers],
             artifact_store=artifact_store,
         )
-        opened.mcp_manager = mcp_manager
+        opened.mcp_manager = project_mcp.manager = mcp_manager
         mcp_tools = mcp_manager.start(wait=None if single_run else START_WAIT)
     except Exception:
         abort_assembly()
@@ -1047,6 +1035,7 @@ def assemble_runtime(
         agent_idle=agent_idle,
         lifecycle=lifecycle,
         mcp_manager=mcp_manager,
+        project_mcp=project_mcp,
         checkpoint_store=checkpoint_store,
         autonomy_store=autonomy_store,
         permissions=agent.executor.permissions,

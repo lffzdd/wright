@@ -202,7 +202,7 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     # the default, which is the strictest choice, so they need not fail closed.
     SettingSpec(
         "mcp.trust_project", "bool", False, env=("WRIGHT_TRUST_PROJECT_MCP",),
-        description="Also start the MCP servers in the project's .wright/mcp.json; they run commands from the repository.",
+        description="Start the MCP servers that any project brings along without asking; they run commands from the repository.",
     ),
     SettingSpec(
         "sandbox.default_execution", "choice", "sandbox", env=("WRIGHT_DEFAULT_EXECUTION",),

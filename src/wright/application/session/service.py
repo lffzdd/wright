@@ -1166,9 +1166,26 @@ class SessionService:
                 raise SessionServiceError(f"unknown MCP server: {name}")
             if row["reason"] == "config":
                 raise SessionServiceError(f"{row['error']}. Correct the file, then start a new session")
+            if row["status"] == "untrusted":
+                raise SessionServiceError(f"MCP server {name} was not approved; use /mcp trust {name}")
             if row["status"] in {"connected", "disabled"} and not self.runtime.agent_idle.is_set():
                 raise SessionServiceError("a turn is still executing; reconnect MCP servers when the session is idle")
         self.runtime.mcp_manager.reconnect(name, wait=False)
+        return self.mcp_servers()
+
+    def trust_mcp_server(self, name: str, approved: bool) -> list[dict[str, Any]]:
+        """Answer for a server this repository brings along. The answer is kept; an approved one connects now."""
+        with self._lock:
+            self._require_accepting_input()
+            row = next((item for item in self.mcp_servers() if item["name"] == name), None)
+            if row is None:
+                raise SessionServiceError(f"unknown MCP server: {name}")
+            if row["status"] != "untrusted":
+                raise SessionServiceError(f"MCP server {name} is not waiting for approval")
+            try:
+                self.runtime.project_mcp.decide(name, approved)
+            except OSError as exc:
+                raise SessionServiceError(f"could not save the answer: {exc}") from exc
         return self.mcp_servers()
 
     def skills(self) -> list[dict[str, Any]]:
