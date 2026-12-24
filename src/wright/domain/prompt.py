@@ -76,9 +76,10 @@ def build_system_prompt(
         paragraphs.append(shell)
     if deferred:
         paragraphs.append(
-            "Specialized tools are listed with one sentence and no parameters. "
-            "Before first using one, call tool_search with its name to get the "
-            "full schema, then call it by name. "
+            "Specialized tools are listed with one sentence. Call one that shows its "
+            "parameters directly; tool_search with its name gives its full description when "
+            "you need it. Before first using one that shows no parameters, call tool_search "
+            "with its name to get the full schema, then call it by name. "
             + (
                 "Tools tool_search marks invoke=call_tool are not listed; run them with call_tool. "
                 if call_tool else ""

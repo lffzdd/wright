@@ -159,8 +159,8 @@ def _description(tools: Sequence[Tool]) -> str:
     hidden = call_tool_only(tools)
     unlisted = [name for name in deferred if name in hidden]
     parts = [
-        "Return the full schemas of specialized tools listed with one sentence and no parameters.",
-        "Do not search for tools already in this turn's schema.",
+        "Return the full descriptions and schemas of specialized tools, which are listed in short.",
+        "Do not search for a tool listed with parameters unless they are unclear.",
     ]
     if unlisted:
         parts.append("These are not listed at all; find them here, then run them with call_tool: "

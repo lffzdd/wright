@@ -3,7 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from .model.mcp import mcp_server_of
 from .model.tool import ModelVisibleTool, ToolCall, ToolResult
@@ -15,6 +16,11 @@ from .model.tool_names import CALL_TOOL, LEGACY_TOOL_NAMES, TOOL_SEARCH
 DEFERRED_STUB_LIMIT = 64
 MAX_FUNCTIONS_PER_REQUEST = 128
 STUB_PARAMETERS: dict = {"type": "object"}
+# A stub shows its parameters when they fit in this many characters of JSON, so that a simple
+# tool can be called right away. Notes on single parameters are kept up to the second length.
+_STUB_PARAMETERS_CHARS = 600
+_STUB_NOTE_CHARS = 80
+_SCALARS = frozenset({"string", "integer", "number", "boolean", "null"})
 
 
 def build_tool_results_messages(
@@ -65,8 +71,46 @@ def _stub_description(description: str) -> str:
     sentence = match.group(1) if match else line
     if len(sentence) > 160:
         sentence = sentence[:157].rstrip() + "..."
-    # The system prompt says once that stubs need tool_search first; repeating it per stub costs tokens.
+    # The system prompt says once where the rest is; repeating it per stub costs tokens.
     return sentence.strip()
+
+
+def _stub_parameters(parameters: Mapping[str, Any]) -> dict:
+    """The parameters in short, or ``STUB_PARAMETERS`` when they are long or a short form would mislead."""
+    properties = parameters.get("properties")
+    if not isinstance(properties, Mapping) or set(parameters) & {"$ref", "allOf", "anyOf", "oneOf", "not", "if"}:
+        return dict(STUB_PARAMETERS)
+    for notes in (True, False):
+        short = {str(name): _stub_property(value, notes) for name, value in properties.items()}
+        if None in short.values():
+            break
+        schema: dict = {"type": "object", "properties": short}
+        if parameters.get("required"):
+            schema["required"] = list(parameters["required"])
+        if len(json.dumps(schema, ensure_ascii=False)) <= _STUB_PARAMETERS_CHARS:
+            return schema
+    return dict(STUB_PARAMETERS)
+
+
+def _stub_property(value: Any, notes: bool) -> dict | None:
+    """One flat parameter without its finer rules, which the dispatcher checks; None when it is not flat."""
+    if not isinstance(value, Mapping):
+        return None
+    kind = value.get("type")
+    short: dict = {"type": kind}
+    if kind == "array":
+        items = value.get("items")
+        if not isinstance(items, Mapping) or items.get("type") not in _SCALARS:
+            return None
+        short["items"] = {key: items[key] for key in ("type", "enum") if key in items}
+    elif not isinstance(kind, str) or kind not in _SCALARS:
+        return None
+    if "enum" in value:
+        short["enum"] = list(value["enum"])
+    note = value.get("description")
+    if notes and isinstance(note, str) and len(note) <= _STUB_NOTE_CHARS:
+        short["description"] = note
+    return short
 
 
 def encode_tools(
@@ -74,8 +118,8 @@ def encode_tools(
 ) -> tuple[list[dict], dict[str, str]]:
     """Encode the fixed schema list sent with every request.
 
-    Deferred tools are sent as stubs: their name, one sentence and an open
-    object schema. The full schema reaches the model through ``tool_search``
+    Deferred tools are sent as stubs: their name, one sentence and their
+    parameters in short, or an open object schema when those are long. The full schema reaches the model through ``tool_search``
     and is enforced by the dispatcher. Deferred tools past the stub limit are
     left out and run through ``call_tool``. Names get API-safe aliases without
     changing executor/permission names.
@@ -96,7 +140,7 @@ def encode_tools(
         schema = {**tool.to_dict(), "name": name}
         if tool.defer_to_model:
             schema["description"] = _stub_description(schema["description"])
-            schema["parameters"] = dict(STUB_PARAMETERS)
+            schema["parameters"] = _stub_parameters(schema["parameters"] or {"properties": {}})
         elif not schema["parameters"]:
             schema["parameters"] = {"type": "object", "properties": {}}
         # Provider adapters own the Chat/Responses-specific function wrapper.

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.tool_execution.tool_search import make_tool_search_tool
@@ -164,10 +166,57 @@ def test_encode_tools_sends_deferred_tools_as_stubs():
 
     assert [item["name"] for item in schemas] == ["read", "special"]
     stub = schemas[1]
-    assert stub["parameters"] == {"type": "object"}
-    # Only the first sentence: the system prompt says once that stubs need tool_search first.
+    assert stub["parameters"] == {"type": "object", "properties": {"job": {"type": "string"}}, "required": ["job"]}
+    # Only the first sentence: the system prompt says once where the rest is.
     assert stub["description"] == "Run a specialized job."
     assert names["special"] == "special"
+
+
+def _stub_of(parameters):
+    tool = Tool(
+        name="special", description="Do it.", parameters=parameters, defer_to_model=True,
+        call=lambda args, runtime: ToolResult.success(),
+    )
+    return encode_tools([tool])[0][0]["parameters"]
+
+
+def test_a_stub_keeps_what_a_first_call_needs():
+    assert _stub_of({
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "action": {"type": "string", "enum": ["click", "fill"], "description": "x" * 81},
+            "ref": {"type": "string", "description": "Such as e12", "pattern": "^e"},
+            "sizes": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 2},
+        },
+        "required": ["action"],
+    }) == {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["click", "fill"]},
+            "ref": {"type": "string", "description": "Such as e12"},
+            "sizes": {"type": "array", "items": {"type": "integer"}},
+        },
+        "required": ["action"],
+    }
+    assert _stub_of({}) == {"type": "object", "properties": {}}
+
+
+def test_a_stub_drops_the_notes_before_the_parameters():
+    noted = {f"field_{index}": {"type": "string", "description": "y" * 60} for index in range(8)}
+    assert _stub_of({"type": "object", "properties": noted}) == {
+        "type": "object", "properties": {name: {"type": "string"} for name in noted},
+    }
+
+
+@pytest.mark.parametrize("parameters", [
+    {"type": "object", "properties": {"item": {"type": "object", "properties": {"a": {"type": "string"}}}}},
+    {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "object"}}}},
+    {"type": "object", "properties": {"value": {"anyOf": [{"type": "string"}, {"type": "integer"}]}}},
+    {"type": "object", "properties": {"a": {"type": "string"}}, "oneOf": [{"required": ["a"]}, {}]},
+    {"type": "object", "properties": {f"field_{index}": {"type": "string"} for index in range(40)}},
+])
+def test_a_stub_shows_no_parameters_when_a_short_form_would_mislead(parameters):
+    assert _stub_of(parameters) == {"type": "object"}
 
 
 def _filler(count: int) -> list[Tool]:
