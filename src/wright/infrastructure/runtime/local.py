@@ -724,7 +724,11 @@ def _iter_rg_chunks(
     deadline: float | None,
     cancellation_check: Callable[[], bool] | None,
 ) -> Iterator[tuple[str, bytes]]:
-    """Read both rg pipes without blocking on either one indefinitely."""
+    """Read both rg pipes without blocking on either one indefinitely.
+
+    Each pipe is closed by the thread that reads it. Closed from here, its number could
+    already belong to the next search when a read that was about to start begins.
+    """
     chunks: queue.Queue[tuple[str, bytes | None]] = queue.Queue(maxsize=128)
     stop = threading.Event()
     def collect(name, stream):
@@ -742,6 +746,8 @@ def _iter_rg_chunks(
         except (OSError, ValueError):
             if not stop.is_set():
                 chunks.put((name, None))
+        finally:
+            stream.close()
     pending = 0
     for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
         if stream is not None:
@@ -894,11 +900,9 @@ def _rg_matches(data: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
 
 
 def _close_rg_process(process: subprocess.Popen) -> None:
+    """End the search. That ends the threads that read its pipes, and they close them."""
     if process.poll() is None:
         _terminate_process_tree(process)
-    for stream in (process.stdout, process.stderr):
-        if stream is not None:
-            stream.close()
     if process.poll() is None:
         try:
             process.wait(timeout=1)

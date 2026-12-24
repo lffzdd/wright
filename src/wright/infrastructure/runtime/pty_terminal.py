@@ -67,6 +67,8 @@ class PtyTerminal:
         self._shell = shell
         self._closed = False
         self._lock = threading.Lock()
+        # Held while the descriptor is used or closed: once closed, its number may name another file.
+        self._using = threading.Lock()
 
     @property
     def shell(self) -> str:
@@ -79,24 +81,33 @@ class PtyTerminal:
             ready, _, _ = select.select([self._fd], [], [], timeout)
             if not ready:
                 return b""
-            data = os.read(self._fd, _READ_CHUNK)
+            with self._using:
+                if self._closed:
+                    return None
+                data = os.read(self._fd, _READ_CHUNK)
         except (OSError, ValueError):
             # Linux reports EIO once the shell side has closed; a closed fd ends the read too.
             return None
         return data or None
 
     def write(self, data: bytes) -> None:
-        if self._closed:
-            return
-        view = memoryview(data)
-        while view:
-            written = os.write(self._fd, view)
-            view = view[written:]
+        with self._using:
+            if self._closed:
+                return
+            # A write waits while the program does not read, which must not hold up reading or closing.
+            own = os.dup(self._fd)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(own, view):]
+        finally:
+            os.close(own)
 
     def resize(self, cols: int, rows: int) -> None:
-        if self._closed:
-            return
-        fcntl.ioctl(self._fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        with self._using:
+            if self._closed:
+                return
+            fcntl.ioctl(self._fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def exit_code(self) -> int | None:
         return self._process.poll()
@@ -105,13 +116,14 @@ class PtyTerminal:
         with self._lock:
             if self._closed:
                 return
-            self._closed = True
             # Close our end first: an exiting shell waits for unread output to drain, and
             # closing the master discards that output and hangs up the session.
-            try:
-                os.close(self._fd)
-            except OSError:
-                pass
+            with self._using:
+                self._closed = True
+                try:
+                    os.close(self._fd)
+                except OSError:
+                    pass
             if self._process.poll() is None:
                 # The shell leads its own session, so the group holds what it started.
                 self._signal(signal.SIGHUP)
