@@ -310,7 +310,6 @@ export function TimelineTOC({
         onClick={() => setIsOpen((prev) => !prev)}
       >
         <ListBullets size={13} weight="bold" />
-        <span className="timeline-toc-trigger-label">{tr("web.toc")}</span>
         <span className="timeline-toc-trigger-count">{items.length}</span>
       </button>
 

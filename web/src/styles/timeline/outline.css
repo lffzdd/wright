@@ -8,9 +8,9 @@
   justify-self: end;
   align-self: flex-end;
   z-index: 10;
-  height: 0;
+  /* A row of its own, so the button does not lie on the first message. */
+  height: 28px;
   margin: 0;
-  margin-bottom: -10px;
   padding: 0;
   border: 0;
   display: flex;
@@ -52,9 +52,6 @@
 .timeline-toc-trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-.timeline-toc-trigger-label {
-  font-size: var(--text-xs);
 }
 .timeline-toc-trigger-count {
   font-family: var(--font-mono);
@@ -302,7 +299,6 @@
   right: 0;
   bottom: 0;
   width: 28px;
-  display: flex;
   flex-direction: column;
   align-items: center;
   padding: 6px 0 10px;
