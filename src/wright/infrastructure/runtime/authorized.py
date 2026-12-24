@@ -34,6 +34,8 @@ from ...domain.policy.permission.types import (
 # files, the same as for running commands. Asking for each of several thousand
 # files took most of the time of a search.
 _SEARCH_RECHECK_SECONDS = 0.1
+# How soon a running command ends after what allowed it is withdrawn. Each check reads the permission files.
+_REVALIDATE_SECONDS = 0.5
 # Paths looked up on the disk together, so that a folder they share is asked about once.
 _SEARCH_GROUP = 128
 
@@ -416,7 +418,7 @@ class AuthorizedExecution:
                     except Exception:
                         handle.terminate(grace_seconds=0)
                         return
-                    threading.Event().wait(0.1)
+                    time.sleep(_REVALIDATE_SECONDS)
 
             threading.Thread(target=monitor, daemon=True).start()
         return handle

@@ -603,10 +603,12 @@ class CommandExecution:
     ) -> None:
         process = live.process
         drain_deadline: float | None = None
+        quiet_since = time.monotonic()
         try:
             while True:
                 chunk = process.read_output(65_536)
                 if chunk:
+                    quiet_since = time.monotonic()
                     live.log.append(chunk)
                     if emit_output is not None:
                         emit_output(chunk.decode("utf-8", errors="replace"))
@@ -615,7 +617,8 @@ class CommandExecution:
                     # The leader can exit before its children. An empty read is not
                     # the end of the execution while any owned group member remains.
                     if process.poll() is None:
-                        time.sleep(0.02)
+                        # A server may run for days without a word.
+                        time.sleep(0.02 if time.monotonic() - quiet_since < 2 else 0.1)
                         continue
                     if process.group_alive():
                         time.sleep(0.05)
