@@ -125,8 +125,15 @@ def test_editor_does_not_get_wrights_keys(monkeypatch, tmp_path):
 
 def _type(history, keys):
     with create_pipe_input() as typed, create_app_session(input=typed, output=DummyOutput()):
-        typed.send_text(keys)
-        return main_prompt(history).prompt("> ")
+        session = main_prompt(history)
+
+        def send_once_drawn(_app):
+            # Drawing is what starts loading the history; keys sent before may find it empty.
+            session.app.after_render -= send_once_drawn
+            typed.send_text(keys)
+
+        session.app.after_render += send_once_drawn
+        return session.prompt("> ")
 
 
 def test_cli_recalls_and_searches_what_an_earlier_session_sent(history):
