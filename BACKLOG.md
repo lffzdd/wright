@@ -25,6 +25,7 @@
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 为什么没做：剩下的没有测试名，也没能复现
+- 2026-12-24：Windows CI 上 `test_a_restarted_http_server_is_found_again_without_a_failed_call` 失败一次。日志是 `ReadError`：旧连接在请求发出后才断，Wright 分不清服务器有没有收到，所以不重发。要在 Windows 上确认是不是空闲连接复用造成的，再考虑调用前先探活；只读工具（`readOnlyHint`）可以直接重发
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
 ### `read` 不能分段读超过 100 MB 的文本文件
