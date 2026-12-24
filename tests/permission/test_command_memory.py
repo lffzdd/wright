@@ -343,6 +343,15 @@ def test_local_program_resolution_observes_clean_path_and_cwd(tmp_path, monkeypa
     ("while ! python3 a.py; do sleep 1; done", (("python3", "a.py"), ("sleep", "1"))),
     ("for f in a b; do python3 $f \"$file\" \"x${f}\"; done", (("python3", UNKNOWN_TEXT, "$file", UNKNOWN_TEXT),)),
     ("command -v uv && uv lock", (("uv", "lock"),)),
+    ("(cd sub && python3 a.py) && (uv lock; echo ok)", (("python3", "a.py"), ("uv", "lock"))),
+    ("((python3 a.py) | head -3) 2>/dev/null; uv lock", None),
+    ("( (python3 a.py) | head -3 ) 2>/dev/null; uv lock", (("python3", "a.py"), ("head", "-3"), ("uv", "lock"))),
+    ("CI=1 LC_ALL=C timeout -k 5 60s python3 a.py", (("python3", "a.py"),)),
+    ("time -p python3 a.py", (("python3", "a.py"), )),
+    ("timeout 5 echo hi", (("echo", "hi"),)),  # a program of that name, not the shell's word
+    ("[[ $? -eq 0 && -n \"${x:-a}\" ]] || python3 ${y%.py} ${#y}", None),
+    ("python3 a.py < in.txt | head '<' -3", (("python3", "a.py"), ("head", "<", "-3"))),
+    ("[[ $? -eq 0 ]] || python3 ${y%.py}", (("python3", "${y%.py}"),)),
     ("\"do\" python3 a.py", (("do", "python3", "a.py"),)),  # quoted it is no keyword
 ])
 def test_compound_commands_name_their_programs(command, expected):
@@ -350,13 +359,26 @@ def test_compound_commands_name_their_programs(command, expected):
 
 
 @pytest.mark.parametrize("command", [
-    "python3 a.py && $(evil)", "python3 `evil`", "echo \"$(evil)\"", "python3 a.py > out", "(python3 a.py)",
+    "python3 a.py && $(evil)", "python3 `evil`", "echo \"$(evil)\"", "python3 a.py > out", "f() { python3 a.py; }", "a=(python3)", "(python3 a.py", "(python3 a.py) b", "(python3 a.py))",
     "for x in a; do $x; done", "for x in $(evil); do python3 a.py; done",
-    "\"$\\\n(evil)\"", "case a in a) evil;; esac", "python3 a.py &", "sudo python3 a.py", "python3 a.py | xargs rm", "X=1 python3 a.py", "$PY a.py",
+    "\"$\\\n(evil)\"", "case a in a) evil;; esac", "python3 a.py &", "python3 <", "< a.txt", "python3 <> a", "python3 < /dev/tcp/h/1", "python3 <(ls)", "python3 <<< x",
+    "sudo python3 a.py", "python3 a.py | xargs rm", "X=1 python3 a.py", "$PY a.py",
+    "PATH=. python3 a.py", "PYTHONPATH=src python3 a.py", "timeout python3 a.py", "timeout -x 5 python3 a.py", "timeout 5 CI=1 python3 a.py",
+    # What sets a variable that matters or makes bash evaluate text.
+    "for PATH in .; do ls; done", "printf -v PATH .; ls", "[[ 'a[$x]' -eq 1 ]] && ls", "[[ PATH=5 -eq 5 ]] && ls",
+    "for x in 'b[1]'; do [[ $x -eq 1 ]]; done", "for x in 'b[1]'; do echo ${a[$x]}; done", "echo ${a:$x}", "echo ${x@P}", "echo $[x]",
+    "test -v 'a[1]' && ls",
     "cd sub && ./run", "python3 <<EOF\nx\nEOF",
 ])
 def test_compound_commands_that_stay_whole_command_approvals(command):
     assert command_segments(command) is None
+
+
+def test_the_code_python_loads_may_be_named_inside_the_sandbox_only():
+    assert command_segments("PYTHONPATH=src python3 a.py", sandboxed=True) == (("python3", "a.py"),)
+    rule = PermissionRule("shell", kind="command", argv=("/usr/bin/python3",), command_match="executable",
+                          cwd="/project", sandbox_key="other", operations=("shell",), executable_target="/usr/bin/python3")
+    assert resolve(execute_command_tool, {"command": "PYTHONPATH=src python3 a.py"}, rules=(rule,)).decision == "allow"
 
 
 def test_session_program_rules_cover_compound_commands_but_not_new_programs():

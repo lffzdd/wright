@@ -949,16 +949,89 @@ _NEUTRAL_COMMANDS = frozenset({"cd", "echo", "printf", "pwd", "true", "false", "
 _DISCARD_REDIRECT = re.compile(r"(?:\d|&)?>>?\s*/dev/null(?=$|[\s;&|])|\d>&\d(?=$|[\s;&|])")
 
 
-def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str, ...], ...] | None:
+# Expansions that only insert text. Bash evaluates subscripts, offsets and ``@P`` as code.
+_HIDDEN_CODE = re.compile(r"\$\[|\$\{(?!#?[A-Za-z_][A-Za-z0-9_]*(?:\}|:?[-+]|[#%/]))")
+_ARITHMETIC_TESTS = frozenset({"-eq", "-ne", "-lt", "-le", "-gt", "-ge"})
+# As the variable of a loop these change which program a name stands for, or how a line is split.
+_POWERFUL_VARIABLE = re.compile(r"(?:PATH|IFS|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|(?:LD|DYLD|GIT|PYTHON).*)$")
+
+
+# Stands for ``<`` in a piece, so that a quoted ``<`` stays text.
+_INPUT = "\ue0f1"
+
+
+def _without_input(argv: tuple[str, ...]) -> tuple[str, ...] | None:
+    """The words without ``< file``, which reads like an argument; None when no plain file follows."""
+    words = list(argv)
+    while _INPUT in words:
+        at = words.index(_INPUT)
+        name = words[at + 1] if at + 1 < len(words) else ""
+        # Bash opens a connection for these names, and a name of several words is an error.
+        if not name or name == _INPUT or name.startswith(("/dev/tcp", "/dev/udp")):
+            return None
+        del words[at:at + 2]
+    return tuple(words) or None
+
+
+def _word_runs_code(argv: tuple[str, ...]) -> bool:
+    """Whether a word of the shell sets a variable or evaluates its arguments."""
+    word, args = argv[0], argv[1:]
+    if word == "printf":
+        return args[:1] != () and args[0].startswith("-v")
+    if word in ("test", "[", "[["):
+        # ``[[ a -eq b ]]`` evaluates both sides, so there only numbers and plain variables pass.
+        return "-v" in args or (word == "[[" and not _ARITHMETIC_TESTS.isdisjoint(args) and not all(
+            re.fullmatch(r"-?\w*|\$[?#]|&&|\|\||!|\]\]", arg) and not re.match(r"[A-Za-z_]", arg) for arg in args))
+    return False
+
+
+# Variables that commonly stand before a command and cannot make it run something else.
+_PLAIN_VARIABLE = re.compile(r"(LC_[A-Z]+|LANG|LANGUAGE|TZ|TERM|COLUMNS|LINES|CI|DEBUG|NO_COLOR|FORCE_COLOR|CLICOLOR|NODE_ENV"
+                             r"|RUST_BACKTRACE|RUST_LOG|CGO_ENABLED|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE|PYTHONUTF8|PYTHONIOENCODING)=")
+# Decides which code Python loads, which matters only outside the sandbox.
+_PYTHON_PATH = re.compile(r"PYTHONPATH=")
+_DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?$")
+
+
+def _after_prefixes(argv: tuple[str, ...], *, sandboxed: bool) -> tuple[tuple[str, ...], bool]:
+    """The program behind plain variables, ``time`` and ``timeout``, and whether ``timeout`` starts it."""
+    while argv and (_PLAIN_VARIABLE.match(argv[0]) or (sandboxed and _PYTHON_PATH.match(argv[0]))):
+        argv = argv[1:]
+    timed = False
+    while argv[:1] in (("time",), ("timeout",)):
+        timeout, rest = argv[0] == "timeout", argv[1:]
+        if timeout:
+            while rest[:1] and rest[0].startswith("-"):
+                if rest[0] in ("-k", "-s"):
+                    rest = rest[2:]
+                elif rest[0] == "--foreground" or rest[0].startswith(("--signal=", "--kill-after=")):
+                    rest = rest[1:]
+                else:
+                    return argv, timed
+            if not rest or not _DURATION.match(rest[0]):
+                return argv, timed
+            rest = rest[1:]
+        elif rest[:1] == ("-p",):
+            rest = rest[1:]
+        if not rest:
+            return argv, timed
+        argv, timed = rest, timed or timeout
+    return argv, timed
+
+
+def command_segments(command: str, *, dialect: str = "posix", sandboxed: bool = False) -> tuple[tuple[str, ...], ...] | None:
     """Split a shell line into the programs it runs, or None when that is unclear.
 
-    Sequencing, pipes, comments and ``for``, ``while`` and ``if`` are understood.
-    Substitution, subshells, other redirects, background jobs and wrappers stay
-    whole-command approvals. Neutral commands are dropped from the result, so a line
+    Sequencing, pipes, comments, subshells and ``for``, ``while`` and ``if`` are understood,
+    and so are ``time``, ``timeout`` and plain variables before a program, and ``< file``. Substitution,
+    other redirects, background jobs and wrappers stay whole-command approvals. Neutral commands are dropped from the result, so a line
     of nothing else gives an empty one. An argument that holds the variable of a
     ``for`` holds ``UNKNOWN_TEXT`` in its place.
     """
-    pieces = _command_pieces(command) if dialect == "posix" and "\x00" not in command and UNKNOWN_TEXT not in command else None
+    pieces = _command_pieces(command) if (
+        dialect == "posix" and "\x00" not in command and UNKNOWN_TEXT not in command and _INPUT not in command
+        and not _HIDDEN_CODE.search(command)
+    ) else None
     if not pieces or not any(text.strip() for text, _end in pieces):
         return None
     segments: list[tuple[str, ...]] = []
@@ -972,18 +1045,28 @@ def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str
             continue
         loop = _FOR.match(rest)
         if loop is not None:
+            if _POWERFUL_VARIABLE.match(loop[1]):
+                return None
             variables.add(loop[1])
             continue
         try:
-            argv = tuple(shlex.split(rest, posix=True))
+            argv = _without_input(tuple(shlex.split(rest, posix=True)))
         except ValueError:
             return None
+        if argv is None:
+            return None
+        argv, timed = _after_prefixes(argv, sandboxed=sandboxed)
+        if not argv:
+            continue  # sets a plain variable
         program = argv[0]
         if re.search(r"[$*?\[\]{}~=]", program) and program not in ("[", "[["):
             return None
+        if _word_runs_code(argv):
+            return None
         if PurePosixPath(program).name == "cd":
             changes_directory = True
-        if program in _NEUTRAL_COMMANDS or (program == "command" and argv[1:2] in (("-v",), ("-V",))):
+        # Behind ``timeout`` these are programs of that name, not words of the shell.
+        if not timed and (program in _NEUTRAL_COMMANDS or (program == "command" and argv[1:2] in (("-v",), ("-V",)))):
             continue
         if PurePosixPath(program).name in _SHELL_WRAPPERS or program.startswith("-"):
             return None
@@ -1004,6 +1087,8 @@ def _command_pieces(command: str) -> list[tuple[str, str]] | None:
     current: list[str] = []
     quote = ""
     index = 0
+    depth = 0
+    closed = False  # a subshell has just ended, so only a sign can follow
     while index < len(command):
         char = command[index]
         following = command[index + 1] if index + 1 < len(command) else ""
@@ -1035,20 +1120,41 @@ def _command_pieces(command: str) -> list[tuple[str, str]] | None:
                     return None
                 sign = char * 2 if char in "&|" and following == char else char
                 index += len(sign)
-                pieces.append(("".join(current), sign))
-                current = []
+                if closed and not "".join(current).strip():
+                    pieces[-1] = (pieces[-1][0], sign)
+                else:
+                    pieces.append(("".join(current), sign))
+                current, closed = [], False
+                continue
+            if char == "(" and following != "(" and not closed and not "".join(current).strip():
+                depth += 1
+                index += 1
+                continue
+            if char == ")" and depth:
+                if not closed or "".join(current).strip():
+                    pieces.append(("".join(current), ")"))
+                current, closed = [], True
+                depth -= 1
+                index += 1
                 continue
             if char == "#" and (not current or current[-1][-1] in " \t"):
                 newline = command.find("\n", index)
                 index = len(command) if newline < 0 else newline
                 continue
+            if char == "<" and following not in ("<", ">", "&", "("):
+                current.append(f" {_INPUT} ")
+                index += 1
+                continue
             if char in "<>()#":
                 return None
+        if closed and not char.isspace():
+            return None
         current.append(char)
         index += 1
-    if quote:
+    if quote or depth:
         return None
-    pieces.append(("".join(current), ""))
+    if not closed:
+        pieces.append(("".join(current), ""))
     return pieces
 
 

@@ -613,15 +613,14 @@ class PermissionResolver:
         missing_command_rules: tuple[PermissionRule, ...] = ()
         applied_rules = session_rules
         if "shell" in access.operations and argv is None:
-            analyzed = command_segments(
-                access_subject, dialect=command_dialect(fixed_cwd.value)
-            )
+            sandboxed = self.execution_mode == "sandbox"
+            analyzed = command_segments(access_subject, dialect=command_dialect(fixed_cwd.value), sandboxed=sandboxed)
             segments: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
             missing: list[tuple[str, str, tuple[str, ...]]] = []
             if analyzed:
                 # Empty when a program does not exist yet: an earlier part of the line may
                 # install it. No remembered program covers such a command.
-                segments = _resolved_segments(access_subject, backend, fixed_cwd)
+                segments = _resolved_segments(access_subject, backend, fixed_cwd, sandboxed=sandboxed)
             if analyzed and segments:
                 missing = [item for item, words in zip(segments, analyzed, strict=True) if not any(
                     rule.tool_name == subject.name and (rule.covers(item[0], item[1], item[2], self.execution_mode)
@@ -986,17 +985,22 @@ def _reads_only(command: str, backend, cwd: ExecutionPath, scope: AccessScope) -
     """
     if command_segments(command, dialect=command_dialect(cwd.value)) == ():
         return True  # nothing but words the shell knows itself, such as echo and test
-    segments = _resolved_segments(command, backend, cwd)
-    return bool(segments) and all(
-        read_only_program(target, args)
-        and all(scope.classify(path) == PathClass.OUTSIDE and not scope.can_write(path) for path in (executable, target))
-        for executable, target, args in segments
-    )
+
+    def installed(*paths: str) -> bool:
+        return all(scope.classify(path) == PathClass.OUTSIDE and not scope.can_write(path) for path in paths)
+
+    segments = _resolved_segments(command, backend, cwd, sandboxed=True)
+    if not segments or not all(read_only_program(target, args) and installed(executable, target) for executable, target, args in segments):
+        return False
+    if "timeout" not in command:
+        return True
+    timeout = backend.resolve_executable("timeout", cwd=cwd)
+    return bool(timeout) and installed(timeout, backend.resolve_path(timeout, cwd=cwd).value)
 
 
-def _resolved_segments(command: str, backend, cwd: ExecutionPath) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+def _resolved_segments(command: str, backend, cwd: ExecutionPath, *, sandboxed: bool) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
     """(executable, target, arguments) per program; empty when any is unknown."""
-    segments = command_segments(command, dialect=command_dialect(cwd.value))
+    segments = command_segments(command, dialect=command_dialect(cwd.value), sandboxed=sandboxed)
     resolve_executable = getattr(backend, "resolve_executable", None)
     if not segments or not callable(resolve_executable):
         return ()

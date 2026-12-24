@@ -107,7 +107,10 @@ def _git(args: _Args) -> bool:
         return all(arg in _GIT_BRANCH_LIST or arg.startswith(_GIT_BRANCH_VALUES) for arg in rest)
     if command == "remote":
         return all(arg in {"-v", "--verbose"} for arg in rest)
-    if words := _GIT_READ_WORDS.get(command):
+    if command == "reflog":
+        if rest and rest[0] != "show" and not rest[0].startswith("-"):
+            return False
+    elif words := _GIT_READ_WORDS.get(command):
         if not (rest[:1] and rest[0] in words) and (command != "tag" or rest):
             return False
     elif command not in _GIT_READ:
@@ -187,6 +190,7 @@ _VERSIONED = frozenset({
     "pip", "pip3", "bash", "zsh", "rg", "jq", "gh", "ruff",
 })
 _VERSION_FLAGS = frozenset({"--version", "-V"})
+_SHORT_VERSION = frozenset({"node", "npm", "ruby", "perl", "php"})  # -v; for python and others it means verbose
 
 
 # What Settings shows for each program: the rule text and what still asks.
@@ -203,7 +207,7 @@ _EXCLUDED: dict[str, str] = {
     "xxd": "a second file, which it writes",
     "awk": "scripts with >, |, @, system or getline, and -f",
     "git": ("status, diff, log, show, ls-files, rev-parse, blame, grep, shortlog, describe, rev-list, merge-base and "
-            "ls-tree only, right after git, and branch, remote, tag, stash, worktree and config when they only list; "
+            "ls-tree only, right after git, and branch, reflog, remote, tag, stash, worktree and config when they only list; "
             "never -c or other global options, --output, --ext-diff, --textconv, -O"),
 }
 
@@ -216,7 +220,7 @@ def read_only_catalog() -> tuple[tuple[str, str], ...]:
 def read_only_program(executable: str, args: _Args) -> bool:
     """True when this resolved program, with these arguments, only reads."""
     name = PurePosixPath(executable).name
-    if len(args) == 1 and args[0] in _VERSION_FLAGS and name in _VERSIONED:
+    if len(args) == 1 and name in _VERSIONED and (args[0] in _VERSION_FLAGS or (args[0] == "-v" and name in _SHORT_VERSION)):
         return True
     check = _PROGRAMS.get(name)
     if check is None:

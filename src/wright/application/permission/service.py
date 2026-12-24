@@ -613,7 +613,7 @@ def _shell_depends_on(rule: PermissionRule, grant) -> bool:
     if rule.kind == "sandbox_network":
         return bool(grant.network_enabled)
     if rule.kind == "command":
-        programs = command_segments(grant.command or "") or ()
+        programs = command_segments(grant.command or "", sandboxed=True) or ()
         return PurePosixPath(rule.argv[0]).name in {PurePosixPath(argv[0]).name for argv in programs}
     return rule.kind == "tool" or (rule.kind == "shell" and rule.pattern == grant.command)
 
