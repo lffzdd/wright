@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import threading
+from contextlib import suppress
 
 import pytest
 
@@ -53,15 +54,16 @@ def test_a_search_that_stopped_early_does_not_take_from_the_next(tmp_path, monke
 
     def spawn_after_the_late_read(argv):
         process = spawn(argv)
-        process.wait()  # its output waits in the pipe, and is all there is to take
+        with suppress(subprocess.TimeoutExpired):  # it cannot end while the pipe is full
+            process.wait(1)
         late.set()
         for thread in waiting:
             thread.join(5)
         return process
 
     monkeypatch.setattr(local, "_spawn_search", spawn_after_the_late_read)
-    found = [match.text for match in backend.search_text(b"".join(b"error %d\n" % number for number in range(50)), "error")]
-    assert len(found) == 50
+    found = [match.text for match in backend.search_text(b"".join(b"error %d\n" % number for number in range(1_000)), "error")]
+    assert len(found) == 1_000
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminals")
