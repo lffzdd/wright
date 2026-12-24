@@ -43,12 +43,14 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function bootstrap(): Promise<void> {
+/** Signs in with the token of the address; false when the address has none. */
+export async function bootstrap(): Promise<boolean> {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get("bootstrap");
-  if (!token) return;
+  if (!token) return false;
   await json("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
   history.replaceState(null, "", `${location.pathname}${location.search}`);
+  return true;
 }
 
 function settingsPath(projectId: string | null): string {

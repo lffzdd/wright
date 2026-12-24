@@ -103,6 +103,31 @@ describe("web startup", () => {
     expect(sessionsAt).toBeGreaterThan(exchangeAt);
   });
 
+  it("signs in again when the address of a restarted Wright is opened in the same tab", async () => {
+    const tokens: string[] = [];
+    vi.stubGlobal("WebSocket", class { close() {} });
+    const session = { session_id: "s1", active: true, status: "idle", user_goal: "Real task" };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.includes("/auth/exchange")) {
+        tokens.push(JSON.parse(String(init?.body)).token);
+        return jsonResponse({ ok: true });
+      }
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", git: true, project_root: "/tmp/demo" });
+      if (path.includes("/snapshot")) return jsonResponse({ detail: "authentication required" }, 401);
+      if (path.includes("/sessions?")) return jsonResponse([session]);
+      return jsonResponse({});
+    }));
+    render(<App />);
+    await screen.findByRole("alert");
+
+    window.location.hash = "#bootstrap=next";
+    await waitFor(() => expect(tokens).toEqual(["next"]));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(window.location.hash).toBe("");
+  });
+
   it("does not poll sessions when startup is unauthorized", async () => {
     const intervals: number[] = [];
     vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number) => {
@@ -112,7 +137,8 @@ describe("web startup", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ detail: "authentication required" }, 401)));
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText("Wright Web could not start")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Sign in again")).toBeTruthy());
+    expect(screen.getByText(/Open the address Wright printed/)).toBeTruthy();
     expect(intervals).not.toContain(5_000);
   });
 

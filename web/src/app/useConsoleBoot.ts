@@ -1,10 +1,16 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { api, bootstrap } from "../api";
+import { api, ApiError, bootstrap } from "../api";
+import { t } from "../i18n";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
 import { restorableSession, type useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
+
+function startFailure(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) return t("web.signed_out");
+  return error instanceof Error ? error.message : String(error);
+}
 
 /**
  * Loads the console once: preferences, the launch project, registered
@@ -50,8 +56,21 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
   useEffect(() => {
     document.documentElement.classList.add("dark");
     let cancelled = false;
-    boot(() => cancelled).catch((error) => { if (!cancelled) setFatal(String(error)); });
+    boot(() => cancelled).catch((error) => { if (!cancelled) setFatal(startFailure(error)); });
     return () => { cancelled = true; };
+  }, [setFatal]);
+
+  // The address of a restarted Wright, opened in this tab, changes only the fragment, which loads nothing.
+  // Signed in again, the page reconnects by itself, with what was typed still there.
+  const signInAgain = useEffectEvent(async () => {
+    if (!await bootstrap()) return;
+    if (booted) setFatal("");
+    else location.reload();
+  });
+  useEffect(() => {
+    const opened = () => { signInAgain().catch((error) => setFatal(startFailure(error))); };
+    window.addEventListener("hashchange", opened);
+    return () => window.removeEventListener("hashchange", opened);
   }, [setFatal]);
 
   // Once loaded, keep the session list fresh so other windows' changes show up.
