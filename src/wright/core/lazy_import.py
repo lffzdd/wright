@@ -9,18 +9,39 @@ fixed by moving code, never by hiding the import here.
 from __future__ import annotations
 
 import importlib
+import sys
+import threading
 from importlib.util import find_spec
 from types import ModuleType
 from typing import Any
+
+# One first load at a time, whatever the library. Python locks each module on its own, so two
+# threads entering a package with import cycles (mcp, anyio) at different places
+# see half-loaded modules or are told of a deadlock.
+_loading = threading.RLock()
+# These load their transport, and anyio with it, only when a client is made. That is
+# outside the lock, so it is brought forward.
+_LOADED_LATE = {"httpx": "httpcore", "httpx2": "httpcore2"}
 
 
 class LazyModule(ModuleType):
     """Stands in for a module and imports it at the first attribute access."""
 
     def __getattr__(self, name: str) -> Any:
-        # Python caches the real module and locks its import, so threads may race here.
-        # A library that is installed but broken raises its own error on this line.
-        return getattr(importlib.import_module(self.__name__), name)
+        # A library that is installed but broken raises its own error here.
+        return getattr(_load(self.__name__), name)
+
+
+def _load(name: str) -> ModuleType:
+    module = sys.modules.get(name)
+    if module is not None and not getattr(getattr(module, "__spec__", None), "_initializing", False):
+        return module  # without waiting for another library's first load
+    with _loading:
+        module = importlib.import_module(name)
+        for library, late in _LOADED_LATE.items():
+            if library in sys.modules and find_spec(late) is not None:
+                importlib.import_module(late)
+        return module
 
 
 def lazy_module(name: str) -> Any:

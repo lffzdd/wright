@@ -84,6 +84,33 @@ def test_a_broken_library_reports_its_own_error_on_first_use(tmp_path, monkeypat
         _ = library.Client
 
 
+RACE = """
+import threading
+from wright.core.lazy_import import lazy_module
+uses = [
+    lambda: lazy_module("mcp").ClientSession, lambda: lazy_module("mcp.types").Tool,
+    lambda: lazy_module("mcp.client.stdio").stdio_client, lambda: lazy_module("mcp.client.stdio").StdioServerParameters,
+    lambda: lazy_module("httpx").Client(), lambda: lazy_module("anyio").run,
+]
+start, failed = threading.Barrier(len(uses)), []
+def use(it):
+    start.wait()
+    try:
+        it()
+    except BaseException as exc:
+        failed.append(repr(exc))
+threads = [threading.Thread(target=use, args=(it,)) for it in uses]
+for thread in threads: thread.start()
+for thread in threads: thread.join()
+raise SystemExit("\\n".join(failed))
+"""
+
+
+def test_threads_may_use_libraries_for_the_first_time_at_once():
+    runs = [subprocess.Popen([sys.executable, "-c", RACE], stderr=subprocess.PIPE, text=True) for _ in range(3)]
+    assert [run.communicate(timeout=60)[1].strip() for run in runs] == ["", "", ""]
+
+
 @pytest.mark.parametrize("transport", ["chat", "responses", "messages"])
 def test_the_sdk_of_every_protocol_can_be_loaded_ahead(transport):
     load_sdk(transport)
