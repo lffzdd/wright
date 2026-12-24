@@ -25,13 +25,6 @@ from ..application.workspace.changes import (
     list_changes,
 )
 from ..application.workspace.journal import SessionChangeJournal
-from ..application.workspace.schedule_api import (
-    create_schedule,
-    delete_schedule,
-    pause_schedule,
-    resume_schedule,
-    update_schedule,
-)
 from ..application.workspace.session_commands import (
     add_grant,
     move_session_rule,
@@ -111,11 +104,6 @@ _OPERATIONS: dict[str, Callable[..., Any]] = {
     "review": _journal("projection"),
     "review_patch": _journal("patch"),
     "review_action": _on_service(review_action),
-    "create_schedule": _on_runtime(create_schedule),
-    "update_schedule": _on_runtime(update_schedule),
-    "pause_schedule": _on_runtime(pause_schedule),
-    "resume_schedule": _on_runtime(resume_schedule),
-    "delete_schedule": _on_runtime(delete_schedule),
     "reject_command": _reject_command,
     "report_run": report_run,
 }

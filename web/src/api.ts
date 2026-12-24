@@ -281,11 +281,10 @@ export const api = {
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   closeTerminal: (terminalId: string) => json<{ closed: boolean }>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "DELETE" }),
   terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
-  schedules: (sessionId: string) => json<Array<Record<string, unknown>>>(`/api/v1/sessions/${sessionId}/schedules`),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
-  createSchedule: (sessionId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
+  createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
   scheduleAction: (projectId: string, scheduleId: string, action: string, body: Record<string, unknown> = {}) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/${action}`, { method: "POST", body: JSON.stringify(body) }),
-  scheduleRuns: (sessionId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/sessions/${sessionId}/schedules/${scheduleId}/runs`),
+  scheduleRuns: (projectId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/runs`),
   uploadDocument: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);

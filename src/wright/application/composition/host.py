@@ -6,8 +6,9 @@ definition is subsequently executed by the host using its own control plane
 and background supervisor.
 
 Several processes may have hosts for one execution directory. One of them holds
-its lock and runs the jobs, also those of sessions that other processes have
-open. The others stand by, and one of them continues when the holder exits.
+its lock and runs the jobs of the directory, whether the sessions that defined
+them are open here, elsewhere or not at all. The others stand by, and one of
+them continues when the holder exits.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import queue
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -45,7 +46,7 @@ from .job_runner import launch_job_run
 
 logger = get_logger(__name__)
 
-# How often a host looks whether the lock is free, or which sessions other processes have open.
+# How often a host looks whether the lock is free, or whether another session has defined a job.
 _WATCH_SECONDS = 1.0
 
 
@@ -88,7 +89,6 @@ class ApplicationHost:
         on_event: Callable[[str, object], None] | None = None,
         poll_interval: float = 0.5,
         directory_coordinator: DirectoryExecutionCoordinator | None = None,
-        other_sessions: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self.workspace_dir = workspace_dir.resolve()
         self.store = store
@@ -110,8 +110,6 @@ class ApplicationHost:
         self._closed = threading.Event()
         self._project_lock: FileLock | None = None
         self._runs_jobs = False
-        # Sessions of this directory that other processes have open; the holder runs their jobs too.
-        self._other_sessions = other_sessions
         self._watch_thread: threading.Thread | None = None
         self._event_thread: threading.Thread | None = None
         self._coordinator = directory_coordinator
@@ -162,6 +160,7 @@ class ApplicationHost:
                 dispatch_run=lambda run_id: self._dispatch(run_id, scheduler),
                 claim_run=lambda: self._claim_next_run(scheduler),
             )
+            store.claim_jobs()
             self._stores[store.session_id] = store
             self._schedulers[store.session_id] = scheduler
             if self._state == "running":
@@ -262,12 +261,12 @@ class ApplicationHost:
         return True
 
     def _watch(self) -> None:
-        """Take over when the holder is gone; as the holder, look after sessions opened elsewhere."""
+        """Take over when the holder is gone; as the holder, look after every job of the directory."""
         while not self._stop.wait(_WATCH_SECONDS):
             try:
                 if not self._runs_jobs and not self._take_over():
                     continue
-                self._adopt_other_sessions()
+                self._adopt_sources()
             except Exception as exc:
                 logger.warning("application host watch failed", exc_info=True)
                 self._publish("AUTONOMY_ERROR", f"{type(exc).__name__}: {exc}")
@@ -283,10 +282,8 @@ class ApplicationHost:
             scheduler.run_jobs()
         return True
 
-    def _adopt_other_sessions(self) -> None:
-        if self._other_sessions is None:
-            return
-        for session_id in self._other_sessions():
+    def _adopt_sources(self) -> None:
+        for session_id in self.store.sources_with_work():
             with self._lock:
                 if self._state != "running":
                     return

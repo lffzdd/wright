@@ -451,14 +451,14 @@ def test_sessions_sharing_host_share_dispatch_capacity(tmp_path):
         first.create_job(name="first", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         host.start()
         assert entered.wait(3)
-        second.create_job(name="second", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         scheduler = host.scheduler_for(second)
+        second.create_job(name="second", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         second.materialize_due()
         assert host._claim_next_run(scheduler) is None
         assert host.snapshot().active_runs == 1
         release.set()
         assert all_done.wait(3)
-        assert first.list_runs().records[0].status == second.list_runs().records[0].status == "completed"
+        assert [run.status for run in first.list_runs().records] == ["completed", "completed"]
     finally:
         release.set()
         host.close()

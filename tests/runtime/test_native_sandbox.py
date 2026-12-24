@@ -650,7 +650,7 @@ def test_a_command_cannot_join_the_session_that_runs_it(sandbox, tmp_path, monke
         assert address.is_relative_to(home) != long_home
         claim.publish(SessionOwner(
             session_id="chat", pid=os.getpid(), interface="cli", execution_root=str(workspace), address=str(address),
-            token="the-token", version="0", started_at="", automation=False,
+            token="the-token", version="0", started_at="",
         ))
         code, output, _ = run_script((backend, grant, workspace, *rest), f"""import os, pathlib, socket
 def attempt(name, action):

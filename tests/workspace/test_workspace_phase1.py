@@ -55,12 +55,11 @@ from wright.application.workspace.modes import (
     tool_visible,
 )
 from wright.application.workspace.schedule_api import (
+    ScheduleApiError,
     create_schedule,
-    delete_schedule,
     list_project_schedules,
-    pause_schedule,
+    list_runs,
     project_action,
-    resume_schedule,
 )
 from wright.application.workspace.search import (
     search_content,
@@ -78,7 +77,8 @@ from wright.application.workspace.timeline import (
     project_timeline,
 )
 from wright.core.paths import project_id, task_db_path
-from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS, AgentControlPlane
+from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS
+from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.session.conversation import MessageRecord
 from wright.domain.policy.permission.resolver import PermissionPolicy
@@ -563,74 +563,40 @@ def test_memory_and_rules_are_project_scoped(tmp_path: Path, monkeypatch):
     assert delete_skill(one, skill_store(), "review-notes", scope="project", confirm=True)["deleted"] is True
 
 
-def test_schedule_survives_reopen_and_delete_keeps_history(tmp_path: Path, monkeypatch):
+def test_project_schedules_need_no_session_and_delete_keeps_history(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     project = tmp_path / "project"
     project.mkdir()
 
-    class Closed:
-        control_plane = AgentControlPlane()
+    def act(schedule_id: str, action: str, **fields):
+        return project_action(open_autonomy_store, project, schedule_id, action, **fields)
 
-        @staticmethod
-        def get_command(_identifier: str):
-            return None
-
-    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime = SimpleNamespace(
-        autonomy_store=store,
-        session_state=Closed(),
-        services=SimpleNamespace(job_scheduler=None),
-    )
     created = create_schedule(
-        runtime,
-        name="nightly",
-        prompt="summarize",
+        open_autonomy_store, project, name="nightly", prompt="summarize",
         trigger={"type": "interval", "every_seconds": 3600},
     )
+    assert [(row["id"], row["status"]) for row in list_project_schedules(open_autonomy_store, project)] == [
+        (created["id"], "active"),
+    ]
+    changed = act(created["id"], "update", prompt="summarize briefly", trigger={"type": "interval", "every_seconds": 60})
+    assert (changed["name"], changed["prompt"], changed["trigger"]["every_seconds"]) == ("nightly", "summarize briefly", 60)
+    assert act(created["id"], "pause")["status"] == "paused"
+    assert act(created["id"], "resume")["status"] == "active"
+    with pytest.raises(ScheduleApiError, match="confirmation"):
+        act(created["id"], "delete", confirm=False)
+    assert act(created["id"], "delete", confirm=True)["deleted"] is True
+    with pytest.raises(ScheduleApiError):
+        list_runs(open_autonomy_store, project, created["id"])
+
+    # One a session of the project defined, which has run.
+    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
+    kept = store.create_job(name="kept", prompt="run", trigger=TriggerSpec(type="once", run_at=10))
+    store.materialize_due(now=10)
+    retained = act(kept.id, "delete", confirm=True)
+    assert (retained["deleted"], retained["retained_for_history"]) == (False, True)
+    assert store.get_job(kept.id).status == "cancelled"
+    assert [run["status"] for run in list_runs(open_autonomy_store, project, kept.id)] == ["cancelled"]
     store.close()
-    listed = list_project_schedules(open_autonomy_store, project)
-    assert listed[0]["id"] == created["id"]
-    assert listed[0]["status"] == "active"
-
-    reopened = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = reopened
-    paused = pause_schedule(runtime, created["id"])
-    assert paused["status"] == "paused"
-    resumed = resume_schedule(runtime, created["id"])
-    assert resumed["status"] == "active"
-    with pytest.raises(Exception, match="confirmation"):
-        delete_schedule(runtime, created["id"], confirm=False)
-    removed = delete_schedule(runtime, created["id"], confirm=True)
-    assert removed["deleted"] is True
-    reopened.close()
-
-    history = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = history
-    again = create_schedule(
-        runtime,
-        name="kept",
-        prompt="run",
-        trigger={"type": "once", "run_at": 10},
-    )
-    history.materialize_due(now=10)
-    retained = delete_schedule(runtime, again["id"], confirm=True)
-    assert retained["deleted"] is False
-    assert retained["retained_for_history"] is True
-    assert history.get_job(again["id"]).status == "cancelled"
-    history.close()
-    parked = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = parked
-    later = create_schedule(
-        runtime,
-        name="after-restart",
-        prompt="still there",
-        trigger={"type": "interval", "every_seconds": 3600},
-    )
-    parked.close()
-    paused_closed = project_action(open_autonomy_store, project, later["id"], "pause")
-    assert paused_closed["status"] == "paused"
-    rows = {item["id"]: item for item in list_project_schedules(open_autonomy_store, project)}
-    assert rows[later["id"]]["status"] == "paused"
 
 
 def test_timeline_uses_records_not_prose(tmp_path: Path):

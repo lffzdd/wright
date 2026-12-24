@@ -25,7 +25,7 @@ class _MigrationsMixin(_StoreBase):
 
     def _initialize_schema(self) -> None:
         version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-        if version not in {0, 1, 2, 3, 4, 5, self.SCHEMA_VERSION}:
+        if version not in {0, 1, 2, 3, 4, 5, 6, self.SCHEMA_VERSION}:
             raise AutonomyStoreError(
                 f"unsupported autonomy DB version: {version}"
             )
@@ -95,6 +95,8 @@ class _MigrationsMixin(_StoreBase):
             self._migrate_v5()
         if version < 6:
             self._migrate_v6()
+        if version < 7:
+            self._migrate_v7()
         self._conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
 
     def _migrate_v2(self) -> None:
@@ -272,3 +274,12 @@ class _MigrationsMixin(_StoreBase):
             "UPDATE durable_tool_executions SET provider_call_id = call_id "
             "WHERE provider_call_id = ''"
         )
+
+    def _migrate_v7(self) -> None:
+        """Let a definition name the directory it works in, so it runs without its source session.
+
+        Older rows have none until their session is opened again, or someone resumes them.
+        """
+        columns = {str(row["name"]) for row in self._conn.execute("PRAGMA table_info(automations)").fetchall()}
+        if "workspace_dir" not in columns:
+            self._conn.execute("ALTER TABLE automations ADD COLUMN workspace_dir TEXT NOT NULL DEFAULT ''")

@@ -360,6 +360,20 @@ class RuntimeManager:
         for directory in directories:
             directory.shutdown(deadline=deadline)
 
+    def run_schedules(self, registered_id: str | None = None) -> None:
+        """Run the schedules of one listed project, or of all, in the background: starting a host takes a moment."""
+        def start() -> None:
+            ids = [registered_id] if registered_id else [
+                item["project_id"] for item in self.workspaces()["projects"] if item.get("exists") is not False
+            ]
+            for project in ids:
+                try:
+                    self._directory_for(project).run_schedules()
+                except Exception as exc:
+                    logger.warning("the schedules of project %s do not run: %s", project, exc)
+
+        threading.Thread(target=start, name="wright-schedules", daemon=True).start()
+
     def _catalog(self):
         from ...application.workspace.catalog import WorkspaceCatalog
 

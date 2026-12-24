@@ -30,7 +30,7 @@ class _StoreBase:
     # Version three turns accepted_commands into a recoverable command ledger.
     # It deliberately stores command payloads, ownership and the Run link in
     # SQLite instead of treating the in-process SessionService queue as truth.
-    SCHEMA_VERSION = 6
+    SCHEMA_VERSION = 7
 
     def __init__(self, path: Path, *, session_id: str, workspace_dir: Path) -> None:
         self.path = path.resolve()

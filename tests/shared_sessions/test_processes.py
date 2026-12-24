@@ -276,17 +276,21 @@ def test_an_editor_joins_in_the_middle_of_a_command(project):
 # Scheduled tasks
 
 
-def schedule(web, session: str, name: str, seconds: float = 0) -> None:
-    web.post(
-        f"/sessions/{session}/schedules", name=name, prompt=f"scheduled {name}",
+def schedules(web) -> str:
+    return f"/workspaces/{web.get('/project')['project_id']}/schedules"
+
+
+def schedule(web, name: str, seconds: float = 0) -> str:
+    return web.post(
+        schedules(web), name=name, prompt=f"scheduled {name}",
         trigger={"type": "once", "run_at": time.time() + seconds},
-    )
+    )["id"]
 
 
-def job_runs(web, session: str) -> dict[str, list[str]]:
-    rows = web.get(f"/sessions/{session}/schedules")
+def job_runs(web) -> dict[str, list[str]]:
+    rows = web.get(schedules(web))
     return {
-        row["name"]: [run["status"] for run in web.get(f"/sessions/{session}/schedules/{row['id']}/runs")]
+        row["name"]: [run["status"] for run in web.get(f"{schedules(web)}/{row['id']}/runs")]
         for row in rows
     }
 
@@ -296,45 +300,65 @@ def test_scheduled_tasks_move_to_a_surviving_process(project, how):
     first = project.web()
     a = first.post("/sessions")["session"]["session_id"]
     second = project.web()
-    b = second.post("/sessions")["session"]["session_id"]
+    second.post("/sessions")
 
     project.script({"content": "hello"})  # so that the session is on disk
     page = first.page(a)
     page.ask("hello")
     page.wait_for("turn.completed")
 
-    # Whoever holds the lock runs the tasks of both, each exactly once.
+    # Whoever holds the lock runs the tasks of the project, each exactly once.
     project.script({"content": "done", "when": "scheduled one"}, {"content": "done", "when": "scheduled two"})
-    schedule(first, a, "one")
-    schedule(second, b, "two")
-    wait_for(lambda: job_runs(first, a) == {"one": ["completed"]}, "the holder did not run its task")
-    wait_for(lambda: job_runs(second, b) == {"two": ["completed"]}, "the task of the other process did not run")
+    schedule(first, "one")
+    schedule(second, "two")
+    wait_for(lambda: job_runs(first) == {"one": ["completed"], "two": ["completed"]}, "a task did not run")
 
     # A task that is running in the holder is not a leftover to a process that starts now.
     project.script({"content": "slow", "when": "scheduled long", "hold": "long"})
-    schedule(first, a, "long")
-    wait_for(lambda: job_runs(first, a)["long"] == ["running"], "the long task did not start")
+    schedule(first, "long")
+    wait_for(lambda: job_runs(first)["long"] == ["running"], "the long task did not start")
     third = project.web()
     third.post("/sessions")
     time.sleep(2)
-    assert job_runs(first, a)["long"] == ["running"]
+    assert job_runs(first)["long"] == ["running"]
     third.kill()
 
     if how == "kill":
         first.kill()
     else:
         project.release("long")
-        wait_for(lambda: job_runs(first, a)["long"] == ["completed"], "the long task did not end")
+        wait_for(lambda: job_runs(first)["long"] == ["completed"], "the long task did not end")
         first.process.terminate()
         first.process.wait(20)
     project.script({"content": "done", "when": "scheduled after"})
-    schedule(second, b, "after")
-    wait_for(lambda: job_runs(second, b)["after"] == ["completed"], "nobody took the scheduled tasks over")
+    schedule(second, "after")
+    wait_for(lambda: job_runs(second)["after"] == ["completed"], "nobody took the scheduled tasks over")
     asked = [str(item["messages"]) for item in project.model_requests()]
     assert [sum(f"scheduled {name}" in text for text in asked) for name in ("one", "two", "after")] == [1, 1, 1]
     if how == "kill":
-        second.post("/sessions", resume=a)
-        assert job_runs(second, a)["long"] == ["unknown"]
+        assert job_runs(second)["long"] == ["unknown"]
+
+
+def test_scheduled_tasks_need_no_open_session(project):
+    project.script({"content": "The first answer.", "when": "scheduled now"})
+    first = project.web()
+    now = schedule(first, "now")
+    wait_for(lambda: job_runs(first) == {"now": ["completed"]}, "nothing ran without a session")
+    assert first.get(f"{schedules(first)}/{now}/runs")[0]["result"] == "The first answer."
+
+    # What was changed on the page is what runs, also after a restart.
+    later = schedule(first, "later", 3600)
+    first.post(f"{schedules(first)}/{later}/pause")
+    first.post(
+        f"{schedules(first)}/{later}/update", name="changed", prompt="scheduled changed",
+        trigger={"type": "once", "run_at": time.time()},
+    )
+    first.post(f"{schedules(first)}/{later}/resume")
+    first.process.terminate()
+    first.process.wait(20)
+    project.script({"content": "done", "when": "scheduled changed"})
+    second = project.web()
+    wait_for(lambda: job_runs(second).get("changed") == ["completed"], "the task was forgotten after a restart")
 
 
 # Versions, sockets and leftovers

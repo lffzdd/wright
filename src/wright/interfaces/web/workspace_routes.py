@@ -37,6 +37,7 @@ from ...application.workspace.memory_view import (
 )
 from ...application.workspace.schedule_api import (
     ScheduleApiError,
+    create_schedule,
     list_project_schedules,
     list_runs,
     project_action,
@@ -330,6 +331,27 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         require(request)
         return list_project_schedules(open_autonomy_store, resolve_project_root(manager, registered_id))
 
+    @router.post("/workspaces/{registered_id}/schedules")
+    def new_project_schedule(registered_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
+        require(request)
+        root = resolve_project_root(manager, registered_id)
+        if not body.name or not body.prompt or not body.trigger:
+            raise HTTPException(status_code=400, detail="name, prompt, and trigger are required")
+        try:
+            created = create_schedule(open_autonomy_store, root, **body.model_dump(exclude={"confirm"}))
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manager.run_schedules(registered_id)
+        return created
+
+    @router.get("/workspaces/{registered_id}/schedules/{schedule_id}/runs")
+    def project_schedule_runs(registered_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
+        require(request)
+        try:
+            return list_runs(open_autonomy_store, resolve_project_root(manager, registered_id), schedule_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @router.post("/workspaces/{registered_id}/schedules/{schedule_id}/{action}")
     def project_schedule_action(
         registered_id: str,
@@ -339,24 +361,14 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         request: Request,
     ) -> dict[str, Any]:
         require(request)
-        if action not in {"pause", "resume", "update", "delete"}:
-            raise HTTPException(status_code=400, detail="unsupported schedule action")
+        root = resolve_project_root(manager, registered_id)
         try:
-            return project_action(
-                open_autonomy_store,
-                resolve_project_root(manager, registered_id),
-                schedule_id,
-                action,
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy,
-                max_retries=body.max_retries,
-                retry_delay_seconds=body.retry_delay_seconds,
-                confirm=body.confirm,
-            )
+            changed = project_action(open_autonomy_store, root, schedule_id, action, **body.model_dump())
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if action == "resume":
+            manager.run_schedules(registered_id)
+        return changed
 
     @router.get("/sessions/{session_id}/workspace")
     def session_workspace(session_id: str, request: Request) -> dict[str, Any]:
@@ -643,78 +655,6 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @router.get("/sessions/{session_id}/schedules")
-    def session_schedules(session_id: str, request: Request) -> list[dict[str, Any]]:
-        require(request)
-        handle = _handle(manager, session_id)
-        project = Path(handle.runtime.session_state.project_root or handle.runtime.session_state.workspace_dir)
-        rows = list_project_schedules(open_autonomy_store, project)
-        return [row for row in rows if row.get("session_id") == handle.runtime.session_state.session_id]
-
-    @router.post("/sessions/{session_id}/schedules")
-    def post_schedule(session_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
-        require(request)
-        if not body.name or not body.prompt or not body.trigger:
-            raise HTTPException(status_code=400, detail="name, prompt, and trigger are required")
-        handle = _handle(manager, session_id)
-        try:
-            return run_on_session(
-                handle,
-                "create_schedule",
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy or "manual",
-                max_retries=body.max_retries or 0,
-                retry_delay_seconds=body.retry_delay_seconds or 30,
-            )
-        except (ScheduleApiError, TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.patch("/sessions/{session_id}/schedules/{schedule_id}")
-    def patch_schedule(session_id: str, schedule_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
-        require(request)
-        handle = _handle(manager, session_id)
-        try:
-            return run_on_session(
-                handle,
-                "update_schedule",
-                schedule_id,
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy,
-                max_retries=body.max_retries,
-                retry_delay_seconds=body.retry_delay_seconds,
-            )
-        except ScheduleApiError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.post("/sessions/{session_id}/schedules/{schedule_id}/pause")
-    def pause(session_id: str, schedule_id: str, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(manager, session_id, "pause_schedule", schedule_id)
-
-    @router.post("/sessions/{session_id}/schedules/{schedule_id}/resume")
-    def resume(session_id: str, schedule_id: str, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(manager, session_id, "resume_schedule", schedule_id)
-
-    @router.delete("/sessions/{session_id}/schedules/{schedule_id}")
-    def remove_schedule(session_id: str, schedule_id: str, body: ConfirmBody, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(manager, session_id, "delete_schedule", schedule_id, confirm=body.confirm)
-
-    @router.get("/sessions/{session_id}/schedules/{schedule_id}/runs")
-    def schedule_runs(session_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
-        require(request)
-        handle = _handle(manager, session_id)
-        project = Path(handle.runtime.session_state.project_root or handle.runtime.session_state.workspace_dir)
-        try:
-            return list_runs(open_autonomy_store, project, handle.runtime.session_state.session_id, schedule_id)
-        except ScheduleApiError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-
     @router.post("/sessions/{session_id}/documents")
     async def upload_document(
         session_id: str,
@@ -788,15 +728,6 @@ def _review_action(manager: RuntimeManager, session_id: str, body: ReviewBody, a
         )
     except SessionServiceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-def _schedule_call(
-    manager: RuntimeManager, session_id: str, name: str, schedule_id: str, **fields: Any,
-) -> dict[str, Any]:
-    try:
-        return run_on_session(_handle(manager, session_id), name, schedule_id, **fields)
-    except ScheduleApiError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _grant_change(outcome: dict[str, Any]) -> dict[str, Any]:

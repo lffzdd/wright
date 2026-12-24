@@ -122,7 +122,7 @@ class SessionSharing:
         self._shared: dict[str, _Shared] = {}
         self._ticker: threading.Thread | None = None
 
-    def share(self, opened: Any, claim: SessionClaim, *, automation: bool) -> None:
+    def share(self, opened: Any, claim: SessionClaim) -> None:
         """Tell other processes where the session is. It works without callers if that fails."""
         session_id = opened.session_id
         address = ""
@@ -137,7 +137,7 @@ class SessionSharing:
             claim.publish(SessionOwner(
                 session_id=session_id, pid=os.getpid(), interface=self._interface,
                 execution_root=str(opened.execution_root), address=address, token=shared.token,
-                version=release_name(), started_at=datetime.now(timezone.utc).isoformat(), automation=automation,
+                version=release_name(), started_at=datetime.now(timezone.utc).isoformat(),
             ))
         except OSError:
             logger.warning("could not record where session %s runs", session_id, exc_info=True)

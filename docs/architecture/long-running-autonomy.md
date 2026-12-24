@@ -61,14 +61,29 @@ CLI/TUI 退出时关闭当前进程的宿主。Web 的 `RuntimeManager` 按执�
 transcript、cwd、plan、status 或 memory。完成事件由宿主线程消费并转交可选回调，不注入 root 上下文。
 
 关闭 Host 时先停止所有来源 Scheduler，等待 worker 退出后再释放 MCP、数据库和目录锁。
-归档 worktree 前也必须确认无活跃任务或定义，并停止其宿主。进程重启只恢复显式打开的来源 scope；
+归档 worktree 前也必须确认无活跃任务或定义，并停止其宿主。进程重启后，持锁的宿主接管目录里的全部定义；
 数据库中存在定义本身不等于有一个存活的执行宿主。
+
+## 任务属于项目
+
+定义记下自己的工作目录 `workspace_dir`，`session_id` 只说明由哪个会话创建。查看、修改、暂停、取消定义和
+查看、取消运行都在项目范围内，任何会话都可以做；触发、领取和恢复仍按来源会话分给各自的 `JobScheduler`，
+所以同一次触发只有一个地方处理。`emit_event` 会通知项目里所有等待事件的来源。
+
+持有目录锁的宿主每秒查一次 `sources_with_work()`，为这个目录里有活动定义或未完成运行的每个来源会话建立
+`JobScheduler`，不管那个会话是否打开、是否还存在。Web 接口创建的定义没有来源会话，记为 `project`。
+
+Web 控制台可能一个会话都没开。启动时，以及创建或恢复定义后，`SessionDirectory.run_schedules()` 为有工作、
+还没有宿主的目录建立宿主：按新会话的方式装配一次，只留下宿主，不保存会话。之后在该目录打开的会话复用它。
+
+旧版本的定义没有 `workspace_dir`，因为无法确定它该在哪个目录运行。原会话再次打开时补上，或在恢复定义时
+记为所在项目的目录；在那之前不会自动执行。
 
 ## Headless 宿主
 
-使用 `wright --ui headless --workspace DIR --automation-session SESSION_ID` 显式启动本地常驻宿主。
-`SESSION_ID` 是创建 job 定义时记录的来源 session id；它只用于查找已持久化定义，并不恢复、
-启动或借用那个聊天 Session。它不会安装
+使用 `wright --ui headless --workspace DIR` 显式启动本地常驻宿主，它执行这个目录里的全部定义。
+`--automation-session SESSION_ID` 只用于旧版本留下的、没有工作目录的定义，不恢复、
+启动或借用那个聊天 Session。宿主不会安装
 LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台，Ctrl-C 即关闭。
 别的进程持有该目录的任务锁时，它待命并说明这一点。
 数据库中有 job 定义只表示任务已持久化，不表示没有一个存活宿主时它仍在执行。
@@ -137,7 +152,7 @@ LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台
 `GET /api/v1/runs/<run_id>` 查询，宿主停止后也可从显式打开项目的数据库读取，查询不会
 重新启动任务或重新执行工具。
 
-当前 schema 版本为 6；从旧版本打开数据库会增量创建历史表、补齐工具执行归属列并保留
+当前 schema 版本为 7；从旧版本打开数据库会增量创建历史表、补齐工具执行归属列并保留
 provider 原始 call ID，不重写
 既有运行，也不会因为迁移重新执行已完成或未知的副作用。历史缺失只表示旧记录没有该事实，
 不会被推断成成功。

@@ -20,7 +20,7 @@ class SchedulingError(ValueError):
 
 
 class JobNotFoundError(SchedulingError):
-    """No job definition or job run matches the id in this session."""
+    """No job definition or job run matches the id in this project."""
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ class RecordPage:
 
 
 class JobCatalog(Protocol):
-    """Create and change job definitions. Pausing does not cancel live runs."""
+    """Create and change the job definitions of a project. Pausing does not cancel live runs."""
 
     def create_job(
         self,
@@ -101,7 +101,7 @@ class JobRunLedger(Protocol):
 
 
 class JobDispatch(Protocol):
-    """Materialize, claim, finish, and recover runs in one store transaction each."""
+    """Materialize, claim, finish, and recover the runs of one source session, each in one store transaction."""
 
     session_id: str
 

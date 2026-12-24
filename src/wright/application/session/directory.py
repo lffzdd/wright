@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, ClassVar
 from uuid import uuid4
@@ -66,9 +66,11 @@ from ..composition.stores import (
 )
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..permission.defaults import PermissionDefaultsError
+from ..session_runtime.interaction import DeniedPrompter
 from ..session_runtime.publisher import EventPublisher
 from ..workspace.documents import copy_documents
 from ..workspace.git_status import current_branch
+from ..workspace.schedule_api import PROJECT_SOURCE
 from ..workspace.timeline import project_subagent_timeline
 from .attached import AttachedSession, Link, dial
 from .history_projection import seed_ids
@@ -162,14 +164,12 @@ class SessionDirectory:
         interface: str = "cli",
         operations: Callable[[], SessionOperations] = SessionOperations,
         links: SessionLinks | None = None,
-        automation: bool = True,
         answers: bool = True,
         takes_over: bool = True,
     ) -> None:
         """``interface`` names this process to others, which may call ``operations`` on its sessions.
 
-        ``automation`` says whether the schedules of its sessions should run,
-        ``answers`` whether a person here can answer questions, and
+        ``answers`` says whether a person here can answer questions, and
         ``takes_over`` whether it continues a session it joined once the
         process running that one is gone.
         """
@@ -190,7 +190,7 @@ class SessionDirectory:
         self.interface = interface
         self.links = links or project_session_links(self.project_root)
         self._operations = operations
-        self._automation = automation
+        self._closing = False
         self._answers = answers
         self._takes_over = takes_over
         self._sharing = SessionSharing(self.links, interface=interface, operations=operations)
@@ -643,8 +643,45 @@ class SessionDirectory:
                 self.checkpoints.set_archived(saved.session_id, False)
             except CheckpointError:
                 logger.exception("could not clear the archive mark of %s", saved.session_id)
-        self._sharing.share(opened, claim, automation=self._automation)
+        self._sharing.share(opened, claim)
         return opened
+
+    def run_schedules(self) -> None:
+        """Have the schedules of this project run here, also while none of its sessions is open.
+
+        Does nothing for a directory that already has a host, or no work for one.
+        """
+        if not task_db_path(self.project_root).exists():
+            return
+        store = open_autonomy_store(self.project_root, PROJECT_SOURCE)
+        try:
+            roots = store.directories_with_work()
+        finally:
+            store.close()
+        for root in roots:
+            if root.is_dir():
+                self._host_without_session(root)
+
+    def _host_without_session(self, root: Path) -> None:
+        """Assemble a session only for the host that comes with it, as a session that was opened and closed leaves one."""
+        with self._root_lock(root):
+            with self._lock:
+                if self._closing or root in self._hosts:
+                    return
+            context = ProjectContext(project_root=self.project_root, execution_root=root)
+            model = (getattr(self.base_args, "model", None) or "").strip() or None
+            config = replace(self._runtime_config(context=context, model=model, resume=None), no_session_persistence=True)
+            runtime = self._assemble(
+                config, project_context=context, prompter=DeniedPrompter(), directory_coordinator=self.coordinator,
+            )
+            runtime.owns_application_host = False
+            shutdown_runtime(runtime)
+            host = runtime.application_host
+            with self._lock:
+                if not self._closing:
+                    self._hosts[root] = host
+                    return
+        host.close()
 
     @staticmethod
     def _show_saved_history(opened: OpenSession) -> None:
@@ -1074,9 +1111,8 @@ class SessionDirectory:
                 if item.execution_root == root
             ]
             host = self._hosts.get(root)
-        if (users or others) and context.environment != "worktree":
-            # A checkout is never removed and its host belongs to the sessions
-            # still open there (an original and its forks, say): leave both.
+        if context.environment != "worktree":
+            # A checkout is never removed, and its host runs the schedules of the project: leave both.
             return self.worktrees.archive(context)
         if users:
             raise SessionDirectoryError(
@@ -1101,8 +1137,6 @@ class SessionDirectory:
             with self._lock:
                 if self._hosts.get(root) is host:
                     self._hosts.pop(root, None)
-        if context.environment != "worktree":
-            return self.worktrees.archive(context)
         lock = host_lock(task_db_path(self.project_root), root)
         try:
             lock.acquire()
@@ -1136,6 +1170,7 @@ class SessionDirectory:
         if deadline is None:
             deadline = time.monotonic() + SHUTDOWN_WAIT_SECONDS
         with self._lock:
+            self._closing = True
             sessions = list(self._sessions.values())
             self._sessions.clear()
             hosts = list(self._hosts.values())

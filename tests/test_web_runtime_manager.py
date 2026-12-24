@@ -13,6 +13,7 @@ from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace import timeline as timeline_module
 from wright.domain.model.llm import UsageRecord
+from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from wright.domain.model.workspace.project import ProjectContext
@@ -517,7 +518,6 @@ def test_project_offers_catalog_presets_of_providers_with_a_key(monkeypatch, tmp
 def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monkeypatch, tmp_path):
     from tests.responses import response
     from wright.application.composition import runtime as assembly
-    from wright.domain.model.scheduling import TriggerSpec
 
     class Model:
         model = "offline"
@@ -553,7 +553,7 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
         second_id = second.runtime.session_state.session_id
         assert second.runtime.application_host is host
         assert second.runtime.autonomy_store.session_id == second_id
-        assert second.runtime.autonomy_store.list_jobs().records == ()
+        assert [job.id for job in second.runtime.autonomy_store.list_jobs().records] == [auto.id]
         assert first_store.get_job(auto.id).session_id == first_id
         second_store = second.runtime.autonomy_store
         manager.close(second_id)
@@ -1046,6 +1046,10 @@ def test_archived_session_leaves_the_list_and_can_be_restored(offline_manager):
     manager, _calls = offline_manager
     session = manager.create(environment="local")
     session_id = session.session_id
+    # A schedule of the project keeps its host busy, which is no reason to keep the session.
+    session.runtime.autonomy_store.create_job(
+        name="hourly", prompt="work", trigger=TriggerSpec(type="interval", every_seconds=3600),
+    )
     manager.close(session_id)
 
     manager.archive(session_id)

@@ -1,24 +1,26 @@
 """Schedule operations for one project database.
 
-Live sessions use their own store and scheduler. A closed owner is opened
-against the same database so a restart still shows the persisted status.
+Schedules belong to the project, so none of this needs an open session. The
+process that runs the jobs of the directory reads the change from the database.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from ...domain.gateway.scheduling import SchedulingError
 from ...domain.model.agent.control import AgentControlPlane
 from ...domain.model.scheduling import TriggerSpec
-from ..execution.identity import bind_identity
+from ..execution.identity import ExecutionKindMismatch, ExecutionNotFound, bind_identity
 from ..scheduling.service import SchedulingService
 
 # Opens the project's task store for one session id; the caller owns closing it.
 OpenStore = Callable[[Path, str], Any]
-_PROJECT_READER = "__project_list__"
+# The source session of what is defined here, outside every conversation.
+PROJECT_SOURCE = "project"
 
 
 class ScheduleApiError(ValueError):
@@ -26,48 +28,28 @@ class ScheduleApiError(ValueError):
 
 
 def list_project_schedules(open_store: OpenStore, project_root: Path, *, limit: int = 100) -> list[dict[str, Any]]:
-    store = open_store(project_root, _PROJECT_READER)
-    try:
-        return [record.to_dict() for record in store.list_project_jobs(limit=limit)]
-    finally:
-        store.close()
+    with _service(open_store, project_root) as service:
+        return [record.to_dict() for record in service.list_jobs(limit=limit).records]
 
 
-def list_runs(open_store: OpenStore, project_root: Path, session_id: str, schedule_id: str) -> list[dict[str, Any]]:
-    service, store = _service(open_store, project_root, session_id, scheduler=None)
-    try:
-        page = service.list_runs(schedule_id)
-        return [record.to_dict() for record in page.records]
-    except SchedulingError as exc:
-        raise ScheduleApiError(str(exc)) from exc
-    finally:
-        store.close()
+def list_runs(open_store: OpenStore, project_root: Path, schedule_id: str) -> list[dict[str, Any]]:
+    with _service(open_store, project_root) as service:
+        return [record.to_dict() for record in service.list_runs(schedule_id).records]
 
 
-def create_schedule(runtime: Any, **fields: Any) -> dict[str, Any]:
-    service = _from_runtime(runtime)
-    trigger = TriggerSpec.from_dict(fields.pop("trigger"))
-    record = service.create_job(trigger=trigger, **fields)
-    return record.to_dict()
-
-
-def update_schedule(runtime: Any, schedule_id: str, **fields: Any) -> dict[str, Any]:
-    service = _from_runtime(runtime)
-    if "trigger" in fields and fields["trigger"] is not None:
-        fields["trigger"] = TriggerSpec.from_dict(fields["trigger"])
-    try:
-        result = service.update_job(schedule_id, **fields)
-    except (SchedulingError, ValueError) as exc:
-        raise ScheduleApiError(str(exc)) from exc
-    return result.job.to_dict()
-
-
-def pause_schedule(runtime: Any, schedule_id: str) -> dict[str, Any]:
-    return _change(runtime, schedule_id, "pause")
-
-
-def resume_schedule(runtime: Any, schedule_id: str) -> dict[str, Any]:
-    return _change(runtime, schedule_id, "resume")
+def create_schedule(
+    open_store: OpenStore, project_root: Path, *, name: str, prompt: str, trigger: dict[str, Any],
+    recovery_policy: str | None = None, max_retries: int | None = None, retry_delay_seconds: float | None = None,
+) -> dict[str, Any]:
+    with _service(open_store, project_root) as service:
+        return service.create_job(
+            name=name,
+            prompt=prompt,
+            trigger=TriggerSpec.from_dict(trigger),
+            recovery_policy=recovery_policy or "manual",
+            max_retries=max_retries or 0,
+            retry_delay_seconds=30 if retry_delay_seconds is None else retry_delay_seconds,
+        ).to_dict()
 
 
 def project_action(
@@ -77,15 +59,7 @@ def project_action(
     action: str,
     **fields: Any,
 ) -> dict[str, Any]:
-    """Change a schedule from its persisted owner, without a selected workspace.
-
-    The row lives in the project task database. A closed chat can still pause,
-    resume, edit, or delete it. The next scheduler start reads that status.
-    """
-
-    owner = _owner_session(open_store, project_root, schedule_id)
-    service, store = _service(open_store, project_root, owner, scheduler=None)
-    try:
+    with _service(open_store, project_root) as service:
         if action == "pause":
             return service.pause_job(schedule_id).job.to_dict()
         if action == "resume":
@@ -98,88 +72,44 @@ def project_action(
             )
         if action == "update":
             trigger = fields.get("trigger")
-            if trigger is not None:
-                trigger = TriggerSpec.from_dict(trigger)
             return service.update_job(
                 schedule_id,
                 name=fields.get("name"),
                 prompt=fields.get("prompt"),
-                trigger=trigger,
+                trigger=None if trigger is None else TriggerSpec.from_dict(trigger),
                 recovery_policy=fields.get("recovery_policy"),
                 max_retries=fields.get("max_retries"),
                 retry_delay_seconds=fields.get("retry_delay_seconds"),
             ).job.to_dict()
         raise ScheduleApiError("unsupported schedule action")
-    except (SchedulingError, ValueError) as exc:
+
+
+class _NoSession:
+    """The other owners of ids, for a lookup outside every conversation."""
+
+    control_plane = AgentControlPlane()
+
+    @staticmethod
+    def get_command(_identifier: str) -> None:
+        return None
+
+
+@contextmanager
+def _service(open_store: OpenStore, project_root: Path) -> Iterator[SchedulingService]:
+    store = open_store(project_root, PROJECT_SOURCE)
+    try:
+        yield SchedulingService(store, store, bind_identity(_NoSession(), store))
+    except (ExecutionNotFound, ExecutionKindMismatch, SchedulingError, TypeError, ValueError) as exc:
         raise ScheduleApiError(str(exc)) from exc
     finally:
         store.close()
-
-
-def delete_schedule(runtime: Any, schedule_id: str, *, confirm: bool) -> dict[str, Any]:
-    service = _from_runtime(runtime)
-    try:
-        return service.delete_job(
-            schedule_id, confirm=confirm, reason="deleted from workspace",
-        )
-    except (SchedulingError, ValueError) as exc:
-        raise ScheduleApiError(str(exc)) from exc
-
-
-def _change(runtime: Any, schedule_id: str, action: str) -> dict[str, Any]:
-    service = _from_runtime(runtime)
-    try:
-        result = (
-            service.pause_job(schedule_id)
-            if action == "pause"
-            else service.resume_job(schedule_id)
-        )
-    except (SchedulingError, ValueError) as exc:
-        raise ScheduleApiError(str(exc)) from exc
-    return result.job.to_dict()
-
-
-def _from_runtime(runtime: Any) -> SchedulingService:
-    store = runtime.autonomy_store
-    scheduler = getattr(getattr(runtime, "services", None), "job_scheduler", None)
-    return SchedulingService(store, store, bind_identity(runtime.session_state, store), scheduler)
-
-
-def _owner_session(open_store: OpenStore, project_root: Path, schedule_id: str) -> str:
-    store = open_store(project_root, _PROJECT_READER)
-    try:
-        match = next(
-            (record for record in store.list_project_jobs() if record.id == schedule_id),
-            None,
-        )
-    finally:
-        store.close()
-    if match is None:
-        raise ScheduleApiError("schedule was not found")
-    return str(match.session_id)
-
-
-def _service(open_store: OpenStore, project_root: Path, session_id: str, scheduler: Any) -> tuple[SchedulingService, Any]:
-    store = open_store(project_root, session_id)
-
-    class _Closed:
-        control_plane = AgentControlPlane()
-
-        @staticmethod
-        def get_command(_identifier: str):
-            return None
-
-    return SchedulingService(store, store, bind_identity(_Closed(), store), scheduler), store
 
 
 __all__ = [
+    "PROJECT_SOURCE",
     "ScheduleApiError",
     "create_schedule",
-    "delete_schedule",
     "list_project_schedules",
     "list_runs",
-    "pause_schedule",
     "project_action",
-    "resume_schedule",
-    "update_schedule",
 ]

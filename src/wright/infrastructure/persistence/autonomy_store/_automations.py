@@ -35,6 +35,11 @@ def _recovery(policy: str, max_retries: int, retry_delay_seconds: float):
         raise AutonomyStoreError(str(exc)) from exc
 
 
+_NEEDS_SCHEDULER = """(a.status = 'active' OR EXISTS (
+    SELECT 1 FROM durable_runs r WHERE r.automation_id = a.id
+    AND r.status IN ('queued', 'dispatched', 'running', 'waiting_retry')))"""
+
+
 class _AutomationsMixin(_StoreBase):
     def create_job(
         self,
@@ -69,14 +74,14 @@ class _AutomationsMixin(_StoreBase):
                     id, session_id, name, prompt, trigger_type, trigger_json,
                     trigger_state_json, status, recovery_policy, max_retries,
                     retry_delay_seconds, created_at, updated_at, next_run_at,
-                    run_config_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)
+                    run_config_json, workspace_dir
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id, self.session_id, name, prompt, trigger.type,
                     _dump(trigger.to_dict()), _dump(trigger_state), recovery_policy,
                     int(max_retries), float(retry_delay_seconds), now, now,
-                    next_run_at, config_json,
+                    next_run_at, config_json, str(self.workspace_dir),
                 ),
             )
         return self.get_job(job_id)
@@ -84,8 +89,8 @@ class _AutomationsMixin(_StoreBase):
     def get_job(self, job_id: str) -> JobDefinition:
         with self._read():
             row = self._conn.execute(
-                "SELECT * FROM automations WHERE id = ? AND session_id = ?",
-                (job_id, self.session_id),
+                "SELECT * FROM automations WHERE id = ?",
+                (job_id,),
             ).fetchone()
         if row is None:
             raise AutonomyNotFoundError(f"Unknown schedule_id: {job_id}")
@@ -95,8 +100,9 @@ class _AutomationsMixin(_StoreBase):
         self, *, limit: int = 100, cursor: str | None = None, status: str | None = None
     ) -> RecordPage:
         limit = page_limit(limit)
-        predicate = "session_id = ?"
-        parameters: list[Any] = [self.session_id]
+        """The definitions of the project, whichever session made them."""
+        predicate = "1 = 1"
+        parameters: list[Any] = []
         if status is not None:
             predicate += " AND status = ?"
             parameters.append(status)
@@ -119,16 +125,30 @@ class _AutomationsMixin(_StoreBase):
             next_cursor = encode_page_cursor(last.created_at, last.id)
         return RecordPage(records, next_cursor)
 
-    def list_project_jobs(self, *, limit: int = 100) -> tuple:
-        """Read every schedule in this project database, across session ids."""
+    def claim_jobs(self) -> None:
+        """Give the definitions of this session that name no directory the one it works in."""
+        with self._write():
+            self._conn.execute(
+                "UPDATE automations SET workspace_dir = ? WHERE session_id = ? AND workspace_dir = ''",
+                (str(self.workspace_dir), self.session_id),
+            )
 
-        limit = page_limit(limit)
+    def sources_with_work(self) -> tuple[str, ...]:
+        """Sessions whose definitions or runs need a scheduler in this directory, open or not."""
         with self._read():
             rows = self._conn.execute(
-                "SELECT * FROM automations ORDER BY created_at DESC, id DESC LIMIT ?",
-                (limit,),
+                f"SELECT DISTINCT session_id FROM automations a WHERE workspace_dir = ? AND {_NEEDS_SCHEDULER}",
+                (str(self.workspace_dir),),
             ).fetchall()
-        return tuple(self._job_from_row(row) for row in rows)
+        return tuple(str(row["session_id"]) for row in rows)
+
+    def directories_with_work(self) -> tuple[Path, ...]:
+        """Directories of this project that need a scheduler."""
+        with self._read():
+            rows = self._conn.execute(
+                f"SELECT DISTINCT workspace_dir FROM automations a WHERE workspace_dir != '' AND {_NEEDS_SCHEDULER}",
+            ).fetchall()
+        return tuple(Path(str(row["workspace_dir"])) for row in rows)
 
     def has_active_job(self) -> bool:
         with self._read():
@@ -160,7 +180,7 @@ class _AutomationsMixin(_StoreBase):
                 )
             next_name = current.name if name is None else _bounded(name, "name", 200)
             next_prompt = current.prompt if prompt is None else _bounded(prompt, "prompt", 8_000)
-            next_trigger = current.trigger if trigger is None else self._normalize_trigger(trigger)
+            next_trigger = current.trigger if trigger is None else self._normalize_trigger(trigger, current)
             next_policy, next_retries, next_delay = _recovery(
                 current.recovery_policy if recovery_policy is None else recovery_policy,
                 current.max_retries if max_retries is None else max_retries,
@@ -176,11 +196,11 @@ class _AutomationsMixin(_StoreBase):
                    SET name = ?, prompt = ?, trigger_type = ?, trigger_json = ?,
                        recovery_policy = ?, max_retries = ?, retry_delay_seconds = ?,
                        next_run_at = ?, updated_at = ?
-                   WHERE id = ? AND session_id = ? AND status IN ('active', 'paused')""",
+                   WHERE id = ? AND status IN ('active', 'paused')""",
                 (
                     next_name, next_prompt, next_trigger.type, _dump(next_trigger.to_dict()),
                     next_policy, int(next_retries), float(next_delay), next_run, now,
-                    job_id, self.session_id,
+                    job_id,
                 ),
             )
             updated = self._job_for_update(job_id)
@@ -195,15 +215,15 @@ class _AutomationsMixin(_StoreBase):
                 return False
             row = self._conn.execute(
                 """SELECT 1 FROM durable_runs
-                   WHERE automation_id = ? AND session_id = ? LIMIT 1""",
-                (job_id, self.session_id),
+                   WHERE automation_id = ? LIMIT 1""",
+                (job_id,),
             ).fetchone()
             if row is not None:
                 return False
             cursor = self._conn.execute(
                 """DELETE FROM automations
-                   WHERE id = ? AND session_id = ? AND status = 'cancelled'""",
-                (job_id, self.session_id),
+                   WHERE id = ? AND status = 'cancelled'""",
+                (job_id,),
             )
             return cursor.rowcount == 1
 
@@ -220,8 +240,8 @@ class _AutomationsMixin(_StoreBase):
                 return JobChange(current, changed=False)
             cursor = self._conn.execute(
                 """UPDATE automations SET status = 'paused', updated_at = ?
-                   WHERE id = ? AND session_id = ? AND status = 'active'""",
-                (now, job_id, self.session_id),
+                   WHERE id = ? AND status = 'active'""",
+                (now, job_id),
             )
             updated = self._job_for_update(job_id)
             return JobChange(updated, changed=cursor.rowcount == 1)
@@ -241,15 +261,15 @@ class _AutomationsMixin(_StoreBase):
             next_run = resume_next_run(current.trigger, now)
             state = current.trigger_state
             if current.trigger.type == "file_change":
-                state = self._file_snapshot(current.trigger.path)
+                state = self._file_snapshot(current.trigger.path, current)
             elif current.trigger.type == "web_change":
                 state = {}
             cursor = self._conn.execute(
                 """UPDATE automations
                    SET status = 'active', updated_at = ?, next_run_at = ?,
-                       trigger_state_json = ?
-                   WHERE id = ? AND session_id = ? AND status = 'paused'""",
-                (now, next_run, _dump(state), job_id, self.session_id),
+                       trigger_state_json = ?, workspace_dir = ?
+                   WHERE id = ? AND status = 'paused'""",
+                (now, next_run, _dump(state), str(self._directory_of(current)), job_id),
             )
             if cursor.rowcount != 1:
                 current = self._job_for_update(job_id)
@@ -268,8 +288,8 @@ class _AutomationsMixin(_StoreBase):
             cursor = self._conn.execute(
                 """UPDATE automations
                    SET status = 'cancelled', updated_at = ?, next_run_at = NULL
-                   WHERE id = ? AND session_id = ? AND status != 'cancelled'""",
-                (now, job_id, self.session_id),
+                   WHERE id = ? AND status != 'cancelled'""",
+                (now, job_id),
             )
             changed = cursor.rowcount == 1
             if changed:
@@ -277,15 +297,15 @@ class _AutomationsMixin(_StoreBase):
                     """UPDATE durable_runs
                        SET status = 'cancelled', ended_at = ?, cancel_requested = 1,
                            cancel_reason = ?
-                       WHERE automation_id = ? AND session_id = ?
+                       WHERE automation_id = ?
                          AND status IN ('queued', 'dispatched', 'waiting_retry')""",
-                    (now, reason, job_id, self.session_id),
+                    (now, reason, job_id),
                 )
                 self._conn.execute(
                     """UPDATE durable_runs
                        SET cancel_requested = 1, cancel_reason = ?
-                       WHERE automation_id = ? AND session_id = ? AND status = 'running'""",
-                    (reason, job_id, self.session_id),
+                       WHERE automation_id = ? AND status = 'running'""",
+                    (reason, job_id),
                 )
             updated = self._job_for_update(job_id)
             if not changed and current.status == "cancelled":
@@ -294,8 +314,8 @@ class _AutomationsMixin(_StoreBase):
 
     def _job_for_update(self, job_id: str) -> JobDefinition:
         row = self._conn.execute(
-            "SELECT * FROM automations WHERE id = ? AND session_id = ?",
-            (job_id, self.session_id),
+            "SELECT * FROM automations WHERE id = ?",
+            (job_id,),
         ).fetchone()
         if row is None:
             raise AutonomyNotFoundError(f"Unknown schedule_id: {job_id}")
@@ -308,36 +328,48 @@ class _AutomationsMixin(_StoreBase):
         *,
         now: float | None = None,
     ) -> int:
+        """Record an event for every session of the project whose definitions wait for one."""
         name = _bounded(name, "event name", 200)
         payload_json = _dump(payload or {})
         if len(payload_json) > 20_000:
             raise AutonomyStoreError("event payload exceeds 20000 chars")
         now = time.time() if now is None else float(now)
         with self._write():
-            cursor = self._conn.execute(
-                """INSERT INTO external_events
-                   (session_id, name, payload_json, created_at)
-                   VALUES (?, ?, ?, ?)""",
-                (self.session_id, name, payload_json, now),
-            )
+            waiting = self._conn.execute(
+                """SELECT DISTINCT session_id FROM automations
+                   WHERE trigger_type = 'event' AND status = 'active' AND session_id != ?""",
+                (self.session_id,),
+            ).fetchall()
+            for source in (*(str(row["session_id"]) for row in waiting), self.session_id):
+                cursor = self._conn.execute(
+                    """INSERT INTO external_events
+                       (session_id, name, payload_json, created_at)
+                       VALUES (?, ?, ?, ?)""",
+                    (source, name, payload_json, now),
+                )
             return int(cursor.lastrowid)
 
-    def _normalize_trigger(self, trigger: TriggerSpec) -> TriggerSpec:
+    def _directory_of(self, job: JobDefinition | None) -> Path:
+        """A definition can be changed from another directory of the project than the one it works in."""
+        return Path(job.workspace_dir) if job is not None and job.workspace_dir else self.workspace_dir
+
+    def _normalize_trigger(self, trigger: TriggerSpec, job: JobDefinition | None = None) -> TriggerSpec:
+        root = self._directory_of(job)
         if trigger.type != "file_change":
             return trigger
         candidate = Path(trigger.path)
         resolved = (
             candidate.resolve()
             if candidate.is_absolute()
-            else (self.workspace_dir / candidate).resolve()
+            else (root / candidate).resolve()
         )
-        if resolved != self.workspace_dir and self.workspace_dir not in resolved.parents:
+        if resolved != root and root not in resolved.parents:
             raise AutonomyStoreError("file trigger path must stay inside workspace")
-        relative = str(resolved.relative_to(self.workspace_dir))
+        relative = str(resolved.relative_to(root))
         return TriggerSpec(type="file_change", path=relative or ".")
 
-    def _file_snapshot(self, relative_path: str) -> dict[str, Any]:
-        path = (self.workspace_dir / relative_path).resolve()
+    def _file_snapshot(self, relative_path: str, job: JobDefinition | None = None) -> dict[str, Any]:
+        path = (self._directory_of(job) / relative_path).resolve()
         try:
             stat = path.stat()
             return {
@@ -431,4 +463,5 @@ class _AutomationsMixin(_StoreBase):
             ),
             trigger_state=_load_object(row["trigger_state_json"]),
             run_config=_load_object(row["run_config_json"]),
+            workspace_dir=str(row["workspace_dir"]),
         )

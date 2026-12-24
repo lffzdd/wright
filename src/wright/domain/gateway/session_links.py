@@ -48,8 +48,6 @@ class SessionOwner:
     protocol: int = LINK_PROTOCOL
     version: str = ""
     started_at: str = ""
-    # Whether the schedules of this session should run while it is open.
-    automation: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -61,7 +59,6 @@ class SessionOwner:
             execution_root=str(value.get("execution_root") or ""), address=str(value.get("address") or ""),
             token=str(value.get("token") or ""), protocol=int(value.get("protocol") or 0),
             version=str(value.get("version") or ""), started_at=str(value.get("started_at") or ""),
-            automation=bool(value.get("automation", True)),
         )
 
 

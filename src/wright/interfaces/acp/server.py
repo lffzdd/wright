@@ -324,7 +324,7 @@ class AcpServer:
                 directory = self._directories[root] = SessionDirectory(
                     root, capacity=_CAPACITY, base_args=self._args,
                     assemble=self._assemble, coordinator=self._coordinator,
-                    interface="acp", operations=session_operations, automation=False,
+                    interface="acp", operations=session_operations,
                     answers=self._features is not None and self._features.forms,
                 )
             return directory

@@ -60,7 +60,7 @@ class _SchedulingMixin(_StoreBase):
                             ),
                         )
                 elif trigger.type == "file_change":
-                    snapshot = self._file_snapshot(trigger.path)
+                    snapshot = self._file_snapshot(trigger.path, job)
                     if snapshot == job.trigger_state:
                         continue
                     # Coalesce, but do not lose, a change while the previous

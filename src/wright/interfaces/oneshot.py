@@ -167,7 +167,7 @@ def run_once(args: argparse.Namespace) -> int:
             workspace, base_args=args,
             # Due schedules belong to a host that stays open, not to this run.
             assemble=partial(assemble_runtime, start_automation=False, single_run=True, result_schema=schema),
-            interface="-p", operations=session_operations, automation=False, answers=False, takes_over=False,
+            interface="-p", operations=session_operations, answers=False, takes_over=False,
         )
         opened = directory.open(
             environment=args.environment, model=config.model, resume=args.resume,

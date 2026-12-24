@@ -119,11 +119,14 @@ class JobDefinition:
     last_run_at: float | None = None
     trigger_state: dict[str, Any] = field(default_factory=dict)
     run_config: dict[str, Any] = field(default_factory=dict)
+    # Where its runs work. Empty in definitions of older versions.
+    workspace_dir: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "session_id": self.session_id,
+            "workspace_dir": self.workspace_dir,
             "name": self.name,
             "prompt": self.prompt,
             "trigger": self.trigger.to_dict(),

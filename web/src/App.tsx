@@ -294,7 +294,7 @@ export default function App() {
         <div className="capability-rail">{railToggle}</div>
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
-        {page === "schedules" && <SchedulesPage sessionId={selected} projectId={selectedProjectId || null} />}
+        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} />}
       </main> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}

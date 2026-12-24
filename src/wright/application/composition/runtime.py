@@ -63,7 +63,6 @@ from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
 from ...infrastructure.browser import PlaywrightEngine, browser_available
 from ...infrastructure.config.plugin_list import plugin_list_path
-from ...infrastructure.ipc.links import FileSessionLinks
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
 from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
@@ -625,14 +624,6 @@ def _open_autonomy_store(
     return autonomy_store
 
 
-def _sessions_open_elsewhere(project_root: Path, workspace_dir: Path) -> list[str]:
-    """Sessions of this directory that are open anywhere and whose jobs should run."""
-    return [
-        owner.session_id for owner in FileSessionLinks(project_root).owners()
-        if owner.automation and owner.execution_root == str(workspace_dir)
-    ]
-
-
 def assemble_runtime(
     config: RuntimeConfig,
     *,
@@ -954,7 +945,6 @@ def assemble_runtime(
             mcp_configs=mcp_configs,
             artifact_store=artifact_store,
             directory_coordinator=coordinator,
-            other_sessions=lambda: _sessions_open_elsewhere(project_root, workspace_dir),
         )
         opened.created_host = constructed_application_host
     else:
