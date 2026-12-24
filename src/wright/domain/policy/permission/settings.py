@@ -207,6 +207,11 @@ def shell_rule_certain(pattern: str | None, command: str) -> bool:
     return any(fnmatch(text, pattern) for text in programs)
 
 
+def certain_programs(command: str) -> tuple[str, ...]:
+    """Each program the text certainly runs, in every spelling; none when the text cannot be read."""
+    return _deny_candidates(command) or ()
+
+
 def shell_rule_matches(pattern: str | None, command: str, *, effect: str) -> bool:
     """Allow only a simple command. Deny and ask survive compound syntax."""
 

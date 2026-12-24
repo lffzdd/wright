@@ -255,7 +255,7 @@ def _shell(command):
 
 
 def test_rules_of_the_command_line_hold_for_this_run_only(once, tmp_path):
-    ask_first = [_shell("rm -f gone.txt"), WRITE]
+    ask_first = [_shell("rm -rf .git"), WRITE]
     code, out, _err, _model = once(
         "-p", "go", "--output", "json", "--allow", "write", "--allow", "shell(rm *)", "--deny", "edit",
         replies=[response(calls=ask_first), response(content="done")],
@@ -285,7 +285,7 @@ def test_every_program_of_a_longer_command_needs_a_rule(once, rules, runs):
     options = [part for rule in rules for part in ("--allow", rule)]
     _code, out, _err, _model = once(
         "-p", "go", "--output", "json", *options,
-        replies=[response(calls=[_shell("touch b.txt c.txt && rm c.txt")]), response(content="done")],
+        replies=[response(calls=[_shell("touch b.txt && rm -rf .git")]), response(content="done")],
     )
     assert (json.loads(out)["refused"] == []) is runs
     assert (once.workspace / "b.txt").exists() is runs

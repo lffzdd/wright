@@ -19,6 +19,7 @@ from .auto_review import STOCK_ASK_RULES, is_sensitive_file, reviewable_question
 from .hosts import ip_literal, normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
+from .sandboxed_caution import sandbox_settles
 from .scope import AccessScope, PathClass, is_under, path_module
 from .settings import (
     STOCK_PUSH_ASK,
@@ -103,7 +104,7 @@ def _restrictions(call: _Call) -> _Outcome | None:
     if any(rule.certain(call.subject) for rule in denies):
         return ("deny", f"Matched a deny rule: {call.tool_name}({call.subject})",
                 "rule_config", "permission.deny_rule", params)
-    if denies:
+    if any(rule.source != "builtin" or not sandbox_settles(rule.pattern, call.subject, call.context) for rule in denies):
         return ("ask", f"Part of this command is only known when it runs, so a deny rule may cover it: {call.subject}",
                 "rule_config", "permission.unclear_command", params)
     ask = settings.ask
@@ -111,6 +112,8 @@ def _restrictions(call: _Call) -> _Outcome | None:
         # Whoever starts a run and names the command has confirmed it. Ask rules
         # of the user's own still hold; those that come with Wright are only caution.
         ask = tuple(rule for rule in ask if _rule_text(rule) not in STOCK_ASK_RULES)
+    ask = tuple(rule for rule in ask if _rule_text(rule) not in STOCK_ASK_RULES
+                or not sandbox_settles(rule.pattern, call.subject, call.context))
     if _matches(ask, call.tool_name, call.subject, effect="ask", context=call.context):
         return ("ask", f"Matched an ask rule and needs confirmation: {call.tool_name}({call.subject})",
                 "rule_config", "permission.ask_rule", params)

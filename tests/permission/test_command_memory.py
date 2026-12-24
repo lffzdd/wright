@@ -384,7 +384,7 @@ def test_written_rules_cover_a_command_line_program_by_program(command, decision
 
 @pytest.mark.parametrize("command,compound", [("rm a.txt", False), ("rm a.txt; python3 -m pytest", True)])
 def test_a_refusal_says_why_it_was_asked_and_what_it_covers(command, compound):
-    settings = PermissionSettings(ask=[PermissionRule.parse("shell(rm *)", effect="ask")])
+    settings = PermissionSettings(ask=[PermissionRule.parse("shell(rm*)", effect="ask")])
     result = resolve(execute_command_tool, {"command": command}, "deny", settings=settings)
 
     assert result.decision == "deny"

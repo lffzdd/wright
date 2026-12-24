@@ -25,13 +25,19 @@ In **Settings → Permissions**, choose the default for new sessions. The select
 | Setting | Runs without asking | Still asks |
 |---|---|---|
 | **Ask before changes** (`default`) | Reading project files. Read-only sandbox commands such as `ls`, `grep` and `git status` | File edits, other commands, network access |
-| **Work freely in the project** (`acceptEdits`), the default | The above, plus file edits inside the project and offline commands in the [sandbox](#where-commands-run) | Network access, commands on your own system, `rm`, `sudo` and pushes |
+| **Work freely in the project** (`acceptEdits`), the default | The above, plus file edits inside the project and offline commands in the [sandbox](#where-commands-run) | Network access, commands on your own system, `sudo`, pushes, and [deleting everything](#deleting-files) |
 | **Auto review** (`auto`) | File edits inside the project, and whatever a reviewer model lets through | Actions the reviewer is unsure about, and rules you set to always ask |
-| **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `rm` and `sudo`, and pushes to any other repository |
+| **Full auto** (`bypass`) | Edits and commands in the sandbox, tools of the [MCP servers](mcp.md) you connected, and pushes and pull requests to the project's own repository | Commands on your own system, `sudo`, [deleting everything](#deleting-files), and pushes to any other repository |
 
-In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Commands can also delete files, so keep work you care about in Git. Choose **Ask before changes** to confirm every step.
+In the project, a sandboxed command can change only what an edit could change too, so the default asks about neither. Choose **Ask before changes** to confirm every step.
 
 Switching a sandbox session to `bypass` also allows network access for that session: commands, web requests and [websites in the browser](browser.md). Addresses on this computer or in your network are still asked about. You can revoke it on the session's permission page. Rules you add under **Settings → Permissions**, such as a rule that always asks before `terraform destroy`, apply in every mode.
+
+### Deleting files
+
+A sandboxed command may delete files in the project without asking, such as `rm -rf build`. Wright still asks before `rm -r` on the whole project, on its `.git` folder, or on a folder that is neither in the project nor temporary. A script can delete files in ways Wright does not see, so keep work you care about in Git. `/rewind` brings back text files up to 1 MB that a command deleted, but not binary files or files Git ignores.
+
+To be asked about every `rm`, add the **Ask** rule `shell(rm*)`. The rule `shell(rm *)` comes with Wright and works as described above. On Windows, and for commands outside the sandbox, Wright asks about every `rm`.
 
 ### Auto review
 

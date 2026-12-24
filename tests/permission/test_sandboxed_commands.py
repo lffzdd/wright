@@ -1,5 +1,7 @@
 """``acceptEdits``, the shipped mode, runs offline sandbox commands without asking."""
 
+import sys
+
 import pytest
 
 from wright.domain.model.tool import ToolCall
@@ -8,7 +10,11 @@ from wright.domain.policy.permission.resolver import (
     PermissionResolver,
 )
 from wright.domain.policy.permission.scope import AccessScope
-from wright.domain.policy.permission.settings import MatchContext, PermissionSettings
+from wright.domain.policy.permission.settings import (
+    MatchContext,
+    PermissionRule,
+    PermissionSettings,
+)
 from wright.domain.policy.permission.types import InvocationIdentity, ToolAccess
 from wright.infrastructure.config.permission_store import (
     FilePermissionRepository,
@@ -55,8 +61,8 @@ def test_the_shipped_mode_and_a_file_that_names_none():
 
 @pytest.mark.parametrize(("command", "decision"), [
     ("make build", "allow"),
-    ("rm -rf build", "ask"),
-    ("make && rm -rf build", "ask"),
+    ("rm -rf build", "allow"),
+    ("make && rm -rf build", "allow"),
     ("sudo make install", "ask"),
     ("git push origin main", "ask"),
     ("rm -rf /", "deny"),
@@ -68,3 +74,52 @@ def test_a_new_installation(tmp_path, command, decision):
         backend=LocalExecutionBackend(tmp_path, lambda: tmp_path), scope=AccessScope(tmp_path), identity=InvocationIdentity("s"),
     )
     assert prepared.decision == decision
+
+
+@pytest.fixture
+def decision_for(tmp_path):
+    """What a new installation answers, or one with a few rules of the user's own."""
+    def decide_for(command, *, ask=(), deny=(), mode="acceptEdits", execution_mode="sandbox"):
+        settings, _protected = FilePermissionRepository(tmp_path).read()
+        for effect, rules in (("ask", ask), ("deny", deny)):
+            getattr(settings, effect).extend(PermissionRule.parse(rule, effect=effect) for rule in rules)
+        settings.mode = mode
+        return PermissionResolver(PermissionPolicy(settings), execution_mode=execution_mode).prepare(
+            ToolCall("shell", {"command": command}, "c"), execute_command_tool,
+            backend=LocalExecutionBackend(tmp_path, lambda: tmp_path), scope=AccessScope(tmp_path), identity=InvocationIdentity("s"),
+        ).decision
+    return decide_for
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="PowerShell commands are not taken apart")
+
+
+@posix_only
+@pytest.mark.parametrize("command", [
+    "rm notes.txt", "rm -rf build dist/*", "rm -rf ./build", "cd web && rm -rf node_modules",
+    "D=$(mktemp -d); cp a $D; rm -rf $D", "rm -rf /tmp/trial", 'rm -rf "$PWD/build"',
+    "for f in *.py; do $PYTHON $f; done", 'eval "$(tool env)"; make', "WR=.venv/bin/tool; $WR --version",
+    "cat > notes.py <<'E'\nrun('sudo x')\nprint('git push')\nE",
+])
+@pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])
+def test_ordinary_work_in_the_sandbox_is_not_interrupted(decision_for, command, mode):
+    assert decision_for(command, mode=mode) == "allow"
+    assert decision_for(command, mode="default") == "ask"
+    assert decision_for(command, mode=mode, execution_mode="host") == "ask"
+
+
+@posix_only
+@pytest.mark.parametrize("command", [
+    "rm -rf .", "rm -rf ./*", "rm -rf *", "rm -r .git", "make; rm -rf ./.git/", 'rm -rf "$PWD"', "rm -rf ..",
+    "rm -rf ~/Documents", "rm --recursive --force $HOME/work", "bash -c 'rm -rf .git'", "/bin/rm -rf .git",
+    "x=1 sudo make", "if true; then git push; fi", "git -C . push",
+])
+def test_deleting_all_the_work_is_still_a_question(decision_for, command):
+    assert decision_for(command) == "ask"
+
+
+@posix_only
+def test_rules_of_the_users_own_keep_their_meaning(decision_for):
+    assert decision_for("rm notes.txt", ask=["shell(rm*)"]) == "ask"
+    assert decision_for("$TOOL notes.txt", ask=["shell(rm -rf *)"]) == "ask"
+    assert decision_for("$TOOL notes.txt", deny=["shell(terraform *)"]) == "ask"
