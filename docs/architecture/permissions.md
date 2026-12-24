@@ -243,7 +243,15 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准、沙箱联网授权或内置软件源 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
 
-内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效，`web_fetch`、`http_request` 和浏览器的规则不变。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
+内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
+
+官方文档网站（`domain/policy/permission/documentation.py`）用 `web_fetch` 读取时不询问（`permission.documentation`）：查资料是日常工作，而请求地址只有网站自己看得到。清单只收由官方发布内容的站点，限 HTTPS；代码托管、维基和按上传的包生成的文档（docs.rs、pkg.go.dev）任何人都能发布，不收。命令、浏览器和 `http_request` 不受影响。
+
+`http_request` 和 `web_fetch` 访问本机地址时，和命令的待遇一致，否则模型只会改用 `curl`：
+
+* 端口由本会话正在运行的命令声明并提供时，直接放行（`permission.own_service`）。
+* 沙箱里的命令本来就能连接本机所有服务时（macOS 上开着 `sandbox.local_servers`），在命令不需要询问的 `acceptEdits` 和 `bypass` 模式里也放行（`permission.local_service`）；其他模式照常询问。
+* 内网里的其他设备照常询问。两者都排在 deny、ask 规则和 Plan、Ask 模式之后。
 
 用户在消息里写出的链接（`domain/policy/permission/user_links.py`）等于已经回答了“能不能读它”。链接取自最外层对话里用户输入的原文，附件不算，子 Agent 的任务由模型撰写，也不算。
 

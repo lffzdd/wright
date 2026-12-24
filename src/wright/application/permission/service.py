@@ -94,6 +94,8 @@ class PermissionService:
         self.sandbox_network_policy = lambda: "ask"
         self.sandbox_package_registries = lambda: False
         self.sandbox_egress_mode = lambda: "proxy"
+        # Whether sandboxed commands can connect to every server on this computer.
+        self.sandbox_local_servers = lambda: False
         # Given a session's id and the folders it must keep apart from /tmp.
         self.temporary_roots: Callable[[str, tuple[Path, ...]], tuple[Path, ...]] = lambda _session, _apart: ()
 
@@ -106,6 +108,7 @@ class PermissionService:
         service.sandbox_network_policy = self.sandbox_network_policy
         service.sandbox_package_registries = self.sandbox_package_registries
         service.sandbox_egress_mode = self.sandbox_egress_mode
+        service.sandbox_local_servers = self.sandbox_local_servers
         service.temporary_roots = self.temporary_roots
         return service
 

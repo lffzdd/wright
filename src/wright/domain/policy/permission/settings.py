@@ -85,6 +85,11 @@ class MatchContext:
     hook_answer: tuple[str, str] = ("", "")
     # The user wrote the address that web_fetch or browser_open is to open.
     named_link: bool = False
+    # web_fetch is to read a page of a site that publishes documentation.
+    documentation: bool = False
+    # The address is on this computer: a command of this session serves it ("session"),
+    # or commands in the sandbox can reach it as well ("commands").
+    local_service: str = ""
 
 
 @dataclass(frozen=True)

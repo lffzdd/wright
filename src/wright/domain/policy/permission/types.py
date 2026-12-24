@@ -41,6 +41,10 @@ class PermissionSubject:
     # A hook that judged this call: "allow" or "ask", and why.
     hook_answer: tuple[str, str] = ("", "")
     user_links: Callable[[], tuple[str, ...]] = tuple
+    # Ports of this computer that the session's running commands serve.
+    served_ports: Callable[[], frozenset[int]] = frozenset
+    # Whether a sandboxed command can connect to every server on this computer.
+    commands_reach_local_servers: Callable[[], bool] = lambda: False
     # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
     proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
 

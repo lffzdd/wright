@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,8 @@ def bind_local_runtime(permissions: PermissionService) -> PermissionService:
     permissions.sandbox_network_policy = sandbox_network_policy
     permissions.sandbox_package_registries = sandbox_package_registries
     permissions.sandbox_egress_mode = lambda: egress_mode(sandbox_egress())
+    # On Linux every command has a localhost of its own.
+    permissions.sandbox_local_servers = lambda: sys.platform == "darwin" and sandbox_local_servers()
     if not isinstance(permissions.temporary_roots, TemporaryRoots):
         permissions.temporary_roots = TemporaryRoots()
     permissions.backend_factory = permissions.backend_factory or partial(

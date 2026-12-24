@@ -16,7 +16,8 @@ from .approval import (
     ResolvedTarget,
 )
 from .auto_review import STOCK_ASK_RULES, is_sensitive_file, reviewable_question
-from .hosts import ip_literal, normalize_host
+from .documentation import is_documentation
+from .hosts import ip_literal, is_loopback, normalize_host
 from .limits import ASK_OPERATIONS, PLAN_OPERATIONS
 from .read_only import read_only_program
 from .sandboxed_caution import sandbox_settles
@@ -244,6 +245,24 @@ def _named_link(call: _Call) -> _Outcome | None:
     return "allow", "You gave this link", "default", "permission.named_link", {}
 
 
+def _documentation(call: _Call) -> _Outcome | None:
+    if call.context is None or not call.context.documentation or call.effective.operations != frozenset({"network_read"}):
+        return None
+    return "allow", "Official documentation", "default", "permission.documentation", {}
+
+
+def _local_service(call: _Call) -> _Outcome | None:
+    """A request to a server on this computer, where a command may send it without a question."""
+    if call.context is None or not call.effective.operations <= _NETWORK:
+        return None
+    service = call.context.local_service
+    if service == "session":
+        return "allow", "A command of this session serves this address", "default", "permission.own_service", {}
+    if service == "commands" and call.mode in {"acceptEdits", "bypass"}:
+        return "allow", "Commands may reach servers on this computer in this mode", "mode", "permission.local_service", {}
+    return None
+
+
 def _read_only_command(call: _Call) -> _Outcome | None:
     """A sandboxed, offline command made only of known readers needs no prompt.
 
@@ -371,7 +390,7 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _named_link, _read_only_command, _session_temp, _mode_fallback,
+           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _read_only_command, _session_temp, _mode_fallback,
            _bypass_network)
 
 
@@ -583,6 +602,10 @@ class PermissionResolver:
         context = replace(context, ports=tuple(map(str, ports)), hook_answer=getattr(subject, "hook_answer", ("", "")))
         if subject.name in {WEB_FETCH, BROWSER_OPEN}:
             context = replace(context, named_link=is_named_link(context.url, getattr(subject, "user_links", tuple)()))
+        if subject.name == WEB_FETCH:
+            context = replace(context, documentation=is_documentation(context.url))
+        if access.operations <= _NETWORK:
+            context = replace(context, local_service=self._local_service(context, subject))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))
@@ -641,6 +664,14 @@ class PermissionResolver:
         )
 
         return PreparedPermission(arguments, effective_access, resolved, fixed_cwd, identity, scope, remember_rule, decision, reason, source, reason_code, _pairs(reason_params), executable or "", executable_target, any(rule.kind == "command" and rule.matches(subject.name, access_subject, context=context) for rule in all_rules), missing_command_rules, reviewable)
+
+    def _local_service(self, context: MatchContext, subject: PermissionSubject) -> str:
+        destination = network_destination(context)
+        if destination is None or not is_loopback(destination[0]):
+            return ""
+        if destination[1] in getattr(subject, "served_ports", frozenset)():
+            return "session"
+        return "commands" if self.execution_mode == "sandbox" and getattr(subject, "commands_reach_local_servers", bool)() else ""
 
     def _resolve_targets(
         self,

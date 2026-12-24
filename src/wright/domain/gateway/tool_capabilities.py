@@ -31,6 +31,7 @@ class CommandOperations:
     terminate: Callable[..., dict]
     list: Callable[..., dict]
     notice: Callable[[str], dict | None]
+    served_ports: Callable[[], frozenset[int]] = frozenset
 
 
 @dataclass(frozen=True)
