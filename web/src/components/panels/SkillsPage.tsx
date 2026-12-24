@@ -1,66 +1,108 @@
-import { useEffect, useEffectEvent, useState } from "react";
 import { Plus, PuzzlePiece } from "@phosphor-icons/react";
-import { confirmDialog } from "../ui/dialogs";
-import { CapabilityPage, EmptyState, Row, Segmented, Tag } from "./capability";
-import { Field, PageNotice, noteOf, preview, type Notice } from "./shared";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
+import type { SkillFileRow, SkillFileView } from "../../types";
+import { confirmDialog } from "../ui/dialogs";
+import type { MenuEntry } from "../ui/Menu";
+import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
+import { noteOf, PageNotice, type Notice } from "./shared";
+import { NewSkill, SkillEditor } from "./SkillEditor";
 
+const QUIET: Notice = { tone: "idle", text: "" };
+
+/** Every skill the project can use: read, edit, switch, add and delete them. */
 export function SkillsPage({ projectId }: { projectId: string | null }) {
   const tr = useT();
-  const [skills, setSkills] = useState<Array<Record<string, unknown>>>([]);
-  const [notice, setNotice] = useState<Notice>({ tone: "idle", text: "" });
+  const [skills, setSkills] = useState<SkillFileRow[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [notice, setNotice] = useState<Notice>(QUIET);
   const [creating, setCreating] = useState(false);
-  const [skillId, setSkillId] = useState("");
-  const [description, setDescription] = useState("");
-  const [body, setBody] = useState("");
-  const [scope, setScope] = useState<"project" | "user">("project");
-  const load = async () => {
+  const [opened, setOpened] = useState<SkillFileView | null>(null);
+
+  const attempt = async (work: () => Promise<void>) => {
+    try { await work(); } catch (error) { setNotice(noteOf(error)); }
+  };
+  const load = () => attempt(async () => {
     if (!projectId) return;
+    const result = await api.skillFiles(projectId);
+    setSkills(result.skills);
+    setErrors(result.errors ?? []);
+    setNotice(QUIET);
+  });
+  const loadProject = useEffectEvent(() => {
     setNotice({ tone: "busy", text: tr("web.panel.loading") });
-    try {
-      const result = await api.skillFiles(projectId);
-      setSkills(result.skills);
-      setNotice({ tone: "idle", text: "" });
-    } catch (error) { setNotice(noteOf(error)); }
+    return load();
+  });
+  useEffect(() => {
+    setSkills([]);
+    setCreating(false);
+    setOpened(null);
+    loadProject().catch(() => undefined);
+  }, [projectId]);
+
+  const open = (skill: SkillFileRow) => attempt(async () => {
+    if (projectId) setOpened(await api.skillFile(projectId, skill.id, skill.scope));
+    setNotice(QUIET);
+  });
+  const toggle = (skill: SkillFileRow, enabled: boolean) => attempt(async () => {
+    const view = await api.setSkillSwitch(projectId, skill.id, enabled);
+    const on = new Map(view.skills.map((item) => [item.id, item.enabled]));
+    setSkills((rows) => rows.map((row) => ({ ...row, enabled: on.get(row.id) ?? row.enabled })));
+    setNotice(view.locked ? { tone: "error", text: tr("web.skills.locked") } : QUIET);
+  });
+  const remove = (skill: SkillFileRow) => attempt(async () => {
+    if (!projectId) return;
+    const { file_count: files } = await api.skillFile(projectId, skill.id, skill.scope);
+    const ok = await confirmDialog({
+      title: tr("web.panel.delete_skill_confirm", { name: skill.id, scope: tr(`web.panel.scope_tag_${skill.scope}`) }),
+      message: files > 0 ? tr("web.panel.delete_skill_files", { count: files }) : undefined, danger: true,
+    });
+    if (!ok) return;
+    await api.deleteSkillFile(projectId, skill.id, skill.scope);
+    await load();
+  });
+
+  const row = (skill: SkillFileRow) => {
+    const own = skill.scope === "project" || skill.scope === "user";
+    const menu: MenuEntry[] = [
+      { label: tr(own ? "web.panel.edit" : "web.panel.view"), onSelect: () => { open(skill).catch(() => undefined); } },
+    ];
+    if (own) {
+      menu.push({ label: tr("web.panel.delete"), danger: true, onSelect: () => { remove(skill).catch(() => undefined); } });
+    }
+    const usable = !skill.shadowed && !skill.error;
+    return <Row key={`${skill.scope}-${skill.id}`} title={skill.id} preview={skill.error || skill.description} menu={menu}
+      onOpen={() => { open(skill).catch(() => undefined); }}
+      meta={<><Tag tone={own ? "accent" : "neutral"}>{tr(`web.panel.scope_tag_${skill.scope}`)}</Tag>
+        {skill.shadowed && <Tag tone="warning">{tr("web.panel.shadowed")}</Tag>}
+        {skill.error && <Tag tone="danger">{tr("web.panel.skill_error")}</Tag>}</>}
+      side={usable && <Switch label={tr("web.skills.toggle", { name: skill.id })} title={tr("web.skills.toggle_hint")}
+        checked={skill.enabled} onChange={(next) => { toggle(skill, next).catch(() => undefined); }} />} />;
   };
-  const loadProject = useEffectEvent(() => load());
-  useEffect(() => { setSkills([]); setCreating(false); loadProject().catch(() => undefined); }, [projectId]);
-  const save = async () => {
-    if (!projectId || !skillId.trim() || !body.trim()) { setNotice({ tone: "error", text: tr("web.panel.skill_required") }); return; }
-    if (!await confirmDialog({ title: tr("web.panel.save_skill_confirm", { name: skillId, scope }) })) return;
-    setNotice({ tone: "busy", text: tr("web.saving") });
-    try { await api.saveSkillFile(projectId, skillId.trim(), { scope, description, body, confirm: true }); setSkillId(""); setDescription(""); setBody(""); setCreating(false); await load(); }
-    catch (error) { setNotice(noteOf(error)); }
-  };
-  const remove = async (skill: Record<string, unknown>) => {
-    if (!projectId || !await confirmDialog({ title: tr("web.panel.delete_skill_confirm", { name: String(skill.id), scope: String(skill.scope ?? "project") }), danger: true })) return;
-    try { await api.deleteSkillFile(projectId, String(skill.id), String(skill.scope ?? "project")); await load(); }
-    catch (error) { setNotice(noteOf(error)); }
-  };
-  const newButton = <button type="button" className="button primary" onClick={() => setCreating(true)}><Plus size={12} weight="bold" />{tr("web.panel.new_skill")}</button>;
-  return <CapabilityPage id="skills-title" title={tr("web.panel.skills")} subtitle={projectId ? tr("web.panel.skills_hint") : undefined}
-    actions={projectId && !creating ? newButton : undefined} notice={<PageNotice notice={notice} />}>
-    {!projectId ? <EmptyState icon={<PuzzlePiece size={22} />} title={tr("web.panel.no_project")}>{tr("web.panel.needs_workspace")}</EmptyState> : <div className="cap-stack">
-      {creating && <div className="cap-form">
-        <h3>{tr("web.panel.add_skill")}</h3>
-        <Field label={tr("web.panel.skill_id")}><input aria-label="Skill id" value={skillId} onChange={(event) => setSkillId(event.target.value)} placeholder="e.g. use-uv" autoFocus /></Field>
-        <Field label={tr("web.panel.description")}><input aria-label="Skill description" value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
-        <Field label={tr("web.panel.skill_body")}><textarea aria-label="Skill instructions" className="mono" value={body} onChange={(event) => setBody(event.target.value)} rows={8} /></Field>
-        <div className="dialog-field"><span>{tr("web.panel.scope")}</span><Segmented label={tr("web.panel.scope")} value={scope} onChange={setScope} options={[{ value: "project", label: tr("web.panel.scope_project") }, { value: "user", label: tr("web.panel.scope_user") }]} /></div>
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={() => setCreating(false)}>{tr("web.cancel")}</button>
-          <button type="button" className="button primary" onClick={() => { save().catch(() => undefined); }}>{tr("web.panel.save_skill")}</button>
-        </div>
-      </div>}
-      {skills.length ? <ul className="cap-list">{skills.map((skill) => {
-        const failed = !skill.id;
-        const skillScope = String(skill.scope ?? "");
-        return <Row key={`${skillScope}-${skill.id ?? skill.error}`} title={failed ? tr("web.panel.skill_error") : String(skill.id)}
-          preview={failed ? String(skill.error ?? "") : preview(skill.description)}
-          meta={<>{skillScope && <Tag tone="accent">{tr(`web.panel.scope_tag_${skillScope}`)}</Tag>}{Boolean(skill.shadowed) && <Tag tone="warning">{tr("web.panel.shadowed")}</Tag>}{failed && <Tag tone="danger">{tr("web.status.failed")}</Tag>}</>}
-          menu={failed ? undefined : [{ label: tr("web.panel.delete"), danger: true, onSelect: () => { remove(skill).catch(() => undefined); } }]} />;
-      })}</ul> : !creating && notice.tone !== "busy" && <EmptyState icon={<PuzzlePiece size={22} />} title={tr("web.panel.no_skills")} />}
-    </div>}
+
+  let content;
+  if (!projectId) {
+    content = <EmptyState icon={<PuzzlePiece size={22} />} title={tr("web.panel.no_project")}>
+      {tr("web.panel.needs_workspace")}</EmptyState>;
+  } else if (opened) {
+    content = <SkillEditor key={`${opened.scope}-${opened.id}-${opened.revision}`} projectId={projectId} skill={opened}
+      onSaved={(skill) => { setOpened(skill); load().catch(() => undefined); }} onClose={() => setOpened(null)} />;
+  } else {
+    content = <div className="cap-stack">
+      {creating && <NewSkill projectId={projectId} onCancel={() => setCreating(false)}
+        onSaved={() => { setCreating(false); load().catch(() => undefined); }} />}
+      {skills.length > 0 && <ul className="cap-list">{skills.map(row)}</ul>}
+      {errors.map((error) => <p key={error} className="hint">{error}</p>)}
+      {!skills.length && !creating && notice.tone !== "busy"
+        && <EmptyState icon={<PuzzlePiece size={22} />} title={tr("web.panel.no_skills")} />}
+    </div>;
+  }
+  const canAdd = projectId && !creating && !opened;
+  return <CapabilityPage id="skills-title" title={tr("web.panel.skills")}
+    subtitle={projectId ? tr("web.panel.skills_hint") : undefined} notice={<PageNotice notice={notice} />}
+    actions={canAdd ? <button type="button" className="button primary" onClick={() => setCreating(true)}>
+      <Plus size={12} weight="bold" />{tr("web.panel.new_skill")}</button> : undefined}>
+    {content}
   </CapabilityPage>;
 }

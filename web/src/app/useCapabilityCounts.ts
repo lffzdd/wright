@@ -34,7 +34,7 @@ export function useCapabilityCounts(projectId: string, pageOpen: boolean): Capab
           ? facts.filter((fact) => fact.status === "active" || fact.status === "quarantined").length + commitments.filter((item) => item.status === "open").length
           : null,
         skills: skillsResult.status === "fulfilled"
-          ? (skillsResult.value.skills ?? []).filter((skill) => typeof skill.id === "string" && skill.id.length > 0).length
+          ? (skillsResult.value.skills ?? []).filter((skill) => skill.enabled && !skill.shadowed && !skill.error).length
           : null,
         schedules: schedulesResult.status === "fulfilled" ? schedulesResult.value.length : null,
       });

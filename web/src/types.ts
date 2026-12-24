@@ -789,6 +789,19 @@ export type MemorySummaryView = {
   scope: "project" | "global";
 };
 
+export type SkillScope = "project" | "user" | "plugin" | "builtin";
+export type SkillFileRow = {
+  id: string; scope: SkillScope; description: string; enabled: boolean;
+  /** Another skill of the same name is used in its place. */
+  shadowed: boolean;
+  /** Why it does not load, or "". */
+  error: string;
+};
+export type SkillFileView = {
+  id: string; scope: SkillScope; text: string; revision: string; path: string;
+  /** The other files it brings along; `file_count` counts them all. */
+  files: string[]; file_count: number;
+};
 export type SkillSwitchesView = {
   skills: Array<{ id: string; name: string; description: string; enabled: boolean }>;
   errors: string[];

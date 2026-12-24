@@ -498,14 +498,25 @@ def test_workspace_memory_is_editable_without_a_running_session(tmp_path):
 def test_workspace_skills_are_managed_without_a_running_session(tmp_path):
     client = _workspace_client(tmp_path)
 
-    saved = client.put("/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv.", "confirm": True})
+    saved = client.put("/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv."})
     assert saved.status_code == 200, saved.text
-    skills = client.get("/api/v1/workspaces/ws/skills").json()["skills"]
-    assert [(rule["id"], rule["scope"]) for rule in skills] == [("use-uv", "project")]
+
+    def listed():
+        rows = client.get("/api/v1/workspaces/ws/skills").json()["skills"]
+        assert {"commit", "review"} <= {row["id"] for row in rows if row["scope"] == "builtin"}
+        return [(row["id"], row["scope"]) for row in rows if row["scope"] != "builtin"]
+
+    assert listed() == [("use-uv", "project")]
+    opened = client.get("/api/v1/workspaces/ws/skills/use-uv", params={"scope": "project"}).json()
+    edit = {"scope": "project", "text": opened["text"] + "Never pip.\n", "expected_revision": opened["revision"]}
+    assert client.put("/api/v1/workspaces/ws/skills/use-uv", json=edit).status_code == 200
+    # The same edit again starts from a file that is no longer there.
+    assert client.put("/api/v1/workspaces/ws/skills/use-uv", json=edit).status_code == 409
+    assert client.put("/api/v1/workspaces/ws/skills/commit", json={**edit, "scope": "builtin"}).status_code == 422
 
     removed = client.request("DELETE", "/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "confirm": True})
     assert removed.status_code == 200, removed.text
-    assert client.get("/api/v1/workspaces/ws/skills").json()["skills"] == []
+    assert listed() == []
 
 
 

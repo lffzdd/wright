@@ -43,6 +43,11 @@ load_skill
   相对路径以 skill_root 为基准；不预读资源，不执行脚本
 ```
 
+人在网页的 Skills 页面管理技能文件，走 `application/workspace/skill_files.py`：按原文读写
+整个 `SKILL.md`，所以页面不认识的 frontmatter 字段不会丢，加载失败的文件也能打开修好。
+写入前先解析一遍，不合格就不落盘；保存要带打开时的 `revision`，磁盘上已变则拒绝（409）。
+内置技能和插件技能只读。模型没有对应的工具。
+
 `tool_search` 只发现被 `defer_to_model` 标出的工具。技能不走这条路：
 目录直接给出 id 和用途，`load_skill` 在有技能时属于当轮 schema。
 

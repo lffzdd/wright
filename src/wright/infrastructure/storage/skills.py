@@ -219,7 +219,7 @@ def _reject_symlink(path: Path, label: str) -> None:
         raise SkillStoreError(f"refusing symlink: {label}")
 
 
-def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
+def read_skill_file(path: Path) -> str:
     path = path.resolve()
     _reject_symlink(path, str(path))
     if not path.is_file():
@@ -230,13 +230,18 @@ def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
             f"skill file is too large ({size} bytes, limit {MAX_SKILL_FILE_BYTES})"
         )
     try:
-        text = path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise SkillStoreError(
             f"SKILL.md is not valid UTF-8 ({path.name}): {exc.reason}"
         ) from exc
     except OSError as exc:
         raise SkillStoreError(f"cannot read {path.name}: {exc}") from exc
+
+
+def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
+    path = path.resolve()
+    text = read_skill_file(path)
     resolved_id = skill_id or path.parent.name
     return parse_skill_markdown(normalize_skill_id(resolved_id), text, path)
 
@@ -295,13 +300,35 @@ def write_skill(
     allowed_tools: list[str] | None = None,
 ) -> Path:
     """测试和人工维护用的写入入口；不暴露给模型。"""
+    return write_skill_text(directory, skill_id, dump_skill_markdown(name, description, body, allowed_tools))
+
+
+def write_skill_text(directory: Path, skill_id: str, text: str) -> Path:
+    """Write the whole SKILL.md, once it has proved to load."""
     path = skill_file_path(directory, skill_id)
-    text = dump_skill_markdown(name, description, body, allowed_tools)
     if len(text.encode("utf-8")) > MAX_SKILL_FILE_BYTES:
         raise SkillStoreError("skill file exceeds the size limit")
     parse_skill_markdown(normalize_skill_id(skill_id), text, path)
     _atomic_write(path, text)
     return path
+
+
+def broken_skills(directory: Path) -> dict[str, str]:
+    """The skills in the directory whose file does not load, with the reason."""
+    broken: dict[str, str] = {}
+    directory = directory.expanduser().resolve()
+    try:
+        children = sorted(directory.iterdir(), key=lambda path: path.name) if directory.is_dir() else []
+    except OSError:
+        return broken
+    for child in children:
+        if SAFE_SKILL_ID_RE.fullmatch(child.name) is None or child.is_symlink() or not (child / "SKILL.md").is_file():
+            continue
+        try:
+            load_skill_file(child / "SKILL.md", child.name)
+        except SkillStoreError as exc:
+            broken[child.name] = str(exc)
+    return broken
 
 
 def scan_skills(directory: Path) -> tuple[list[SkillDefinition], list[str]]:
@@ -355,14 +382,17 @@ def scan_skills(directory: Path) -> tuple[list[SkillDefinition], list[str]]:
 
 
 __all__ = [
+    "broken_skills",
     "dump_skill_markdown",
     "load_skill_file",
     "normalize_skill_id",
     "parse_skill_frontmatter",
     "parse_skill_markdown",
+    "read_skill_file",
     "scan_skills",
     "skill_file_path",
     "write_skill",
+    "write_skill_text",
 ]
 
 
@@ -373,4 +403,7 @@ class FileSkillStore:
     file_path = staticmethod(skill_file_path)
     load = staticmethod(load_skill_file)
     scan = staticmethod(scan_skills)
+    broken = staticmethod(broken_skills)
+    read = staticmethod(read_skill_file)
+    write_text = staticmethod(write_skill_text)
     write = staticmethod(write_skill)

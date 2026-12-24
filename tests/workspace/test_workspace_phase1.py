@@ -23,6 +23,7 @@ from wright.application.agent.context import (
     default_output_reserve,
 )
 from wright.application.composition.agent_factory import create_agent
+from wright.application.composition.settings import skill_switches
 from wright.application.composition.stores import open_autonomy_store, skill_store
 from wright.application.lifecycle import LifecycleManager
 from wright.application.memory.service import MemoryService
@@ -556,8 +557,8 @@ def test_memory_and_rules_are_project_scoped(tmp_path: Path, monkeypatch):
 
     saved = save_skill(one, skill_store(), "review-notes", scope="project", description="Review notes", body="Be precise.")
     assert saved["id"] == "review-notes"
-    assert any(item.get("id") == "review-notes" for item in list_skills(one, skill_store())["skills"])
-    assert all(item.get("id") != "review-notes" for item in list_skills(two, skill_store())["skills"])
+    assert any(item.get("id") == "review-notes" for item in list_skills(one, skill_store(), skill_switches(one))["skills"])
+    assert all(item.get("id") != "review-notes" for item in list_skills(two, skill_store(), skill_switches(two))["skills"])
     with pytest.raises(Exception, match="confirmation"):
         delete_skill(one, skill_store(), "review-notes", scope="project", confirm=False)
     assert delete_skill(one, skill_store(), "review-notes", scope="project", confirm=True)["deleted"] is True

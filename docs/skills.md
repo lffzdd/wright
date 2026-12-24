@@ -33,7 +33,11 @@ Commands run in the [sandbox](permissions.md#where-commands-run), which cannot s
 
 In a [script](scripting.md), `/commit` needs `--permission-mode bypass` or `auto`. So does `/pr`, unless you have saved an approval for the repository. With `auto` the reviewer has to allow it.
 
-To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools**.
+To change one, put your own skill of the same name in the project or in `~/.wright/skills`. To hide one, turn it off in **Settings › Tools** or on the Skills page.
+
+## Manage skills in the browser
+
+**Skills** in the sidebar of the web console lists every skill the project can use, those of [plugins](plugins.md) included. The switch beside a skill turns it off for this project. Click a name to read its `SKILL.md`, and edit it if it is yours. **Copy and customize** puts one of Wright's own skills in `~/.wright/skills`, where you can change it. A skill that does not load is listed with the reason, so you can repair it there. Deleting a skill removes its whole folder.
 
 ## Find a passage
 

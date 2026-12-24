@@ -199,13 +199,13 @@ describe("workspace panels", () => {
     expect(await screen.findByText("No skills.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New skill" }));
     fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Skill id and instructions are required.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Name, when to use it and instructions are required.");
   });
 
   it("hides the skill form until a workspace is selected", () => {
     render(<SkillsPage projectId={null} />);
     expect(screen.getByText("No project is selected.")).toBeTruthy();
-    expect(screen.queryByLabelText("Skill id")).toBeNull();
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
     expect(screen.queryByRole("button", { name: "New skill" })).toBeNull();
   });
 

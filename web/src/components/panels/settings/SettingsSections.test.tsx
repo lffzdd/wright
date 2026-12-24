@@ -172,7 +172,7 @@ it("jumps from the Skills switches to the skill files page", async () => {
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenSkills={openSkills} />);
   openSection("Tools");
 
-  fireEvent.click(await screen.findByRole("button", { name: "Edit skill files" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View and edit skills" }));
   expect(openSkills).toHaveBeenCalledTimes(1);
 });
 

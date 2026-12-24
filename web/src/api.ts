@@ -7,7 +7,8 @@ import type {
   PluginOutcome, PluginRow, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary,
-  SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
+  SettingScope, SkillFileRow, SkillFileView,
+  SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
 import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
@@ -279,8 +280,15 @@ export const api = {
   updateCommitment: (projectId: string, commitmentId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments/${commitmentId}`, { method: "PATCH", body: JSON.stringify(body) }),
   revertMemoryChange: (projectId: string, changeId: number) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/changes/${changeId}/revert`, { method: "POST" }),
   workspaceSearch: (projectId: string, q: string, kind: string) => json<{ kind: string; results: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`),
-  skillFiles: (projectId: string) => json<{ skills: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/skills`),
-  saveSkillFile: (projectId: string, skillId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "PUT", body: JSON.stringify(body) }),
+  skillFiles: (projectId: string) => json<{ skills: SkillFileRow[]; errors: string[] }>(`/api/v1/workspaces/${projectId}/skills`),
+  skillFile: (projectId: string, id: string, scope: string) => json<SkillFileView>(
+    `/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(id)}?scope=${scope}`),
+  /** `text` is the whole file; a new skill may give `description` and `body` instead, and no `expected_revision`. */
+  saveSkillFile: (projectId: string, id: string, body: {
+    scope: string; description?: string; body?: string; text?: string; expected_revision?: string;
+  }) => json<SkillFileView>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(id)}`, {
+    method: "PUT", body: JSON.stringify(body),
+  }),
   deleteSkillFile: (projectId: string, skillId: string, scope: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true, scope }) }),
   terminals: (projectId: string) => json<UserTerminalsView>(`/api/v1/workspaces/${projectId}/terminals`),
   openTerminal: (projectId: string, size: { cols: number; rows: number }) => json<UserTerminal>(`/api/v1/workspaces/${projectId}/terminals`, { method: "POST", body: JSON.stringify(size) }),

@@ -14,6 +14,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
+from ...application.composition.settings import skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
@@ -50,6 +51,7 @@ from ...application.workspace.search import (
     search_tasks,
 )
 from ...application.workspace.skill_files import (
+    SkillConflict,
     SkillFileError,
     delete_skill,
     get_skill,
@@ -165,10 +167,12 @@ class CommitmentPatchBody(BaseModel):
 
 
 class SkillBody(BaseModel):
-    scope: str = "project"
+    scope: Literal["project", "user"] = "project"
+    # A new skill comes from these two, an edited one from the whole file.
     description: str = ""
     body: str = ""
-    allowed_tools: list[str] = Field(default_factory=list)
+    text: str | None = None
+    expected_revision: str | None = None
     confirm: bool = False
 
 
@@ -623,32 +627,28 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/workspaces/{registered_id}/skills")
     def skills(registered_id: str, request: Request) -> dict[str, Any]:
         require(request)
-        return list_skills(resolve_project_root(manager, registered_id), skill_store())
+        root = resolve_project_root(manager, registered_id)
+        return list_skills(root, skill_store(), skill_switches(root))
 
     @router.get("/workspaces/{registered_id}/skills/{skill_id}")
-    def skill(registered_id: str, skill_id: str, request: Request) -> dict[str, Any]:
+    def skill(registered_id: str, skill_id: str, scope: str, request: Request) -> dict[str, Any]:
         require(request)
+        root = resolve_project_root(manager, registered_id)
         try:
-            return get_skill(resolve_project_root(manager, registered_id), skill_store(), skill_id)
+            return get_skill(root, skill_store(), skill_switches(root), skill_id, scope)
         except SkillFileError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @router.put("/workspaces/{registered_id}/skills/{skill_id}")
     def put_skill(registered_id: str, skill_id: str, body: SkillBody, request: Request) -> dict[str, Any]:
         require(request)
-        if body.scope not in {"project", "user"}:
-            raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
             return save_skill(
-                resolve_project_root(manager, registered_id),
-                skill_store(),
-                skill_id,
-                scope=body.scope,  # type: ignore[arg-type]
-                description=body.description,
-                body=body.body,
-                allowed_tools=body.allowed_tools,
-                confirm=body.confirm,
+                resolve_project_root(manager, registered_id), skill_store(), skill_id, scope=body.scope,
+                description=body.description, body=body.body, text=body.text, expected_revision=body.expected_revision,
             )
+        except SkillConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -657,15 +657,10 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         registered_id: str, skill_id: str, body: SkillBody, request: Request,
     ) -> dict[str, Any]:
         require(request)
-        if body.scope not in {"project", "user"}:
-            raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
             return delete_skill(
-                resolve_project_root(manager, registered_id),
-                skill_store(),
-                skill_id,
-                scope=body.scope,  # type: ignore[arg-type]
-                confirm=body.confirm,
+                resolve_project_root(manager, registered_id), skill_store(), skill_id,
+                scope=body.scope, confirm=body.confirm,
             )
         except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
