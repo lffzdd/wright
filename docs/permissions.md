@@ -77,7 +77,7 @@ A link to a repository on GitHub, GitLab, Bitbucket, Codeberg or Gitee covers th
 
 Only links you typed count, not ones in attached files, in web pages or in what the agent writes. Remember that pasted text counts as yours. Deny and ask rules come first.
 
-What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use. When all of them together pass 10 GB, it removes what was unused for longest. `/settings set sandbox.cache_limit_gb 20` changes that, and `0` lifts the limit. You can also delete the folder at any time. Windows does not keep them.
+What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. The settings such tools write to the home folder, and programs installed with `uv tool install`, `cargo install` or `go install`, stay there too: sandboxed commands have a home folder of their own for each project, not yours. Wright removes a project's downloads after a month without use. When all of them together pass 10 GB, it removes what was unused for longest. `/settings set sandbox.cache_limit_gb 20` changes that, and `0` lifts the limit. You can also delete the folder at any time. Windows does not keep them.
 
 Each session has its own temporary folder, which it can write to without asking and which keeps its files between commands. Sessions may also write to `/tmp`, where other programs keep files too. Turn off **Settings → Permissions → Shared /tmp** to prevent that.
 

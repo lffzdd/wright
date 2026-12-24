@@ -16,7 +16,7 @@ from ...core.logger import get_logger
 from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_types import CodeProblem, ExecutionPath
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
-from ..runtime.command_cache import add_installed, link_into_home, project_cache
+from ..runtime.command_cache import add_installed, command_home, project_cache
 from ..runtime.sandbox import launch
 from ..runtime.sandbox_profile import SandboxUnavailable
 from .catalog import LanguageServer, installed_command, project_of, servers_for
@@ -168,8 +168,9 @@ def _start_in_sandbox(server: LanguageServer, command: list[str], project: Path,
     scratch = private_directory("wright-language-")
     try:
         cache = project_cache(workspace)
+        home = None
         if cache is not None:
-            link_into_home(scratch, cache)
+            home = command_home(cache)
             add_installed(cache, rust=(project / "Cargo.toml").is_file())
         cwd = ExecutionPath("local", str(project))
         grant = InvocationGrant(
@@ -181,7 +182,7 @@ def _start_in_sandbox(server: LanguageServer, command: list[str], project: Path,
         values = [f"{name}={value.replace('${CLAUDE_PROJECT_DIR}', str(workspace))}" for name, value in server.env.items()]
         command = ["env", *values, f"CLAUDE_PROJECT_DIR={workspace}", *command] if server.env else command
         line = f"exec {shlex.join(command)} 2>{shlex.quote(str(scratch / 'stderr.log'))}"
-        process, _lease = launch(line, grant, scratch, scratch / "cwd", cache=cache, interactive=True)
+        process, _lease = launch(line, grant, scratch, scratch / "cwd", cache=cache, home=home, interactive=True)
     except BaseException:
         shutil.rmtree(scratch, ignore_errors=True)
         raise

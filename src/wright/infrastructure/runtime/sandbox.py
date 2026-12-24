@@ -415,12 +415,16 @@ def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
 _MACOS_SHIMS = Path(__file__).with_name("macos_shims")
 
 
-def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
+def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None = None) -> dict[str, str]:
     env = clean_environment()
     temporary = temporary or str(scratch)
     # Homebrew git reads <prefix>/etc/gitconfig, which can hold credentials or name programs to run.
     env.update(tool_environment() if SHELL_READS_OPENLY else {})
-    env.update(HOME=str(scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
+    env.update(HOME=str(home or scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
+    if home is not None:
+        # What an earlier command installed there; the user's own programs come first.
+        installed = (str(home / folder) for folder in (".local/bin", ".cargo/bin", "go/bin"))
+        env["PATH"] = os.pathsep.join((env.get("PATH") or os.defpath, *installed))
     if sys.platform == "darwin":
         env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
     return env
@@ -429,31 +433,32 @@ def _sandbox_environment(scratch: Path, temporary: str = "") -> dict[str, str]:
 def launch(
     command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, *,
     egress: EgressDecider | None = None, egress_setting: str = "proxy",
-    local_servers: bool = False, cache: Path | None = None, interactive: bool = False,
+    local_servers: bool = False, cache: Path | None = None, home: Path | None = None, interactive: bool = False,
 ):
     """Start the command; returns ``(process, egress lease or None)``.
 
     In proxy mode the command reaches the network only through a lease that
     ``egress`` decides for; without a decider it runs offline. ``local_servers``
     opens localhost on macOS; on Linux a command has a localhost of its own.
+    ``home`` is the command's home folder, inside ``cache``; without one it is ``scratch``.
     An ``interactive`` command has a pipe as its input and never gets the network.
     """
     if interactive:
         if sys.platform == "win32" or grant.network_enabled or egress is not None:
             raise SandboxUnavailable("An interactive command runs offline, on macOS or Linux")
-        return _spawn_offline(command, grant, scratch, cwd_file, cache, interactive=True), None
+        return _spawn_offline(command, grant, scratch, cwd_file, cache, home, interactive=True), None
     if grant.listen_ports and egress_mode(egress_setting) != "proxy":
         raise SandboxUnavailable("Listening on a port needs macOS or Linux and the sandbox.egress setting at its default")
     if sys.platform == "win32":
         from .windows_sandbox import launch as windows_launch
         return windows_launch(command, grant, scratch, cwd_file), None
     if egress_mode(egress_setting) == "proxy":
-        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers, cache)
+        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers, cache, home)
     argv = (
         macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
         if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file, cache=cache)
     )
-    env = _sandbox_environment(scratch, grant.temporary)
+    env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "linux" and not grant.network_enabled:
         filter_file = scratch / "socket-filter.bpf"
         filter_file.write_bytes(offline_socket_filter())
@@ -463,9 +468,9 @@ def launch(
     return _spawn(argv, grant.cwd.value, env), None
 
 
-def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, cache: Path | None, *,
-                   interactive: bool = False):
-    env = _sandbox_environment(scratch, grant.temporary)
+def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, cache: Path | None,
+                   home: Path | None, *, interactive: bool = False):
+    env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "darwin":
         argv = macos_argv(command, grant, scratch, cwd_file, cache=cache)
         return _spawn(argv, grant.cwd.value, env, interactive=interactive)
@@ -480,11 +485,12 @@ def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file
 
 
 def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-                        decider: EgressDecider | None, local_servers: bool = False, cache: Path | None = None):
+                        decider: EgressDecider | None, local_servers: bool = False, cache: Path | None = None,
+                        home: Path | None = None):
     # In proxy mode ``network_enabled`` only tells the decider that the command
     # was approved for every public host; the sandbox itself never opens up.
     grant = replace(grant, network_enabled=False)
-    env = _sandbox_environment(scratch, grant.temporary)
+    env = _sandbox_environment(scratch, grant.temporary, home)
     lease = None
     if grant.listen_ports and decider is None:
         raise SandboxUnavailable("Listening on a port is off while the sandbox network is denied")
@@ -501,7 +507,7 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
             return _spawn(argv, grant.cwd.value, env), lease
         if decider is None:
             # Offline: the same launcher and confinement, with nothing behind the bridge.
-            return _spawn_offline(command, grant, scratch, cwd_file, cache), None
+            return _spawn_offline(command, grant, scratch, cwd_file, cache, home), None
         bridge = scratch / "egress"
         bridge.mkdir(mode=0o700)
         filter_path = bridge / "socket-filter.bpf"

@@ -1,9 +1,11 @@
-"""Downloads that a project's sandboxed commands keep for the next one.
+"""The home folder and the downloads that a project's sandboxed commands keep for the next one.
 
-Every sandboxed command has a home folder of its own that ends with it, so npm,
-uv and the like would fetch everything again each time. The folders in which
-such tools keep downloads lead to one folder per project instead. Projects do
-not share it: whatever a command leaves there may be run by later ones.
+Sandboxed commands do not get the user's home folder. Theirs has the same path
+every time, because tools write down where they keep things: compilers in their
+module caches, pnpm in ``node_modules``, uv in the links of an environment. The
+folders for downloads lead to folders of their own, so that they can be emptied
+one by one. Projects share none of it: whatever a command leaves there may be
+run by later ones.
 
 Commands can write to that folder, so nothing in it can be trusted to be what
 Wright put there. Wright itself only goes into it through ``_folder``, which
@@ -13,13 +15,15 @@ follows no links.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -32,6 +36,10 @@ _RECENT_SECONDS = 24 * 3600
 _PRUNE_EVERY = 6 * 3600
 _REMOVING = ".removing-"
 _ADDED = "added"
+_HOME = "home"
+# Less than this in a home folder is not worth taking it from a command that runs.
+_SMALL_HOME = 50 * 1024**2
+_FOLDERS_BY_DESCRIPTOR = os.open in os.supports_dir_fd
 _FOLDER_FLAGS = getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 # Folder in a command's home -> its name in the project's cache. Only folders of
@@ -73,18 +81,60 @@ def project_cache(project: Path, *, limit_gb: int = 0) -> Path | None:
     return path
 
 
-def link_into_home(home: Path, cache: Path) -> None:
-    """Make the folders of downloads in a command's new home lead to the project's cache."""
+def command_home(cache: Path, credentials: Iterable[Path] = ()) -> Path | None:
+    """The home folder of the project's commands; None when a command put something else there.
+
+    Commands that may read some of the user's credentials have another one: it
+    has links to them, over which every other command would stumble.
+    """
+    names = sorted(str(path) for path in credentials)
+    name = f"{_HOME}-{sha256(chr(0).join(names).encode()).hexdigest()[:8]}" if names else _HOME
+    try:
+        with _folder(cache, (name,)):
+            pass
+    except OSError:
+        return None
+    _link_downloads(cache / name, cache)
+    return cache / name
+
+
+def put_settings(home: Path, name: str, text: str, *, replaces: re.Pattern[str]) -> None:
+    """Write a small file in a command's home, unless a command has made it something else than ``replaces``."""
+    if not _FOLDERS_BY_DESCRIPTOR:
+        (home / name).write_text(text, encoding="utf-8")  # the home is new there
+        return
+    try:
+        with _folder(home, ()) as folder:
+            try:
+                descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
+            except FileNotFoundError:
+                pass
+            else:
+                with os.fdopen(descriptor, "rb") as file:
+                    found = file.read(10_000).decode("utf-8", errors="replace")
+                if found == text or not replaces.fullmatch(found):
+                    return
+            new = f".{name}-{uuid4().hex}"
+            descriptor = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=folder)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+                file.write(text)
+            os.replace(new, name, src_dir_fd=folder, dst_dir_fd=folder)
+    except OSError:
+        # A command left a link or a folder in its place.
+        return
+
+
+def _link_downloads(home: Path, cache: Path) -> None:
     for name, kept in _KEPT.items():
         try:
             with _folder(cache, (kept,)):
                 pass
+            *parents, last = Path(name).parts
+            with _folder(home, tuple(parents)) as folder:
+                _replace_link(folder, last, cache / kept)
         except OSError:
             # A command put something else there; this folder is not kept then.
             continue
-        link = home / name
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(cache / kept, target_is_directory=True)
 
 
 def place_link(home: Path, cache: Path | None, name: str, target: Path) -> None:
@@ -266,7 +316,7 @@ def _shrink(caches: dict[Path, float], limit: int, recent: float) -> None:
     for (cache, name), (size, changed) in sorted(parts.items(), key=lambda item: item[1][1]):
         if total <= limit or changed >= recent:
             break
-        if name == _ADDED or not size:
+        if name == _ADDED or size <= (_SMALL_HOME if name.startswith(_HOME) else 0):
             continue
         _remove(cache / name)
         if name == "cargo":
@@ -321,4 +371,4 @@ def _remove(path: Path) -> None:
     remove_tree(away)
 
 
-__all__ = ["add_installed", "caches_dir", "link_into_home", "place_link", "project_cache", "prune"]
+__all__ = ["add_installed", "caches_dir", "command_home", "place_link", "project_cache", "prune", "put_settings"]

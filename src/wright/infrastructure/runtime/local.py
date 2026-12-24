@@ -566,19 +566,14 @@ class LocalExecutionBackend:
                 from .host import launch as host_launch
                 process = host_launch(command, grant, scratch, cwd_path)
             else:
-                from .command_cache import add_installed, link_into_home, project_cache
+                from .command_cache import add_installed, project_cache
                 from .sandbox import launch as sandbox_launch
-                from .sandbox_profile import (
-                    link_authorized_credentials,
-                    write_git_identity,
-                )
-                write_git_identity(scratch, Path(cwd.value))
+                from .sandbox_profile import make_home
                 cache = project_cache(Path(grant.project or grant.origin or cwd.value), limit_gb=self._cache_limit_gb())
                 if cache is not None:
-                    link_into_home(scratch, cache)
                     rust = "cargo" in command or any(Path(folder, "Cargo.toml").is_file() for folder in (cwd.value, grant.origin or cwd.value))
                     add_installed(cache, rust=rust)
-                link_authorized_credentials(scratch, grant, cache)
+                home = make_home(scratch, cache, grant, Path(cwd.value))
                 local_servers = self._local_servers()
                 if self._network_policy() not in {"ask", "allow"}:
                     local_servers = False
@@ -586,7 +581,7 @@ class LocalExecutionBackend:
                     egress = None
                 process, lease = sandbox_launch(
                     command, grant, scratch, cwd_path, egress=egress, egress_setting=self._egress_setting(),
-                    local_servers=local_servers, cache=cache,
+                    local_servers=local_servers, cache=cache, home=home,
                 )
         except Exception:
             shutil.rmtree(scratch)

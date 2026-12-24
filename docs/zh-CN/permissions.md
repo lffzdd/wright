@@ -77,7 +77,7 @@ GitHub、GitLab、Bitbucket、Codeberg 或 Gitee 的仓库链接对整个仓库�
 
 只有你输入的链接才算，附件、网页和 Agent 写出的链接都不算；粘贴进来的文字会当成你写的。拒绝和询问规则优先。
 
-npm、uv、Cargo、Go 等工具下载的内容会留给同一项目后面的命令，放在 `~/.wright/caches`，不会改动你自己的缓存。一个项目的下载一个月没用就会删除。全部合计超过 10 GB 时，先删最久没用的部分。用 `/settings set sandbox.cache_limit_gb 20` 调整，设为 `0` 则不限制。你也可以随时删掉这个文件夹。Windows 上不保留。
+npm、uv、Cargo、Go 等工具下载的内容会留给同一项目后面的命令，放在 `~/.wright/caches`，不会改动你自己的缓存。这些工具写进 home 的设置，以及用 `uv tool install`、`cargo install`、`go install` 装的程序也留在那里：沙箱里的命令用的不是你的 home，而是每个项目各有一个。一个项目的下载一个月没用就会删除。全部合计超过 10 GB 时，先删最久没用的部分。用 `/settings set sandbox.cache_limit_gb 20` 调整，设为 `0` 则不限制。你也可以随时删掉这个文件夹。Windows 上不保留。
 
 每个会话有自己的临时文件夹，写入时不询问，文件在多条命令之间保留。会话也可以写 `/tmp`，其他程序同样会把文件放在那里；不想开放的话，关闭**设置 → 权限 → 共用的 /tmp**。
 

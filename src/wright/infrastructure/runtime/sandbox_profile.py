@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ from ...domain.policy.permission.credentials import (
     is_env_file,
 )
 from ...domain.policy.permission.types import InvocationGrant
-from .command_cache import place_link
+from .command_cache import command_home, place_link, put_settings
 
 
 class SandboxUnavailable(RuntimeError):
@@ -36,8 +37,12 @@ def clean_environment() -> dict[str, str]:
             "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
 
 
+# What Wright wrote before; with more settings than these, the file is a command's own.
+_ONLY_IDENTITY = re.compile(r"\[user\]\n(?:\t(?:name|email) = .*\n)*")
+
+
 def write_git_identity(home: Path, cwd: Path) -> None:
-    """Give a sandboxed command's temporary home the name and email for commits.
+    """Give a sandboxed command's home the name and email for commits.
 
     Nothing else of the user's Git configuration goes along: it can hold
     credentials and name programs that Git would run.
@@ -63,7 +68,7 @@ def write_git_identity(home: Path, cwd: Path) -> None:
         if value.isprintable() and not set(value) & {'"', "\\"}
     ]
     if lines:
-        (home / ".gitconfig").write_text("\n".join(["[user]", *lines, ""]), encoding="utf-8")
+        put_settings(home, ".gitconfig", "\n".join(["[user]", *lines, ""]), replaces=_ONLY_IDENTITY)
 
 
 # Where version managers keep the Pythons and Nodes they install. Each holds
@@ -203,18 +208,28 @@ def authorized_files(grant: InvocationGrant) -> tuple[Path, ...]:
     return tuple(path for path in paths if path.is_file() and resolved(path) == path)
 
 
-def link_authorized_credentials(scratch: Path, grant: InvocationGrant, cache: Path | None = None) -> None:
-    """Show credentials the user authorized where tools look for them: in a command's own home folder."""
+def authorized_credentials(grant: InvocationGrant) -> dict[str, Path]:
+    """Credentials the user authorized, by where tools look for them in a home folder."""
     if not SHELL_READS_OPENLY:
-        return
-    home = Path.home()
+        return {}
     opened = closed_places(grant).opened
+    found = {}
     for name in credentials_in_home():
-        place = home / name
-        real = resolved(place)
+        real = resolved(Path.home() / name)
         for path in sorted(path for path in opened if _inside(path, (real,))):
             if path.exists():
-                place_link(scratch, cache, str(Path(name) / path.relative_to(real)), path)
+                found[str(Path(name) / path.relative_to(real))] = path
+    return found
+
+
+def make_home(scratch: Path, cache: Path | None, grant: InvocationGrant, cwd: Path) -> Path:
+    """The command's home folder with what the user's own offers it; in ``scratch`` when nothing is kept."""
+    credentials = authorized_credentials(grant)
+    home = (command_home(cache, credentials.values()) if cache is not None else None) or scratch
+    write_git_identity(home, cwd)
+    for name, path in credentials.items():
+        place_link(home, cache, name, path)
+    return home
 
 
 # Bubblewrap hides files, not names, so ``.env`` files have to be found first.
