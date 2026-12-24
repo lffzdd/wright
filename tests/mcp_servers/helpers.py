@@ -88,16 +88,24 @@ def web_server(kind: str, port: int, *faults: str):
     """An HTTP or SSE server in its own process; yields the process so a test can kill it."""
     process = subprocess.Popen([sys.executable, str(SERVER), f"--{kind}", str(port), *faults])
     try:
-        def listening() -> bool:
-            with socket.socket() as probe:
-                probe.settimeout(0.2)
-                return probe.connect_ex(("127.0.0.1", port)) == 0
-
-        assert until(listening, 15), "the test server did not start"
+        assert until(lambda: listening(port), 15), "the test server did not start"
         yield process
     finally:
         process.kill()
         process.wait()
+
+
+def listening(port: int) -> bool:
+    with socket.socket() as probe:
+        probe.settimeout(0.2)
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+def kill_server(process, port: int) -> None:
+    """Return once the port is closed. In a Windows venv ``process`` is a launcher that ends before the server does."""
+    process.kill()
+    process.wait()
+    assert until(lambda: not listening(port), 15), "the killed server still answers"
 
 
 def free_port() -> int:

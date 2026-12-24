@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.server
+import logging
 import threading
 import time
 from dataclasses import replace
@@ -13,6 +14,7 @@ from tests.mcp_servers.helpers import (
     alive,
     call,
     free_port,
+    kill_server,
     local,
     pids,
     remote,
@@ -60,29 +62,33 @@ def test_a_remote_server_that_dies_mid_call_and_returns(kind):
             assert call(manager, "s__echo", {"text": "back"}).data["content"] == "back"
 
 
-def test_a_restarted_http_server_is_found_again_without_a_failed_call():
+def test_a_restarted_http_server_is_found_again_without_a_failed_call(caplog):
+    caplog.set_level(logging.DEBUG, logger="httpcore")  # shown when it fails: which request, on which connection
     port = free_port()
     with running_after("http", port) as (manager, process):
-        process.kill()
-        process.wait()
+        kill_server(process, port)
         with web_server("http", port):
-            assert call(manager, "s__echo", {"text": "same"}).data["content"] == "same"
+            again = call(manager, "s__echo", {"text": "same"})
+            assert again.ok, again.err
+            assert again.data["content"] == "same"
 
 
-def test_a_closed_connection_is_not_used_again(monkeypatch):
+def test_a_closed_connection_is_not_used_again(monkeypatch, caplog):
     """Windows does not say that the other side closed an idle connection; a request sent on it fails."""
     from httpcore._backends.anyio import AnyIOStream
 
+    caplog.set_level(logging.DEBUG, logger="httpcore")
     known = AnyIOStream.get_extra_info
     monkeypatch.setattr(
         AnyIOStream, "get_extra_info", lambda self, info: False if info == "is_readable" else known(self, info),
     )
     port = free_port()
     with running_after("http", port, "--json") as (manager, process):
-        process.kill()
-        process.wait()
+        kill_server(process, port)
         with web_server("http", port, "--json"):
-            assert call(manager, "s__echo", {"text": "same"}).data["content"] == "same"
+            again = call(manager, "s__echo", {"text": "same"})
+            assert again.ok, again.err
+            assert again.data["content"] == "same"
 
 
 def running_after(kind, port, *faults):
