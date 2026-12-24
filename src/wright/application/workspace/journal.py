@@ -195,6 +195,8 @@ class SessionChangeJournal:
             git_head = self._git_head()
             changes: list[dict[str, Any]] = []
             for path, raw in sorted(heads.items()):
+                if _back_as_it_was(raw):
+                    continue
                 info = current.get(path) or self._read_path(path)
                 head = _head_from_dict(path, raw)
                 live = disposition(head, current_sha256=info.get("sha256"), exists=bool(info.get("exists")))
@@ -219,8 +221,6 @@ class SessionChangeJournal:
                     reason = "This task spans a commit; its original undo snapshot is historical."
                 elif unknown_commit_base:
                     reason = "This older task has no recorded Git baseline; its historical undo cannot be verified."
-                elif raw.get("before_sha256") == raw.get("after_sha256") and raw.get("before_mode") == raw.get("after_mode"):
-                    reason = "This task has no remaining byte changes."
                 changes.append({
                     **raw, "path": path, "state": live,
                     "current_sha256": info.get("sha256"),
@@ -920,6 +920,14 @@ def _block_half_renames(rows: list[dict[str, Any]]) -> None:
         for row in (row for pair in half for row in pair):
             row["reason"] = row["reason"] or "The other path of this rename cannot be restored."
             row["action"] = "blocked"
+
+
+def _back_as_it_was(raw: dict[str, Any]) -> bool:
+    """The task changed the file and later changed it back, so there is nothing to review or undo."""
+    return (
+        raw.get("before_sha256") == raw.get("after_sha256") and raw.get("before_mode") == raw.get("after_mode")
+        and not raw.get("uncertain") and not raw.get("ownership_conflict")
+    )
 
 
 def _annotate_renames(changes: list[dict[str, Any]]) -> None:

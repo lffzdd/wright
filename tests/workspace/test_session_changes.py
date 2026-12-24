@@ -55,6 +55,17 @@ def service(session):
     return SimpleNamespace(runtime=runtime, session_id=session.session_id, summary=lambda: {"execution": "idle"})
 
 
+def test_a_file_changed_back_is_no_longer_listed(workspace):
+    root, _, journal = workspace
+    before = (root / "a.txt").read_text()
+    edit(journal, root, text="bumped\n")
+    assert [item["path"] for item in journal.projection()["changes"]] == ["a.txt"]
+    edit(journal, root, text=before, call="undo")
+    assert journal.projection()["changes"] == []
+    edit(journal, root, text="again\n", call="later")
+    assert [item["path"] for item in journal.projection()["changes"]] == ["a.txt"]
+
+
 def test_session_diff_uses_task_before_not_head_and_undo_preserves_index(workspace):
     root, _, journal = workspace
     (root / "a.txt").chmod(0o755)
