@@ -126,6 +126,7 @@ class ConsoleRenderer(Renderer):
         # When the turn in progress started, on the monotonic clock. None between turns.
         self._turn_started: float | None = None
         self._stopping = False
+        self._stopped_usage = ""
 
     @contextmanager
     def _change(self) -> Iterator[None]:
@@ -322,9 +323,12 @@ class ConsoleRenderer(Renderer):
             self._settle()
             self._turn_started = None
             self._stopping = False
+            usage, self._stopped_usage = self._stopped_usage, ""
             if outcome == "cancelled":
                 self._console.print()
                 self._console.print(t("turn.stopped"), style="yellow", markup=False)
+            if usage:
+                self._console.print(usage, style="dim", markup=False)
 
     def on_waiting(self, reason: str) -> None:
         self.on_system_notice(t("cli.once.waiting", reason=reason))
@@ -413,8 +417,12 @@ class ConsoleRenderer(Renderer):
             self._settle()
             started = self._turn_started
             seconds = None if started is None else time.monotonic() - started
+            line = usage_line(total_tokens, seconds)
+            if self._stopping:
+                self._stopped_usage = line  # told after the word that the turn stopped
+                return
             self._console.print()
-            self._console.print(usage_line(total_tokens, seconds), style="dim", markup=False)
+            self._console.print(line, style="dim", markup=False)
 
     def on_context_compact(
         self,

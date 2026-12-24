@@ -71,6 +71,13 @@ def test_a_stopped_answer_is_printed_once_and_the_end_is_told(turn):
     assert turn.shown() == ""
 
 
+def test_a_stopped_turn_tells_its_cost_after_the_word_that_it_stopped(turn):
+    turn.renderer.show_stopping()
+    turn.publish("usage.task", {"prompt_tokens": 20_000, "completion_tokens": 500, "total_tokens": 20_500}, turn_id="t")
+    turn.publish("turn.cancelled", {}, turn_id="t")
+    assert turn.printed().split("\n") == ["", "Stopped.", "0s  ·  20.5k tokens", ""]
+
+
 def test_a_turn_has_one_line_on_its_cost(turn):
     turn.publish("usage.request", {"prompt_tokens": None, "completion_tokens": None, "total_tokens": None}, turn_id="t")
     assert turn.printed() == ""
