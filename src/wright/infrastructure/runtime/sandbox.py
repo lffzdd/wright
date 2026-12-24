@@ -427,6 +427,8 @@ def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None =
         env["PATH"] = os.pathsep.join((env.get("PATH") or os.defpath, *installed))
     if sys.platform == "darwin":
         env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
+        # A sandboxed command cannot open a window. matplotlib would try to, and abort, even to save a file.
+        env["MPLBACKEND"] = "Agg"
     return env
 
 

@@ -307,3 +307,8 @@ def test_swift_leaves_its_own_sandbox_out(tmp_path, monkeypatch, arguments, pass
     monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
     missing = subprocess.run([found, "build"], env=sandbox._sandbox_environment(tmp_path), capture_output=True, text=True)
     assert (missing.returncode, missing.stderr) == (127, "swift: command not found\n")
+
+
+def test_plots_are_drawn_without_a_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert sandbox._sandbox_environment(tmp_path)["MPLBACKEND"] == "Agg"
