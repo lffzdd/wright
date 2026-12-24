@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import socket
+import time
 from collections.abc import Callable
 
 from ...core.lazy_import import lazy_module
@@ -93,6 +94,10 @@ def ensure_public_destination(host: str, port: int, *, resolver: Resolver = reso
         )
 
 
+# Long enough for a proxy or a server that is just starting.
+_RETRY_SECONDS = 0.5
+
+
 class AuthorizedNetwork:
     def __init__(self, grant: InvocationGrant, *, validator: Callable[[], None] | None = None, transport=None,
                  resolver: Resolver | None = None):
@@ -130,4 +135,9 @@ class AuthorizedNetwork:
             ensure_public_destination(parsed.host, parsed.port or (443 if parsed.scheme == 'https' else 80),
                                       resolver=self._resolver)
         send = self._transport or httpx.request
-        return send(method, url, params=params, follow_redirects=False, **kwargs)
+        try:
+            return send(method, url, params=params, follow_redirects=False, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # No connection means nothing was sent, so once more is safe for any method.
+            time.sleep(_RETRY_SECONDS)
+            return send(method, url, params=params, follow_redirects=False, **kwargs)
