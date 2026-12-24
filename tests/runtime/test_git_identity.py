@@ -65,7 +65,9 @@ def test_without_a_usable_identity_nothing_is_written(user, temporary, tmp_path,
 
 def test_git_in_a_command_trusts_the_repositories_of_the_user(tmp_path):
     # Git's own switch for its tests: every folder counts as somebody else's.
+    # The machine may trust all folders already, as GitHub's runners do.
     env = {**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_COUNT": "1",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
            "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "kept"}
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
 
