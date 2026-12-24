@@ -147,7 +147,9 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
   const totals = summarizeUsage(usage);
   const currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
   const integer = new Intl.NumberFormat();
-  const delta = usage.comparison?.delta_pct ?? null;
+  const change = usage.comparison?.delta_pct ?? null;
+  // Compared with a month of next to nothing, a percentage says nothing.
+  const delta = change !== null && change < 1000 ? change : null;
   const deltaLabel = delta === null ? "" : tr("web.settings.usage_vs_last_month", {
     delta: `${delta > 0 ? "+" : ""}${Math.round(delta)}%`,
   });
