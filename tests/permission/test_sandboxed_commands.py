@@ -59,10 +59,14 @@ def test_the_shipped_mode_and_a_file_that_names_none():
     assert PermissionSettings.from_dict({"version": 2}).mode == "default"
 
 
+# PowerShell commands are not taken apart, so there every ``rm`` is a question.
+_DELETES = "ask" if sys.platform == "win32" else "allow"
+
+
 @pytest.mark.parametrize(("command", "decision"), [
     ("make build", "allow"),
-    ("rm -rf build", "allow"),
-    ("make && rm -rf build", "allow"),
+    ("rm -rf build", _DELETES),
+    ("make && rm -rf build", _DELETES),
     ("sudo make install", "ask"),
     ("git push origin main", "ask"),
     ("rm -rf /", "deny"),
