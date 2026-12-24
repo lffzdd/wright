@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
-from rich.console import Console, Group
+from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.json import JSON as RichJSON
 from rich.live import Live
 from rich.markdown import Markdown
@@ -19,10 +19,10 @@ from rich.panel import Panel
 from rich.rule import Rule
 from rich.text import Text
 
+from ...domain.model.session.user_command import is_user_command_id
 from ...domain.model.tool import ToolCall
 from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
-from ..rendering.diff import caused_errors_text, diff_text
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import (
     answer_text,
@@ -30,13 +30,30 @@ from ..rendering.permission import (
     choice_text,
     request_rows,
 )
+from ..rendering.tool import ICONS, Outcome, call_subject, outcome, shorten, shown_call
 
 
 def _tool_error(result: dict) -> str:
     return tool_error_text(result, fallback=str(result.get("err") or t("error.unknown")))
 
 
-_COMMAND_OUTPUT_LINES = 24
+_LIVE_OUTPUT_LINES = 15
+_OUTPUT_LINES = 15
+_CHANGE_LINES = 80
+# What the person ran with ``!`` is what they want to read.
+_OWN_OUTPUT_LINES = 500
+
+
+class _Under:
+    """Text that belongs to the line above it. Unlike ``Padding``, it leaves no blanks behind the text to be copied."""
+
+    def __init__(self, text: Text) -> None:
+        self._text = text
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        for line in self._text.wrap(console, max(10, options.max_width - 4)):
+            line.rstrip()
+            yield Text.assemble("    ", line)
 
 
 @dataclass
@@ -115,56 +132,38 @@ class ConsoleRenderer(Renderer):
         )
         return Text(prefixed, style="dim white")
 
-    def _tool_panel(self, block: _LiveTool) -> Panel:
-        name = _tool_call_name(block.call)
-        if block.result is None:
-            arguments = getattr(block.call, "arguments", None)
-            if arguments is None and isinstance(block.call, dict):
-                arguments = block.call.get("arguments")
-            body: Any = (
-                Text(t("tool.no_arguments"), style="dim italic")
-                if not arguments
-                else self._json_body(arguments)
-            )
-            if block.output:
-                lines = block.output.splitlines()
-                clipped = lines[-_COMMAND_OUTPUT_LINES:]
-                prefix = "" if len(lines) <= _COMMAND_OUTPUT_LINES else "…\n"
-                body = Group(body, Text(prefix + "\n".join(clipped), style="dim"))
-            phase = block.phase.replace("_", " ")
-            return Panel(
-                body,
-                title=f"[bold]🔧 {name} · {phase}[/bold]",
-                title_align="left",
-                border_style="yellow",
-                padding=(0, 1),
-            )
-        if block.result.get("ok"):
-            display = block.result.get("display")
-            if isinstance(display, dict) and isinstance(display.get("diff"), str):
-                body = (
-                    diff_text(display["diff"])
-                    if display["diff"].strip()
-                    else Text("(no changes)", style="dim italic")
-                )
-                if caused := caused_errors_text(block.result.get("data")):
-                    body = Group(body, Text(caused, style="red"))
-            else:
-                body = self._json_body(block.result.get("data"))
-            return Panel(
-                body,
-                title=f"[bold]✅ {name}[/bold]",
-                title_align="left",
-                border_style="green",
-                padding=(0, 1),
-            )
-        return Panel(
-            Text(_tool_error(block.result), style="red"),
-            title=f"[bold]❌ {name}[/bold]",
-            title_align="left",
-            border_style="red",
-            padding=(0, 1),
-        )
+    def _tool_card(self, block: _LiveTool) -> Any:
+        """One line on what was done and what came of it, and below it what a reader needs at once."""
+        name, arguments = shown_call(_tool_call_name(block.call), _tool_call_arguments(block.call))
+        done = block.result is not None
+        ok = done and bool(block.result.get("ok"))
+        phase = block.phase if not done else "done" if ok else "error"
+        color = {"done": "green", "error": "red"}.get(phase, "yellow")
+        title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (name, "bold"))
+        # The whole command: nothing here can be opened to read the rest of it.
+        room = self._console.width * (3 if name == "shell" else 1) - len(name) - 20
+        if subject := call_subject(name, arguments, max(20, room)):
+            title.append(f" · {subject}")
+
+        result = Outcome()
+        if ok or (done and name == "shell"):
+            result = outcome(name, block.result.get("data"), block.result.get("display"))
+        if result.summary and ok:
+            title.append(f" · {result.summary}", style="dim")
+        parts: list[Any] = [title]
+        own = is_user_command_id(str(getattr(block.call, "id", "") or ""))
+        if not done and block.output:
+            parts.append(_Under(shorten(Text(block.output, style="dim"), _LIVE_OUTPUT_LINES, from_end=True)))
+        elif result.detail.plain.strip() and not result.quiet:
+            changed = isinstance(block.result.get("display"), dict) and "diff" in block.result["display"]
+            limit = _OWN_OUTPUT_LINES if own else _CHANGE_LINES if changed else _OUTPUT_LINES
+            shown = shorten(result.detail, limit, from_end=result.from_end)
+            if not own and not changed:
+                shown.stylize("dim")
+            parts.append(_Under(shown))
+        if done and not ok:
+            parts.append(_Under(Text(_tool_error(block.result), style="red")))
+        return Group(*parts)
 
     def _current_renderable(self, *, settled: bool) -> Any:
         parts: list[Any] = []
@@ -177,7 +176,7 @@ class ConsoleRenderer(Renderer):
             parts.append(Text(t("tool.answer"), style="bold dim white"))
             parts.append(self._draft_text(self._content))
         for block in self._tools:
-            parts.append(self._tool_panel(block))
+            parts.append(self._tool_card(block))
         if self._usage_line:
             parts.append(Text.from_markup(self._usage_line))
         if not parts:
@@ -733,6 +732,10 @@ class ConsoleRenderer(Renderer):
                 _render_to(self._console)
         else:
             _render_to(self._console)
+
+
+def _tool_call_arguments(tool_call) -> Any:
+    return tool_call.get("arguments") if isinstance(tool_call, dict) else getattr(tool_call, "arguments", None)
 
 
 def _tool_call_name(tool_call) -> str:

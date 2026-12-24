@@ -11,9 +11,9 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..i18n import present, t, tool_error_text
 from ..rendering.permission import answer_text, arrange_choices, shell_note_code
+from ..rendering.tool import shown_call
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
@@ -56,16 +56,6 @@ def fenced(text: str) -> str:
     longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
     fence = "`" * max(3, longest + 1)
     return f"{fence}\n{text.rstrip()}\n{fence}"
-
-
-def shown_call(name: str, arguments: Any) -> tuple[str, Json]:
-    """The tool a call runs: ``call_tool`` only wraps another one."""
-    arguments = arguments if isinstance(arguments, dict) else {}
-    inner = arguments.get("name")
-    if name == CALL_TOOL and isinstance(inner, str) and inner.strip():
-        nested = arguments.get("arguments")
-        return canonical_tool_name(inner.strip()), nested if isinstance(nested, dict) else {}
-    return canonical_tool_name(name), arguments
 
 
 def tool_title(name: str, arguments: Json) -> str:

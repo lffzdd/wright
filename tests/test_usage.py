@@ -140,9 +140,7 @@ def test_console_tool_card_settles_once():
     assert output.getvalue() == ""
     renderer.on_tool_result(call, ToolResult.success({"entries": [{"name": "a.py"}]}))
     text = output.getvalue()
-    assert "ls" in text
-    assert "🔧" not in text
-    assert "╭" in text or "┌" in text  # older Windows consoles get square corners
+    assert text.split("\n")[1:] == ["✓ ls · . · 1 entry", ""]
 
 
 def test_console_panels_final_answer_when_nothing_was_streamed():
