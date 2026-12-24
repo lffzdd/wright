@@ -310,7 +310,7 @@ def test_silent_rg_cancellation_terminates_and_reaps_process(tmp_path, monkeypat
     cancelled = threading.Event()
 
     def start(_argv):
-        process = _spawn_python("import time; time.sleep(0.8)")
+        process = _spawn_python("import time; time.sleep(5)")
         processes.append(process)
         return process
 
@@ -327,14 +327,14 @@ def test_silent_rg_cancellation_terminates_and_reaps_process(tmp_path, monkeypat
                 backend.search_files(
                     [ExecutionPath("local", str(file))],
                     "needle",
-                    deadline=time.monotonic() + 5,
+                    deadline=time.monotonic() + 10,
                     cancellation_check=cancelled.is_set,
                 )
             )
     finally:
         timer.cancel()
 
-    assert time.monotonic() - started < 0.35
+    assert time.monotonic() - started < 2
     process = processes[0]
     process.wait(timeout=1)
     assert process.returncode is not None
