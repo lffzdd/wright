@@ -1,11 +1,14 @@
 """A language server for tests. A line ``BAD x`` is an error, and so is ``need x`` unless an open file has ``have x``.
 
 Arguments choose its manners: ``pull`` answers questions, ``push`` reports on its own,
-``silent`` never reports, ``mute`` does not even answer the first question, ``crash`` ends at the first open file, ``refuse`` does not start.
+``silent`` never reports, ``mute`` does not even answer the first question, ``crash`` ends at the first open file, ``refuse`` does not start,
+``linger`` closes its output but does not end.
 """
 
 import json
+import os
 import sys
+import time
 
 manner = sys.argv[1]
 documents: dict[str, tuple[int, str]] = {}
@@ -46,6 +49,9 @@ while True:
         if manner == "refuse":
             print("no such project", file=sys.stderr)
             break
+        if manner == "linger":
+            os.close(1)
+            time.sleep(60)
         send({"id": number, "result": {"capabilities": {"diagnosticProvider": {}} if manner == "pull" else {}}})
         send({"id": "q1", "method": "workspace/configuration", "params": {"items": [{"section": "python.analysis"}]}})
     elif method in {"textDocument/didOpen", "textDocument/didChange"}:

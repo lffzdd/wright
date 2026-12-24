@@ -46,6 +46,7 @@ class LanguageServers:
         self._failed: dict[_Key, float] = {}
         self._lock = threading.Lock()
         self._sweeper: threading.Timer | None = None
+        self._stopping: list[threading.Thread] = []
 
     def check_edit(
         self, path: Path, before: str | None, after: str, *, workspace: Path, hidden: Iterable[Path] = (),
@@ -97,14 +98,14 @@ class LanguageServers:
             surplus = sorted(self._running, key=lambda item: self._running[item].used_at)[:-_MAX_RUNNING]
             stopped += [self._running.pop(item) for item in surplus]
             self._sweep_later()
-        _stop_in_background(stopped)
+        self._stop_in_background(stopped)
         return running, _FIRST_LIMIT
 
     def _give_up(self, key: _Key) -> None:
         with self._lock:
             self._failed[key] = time.monotonic() + _RETRY_SECONDS
             running = self._running.pop(key, None)
-        _stop_in_background([running] if running is not None else [])
+        self._stop_in_background([running] if running is not None else [])
 
     def _sweep_later(self) -> None:
         if self._sweeper is None and self._running:
@@ -131,6 +132,18 @@ class LanguageServers:
                 self._sweeper = None
         for running in stopped:
             running.stop(grace=0.2)
+        # Their threads end with this process, which would leave the servers running.
+        with self._lock:
+            stopping = list(self._stopping)
+        for thread in stopping:
+            thread.join(3)
+
+    def _stop_in_background(self, servers: list[RunningServer]) -> None:
+        threads = [threading.Thread(target=running.stop, name="wright-language-stop", daemon=True) for running in servers]
+        for thread in threads:
+            thread.start()
+        with self._lock:
+            self._stopping = [thread for thread in self._stopping if thread.is_alive()] + threads
 
 
 def _choose(
@@ -142,11 +155,6 @@ def _choose(
         if project is not None and (command := installed_command(server, project, workspace)) is not None:
             return server, project, command
     return None
-
-
-def _stop_in_background(servers: list[RunningServer]) -> None:
-    for running in servers:
-        threading.Thread(target=running.stop, name="wright-language-stop", daemon=True).start()
 
 
 def _start_in_sandbox(server: LanguageServer, command: list[str], project: Path, workspace: Path) -> tuple[Any, Path]:

@@ -126,6 +126,14 @@ def test_a_server_that_ends_is_not_started_for_every_edit(checker, manner):
 
 
 @posix
+def test_closing_waits_for_a_server_that_is_still_being_stopped(checker):
+    check = checker("linger")
+    assert check.edit("a.py", "BAD\n") == []
+    check.servers.close()
+    assert check.started[0].poll() is not None
+
+
+@posix
 def test_idle_and_surplus_servers_end(checker, monkeypatch):
     monkeypatch.setattr(pool_module, "_MAX_RUNNING", 1)
     check = checker("pull")
