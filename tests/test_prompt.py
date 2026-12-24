@@ -175,3 +175,8 @@ def test_memory_guidance_links_overrides_and_clarifies_language_defaults_once():
     # Ask once; only the user's own added words may change the saved text.
     assert "ask once" in text and "A bare yes or no changes nothing; do not save or ask again." in text
     assert "whole saved text followed by their added words" in text and "Never save the answer alone." in text
+
+
+def test_a_missing_check_tool_is_fetched_only_where_commands_run():
+    assert "not installed, get it without changing the project" in build_system_prompt([_tool("edit"), _tool("shell")])
+    assert "not installed" not in build_system_prompt([_tool("edit"), _tool("read")])

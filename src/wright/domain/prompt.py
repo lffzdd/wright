@@ -131,8 +131,10 @@ def build_system_prompt(
             paragraphs.append(
                 "After changing code, check that it works: run the tests, type checks or "
                 "linters the project has for that code, or run the program itself. If a "
-                "check fails, fix it or report the failure with its output; never call "
-                "work done that you have not checked, and say what you could not check."
+                "check fails, fix it or report the failure with its output. If the tool for it is "
+                "not installed, get it without changing the project, such as uv run --with pytest, "
+                "npx, or a virtual environment in the temporary folder. Never call work done that "
+                "you have not checked, and say what you could not check."
             )
     paragraphs.append(
         "Ask before actions that are hard to undo or reach beyond this workspace, "

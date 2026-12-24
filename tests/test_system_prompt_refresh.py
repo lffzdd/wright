@@ -6,6 +6,8 @@ or with memory turned off, the request must describe what is there now.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.memory_assembly import (
@@ -126,6 +128,19 @@ def test_the_prompt_names_the_environment_and_only_tools_that_exist(tmp_path):
     import subprocess
     subprocess.run(["git", "init", "-q", "-b", "trunk", str(tmp_path)], check=True)
     assert "- Git branch: trunk" in describe_environment(tmp_path)
+
+
+@pytest.mark.parametrize(("programs", "line"), [
+    (["python3", "uv", "node"], "- Installed: python3 (there is no python), uv, node\n"),
+    (["python", "python3"], "- Installed: python, python3\n"),
+    ([], None),
+])
+def test_the_prompt_names_the_programs_that_are_installed(tmp_path, monkeypatch, programs, line):
+    from wright.application.agent import system_prompt
+
+    monkeypatch.setattr(system_prompt.shutil, "which", lambda name: f"/bin/{name}" if name in programs else None)
+    described = system_prompt.describe_environment(tmp_path)
+    assert line in described if line else "Installed" not in described
 
 
 def test_branch_is_read_from_head_in_a_checkout_and_a_linked_worktree(tmp_path):
