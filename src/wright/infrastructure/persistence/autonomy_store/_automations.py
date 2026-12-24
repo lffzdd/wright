@@ -280,6 +280,23 @@ class _AutomationsMixin(_StoreBase):
                 )
             return JobChange(self._job_for_update(job_id), changed=True)
 
+    def run_job_now(self, job_id: str, *, now: float | None = None) -> str:
+        """Queue one run beside the trigger, which stays as it is. A paused or used-up schedule can run too."""
+        now = time.time() if now is None else float(now)
+        with self._write():
+            job = self._job_for_update(job_id)
+            if job.status == "cancelled":
+                raise AutonomyStoreError(f"schedule {job_id} was deleted")
+            if self._has_live_run_locked(job_id):
+                raise AutonomyStoreError("a run of this schedule is already waiting or running")
+            self._conn.execute(
+                "UPDATE automations SET last_run_at = ?, updated_at = ?, workspace_dir = ? WHERE id = ?",
+                (now, now, str(self._directory_of(job)), job_id),
+            )
+            return self._insert_run_locked(
+                job, scheduled_for=now, trigger_payload={"started_by": "user"}, occurrence_key=f"manual:{now:.6f}", now=now,
+            )
+
     def cancel_job(self, job_id: str, reason: str) -> JobChange:
         now = time.time()
         reason = str(reason)[:1_000]

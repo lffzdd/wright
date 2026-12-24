@@ -376,7 +376,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             changed = project_action(open_autonomy_store, root, schedule_id, action, **body.model_dump())
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if action == "resume":
+        if action in {"resume", "run"}:
             manager.run_schedules(registered_id)
         return changed
 

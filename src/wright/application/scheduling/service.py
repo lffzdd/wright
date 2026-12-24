@@ -83,6 +83,12 @@ class SchedulingService:
         self._wake(result.changed)
         return result
 
+    def run_job_now(self, job_id: str) -> JobRun:
+        self._identity.require(job_id, "schedule")
+        run_id = self._catalog.run_job_now(job_id)
+        self._wake(True)
+        return self._runs.get_run(run_id)
+
     def cancel_job(self, job_id: str, reason: str) -> JobChange:
         self._identity.require(job_id, "schedule")
         result = self._catalog.cancel_job(job_id, reason)

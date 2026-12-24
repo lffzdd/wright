@@ -371,7 +371,7 @@ class _RunsMixin(_StoreBase):
             ) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING""",
             (
-                run_id, automation.id, self.session_id, automation.trigger.type,
+                run_id, automation.id, automation.session_id, automation.trigger.type,
                 _dump(trigger_payload), automation.max_retries,
                 scheduled_for, now, occurrence_key, _dump(automation.run_config),
             ),

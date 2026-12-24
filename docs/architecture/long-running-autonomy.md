@@ -36,6 +36,9 @@ queued → dispatched → running → completed
    └──────────┘ process stopped before Agent started: safe requeue
 ```
 
+页面上的“立即运行”直接插入一条 `queued` 运行，归定义的来源会话，不改触发器、`next_run_at` 和暂停状态；
+已有未结束的运行时拒绝。
+
 定义和运行必须分开：周期定义可以产生很多次运行；暂停定义不应篡改已经完成的历史。
 
 ## Scheduler 与单写者边界

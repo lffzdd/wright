@@ -596,7 +596,36 @@ def test_project_schedules_need_no_session_and_delete_keeps_history(tmp_path: Pa
     retained = act(kept.id, "delete", confirm=True)
     assert (retained["deleted"], retained["retained_for_history"]) == (False, True)
     assert store.get_job(kept.id).status == "cancelled"
+    assert list_project_schedules(open_autonomy_store, project) == []
     assert [run["status"] for run in list_runs(open_autonomy_store, project, kept.id)] == ["cancelled"]
+    store.close()
+
+
+def test_a_schedule_runs_now_whoever_defined_it_and_keeps_its_trigger(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    project.mkdir()
+    # Defined by a session, paused, and asked to run from the page, which has no session.
+    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
+    job = store.create_job(name="nightly", prompt="run", trigger=TriggerSpec(type="interval", every_seconds=3600))
+    before = store.pause_job(job.id).job
+
+    run = project_action(open_autonomy_store, project, job.id, "run")
+    assert (run["status"], run["session_id"], run["trigger_payload"]) == ("queued", "session-a", {"started_by": "user"})
+    assert store.sources_with_work() == ("session-a",)
+    with pytest.raises(ScheduleApiError, match="already waiting or running"):
+        project_action(open_autonomy_store, project, job.id, "run")
+
+    claimed = store.claim_next_run()
+    assert claimed is not None and claimed.id == run["id"]
+    store.start_run(claimed.id)
+    store.finish_run(claimed.id, status="completed", result="ok")
+    after = store.get_job(job.id)
+    assert (after.status, after.next_run_at) == ("paused", before.next_run_at)
+    assert project_action(open_autonomy_store, project, job.id, "run")["id"] != run["id"]
+    project_action(open_autonomy_store, project, job.id, "delete", confirm=True)
+    with pytest.raises(ScheduleApiError, match="deleted"):
+        project_action(open_autonomy_store, project, job.id, "run")
     store.close()
 
 

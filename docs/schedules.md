@@ -7,7 +7,7 @@
 1. Choose the project in the sidebar. Go to **Schedules → New schedule**. No session has to be open.
 2. Enter a name, choose when it runs, such as every hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
 3. Choose **Create schedule**. Keep Wright running. Each run is a new conversation and can use billable model calls.
-4. After the first run, open **History** in the menu of the schedule. It shows what each run answered. Turn off the schedule switch to pause the example.
+4. Choose **Run now** in the menu of the schedule to try it at once. **History** in the same menu shows what each run answered. Turn off the schedule switch to pause the example.
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
 

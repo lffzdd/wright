@@ -238,7 +238,7 @@ describe("workspace panels", () => {
     fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
     expect(screen.queryByLabelText("Run every")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Schedule prompt"), { target: { value: "Look closely" } });
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Look closely" } });
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     await vi.waitFor(() => expect(bodies).toEqual([{ name: "Watch", prompt: "Look closely" }]));
   });
@@ -256,6 +256,24 @@ describe("workspace panels", () => {
     expect(await screen.findByText("Two TODOs are left.")).toBeTruthy();
   });
 
+  it("runs a schedule at once and shows the run", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return { ok: true, statusText: "OK", json: async () => {
+        if (init?.method === "POST") return { id: "r2", status: "queued" };
+        if (String(url).endsWith("/runs")) return [{ id: "r2", status: "queued" }];
+        return [{ id: "j1", name: "Review", prompt: "Look", status: "paused", trigger: { type: "interval", every_seconds: 7200 } }];
+      } };
+    }));
+    render(<SchedulesPage projectId="p" />);
+    await screen.findByText("Review");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Run now" }));
+    expect((await screen.findByRole("list", { name: "History" })).querySelectorAll("li")).toHaveLength(1);
+    expect(calls).toContain("POST /api/v1/workspaces/p/schedules/j1/run");
+  });
+
   it("creates a schedule with an interval in hours", async () => {
     const bodies: Array<Record<string, unknown>> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -264,8 +282,8 @@ describe("workspace panels", () => {
     }));
     render(<SchedulesPage projectId="p" />);
     fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
-    fireEvent.change(screen.getByLabelText("Schedule name"), { target: { value: "Digest" } });
-    fireEvent.change(screen.getByLabelText("Schedule prompt"), { target: { value: "Summarize changes" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });
     fireEvent.change(screen.getByLabelText("Run every"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Interval unit" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "hours" }));
@@ -282,8 +300,8 @@ describe("workspace panels", () => {
     }));
     render(<SchedulesPage projectId="p" />);
     fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
-    fireEvent.change(screen.getByLabelText("Schedule name"), { target: { value: "Digest" } });
-    fireEvent.change(screen.getByLabelText("Schedule prompt"), { target: { value: "Summarize changes" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });
     fireEvent.click(screen.getByRole("radio", { name: "At a time of day" }));
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:30" } });
     for (const day of ["Sat", "Sun"]) fireEvent.click(screen.getByRole("button", { name: day }));

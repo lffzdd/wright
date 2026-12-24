@@ -77,6 +77,17 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
     try { setHistory({ id, runs: await api.scheduleRuns(projectId, id) }); }
     catch (error) { setNotice(noteOf(error)); }
   };
+  const runNow = async (id: string) => {
+    if (!projectId) return;
+    setNotice({ tone: "busy", text: tr("web.saving") });
+    try {
+      await api.scheduleAction(projectId, id, "run");
+      // The history shows the run from waiting to its answer.
+      const runs = await api.scheduleRuns(projectId, id);
+      await load();
+      setHistory({ id, runs });
+    } catch (error) { setNotice(noteOf(error)); }
+  };
   const save = async () => {
     if (!projectId) return;
     const trigger = when && triggerOf(when);
@@ -98,8 +109,8 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
     {!projectId ? <EmptyState icon={<Clock size={22} />} title={tr("web.panel.no_project")} /> : <div className="cap-stack">
       {formOpen && <div className="cap-form">
         <h3>{tr(editing ? "web.panel.edit_schedule" : "web.panel.add_schedule")}</h3>
-        <Field label={tr("web.panel.name")}><input aria-label="Schedule name" value={name} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
-        <Field label={tr("web.panel.prompt")}><textarea aria-label="Schedule prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} /></Field>
+        <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
+        <Field label={tr("web.panel.prompt")}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} /></Field>
         {when && <WhenField value={when} onChange={setWhen} />}
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>
@@ -120,6 +131,7 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
           menu={[
+            { label: tr("web.panel.run_now"), onSelect: () => { runNow(id).catch(() => undefined); } },
             { label: tr("web.panel.edit"), onSelect: () => openForm(row) },
             { label: tr(history?.id === id ? "web.panel.hide_history" : "web.panel.history"), onSelect: () => { showHistory(id).catch(() => undefined); } },
             "separator",

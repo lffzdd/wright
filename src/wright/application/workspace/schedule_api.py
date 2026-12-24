@@ -28,8 +28,17 @@ class ScheduleApiError(ValueError):
 
 
 def list_project_schedules(open_store: OpenStore, project_root: Path, *, limit: int = 100) -> list[dict[str, Any]]:
+    """Without the deleted ones: a schedule that has run stays in the database for its history."""
+    records: list[dict[str, Any]] = []
+    cursor = None
     with _service(open_store, project_root) as service:
-        return [record.to_dict() for record in service.list_jobs(limit=limit).records]
+        while len(records) < limit:
+            page = service.list_jobs(cursor=cursor)
+            records += [record.to_dict() for record in page.records if record.status != "cancelled"]
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+    return records[:limit]
 
 
 def list_runs(open_store: OpenStore, project_root: Path, schedule_id: str) -> list[dict[str, Any]]:
@@ -64,6 +73,8 @@ def project_action(
             return service.pause_job(schedule_id).job.to_dict()
         if action == "resume":
             return service.resume_job(schedule_id).job.to_dict()
+        if action == "run":
+            return service.run_job_now(schedule_id).to_dict()
         if action == "delete":
             return service.delete_job(
                 schedule_id,
