@@ -49,6 +49,7 @@ _BATCH_CHARS = 24_000 if os.name == "nt" else 200_000
 # One line of rg's output. It holds the whole matching line and every match in it,
 # which for a minified file can be hundreds of megabytes.
 _MAX_EVENT_BYTES = 32_000_000
+_LINE_PIECE = 1_000_000
 # As much as Git looks at to tell a binary file.
 _BINARY_HEAD = 8_000
 
@@ -321,6 +322,40 @@ class LocalExecutionBackend:
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes:
         with os.fdopen(_open_nofollow(self._local(path), os.O_RDONLY), "rb") as source:
             return source.read() if limit is None else source.read(limit)
+
+    def read_line_range(
+        self, path: ExecutionPath, *, start_line: int, end_line: int | None, limit: int,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> bytes:
+        """Some lines of a file too large to load, at most ``limit`` bytes of them."""
+        with os.fdopen(_open_nofollow(self._local(path), os.O_RDONLY), "rb") as source:
+            skip = start_line - 1
+            piece = source.read(_LINE_PIECE)
+            while piece and skip:
+                if cancelled():
+                    return b""
+                ends = piece.count(b"\n")
+                if ends < skip:
+                    skip -= ends
+                    piece = source.read(_LINE_PIECE)
+                    continue
+                at = -1
+                for _ in range(skip):
+                    at = piece.index(b"\n", at + 1)
+                piece, skip = piece[at + 1:] or source.read(_LINE_PIECE), 0
+            wanted = bytearray()
+            left = None if end_line is None else end_line - start_line + 1
+            while piece and len(wanted) < limit and not cancelled():
+                if left is not None and (ends := piece.count(b"\n")) >= left:
+                    at = -1
+                    for _ in range(left):
+                        at = piece.index(b"\n", at + 1)
+                    wanted += piece[:at + 1]
+                    break
+                left = None if left is None else left - ends
+                wanted += piece
+                piece = source.read(_LINE_PIECE)
+            return bytes(wanted[:limit])
 
     def read_text(
         self, path: ExecutionPath, *, encoding: str, errors: str = "strict"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from ....core.text_lines import bare_lines
 from ....domain.gateway.execution import ExecutionPath
 from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
@@ -55,7 +56,7 @@ def _occurrences(
 ) -> tuple[list[dict[str, Any]], bool]:
     if not needle:
         return [], False
-    lines = content.splitlines()
+    lines = bare_lines(content)
     found: list[dict[str, Any]] = []
     start = 0
     step = max(len(needle), 1)

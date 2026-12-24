@@ -12,6 +12,8 @@ from collections import Counter, defaultdict
 from difflib import get_close_matches
 from typing import Any
 
+from ....core.text_lines import bare_lines
+
 # A blank line or a closing bracket is everywhere and says nothing about the place.
 _TELLING_CHARS = 6
 _COMMON_LINE = 50
@@ -30,7 +32,7 @@ def _short(line: str) -> str:
 
 def closest_text(content: str, wanted: str) -> dict[str, Any] | None:
     """The lines of ``content`` most like ``wanted`` and the first that differs, or None when nothing is alike."""
-    lines, asked = content.splitlines(), wanted.strip("\r\n").splitlines()
+    lines, asked = bare_lines(content), bare_lines(wanted.strip("\r\n"))
     start = _best_start([_bare(line) for line in lines], [_bare(line) for line in asked])
     if start is None:
         return None

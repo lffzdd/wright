@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ....core.text_lines import file_lines
 from .common import FileView, _with_line_ends_of
 from .diff import edit_diff
 
@@ -32,7 +33,7 @@ def _pieces(planned: list[tuple[str, str, bool]], name: str) -> dict[str, Any]:
     """The replaced and the new text alone, when their place in the file is not known."""
     changes = [edit_diff(old, new, name) for old, new, _every in planned]
     lines = [
-        line for change in changes for line in change["diff"].splitlines(keepends=True)[2:] if not line.startswith("@@ ")
+        line for change in changes for line in file_lines(change["diff"])[2:] if not line.startswith("@@ ")
     ]
     return {
         "diff": "".join(lines),

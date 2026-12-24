@@ -356,8 +356,37 @@ def test_braces_do_not_get_a_glob_out_of_its_folder_or_out_of_hand(tmp_path, run
     assert "pattern" in result.err
 
 
-def test_a_text_file_too_large_to_load_is_refused_with_a_way_on(tmp_path, runtime, monkeypatch):
-    (tmp_path / "huge.log").write_text("line\n" * 1000)
+@pytest.fixture
+def huge(tmp_path, monkeypatch):
+    """A file above the size that is loaded whole, read in pieces that end inside of lines."""
     monkeypatch.setattr(read_module, "MAX_TEXT_BYTES", 1000)
+    monkeypatch.setattr(local, "_LINE_PIECE", 37)
+    path = tmp_path / "huge.log"
+    path.write_text("".join(f"第 {number} 行\n" for number in range(1, 2001)), encoding="utf-8")
+    return path
+
+
+def test_lines_of_a_file_too_large_to_load_are_read_from_disk(huge, runtime):
+    shown = read_file("huge.log", start_line=1234, end_line=1236, runtime=runtime).data
+    assert shown["content"] == "1234|第 1234 行\n1235|第 1235 行\n1236|第 1236 行\n"
+    assert (shown["end_line"], shown["truncated"]) == (1236, False)
+    first = read_file("huge.log", max_chars=20, runtime=runtime).data
+    assert first["truncated"] and first["content"].startswith("1|第 1 行\n")
+    on = read_file("huge.log", start_line=first["next_start_line"], start_column=first["next_start_column"], end_line=4, runtime=runtime).data
+    assert (first["next_start_line"], first["next_start_column"], on["content"]) == (4, 3, "4|4 行\n")
+    assert read_file("huge.log", start_line=2000, runtime=runtime).data["content"] == "2000|第 2000 行\n"
+    assert read_file("huge.log", start_line=3000, runtime=runtime).data["content"] == ""
+
+
+def test_a_huge_file_in_utf16_is_refused_with_a_way_on(tmp_path, runtime, monkeypatch):
+    monkeypatch.setattr(read_module, "MAX_TEXT_BYTES", 1000)
+    (tmp_path / "huge.log").write_text("line\n" * 1000, encoding="utf-16")
     result = read_file("huge.log", runtime=runtime)
-    assert not result.ok and "grep" in result.err
+    assert not result.ok and "iconv" in result.err
+
+
+def test_line_numbers_are_those_of_grep_whatever_else_separates_text(tmp_path, runtime):
+    (tmp_path / "a.c").write_text("one\n\ftwo\x0b\u2028still two\nthree\ntarget\n", encoding="utf-8")
+    found = grep_files("target", runtime=runtime).data["matches"]
+    assert found[0]["line"] == 4
+    assert read_file("a.c", start_line=4, end_line=4, runtime=runtime).data["content"] == "4|target\n"

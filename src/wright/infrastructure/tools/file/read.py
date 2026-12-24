@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import PurePath
 from typing import Any
 
+from ....core.text_lines import file_lines
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -35,7 +36,7 @@ from .notebook import MAX_IMAGES, Notebook, parse_notebook, show_cell
 from .pdf import read_pdf
 
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\0", b"MM\0*")
-# A text file is loaded whole, in several times its size of memory.
+# Up to here a text file is loaded whole, in several times its size of memory. Of a larger one only the lines asked for are.
 MAX_TEXT_BYTES = 100_000_000
 
 
@@ -181,20 +182,28 @@ def read_file(
 
         viewed = _remembered_file_view(runtime, safe_path)
         stat = _backend(runtime).metadata(safe_path)
-        if stat.size > MAX_TEXT_BYTES:
-            return ToolResult.fail(
-                f"File is {stat.size / 1_000_000:,.0f} MB and read takes text files up to {MAX_TEXT_BYTES / 1_000_000:,.0f} MB. "
-                "Use grep with this path to find what you need, or a shell command such as sed -n '1000,1200p' for a range of lines.",
-                data={"content": ""},
-            )
         encoding = _detect_encoding(safe_path, runtime)
-        source_content = _backend(runtime).read_text(safe_path, encoding=encoding, errors="replace")
-        if str(safe_path.value).lower().endswith(".ipynb") and start_line == 1 and end_line is None:
+        large = stat.size > MAX_TEXT_BYTES
+        if large:
+            if encoding == "utf-16":
+                return ToolResult.fail(
+                    f"File is {stat.size / 1_000_000:,.0f} MB of UTF-16 text, which read cannot take in parts. "
+                    "Convert it to UTF-8 with a shell command such as iconv and read the copy.",
+                    data={"content": ""},
+                )
+            # No character takes more than four bytes, so this holds one more than can be shown.
+            source_content = _backend(runtime).read_line_range(
+                safe_path, start_line=start_line, end_line=end_line,
+                limit=min(MAX_TEXT_BYTES, 4 * (start_column + max_chars + 1)), cancelled=runtime.is_cancelled,
+            ).decode(encoding, errors="replace")
+        else:
+            source_content = _backend(runtime).read_text(safe_path, encoding=encoding, errors="replace")
+        if not large and str(safe_path.value).lower().endswith(".ipynb") and start_line == 1 and end_line is None:
             # Lines asked for by number are those of the file itself.
             notebook = parse_notebook(source_content)
             if notebook is not None:
                 return _read_notebook(safe_path, runtime, notebook, pages, min(max_chars, room))
-        digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
+        digest = "" if large else hashlib.sha256(source_content.encode("utf-8")).hexdigest()
         if viewed is not None and viewed.digest == digest and viewed.still_shown(runtime) and _unchanged_read_view(
             viewed,
             mtime_ns=stat.modified_ns,
@@ -226,8 +235,7 @@ def read_file(
         last_line = start_line - 1
         next_start_line: int | None = None
         next_start_column: int | None = None
-        source_lines = source_content.splitlines(keepends=True)
-        for line_number, line in enumerate(source_lines, 1):
+        for line_number, line in enumerate(file_lines(source_content), start_line if large else 1):
             runtime.raise_if_cancelled()
             if line_number < start_line:
                 continue
@@ -257,20 +265,21 @@ def read_file(
             total_chars += len(visible_line)
             last_line = line_number
         content = "".join(selected)
-        _stamp_read_view(
-            safe_path,
-            runtime,
-            content=content,
-            source_content=source_content,
-            start_line=start_line,
-            start_column=start_column,
-            end_line=end_line,
-            max_chars=max_chars,
-            truncated=truncated,
-            last_line=last_line,
-            next_start_line=next_start_line,
-            next_start_column=next_start_column,
-        )
+        if not large:
+            _stamp_read_view(
+                safe_path,
+                runtime,
+                content=content,
+                source_content=source_content,
+                start_line=start_line,
+                start_column=start_column,
+                end_line=end_line,
+                max_chars=max_chars,
+                truncated=truncated,
+                last_line=last_line,
+                next_start_line=next_start_line,
+                next_start_column=next_start_column,
+            )
         return ToolResult.success({
             "content": _numbered_content(content, start_line),
             "start_line": start_line,

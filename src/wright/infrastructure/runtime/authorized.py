@@ -195,6 +195,13 @@ class AuthorizedExecution:
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes:
         return self._backend.read_bytes(self._target(path, "file_read"), limit)
 
+    def read_line_range(
+        self, path: ExecutionPath, *, start_line: int, end_line: int | None, limit: int, cancelled: Callable[[], bool] = lambda: False,
+    ) -> bytes:
+        return self._backend.read_line_range(
+            self._target(path, "file_read"), start_line=start_line, end_line=end_line, limit=limit, cancelled=cancelled,
+        )
+
     def read_text(self, path: ExecutionPath, *, encoding: str, errors: str = "strict") -> str:
         return self._backend.read_text(
             self._target(path, "file_read"), encoding=encoding, errors=errors
