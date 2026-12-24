@@ -71,7 +71,8 @@ function StepRow({ step, index, duration, expanded, onToggle }: {
   const tr = useT();
   const waitText = useWaitText();
   const active = ACTIVE_STEP.includes(step.status);
-  const note = stepMeta(step.status, step.note);
+  // What a blocked step waits for is its note, and is shown once.
+  const note = step.wait_reason?.kind === "blocked" ? "" : stepMeta(step.status, step.note);
   const ended = typeof step.ended_at === "number" ? step.ended_at : null;
   // The row shows how long; the full wording and end time sit in the tooltip.
   const timeTitle = [

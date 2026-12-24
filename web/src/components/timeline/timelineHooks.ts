@@ -41,6 +41,14 @@ export function useStickyScroll(
   const stick = useRef(true);
   const [stuck, setStuck] = useState(true);
   const lastTop = useRef(0);
+  // Content that gets shorter moves the view up as well. Noting where it ended
+  // up keeps the scroll event of that from counting as the reader's.
+  const pin = useCallback(() => {
+    const node = scroller.current;
+    if (!node) return;
+    node.scrollTo?.({ top: node.scrollHeight });
+    lastTop.current = node.scrollTop;
+  }, [scroller]);
   useLayoutEffect(() => {
     if (!restore || !scroller.current) return;
     try {
@@ -85,21 +93,21 @@ export function useStickyScroll(
     const content = node?.firstElementChild;
     if (!node || !content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (stick.current) node.scrollTo?.({ top: node.scrollHeight });
+      if (stick.current) pin();
     });
     observer.observe(content);
     // The approval dock takes height from the scroller, not from its content.
     observer.observe(node);
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, pin]);
   const { history, content, reasoning, tools, timeline } = growth;
   useLayoutEffect(() => {
-    if (stick.current) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
-  }, [scroller, history, content, reasoning, tools, timeline]);
+    if (stick.current) pin();
+  }, [pin, history, content, reasoning, tools, timeline]);
   const toBottom = () => {
     stick.current = true;
     setStuck(true);
-    scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
+    pin();
   };
   return { stuck, onScroll, toBottom };
 }
