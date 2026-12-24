@@ -22,6 +22,7 @@ it("shows a running turn the way a reload does", () => {
   const { expected } = contract;
   expect(view.timeline?.map((item) => item.id)).toEqual(expected.timeline.map((item) => item.id));
   expect(view.timeline).toMatchObject(expected.timeline);
+  expect(view.active_turn?.started_at).toBe(expected.started_at);
   expect(view.active_turn?.tools).toMatchObject(expected.tools);
   expect(view.agents).toMatchObject([expected.agent]);
   expect(view.agents?.[0].tools).toMatchObject(expected.agent_tools);

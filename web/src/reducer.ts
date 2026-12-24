@@ -152,6 +152,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next.active_turn = {
       turn_id: event.turn_id,
       run_id: typeof event.payload.run_id === "string" ? event.payload.run_id : undefined,
+      started_at: event.emitted_at,
       prompt: String(event.payload.prompt ?? ""),
       attachments: Array.isArray(event.payload.attachments) ? event.payload.attachments as Attachment[] : [],
       reasoning: "",

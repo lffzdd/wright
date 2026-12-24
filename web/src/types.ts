@@ -102,6 +102,7 @@ export type Attachment = {
 export type ActiveTurn = {
   turn_id?: string;
   run_id?: string;
+  started_at?: string;
   prompt: string;
   attachments: Attachment[];
   reasoning: string;

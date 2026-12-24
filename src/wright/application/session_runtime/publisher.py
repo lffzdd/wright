@@ -125,6 +125,7 @@ class DisplayFold:
             self.root = {
                 "turn_id": event.turn_id,
                 "run_id": str(payload.get("run_id") or ""),
+                "started_at": event.emitted_at,
                 "prompt": str(payload.get("prompt") or ""),
                 "attachments": list(payload.get("attachments") or []),
                 "reasoning": "",

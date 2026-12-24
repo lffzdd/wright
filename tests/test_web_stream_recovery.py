@@ -202,6 +202,7 @@ def test_a_reload_mid_turn_shows_what_the_open_page_shows():
             project_id="project", session_id="session", type=item["type"], payload=item["payload"], turn_id="turn-1",
         ))
     view, expected = fold.view(), contract["expected"]
+    assert view["active_turn"]["started_at"] == expected["started_at"]
     timeline = view["active_turn"]["timeline"]
     assert [item["id"] for item in timeline] == [item["id"] for item in expected["timeline"]]
     (agent,) = view["agents"]

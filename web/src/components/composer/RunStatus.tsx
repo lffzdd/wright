@@ -63,15 +63,16 @@ export function formatTokens(count: number): string {
 
 /**
  * One line above the composer while a turn runs: what the agent is doing and
- * for how long. The clock starts when this view first sees the turn, since the
- * stream carries no start time; switching sessions starts it again.
+ * for how long, also when the page was opened in the middle of the turn.
  */
 export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => void }) {
   const tr = useT();
   const turn = state.active_turn;
   const turnKey = turn ? turn.turn_id || turn.run_id || "active" : "";
   const started = useRef<{ key: string; at: number }>({ key: "", at: 0 });
-  if (turnKey && started.current.key !== turnKey) started.current = { key: turnKey, at: Date.now() };
+  if (turnKey && started.current.key !== turnKey) {
+    started.current = { key: turnKey, at: Date.parse(turn?.started_at ?? "") || Date.now() };
+  }
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!turnKey) return;
