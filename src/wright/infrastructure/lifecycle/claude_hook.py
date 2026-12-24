@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from ...core.variables import expand
 from ...domain.model.claude_hooks import ClaudeHook
 from ...domain.model.lifecycle import (
     HookDecision,
@@ -18,7 +19,6 @@ from ...domain.model.lifecycle import (
     LifecycleEvent,
 )
 from ..publishing.process import Completed
-from ..storage.plugin_files import expand
 from .claude_protocol import (
     ClaudeCall,
     claude_call,

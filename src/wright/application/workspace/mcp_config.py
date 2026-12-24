@@ -154,7 +154,7 @@ def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
             entry["env"] = values
     else:
         url = str(form.get("url") or "").strip()
-        if not re.match(r"^https?://\S+$", url):
+        if not re.match(r"^(https?://|\$\{)\S+$", url):
             raise McpConfigError("url must start with http:// or https://")
         url = _unmask([url], [mask_mcp_url(str(old.get("url") or ""))], [old.get("url")])[0]
         entry.update(type=transport, url=url)
@@ -168,10 +168,12 @@ def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
         raise McpConfigError("enabled must be true or false")
     if enabled is False:
         entry["enabled"] = False
-    # The form does not show these; saving it must not drop what the file says.
+    # The page does not show these; saving it must not drop what the file says.
     for name in ("timeout", "startup_timeout"):
-        if name in old:
-            entry[name] = old[name]
+        if form.get(name, old.get(name)) is not None:
+            entry[name] = form.get(name, old.get(name))
+    if problem := mcp_entry_problem(entry):
+        raise McpConfigError(problem)
     return entry
 
 

@@ -4,7 +4,40 @@
 
 MCP servers add tools to a session, and may bring resources and prompts. A local server command runs software on your computer. Review the command, arguments and accessible directories before enabling it.
 
-## Add a local server
+## Add a server from the command line
+
+Server instructions often give a line such as `claude mcp add …` or `codex mcp add …`. Most of these work with `wright` in front:
+
+```bash
+wright mcp add playwright npx @playwright/mcp@latest
+wright mcp add --env API_KEY=... airtable -- npx -y airtable-mcp-server
+wright mcp add notion https://mcp.notion.com/mcp
+```
+
+Wright saves the server in `~/.wright/mcp.json`, connects once and says how many tools it has or what is wrong. New sessions use it. With `--scope project`, the server goes into the project's `.wright/mcp.json` instead (see [Project configuration](#project-configuration)).
+
+If the instructions show a block of JSON with `mcpServers`, paste it in quotes:
+
+```bash
+wright mcp add-json '{"mcpServers": {"github": {"url": "https://api.githubcopilot.com/mcp/"}}}'
+```
+
+| Command | What it does |
+| --- | --- |
+| `wright mcp list` | Shows the servers, without their credentials |
+| `wright mcp check [NAME]` | Connects to one server, or to all of them, and says what is wrong |
+| `wright mcp login NAME` | Signs in to a remote server in the browser |
+| `wright mcp disable NAME`, `enable NAME`, `remove NAME` | Switches a server off or on, or removes it |
+
+### Keep keys out of the file
+
+`${NAME}` in `command`, `args`, `env`, `url` and `headers` stands for an environment variable, and `${NAME:-default}` has a default. Wright also reads `~/.wright/.env`, so a key can stay there. Use single quotes, or the shell fills in the value before Wright sees it:
+
+```bash
+wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://api.githubcopilot.com/mcp/
+```
+
+## Add a local server by hand
 
 1. Open **Settings → MCP servers** or edit `~/.wright/mcp.json`. The [example](../examples/mcp.json) shows two independent entries. Choose one and merge it into `mcpServers`.
 2. For `filesystem`, install Node.js with `npx` and replace the placeholder directory with the absolute path of a small test folder. The sample uses `npx -y`, which may download and run the package. For `echo`, provide your own server script.

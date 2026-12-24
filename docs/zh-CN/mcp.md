@@ -4,7 +4,40 @@
 
 MCP 服务器为会话提供额外工具，还可能带有资源和提示模板。启动本地服务器会在电脑上执行程序，启用前请核对命令、参数和可访问目录。
 
-## 添加本地服务器
+## 用命令行添加
+
+服务器的说明里常有 `claude mcp add …` 或 `codex mcp add …` 这样一行，开头换成 `wright` 大多能直接用：
+
+```bash
+wright mcp add playwright npx @playwright/mcp@latest
+wright mcp add --env API_KEY=... airtable -- npx -y airtable-mcp-server
+wright mcp add notion https://mcp.notion.com/mcp
+```
+
+Wright 会把服务器存进 `~/.wright/mcp.json`，连接一次，告诉你它有多少个工具，或哪里有问题。新会话会使用它。加上 `--scope project` 则存进项目的 `.wright/mcp.json`（见[项目配置](#项目配置)）。
+
+如果说明给的是一段带 `mcpServers` 的 JSON，加上引号直接粘贴：
+
+```bash
+wright mcp add-json '{"mcpServers": {"github": {"url": "https://api.githubcopilot.com/mcp/"}}}'
+```
+
+| 命令 | 作用 |
+| --- | --- |
+| `wright mcp list` | 列出服务器，不显示凭据 |
+| `wright mcp check [名称]` | 连接一个或全部服务器，并说明问题 |
+| `wright mcp login 名称` | 在浏览器里登录远程服务器 |
+| `wright mcp disable 名称`、`enable 名称`、`remove 名称` | 关闭、启用或移除服务器 |
+
+### 不把密钥写进文件
+
+`command`、`args`、`env`、`url` 和 `headers` 里的 `${NAME}` 代表环境变量，`${NAME:-默认值}` 可以给出默认值。Wright 也会读 `~/.wright/.env`，密钥可以放在那里。命令里要用单引号，否则 shell 会先把值填进去：
+
+```bash
+wright mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://api.githubcopilot.com/mcp/
+```
+
+## 手动添加本地服务器
 
 1. 打开 **设置 → MCP 服务器**，或编辑 `~/.wright/mcp.json`。[示例](../../examples/mcp.json)里有两个独立条目，选一个合并到 `mcpServers` 下。
 2. 使用 `filesystem` 时，先安装带 `npx` 的 Node.js，把目录占位符换成小型测试目录的绝对路径。示例中的 `npx -y` 可能下载并运行软件包。使用 `echo` 时需要提供自己的服务器脚本。

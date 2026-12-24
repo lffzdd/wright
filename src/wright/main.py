@@ -39,6 +39,10 @@ def _run() -> None:
         from .interfaces.cli.plugins import run_plugin_command
 
         raise SystemExit(run_plugin_command(sys.argv[2:]))
+    if sys.argv[1:2] == ["mcp"]:
+        from .interfaces.cli.mcp import run_mcp_command
+
+        raise SystemExit(run_mcp_command(sys.argv[2:]))
     args = parse_cli_args()
     if getattr(args, "interface_language", None):
         set_locale(args.interface_language, persist=True)

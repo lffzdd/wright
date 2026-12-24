@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 import time
 from collections import defaultdict
@@ -42,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 from ...core.lazy_import import lazy_module
 from ...core.logger import get_logger
 from ...core.paths import mcp_config_project
+from ...core.variables import expand, unset_variable
 from ...domain.model.mcp import (
     MCP_TOOL_PREFIX,
     mcp_entry_problem,
@@ -132,6 +134,7 @@ def load_mcp_config(
       - stdio:{"command", "args"?, "env"?}(或显式 "type": "stdio")。
       - sse  :{"type": "sse",  "url", "headers"?}。
       - http :{"type": "http", "url", "headers"?}("streamable-http" 同义)。
+      - 文字里的 ${NAME} 和 ${NAME:-默认值} 用环境变量填入。
       - 都可以有 "enabled"、"timeout"(一次调用的秒数)、"startup_timeout"(连接的秒数)。
     transport 优先看 type;缺省时由字段推断(有 command → stdio,有 url → http)。
     ``enabled: false`` 的条目默认跳过(不随会话启动);传入 ``include_disabled=True`` 时保留。
@@ -152,7 +155,29 @@ def load_mcp_config(
     if problem:
         logger.warning("MCP config %s: %s", path, problem)
         return [McpServerConfig(path.name, config_file=path, problem=f"{path}: {problem}")] if include_invalid else []
-    return parse_mcp_servers(servers, path, include_disabled=include_disabled, include_invalid=include_invalid)
+    return parse_mcp_servers(
+        {name: filled_in_entry(entry) for name, entry in servers.items()}, path,
+        include_disabled=include_disabled, include_invalid=include_invalid,
+    )
+
+
+def filled_in_entry(entry: Any) -> Any:
+    """填入 ``${NAME}``,值取自环境变量(含 ``~/.wright/.env``)。没设的名字留给 ``filled_entry_problem`` 说明。"""
+    return expand(entry, os.environ)
+
+
+def filled_entry_problem(entry: Any) -> str | None:
+    problem = mcp_entry_problem(entry)
+    if problem is not None or entry.get("enabled") is False:
+        return problem
+    # args 里的可能是给 shell 的变量,不算错。
+    texts = {name: entry[name] for name in ("command", "url") if entry.get(name)}
+    for group in ("env", "headers"):
+        texts.update({f"{group}.{name}": value for name, value in (entry.get(group) or {}).items()})
+    for where, text in texts.items():
+        if name := unset_variable(text, os.environ):
+            return f"{where}: {name} is not set; put it in ~/.wright/.env or the environment"
+    return None
 
 
 def parse_mcp_servers(
@@ -166,7 +191,7 @@ def parse_mcp_servers(
         enabled = not (isinstance(entry, dict) and entry.get("enabled") is False)
         if not enabled and not include_disabled:
             continue
-        problem = mcp_entry_problem(entry)
+        problem = filled_entry_problem(entry) if path is not None else mcp_entry_problem(entry)
         if problem is not None:
             where = f"{path}: mcpServers.{name}" if path is not None else f"MCP server {name}"
             logger.warning("skipping MCP server %r: %s: %s", name, where, problem)
@@ -666,6 +691,6 @@ def _references(value: Any) -> list[str]:
 
 
 __all__ = [
-    "START_WAIT", "McpManager", "McpServerConfig", "load_mcp_config", "load_mcp_configs", "parse_mcp_servers",
+    "START_WAIT", "McpManager", "McpServerConfig", "filled_entry_problem", "filled_in_entry", "load_mcp_config", "load_mcp_configs", "parse_mcp_servers",
     "usable_schema",
 ]

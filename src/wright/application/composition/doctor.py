@@ -16,7 +16,7 @@ from pathlib import Path
 from ... import __version__
 from ...core.paths import agent_directories, wright_home
 from ...domain.gateway.mcp_config import McpConfigUnreadable
-from ...domain.model.mcp import mcp_entry_problem, mcp_transport
+from ...domain.model.mcp import mcp_transport
 from ...domain.model.settings import SettingsError
 from ...infrastructure.browser import INSTALL_HINT, browser_available
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
@@ -24,6 +24,7 @@ from ...infrastructure.language.catalog import LANGUAGE_SERVERS, installed_comma
 from ...infrastructure.runtime.sandbox import sandbox_status
 from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.plugins import PluginLibrary
+from ...infrastructure.tools.mcp_client import filled_entry_problem, filled_in_entry
 from ...infrastructure.tools.mcp_stdio import program_in
 from .plugins import PluginService, plugin_language_servers
 from .settings import permission_defaults, settings_service
@@ -146,7 +147,8 @@ def _mcp(root: Path) -> Iterator[tuple[str, str]]:
         names.update(servers)
         for name, entry in servers.items():
             where = f"{store.path(scope)}: mcpServers.{name}"
-            problem = mcp_entry_problem(entry)
+            entry = filled_in_entry(entry)
+            problem = filled_entry_problem(entry)
             if problem is not None:
                 yield WARNING, f"{where}: {problem}"
             elif mcp_transport(entry) == "stdio" and entry.get("enabled") is not False:

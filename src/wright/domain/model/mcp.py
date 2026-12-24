@@ -114,7 +114,7 @@ def mcp_entry_problem(entry: object) -> str | None:
         values = "env"
     else:
         url = entry.get("url")
-        if not isinstance(url, str) or not re.match(r"https?://[^\s/]", url):
+        if not isinstance(url, str) or not re.match(r"https?://[^\s/]|\$\{", url):
             return "url: must start with http:// or https://"
         values = "headers"
     pairs = entry.get(values)

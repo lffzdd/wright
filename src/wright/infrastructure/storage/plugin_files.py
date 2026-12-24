@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ...common.errors import coded
+from ...core.variables import expand
 from ...domain.model.agent.definition import (
     MAX_AGENT_DESCRIPTION_CHARS,
     MAX_AGENT_FILE_BYTES,
@@ -66,7 +67,6 @@ _AGENT_KEYS = frozenset({
     "name", "description", "tools", "model", "background", "color", "effort", "hooks", "initialPrompt", "isolation",
     "maxTurns", "mcpServers", "memory", "permissionMode", "skills",
 })
-_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -115,17 +115,6 @@ def read_plugin(root: Path, entry: Mapping[str, Any], data: Path) -> PluginConte
 def plugin_variables(root: Path, data: Path) -> dict[str, str]:
     """What a plugin's programs find in their environment."""
     return {**dict.fromkeys(ROOT_VARIABLES, str(root)), **dict.fromkeys(DATA_VARIABLES, str(data))}
-
-
-def expand(value: Any, variables: Mapping[str, str]) -> Any:
-    """``${NAME}`` and ``${NAME:-default}`` in all texts of a JSON value. An unknown name stays as it is."""
-    if isinstance(value, str):
-        return _VARIABLE.sub(lambda found: variables.get(found[1]) or (found[2] if found[2] is not None else found[0]), value)
-    if isinstance(value, list):
-        return [expand(item, variables) for item in value]
-    if isinstance(value, dict):
-        return {key: expand(item, variables) for key, item in value.items()}
-    return value
 
 
 class _Reader:

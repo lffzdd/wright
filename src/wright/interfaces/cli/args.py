@@ -19,7 +19,10 @@ BACKGROUND_WAIT_SECONDS = 600.0
 
 
 def parse_cli_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=t("cli.help.description"))
+    parser = argparse.ArgumentParser(
+        description=t("cli.help.description"), epilog=t("cli.help.commands"),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("task", nargs="?", default=None, metavar="TASK", help=t("cli.help.task"))
     parser.add_argument("--version", action="version", version=f"wright {__version__}")
     parser.add_argument("--doctor", action="store_true", help=t("cli.help.doctor"))

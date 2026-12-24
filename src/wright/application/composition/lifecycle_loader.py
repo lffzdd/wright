@@ -11,6 +11,7 @@ from typing import Any
 from ...common.errors import coded, error_display
 from ...core.paths import hook_transcript_path
 from ...core.paths import trace_dir as project_trace_dir
+from ...core.variables import expand
 from ...domain.model.claude_hooks import CLAUDE_EVENTS, ClaudeHook
 from ...domain.model.lifecycle import (
     HOOKABLE_EVENT_NAMES,
@@ -29,7 +30,7 @@ from ...infrastructure.lifecycle import (
     recent_hook_runs,
 )
 from ...infrastructure.runtime.file_opener import SystemFileOpener
-from ...infrastructure.storage.plugin_files import expand, plugin_variables
+from ...infrastructure.storage.plugin_files import plugin_variables
 from ...infrastructure.storage.plugins import PluginLibrary, plugin_data_dir
 from ..lifecycle.manager import LifecycleManager
 from ..settings.config_files import ConfigFiles

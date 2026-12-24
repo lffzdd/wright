@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ...common.errors import coded
+from ...core.variables import expand
 from ...domain.model.lifecycle import LifecycleConfigError
 from ...domain.model.mcp import mask_mcp_args
 from ...domain.model.plugin import (
@@ -24,7 +25,7 @@ from ...infrastructure.language.catalog import (
     cannot_run,
     server_of_plugin,
 )
-from ...infrastructure.storage.plugin_files import expand, plugin_variables
+from ...infrastructure.storage.plugin_files import plugin_variables
 from ...infrastructure.storage.plugins import (
     Candidate,
     PluginLibrary,
