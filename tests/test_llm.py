@@ -9,7 +9,7 @@ from wright.application.agent.parse import TurnAbort, parse_turn
 from wright.application.composition.agent_factory import create_agent
 from wright.application.memory.llm_util import side_query
 from wright.domain.model.llm import ModelRequest
-from wright.domain.model.llm.events import ContentDone, UsageEvent
+from wright.domain.model.llm.events import ContentDone, ModelWaiting, UsageEvent
 from wright.domain.model.llm.wire import assistant_message
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolResult
@@ -538,7 +538,7 @@ def test_responses_stream_maps_text_usage_and_tool_continuation_state():
         SimpleNamespace(type="response.completed", response=completed),
     ])))
 
-    events = list(llm([{"role": "user", "content": "hello"}]))
+    events = [event for event in llm([{"role": "user", "content": "hello"}]) if not isinstance(event, ModelWaiting)]
 
     assert events[0].piece == "checking"
     assert isinstance(events[1], UsageEvent)

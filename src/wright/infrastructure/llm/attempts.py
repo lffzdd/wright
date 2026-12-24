@@ -26,6 +26,7 @@ from typing import Any
 
 from ...domain.model.llm.events import LLMEvent, ModelRetry, ModelWaiting
 from ...domain.model.llm.model_errors import (
+    NoAnswer,
     ReplyEnded,
     ReplyInterrupted,
     error_chain,
@@ -36,17 +37,25 @@ from ...domain.model.llm.model_errors import (
 POLL_SECONDS = 0.1
 # A longer wait asked for by the provider is reported instead of sat out.
 MAX_SERVER_WAIT = 120.0
+# OpenAI confirms a request within 1 to 3 seconds and only then thinks.
+FIRST_SIGN_SECONDS = 45.0
 
 
 def with_retries(
     attempt: Callable[[], Iterator[LLMEvent]], *, attempts: int, base_wait: float, max_wait: float,
+    first_sign: float | None = None,
 ) -> Iterator[LLMEvent]:
-    """Events of the first attempt that gets an answer; ``ModelRetry`` comes before each further one."""
+    """Events of the first attempt that gets an answer; ``ModelRetry`` comes before each further one.
+
+    ``first_sign`` is for a server that says at once that it is working on a
+    request, by a ``ModelWaiting`` of the attempt: the first attempt is given up
+    when nothing at all came for so many seconds. Further ones wait as usual.
+    """
     number = 1
     while True:
         started = False
         try:
-            for event in _interruptible(attempt):
+            for event in _interruptible(attempt, first_sign if number == 1 and attempts > 1 else None):
                 started = started or not isinstance(event, ModelWaiting)
                 yield event
             return
@@ -67,7 +76,7 @@ def with_retries(
             yield ModelWaiting()
 
 
-def _interruptible(attempt: Callable[[], Iterator[LLMEvent]]) -> Iterator[LLMEvent]:
+def _interruptible(attempt: Callable[[], Iterator[LLMEvent]], first_sign: float | None = None) -> Iterator[LLMEvent]:
     arrived: queue.SimpleQueue[tuple[LLMEvent | None, BaseException | None]] = queue.SimpleQueue()
     abandoned = threading.Event()
 
@@ -93,13 +102,17 @@ def _interruptible(attempt: Callable[[], Iterator[LLMEvent]]) -> Iterator[LLMEve
     threading.Thread(
         target=contextvars.copy_context().run, args=(read,), name="wright-model-request", daemon=True,
     ).start()
+    silent_until = time.monotonic() + first_sign if first_sign is not None else None
     try:
         while True:
             try:
                 event, error = arrived.get(timeout=POLL_SECONDS)
             except queue.Empty:
+                if silent_until is not None and time.monotonic() >= silent_until:
+                    raise NoAnswer(f"no sign of an answer for {first_sign:g} s") from None
                 yield ModelWaiting()
                 continue
+            silent_until = None
             if error is not None:
                 raise error
             if event is None:
@@ -151,4 +164,4 @@ def server_wait(headers: Any) -> float | None:
     return None
 
 
-__all__ = ["server_wait", "with_retries"]
+__all__ = ["FIRST_SIGN_SECONDS", "server_wait", "with_retries"]

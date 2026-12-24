@@ -63,7 +63,7 @@ from .anthropic_client import (
     STREAM_MAX_TOKENS,
     AnthropicMessagesClient,
 )
-from .attempts import with_retries
+from .attempts import FIRST_SIGN_SECONDS, with_retries
 from .usage_ledger import UsageLedger
 
 # Loaded by the first request, so opening a session does not wait for the SDK.
@@ -418,17 +418,23 @@ class LLMClient(ILLMProvider):
         }
         if transport == "responses" and cache_key and self._openai_host():
             options["_cache_key"] = cache_key
+        first_sign = None
         if transport == "responses":
+            if self.stream and self._openai_host():
+                first_sign = min(FIRST_SIGN_SECONDS, self.idle_timeout)
             call = self._call_responses_stream if self.stream else self._call_responses_once
         else:
             call = self._call_stream if self.stream else self._call_once
             messages = self.chat_adapter.encode_messages(messages)
             options["tools"] = self._chat_tools(options["tools"])
-        for event in self._retried(attempts, lambda: call(messages, options, model)):
+        for event in self._retried(attempts, lambda: call(messages, options, model), first_sign):
             yield self._priced(event, model) if isinstance(event, UsageEvent) else event
 
-    def _retried(self, attempts: int, attempt: Callable[[], Iterator[LLMEvent]]) -> Iterator[LLMEvent]:
-        return with_retries(attempt, attempts=attempts, base_wait=self.base_wait, max_wait=self.max_wait)
+    def _retried(
+        self, attempts: int, attempt: Callable[[], Iterator[LLMEvent]], first_sign: float | None = None,
+    ) -> Iterator[LLMEvent]:
+        return with_retries(
+            attempt, attempts=attempts, base_wait=self.base_wait, max_wait=self.max_wait, first_sign=first_sign)
 
     def _plan_billed(self) -> bool:
         return self._billing() == "plan"
@@ -688,7 +694,9 @@ class LLMClient(ILLMProvider):
 
     def _consume_responses_stream(self, response) -> Iterator[LLMEvent]:
         completed = None
-        for event in response:
+        for number, event in enumerate(response):
+            if number == 0:
+                yield ModelWaiting()  # response.created: the model has the request, however long it thinks
             if getattr(event, "type", "") == "error":
                 details = {"code": getattr(event, "code", None), "message": getattr(event, "message", "")}
                 raise ModelReplyError(f"Responses request failed: {details['message']}", details)

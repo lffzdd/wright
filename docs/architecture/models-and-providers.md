@@ -232,6 +232,7 @@ data or at the idle timeout.
 | What happened | What Wright does |
 |---|---|
 | Connection, HTTP 408, 409, 429, 5xx, or the same errors inside a stream, before any output | up to 5 attempts, 1, 2, 4 and 8 seconds apart plus a little, or as long as `Retry-After` asks (up to 120 seconds) |
+| OpenAI or the ChatGPT sign-in does not confirm the first attempt (`response.created`) within 45 seconds; it normally takes 1 to 3 | asked again, then with the full `llm.idle_timeout` |
 | Silence for `llm.idle_timeout`, or an answer that is no model reply | one more attempt |
 | Used-up quota, refused key, bad certificate, any other 4xx, a longer `Retry-After` | fails at once |
 | The connection breaks after output started | the part is kept and the agent loop asks again, up to 3 unusable replies in a row |

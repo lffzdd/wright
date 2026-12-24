@@ -81,6 +81,10 @@ class ReplyEnded(RuntimeError):
     """The connection closed, or what came was no model reply, before anything usable arrived."""
 
 
+class NoAnswer(RuntimeError):
+    """The server took the request and did not even begin to answer in the usual time."""
+
+
 class ReplyInterrupted(RuntimeError):
     """The connection failed after a part of the reply had arrived."""
 
@@ -96,12 +100,12 @@ def error_chain(exception: BaseException | None) -> Iterator[BaseException]:
 
 def is_silence(exception: BaseException) -> bool:
     """The connection stood, but nothing came for as long as a request waits."""
-    return any(type(item).__name__ == "ReadTimeout" for item in error_chain(exception))
+    return isinstance(exception, NoAnswer) or any(type(item).__name__ == "ReadTimeout" for item in error_chain(exception))
 
 
 def is_transient(exception: BaseException) -> bool:
     """Whether the same request may well succeed a moment later."""
-    if isinstance(exception, (ReplyEnded, ReplyInterrupted)) or _is_connection_error(exception):
+    if isinstance(exception, (NoAnswer, ReplyEnded, ReplyInterrupted)) or _is_connection_error(exception):
         return True
     _message, codes = _provider_answer(exception)
     if codes & (_USAGE_LIMIT_CODES | _SHARING_LIMIT_CODES):
