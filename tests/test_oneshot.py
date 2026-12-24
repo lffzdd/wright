@@ -233,6 +233,21 @@ def test_an_answer_sent_back_for_completion_is_shown_only_without_a_later_one(la
     assert final_answers([turn("Before."), turn("Fixed.", approved=False), *map(turn, later)]) == shown
 
 
+def test_a_run_in_plan_mode_only_reads_and_the_next_one_can_act(once):
+    code, out, _err, _model = once(
+        "-p", "plan it", "--output", "json", "--permission-mode", "plan",
+        replies=[response(calls=[WRITE]), response(content="the plan")],
+    )
+    first = json.loads(out)
+    assert (code, first["answer"]) == (0, "the plan") and not (once.workspace / "a.txt").exists()
+    again = {"name": "write", "arguments": {"file": "b.txt", "content": "hi\n"}}
+    once(
+        "-p", "go ahead", "--resume", first["session_id"], "--permission-mode", "acceptEdits",
+        replies=[response(calls=[again]), response(content="done")],
+    )
+    assert (once.workspace / "b.txt").exists()
+
+
 @pytest.mark.usefixtures("asks_first")
 @pytest.mark.parametrize("mode", ["acceptEdits", "bypass"])
 def test_the_permission_mode_is_never_saved_with_the_session(once, monkeypatch, mode):

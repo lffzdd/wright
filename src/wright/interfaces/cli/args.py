@@ -45,7 +45,7 @@ def parse_cli_args() -> argparse.Namespace:
     )
     access = parser.add_argument_group(t("cli.help.access"))
     access.add_argument(
-        "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass"), default=None,
+        "--permission-mode", choices=("default", "acceptEdits", "auto", "bypass", "plan"), default=None,
         help=t("cli.help.permission_mode"),
     )
     access.add_argument("--allow", action="append", default=[], metavar="RULE", help=t("cli.help.allow"))

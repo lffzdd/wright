@@ -37,6 +37,7 @@ Nobody can approve anything during the run. Whatever would normally ask is refus
 | `acceptEdits` | The above, plus file edits inside the project and commands in the sandbox, which can [install packages](permissions.md#installing-packages) but reach no other host |
 | `auto` | File edits inside the project, and what a [reviewer model](permissions.md#auto-review) lets through. What it blocks or is unsure about is refused |
 | `bypass` | `acceptEdits`, plus pushes to the project's own repository and tools of your [MCP servers](mcp.md#approving-tools) |
+| `plan` | Reading only. The answer is a plan; run `wright -c -p "Go ahead" --permission-mode acceptEdits` to have it carried out |
 
 The mode is not saved with the session, so continuing it later asks as usual. Unlike in the Web console, `bypass` does not add network access: commands reach only package registries and the hosts that your saved rules allow. A session saved in Plan mode stays read-only.
 

@@ -37,6 +37,7 @@ wright -p "按钮为什么显示不全？" --attach screenshot.png --attach src/
 | `acceptEdits` | 以上各项，加上项目内的文件编辑和沙箱命令；命令可以[安装依赖](permissions.md#安装依赖)，不能访问其他主机 |
 | `auto` | 项目内的文件编辑，以及[审查模型](permissions.md#自动审查)放行的操作；它拦下或拿不准的一律拒绝 |
 | `bypass` | `acceptEdits` 的范围，加上发到项目自己仓库的推送和 [MCP 服务器](mcp.md#批准工具)的工具 |
+| `plan` | 只能读取，回答是一份计划；之后运行 `wright -c -p "开始执行" --permission-mode acceptEdits` 就会照着做 |
 
 这个模式不会随会话保存，之后继续这个会话时照常询问。和 Web 控制台不同，这里的 `bypass` 不会附带联网权限，命令只能访问常用软件源和已保存规则允许的主机。以计划模式保存的会话仍然只读。
 
