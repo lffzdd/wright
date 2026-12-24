@@ -26,7 +26,7 @@ from ...domain.model.llm.model_errors import (
     reported_context_limit,
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
-from ...domain.model.session import Session
+from ...domain.model.session import MessageRecord, Session
 from ...domain.protocol import encode_tools
 from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
@@ -43,6 +43,7 @@ from .context import (
 )
 from .parse import reply_was_cut
 from .prompt import AgentPromptManager
+from .reminders import PlacedReminder, place_reminders
 from .reply_draft import ReplyDraft
 
 logger = get_logger(__name__)
@@ -89,6 +90,8 @@ class ModelTurnRunner:
         # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
+        # Where the last request had its reminders; the next one keeps them there.
+        self._placed: tuple[PlacedReminder, ...] = ()
         self._partial_content: list[str] = []
         self._partial_reasoning: list[str] = []
         self.request_log = request_log
@@ -107,8 +110,7 @@ class ModelTurnRunner:
     ) -> tuple[ContentDone, UsageRecord | None]:
         """渲染事件流，返回包含正文和工具调用的完整响应。
 
-        ``reminders`` 只叠在本轮请求末尾，不写入 transcript。调用方先算
-        token 再传入同一份列表，用量校准才能扣掉这笔临时开销。
+        ``reminders`` 不写入 transcript；放在请求的哪个位置见 ``place_reminders``。
         """
 
         # Schema exposure is snapshotted for this request. Deferred tools are
@@ -174,8 +176,8 @@ class ModelTurnRunner:
             "message_count": len(wire_messages),
             "context_tokens": view.estimated_tokens,
             "has_plan_reminder": any(
-                "<plan-state>" in str(message.get("content", ""))
-                for message in reminders
+                entry.record_id is None and "<plan-state>" in str(entry.message.get("content", ""))
+                for entry in view.entries
             ),
         })
         started = time.monotonic()
@@ -420,7 +422,7 @@ class ModelTurnRunner:
         return ContextBuilder(self.compactor.detached()).build(
             records,
             tools=schemas,
-            reminders=self._prompt_manager.ephemeral_reminders(),
+            reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
             system_prompt=system_prompt,
             context_limit=self.context_limit,
             output_reserve_tokens=self._output_reserve(),
@@ -467,7 +469,7 @@ class ModelTurnRunner:
 
     def _build_turn_view(self, reminders: Sequence[dict]):
         """Project the transcript and this turn's reminders into one request view."""
-        optional_reminders: list[dict] = []
+        optional: list[str] = []
         recall = None
         recall_for_turn = getattr(self.memory, "recall_for_turn", None) if self.memory is not None else None
         if callable(recall_for_turn):
@@ -476,7 +478,7 @@ class ModelTurnRunner:
             if recall.fact_text:
                 reminders.append({"role": "user", "content": recall.fact_text})
             if recall.episode_text:
-                optional_reminders.append({"role": "user", "content": recall.episode_text})
+                optional.append(recall.episode_text)
         reply_instructions = getattr(self.memory, "reply_instructions", None) if self.memory is not None else None
         if callable(reply_instructions):
             # Last, right after the user's message, where it outweighs the question's language.
@@ -485,17 +487,28 @@ class ModelTurnRunner:
                 reminders = [*reminders, {"role": "user", "content": text}]
         # Recall applies a user-requested topic change before the resident block is projected.
         system_prompt = self._system_prompt(self.session_state.message_records)
+        records = self.session_state.message_records
+        self._placed = self._place_reminders(records, reminders, optional)
         view = self.context_builder.build(
-            self.session_state.message_records,
+            records,
             tools=self.tool_schemas,
-            reminders=reminders,
-            optional_reminders=optional_reminders,
+            reminders=self._placed,
+            optional_reminders=optional,
             system_prompt=system_prompt,
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
         )
         return view, recall, reminders
+
+    def _place_reminders(
+        self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str] = (),
+    ) -> tuple[PlacedReminder, ...]:
+        plan, carried = self._prompt_manager.plan_reminder()
+        return place_reminders(
+            self._placed, since_last_summary(records), [*(message["content"] for message in reminders), *optional],
+            plan=plan, plan_carried=carried,
+        )
 
     def _emit_compaction_lifecycle(self, view) -> None:
         if view.folded_record_ids:
@@ -559,7 +572,7 @@ class ModelTurnRunner:
                 messages=tuple(wire_messages),
                 tools=tuple(view.tools),
                 context_token_estimate=view.estimated_tokens,
-                cache_prefix_messages=getattr(view, "durable_prefix_count", None),
+                cache_breakpoints=getattr(view, "cache_breakpoints", None),
                 model=run_config.get("model") or None,
                 transport=run_config.get("transport") or None,
                 metadata={

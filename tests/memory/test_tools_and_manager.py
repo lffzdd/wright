@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
@@ -19,9 +20,9 @@ USER_SOURCE = min(USER_AUTHORED_SOURCES)
 
 
 def _session(user_text: str, tool_text: str = ""):
-    records = [SimpleNamespace(source=USER_SOURCE, message={"role": "user", "content": user_text})]
+    records = [SimpleNamespace(id=uuid4().hex, source=USER_SOURCE, message={"role": "user", "content": user_text})]
     if tool_text:
-        records.append(SimpleNamespace(source="tool", message={"role": "tool", "content": tool_text}))
+        records.append(SimpleNamespace(id=uuid4().hex, source="tool", message={"role": "tool", "content": tool_text}))
     return SimpleNamespace(active_turn_start_message_index=0, message_records=records)
 
 

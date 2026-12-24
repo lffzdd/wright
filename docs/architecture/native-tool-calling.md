@@ -108,9 +108,9 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 `AgentPromptManager.visible_schema_tools` 只按"有无技能"决定是否列出 `load_skill`，
 所以切换模式、开关 MCP server 都不会让缓存失效。这两类限制通过两处生效：
 
-- 每次请求末尾的临时提醒，不写入 transcript：Ask/Plan 下有 `<interaction-mode>`
+- 请求里的临时提醒，不写入 transcript：Ask/Plan 下有 `<interaction-mode>`
   （`workspace/modes.py` 的 `mode_notice`），有 server 被关掉时有 `<mcp-servers-off>`。
-  放在末尾，前面的缓存前缀不变。
+  摆放位置见[临时提醒的位置](#临时提醒的位置)。
 - 执行层照旧拦截：分发层的 `tool_visible` 检查、MCP 开关检查，以及权限层的
   `operations_allowed`。被拦下的调用返回失败结果，说明当前模式或哪个 server 已关闭，
   以及替代做法。`tool_search` 不返回已关闭 server 的工具。
@@ -128,7 +128,7 @@ Ask/Plan 模式不再从 `tools` 里隐藏工具，关掉的 MCP server 的占�
 - 只有名称、描述或 schema 真的变了才换，所以断线重连不影响缓存；换一次就损失一次缓存。
 - MCP 工具放回原来的位置，设置里关掉的工具仍然去掉，子 Agent 从同一份列表开始。
   已在运行的子 Agent 不会中途换。
-- 有 server 连不上时，请求末尾有临时提醒 `<mcp-servers-unavailable>`，只含配置里的名字和
+- 有 server 连不上时，请求里有临时提醒 `<mcp-servers-unavailable>`，只含配置里的名字和
   Wright 自己的状态词。server 给出的错误文字只给用户看，不进请求。
 
 server 给的 schema 不合法或含远程 `$ref` 时，发给模型的是不限制参数的对象，参数由 server
@@ -202,6 +202,19 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 子目录里的 `AGENTS.md` 只列路径（最多 30 个，不含 Git 忽略的），正文由 Agent 在改动对应
 目录前自己读：多数任务用不到它们，写进提示会白占上下文。不是 Git 仓库时不列。
 
+## 临时提醒的位置
+
+计划、交互模式、MCP 状态、记忆召回和回答偏好都以 user 消息发给模型，但不写入 transcript。
+各家的缓存都按请求开头匹配，所以提醒不能每步都挪到末尾，否则每一步都要重付整轮的费用。
+`application/agent/reminders.py` 的 `place_reminders` 决定位置：
+
+- 提醒第一次出现时放在当时最新的消息之后，后面的请求保持原位，只在末尾追加。
+- 内容变了或不再成立就从请求里撤掉，新的放到末尾；这会损失一次缓存。
+- 每条新的用户消息之后再放一次，短的保留旧副本，长的（超过约 300 token）移过去。
+- 计划本来就在模型自己的 `update_plan` 调用里，所以只在这几种情况下补：历史里已看不到计划
+  （如压缩之后）、计划是上一轮留下的、连续 10 次回复没有更新计划。补过的不撤回。
+- 不会插在工具调用和它的结果之间。位置只存在内存里，重启后重新放置。
+
 ## Anthropic Messages 传输
 
 `api.anthropic.com` 默认走 `messages` 传输：`infrastructure/llm/anthropic_client.py`
@@ -210,8 +223,7 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 
 - `tools` 按会话固定的顺序编码为 `name`/`description`/`input_schema`，不发 `strict`；
   延迟工具照样只发占位（`input_schema` 为 `{"type": "object"}`），超出上限的经
-  `call_tool` 调用，请求里的工具数组只在 MCP server 的工具真的变了时才变。交互模式和 MCP 开关的临时提醒
-  排在历史断点之后，不影响缓存。
+  `call_tool` 调用，请求里的工具数组只在 MCP server 的工具真的变了时才变。
 - 第一条 system 消息成为顶层 `system`；连续的 `role=tool` 合成一条带 `tool_result`
   的 user 消息，工具图片放在同一条消息里。
 - 来自该 API 的 assistant 回合把原始内容块存进 `provider_state["anthropic_content"]`，
@@ -220,9 +232,9 @@ schema 由 server 提供，所以校验不能被它拖住（`application/tool_ex
 - 停止原因映射：`end_turn`/`stop_sequence` → `stop`，`tool_use` → `tool_calls`，
   `max_tokens` → `length`，`refusal` → `refusal`；后两者不会触发工具执行。
 
-缓存断点只放两个：最后一个 system 块（工具定义渲染在它之前，一起缓存），以及
-持久历史的最后一个可缓存块（`ModelRequest.cache_prefix_messages`，由 `ContextView`
-给出），本轮临时提醒在断点之后。thinking 块不能带断点，会向前找文本或工具块。
+缓存断点最多四个：最后一个 system 块（工具定义渲染在它之前，一起缓存）、请求末尾，
+以及最近两组临时提醒之前（`ModelRequest.cache_breakpoints`，由 `ContextView` 给出）。
+后者是为了下一轮撤掉旧提醒时，前面的历史仍能命中。thinking 块不能带断点，会向前找文本或工具块。
 命中情况看 `usage.cache_read_input_tokens`，`provider_usage` 已把它计入
 `cache_read_tokens`。
 

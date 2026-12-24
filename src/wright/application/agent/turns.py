@@ -60,7 +60,6 @@ def handle_final_turn(
     turn,
     content: str,
     usage_record: UsageRecord | None,
-    transient_plan_tokens: int,
     counters: RetryCounters,
 ) -> tuple[str | None, str]:
     """Return (final_answer, outcome): done, retry, terminated, or cancelled."""
@@ -83,7 +82,7 @@ def handle_final_turn(
         event_key=f"step:{turn_record.step_id}",
     )
     if usage_record is not None:
-        control.record_usage(turn_record, usage_record, transient_plan_tokens)
+        control.record_usage(turn_record, usage_record)
     if control.stop_if_cancelled():
         return None, "cancelled"
 
@@ -165,7 +164,6 @@ def handle_tool_calls_turn(
     turn,
     content: str,
     usage_record: UsageRecord | None,
-    transient_plan_tokens: int,
 ) -> bool:
     """Return False if the run was cancelled or terminated mid-turn."""
     turn_record = control.session.record_assistant_turn(
@@ -189,7 +187,7 @@ def handle_tool_calls_turn(
         event_key=f"step:{turn_record.step_id}",
     )
     if usage_record is not None:
-        control.record_usage(turn_record, usage_record, transient_plan_tokens)
+        control.record_usage(turn_record, usage_record)
     if control.stop_if_cancelled():
         cancelled = []
         for call in turn.tool_calls:
@@ -245,7 +243,6 @@ def handle_invalid_turn(
     response: ContentDone,
     error: TurnAbort,
     usage_record: UsageRecord | None,
-    transient_plan_tokens: int,
     counters: RetryCounters,
 ) -> str:
     """Return retry, terminated, or cancelled."""
@@ -271,7 +268,7 @@ def handle_invalid_turn(
         event_key=f"step:{turn_record.step_id}",
     )
     if usage_record is not None:
-        control.record_usage(turn_record, usage_record, transient_plan_tokens)
+        control.record_usage(turn_record, usage_record)
     if control.stop_if_cancelled():
         return "cancelled"
 

@@ -109,8 +109,8 @@ def _history() -> list[dict]:
     ]
 
 
-def _request(messages: list[dict], durable: int | None = None) -> ModelRequest:
-    return ModelRequest(messages=tuple(messages), tools=TOOLS, cache_prefix_messages=durable)
+def _request(messages: list[dict], breakpoints: tuple[int, ...] | None = None) -> ModelRequest:
+    return ModelRequest(messages=tuple(messages), tools=TOOLS, cache_breakpoints=breakpoints)
 
 
 def test_auto_transport_picks_messages_for_the_anthropic_host():
@@ -147,7 +147,7 @@ def test_stream_yields_deltas_then_a_done_with_replayable_blocks():
 def test_request_has_fixed_tools_cache_breakpoints_and_thinking():
     fake = FakeAnthropic(_stream_response("end_turn"))
     reminder = {"role": "user", "content": "<plan-state>step 1</plan-state>"}
-    list(_client(fake)(_request([*_history(), reminder], durable=2)))
+    list(_client(fake)(_request([*_history(), reminder], (2, 3))))
 
     request = fake.requests[0]
     assert request.url.path == "/v1/messages"
@@ -159,10 +159,10 @@ def test_request_has_fixed_tools_cache_breakpoints_and_thinking():
     assert body["system"] == [
         {"type": "text", "text": "You are Wright.", "cache_control": {"type": "ephemeral"}},
     ]
-    # History and the transient reminder share one user turn; only the history is marked.
+    # History and the reminder share one user turn. The history alone stays cached if the reminder goes.
     assert body["messages"] == [{"role": "user", "content": [
         {"type": "text", "text": "Open a.py", "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": "<plan-state>step 1</plan-state>"},
+        {"type": "text", "text": "<plan-state>step 1</plan-state>", "cache_control": {"type": "ephemeral"}},
     ]}]
     assert body["thinking"] == {
         "type": "adaptive", "display": "summarized",
@@ -196,6 +196,15 @@ def test_second_request_replays_the_assistant_turn_unchanged():
     assert body["messages"][0] == {"role": "user", "content": [{"type": "text", "text": "Open a.py"}]}
 
 
+def test_a_request_never_has_more_than_four_breakpoints():
+    messages = [{"role": "user", "content": str(number)} for number in range(6)]
+    system, wire = MessagesAdapter(lambda _id: "").encode_request(
+        [{"role": "system", "content": "rules"}, *messages], cache_breakpoints=(2, 3, 4, 5, 7),
+    )
+    blocks = [*system, *(block for turn in wire for block in turn["content"])]
+    assert [block["text"] for block in blocks if "cache_control" in block] == ["rules", "2", "3", "5"]
+
+
 def test_breakpoint_skips_thinking_blocks():
     adapter = MessagesAdapter(lambda _id: "")
     messages = [
@@ -218,7 +227,7 @@ def test_assistant_turns_from_another_provider_are_rebuilt():
         ]},
         {"role": "tool", "tool_call_id": "call_1", "content": "{}"},
         {"role": "tool", "tool_call_id": "call_2", "content": "{}"},
-    ], cache_prefix_messages=0)
+    ], cache_breakpoints=())
     assert wire[1] == {"role": "assistant", "content": [
         {"type": "text", "text": "ok"},
         {"type": "tool_use", "id": "call_1", "name": "read", "input": {"path": "b"}},

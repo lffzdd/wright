@@ -34,7 +34,7 @@ class PlanningLLM:
         yield event(content=content)
 
 
-def test_agent_injects_latest_plan_as_ephemeral_reminder(tmp_path):
+def test_a_new_plan_only_adds_to_the_request(tmp_path):
     llm = PlanningLLM()
     session = Session.create("task", tmp_path)
     agent = create_agent(
@@ -47,13 +47,12 @@ def test_agent_injects_latest_plan_as_ephemeral_reminder(tmp_path):
 
     assert answer == "计划已建立"
     assert len(llm.seen_messages) == 2
-    assert not any(
-        "<system-reminder>" in str(message.get("content", ""))
-        for message in llm.seen_messages[0]
-    )
-    assert "<system-reminder>" in llm.seen_messages[1][-1]["content"]
-    assert '"objective": "完成复杂任务"' in llm.seen_messages[1][-1]["content"]
-    assert '"title": "检查"' in llm.seen_messages[1][-1]["content"]
+    # 模型自己写的计划已经在历史里：不再重复，请求只在末尾追加，缓存才能命中。
+    first, second = llm.seen_messages
+    assert second[:len(first)] == first
+    assert [message["role"] for message in second[len(first):]] == ["assistant", "tool"]
+    assert "完成复杂任务" in str(second[-2]["tool_calls"])
+    assert not any("<system-reminder>" in str(message.get("content", "")) for message in [*first, *second])
 
     # reminder 是每轮临时 wire 状态，不复制进持久 transcript。
     assert not any(

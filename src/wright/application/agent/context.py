@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...utils import estimate_message_tokens, estimate_tools_tokens
+from .reminders import PlacedReminder
 
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
@@ -100,16 +101,17 @@ class ContextView:
         return [deepcopy(entry.message) for entry in self.entries]
 
     @property
-    def durable_prefix_count(self) -> int:
-        """Leading messages up to the last durable record; reminders come after."""
-        return next(
-            (
-                index + 1
-                for index in range(len(self.entries) - 1, -1, -1)
-                if self.entries[index].record_id is not None
-            ),
-            0,
-        )
+    def cache_breakpoints(self) -> tuple[int, ...]:
+        """Message counts after which a provider should keep a cached prefix.
+
+        The end, for the next step of this turn. Also what comes before the latest
+        two groups of reminders: the next user turn may take those out again.
+        """
+        groups = [
+            index for index, entry in enumerate(self.entries)
+            if index and entry.record_id is None and self.entries[index - 1].record_id is not None
+        ]
+        return (*groups[-2:], len(self.entries))
 
 
 # Room kept for the reply: an eighth of the window, but no more than a long
@@ -201,6 +203,10 @@ def _folded_content(message: dict[str, Any], content: Any) -> str | None:
         }
     replacement = json.dumps(body, ensure_ascii=False)
     return replacement if len(replacement) < len(content) else None
+
+
+def _reminder_entry(note: PlacedReminder) -> ContextEntry:
+    return ContextEntry(None, {"role": "user", "content": note.text}, "transient")
 
 
 class ContextCompactor:
@@ -355,8 +361,8 @@ class ContextBuilder:
         records: Sequence[MessageRecord],
         *,
         tools: Sequence[dict[str, Any]],
-        reminders: Sequence[dict[str, Any]] = (),
-        optional_reminders: Sequence[dict[str, Any]] = (),
+        reminders: Sequence[PlacedReminder] = (),
+        optional_reminders: Collection[str] = (),
         system_prompt: str | None = None,
         context_limit: int | None = None,
         output_reserve_tokens: int | None = None,
@@ -366,7 +372,6 @@ class ContextBuilder:
             records,
             tools=tools,
             reminders=reminders,
-            optional_reminders=optional_reminders,
             system_prompt=system_prompt,
             context_limit=context_limit,
             output_reserve_tokens=output_reserve_tokens,
@@ -378,8 +383,7 @@ class ContextBuilder:
             view = self._assemble(
                 records,
                 tools=tools,
-                reminders=reminders,
-                optional_reminders=(),
+                reminders=[note for note in reminders if note.text not in optional_reminders],
                 system_prompt=system_prompt,
                 context_limit=context_limit,
                 output_reserve_tokens=output_reserve_tokens,
@@ -393,20 +397,19 @@ class ContextBuilder:
         records: Sequence[MessageRecord],
         *,
         tools: Sequence[dict[str, Any]],
-        reminders: Sequence[dict[str, Any]],
-        optional_reminders: Sequence[dict[str, Any]],
+        reminders: Sequence[PlacedReminder],
         system_prompt: str | None,
         context_limit: int | None,
         output_reserve_tokens: int | None,
         omitted_optional_reminders: bool,
         conversation_key: str | None,
     ) -> ContextView:
-        history = [
-            ContextEntry(record.id, deepcopy(record.message), record.source)
-            for record in since_last_summary(records)
-            if not _is_persisted_memory_recall(record.message)
-            and not _is_persisted_skill_catalog(record.message)
-        ]
+        history: list[ContextEntry] = []
+        for record in since_last_summary(records):
+            if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
+                history.append(ContextEntry(record.id, deepcopy(record.message), record.source))
+            history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
+        history.extend(_reminder_entry(note) for note in reminders if not note.after)
         # Apply the current system context before budgeting and compaction.
         # Only this request's copies change; durable records retain history.
         if system_prompt is not None:
@@ -422,10 +425,7 @@ class ContextBuilder:
                 history.insert(0, ContextEntry(
                     None, {"role": "system", "content": system_prompt}, "transient",
                 ))
-        entries = tuple(history) + tuple(
-            ContextEntry(None, deepcopy(message), "transient")
-            for message in [*reminders, *optional_reminders]
-        )
+        entries = tuple(history)
         tool_copies = tuple(deepcopy(tool) for tool in tools)
         history_tokens = sum(
             estimate_message_tokens(entry.message)

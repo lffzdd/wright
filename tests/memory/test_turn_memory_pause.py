@@ -25,7 +25,7 @@ def _runner(manager, session):
         Mock(),
         memory=manager,
         context_builder=Mock(),
-        prompt_manager=Mock(),
+        prompt_manager=Mock(plan_reminder=Mock(return_value=("", False))),
         tool_schemas=[],
         tool_names={},
         emit_lifecycle=Mock(),

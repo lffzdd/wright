@@ -75,12 +75,12 @@ class AnthropicMessagesClient:
         model: str,
         tools: list[dict[str, Any]] | None,
         response_format: dict[str, Any] | None,
-        cache_prefix_messages: int | None,
+        cache_breakpoints: tuple[int, ...] | None,
         stream: bool,
     ) -> dict[str, Any]:
         encoded_tools = adapter.encode_tools(tools) if tools else []
         system, wire = adapter.encode_request(
-            messages, cache_prefix_messages=cache_prefix_messages, tools=encoded_tools,
+            messages, cache_breakpoints=cache_breakpoints, tools=encoded_tools,
         )
         params: dict[str, Any] = {
             "model": model,

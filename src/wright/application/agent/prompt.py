@@ -34,11 +34,12 @@ class AgentPromptManager:
         self.tool_source = tool_source
         self._catalog: list | None = None
 
-    def plan_reminder(self) -> dict | None:
-        block = plan_prompt_block(self.session_state.plan_manager)
-        # 计划字段由模型工具调用产生，最终也可能来自不可信用户文本；保持 user role，
+    def plan_reminder(self) -> tuple[str, bool]:
+        """The current plan, empty without one, and whether an earlier turn left it. ``place_reminders`` decides which requests need it."""
+        # 计划字段由模型工具调用产生，最终也可能来自不可信用户文本；以 user role 发送，
         # 并由 plan_prompt_block 的 JSON 数据边界明确它不具备指令权限。
-        return {"role": "user", "content": block} if block else None
+        manager = self.session_state.plan_manager
+        return plan_prompt_block(manager), bool(manager.snapshot().get("carried"))
 
     def catalog_snapshot(self) -> list:
         """Skills offered to the model, read once and kept for this agent.
@@ -68,7 +69,7 @@ class AgentPromptManager:
         Neither the interaction mode nor the MCP server switches filter this
         list: either would change ``tools`` and invalidate the whole prompt
         cache. The dispatcher refuses blocked tools, and ``mode_reminder`` and
-        ``mcp_reminder`` tell the model at the end of the request.
+        ``mcp_reminder`` tell the model in a reminder.
         """
         if self.skill_loader_exposed() or not any(
             tool.name == SKILL_LOADER_NAME for tool in self.schema_tools
@@ -122,11 +123,8 @@ class AgentPromptManager:
         }
 
     def ephemeral_reminders(self) -> list[dict]:
-        """Reminders for this request only. They are not appended to the transcript."""
+        """What holds right now, for this request. Nothing here is appended to the transcript."""
         reminders: list[dict] = []
-        plan = self.plan_reminder()
-        if plan is not None:
-            reminders.append(plan)
         if any(tool.name == "memory_write" for tool in self.schema_tools):
             confirmation = write_confirmation_reminder(self.session_state)
             if confirmation:

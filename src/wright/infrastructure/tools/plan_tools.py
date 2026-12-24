@@ -40,7 +40,7 @@ def _manager(runtime: ToolRuntime | None):
 
 
 def _acknowledge(plan: dict) -> str:
-    """Short result for the transcript; the full plan reaches the model as a reminder."""
+    """Short result for the transcript; the model wrote the plan itself."""
     steps = plan["steps"]
     done = sum(step["status"] == "completed" for step in steps)
     skipped = sum(step["status"] == "skipped" for step in steps)

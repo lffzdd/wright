@@ -350,7 +350,7 @@ class LLMClient(ILLMProvider):
         budgeted: bool = False, output_limit: int = 0,
     ) -> Iterator[LLMEvent]:
         self._refresh_credential()
-        cache_prefix_messages: int | None = None
+        cache_breakpoints: tuple[int, ...] | None = None
         cache_key = ""
         if isinstance(request, ModelRequest):
             cache_key = str(request.metadata.get("cache_key") or "")
@@ -359,7 +359,7 @@ class LLMClient(ILLMProvider):
             response_format = request.response_format or response_format
             model = self._api_name(request.model or self.model)
             transport = request.transport or self.transport_name
-            cache_prefix_messages = request.cache_prefix_messages
+            cache_breakpoints = request.cache_breakpoints
         else:
             messages = request
             model = self.api_model
@@ -374,7 +374,7 @@ class LLMClient(ILLMProvider):
 
         def send(messages: list[dict[str, Any]]) -> Iterator[LLMEvent]:
             return self._send(
-                messages, tools, response_format, model, transport, cache_prefix_messages, cache_key,
+                messages, tools, response_format, model, transport, cache_breakpoints, cache_key,
                 budgeted=budgeted, output_limit=output_limit,
             )
 
@@ -396,7 +396,7 @@ class LLMClient(ILLMProvider):
 
     def _send(
         self, messages: list[dict[str, Any]], tools: list[dict] | None, response_format: dict | None, model: str,
-        transport: str, cache_prefix_messages: int | None, cache_key: str, *, budgeted: bool, output_limit: int,
+        transport: str, cache_breakpoints: tuple[int, ...] | None, cache_key: str, *, budgeted: bool, output_limit: int,
     ) -> Iterator[LLMEvent]:
         effort = self.reasoning_effort
         reasoning = None
@@ -407,7 +407,7 @@ class LLMClient(ILLMProvider):
         if transport == "messages":
             yield from self._retried(attempts, lambda: self._call_messages(
                 messages, tools, response_format or self.response_format, model,
-                cache_prefix_messages, output_limit=output_limit,
+                cache_breakpoints, output_limit=output_limit,
             ))
             return
         options = {
@@ -476,7 +476,7 @@ class LLMClient(ILLMProvider):
         tools: list[dict] | None,
         response_format: dict | None,
         model: str,
-        cache_prefix_messages: int | None,
+        cache_breakpoints: tuple[int, ...] | None,
         *,
         output_limit: int = 0,
     ) -> Iterator[LLMEvent]:
@@ -484,7 +484,7 @@ class LLMClient(ILLMProvider):
         client = self._messages_client()
         params = client.request_params(
             self.messages_adapter, messages, model=model, tools=tools,
-            response_format=response_format, cache_prefix_messages=cache_prefix_messages,
+            response_format=response_format, cache_breakpoints=cache_breakpoints,
             stream=self.stream,
         )
         if output_limit or self.max_output_tokens:

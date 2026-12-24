@@ -22,7 +22,6 @@ from ...domain.model.llm.model_errors import (
 )
 from ...domain.model.session import Session
 from ...domain.policy.verifier import Verifier
-from ...utils.token_counter import estimate_message_tokens
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
 from ..session_runtime.events import SessionEvents
@@ -230,9 +229,6 @@ class Agent:
     ) -> tuple[ContentDone, UsageRecord | None]:
         return self._model_turn.run(reminders)
 
-    def _plan_reminder(self) -> dict | None:
-        return self._prompt_manager.plan_reminder()
-
     def _ephemeral_reminders(self) -> list[dict]:
         return self._prompt_manager.ephemeral_reminders()
 
@@ -246,10 +242,9 @@ class Agent:
         self,
         turn_record,
         usage_record: UsageRecord,
-        transient_plan_tokens: int,
     ) -> None:
         self._usage_tracker.record_usage_for_turn(
-            turn_record, usage_record, transient_plan_tokens
+            turn_record, usage_record
         )
 
     def _notify_usage(self, usage_record: UsageRecord) -> None:
@@ -696,7 +691,6 @@ class Agent:
         turn,
         content: str,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         counters: RetryCounters,
         *,
         record_memory: bool,
@@ -706,7 +700,6 @@ class Agent:
             turn,
             content,
             usage_record,
-            transient_plan_tokens,
             counters,
         )
 
@@ -741,7 +734,6 @@ class Agent:
         turn,
         content: str,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         *,
         record_memory: bool,
     ) -> bool:
@@ -750,7 +742,6 @@ class Agent:
             turn,
             content,
             usage_record,
-            transient_plan_tokens,
         )
 
     def _handle_invalid_turn(
@@ -758,7 +749,6 @@ class Agent:
         response: ContentDone,
         error: TurnAbort,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         counters: RetryCounters,
         *,
         record_memory: bool,
@@ -768,7 +758,6 @@ class Agent:
             response,
             error,
             usage_record,
-            transient_plan_tokens,
             counters,
         )
 
@@ -810,9 +799,6 @@ class Agent:
                 return None
             self._refresh_tools()
             reminders = self._ephemeral_reminders()
-            transient = sum(
-                estimate_message_tokens(message) for message in reminders
-            )
             try:
                 response, usage_record = self._run_turn(reminders)
             except ContextBudgetExceeded as exc:
@@ -863,7 +849,7 @@ class Agent:
                 counters.invalid = 0
                 if turn.kind == "final":
                     answer, outcome = self._handle_final_turn(
-                        turn, content, usage_record, transient, counters,
+                        turn, content, usage_record, counters,
                         record_memory=record_memory,
                     )
                     if outcome == "done":
@@ -873,7 +859,7 @@ class Agent:
                     self._deliver_interjections()
                 elif turn.kind == "tool_calls":
                     if not self._handle_tool_calls_turn(
-                        turn, content, usage_record, transient,
+                        turn, content, usage_record,
                         record_memory=record_memory,
                     ):
                         return None
@@ -881,7 +867,7 @@ class Agent:
                     self._deliver_interjections()
             except TurnAbort as error:
                 outcome = self._handle_invalid_turn(
-                    response, error, usage_record, transient, counters,
+                    response, error, usage_record, counters,
                     record_memory=record_memory,
                 )
                 if outcome != "retry":
