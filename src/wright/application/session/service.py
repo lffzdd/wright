@@ -1554,6 +1554,7 @@ class SessionService:
         snap = self.snapshot()
         state = self.runtime.session_state
         snap["timeline"] = project_timeline(state, snap["pending_interactions"])
+        snap["active_turn_start"] = state.active_turn_start_message_index
         snap["subagents"] = project_subagents(state)
         snap["accessed_files"] = project_accessed_files(state)
         snap["plan"] = _plan_brief(state)

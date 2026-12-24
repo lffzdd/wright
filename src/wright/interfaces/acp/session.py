@@ -118,12 +118,16 @@ class AcpSession:
         self._prompt: _Prompt | None = None
         self._calls: dict[str, _Call] = {}
         self._asked: dict[str, int] = {}
+        self._output_timer: threading.Timer | None = None
         self._message = 0
         self._streamed = False
         self._plan: list[Json] = []
         self._title = ""
         self._options: list[Json] = self.config_options()
         self._following = threading.Event()
+        # Events that arrive while the conversation so far is being shown; None once they pass straight through.
+        self._held: list[Any] | None = None
+        self._joined = False
         self._own_servers = own_servers
 
     @property
@@ -143,12 +147,13 @@ class AcpSession:
         return {"modes": self._modes(), "configOptions": self.config_options()}
 
     def replay(self) -> None:
-        for update in history_updates(self.service.activity()["timeline"], self._cwd()):
-            self._send(update)
+        """Show the conversation so far and follow it from there. Comes before the response, as the protocol wants."""
+        self._join(history=True)
 
     def announce(self) -> None:
         """Start following the session. Comes after the response that names it."""
-        self.opened.publisher.add_listener(self._on_event, reload=self._on_reload)
+        if not self._joined:
+            self._join(history=False)
         self._following.set()
         if self.opened.attached:
             self._notice(joined_text(self.opened))
@@ -177,6 +182,66 @@ class AcpSession:
         self._send({"sessionUpdate": "available_commands_update", "availableCommands": commands})
         self._show_plan(self._state.plan_manager.snapshot())
         self._show_title()
+
+    def _join(self, *, history: bool) -> None:
+        """Follow the session from the turn it is working on, with everything of that turn."""
+        self._joined = True
+        self._held = []
+
+        def attach(_view: Json) -> None:
+            self.opened.publisher.add_listener(self._on_event, reload=self._on_reload)
+
+        running = self.service.rejoin(attach)["active_turn"]
+        try:
+            if history:
+                self._show_history(running)
+            if running is not None:
+                self._show_running(running["timeline"])
+        finally:
+            self._release()
+
+    def _show_history(self, running: Json | None) -> None:
+        """The turns before the running one, which is shown by itself: its records lag behind what it already said."""
+        activity = self.service.activity()
+        starts = [running.get("message_index")] if running is not None else []
+        with self._lock:  # a turn may have begun since
+            starts += [event.payload.get("message_index") for event in self._held or () if event.type == "turn.started"][:1]
+        items = activity["timeline"]
+        if starts and isinstance(starts[0], int):
+            start = max(starts[0], activity.get("active_turn_start") or 0)
+            items = [item for item in items if item.get("order", 0) < start]
+        for update in history_updates(items, self._cwd()):
+            self._send(update)
+
+    def _show_running(self, timeline: list[Json]) -> None:
+        after_tool = False
+        for item in timeline:
+            text = str(item.get("text") or "")
+            if item.get("call_id"):
+                call = {name: item.get(name) for name in ("call_id", "name", "arguments")}
+                self._on_tool("tool.running" if item.get("phase") == "running" else "tool.planned", call, False)
+                if item.get("output"):
+                    self._on_tool("tool.output", {**call, "output": item["output"]}, False)
+                if item.get("result") is not None:
+                    self._on_tool("tool.finished", {**item["result"], **call, "ok": item.get("phase") == "succeeded"}, False)
+            elif item["kind"] == "text" and item.get("role") == "user":
+                self._send({"sessionUpdate": "user_message_chunk", "messageId": str(item["id"]), "content": text_block(text)})
+            elif item["kind"] in {"text", "reasoning"}:
+                if after_tool:
+                    self._begin_message()
+                self._say(item["kind"] == "reasoning", text)
+            after_tool = bool(item.get("call_id")) or (after_tool and item["kind"] not in {"text", "reasoning"})
+
+    def _release(self) -> None:
+        """Pass on what arrived meanwhile, in order, then everything as it comes."""
+        while True:
+            with self._lock:
+                events, self._held = self._held, []
+                if not events:
+                    self._held = None
+                    return
+            for event in events:
+                self._pass_on(event)
 
     # Client requests
 
@@ -371,6 +436,13 @@ class AcpSession:
     # Wright events
 
     def _on_event(self, event: Any) -> None:
+        with self._lock:
+            if self._held is not None:
+                self._held.append(event)
+                return
+        self._pass_on(event)
+
+    def _pass_on(self, event: Any) -> None:
         # Raising here would fail the agent thread that published the event.
         try:
             self._translate(event.type, event.payload)
@@ -400,8 +472,7 @@ class AcpSession:
                 self._say(False, payload["content"])
         elif kind == "session.status_changed":
             if model_turn_started(payload):
-                self._message += 1
-                self._streamed = False
+                self._begin_message()
             elif "model" in payload:
                 self._show_options()
         elif kind == "session.policy_updated":
@@ -452,6 +523,10 @@ class AcpSession:
         """The view was replaced as a whole. An editor cannot take messages back, but open questions must be asked."""
         self._show_options()
         self._ask_pending()
+
+    def _begin_message(self) -> None:
+        self._message += 1
+        self._streamed = False
 
     def _say(self, thought: bool, text: str) -> None:
         if not text:
@@ -541,6 +616,16 @@ class AcpSession:
                     "sessionUpdate": "tool_call_update", "toolCallId": call_id,
                     "content": [text_content(fenced(output))],
                 })
+            if self._output_timer is None and any(call.announced and call.unshown for call in self._calls.values()):
+                # The command may say nothing more for a long time, as a server after its first line.
+                self._output_timer = threading.Timer(_OUTPUT_SECONDS, self._show_late_output)
+                self._output_timer.daemon = True
+                self._output_timer.start()
+
+    def _show_late_output(self) -> None:
+        with self._lock:
+            self._output_timer = None
+        self._show_output()
 
     # Questions
 

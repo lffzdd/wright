@@ -77,7 +77,8 @@ def _take(queue: list[dict], request: dict) -> dict | None:
 
 
 def _wait_for(name: str) -> None:
-    deadline = time.monotonic() + 60
+    # Longer than any test waits: a reply that goes on by itself would hide what the test looks for.
+    deadline = time.monotonic() + 180
     while name and time.monotonic() < deadline and not (QUEUE.parent / name).exists():
         time.sleep(0.05)
 

@@ -237,6 +237,7 @@ def test_an_editor_joins_a_running_prompt(project):
     editor = project.editor()
     editor.call("session/load", sessionId=record.stem, cwd=str(project.workspace), mcpServers=[])
     wait_for(lambda: "Working on the script" in editor.text(), "the editor did not see the running turn")
+    assert editor.text("user_message_chunk") == "the task"
     project.release("go")
     output, errors = once.communicate(timeout=TIMEOUT)
     assert once.returncode == 0, errors
@@ -245,6 +246,31 @@ def test_an_editor_joins_a_running_prompt(project):
     project.wait_for_owner(record.stem, editor.process.pid)
     project.script({"content": "The editor took it."})
     assert editor.prompt(record.stem, "and now")["result"]["stopReason"] == "end_turn"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the command is for bash")
+def test_an_editor_joins_in_the_middle_of_a_command(project):
+    """It gets the turns before, then the running one: what was said, the command still at work, and the rest as it comes."""
+    first, session = started(project)
+    first.reply = lambda request: allow()
+    command = "echo begun; while [ ! -e enough ]; do sleep 0.1; done; echo over"
+    project.script({"content": "Let me look.", **tool("shell", command=command, timeout=50)}, {"content": "All done."})
+    request = first.begin(session, "the second question")
+    wait_for(lambda: "begun" in json.dumps(first.call_state("call-1").get("content")), "the command did not start")
+
+    second = project.editor()
+    second.call("session/load", sessionId=session, cwd=str(project.workspace), mcpServers=[])
+    wait_for(lambda: "begun" in json.dumps(second.call_state("call-1").get("content")), "the second editor missed the output")
+    assert second.call_state("call-1")["status"] == "in_progress"
+    assert second.text("user_message_chunk") == "the first questionthe second question"
+    (project.workspace / "enough").touch()
+    assert first.response(request)["result"]["stopReason"] == "end_turn"
+    wait_for(lambda: "All done." in second.text(), "the second editor missed the end")
+    assert second.call_state("call-1")["status"] == "completed"
+    for text in ("The first answer.", "Let me look.", "All done."):
+        assert second.text().count(text) == 1
+    said = {item["content"]["text"][:3]: item["messageId"] for item in second.updates("agent_message_chunk")}
+    assert said["Let"] != said["All"]
 
 
 # Scheduled tasks
