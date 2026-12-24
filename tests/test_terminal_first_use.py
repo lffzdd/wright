@@ -26,6 +26,7 @@ from wright.interfaces.cli.console_renderer import ConsoleRenderer
 from wright.interfaces.cli.input import CliInputController
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import catalog, set_locale, t
+from wright.interfaces.rendering.permission import request_rows
 from wright.interfaces.tui.app import WrightTUI
 from wright.interfaces.tui.blocks import (
     AssistantBlock,
@@ -464,3 +465,20 @@ def test_console_controls_answer(monkeypatch):
         assert controller._dispatch_control(line) is True
         assert expected in notices[-1]
     assert controller._dispatch_control("explain /modle") is False
+
+
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_an_approval_says_each_thing_once_and_nothing_internal(locale):
+    set_locale(locale)
+    command = "gh pr view 3"
+    rows = dict(request_rows({
+        "subject": command, "command": command, "cwd": "/project", "targets": [command], "operation": "shell",
+        "principal": "31e20c3a70db", "risk_flags": ["executes_shell", "package_manager"], "shell_note": "note",
+        "execution_mode": "host", "reason_code": "permission.outside_sandbox", "reason": "Outside",
+        "grant_summary": f"This invocation only: {command}", "summary_code": "permission.scope.invocation_only",
+        "summary_params": {"targets": command},
+    }))
+    assert rows == {
+        t("permission.command"): command, t("permission.directory"): "/project",
+        t("permission.reason"): t("permission.outside_sandbox"), t("permission.risk"): t("terminal.risk.package_manager"),
+    }

@@ -25,16 +25,30 @@ def shell_note_code(prompt: dict[str, Any]) -> str:
     return "permission.shell_note_open" if prompt.get("sandbox_reads_openly") else "permission.shell_note"
 
 
+# What the request itself does not show. A flag without a text only repeats it.
+_RISKS = frozenset({
+    "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
+    "package_manager", "private_network", "memory_egress", "protected_path", "path_outside_scope",
+})
+
+
 def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
-    """Name and value of everything there is to know before answering.
+    """Name and value of what helps to answer; the answers themselves say what they allow.
 
     What is about to happen comes first, because a small window cuts the end off.
     """
     text = {key: str(value) for key, value in payload.items() if isinstance(value, str)}
     subject, command, cwd = text.get("subject", ""), text.get("command", ""), text.get("cwd", "")
     boundary = text.get("shell_note", "")
-    if boundary:
+    if text.get("reason_code") == "permission.outside_sandbox":
+        boundary = ""  # the reason says it
+    elif boundary:
         boundary = present(shell_note_code(payload), {"cwd": cwd}, fallback=boundary)
+    # This one repeats the target and the first answer.
+    once = text.get("summary_code") == "permission.scope.invocation_only"
+    grant = "" if once else present(
+        text.get("summary_code", ""), payload.get("summary_params") or {}, fallback=text.get("grant_summary", ""))
+    risks = [flag for flag in dict.fromkeys(payload.get("risk_flags") or ()) if flag in _RISKS]
     targets = "; ".join(str(target) for target in payload.get("targets") or ())
     publication = payload.get("publication")
     preview = publication_lines(publication) if publication else text.get("preview", "")
@@ -43,14 +57,12 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str]]:
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
         ("permission.preview", preview),
-        ("permission.directory", cwd),
+        ("permission.directory", "" if boundary else cwd),
         ("permission.reason", present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
-        ("permission.grant", present(text.get("summary_code", ""), payload.get("summary_params") or {}, fallback=text.get("grant_summary", ""))),
+        ("permission.grant", grant),
         ("permission.boundary", boundary),
-        ("permission.risk", ", ".join(str(flag) for flag in payload.get("risk_flags") or ())),
-        ("permission.operation", text.get("operation", "")),
+        ("permission.risk", ", ".join(t(f"terminal.risk.{flag}") for flag in risks)),
         ("permission.resources", targets if targets not in {subject, command} else ""),
-        ("permission.principal", text.get("principal", "")),
     ]
     return [(t(name), value) for name, value in rows if value]
 
