@@ -122,13 +122,7 @@
 
 ## 代码理解与自定义
 
-### 语言服务器只用来检查修改
-- 现状：修改文件后会报告新出现的错误（`infrastructure/language`）。找定义和引用仍靠搜索和读文件，模型不能直接问语言服务器
-- 为什么没做：评测没有显示需要。2026-12-22 在 Kubernetes（约 1.4 万个 Go 文件）和 Home Assistant（约 2.1 万个 Python 文件）上跑 6 题，luna 有 5 题在前 5 步就打开了要改的文件，另一题用了 15 步，也通过了；没通过的 2 题都找对了地方，是改法不对。每题只跑一次，题目描述里也有线索
-- 什么时候做：看到步数或失败集中在找代码上时
-- 相关：`scripts/coding_eval.py` 的 `large` 题集
-
-### 修改检查在 Windows 上不运行，在 macOS 上不支持 Swift
+### 语言服务器在 Windows 上不运行，在 macOS 上不支持 Swift
 - 现状：Windows 的沙箱启动器不能给进程接标准输入，所以不启动语言服务器。macOS 的 `sourcekit-lsp` 要通过 XPC 使用 `SourceKitService`，沙箱不允许，服务器会在打开第一个文件时退出，所以不启动，并在插件列表里说明
 - 为什么没做：Windows 需要先改沙箱启动器并在真机上验证。`SourceKitService` 由系统在沙箱外启动，放行后项目里的宏就能在沙箱外运行；进程内版本（`sourcekitdInProc`）没有公开的开关
 - 什么时候做：Windows 沙箱支持交互进程后；sourcekit-lsp 提供进程内开关，或有人用 Wright 写 Swift 时

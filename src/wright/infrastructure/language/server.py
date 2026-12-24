@@ -16,9 +16,15 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from ...core.logger import get_logger
-from ...domain.gateway.runtime_types import CodeProblem
+from ...domain.gateway.runtime_types import (
+    CodeAnswer,
+    CodeLookupFailed,
+    CodeProblem,
+    CodeQuery,
+)
 from .catalog import LanguageServer
-from .connection import Connection, ServerGone
+from .connection import Connection, RequestRefused, ServerGone
+from .lookup import look_up
 
 logger = get_logger(__name__)
 
@@ -27,6 +33,12 @@ _MAX_OPEN = 30
 # does not say which version of a file it means may also still be busy with the last one.
 _SETTLE_UNVERSIONED = 0.4
 _SETTLE = 0.1
+# How long a server must say nothing about being busy before it counts as having read the project.
+_READ_SETTLE = 0.3
+# Servers collect changes of files for a moment before they look at them; Pyright and gopls take half a second.
+_CHANGES_SETTLE = 1.0
+# The code of the error for an answer that a change of the files has overtaken.
+_CONTENT_MODIFIED = "-32801"
 _TSSERVER = "typescript.tsserverRequest"
 
 _CAPABILITIES = {
@@ -34,9 +46,14 @@ _CAPABILITIES = {
         "synchronization": {"didSave": True},
         "publishDiagnostics": {"versionSupport": True, "relatedInformation": False},
         "diagnostic": {"dynamicRegistration": False, "relatedDocumentSupport": False},
+        "definition": {}, "references": {}, "implementation": {},
+        "hover": {"contentFormat": ["markdown", "plaintext"]},
+        "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
     },
     "workspace": {"configuration": True, "workspaceFolders": True, "didChangeConfiguration": {}},
     "window": {"workDoneProgress": True},
+    # rust-analyzer says with it whether it has read the whole project.
+    "experimental": {"serverStatusNotification": True},
 }
 
 
@@ -69,6 +86,13 @@ class RunningServer:
         self.ready = False
         # How to ask for the problems of a file. None: the server reports them on its own.
         self._ask: Callable[[Path, float], tuple[CodeProblem, ...]] | None = None
+        self._abilities: dict[str, Any] = {}
+        # What the server says it is doing, such as reading the project, and since when it says nothing of the kind.
+        self._busy: set[str] = set()
+        self._quiet_since = time.monotonic()
+        # When each file of the project last changed, as far as the server knows.
+        self._started_ns = time.time_ns()
+        self._files: dict[Path, int] | None = None
         self._connection = Connection(
             process.stdout, process.stdin,
             on_notification=self._notified, on_request=self._asked, on_end=self._ended,
@@ -92,7 +116,7 @@ class RunningServer:
             logger.warning("language server %s did not start: %s %s", self.server.name, exc, self._last_words())
             self._ended()
             return
-        abilities = answer.get("capabilities") or {}
+        abilities = self._abilities = answer.get("capabilities") or {}
         if abilities.get("diagnosticProvider") not in (None, False):  # an empty object is a yes
             self._ask = self._ask_server
         elif _TSSERVER in (abilities.get("executeCommandProvider") or {}).get("commands", ()):
@@ -102,6 +126,7 @@ class RunningServer:
         self._connection.notify("workspace/didChangeConfiguration", {"settings": self._settings})
         with self._changed:
             self.ready = True
+            self._quiet_since = time.monotonic()
             self._changed.notify_all()
 
     def _last_words(self) -> str:
@@ -169,6 +194,76 @@ class RunningServer:
                     self._look(shown, other, deadline, cancelled)
         self.used_at = time.monotonic()
         return self._news(path)
+
+    # --- answering a question
+
+    def look_up(
+        self, query: CodeQuery, path: Path, text: str, *, files: Callable[[], dict[Path, int]], limit: float,
+        cancelled: Callable[[], bool],
+    ) -> CodeAnswer:
+        """Raises CodeLookupFailed when there is no answer in time, or the server refuses the question."""
+        deadline = time.monotonic() + limit
+        self.used_at = time.monotonic()
+        self._wait_until_read(deadline, cancelled)
+        self._reload_others(path)
+        if self._tell_changes(files()):
+            time.sleep(min(_CHANGES_SETTLE, max(deadline - time.monotonic(), 0)))
+            self._wait_until_read(deadline, cancelled)
+        if path not in self._documents:
+            # tsserver reads a project only now that a file of it is open.
+            with self._changed:
+                self._quiet_since = time.monotonic()
+            self._show(path, text)
+            self._wait_until_read(deadline, cancelled)
+        self._show(path, text)
+
+        def ask(method: str, params: dict[str, Any]) -> Any:
+            for again in (True, False):
+                try:
+                    return self._connection.request(
+                        method, params, timeout=max(deadline - time.monotonic(), 0), cancelled=cancelled)
+                except RequestRefused as exc:
+                    if not again or _CONTENT_MODIFIED not in str(exc):
+                        raise CodeLookupFailed(f"The language server refused the question: {exc}") from exc
+                    self._wait_until_read(deadline, cancelled)
+            return None
+
+        try:
+            return look_up(query, path, text, abilities=self._abilities, ask=ask)
+        except TimeoutError as exc:
+            raise CodeLookupFailed("The language server did not answer in time. Use grep instead") from exc
+        finally:
+            self.used_at = time.monotonic()
+
+    def _wait_until_read(self, deadline: float, cancelled: Callable[[], bool]) -> None:
+        """Before it has read the project, a server answers with a part of the truth, or with nothing."""
+        with self._changed:
+            while self.alive and not cancelled():
+                now = time.monotonic()
+                if self.ready and not self._busy and now - self._quiet_since >= _READ_SETTLE:
+                    return
+                if now >= deadline:
+                    raise CodeLookupFailed(
+                        "The language server is still reading the project. Use grep for now, or ask again later")
+                self._changed.wait(0.1)
+        if not self.alive:
+            raise ServerGone(self.server.name)
+        raise CodeLookupFailed("Cancelled")
+
+    def _tell_changes(self, files: dict[Path, int]) -> bool:
+        """Files that nobody opened change as well, by a command or a person; few servers watch them themselves."""
+        known, self._files = self._files, files
+        changes: list[tuple[Path, int]] = []
+        if known is None:
+            # New or only changed, that is not known here.
+            changes = [(path, kind) for path, changed in files.items() if changed >= self._started_ns for kind in (1, 2)]
+        else:
+            changes += [(path, 1 if path not in known else 2) for path, changed in files.items() if known.get(path) != changed]
+            changes += [(path, 3) for path in known.keys() - files.keys()]
+        if changes:
+            self._connection.notify("workspace/didChangeWatchedFiles", {
+                "changes": [{"uri": path.as_uri(), "type": kind} for path, kind in changes]})
+        return bool(changes)
 
     def _news(self, edited: Path) -> list[tuple[Path, CodeProblem]]:
         found = []
@@ -276,6 +371,11 @@ class RunningServer:
     # --- what the server says
 
     def _notified(self, method: str, params: dict[str, Any]) -> None:
+        if method == "$/progress":
+            kind = (params.get("value") or {}).get("kind")
+            self._says_busy(str(params.get("token")), kind != "end")
+        elif method == "experimental/serverStatus":
+            self._says_busy(method, params.get("quiescent") is False)
         if method != "textDocument/publishDiagnostics" or self._ask is not None:
             return
         path = Path(unquote(urlsplit(str(params.get("uri"))).path))
@@ -291,6 +391,12 @@ class RunningServer:
             document.problems = problems
             document.reports += 1
             document.reported_at = time.monotonic()
+            self._changed.notify_all()
+
+    def _says_busy(self, work: str, busy: bool) -> None:
+        with self._changed:
+            (self._busy.add if busy else self._busy.discard)(work)
+            self._quiet_since = time.monotonic()
             self._changed.notify_all()
 
     def _asked(self, method: str, params: Any) -> Any:

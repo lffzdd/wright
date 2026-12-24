@@ -35,9 +35,11 @@
 
 字段类型和环境变量见[技术配置表（英文）](../architecture/settings.md#keys)。
 
-## 看到修改引入的错误
+## 语言服务器：检查修改、查找符号
 
 装有对应语言的语言服务器时，Wright 会用它检查每次修改。模型能看到这次修改引入的错误，包括它改过的其他文件里的，可以马上修复。原来就有的错误不会报告。这些错误也会显示在修改卡片上。
+
+模型还能用 `code_lookup` 工具问它：函数定义在哪、谁在用、类型是什么。和搜索文字不同，它分得清同名的不同东西。项目用到的语言装有语言服务器时，新会话就有这个工具。
 
 | 语言 | 语言服务器 |
 |---|---|
@@ -47,7 +49,7 @@
 | Rust | `rust-analyzer` |
 | C、C++ | `clangd`，并且有 `compile_commands.json` |
 
-其他语言可以用[插件](plugins.md)添加。语言服务器可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭。
+其他语言可以用[插件](plugins.md)添加。语言服务器可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭检查；把 `code_lookup` 加进 `tools.disabled` 可以去掉这个工具。
 
 ## 写下长期有效的说明
 

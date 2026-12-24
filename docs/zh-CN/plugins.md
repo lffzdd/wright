@@ -21,7 +21,7 @@ Wright 会显示插件包含什么。如果带有钩子或 MCP 服务器，会�
 - **MCP 服务器**的名称是 `插件-服务器`。你自己的 `mcp.json` 里有同名服务器时，以你的为准。见 [MCP 服务器](mcp.md)。
 - **钩子**在每个会话里运行，和你自己的钩子文件一起生效。钩子给你的话显示为提示，给模型的话会加进对话。
 
-- **语言服务器**会报告修改引入的错误，支持的语言比 Wright [自带的](configuration.md#看到修改引入的错误)更多。它们在沙箱里运行，所以安装时不会询问。需要的程序要自己装，例如 PHP 要装 `intelephense`：
+- **语言服务器**会报告修改引入的错误、查找符号，支持的语言比 Wright [自带的](configuration.md#语言服务器检查修改查找符号)更多。它们在沙箱里运行，所以安装时不会询问。需要的程序要自己装，例如 PHP 要装 `intelephense`：
 
 ```bash
 wright plugin install anthropics/claude-plugins-official php-lsp
@@ -67,5 +67,5 @@ my-plugin/
 - 钩子回答“允许”只会在会话范围内省去一次询问，不能越过你自己的规则、沙箱的联网限制和推送前的确认。
 - 在 Windows 上，装了 Git for Windows 时用 Git Bash 运行钩子，否则用 PowerShell。
 - 子 Agent 里 `sonnet` 之类的 `model` 会被忽略，使用和其他子 Agent 相同的模型。用 `disallowedTools` 限制自己的子 Agent 不能使用。
-- 语言服务器只用来检查修改，不能联网，也不能改动项目。需要 `user_config` 的不能使用；macOS 上的 `sourcekit-lsp`（Swift）也不能使用。Windows 上暂时都不能用。
+- 语言服务器用来检查修改和查找符号，不能联网，也不能改动项目。需要 `user_config` 的不能使用；macOS 上的 `sourcekit-lsp`（Swift）也不能使用。Windows 上暂时都不能用。
 - 输出风格和状态栏会被忽略。

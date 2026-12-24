@@ -8,6 +8,7 @@ const REFERENCE_TOOL_LABELS: Record<string, string> = {
   write: "Write", write_file: "Write",
   edit: "Edit", edit_file: "Edit", apply_patch: "Edit", search_replace: "Edit",
   shell: "Shell", bash: "Shell", run_command: "Shell", execute_command: "Shell",
+  code_lookup: "Lookup",
   ls: "List", list_dir: "List", list_directory: "List",
 };
 
@@ -35,6 +36,7 @@ export function referenceToolKind(name: string, kind?: string): string {
   if (family === "edit") return "edit";
   if (family === "shell") return "shell";
   if (/glob/.test(key)) return "glob";
+  if (key === "code_lookup") return "grep";
   if (/grep/.test(key) || (family === "read" && /search/.test(key))) return "grep";
   if (family === "read" && (key.startsWith("read") || isDirectoryTool(key))) return isDirectoryTool(key) && !/glob/.test(key) ? "glob" : "read";
   if (isDirectoryTool(key)) return "glob";
@@ -69,7 +71,7 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";
   if (lowered.includes("plan")) return "plans";
   if (isDirectoryTool(lowered)) return "directories";
-  if (/grep|glob|search/.test(lowered)) return "searches";
+  if (/grep|glob|search|code_lookup/.test(lowered)) return "searches";
   if (lowered.startsWith("read")) return "reads";
   return "tools";
 }

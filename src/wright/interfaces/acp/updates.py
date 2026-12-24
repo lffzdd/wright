@@ -21,15 +21,15 @@ MAX_TITLE = 160
 _KINDS = {
     "read": "read", "ls": "read", "load_skill": "read", "memory_read": "read", "shell_output": "read",
     "edit": "edit", "write": "edit", "notebook_edit": "edit",
-    "glob": "search", "grep": "search", "tool_search": "search", "knowledge_search": "search", "memory_search": "search",
+    "glob": "search", "grep": "search", "code_lookup": "search", "tool_search": "search", "knowledge_search": "search", "memory_search": "search",
     "web_search": "fetch", "web_fetch": "fetch", "http_request": "fetch",
     "browser_open": "fetch", "browser_read": "fetch", "browser_screenshot": "fetch",
     "shell": "execute",
     "update_plan": "think",
 }
-_FILE_TOOLS = frozenset({"read", "edit", "write", "notebook_edit", "ls", "glob", "grep"})
+_FILE_TOOLS = frozenset({"read", "edit", "write", "notebook_edit", "ls", "glob", "grep", "code_lookup"})
 _PATH_ARGUMENTS = ("file", "directory", "path")
-_SUBJECT_ARGUMENTS = ("file", "pattern", "query", "url", "path", "directory", "question", "task", "name", "command_id")
+_SUBJECT_ARGUMENTS = ("symbol", "file", "pattern", "query", "url", "path", "directory", "question", "task", "name", "command_id")
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 Json = dict[str, Any]

@@ -216,6 +216,14 @@ function directoryTree(text: string): string {
   return lines.map((line, index) => `${index === lines.length - 1 ? "└──" : "├──"} ${line}`).join("\n");
 }
 
+/** What a language server says about a file or a symbol; null for a list of places. */
+function lookupText(source: Record<string, unknown>): string | null {
+  const note = typeof source.note === "string" ? source.note : "";
+  if (Array.isArray(source.symbols)) return source.symbols.join("\n") || note;
+  if (typeof source.description === "string") return source.description.replace(/^```.*\n?/gm, "").trim() || note;
+  return null;
+}
+
 /** A one-line text for tool results that have no richer view. */
 export function compactToolBody(name: string, body: string, result?: Record<string, unknown> | null): string {
   const trimmed = body.trim();
@@ -225,6 +233,7 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
     })();
     return directoryListing(parsed) ?? directoryTree(trimmed);
   }
+  if (name === "code_lookup" && result) return lookupText(result) ?? body;
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return body;
   const source = result && typeof result === "object" ? result : (() => {
     try { return JSON.parse(trimmed) as Record<string, unknown>; } catch { return null; }

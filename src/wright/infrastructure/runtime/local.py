@@ -25,7 +25,10 @@ from pathlib import Path
 from ...core.temp_files import private_directory
 from ...core.true_paths import is_true_name, resolved, stored, true_path
 from ...domain.gateway.runtime_types import (
+    CodeAnswer,
+    CodeLookupFailed,
     CodeProblem,
+    CodeQuery,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -222,6 +225,7 @@ class LocalExecutionBackend:
         local_servers: Callable[[], bool] = lambda: False,
         cache_limit_gb: Callable[[], int] = lambda: 0,
         edit_checker: Callable[..., list[tuple[Path, CodeProblem]]] | None = None,
+        code_lookup: Callable[..., CodeAnswer] | None = None,
     ):
         self.workspace_dir = resolved(workspace_dir)
         self._cwd_provider = cwd_provider
@@ -231,6 +235,7 @@ class LocalExecutionBackend:
         self._local_servers = local_servers
         self._cache_limit_gb = cache_limit_gb
         self._edit_checker = edit_checker
+        self._code_lookup = code_lookup
 
     def _path_from_local(self, path: Path) -> ExecutionPath:
         value = str(path)
@@ -553,6 +558,24 @@ class LocalExecutionBackend:
             hidden=[Path(place.value) for place in hidden],
         )
         return [(ExecutionPath(self.environment_id, str(place)), problem) for place, problem in found]
+
+    def look_up_code(
+        self, query: CodeQuery, *, hidden: tuple[ExecutionPath, ...] = (), cancelled: Callable[[], bool] = lambda: False,
+    ) -> CodeAnswer:
+        """What the language server of the file knows about a symbol. Raises CodeLookupFailed."""
+        if self._code_lookup is None:
+            raise CodeLookupFailed("No language server is available here. Use grep instead")
+        self._local(query.path)
+        return self._code_lookup(
+            query, workspace=self.workspace_dir, files=self.files_ending_in, cancelled=cancelled,
+            hidden=[Path(place.value) for place in hidden],
+        )
+
+    def files_ending_in(self, folder: Path, endings: Iterable[str]) -> Iterator[Path]:
+        """What a search of ``folder`` would look at, without what Git ignores."""
+        glob = f"*.{{{','.join(sorted(ending.lstrip('.') for ending in endings))}}}"
+        for path in self.iter_search_candidates(self._path_from_local(folder), glob=glob):
+            yield Path(path.value)
 
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant, egress=None) -> LocalProcessHandle:
         if grant.execution_mode not in {"sandbox", "host"}:

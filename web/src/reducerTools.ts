@@ -46,7 +46,7 @@ export function toolPhase(event: UiEvent): string | undefined {
 
 const TURN_ENDS = new Set(["turn.completed", "turn.failed", "turn.cancelled"]);
 /** Tools that only look at files, under today's names and older ones. */
-const READ_ONLY = new Set(["read", "read_file", "ls", "list_directory", "glob", "grep"]);
+const READ_ONLY = new Set(["read", "read_file", "ls", "list_directory", "glob", "grep", "code_lookup"]);
 
 /** Whether files on disk may differ after this event, a subagent's or a background command's included. */
 export function mayChangeFiles(event: UiEvent): boolean {

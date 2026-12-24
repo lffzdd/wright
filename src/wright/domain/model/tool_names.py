@@ -16,6 +16,7 @@ WRITE = "write"
 EDIT = "edit"
 NOTEBOOK_EDIT = "notebook_edit"
 LIST = "ls"
+CODE_LOOKUP = "code_lookup"
 SHELL = "shell"
 WEB_FETCH = "web_fetch"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
@@ -41,7 +42,7 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
 # Every tool Wright itself has, whether or not a session offers it. A permission rule for
 # another name never applies, and the person is told so.
 BUILTIN_TOOL_NAMES = frozenset({
-    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
+    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
     "commitment_update", "create_pull_request", "create_schedule", "edit", "get_agent", "get_agent_tree",
     "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
     "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",

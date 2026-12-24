@@ -35,9 +35,11 @@ Start a new session to check the result. Set `logging.request_days` to `0` to st
 
 See the [settings table](architecture/settings.md#keys) for types and environment overrides.
 
-## See the errors an edit causes
+## Language servers: errors after an edit, and finding symbols
 
 When a language server for a file is installed, Wright checks every edit with it. The model sees the errors the edit caused, also in other files it has edited, and can fix them right away. Errors that were there before are not reported. The errors also appear on the edit's card.
+
+The model can also ask the server questions with the `code_lookup` tool: where a function is defined, who uses it, what its type is. Unlike a text search, this tells apart different things with the same name. A new session gets the tool when a server for one of the project's languages is installed.
 
 | Language | Language server |
 |---|---|
@@ -47,7 +49,7 @@ When a language server for a file is installed, Wright checks every edit with it
 | Rust | `rust-analyzer` |
 | C, C++ | `clangd`, with a `compile_commands.json` |
 
-[Plugins](plugins.md) add more languages. Install the server in the project (`.venv` or `node_modules`) or anywhere in `PATH`. `wright --doctor` lists what it finds. The server runs in the sandbox without network access and cannot change your project. On Windows this does not work yet. Set `tools.check_edits` to `false` to turn it off.
+[Plugins](plugins.md) add more languages. Install the server in the project (`.venv` or `node_modules`) or anywhere in `PATH`. `wright --doctor` lists what it finds. The server runs in the sandbox without network access and cannot change your project. On Windows this does not work yet. Set `tools.check_edits` to `false` to turn the check off, and add `code_lookup` to `tools.disabled` to take the tool away.
 
 ## Give standing instructions
 

@@ -1,4 +1,4 @@
-"""The language servers of this process, started at the first edit that needs one."""
+"""The language servers of this process, started at the first edit or question that needs one."""
 
 from __future__ import annotations
 
@@ -9,17 +9,32 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import replace
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from ...core.logger import get_logger
 from ...core.temp_files import private_directory
-from ...domain.gateway.runtime_types import CodeProblem, ExecutionPath
+from ...domain.gateway.runtime_types import (
+    CodeAnswer,
+    CodeLookupFailed,
+    CodePlace,
+    CodeProblem,
+    CodeQuery,
+    ExecutionPath,
+)
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from ..runtime.command_cache import add_installed, command_home, project_cache
 from ..runtime.sandbox import launch
 from ..runtime.sandbox_profile import SandboxUnavailable
-from .catalog import LanguageServer, installed_command, project_of, servers_for
+from .catalog import (
+    LANGUAGE_SERVERS,
+    LanguageServer,
+    installed_command,
+    project_of,
+    servers_for,
+)
 from .connection import ServerGone
 from .server import RunningServer
 
@@ -36,7 +51,15 @@ _MAX_CHARS = 1_000_000
 # A server that does not start or has crashed is left alone for a while.
 _RETRY_SECONDS = 10 * 60
 
+# The first question may have to wait until the server has read the whole project.
+_LOOKUP_LIMIT = 60.0
+_LINE_CHARS = 300
+# How many files say whether a server for the project's languages is installed.
+_FILES_TO_ASK = 300
+
 _Key = tuple[str, Path]
+# The files of a folder with one of these endings.
+ListFiles = Callable[[Path, Iterable[str]], Iterable[Path]]
 
 
 class LanguageServers:
@@ -80,6 +103,43 @@ class LanguageServers:
             self._give_up(key)
         hidden = tuple(hidden)
         return [item for item in found if not any(item[0].is_relative_to(place) for place in hidden)]
+
+    def look_up(
+        self, query: CodeQuery, *, workspace: Path, files: ListFiles, hidden: Iterable[Path] = (),
+        cancelled: Callable[[], bool] = lambda: False, of_plugins: Iterable[LanguageServer] = (),
+    ) -> CodeAnswer:
+        """Raises CodeLookupFailed with a reason that is meant for the model."""
+        path = Path(query.path.value)
+        if not path.is_relative_to(workspace):
+            raise CodeLookupFailed("The file is outside the project")
+        chosen = _choose(path, workspace, of_plugins)
+        if chosen is None:
+            raise CodeLookupFailed(f"No language server for {path.suffix or path.name} files is installed here. Use grep instead")
+        server, project, command = chosen
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if len(text) > _MAX_CHARS:
+            raise CodeLookupFailed("The file is too large for the language server. Use grep instead")
+        key = (server.name, project)
+        try:
+            running, _limit = self._server(key, server, command, workspace)
+            if running is None:
+                raise CodeLookupFailed(f"The language server {server.name} does not run here. Use grep instead")
+            if not running.lock.acquire(timeout=_LOOKUP_LIMIT):
+                raise CodeLookupFailed("The language server is busy. Use grep instead")
+            try:
+                answer = running.look_up(
+                    query, path, text, limit=_LOOKUP_LIMIT, cancelled=cancelled,
+                    files=lambda: _changed_at(files(project, server.languages)),
+                )
+            finally:
+                running.lock.release()
+        except (ServerGone, SandboxUnavailable, OSError, ValueError) as exc:
+            logger.warning("language server %s is not used for now: %s", server.name, exc)
+            self._give_up(key)
+            raise CodeLookupFailed(f"The language server {server.name} does not run here. Use grep instead") from exc
+        hidden = tuple(hidden)
+        shown = [place for place in answer.places if not any(Path(place.path.value).is_relative_to(folder) for folder in hidden)]
+        return replace(answer, places=_with_text(shown))
 
     def _server(
         self, key: _Key, server: LanguageServer, command: list[str], workspace: Path,
@@ -155,6 +215,46 @@ def _choose(
         if project is not None and (command := installed_command(server, project, workspace)) is not None:
             return server, project, command
     return None
+
+
+def can_look_up(workspace: Path, files: ListFiles, of_plugins: Iterable[LanguageServer] = ()) -> bool:
+    """Whether a language server is installed for something in this project."""
+    if sys.platform == "win32":
+        return False
+    of_plugins = tuple(of_plugins)
+    endings = {ending for server in (*of_plugins, *LANGUAGE_SERVERS) for ending in server.languages}
+    asked = set()
+    for path in islice(files(workspace, endings), _FILES_TO_ASK):
+        if (path.parent, path.suffix) not in asked:
+            asked.add((path.parent, path.suffix))
+            if _choose(path, workspace, of_plugins) is not None:
+                return True
+    return False
+
+
+def _changed_at(paths: Iterable[Path]) -> dict[Path, int]:
+    found = {}
+    for path in paths:
+        try:
+            found[path] = path.stat().st_mtime_ns
+        except OSError:
+            continue
+    return found
+
+
+def _with_text(places: list[CodePlace]) -> tuple[CodePlace, ...]:
+    """Each place with its line of code."""
+    lines: dict[str, list[str]] = {}
+    for name in {place.path.value for place in places}:
+        try:
+            lines[name] = Path(name).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines[name] = []
+    return tuple(
+        replace(place, text=lines[place.path.value][place.line - 1].strip()[:_LINE_CHARS])
+        if place.line <= len(lines[place.path.value]) else place
+        for place in places
+    )
 
 
 def _start_in_sandbox(server: LanguageServer, command: list[str], project: Path, workspace: Path) -> tuple[Any, Path]:

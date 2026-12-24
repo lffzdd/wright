@@ -7,7 +7,9 @@ from typing import Protocol, runtime_checkable
 
 from ..policy.permission.types import InvocationGrant
 from .runtime_types import (
+    CodeAnswer,
     CodeProblem,
+    CodeQuery,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -149,6 +151,8 @@ class AuthorizedExecutionPort(Protocol):
     def check_edit(
         self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = ...,
     ) -> list[tuple[ExecutionPath, CodeProblem]]: ...
+
+    def look_up_code(self, query: CodeQuery, *, cancelled: Callable[[], bool] = ...) -> CodeAnswer: ...
 
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 

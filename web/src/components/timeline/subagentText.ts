@@ -39,7 +39,7 @@ export const subagentTone = (agent: SubagentInfo): SubagentTone => TONES[subagen
 
 /** What a call works on, short enough for one line: the command, the pattern, or the file's name. */
 export function callTarget(args: Record<string, unknown> | undefined): string {
-  const text = arg(args, ["command", "cmd", "pattern", "query", "regex", "url"]);
+  const text = arg(args, ["command", "cmd", "pattern", "query", "regex", "symbol", "url"]);
   if (text) return text.split("\n")[0];
   return arg(args, ["path", "file", "file_path", "target", "directory"]).split(/[\\/]/).filter(Boolean).at(-1) ?? "";
 }

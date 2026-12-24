@@ -21,7 +21,7 @@ New sessions use the plugin:
 - **MCP servers** are called `plugin-server`. A server of the same name in your own `mcp.json` wins. See [MCP servers](mcp.md).
 - **Hooks** run in every session, beside the ones in your hooks file. What a hook tells you appears as a notice; what it tells the model is added to the conversation.
 
-- **Language servers** report the errors an edit causes, for more languages than Wright [covers by itself](configuration.md#see-the-errors-an-edit-causes). They run in the sandbox, so installing one asks nothing. Install the program it needs yourself, for example `intelephense` for PHP:
+- **Language servers** report the errors an edit causes and find symbols, for more languages than Wright [covers by itself](configuration.md#language-servers-errors-after-an-edit-and-finding-symbols). They run in the sandbox, so installing one asks nothing. Install the program it needs yourself, for example `intelephense` for PHP:
 
 ```bash
 wright plugin install anthropics/claude-plugins-official php-lsp
@@ -67,5 +67,5 @@ Install your folder with `wright plugin install ./my-plugin`. It is used where i
 - A hook that answers "allow" saves you a question only inside the session's scope. It does not lift your own rules, a sandbox's network limit or the confirmation of a push.
 - On Windows, hooks run in Git Bash when Git for Windows is installed, otherwise in PowerShell.
 - A subagent's `model` such as `sonnet` is ignored; it uses the same model as other subagents. A subagent that limits itself with `disallowedTools` cannot be used.
-- Language servers only check edits, without network access and without write access to the project. Those that need `user_config` cannot be used, nor can `sourcekit-lsp` (Swift) on macOS. None run on Windows yet.
+- Language servers check edits and answer questions about symbols, without network access and without write access to the project. Those that need `user_config` cannot be used, nor can `sourcekit-lsp` (Swift) on macOS. None run on Windows yet.
 - Output styles and status lines are ignored.

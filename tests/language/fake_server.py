@@ -2,13 +2,19 @@
 
 Arguments choose its manners: ``pull`` answers questions, ``push`` reports on its own,
 ``silent`` never reports, ``mute`` does not even answer the first question, ``crash`` ends at the first open file, ``refuse`` does not start,
-``linger`` closes its output but does not end.
+``linger`` closes its output but does not end, ``reading`` knows nothing until it has read the project,
+``refusing`` answers no question.
+
+A line ``def x`` defines x and ``use x`` uses it. Files that are not open are known as they were when the
+server started or was last told of a change.
 """
 
 import json
 import os
 import sys
+import threading
 import time
+from pathlib import Path
 
 manner = sys.argv[1]
 documents: dict[str, tuple[int, str]] = {}
@@ -37,6 +43,46 @@ def publish():
               "params": {"uri": uri, "version": version, "diagnostics": problems(uri)}})
 
 
+def read_project():
+    return {path.as_uri(): path.read_text() for path in Path.cwd().glob("*.py")}
+
+
+on_disk = read_project()
+done_reading = manner != "reading"
+
+
+def lines_with(word, name):
+    texts = {**on_disk, **{uri: text for uri, (_, text) in documents.items()}}
+    return [
+        {"uri": uri, "range": {"start": {"line": number, "character": 4}}}
+        for uri, text in texts.items() for number, line in enumerate(text.splitlines()) if line == f"{word} {name}"
+    ]
+
+
+def answer(method, params):
+    uri = params["textDocument"]["uri"]
+    lines = documents[uri][1].splitlines()
+    if method == "documentSymbol":
+        return [
+            {"name": line[4:], "kind": 12, "selectionRange": {"start": {"line": number, "character": 4}}}
+            for number, line in enumerate(lines) if line.startswith("def ")
+        ]
+    name = lines[params["position"]["line"]][4:]
+    if method == "hover":
+        return {"contents": {"kind": "markdown", "value": f"about {name}"}}
+    return lines_with("def" if method == "definition" else "use", name) if done_reading else []
+
+
+def finish_reading():
+    global done_reading
+    time.sleep(0.6)
+    done_reading = True
+    send({"method": "$/progress", "params": {"token": "t", "value": {"kind": "end"}}})
+
+
+QUESTIONS = {"definition", "references", "hover", "documentSymbol"}
+PROVIDERS = {"definitionProvider": True, "referencesProvider": True, "hoverProvider": {}, "documentSymbolProvider": True}
+
 while True:
     length = 0
     while line := sys.stdin.buffer.readline().strip():
@@ -52,7 +98,10 @@ while True:
         if manner == "linger":
             os.close(1)
             time.sleep(60)
-        send({"id": number, "result": {"capabilities": {"diagnosticProvider": {}} if manner == "pull" else {}}})
+        send({"id": number, "result": {"capabilities": {**PROVIDERS, **({"diagnosticProvider": {}} if manner == "pull" else {})}}})
+        if manner == "reading":
+            send({"method": "$/progress", "params": {"token": "t", "value": {"kind": "begin"}}})
+            threading.Thread(target=finish_reading, daemon=True).start()
         send({"id": "q1", "method": "workspace/configuration", "params": {"items": [{"section": "python.analysis"}]}})
     elif method in {"textDocument/didOpen", "textDocument/didChange"}:
         if manner == "crash":
@@ -66,6 +115,13 @@ while True:
         documents.pop(params["textDocument"]["uri"])
     elif method == "textDocument/diagnostic":
         send({"id": number, "result": {"kind": "full", "items": problems(params["textDocument"]["uri"])}})
+    elif method == "workspace/didChangeWatchedFiles":
+        on_disk = read_project()
+    elif method and method.removeprefix("textDocument/") in QUESTIONS:
+        if manner == "refusing":
+            send({"id": number, "error": {"code": -32603, "message": "no idea"}})
+        else:
+            send({"id": number, "result": answer(method.removeprefix("textDocument/"), params)})
     elif method == "shutdown":
         send({"id": number, "result": None})
     elif method == "exit":

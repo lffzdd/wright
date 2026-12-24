@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import queue
 import threading
+import time
 from collections.abc import Callable
 from typing import Any, BinaryIO
 
@@ -17,6 +18,10 @@ _MAX_MESSAGE = 64 * 1024 * 1024
 
 class ServerGone(RuntimeError):
     """The server has ended, or does not speak the protocol."""
+
+
+class RequestRefused(ServerGone):
+    """The server answered with an error. It goes on running."""
 
 
 class Connection:
@@ -41,8 +46,10 @@ class Connection:
     def notify(self, method: str, params: Any) -> None:
         self._messages.put({"jsonrpc": "2.0", "method": method, "params": params})
 
-    def request(self, method: str, params: Any, *, timeout: float) -> Any:
-        """The answer. Raises ServerGone, or TimeoutError when none came in time."""
+    def request(
+        self, method: str, params: Any, *, timeout: float, cancelled: Callable[[], bool] = lambda: False,
+    ) -> Any:
+        """The answer. Raises ServerGone, or TimeoutError when none came in time or nobody waits for it any more."""
         answer: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=1)
         with self._lock:
             if self._ended:
@@ -52,8 +59,9 @@ class Connection:
             self._answers[number] = answer
         self._messages.put({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
         try:
-            message = answer.get(timeout=max(timeout, 0))
+            message = self._wait(answer, timeout, cancelled)
         except queue.Empty:
+            self.notify("$/cancelRequest", {"id": number})
             raise TimeoutError(method) from None
         finally:
             with self._lock:
@@ -61,8 +69,19 @@ class Connection:
         if message is None:
             raise ServerGone(method)
         if "error" in message:
-            raise ServerGone(f"{method}: {message['error']}")
+            raise RequestRefused(f"{method}: {message['error']}")
         return message.get("result")
+
+    @staticmethod
+    def _wait(answer: queue.Queue[dict[str, Any] | None], timeout: float, cancelled: Callable[[], bool]) -> dict[str, Any] | None:
+        deadline = time.monotonic() + timeout
+        while True:
+            left = deadline - time.monotonic()
+            try:
+                return answer.get(timeout=max(min(left, 0.2), 0))
+            except queue.Empty:
+                if left <= 0.2 or cancelled():
+                    raise
 
     def close(self) -> None:
         self._messages.put(None)

@@ -20,6 +20,7 @@ ASK_TOOLS = frozenset({
     "ls",
     "glob",
     "grep",
+    "code_lookup",
     "web_search",
     "web_fetch",
     "knowledge_search",

@@ -23,7 +23,7 @@ function toolActivity(tool: ToolState): RunActivity {
     case "commands": return { key: "web.run.running_command", target: argText(args, ["command", "cmd"]) };
     case "reads": return { key: "web.run.reading", target: path };
     case "directories": return { key: "web.run.listing", target: path };
-    case "searches": return { key: "web.run.searching", target: argText(args, ["pattern", "query", "regex"]) };
+    case "searches": return { key: "web.run.searching", target: argText(args, ["pattern", "query", "regex", "symbol"]) };
     case "web": return { key: "web.run.browsing", target: argText(args, ["url", "query"]) };
     case "memory": return { key: "web.run.recalling" };
     case "plans": return { key: "web.run.planning" };

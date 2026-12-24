@@ -12,7 +12,9 @@ from itertools import islice
 from ...core.true_paths import FOLDS_NAMES, alike
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
+    CodeAnswer,
     CodeProblem,
+    CodeQuery,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
@@ -208,6 +210,34 @@ class AuthorizedExecution:
             return []
         current = self._target(path, "file_write")
         return check(current, before, after, hidden=self.grant.blocked_paths, cancelled=cancelled)
+
+    def look_up_code(self, query: CodeQuery, *, cancelled: Callable[[], bool] = lambda: False) -> CodeAnswer:
+        """What a language server knows about a symbol.
+
+        A place in a file this call may not read, such as an installed package,
+        is given without its line of code; one that is denied is left out.
+        """
+        current = self._target(query.path, "file_read")
+        answer = self._backend.look_up_code(
+            replace(query, path=current), hidden=self.grant.blocked_paths, cancelled=cancelled)
+        paths = list(dict.fromkeys(place.path for place in answer.places))
+        readable: dict[ExecutionPath, bool] = {}
+        for path, entry in zip(paths, self._look_at(paths), strict=True):
+            try:
+                self._ensure_not_under_blocked(entry.path)
+                self._ensure_not_denied(entry.path, "file_read")
+            except PermissionError:
+                continue
+            try:
+                self._ensure_allowed(entry.path, "file_read")
+                readable[path] = True
+            except PermissionError:
+                readable[path] = False
+        self._ensure_unchanged()
+        return replace(answer, places=tuple(
+            place if readable[place.path] else replace(place, text="")
+            for place in answer.places if place.path in readable
+        ))
 
     def ensure_directory(self, path: ExecutionPath) -> None:
         """Create only a parent explicitly covered by a file-write grant."""

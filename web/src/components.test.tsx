@@ -297,7 +297,20 @@ describe("ToolCard states", () => {
     expect(document.querySelector(".term-body")).toBeNull();
   });
 
-    it("lists search hits with their file and marks the pattern", () => {
+    it("shows what a language server says about a symbol", () => {
+    const data = { matches: [{ path: "a.py", line: 3, column: 1, text: "save(x)" }] };
+    const { unmount } = render(<ToolCard name="code_lookup" phase="succeeded" args={{ action: "references", file: "b.py", symbol: "save" }} data={data} />);
+    expect(screen.getByText("Lookup")).toBeTruthy();
+    expect(screen.getByText("save")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.querySelector(".search-results mark")?.textContent).toBe("save");
+    unmount();
+    render(<ToolCard name="code_lookup" phase="succeeded" args={{ action: "outline", file: "b.py" }} data={{ symbols: ["1: class A", "2: method A.run"] }} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.body.textContent).toContain("2: method A.run");
+  });
+
+  it("lists search hits with their file and marks the pattern", () => {
     const data = { matches: [
       { path: "a.py", line: 3, column: 1, text: "raise HostBusy()" },
       { path: "a.py", line: 9, column: 5, text: "except HostBusy:" },

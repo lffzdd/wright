@@ -45,6 +45,11 @@ def test_system_prompt_omits_search_when_nothing_is_deferred():
     assert "tool_search" not in prompt
 
 
+def test_code_lookup_comes_before_grep_only_where_it_exists():
+    assert "code_lookup" not in build_system_prompt([_tool("grep")])
+    assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])
+
+
 def test_edit_and_shell_advice_only_when_those_tools_exist():
     with_edit = build_system_prompt([
         _tool("read"), _tool("edit"), _tool("write")

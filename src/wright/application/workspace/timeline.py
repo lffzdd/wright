@@ -378,7 +378,7 @@ def project_accessed_files(session: Any) -> list[dict[str, Any]]:
             continue
         access = (
             "write" if name in FILE_CHANGE_TOOLS
-            else "read" if name in {"read", "grep"}
+            else "read" if name in {"read", "grep", "code_lookup"}
             else "list" if name in _LIST
             else "touch"
         )

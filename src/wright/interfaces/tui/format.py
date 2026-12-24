@@ -82,6 +82,8 @@ def _tool_arg_summary(name: str, args: Any) -> str:
     if "command" in args and isinstance(args["command"], str):
         cmd = args["command"].strip().replace("\n", " ")
         return f"$ {cmd[:36]}…" if len(cmd) > 36 else f"$ {cmd}"
+    if name == "code_lookup" and args.get("symbol"):
+        return f"{args.get('action', '')} {args['symbol']}"[:36]
     if name == "edit" and isinstance(args.get("file"), str):
         return args["file"]
     for key in ("path", "file_path", "file", "TargetFile", "AbsolutePath", "SearchDirectory"):

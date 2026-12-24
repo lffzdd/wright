@@ -115,7 +115,7 @@ from ..skills import EnabledSkills
 from ..tool_execution.approval import InteractiveApprovalHandler
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
-from .capabilities import local_permission_service
+from .capabilities import local_permission_service, optional_code_lookup
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import load_lifecycle_manager
@@ -464,7 +464,7 @@ def _open_request_log(
 
 
 def _select_base_tools(
-    config: RuntimeConfig, settings: WrightSettings, project_root: Path, router: ModelRouter,
+    config: RuntimeConfig, settings: WrightSettings, project_root: Path, workspace_dir: Path, router: ModelRouter,
 ) -> tuple[list, list]:
     knowledge_tools = optional_knowledge_tools(
         settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
@@ -473,6 +473,8 @@ def _select_base_tools(
     if config.mode == "general":
         coding_only = FILE_CHANGE_TOOLS | {SHELL}
         active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
+    else:
+        active_base_tools += optional_code_lookup(workspace_dir)
     disabled = settings.tools.disabled
     return [tool for tool in active_base_tools if not any(names_tool(off, tool.name) for off in disabled)], knowledge_tools
 
@@ -860,7 +862,7 @@ def assemble_runtime(
     # 默认只委派叶子子 Agent（max_depth=1）。嵌套 spawn 仍由控制面支持，
     # 无人值守 durable run 会显式打开第二层。
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
-    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, router)
+    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, workspace_dir, router)
 
     # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
     # 连得慢的服务器和之后的工具变化由 SessionMcpTools 在两次模型请求之间补进来。

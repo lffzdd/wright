@@ -124,7 +124,7 @@ export const ToolCard = memo(function ToolCard({
   const command = arg(args, ["command", "cmd"]);
   const path = arg(args, ["path", "file", "file_path", "target", "directory"])
     || (isBrowserTool(name) ? browserSubject(name, args) : "");
-  const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex"]);
+  const pattern = family === "shell" || family === "edit" ? "" : arg(args, ["pattern", "query", "regex", "symbol"]);
   const code = family === "shell" ? exitCode(result, data) : null;
   const metricSource = data && typeof data === "object" ? data as Record<string, unknown> : result;
   const refusal = refusalOf(phase, metricSource);
