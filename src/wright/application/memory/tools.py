@@ -323,7 +323,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             description=(
                 "Save one self-contained fact to long-term memory. First check the memory already in your context: "
                 "if a fact there says the same, do not write; if the new fact makes one no longer true, pass its id "
-                "as supersedes; a narrower exception is separate and leaves the default in force. When related facts "
+                "as supersedes. A project or topic preference replacing a global one here needs overrides. "
+                "Use separate for an exception within one space. When related facts "
                 "exist and you did not say how they relate, nothing is saved and they are shown to you. "
                 "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
                 "the user confirms it, and sensitive personal details are refused unless the user asked you to "
@@ -351,7 +352,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "pin": {"type": "boolean", "default": False, "description": "Only when asked to pin or preserving a pin. Check the returned tier."},
                     "supersedes": {
                         "type": "string",
-                        "description": "Id of an older fact in the same space that this one makes no longer true. "
+                        "description": "Id of an older fact in the same space being corrected or clarified. "
+                        "For a preference clarification, keep the original and append the exact new sentence. "
                         "Not for an exception or special case: when the user says the rest stays as before, the old "
                         "fact still holds everywhere else, so use separate and keep it.",
                     },
@@ -364,7 +366,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                     "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
                     "separate": {
                         "type": "boolean", "default": False,
-                        "description": "Both this and the related facts hold, for example an exception next to its default.",
+                        "description": "Both still apply here. For a local preference displacing a global one, use overrides instead.",
                     },
                     "sensitive": {"type": "boolean", "default": False, "description": "Mark as sensitive even if the rules would not."},
                 },

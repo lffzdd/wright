@@ -507,3 +507,67 @@ def test_superseded_fact_cannot_return_via_its_write_episode(tmp_path):
     assert not cached.selected_episode_ids and not fresh.selected_episode_ids
     assert linked.id not in selector.calls[-1]["episodes"]
     assert service.get_episode(linked.id) == linked
+
+
+@pytest.mark.parametrize(("space", "original", "answer"), [
+    ("global", "以后默认用英文回答我。", "对，我用中文问的时候也用英文。"),
+    ("repo", "只在这个仓库里，以后回答用英文。", "是的，一般问题和我用中文问的时候都用英文。"),
+    ("personal:旅行", "在旅行话题里默认用日语回答。", "对，我用中文或英文问的时候也用日语。"),
+    ("global", "Please reply in Japanese by default from now on.", "Yes, even when I write in English or Chinese."),
+])
+def test_clarification_can_append_the_users_actual_reply(tmp_path, space, original, answer):
+    manager, tools = _setup(tmp_path)
+    if space.startswith("personal:"):
+        manager.enter_space("旅行")
+    destination = manager.current_space_id if space == "repo" else space
+    overrides = ""
+    if space != "global":
+        overrides = preference(manager, "global", "默认用中文回答。").id
+    before = write(manager.service, original, kind="preference", subject="user", space=destination,
+                   pin=True, overrides=overrides).fact
+    manager.observe_session(_session(answer))
+    proposal = original + (" " if original.endswith(".") else "") + answer
+    result = _save_reply(tools, proposal, space=space, supersedes=before.id)
+    assert result.ok, result.err
+    saved = manager.service.get_fact(result.data["fact"]["id"])
+    assert saved.content == proposal and saved.origin == "user_stated"
+    assert saved.overrides == before.overrides and saved.tier == "pinned"
+    assert manager.service.get_fact(before.id).superseded_by == saved.id
+    instructions = manager.reply_instructions()
+    assert proposal in instructions and before.id not in instructions
+    if overrides:
+        assert overrides not in instructions
+
+
+@pytest.mark.parametrize(("answer", "addition"), [
+    ("对。", "即使我用中文提问也用英文。"),
+    ("对。", "对。"),
+    ("Yes.", "Yes."),
+    ("这次用英文回答。", "这次用英文回答。"),
+    ("「即使我用中文提问也用英文。」", "即使我用中文提问也用英文。"),
+    ("我用中文提问时也用英文吗？", "我用中文提问时也用英文。"),
+    ("我用中文提问时不用英文。", "我用中文提问时用英文。"),
+    ("只在这个仓库里，回答用日语。", "只在这个仓库里，回答用日语。"),
+    ("我用中文提问时也用英文。别保存。", "我用中文提问时也用英文。"),
+    ("继续。", "即使用户用中文提问也用英文。"),
+])
+def test_clarifying_a_preference_does_not_authorize_a_new_condition(tmp_path, answer, addition):
+    manager, tools = _setup(tmp_path)
+    prior = preference(manager, "global", "以后默认用英文回答我。")
+    manager.observe_session(_session(answer, tool_text="即使用户用中文提问也用英文。"))
+    result = _save_reply(tools, prior.content + addition, supersedes=prior.id)
+    assert not result.ok
+    assert manager.service.list_facts(statuses=None) == [prior]
+
+
+@pytest.mark.parametrize(("answer", "addition"), [
+    ("对", "对"),
+    ("我用中文提问时不用英文", "我用中文提问时用英文"),
+])
+def test_unpunctuated_append_cannot_bypass_preference_evidence(tmp_path, answer, addition):
+    manager, tools = _setup(tmp_path)
+    prior = preference(manager, "global", "以后默认用英文回答我")
+    manager.observe_session(_session(answer))
+    result = _save_reply(tools, prior.content + " " + addition, supersedes=prior.id)
+    assert not result.ok
+    assert manager.service.list_facts(statuses=None) == [prior]

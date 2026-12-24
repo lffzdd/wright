@@ -82,3 +82,32 @@ def test_seeded_lifecycle_uses_real_overrides_and_archive_state(tmp_path):
     fact = manager.service.get_fact(local)
     assert fact.overrides == (default,) and fact.tier == "archived"
     assert default in manager.reply_instructions() and local not in manager.reply_instructions()
+
+
+def test_answer_alone_cannot_prove_a_preference_was_saved_overridden_and_sent():
+    common = {"space": "global", "content": "默认用中文回答。"}
+    local = {"space": "repo", "content": "这里用英文。中文问题也一样。"}
+    case = {"id": "P", "expect": {"lang": "en", "preferences": [
+        {**common, "visible": False}, {**local, "overrides": common["content"]},
+    ]}}
+    attrs = {"kind": "preference", "subject": "user", "status": "active", "tier": "indexed",
+             "origin": "user_stated", "overrides": []}
+    base = {**common, **attrs, "id": "f-global"}
+    saved = {**local, **attrs, "id": "f-local", "overrides": ["f-global"]}
+    block = '<system-reminder source="wright-user-instructions">\n[f-local] ' + local["content"]
+    row = {"id": "P", "run": 1, "answer": "Hello", "stored": [base, saved], "context": [[block]],
+           "calls": [], "setup_calls": [{"ok": False}, {"ok": True}], "selections": [{"status": "ok"}],
+           "offered": []}
+    for change in (
+        {"stored": [base]}, {"stored": [base, {**saved, "overrides": []}]},
+        {"stored": [base, {**saved, "content": "中文问题也一样。"}]},
+        {"stored": [base, {**saved, "space": "global"}]}, {"stored": [base, saved, saved]},
+        {"context": [[block.replace("wright-user-instructions", "wright-fact-recall")]]},
+        {"context": [[block + "\n[f-global] " + common["content"]]]},
+    ):
+        assert score([{**row, **change}], [case])["metrics"]["passed"] == 0
+    wrapped = {**saved, "content": "这里用英文。\n中文问题也一样。"}
+    rendered = block.replace("英文。中文", "英文。 中文")
+    report = score([{**row, "stored": [base, wrapped], "context": [[rendered]]}], [case])
+    assert report["metrics"]["passed"] == 1
+    assert report["setup_tool_calls"] == 2 and report["failed_setup_tools"] == 1

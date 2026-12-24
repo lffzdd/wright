@@ -109,6 +109,14 @@ def _facts(manager) -> list[dict]:
     return rows
 
 
+def _calls(session, start: int = 0) -> list[dict]:
+    return [
+        {"name": e.call.name, "arguments": e.call.arguments, "ok": None if e.result is None else e.result.ok,
+         "error": "" if e.result is None else (e.result.err or "")[:300]}
+        for e in sorted(session.tool_executions.values(), key=lambda e: e.step) if e.step > start
+    ]
+
+
 def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
     """Run one user turn, keeping the store as the main agent left it."""
     from wright.domain.model.llm.request import ModelRequest
@@ -146,11 +154,7 @@ def _session_turn(runtime, data: dict, *, all_contexts: bool = False) -> dict:
     with patch.object(manager, "finalize_turn", capture), patch.object(client, "__call__", observe):
         record["answer"] = runtime.agent.run(data["user"], max_steps=12) or ""
     record["error"] = runtime.agent.last_error or ""
-    record["calls"] = [
-        {"name": e.call.name, "arguments": e.call.arguments, "ok": None if e.result is None else e.result.ok,
-         "error": "" if e.result is None else (e.result.err or "")[:300]}
-        for e in sorted(session.tool_executions.values(), key=lambda e: e.step) if e.step > start
-    ]
+    record["calls"] = _calls(session, start)
     record.setdefault("main", _facts(manager))
     manager.flush_extraction(session)
     record["final"] = _facts(manager)

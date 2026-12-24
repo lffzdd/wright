@@ -67,8 +67,10 @@ from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import relative_due, reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
+    is_verbatim_clarification,
     preference_matches_statement,
     preference_sources,
+    preference_suffix,
     uses_user_wording,
 )
 from ...domain.policy.memory.user_text import declines_storage
@@ -291,7 +293,21 @@ class MemoryService:
             request.actor == "agent" and replaced is not None and confirmation is not None
             and confirmation.selects(replaced, content, texts)
         )
-        if request.actor == "user" or confirmed:
+        clarification = False
+        if (
+            request.actor == "agent" and request.kind == "preference" and subject == "user"
+            and replaced is not None and (suffix := preference_suffix(replaced, content))
+            and not uses_user_wording(content, texts)
+        ):
+            if not is_verbatim_clarification(replaced, suffix, texts):
+                return WriteOutcome(
+                    "rejected",
+                    message="Preference unchanged. A bare yes or no adds nothing. Only for a lasting clarification, "
+                    "retry once with supersedes, the entire original preference, a sentence break and the user's "
+                    "complete reply verbatim, including any initial agreement. Never save the reply alone.",
+                )
+            clarification = True
+        if request.actor == "user" or confirmed or clarification:
             origin = "user_stated"
         elif request.actor == "extractor":
             origin = "agent_inferred"
@@ -353,7 +369,7 @@ class MemoryService:
             request.actor == "agent" and request.kind == "preference" and subject == "user"
             and origin == "user_stated"
         )
-        local_default = stated_preference and space_id != GLOBAL_SPACE_ID
+        local_default = stated_preference and space_id != GLOBAL_SPACE_ID and not clarification
         if (
             request.actor == "agent" and request.kind == "preference" and request.user_texts
             and (origin == "agent_inferred" or (local_default and not uses_user_wording(content, texts)))

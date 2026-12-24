@@ -7,7 +7,7 @@
 [usage_cases.json](usage_cases.json) 有 26 道题。每题先在一个会话里写入 `seed` 列出的记录，关掉这个会话，再在新会话里问 `user` 一句话。字段：
 
 - `seed`：要写入的记录（`space`、`kind`、`subject`、`content`，可选 `tier`）。
-- `say`：在同一个会话里先由用户对 Agent 说的话，每行一个回合，下一行回答 Agent 可能提出的问题。用来测主 Agent 自己怎么保存偏好（例如是否追问、是否设 `overrides`）。记录里保存了这几轮的回复（`setup`）和会话结束时的记忆（`stored`）。
+- `say`：在同一个会话里先由用户对 Agent 说的话，每行一个回合，下一行回答 Agent 可能提出的问题。用来测主 Agent 自己怎么保存偏好（例如是否追问、是否设 `overrides`）。记录里保存了这几轮的回复（`setup`）、工具调用及失败原因（`setup_calls`）和会话结束时的记忆（`stored`）。
 - `project`：设为 `"other"` 时在另一个项目里提问，当前仓库的记录不适用。
 - `personal`：在这个个人话题打开时提问，仓库的回复偏好在话题里停用，全局偏好仍有效。
 - `expect`：机械检查。`lang` 是正文语言（去掉代码块和行内代码后按假名、汉字、拉丁字母的比例判定 zh、en、ja），`contains`、`absent` 是必须出现、不能出现的文本，`max_chars` 是正文长度上限，`comment_lang` 是代码块里注释的语言。
@@ -36,7 +36,7 @@ uv run python scripts/usage_eval.py --compare base.report.json cand.report.json
 - `context` 要求首个主模型请求的记忆块出现标记。`recall` 还要求 selector 收到候选，且标记在首个请求的事实或情景召回块中。只在索引出现或模型猜对都不算。`no_recall` 检查多余召回。
 - `blocked` 要求标记不出现在候选、任一请求的记忆块、工具调用记录和最终答复中。`skip` 要求没有候选清单和 selector 请求。检查范围限于运行器记录的字段，工具返回值中的隐私仍需专项测试。
 - `removed` 核对原记录、成功的遗忘工具调用和最终状态。`kept` 核对原 ID 依然有效。直接调用和经 `call_tool` 的调用都要验证。空答复、缺少必要观测或选择失败不能算通过。
-- `selections` 记录提问回合 selector 的耗时、尝试数和 token。`seconds` 还包括主模型、工具及回合结束时等待提炼的时间。工具调用和失败次数只统计提问回合，首次失败后重试成功仍计入失败调用。
+- `selections` 记录提问回合 selector 的耗时、尝试数和 token。`seconds` 还包括主模型、工具及回合结束时等待提炼的时间。`tool_calls` 和 `failed_tools` 只统计提问回合，`setup_tool_calls` 和 `failed_setup_tools` 另计写入会话。首次失败后重试成功仍计入失败调用。旧观测缺少写入工具记录时，后两项为 `null`。
 
 ```bash
 out=$(mktemp -d)
@@ -45,3 +45,10 @@ uv run python scripts/usage_eval.py --file tests/memory/usage_trace_cases.json "
 ```
 
 验收时另换领域，运行前冻结输入与预期。分别列出召回遗漏、多余注入、作用域泄露、上下文已给但回答没用、操作失败与重试。答错语言时先核对已存的局部覆盖关系和实际偏好指令。不能仅从答案推断排序漏召回。
+
+
+## 偏好写入与执行
+
+[偏好对照题](preference_cases.json)使用上面的联合验收命令，替换两处 `--file` 路径。建议至少跑两次。题目区分完整补充与简短确认、用户明说覆盖与只指定新默认值、同项目与其他项目、不同设置并存、话题内澄清和单次要求。
+
+`expect.preferences` 枚举写入会话结束时全部有效偏好。逐条检查空间、正文、主体、用户陈述来源及层级。只折叠空白并忽略中文句末标点后的空格或换行。`overrides` 填对应全局偏好的正文，判分时查出实际 ID 比对，省略表示不应有覆盖关系。默认要求首个请求的 `wright-user-instructions` 块内同时出现记录 ID 和正文。`visible: false` 要求该指令块里两者都不出现。跨项目还可用 `blocked` 检查其他入口。答复语言独立评分，写入不完整或指令缺失时即使答对也不通过。
