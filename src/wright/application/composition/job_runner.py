@@ -52,6 +52,7 @@ from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
 from .memory_assembly import assemble_memory_service
+from .stores import run_conversations
 
 logger = get_logger(__name__)
 
@@ -146,6 +147,9 @@ class _RunJournal:
             event_key=event_key,
         )
 
+# How many finished runs of a project can still be opened; one that was opened is a session like any other.
+RUN_CONVERSATIONS_KEPT = 200
+
 # Isolated workers start at depth=1 and may spawn one leaf helper.
 DURABLE_MAX_DEPTH = 2
 
@@ -177,7 +181,8 @@ def _user_prompt_for_run(scheduler: JobScheduler, run_id: str) -> str:
     prompt = str(task.get("prompt") or task.get("name") or "durable task").strip()
     trigger_type = str(task.get("trigger_type") or "")
     trigger_payload = task.get("trigger_payload") or {}
-    if trigger_type in {"once", "interval"} and not trigger_payload:
+    # That its time came, or that a person started it, says nothing about the work.
+    if trigger_type in {"once", "interval", "cron"} and int(task.get("attempt") or 0) <= 1:
         return prompt
     meta = json.dumps(
         {
@@ -233,6 +238,17 @@ def _commit_job_run(
         error_params=failure[1] if finished.status == "failed" else {},
     )
     return finished
+
+
+def _keep_conversation(session: Session, name: str, error: str) -> None:
+    """Save what the run did, so that it can be opened. The run counts as it ended even if this fails."""
+    try:
+        session.mark_failed(error)  # does nothing to a run that has ended
+        store = run_conversations(session.project_root or session.workspace_dir)
+        store.save(session.as_conversation(name))
+        store.keep_newest(RUN_CONVERSATIONS_KEPT)
+    except Exception:
+        logger.warning("could not keep the conversation of run %s", session.session_id, exc_info=True)
 
 
 def launch_job_run(
@@ -357,8 +373,12 @@ def launch_job_run(
         workspace_dir=(root_session.workspace_dir if root_session is not None else workspace_dir),
         max_steps=record.step_budget,
         execution_mode=inherited_mode,
+        session_id=run_id,
     )
     child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
+    # Whoever continues the conversation goes on with the model that had it.
+    child_session.model_name = getattr(run_llm, "model", None)
+    child_session.llm_transport = getattr(run_llm, "transport_name", None)
     child_session.authorization.bind_parent(root_session.authorization if root_session is not None else None)
     # Nobody is there to ask. In auto mode the reviewer alone decides, and what
     # it would leave to the user does not run.
@@ -496,6 +516,8 @@ def launch_job_run(
                 reset_directory_work(token)
             release_directory()
             durable_commands.close()
+            # Before the run counts as finished, so whoever sees that can open it.
+            _keep_conversation(child_session, run.job_name, error)
             finished = _commit_job_run(
                 scheduler=scheduler,
                 execution=execution,

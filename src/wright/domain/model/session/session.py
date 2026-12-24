@@ -775,6 +775,33 @@ class Session:
             _commands_lock=threading.RLock(),
         )
 
+    def as_conversation(self, label: str) -> Session:
+        """A finished delegated session as one a person can open and continue.
+
+        It keeps its id, so the file changes recorded under it stay with it,
+        and none of the grants of the session that started it.
+        """
+        control = self.control_plane.below(self.agent_task_id) if self.agent_task_id else self.control_plane
+        return replace(
+            self,
+            session_label=label,
+            authorization=SessionAuthorization(
+                self.session_id,
+                permission_mode=self.authorization.permission_mode,
+                interaction_mode=self.authorization.interaction_mode,
+            ),
+            control_plane=control,
+            agent_task_id=None,
+            runs={
+                run_id: replace(run, source="user_input") if run.source == "subagent" else run
+                for run_id, run in self.runs.items()
+            },
+            commands={},
+            max_steps=DEFAULT_MAX_STEPS,
+            _cwd_lock=threading.RLock(),
+            _commands_lock=threading.RLock(),
+        )
+
     def mark_max_steps(self) -> None:
         if self.active_run() is not None:
             run = self.active_run()

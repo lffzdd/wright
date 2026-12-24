@@ -551,6 +551,15 @@ class RuntimeManager:
             interaction_mode=None, permission_mode=None, execution_mode=None,
         )
 
+    def can_open_run(self, registered_id: str, run_id: str) -> bool:
+        return self._directory_for(registered_id).can_open_run(run_id)
+
+    def open_run(self, registered_id: str, run_id: str) -> str:
+        try:
+            return self._directory_for(registered_id).open_run(run_id)
+        except SessionDirectoryError as exc:
+            raise RuntimeManagerError(str(exc), status_code=404 if exc.kind == "not_found" else 400) from exc
+
     def search_references(self, query: str) -> list[dict[str, Any]]:
         return self.directory.search_references(query)
 

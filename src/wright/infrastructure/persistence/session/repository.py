@@ -172,6 +172,13 @@ class FileSessionRepository(ISessionRepository):
             except FileNotFoundError as exc:
                 raise _not_found(session_id) from exc
 
+    def keep_newest(self, count: int) -> None:
+        """Delete all but the ``count`` sessions saved last."""
+        with transaction(), self._save_lock:
+            paths = sorted(self._checkpoint_paths(), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+            for path in paths[count:]:
+                path.unlink(missing_ok=True)
+
     def load(self, session_id: str) -> Session:
         return self.load_with_saved_at(session_id)[0]
 

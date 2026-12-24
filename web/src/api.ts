@@ -298,6 +298,7 @@ export const api = {
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
   createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
   scheduleAction: (projectId: string, scheduleId: string, action: string, body: Record<string, unknown> = {}) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/${action}`, { method: "POST", body: JSON.stringify(body) }),
+  openRun: (projectId: string, runId: string) => json<{ session_id: string }>(`/api/v1/workspaces/${projectId}/runs/${runId}/open`, { method: "POST" }),
   scheduleRuns: (projectId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/runs`),
   uploadDocument: async (id: string, file: File) => {
     const body = new FormData();

@@ -5,7 +5,7 @@ import { shortTime } from "../inspector/Inspector";
 import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
 import { describeTrigger, type Trigger } from "./trigger";
 import { WhenField, triggerOf, whenOf, type When } from "./WhenField";
-import { Field, PageNotice, noteOf, preview, stamp, statusLabel, type Notice } from "./shared";
+import { Field, PageNotice, noteOf, preview, stamp, type Notice } from "./shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 
@@ -20,7 +20,10 @@ function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
 
 const REFRESH_MS = 5_000;
 
-export function SchedulesPage({ projectId }: { projectId: string | null }) {
+export function SchedulesPage({ projectId, openSession }: {
+  projectId: string | null;
+  openSession: (sessionId: string) => Promise<void>;
+}) {
   const tr = useT();
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [history, setHistory] = useState<{ id: string; runs: Array<Record<string, unknown>> } | null>(null);
@@ -88,6 +91,11 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
       setHistory({ id, runs });
     } catch (error) { setNotice(noteOf(error)); }
   };
+  const openRun = async (id: string) => {
+    if (!projectId) return;
+    try { await openSession((await api.openRun(projectId, id)).session_id); }
+    catch (error) { setNotice(noteOf(error)); }
+  };
   const save = async () => {
     if (!projectId) return;
     const trigger = when && triggerOf(when);
@@ -143,8 +151,10 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
               const at = stamp(run.started_at) ?? stamp(run.created_at);
               const outcome = String(run.result || run.error || "");
               return <li key={String(run.id ?? run.run_id)}>
-                <Tag tone={runTone(runStatus)}>{statusLabel(tr, runStatus)}</Tag>
+                <Tag tone={runTone(runStatus)}>{tr(`web.panel.run_status.${runStatus}`)}</Tag>
                 {at && <span className="cap-row-time">{shortTime(at)}</span>}
+                {Boolean(run.openable) && <button type="button" className="button run-open"
+                  onClick={() => { openRun(String(run.id)).catch(() => undefined); }}>{tr("web.panel.open_run")}</button>}
                 {outcome && <p className="run-outcome">{outcome}</p>}
               </li>;
             }) : <li className="empty-small">{tr("web.panel.no_runs")}</li>}

@@ -112,7 +112,11 @@ LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台
   处理：`manual`（默认）→ 标 `unknown` 不重放。只有没有任何已启动工具意图的
   `retry` 运行才会按 `max_retries` 和 delay 重排一次；已有 `started` 工具的运行
   无论策略如何都标为 `unknown`。
-  不再沿原 transcript 恢复；durable session 本身不写 checkpoint。这是有意的简化。
+  不再沿原 transcript 恢复，运行途中也不写 checkpoint。
+- 运行结束时，它的对话以 run id 为会话 id 存到项目状态目录的 `run-sessions/`（每个项目留最近 200 个），
+  不进会话列表。用户在历史里点“打开对话”时才移进 `sessions/`，成为可以继续的普通会话：
+  用任务名作标题，不带来源会话的授权，只带这次运行自己派出的子 Agent（`Session.as_conversation`）。
+  保存失败只记日志，不改变 Run 的结果；被打断的运行没有对话可打开。
 - 只有显式设置 `recovery_policy=retry`、且尚无工具执行过的失败运行才会按预算和 delay 重试。
   工具已执行但结果提交失败时，终态事务将工具日志和 Run 一并标为 `unknown`，清空成功结果，
   禁止外层调度器将其降级为普通失败再次执行。即使工具已有确认结果，也不能在缺少幂等契约时

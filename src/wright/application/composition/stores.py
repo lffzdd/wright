@@ -9,6 +9,7 @@ from ...core.paths import (
     artifact_dir,
     attachment_dir,
     request_log_dir,
+    run_session_dir,
     session_dir,
     task_db_path,
 )
@@ -35,6 +36,11 @@ def open_autonomy_store(project_root: Path, session_id: str) -> AutonomyStore:
 
 def project_checkpoints(project_root: Path) -> FileSessionRepository:
     return FileSessionRepository(session_dir(project_root))
+
+
+def run_conversations(project_root: Path) -> FileSessionRepository:
+    """What scheduled runs did, each under the id of its run. Kept apart, so they do not fill the session lists."""
+    return FileSessionRepository(run_session_dir(project_root))
 
 
 def project_session_links(project_root: Path) -> SessionLinks:

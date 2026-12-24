@@ -217,7 +217,7 @@ describe("workspace panels", () => {
         { id: "j1", name: "Nightly check", prompt: "Run the test suite", status: "active", trigger: { type: "interval", every_seconds: 7200 } },
       ]) };
     }));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     expect(await screen.findByText("Every 2 hours")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: "Run Nightly check" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -233,7 +233,7 @@ describe("workspace panels", () => {
         { id: "j1", name: "Watch", prompt: "Look", status: "active", trigger: { type: "file_change", path: "a.txt" } },
       ]) };
     }));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     await screen.findByText("Watch");
     fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
@@ -249,11 +249,28 @@ describe("workspace panels", () => {
         ? [{ id: "r1", status: "completed", started_at: 1_700_000_000, result: "Two TODOs are left." }]
         : [{ id: "j1", name: "Review", prompt: "Look", status: "active", trigger: { type: "interval", every_seconds: 7200 } }],
     })));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     await screen.findByText("Review");
     fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
     expect(await screen.findByText("Two TODOs are left.")).toBeTruthy();
+  });
+
+  it("opens what a finished run did as a conversation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+      ok: true, statusText: "OK", json: async () => {
+        if (String(url).endsWith("/runs/r1/open")) return { session_id: "r1" };
+        if (String(url).endsWith("/runs")) return [{ id: "r1", status: "completed", openable: true }, { id: "r0", status: "completed", openable: false }];
+        return [{ id: "j1", name: "Review", prompt: "Look", status: "active", trigger: { type: "interval", every_seconds: 7200 } }];
+      },
+    })));
+    const openSession = vi.fn(async () => undefined);
+    render(<SchedulesPage projectId="p" openSession={openSession} />);
+    await screen.findByText("Review");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }));
+    await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith("r1"));
   });
 
   it("runs a schedule at once and shows the run", async () => {
@@ -266,7 +283,7 @@ describe("workspace panels", () => {
         return [{ id: "j1", name: "Review", prompt: "Look", status: "paused", trigger: { type: "interval", every_seconds: 7200 } }];
       } };
     }));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     await screen.findByText("Review");
     fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Run now" }));
@@ -280,7 +297,7 @@ describe("workspace panels", () => {
       if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
       return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
     }));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
     fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });
@@ -298,7 +315,7 @@ describe("workspace panels", () => {
       if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
       return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
     }));
-    render(<SchedulesPage projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
     fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });

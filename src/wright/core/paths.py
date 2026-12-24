@@ -43,6 +43,11 @@ def session_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "sessions"
 
 
+def run_session_dir(workspace: Path) -> Path:
+    """What scheduled runs did, until someone opens one as a session."""
+    return project_state_dir(workspace) / "run-sessions"
+
+
 def live_session_dir(workspace: Path) -> Path:
     """Locks and addresses of the sessions that are open right now."""
     return project_state_dir(workspace) / "live"

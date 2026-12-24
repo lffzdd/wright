@@ -358,9 +358,19 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def project_schedule_runs(registered_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
         require(request)
         try:
-            return list_runs(open_autonomy_store, resolve_project_root(manager, registered_id), schedule_id)
+            runs = list_runs(open_autonomy_store, resolve_project_root(manager, registered_id), schedule_id)
         except ScheduleApiError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return [{**run, "openable": manager.can_open_run(registered_id, str(run["id"]))} for run in runs]
+
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
+    def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """Make a finished run a session, so that it can be read and continued."""
+        require(request)
+        try:
+            return {"session_id": manager.open_run(registered_id, run_id)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/schedules/{schedule_id}/{action}")
     def project_schedule_action(

@@ -611,6 +611,29 @@ class AgentControlPlane:
         for task_id in finished[:overflow]:
             self._transcripts.pop(task_id, None)
 
+    def below(self, task_id: str) -> AgentControlPlane:
+        """The delegations a task made, as the registry of a session of its own."""
+        plane = AgentControlPlane(self.config)
+        with self._lock:
+            top = self._require(task_id)
+            waiting = list(top.children)
+            while waiting:
+                record = self._tasks.get(waiting.pop(0))
+                if record is None:
+                    continue
+                waiting += record.children
+                copy = AgentTaskRecord.from_dict(record.to_dict())
+                copy.depth -= top.depth
+                copy.children = [child for child in copy.children if child in self._tasks]
+                if copy.parent_id == task_id:
+                    copy.parent_id = None
+                plane._tasks[copy.id] = copy
+                plane._cancel_events[copy.id] = threading.Event()
+                if copy.id in self._transcripts:
+                    plane._transcripts[copy.id] = self._transcripts[copy.id]
+            plane._counter = self._counter
+        return plane
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {

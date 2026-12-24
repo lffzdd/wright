@@ -61,6 +61,7 @@ from ..composition.stores import (
     project_checkpoints,
     project_session_links,
     project_worktrees,
+    run_conversations,
     saved_artifact_path,
     saved_attachment_path,
 )
@@ -985,6 +986,22 @@ class SessionDirectory:
                 logger.debug("process %s did not describe its session: %s", owner.pid, exc)
                 self._summaries[owner.token] = time.monotonic() + _SUMMARY_RETRY_SECONDS
         return {**summary, "recoverable": True, "running_in": _running_in(owner)}
+
+    def can_open_run(self, run_id: str) -> bool:
+        return self.checkpoints.exists(run_id) or run_conversations(self.project_root).exists(run_id)
+
+    def open_run(self, run_id: str) -> str:
+        """Make a finished scheduled run a session of this project; returns the session's id."""
+        if not self.checkpoints.exists(run_id):
+            kept = run_conversations(self.project_root)
+            try:
+                self.checkpoints.save(kept.load(run_id))
+                kept.delete(run_id)
+            except CheckpointError as exc:
+                raise coded(
+                    SessionDirectoryError("nothing is kept of this run", kind="not_found"), "error.run_not_kept",
+                ) from exc
+        return run_id
 
     def run_history(self, run_id: str) -> dict[str, Any]:
         with self._lock:

@@ -149,6 +149,11 @@ export default function App() {
     setRailOpen(false);
     actions.selectSession(session);
   };
+  const openSession = async (sessionId: string) => {
+    const session = await actions.findSession(sessionId);
+    if (!session) { setFatal("This task is no longer available."); return; }
+    selectSession(session); setPanel(null);
+  };
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
     setRenaming(null);
     actions.renameSession(session, title).catch(fail);
@@ -293,7 +298,7 @@ export default function App() {
         <div className="capability-rail">{railToggle}</div>
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
-        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} />}
+        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} />}
       </main> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
@@ -390,11 +395,7 @@ export default function App() {
       if (!selected) return;
       focus.focusFile(selected, path);
       setPanel(null); openInspector();
-    }} openSession={async (sessionId) => {
-      const session = await actions.findSession(sessionId);
-      if (!session) { setFatal("This task is no longer available."); return; }
-      selectSession(session); setPanel(null);
-    }} openSettings={openSettings} />}
+    }} openSession={openSession} openSettings={openSettings} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
       onRuntimeSaved={runtimeSaved}
       onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}
