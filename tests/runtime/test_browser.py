@@ -32,7 +32,8 @@ class Site:
                 self.send_response(200 if self.path not in {"/missing", "/favicon.ico"} else 404)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
-                self.wfile.write(site.html.encode())
+                if self.path != "/missing":
+                    self.wfile.write(site.html.encode())
 
             do_POST = do_GET
 
@@ -105,6 +106,12 @@ def test_a_form_is_filled_and_errors_are_reported(open_page):
     assert open_page.request("act", action="resize", width=390, height=844)["size"] == {"width": 390, "height": 844}
     assert open_page.request("evaluate", script="innerWidth")["value"] == 390
     assert len(open_page.request("screenshot")["image"]) > 100
+
+
+def test_an_empty_error_answer_is_not_taken_for_a_server_that_is_down(open_page):
+    with pytest.raises(BrowserError, match="status 404 and no content"):
+        open_page(path="/missing")
+    assert open_page("<h1>back</h1>")["status"] == 200
 
 
 def test_nothing_leaves_but_to_the_served_port(open_page):

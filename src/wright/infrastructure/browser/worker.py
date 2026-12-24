@@ -180,6 +180,13 @@ class Browser:
         except TimeoutError:
             self.news.append(f"The page had not finished loading after {LOAD_MS // 1000} seconds.")
         except Error as error:
+            if "ERR_HTTP_RESPONSE_CODE_FAILURE" in error.message:
+                # The failed load is recorded after the answer that caused it.
+                outcomes = [line.rpartition(" -> ")[2] for line in self.network]
+                answer = next((outcome for outcome in reversed(outcomes) if outcome.isdigit()), "400 or above")
+                raise Failure(
+                    f"The server answered {url} with status {answer} and no content, so there is no page to look at. "
+                    "It does run: open a path that has a page, or send it requests from the shell.") from None
             raise Failure(f"Could not open {url}: {error.message.splitlines()[0]}") from None
         self._settle()
         return {"status": status, **self.view()}
