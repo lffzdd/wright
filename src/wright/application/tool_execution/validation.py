@@ -8,6 +8,8 @@ structured tool results so the model can repair its next call.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from ...core.lazy_import import lazy_module
@@ -92,6 +94,47 @@ def validate_tool_arguments(tool: Tool, arguments: dict[str, Any]) -> ToolResult
             }
         },
     )
+
+
+def validate_model_call(tool: Tool, arguments: dict[str, Any]) -> ToolResult | None:
+    """Check a call as the model wrote it.
+
+    An argument that one of Wright's own tools does not have is refused with the
+    names it has: ignoring it could drop what the model relied on. Wright and hooks
+    may add arguments of their own later, such as the answer to ``ask_user``.
+    """
+    failed = validate_tool_arguments(tool, arguments)
+    if failed is not None:
+        return failed
+    known = tool.parameters.get("properties")
+    if tool.name.startswith(MCP_TOOL_PREFIX) or not known or tool.parameters.get("additionalProperties"):
+        return None
+    unknown = [name for name in arguments if name not in known]
+    if not unknown:
+        return None
+    return ToolResult.fail(
+        f"InputValidationError: {tool.name} has no argument {', '.join(unknown)}. It takes: {', '.join(known)}",
+        data={"error": {"type": "tool_input_validation", "tool": tool.name, "unknown": unknown}},
+    )
+
+
+def with_intended_tool(result: ToolResult, arguments: dict[str, Any], tools: Iterable[Tool]) -> ToolResult:
+    """Add to a failed validation which call was probably meant, when the arguments show it.
+
+    Models sometimes put the arguments of one tool under the name of another, or
+    wrap several calls in one. The call is not redirected: that would be a guess.
+    """
+    if isinstance(arguments.get("tool_uses"), list):
+        hint = "Calls are not wrapped: make each of these a tool call of its own, all in the same reply"
+    else:
+        fitting = [
+            tool.name for tool in tools
+            if arguments and set(tool.parameters.get("required") or ()) <= set(arguments) <= set(tool.parameters.get("properties") or ())
+        ]
+        if not 0 < len(fitting) <= 3:
+            return result
+        hint = f"These are arguments of {' or '.join(fitting)}; call that tool if you meant it"
+    return replace(result, err=f"{result.err}. {hint}.")
 
 
 def schema_problem(schema: Any) -> str:

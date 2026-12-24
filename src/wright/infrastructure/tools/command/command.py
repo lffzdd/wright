@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 _FOREGROUND_SECONDS = 20
 _ONLY_FOREGROUND_SECONDS = 120
+# Other agents take milliseconds, and models write them here out of habit. Nobody waits this many seconds.
+_SURELY_MILLISECONDS = 10_000
 
 
 def execute_command(
@@ -32,6 +34,8 @@ def execute_command(
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
+    if not command.strip():
+        return ToolResult.fail("command is empty; nothing was run")
     del network, ports, outside_sandbox  # The immutable grant alone controls isolation and networking.
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
@@ -42,6 +46,8 @@ def execute_command(
     if timeout is None:
         # Without a background, running out of time ends the command.
         timeout = _FOREGROUND_SECONDS if runtime.allow_background_tasks else _ONLY_FOREGROUND_SECONDS
+    elif timeout >= _SURELY_MILLISECONDS:
+        timeout /= 1_000
     timeout = min(timeout, MAX_TOOL_WAIT_SECONDS)
     journal = getattr(runtime, "file_journal", None)
     before = _journaled(lambda: journal.capture()) if journal is not None else None
@@ -122,6 +128,7 @@ execute_command_tool = Tool(
         "properties": {
             "command": {
                 "type": "string",
+                "minLength": 1,
                 "description": "The shell command to execute",
             },
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},

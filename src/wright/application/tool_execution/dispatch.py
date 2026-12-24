@@ -64,7 +64,7 @@ from .tool_search import (
     unwrap_call_tool,
     with_schema_hint,
 )
-from .validation import validate_tool_arguments
+from .validation import validate_model_call, validate_tool_arguments, with_intended_tool
 
 logger = get_logger(__name__)
 
@@ -253,10 +253,15 @@ class ToolDispatchService:
             return tool_call, ToolResult.fail(
                 f"Capability is not authorized for this Run: {tool_call.name}"
             )
-        validation_error = validate_tool_arguments(tool, tool_call.arguments)
+        validation_error = validate_model_call(tool, tool_call.arguments)
         if validation_error is not None:
             # Validation uses the real schema, never the stub the model saw.
-            return tool_call, with_schema_hint(tool, validation_error)
+            offered_tools = [
+                other for other in self.tool_registry.values()
+                if other is not tool and (offered is None or other.name in offered)
+            ]
+            hinted = with_intended_tool(validation_error, tool_call.arguments, offered_tools)
+            return tool_call, with_schema_hint(tool, hinted)
 
         arguments = dict(tool_call.arguments)
         hook_decision = self._emit_lifecycle(

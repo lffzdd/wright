@@ -47,7 +47,7 @@ def test_a_tools_own_timeout_argument_is_passed_on_unchanged(tmp_path, owner):
 
 
 @pytest.mark.parametrize(("background", "asked", "waits"), [
-    (True, None, 20), (True, 300, 300), (True, 120_000, MAX_TOOL_WAIT_SECONDS),
+    (True, None, 20), (True, 300, 300), (True, 9_000, MAX_TOOL_WAIT_SECONDS), (True, 120_000, 120),
     (False, None, 120), (False, 300, 300), (False, 5, 5),
 ])
 def test_the_shell_waits_as_long_as_asked_up_to_the_limit(session, background, asked, waits):
