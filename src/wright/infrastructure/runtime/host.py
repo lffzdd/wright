@@ -14,19 +14,15 @@ from pathlib import Path
 
 from ...domain.policy.permission.types import InvocationGrant
 from ..config.secret_store import DotenvSecretStore
-from .sandbox_profile import clean_environment
 from .shell_script import bash_launch_script, powershell_launch_script
 
 
 def launch(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path):
     if grant.execution_mode != "host":
         raise ValueError("Host launch requires an explicit host invocation grant")
-    env = clean_environment()
-    # Keep the actual account home and temp directories in host mode. Continue
-    # filtering agent API credentials with the same environment allowlist.
-    for key in ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "TMPDIR", "TMP", "TEMP"):
-        if key in os.environ:
-            env[key] = os.environ[key]
+    # The command can read every file of the account, so leaving out variables would protect
+    # nothing; without SSH_AUTH_SOCK, KUBECONFIG or AWS_PROFILE its programs would not work.
+    env = {**own_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     if sys.platform == "win32":
         return _windows_launch(command, grant.cwd.value, scratch, cwd_file, env)
     return _posix_launch(["/bin/bash", "--noprofile", "--norc"], command, grant.cwd.value, scratch, cwd_file, env)

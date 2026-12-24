@@ -174,6 +174,13 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 
 批准命令只允许其启动，不扩大沙箱可访问的目录。审批卡列出可写目录，并说明凭据以外的文件可读（Windows 列出可读目录）。命令失败且输出显示系统拒绝时，结果附带 `sandbox_denial` 和说明，Web 工具卡可一键为本会话只读或可读写授权该目录（路径已可读仍失败时只给可读写；可读写不提供给顶层目录、home 目录及其上级）；路径是凭据时写明原因，并且只提供这一个文件或目录的只读授权；该判断来自输出文本，只作提示，不改变命令结果或授权。
 
+sandbox 会话里的单条命令也可以在沙箱外运行：模型给 `shell` 传 `outside_sandbox=true`，`PermissionService.authorize` 只为这次调用按 host 方式解析（`MatchContext.leaves_sandbox`），会话的 `execution_mode` 不变，执行方式以签发的 `InvocationGrant` 为准，参数本身不起作用。
+
+* 计划和询问模式的上限、deny 和 ask 规则照常先判断。
+* 只有 `execution_mode="host"` 的命令规则能放行：审批时记住的程序，或 `outside_sandbox(...)` 规则。沙箱内记住的授权、`shell(...)` 规则和整个工具的授权都不算。
+* 没有规则时一律询问（`permission.outside_sandbox`），包括 `bypass`；`auto` 由审查模型决定，它看到的运行环境写明没有隔离；没人能审批的运行会拒绝。
+* 同时传的 `network=true` 会去掉，沙箱外没有代理可问。
+
 host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行，无系统文件或网络隔离，程序和子进程可以访问该账户能访问的宿主资源。审批策略照常生效：选择 host 不会自动选择 bypass；Plan/Ask 仍禁止 Shell。文件、HTTP 工具继续使用原授权入口和边界，但这些工具的授权不能限制宿主 Shell 内部的文件和网络行为。宿主审批显示该范围，不提供沙箱单次联网勾选，也不因沙箱组件不可用而禁止批准。
 
 * Linux：系统安装的 Bubblewrap，私有 PID、IPC、UTS、用户和离线网络命名空间，只读的整机视图、被盖住的凭据、私有临时目录。离线 seccomp 同时阻止新 socket 和 io_uring，避免已挂载 Unix socket 绕过网络隔离。需要允许用户命名空间及 seccomp 的内核配置。

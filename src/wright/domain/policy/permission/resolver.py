@@ -133,9 +133,12 @@ def _named_for_run(call: _Call, settings: PermissionConfiguration) -> bool:
     )
 
 
-def _pattern_allows(rule: PermissionRule, words: tuple[str, ...]) -> bool:
-    """Whether a written ``shell(...)`` rule allows one program of a longer command line."""
-    return rule.kind == "shell" and not rule.exact and rule.matches(SHELL, shlex.join(words), effect="allow")
+def _pattern_allows(rule: PermissionRule, words: tuple[str, ...], *, outside: bool = False) -> bool:
+    """Whether a written ``shell(...)`` rule, or with ``outside`` an ``outside_sandbox(...)`` one, allows one program of a longer command line."""
+    if rule.kind != "shell" or rule.exact or outside != (rule.execution_mode == "host"):
+        return False
+    context = MatchContext(execution_mode="host") if outside else None
+    return rule.matches(SHELL, shlex.join(words), effect="allow", context=context)
 
 
 def _publication(call: _Call) -> _Outcome | None:
@@ -201,6 +204,9 @@ def _allow_rules(call: _Call) -> _Outcome | None:
         rule for rule in (*call.session_rules, *(call.settings.allow if call.settings else ()))
         if rule.kind != "sandbox_network" and (call.in_scope or rule.kind != "tool" or not files)
     )
+    if context is not None and context.leaves_sandbox:
+        # What was allowed inside the sandbox, a whole tool included, says nothing about outside.
+        rules = tuple(rule for rule in rules if rule.kind in {"shell", "command"} and rule.execution_mode == "host")
     contexts = tuple(replace(context, files=(file,)) for file in files) if files else (context,)
     allowed = all(_matches(rules, call.tool_name, call.subject, effect="allow", context=item) for item in contexts)
     if files and not call.effective.operations <= {operation for _, operation in files}:
@@ -325,6 +331,8 @@ _DEFAULT_ALLOW = frozenset({"file_read", "internal_read", "plan_update"})
 
 def _default(call: _Call) -> _Outcome:
     operations = call.effective.operations
+    if call.context is not None and call.context.leaves_sandbox:
+        return "ask", "This command wants to run outside the sandbox", "policy", "permission.outside_sandbox", {}
     if not call.in_scope and operations & {"file_read", "file_write"}:
         return "ask", "The target is outside this session's access scope", "scope", "permission.outside_scope", {}
     if operations == {"operate_page"}:
@@ -468,10 +476,11 @@ class PreparedPermission:
 class PermissionResolver:
     """Pure resource preparation and invocation authority construction."""
 
-    def __init__(self, policy: PermissionPolicy | None = None, *, execution_mode: str = "sandbox"):
+    def __init__(self, policy: PermissionPolicy | None = None, *, execution_mode: str = "sandbox", leaves_sandbox: bool = False):
         if execution_mode not in {"sandbox", "host"}:
             raise ValueError("execution_mode must be sandbox or host")
         self.execution_mode = execution_mode
+        self.leaves_sandbox = leaves_sandbox
         self.policy = policy or PermissionPolicy()
 
     def prepare(
@@ -562,7 +571,8 @@ class PermissionResolver:
         executable = resolve_executable(argv[0], cwd=fixed_cwd) if argv and callable(resolve_executable) else None
         executable_target = backend.resolve_path(executable, cwd=fixed_cwd).value if executable else ""
         context = replace(_match_context(arguments, resolved, scope), cwd=fixed_cwd.value, sandbox_key=sandbox_key,
-                          operations=tuple(sorted(access.operations)), executable=executable or "", executable_target=executable_target, execution_mode=self.execution_mode)
+                          operations=tuple(sorted(access.operations)), executable=executable or "", executable_target=executable_target, execution_mode=self.execution_mode,
+                          leaves_sandbox=self.leaves_sandbox and "shell" in access.operations)
         publication = getattr(subject, "publication", None) if "publish" in access.operations else None
         if publication is not None:
             context = replace(context, destination=publication.destination, own_destination=publication.own)
@@ -588,7 +598,7 @@ class PermissionResolver:
             if analyzed and segments:
                 missing = [item for item, words in zip(segments, analyzed, strict=True) if not any(
                     rule.tool_name == subject.name and (rule.covers(item[0], item[1], item[2], self.execution_mode)
-                                                        or _pattern_allows(rule, words))
+                                                        or _pattern_allows(rule, words, outside=self.leaves_sandbox))
                     for rule in all_rules)]
                 if not missing:
                     # Deny and ask rules still run first; this only answers the allow step.

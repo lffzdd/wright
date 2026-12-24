@@ -10,6 +10,7 @@ import pytest
 from wright.application.command import sandbox_denial
 from wright.application.command.sandbox_denial import (
     describe_sandbox_denial,
+    needs_outside_message,
     sandbox_denial_message,
 )
 from wright.domain.gateway.runtime_types import ExecutionPath
@@ -144,3 +145,19 @@ def test_windows_messages_name_the_blocked_directory(tmp_path, line):
     outside.mkdir(exist_ok=True)
     denial = describe_sandbox_denial(line.format(path=str(outside)), grant(tmp_path))
     assert denial["path"] == denial["grant_directory"] == str(outside.resolve())
+
+
+@pytest.mark.parametrize("output", [
+    "To get started with GitHub CLI, please run:  gh auth login",
+    "npm error code ENEEDAUTH",
+    "Unable to locate credentials. You can configure credentials by running \"aws configure\".",
+    "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+    "git@github.com: Permission denied (publickey).",
+])
+def test_a_sign_in_that_seems_missing_is_looked_for_outside(tmp_path, output):
+    assert "outside_sandbox=true" in needs_outside_message(output, grant(tmp_path))
+    assert needs_outside_message(output, grant(tmp_path, "host")) == ""
+
+
+def test_an_ordinary_failure_does_not_point_outside(tmp_path):
+    assert needs_outside_message("Tests: 1 failed\nAssertionError: expected 200, got 401", grant(tmp_path)) == ""

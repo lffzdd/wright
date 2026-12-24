@@ -36,6 +36,7 @@ from ..execution.paging import bounded_page_limit, decode_cursor, encode_cursor
 from .output_log import DEFAULT_MAX_BYTES, CommandOutputLog, OutputSlice
 from .sandbox_denial import (
     describe_sandbox_denial,
+    needs_outside_message,
     network_denial_message,
     sandbox_denial_message,
 )
@@ -270,6 +271,8 @@ class CommandExecution:
         if denial is not None:
             data["sandbox_denial"] = denial
             data["message"] = sandbox_denial_message(denial)
+        elif outside := needs_outside_message(page.text, getattr(execution, "grant", None)):
+            data["message"] = outside
         return CommandOutcome(
             False,
             f"Command exited with code {process.returncode}",

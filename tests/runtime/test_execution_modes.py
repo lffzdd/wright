@@ -104,6 +104,19 @@ def test_host_keeps_approval_and_cannot_reuse_sandbox_command_memory(tmp_path):
     assert allowed.grant.execution_mode == "host"
 
 
+def test_a_host_command_gets_the_variables_its_programs_need(tmp_path, monkeypatch):
+    from wright.infrastructure.runtime import host
+
+    monkeypatch.setenv("KUBECONFIG", "/clusters")
+    monkeypatch.setenv("SAVED_IN_WRIGHT", "secret")
+    monkeypatch.setattr(host.DotenvSecretStore, "stored", lambda self: {"SAVED_IN_WRIGHT": "secret"})
+    seen = {}
+    for name in ("_posix_launch", "_windows_launch"):
+        monkeypatch.setattr(host, name, lambda *args: seen.update(args[-1]))
+    host.launch("true", SimpleNamespace(execution_mode="host", cwd=SimpleNamespace(value=str(tmp_path))), tmp_path, tmp_path / "cwd")
+    assert seen["KUBECONFIG"] == "/clusters" and "SAVED_IN_WRIGHT" not in seen
+
+
 @pytest.mark.parametrize("busy", ["turn", "approval", "queue", "command", "child", "child_session", "child_lineage"])
 def test_switch_requires_entire_tree_idle(tmp_path, busy):
     session = Session.create("goal", tmp_path)

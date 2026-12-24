@@ -104,6 +104,7 @@ class AuthorizationWorkflow:
         *,
         settings: PermissionSettings | None = None,
         execution_mode: str = "sandbox",
+        leaves_sandbox: bool = False,
         batch: ApprovalBatch | None = None,
         reviewer: Reviewer | None = None,
         review: BoundReview | None = None,
@@ -120,7 +121,7 @@ class AuthorizationWorkflow:
         self.review = review
         self.attended = is_attended(approval_handler) if attended is None else attended
 
-        self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
+        self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode, leaves_sandbox=leaves_sandbox)
 
     def for_agent(
         self, *, notify_phase: Any, origin: dict[str, Any], cancelled: Any = None,

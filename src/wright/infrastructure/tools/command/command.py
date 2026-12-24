@@ -28,10 +28,11 @@ def execute_command(
     run_in_background: bool = False,
     network: bool = False,
     ports: list[int] | None = None,
+    outside_sandbox: bool = False,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
-    del network, ports  # The immutable grant alone controls networking.
+    del network, ports, outside_sandbox  # The immutable grant alone controls isolation and networking.
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
@@ -101,6 +102,7 @@ execute_command_tool = Tool(
         "network_denials. Programs that ignore proxy settings have no network. "
         "There, commands can also read files outside the workspace, except credentials such as ~/.ssh and "
         "other projects' .env files; the user can allow one of those by name. "
+        "For a command that cannot work in there, set outside_sandbox=true: the user is asked, and it runs as if they had typed it. "
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
         "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
@@ -122,6 +124,16 @@ execute_command_tool = Tool(
                 "description": "The shell command to execute",
             },
             "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},
+            "outside_sandbox": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Ask to run this command outside the sandbox. For programs that need the user's sign-ins or keychain "
+                    "(gh, cloud and cluster CLIs), Docker, a device, or another app of this computer, and for a command "
+                    "that failed because of the sandbox. A sign-in that seems missing in the sandbox usually exists "
+                    "outside. Keep the command to what needs it; never use this after the user or a rule refused"
+                ),
+            },
             "ports": {
                 "type": "array",
                 "items": {"type": "integer"},

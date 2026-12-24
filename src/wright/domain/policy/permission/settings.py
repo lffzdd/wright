@@ -27,6 +27,8 @@ from .scope import path_module
 
 PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
 _VALID_MODES = ("default", "acceptEdits", "auto", "bypass", "plan")
+# How a written rule names shell commands that run outside the sandbox.
+OUTSIDE_SANDBOX = "outside_sandbox"
 _NETWORK_TOOLS = frozenset({"http_request", "web_fetch", BROWSER_OPEN})
 # Host rules bind every channel that names a host: HTTP tools and Shell egress.
 HOST_RULE_TOOLS = frozenset({*_NETWORK_TOOLS, SHELL})
@@ -62,6 +64,8 @@ class MatchContext:
     executable: str = ""
     executable_target: str = ""
     execution_mode: str = ""
+    # The session is sandboxed, and this one command asks to run outside.
+    leaves_sandbox: bool = False
     # Shell egress: the host and port a sandboxed command connects to, and
     # whether that destination is local or private (by literal or lookup).
     network_host: str = ""
@@ -1275,6 +1279,8 @@ class PermissionRule:
                 return cls.host_grant_from_text(glob or "")
             if tool_name == SHELL:
                 return cls(tool_name, glob, kind="shell", pattern=glob or "")
+            if tool_name == OUTSIDE_SANDBOX and glob:
+                return cls(SHELL, glob, kind="shell", pattern=glob, execution_mode="host", legacy_text=raw)
             if tool_name in _NETWORK_TOOLS:
                 if glob in {"http://*", "https://*"} and effect != "allow":
                     return cls(tool_name, kind="network", scheme=glob.split(":")[0])
@@ -1649,6 +1655,8 @@ class PermissionRule:
         if self.kind == "shell":
             if self.exact:
                 return subject == self.pattern and context is not None and context.cwd == self.cwd and (not self.sandbox_key or context.sandbox_key == self.sandbox_key)
+            if self.execution_mode == "host" and (context is None or context.execution_mode != "host"):
+                return False
             return shell_rule_matches(self.subject_glob, subject, effect=effect)
         if self.kind == "network":
             if effect != "allow" and self.scheme and not self.host:

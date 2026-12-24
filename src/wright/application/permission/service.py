@@ -69,12 +69,12 @@ def record_id(record: dict) -> str:
     )
 
 
-def _host_by_host(tool_call: ToolCall) -> ToolCall:
-    """The shell call without its request for the whole network.
+def _leaves_sandbox(session, tool_call: ToolCall) -> bool:
+    """Whether this one command of a sandboxed session asks to run as the user would run it."""
+    return session.execution_mode == "sandbox" and tool_call.name == SHELL and tool_call.arguments.get("outside_sandbox") is True
 
-    That request is a question to a person. Where nobody can answer it, the
-    command still runs and reaches the hosts that need no question.
-    """
+
+def _without_network_request(tool_call: ToolCall) -> ToolCall:
     if tool_call.name != SHELL or not tool_call.arguments.get("network"):
         return tool_call
     return replace(tool_call, arguments={**tool_call.arguments, "network": False})
@@ -462,12 +462,17 @@ class PermissionService:
             binder = getattr(handler, "with_validator", None)
             if callable(binder):
                 handler = binder(lambda: self.validate(session, snapshot.version))
+            leaves_sandbox = _leaves_sandbox(session, tool_call)
+            if leaves_sandbox:
+                tool_call = _without_network_request(tool_call)  # there is no proxy to ask for
             active = AuthorizationWorkflow(PermissionPolicy(snapshot.settings), handler, template.interaction_handler,
-                execution_mode=session.execution_mode, batch=template.batch, reviewer=template.reviewer, attended=attended,
+                execution_mode="host" if leaves_sandbox else session.execution_mode, leaves_sandbox=leaves_sandbox, batch=template.batch, reviewer=template.reviewer, attended=attended,
                 review=partial(template.reviewer.review, session, cancelled=cancelled) if template.reviewer is not None else None)
             scope = snapshot.scope
             if not attended and session.execution_mode == "sandbox" and self.sandbox_egress_mode() == "proxy":
-                tool_call = _host_by_host(tool_call)
+                # That request is a question to a person. Where nobody can answer it, the
+                # command still runs and reaches the hosts that need no question.
+                tool_call = _without_network_request(tool_call)
         else:
             active = template
         identity = identity or InvocationIdentity(session.session_id if session is not None else "", tool_call.id, tool_call.id,

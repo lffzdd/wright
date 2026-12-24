@@ -40,6 +40,7 @@ wright -p "Fix the failing test" --allow edit --allow 'shell(npm test *)' --allo
 - A command joined with `&&`, `||`, `;` or `|` runs when each of its programs is allowed. On Windows such a command needs `--permission-mode` instead.
 - `--allow 'shell(rm *)'` also answers the confirmation that Wright asks for before such commands. Ask and deny rules you wrote yourself still hold.
 - `--allow 'network(example.com)'` lets commands reach that host.
+- `--allow 'outside_sandbox(gh pr view *)'` lets the agent run that command [outside the sandbox](permissions.md#commands-outside-the-sandbox), with your sign-ins. `shell(...)` rules do not allow this.
 - A rule that names no tool stops the run before it starts, with the likely spelling.
 
 A run ends when its work is done, commands in the background included. Commands that listen on a port are servers: the run does not wait for them and stops them at the end. On Windows, Wright knows only the servers whose ports the agent named.

@@ -40,6 +40,27 @@ _WINDOWS_PATTERNS = (
 _ANY_DENIAL = re.compile(rf"{_DENIAL}|Access to the path '[^\n']+' is denied|Permission denied" if os.name == "nt" else _DENIAL)
 
 
+# What programs say when the sign-in or service they need lies outside the sandbox.
+_NEEDS_OUTSIDE = re.compile(
+    r"gh auth login|glab auth login|gcloud auth (?:application-default )?login|\baz login\b|aws (?:sso login|configure)\b"
+    r"|Unable to locate credentials|\bENEEDAUTH\b|could not read Username for|Permission denied \(publickey"
+    r"|(?:not|must be|need to be|to be) (?:logged|signed) in\b|not authenticated"
+    r"|(?:connect to|reach|find) the docker (?:daemon|API)|connection to the server localhost:8080 was refused"
+    r"|CoreSimulatorService connection",
+    re.IGNORECASE,
+)
+
+
+def needs_outside_message(output: str, grant) -> str:
+    """What to do about a sign-in or service that only seems missing; empty when the output names none."""
+    if grant is None or getattr(grant, "execution_mode", "") != "sandbox" or not _NEEDS_OUTSIDE.search(output):
+        return ""
+    return (
+        "This command ran in the sandbox, which hides the user's sign-ins, keychain and local services, so they may well "
+        "be there. Do not ask the user to sign in or start anything yet: run the same command again with outside_sandbox=true."
+    )
+
+
 def describe_sandbox_denial(output: str, grant) -> dict | None:
     """Return the hint payload, or None when the sandbox is not the likely cause.
 
@@ -100,7 +121,8 @@ def sandbox_denial_message(denial: dict) -> str:
         return (
             f"{target} holds the user's credentials, which the sandbox keeps from commands by default. "
             "Do not look for them elsewhere. If the task needs them, ask the user to allow reading "
-            f"{'this folder' if denial['grant_directory'] else 'this file'} for the session, on the command's card or with /allow in a terminal, then run the command again."
+            f"{'this folder' if denial['grant_directory'] else 'this file'} for the session, on the command's card or with /allow in a terminal, then run the command again; "
+            "a program that uses its own sign-in can instead run with outside_sandbox=true, which asks the user."
         )
     readable = ("the computer's files except credentials and Wright's own folders" if denial["reads_openly"]
                 else ", ".join(denial["readable"]))
@@ -109,7 +131,7 @@ def sandbox_denial_message(denial: dict) -> str:
         "Approving a command does not widen the sandbox. "
         f"Readable: {readable}. Writable: {', '.join(denial['writable']) or 'none'}. "
         "Do not retry through other paths outside these; ask the user to authorize "
-        "the directory (/allow in a terminal) or switch this session to host mode."
+        "the directory (/allow in a terminal), or run the command again with outside_sandbox=true, which asks the user."
     )
 
 

@@ -45,7 +45,7 @@ Under **Settings → Permissions → Auto review** you can describe places you t
 
 ## Where commands run
 
-Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online, except to [download packages](#installing-packages). In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
+Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online, except to [download packages](#installing-packages). In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. The agent can also ask to run [a single command outside the sandbox](#commands-outside-the-sandbox). A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
 On macOS and Linux, sandboxed commands can read most files on your computer, including those outside the project. Read-only commands do so without asking. They cannot read:
 
@@ -80,6 +80,12 @@ A server the agent starts for you, such as a development server, runs like any o
 On macOS, sandboxed commands can also use `localhost` freely, so tests that start their own servers work. This lets them reach every other service on your computer, such as a database. To limit them to the servers the agent started, turn off **Settings → Permissions → Local servers**.
 
 If a tool call would put a private [memory](how-memory-works.md#what-can-leave-the-machine) into a file, a commit or a network request, Wright asks first. Read the preview before allowing it.
+
+## Commands outside the sandbox
+
+Some programs cannot work in the sandbox: `gh`, cloud and cluster tools need your sign-ins, and Docker or a phone simulator belongs to your computer. For these the agent asks to run that one command outside. The approval says so. The command then runs as if you had typed it, with your files, sign-ins, environment variables and network, except for the API keys saved in Wright.
+
+You can allow it once, or remember the program for this conversation, this project or all projects. What you allowed inside the sandbox does not count outside. Every permission mode asks, `bypass` included; only in **Auto review** does the reviewer decide instead of you. Your deny and ask rules apply as usual. For [scripts](scripting.md), name the command with `--allow 'outside_sandbox(gh pr view *)'`.
 
 ## Pushes and pull requests
 

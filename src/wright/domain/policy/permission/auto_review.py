@@ -42,6 +42,7 @@ _REVIEWED_QUESTIONS = frozenset({
     "permission.publish",
     "permission.network_requested",
     "permission.local_server",
+    "permission.outside_sandbox",
     "permission.unknown_operation",
     "permission.external_tool",
     "permission.outside_scope",
