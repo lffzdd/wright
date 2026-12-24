@@ -8,6 +8,10 @@ from ...model.memory import GLOBAL_SPACE_ID, Fact, personal_space_id
 from .user_text import is_trivial_user_text, normalize_user_text, user_statements
 
 
+def is_global_reply_default(fact: Fact) -> bool:
+    return fact.space_id == GLOBAL_SPACE_ID and fact.is_user_preference and fact.tier != "archived"
+
+
 def archived_override(fact: Fact) -> bool:
     return fact.is_user_preference and bool(fact.overrides) and fact.tier == "archived"
 

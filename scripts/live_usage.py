@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from live_e2e import (  # noqa: E402
     _calls,
     _facts,
+    _observe_context,
     _revision,
     _runtime,
     _seed,
@@ -56,7 +57,12 @@ def run_case(case: dict, model: str) -> dict:
             raise RuntimeError("Memory directory outside isolated workspace")
         _seed(runtime.agent.memory, case.get("seed", []))
         # The user states preferences through the agent, answering any question with the scripted next line.
-        setup = [runtime.agent.run(text, max_steps=12) or "" for text in case.get("say", [])]
+        setup, setup_context = [], []
+        for text in case.get("say", []):
+            requests = []
+            with _observe_context(runtime, requests):
+                setup.append(runtime.agent.run(text, max_steps=12) or "")
+            setup_context.append(requests)
         if setup:
             runtime.agent.memory.flush_extraction(runtime.session_state)
         setup_calls = _calls(runtime.session_state)
@@ -89,7 +95,7 @@ def run_case(case: dict, model: str) -> dict:
         shutdown_runtime(runtime)
     return {"id": case["id"], **{key: row[key] for key in ("answer", "error", "calls", "context")},
             "setup": setup, "setup_calls": setup_calls, "stored": stored, "final": row["final"],
-            "offered": offered,
+            "setup_context": setup_context, "offered": offered,
             "selections": selections, "seconds": seconds}
 
 

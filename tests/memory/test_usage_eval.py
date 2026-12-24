@@ -2,12 +2,14 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from tests.memory.test_tools_and_manager import _setup
+from wright.domain.model.llm.request import ModelRequest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-from live_e2e import _seed
+from live_e2e import _observe_context, _seed
 from usage_eval import check, comment_language, language, score
 
 
@@ -111,3 +113,22 @@ def test_answer_alone_cannot_prove_a_preference_was_saved_overridden_and_sent():
     report = score([{**row, "stored": [base, wrapped], "context": [[rendered]]}], [case])
     assert report["metrics"]["passed"] == 1
     assert report["setup_tool_calls"] == 2 and report["failed_setup_tools"] == 1
+
+
+def test_setup_observations_separate_requests_and_do_not_capture_the_next_turn():
+    class Client:
+        def __call__(self, request):
+            return "sent"
+
+    client = Client()
+    runtime = SimpleNamespace(agent=SimpleNamespace(llm=client))
+    block = '<system-reminder source="wright-user-instructions">[f-1] Be brief.</system-reminder>'
+    first = ModelRequest(messages=({"role": "user", "content": "ordinary message"},
+                                   {"role": "user", "content": block}))
+    retry = ModelRequest(messages=({"role": "tool", "content": block},))
+    requests = []
+    with _observe_context(runtime, requests):
+        assert client(first) == "sent"
+        assert client(retry) == "sent"
+    assert client(first) == "sent"
+    assert requests == [[block], []]

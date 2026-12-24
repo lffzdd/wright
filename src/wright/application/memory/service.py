@@ -67,6 +67,7 @@ from ...domain.policy.memory.forget import forget_targets, source_id
 from ...domain.policy.memory.lifecycle import relative_due, reminder_due
 from ...domain.policy.memory.preferences import (
     can_replace_preference,
+    is_global_reply_default,
     is_verbatim_clarification,
     preference_matches_statement,
     preference_sources,
@@ -235,7 +236,7 @@ class MemoryService:
             return ("overrides is for a project or topic preference that replaces a global one there. "
                     "To change a global preference use supersedes. Nothing saved.")
         target = self.store.get_fact(target_id)
-        if target is None or target.space_id != GLOBAL_SPACE_ID or not target.is_user_preference:
+        if target is None or not is_global_reply_default(target):
             return f"overrides: {target_id} is not an active global preference of the user. Nothing saved."
         return ""
 
@@ -426,12 +427,12 @@ class MemoryService:
                 "including conditions and language. Never replace a broader default with an exception.",
             )
 
-        if request.overrides:
-            error = self._check_override(request.overrides, fact)
-            if error:
-                return WriteOutcome("rejected", message=error)
-
         with self.store.transaction():
+            if request.overrides:
+                error = self._check_override(request.overrides, fact)
+                if error:
+                    return WriteOutcome("rejected", message=error)
+
             superseded: Fact | None = None
             if request.supersedes:
                 superseded = self.store.get_fact(request.supersedes)
@@ -545,6 +546,21 @@ class MemoryService:
                         "one no longer true (a change or a correction); duplicate_of=<id> if it already says the "
                         "same; separate=true if both hold, such as a narrower exception next to a default, which "
                         "stays in force.",
+                    )
+                # A missing relation must not silently mean "keep both". Refer to
+                # the standing instructions without exposing records through a write.
+                if (
+                    fact.is_user_preference and space_id != GLOBAL_SPACE_ID and not request.overrides
+                    and GLOBAL_SPACE_ID in request.readable_space_ids
+                    and any(is_global_reply_default(item) for item in self.store.list_facts(
+                        space_ids=[GLOBAL_SPACE_ID], statuses=["active"],
+                    ))
+                ):
+                    return WriteOutcome(
+                        "needs_decision",
+                        message="Nothing saved. Retry the same content. For a fully displaced global instruction "
+                        "use overrides=<its id>. This hides only that ID here, leaving other IDs alone. "
+                        "If no ID is fully displaced, including partial overlap, use separate=true.",
                     )
             if request.actor == "extractor" and any(
                 self.was_forgotten(item) for item in {source_id(source) for source in fact.sources} if item

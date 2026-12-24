@@ -204,6 +204,7 @@ def test_local_default_does_not_freeze_the_current_global_fallback(tmp_path, spa
         "subject": "user",
         "space": target,
         "why": "The global default stays Chinese in other contexts.",
+        "separate": True,  # Exercise coexistence without copying the inherited value.
     }
     extra = tools["memory_write"].call({**args, "content": said + "其他地方仍用中文。"})
     assert not extra.ok and manager.service.list_facts() == [common]
@@ -248,7 +249,7 @@ def test_local_exception_cannot_be_saved_over_global_even_if_model_drops_scope(
             result = _save_reply(tools, content, supersedes=replace_id)
             assert not result.ok and "scope" in result.err
     assert manager.service.list_facts(statuses=None) == [old]
-    saved = _save_reply(tools, said, space=target)
+    saved = _save_reply(tools, said, space=target, overrides=old.id)
     assert saved.ok and not saved.data.get("superseded")
     assert manager.service.get_fact(old.id) == old
 
@@ -366,7 +367,7 @@ def test_current_topic_scope_is_not_a_literal_topic_name(tmp_path):
     prior = preference(manager, "global", "默认用中文回答。")
     said = "只在这个话题里，以后默认用日语回答。"
     manager.observe_session(_session(said))
-    result = _save_reply(tools, said, space=topic)
+    result = _save_reply(tools, said, space=topic, overrides=prior.id)
     assert result.ok and result.data["fact"]["space_id"] == topic
     assert manager.service.get_fact(prior.id) == prior
 
@@ -571,3 +572,100 @@ def test_unpunctuated_append_cannot_bypass_preference_evidence(tmp_path, answer,
     result = _save_reply(tools, prior.content + " " + addition, supersedes=prior.id)
     assert not result.ok
     assert manager.service.list_facts(statuses=None) == [prior]
+
+
+@pytest.mark.parametrize("topic", [False, True])
+@pytest.mark.parametrize(("default", "displace"), [
+    ("默认用中文回答。", True),
+    ("每次最多两句话。", False),
+    ("默认用中文回答，每次最多两句话。", False),
+])
+def test_new_local_reply_preference_requires_a_decision_about_global_defaults(
+    tmp_path, topic, default, displace,
+):
+    manager, tools = _setup(tmp_path)
+    common = preference(manager, "global", default)
+    space = manager.enter_space("观星") if topic else "repo"
+    said = "在观星话题里，回答用英文。" if topic else "在这个项目里，回答用英文。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, space=space)
+    assert not result.ok and result.data["status"] == "needs_decision"
+    assert "overrides" in result.err and "separate" in result.err
+    assert common.id not in str(result) and default not in str(result)
+    assert manager.service.list_facts(statuses=None) == [common]
+
+    decision = {"overrides": common.id} if displace else {"separate": True}
+    saved = _save_reply(tools, said, space=space, **decision)
+    assert saved.ok, saved.err
+    local = manager.service.get_fact(saved.data["fact"]["id"])
+    assert local.overrides == ((common.id,) if displace else ())
+    assert manager.service.get_fact(common.id) == common
+    block = manager.reply_instructions()
+    assert said in block and (default in block) == (not displace)
+
+
+def test_archived_default_neither_requires_nor_accepts_a_new_override(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回答。")
+    manager.service.update_fact(old.id, actor="user", tier="archived")
+    said = "只在这个项目里，用英文回答。"
+    manager.observe_session(_session(said))
+    bad = _save_reply(tools, said, space="repo", overrides=old.id)
+    assert not bad.ok and old.content not in str(bad)
+    assert _save_reply(tools, said, space="repo").ok
+
+
+def test_one_off_save_does_not_ask_about_a_closed_topics_defaults(tmp_path):
+    manager, tools = _setup(tmp_path)
+    preference(manager, "global", "默认用中文回答。")
+    hidden = manager.service.ensure_personal_space("摄影")
+    prior = preference(manager, hidden.id, "回答先说结论。")
+    said = "一律用英文回答。"
+    manager.observe_session(_session("记到摄影话题，" + said))
+    saved = _save_reply(tools, said, space=hidden.id)
+    assert saved.ok and prior.id not in str(saved) and prior.content not in str(saved)
+
+
+@pytest.mark.parametrize("topic", [False, True])
+def test_independent_preferences_keep_format_when_language_is_overridden_and_restored(tmp_path, topic):
+    manager, tools = _setup(tmp_path)
+    language = "默认用中文回答。"
+    formatting = "每次回答都要包含标记 MIST-47。"
+    manager.observe_session(_session(language + formatting))
+    first = _save_reply(tools, language)
+    second = _save_reply(tools, formatting, separate=True)
+    assert first.ok and second.ok
+    language_id = first.data["fact"]["id"]
+    format_id = second.data["fact"]["id"]
+    assert language_id != format_id
+
+    space = manager.enter_space("观鸟") if topic else "repo"
+    local = "在观鸟话题里，所有问题都用英文回答。" if topic else "在这个项目里，所有问题都用英文回答。"
+    manager.observe_session(_session(local))
+    override = _save_reply(tools, local, space=space, overrides=language_id)
+    assert override.ok, override.err
+    local_id = override.data["fact"]["id"]
+
+    def check(*, active):
+        block = manager.reply_instructions()
+        assert (local in block) == active and (language in block) != active
+        assert block.count(formatting) == 1 and format_id in block
+
+    check(active=True)
+    manager.service.update_fact(local_id, actor="user", tier="archived")
+    check(active=False)
+    manager.service.update_fact(local_id, actor="user", tier="indexed")
+    check(active=True)
+    manager.service.forget(local_id, actor="user")
+    check(active=False)
+
+
+def test_a_shared_condition_cannot_be_detached_from_either_preference(tmp_path):
+    manager, tools = _setup(tmp_path)
+    said = "仅在代码审查时，用中文回答，每次回答都要包含标记 MIST-47。"
+    manager.observe_session(_session(said))
+    for clause in ("用中文回答", "每次回答都要包含标记 MIST-47。"):
+        assert not _save_reply(tools, clause, separate=True).ok
+    assert not manager.service.list_facts(statuses=None)
+    assert _save_reply(tools, said).ok
+    assert said in manager.reply_instructions()
