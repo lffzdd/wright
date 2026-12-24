@@ -13,6 +13,7 @@ from textual.widgets import TextArea
 
 from ..i18n import error_text, t
 from ..pasted_images import PastedImages, dropped_images
+from ..pasted_text import PastedTexts, marker_length
 
 
 class MultilineComposer(TextArea):
@@ -52,6 +53,7 @@ class MultilineComposer(TextArea):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(show_line_numbers=False, **kwargs)
         self.images = PastedImages()
+        self._texts = PastedTexts()
         self._images_in_order = asyncio.Lock()
         self._images_awaited = 0
         self._send_with_images = False
@@ -59,6 +61,11 @@ class MultilineComposer(TextArea):
         self._sent: list[str] = []
         self._recalled = 0  # index into _sent; its length means the unsent draft
         self._draft = ""
+
+    @property
+    def message(self) -> str:
+        """The text as it is sent, with everything that was pasted."""
+        return self._texts.unfold(self.text)
 
     def set_text(self, text: str) -> None:
         """Replace the text and put the cursor behind it, ready for more typing."""
@@ -98,18 +105,30 @@ class MultilineComposer(TextArea):
 
     async def _on_paste(self, event: Paste) -> None:
         paths = dropped_images(event.text)
-        if event.text and not paths:
+        folded = self._texts.fold(event.text)
+        if event.text and not paths and folded == event.text:
             return  # text, which TextArea inserts
         event.prevent_default()
         event.stop()
         if paths:
             self._insert_images(lambda: self.images.drop(paths), event.text)
+        elif folded:
+            self.move_cursor(self.replace(folded, *self.selection).end_location)
         else:  # what some terminals send for a clipboard without text
             self.action_paste()
 
     def action_paste(self) -> None:
         """Paste the image on the clipboard, or else the text that was copied in this window."""
-        self._insert_images(self.images.paste, self.app.clipboard)
+        self._insert_images(self.images.paste, self._texts.fold(self.app.clipboard))
+
+    def action_delete_left(self) -> None:
+        """Backspace takes the marker of something pasted as a whole."""
+        row, column = self.cursor_location
+        length = marker_length(self.document.get_line(row)[:column]) if self.selection.is_empty else 0
+        if length:
+            self.delete((row, column - length), (row, column))
+        else:
+            super().action_delete_left()
 
     def _insert_images(self, read: Callable[[], str], otherwise: str) -> None:
         async def insert() -> None:
@@ -200,9 +219,9 @@ class MultilineComposer(TextArea):
         if self._images_awaited:  # they belong to this message
             self._send_with_images = True
             return
-        value = self.text.strip()
+        value = self.message.strip()
         if not value:
             return
-        self.remember(value)
+        self.remember(self.text.strip())
         self.clear()
         self.post_message(self.Submitted(value))

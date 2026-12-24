@@ -32,6 +32,8 @@ To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or
 
 For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or `$EDITOR`). Save and close the editor, and the text is back in the input line. The up key goes through earlier messages, and `ctrl+r` searches them. Both also cover what you typed in this project's other terminal sessions. These keys work in `--ui tui` and `--ui cli`.
 
+A long text you paste appears as `[Pasted text #1 +45 lines]`, and Wright gets all of it. One backspace removes it, and `ctrl+g` shows it in full.
+
 `/rewind` goes back to before an earlier message. That message and everything after it leave the conversation, and its text returns to the input line for you to change. If those turns changed files, Wright lists them and asks whether to restore them too. It leaves a file alone when it was also changed outside the conversation or has been committed.
 
 Start a line with `!` to run a shell command yourself, for example `!git status`. It runs in your own shell, without approval or sandbox, and does not start the agent. The command and its output stay in the conversation, so your next message can refer to them. During a turn it waits in the queue, and `ctrl+x` stops it. Programs that need a keyboard, such as `vim`, belong in a terminal. `!` works the same way in the web console.

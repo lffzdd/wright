@@ -24,14 +24,36 @@ from .format import (
 from .view_models import ToolView
 
 _OPEN_DIFF_LINES = 30
+# A longer message, such as one with a pasted log, shows its beginning and end: the question is in one of them.
+_OPEN_MESSAGE_LINES = 15
+_OPEN_MESSAGE_LENGTH = 2000
+_MESSAGE_EDGE_LINES = 5
+_MESSAGE_EDGE_LENGTH = 500
 
 
 class UserBlock(Static):
     def __init__(self, text: str) -> None:
-        content = Text()
-        content.append("❯ ", style="bold cyan")
-        content.append(text)
-        super().__init__(content, classes="msg user")
+        self._text = text
+        self._open = False
+        super().__init__(self._drawn(), classes="msg user")
+
+    def _drawn(self) -> Content:
+        lines = self._text.splitlines()
+        mark = ("❯ ", "bold cyan")
+        if len(lines) <= _OPEN_MESSAGE_LINES and len(self._text) <= _OPEN_MESSAGE_LENGTH:
+            return Content.assemble(mark, self._text)
+        label = t("tui.message.less") if self._open else t("tui.message.more")
+        toggle = Content.from_markup("\n[dim @click=toggle]$label[/]", label=label)
+        if self._open:
+            return Content.assemble(mark, self._text, toggle)
+        start = "\n".join(lines[:_MESSAGE_EDGE_LINES])[:_MESSAGE_EDGE_LENGTH]
+        end = "\n".join(lines[-_MESSAGE_EDGE_LINES:])[-_MESSAGE_EDGE_LENGTH:]
+        return Content.assemble(mark, start, toggle, "\n", end)
+
+    def action_toggle(self) -> None:
+        self._open = not self._open
+        self.update(self._drawn())
+
 
 class AssistantBlock(Static):
     def __init__(self, text: str = "", *, draft: bool = False) -> None:

@@ -27,6 +27,7 @@ from ..commands import control_text, help_text
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..pasted_images import PastedImages
+from ..pasted_text import PastedTexts
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
@@ -73,6 +74,7 @@ class CliInputController:
         self._prompt_session: Any = None
         self._documents: list[str] = []
         self._images = PastedImages()
+        self._texts = PastedTexts()
         # Documents added to sessions that are open but not shown, by session id.
         self._other_documents: dict[str, list[str]] = {}
         # Set when the person leaves; sessions they switched away from may still be open.
@@ -400,7 +402,7 @@ class CliInputController:
         val = val.strip()
         if val and val not in {"/exit", "/quit"}:
             renderer.show_submitted_input(val, queued=queueing and interpret_control(val) is None)
-        return val
+        return self._texts.unfold(val)
 
     def _send(self, value: str) -> None:
         if not hasattr(self._service, "submit"):
@@ -426,7 +428,7 @@ class CliInputController:
         """唯一读 stdin 的线程：主指令、权限/提问收集都走这里。"""
 
         def read() -> None:
-            self._prompt_session = main_prompt(self._past_prompts, self._images) if self._read_main is None else None
+            self._prompt_session = main_prompt(self._past_prompts, self._images, self._texts) if self._read_main is None else None
             hub = self._hub
             if hub is not None:
                 hub.bind_collector(interrupt=self.interrupt_main_prompt)

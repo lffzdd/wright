@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable, Iterable
 
 from prompt_toolkit import PromptSession
-from prompt_toolkit.application import run_in_terminal
+from prompt_toolkit.application import get_app, run_in_terminal
 from prompt_toolkit.filters import Condition, is_searching
 from prompt_toolkit.history import History
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
@@ -18,6 +18,7 @@ from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ..i18n import error_text, t
 from ..pasted_images import PastedImages, dropped_images
+from ..pasted_text import PastedTexts, marker_length
 
 _LEAVING = {"/exit", "/quit"}
 
@@ -25,21 +26,30 @@ _LEAVING = {"/exit", "/quit"}
 class _PastPrompts(History):
     """What up and ctrl+r go through, also in the next session."""
 
-    def __init__(self, prompts: PromptHistory) -> None:
+    def __init__(self, prompts: PromptHistory, texts: PastedTexts) -> None:
         super().__init__()
         self._prompts = prompts
+        self._texts = texts
 
     def load_history_strings(self) -> Iterable[str]:
         return [prompt.text for prompt in reversed(self._prompts.entries())]
 
     def store_string(self, string: str) -> None:
         if string.strip() not in _LEAVING:
-            self._prompts.add(string)
+            self._prompts.add(self._texts.unfold(string))
 
 
-def main_prompt(prompts: PromptHistory | None, images: PastedImages | None = None) -> PromptSession[str]:
+def _marker_at_cursor() -> int:
+    buffer = get_app().current_buffer
+    return 0 if buffer.selection_state else marker_length(buffer.document.current_line_before_cursor)
+
+
+def main_prompt(
+    prompts: PromptHistory | None, images: PastedImages | None = None, texts: PastedTexts | None = None,
+) -> PromptSession[str]:
     keys = KeyBindings()
     pasted = images if images is not None else PastedImages()
+    pasted_texts = texts if texts is not None else PastedTexts()
     images_in_order = threading.Lock()  # every prompt has an event loop of its own
     awaited: list[KeyPressEvent] = []
     sending = False
@@ -98,7 +108,11 @@ def main_prompt(prompts: PromptHistory | None, images: PastedImages | None = Non
         elif paths := dropped_images(text):
             start(event, lambda: pasted.drop(paths), text)
         else:
-            event.current_buffer.insert_text(text)
+            event.current_buffer.insert_text(pasted_texts.fold(text))
+
+    @keys.add("backspace", filter=Condition(lambda: bool(_marker_at_cursor())) & ~is_searching)
+    def _delete_marker(event: KeyPressEvent) -> None:
+        event.current_buffer.delete_before_cursor(_marker_at_cursor())
 
     @keys.add("c-g", filter=~is_searching)
     async def _edit(event: KeyPressEvent) -> None:
@@ -106,7 +120,7 @@ def main_prompt(prompts: PromptHistory | None, images: PastedImages | None = Non
 
         def edit() -> str | None:
             try:
-                return edit_text(buffer.text)
+                return edit_text(pasted_texts.unfold(buffer.text))
             except EditorUnavailable as exc:
                 print(t("tui.editor.unavailable", editor=exc))
             except (OSError, UnicodeError) as exc:
@@ -118,4 +132,4 @@ def main_prompt(prompts: PromptHistory | None, images: PastedImages | None = Non
             buffer.text = edited
             buffer.cursor_position = len(edited)
 
-    return PromptSession(history=_PastPrompts(prompts) if prompts is not None else None, key_bindings=keys)
+    return PromptSession(history=_PastPrompts(prompts, pasted_texts) if prompts is not None else None, key_bindings=keys)

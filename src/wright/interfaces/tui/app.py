@@ -1116,7 +1116,7 @@ class WrightTUI(App):
             with self.suspend():
                 # An error must not leave the block, or the screen would never come back.
                 try:
-                    edited = edit_text(composer.text)
+                    edited = edit_text(composer.message)
                 except EditorUnavailable as exc:
                     problem = t("tui.editor.unavailable", editor=exc)
                 except (OSError, UnicodeError) as exc:
