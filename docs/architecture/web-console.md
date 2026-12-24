@@ -8,6 +8,7 @@
 
 - 只绑定 `127.0.0.1`。`--web-port` 默认 0，即随机空闲端口；`--web-capacity` 限制同时活跃的会话数（默认 4）；`--no-open` 不自动打开浏览器。
 - 启动时在 URL fragment 里生成一次性 bootstrap token，浏览器用它换取 HttpOnly、SameSite 的 cookie，随后从地址栏移除 fragment。
+- `wright "任务"`、`-c` 和 `--resume ID` 在输出网址前就打开会话并提交任务，会话编号放在同一个 fragment 的 `session` 里。页面显示那个会话后才移除它，中间即使整页刷新也不会丢。
 
 - cookie 名带端口号。浏览器不按端口隔离 cookie，同名会让同一台机器上的两个控制台互相挤掉登录。
 - 先监听端口，再输出和打开网址，服务完全启动前打开页面也不会被拒绝连接。

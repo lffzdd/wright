@@ -18,6 +18,8 @@ uv tool install git+https://github.com/lffzdd/wright
 3. Start a session. In a Git repository, choose **Current checkout** if Wright should see uncommitted files. Otherwise, try an [isolated worktree](worktrees.md).
 4. Ask *“Read the README and tell me how to run the tests. Cite the file and don't change anything.”* Compare the reply with the file. Under the reply, open **View model requests** to inspect the inputs.
 
+To start with a task right away, write it on the command line: `wright "Why does the login test fail?"`. This also works with `--ui tui` and `--ui cli`. Add files with `--attach FILE`.
+
 If you later ask Wright to run tests, check the command and directory before approving. On Windows 11, [initialize the sandbox](permissions.md) before running shell commands.
 
 ## Work only in the terminal
@@ -48,7 +50,7 @@ If something does not work, run `wright --doctor`.
 
 ## Continue in a terminal
 
-From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. Use `wright --help` for all options.
+From the same project, run `wright --ui tui --resume` to choose a saved session or `wright --ui cli -c` for the latest checkpoint. `wright -c` and `wright --resume SESSION_ID` open it in the Web console. Use `wright --help` for all options.
 
 A session can stay open in several places. If it is running in another Wright, such as the Web console or a second terminal, you join it there: both show the same conversation, and you can send messages, stop the turn, change the model and answer approvals from either. The first answer counts. Leaving one place does not affect the others. If the Wright that ran the session exits, one of the remaining ones continues it. A turn that was in progress is marked as interrupted and not run again; send a message to go on.
 

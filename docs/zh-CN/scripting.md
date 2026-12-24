@@ -8,7 +8,22 @@
 wright -p "用什么命令运行测试？只回答命令。"
 ```
 
-用 `-p -` 从标准输入读取提示。`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
+管道传入的内容会和提示一起发送；没写提示时，它就是提示：
+
+```bash
+git diff | wright -p "审查这个改动"
+wright -p < task.md
+```
+
+很长的内容会存成文件，Agent 按需去读，最大 40 MB。在 `while read` 这类循环里请加上 `< /dev/null`，否则第一次运行会读走循环剩下的输入。
+
+`--attach 文件` 附上图片或其他文件，可多次使用：
+
+```bash
+wright -p "按钮为什么显示不全？" --attach screenshot.png --attach src/button.css
+```
+
+`--workspace`、`--model`、`--resume SESSION_ID` 和 `-c` 的用法不变。会话会保存，之后可以在 Web 控制台打开。
 
 如果要继续的会话正在另一个 Wright 里运行，你的消息会成为它的下一轮，回答打印在这里。那个会话沿用自己的设置，因此 `--model`、`--permission-mode`、`--allow`、`--deny`、`--json-schema`、`--max-steps` 和 `--background-wait` 会被拒绝。审批由打开它的人回答。想用自己的设置，加 `--fork-session` 在一份副本里运行。
 

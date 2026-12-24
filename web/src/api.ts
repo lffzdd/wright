@@ -50,8 +50,23 @@ export async function bootstrap(): Promise<boolean> {
   const token = params.get("bootstrap");
   if (!token) return false;
   await json("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
-  history.replaceState(null, "", `${location.pathname}${location.search}`);
+  params.delete("bootstrap");
+  setFragment(params);
   return true;
+}
+
+/** The session Wright was started with, named in the address until it is shown; empty without one. */
+export function takeStartSession(): string {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const session = params.get("session") ?? "";
+  params.delete("session");
+  setFragment(params);
+  return session;
+}
+
+function setFragment(params: URLSearchParams): void {
+  const rest = String(params);
+  history.replaceState(null, "", `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`);
 }
 
 function settingsPath(projectId: string | null): string {

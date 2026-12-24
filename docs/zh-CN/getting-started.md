@@ -18,6 +18,8 @@ uv tool install git+https://github.com/lffzdd/wright
 3. 新建会话。如果希望 Wright 读到 Git 仓库里未提交的改动，选择 **当前检出**。也可以试试[隔离工作树](worktrees.md)。
 4. 发送「请读 README，告诉我怎么运行测试，注明文件出处，不要修改文件」。对照文件检查回答，再点击回复下方的 **查看模型请求**，检查模型收到的内容。
 
+想一打开就开始干活，把任务写在命令行里：`wright "登录测试为什么失败？"`。`--ui tui` 和 `--ui cli` 同样支持。用 `--attach 文件` 附上文件。
+
 接下来如果要运行测试，批准前核对命令和目录。Windows 11 用户请先[初始化沙箱](permissions.md)。
 
 ## 只用终端
@@ -48,7 +50,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 换到终端继续
 
-在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。完整参数见 `wright --help`。
+在同一项目中运行 `wright --ui tui --resume` 选择已保存的会话，或用 `wright --ui cli -c` 接着最近的存档继续。`wright -c` 和 `wright --resume 会话编号` 在 Web 控制台里打开。完整参数见 `wright --help`。
 
 同一个会话可以在几个地方同时打开。如果它正在另一个 Wright 里运行（例如 Web 控制台或第二个终端），你会接到那个会话上：两边显示同样的对话，都能发消息、停止回合、切换模型和回答审批，先答的有效。关掉其中一处不影响其他地方。运行会话的那个 Wright 退出后，仍开着的一处会接着运行它。当时进行中的回合标为中断，不会自动重跑，发一条消息就能继续。
 

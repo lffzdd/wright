@@ -7,6 +7,7 @@ from typing import Any
 from ...application.composition.runtime import WrightRuntime
 from ...application.composition.terminal_input import prompt_history
 from ...application.session.service import SessionService
+from ..first_message import FirstMessage
 from ..i18n import t
 from .console_renderer import ConsoleRenderer
 from .input import CliInputController
@@ -25,8 +26,9 @@ class Repl:
         resume_chooser: Any = None,
         listener_id: str | None = None,
         joined: Any = None,
+        first: FirstMessage | None = None,
     ) -> None:
-        """``joined`` is the open session when another process runs it."""
+        """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
         self.rt = rt
         self.prompter = prompter
         self.renderer = renderer
@@ -35,6 +37,7 @@ class Repl:
         self.resume_chooser = resume_chooser
         self.listener_id = listener_id
         self.joined = joined
+        self.first = first
 
     def run(self) -> None:
         rt = self.rt
@@ -72,6 +75,7 @@ class Repl:
             resume_chooser=getattr(self, "resume_chooser", None),
             listener_id=getattr(self, "listener_id", None),
             past_prompts=prompt_history(session_state.project_root or session_state.workspace_dir),
+            first=getattr(self, "first", None),
         )
         if joined is not None:
             controller.join(joined)

@@ -11,6 +11,7 @@ from ...application.composition.settings import load_settings
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
 from ...application.session_runtime.errors import SessionServiceError
 from ...core.true_paths import resolved
+from ..first_message import first_message
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
 from ..rendering.attach import attach_renderer
@@ -33,6 +34,7 @@ def _write_terminal(sequence: str) -> None:
 
 
 def run_console(args: argparse.Namespace) -> None:
+    first = first_message(args)
     renderer = ConsoleRenderer()
     hub = InteractionHub()
     prompter = ConsolePrompter(renderer)
@@ -71,6 +73,7 @@ def run_console(args: argparse.Namespace) -> None:
         resume_chooser=choose_resume_session,
         listener_id=listener_id,
         joined=joined,
+        first=first,
     )
     preload_model_sdk(workspace, model=config.model, transport=config.transport)
     try:

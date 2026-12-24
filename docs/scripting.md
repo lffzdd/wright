@@ -8,7 +8,22 @@
 wright -p "Which command runs the tests? Answer with the command only."
 ```
 
-Use `-p -` to read the prompt from standard input. `--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
+Text piped in goes with the prompt. Without a prompt, it is the prompt:
+
+```bash
+git diff | wright -p "Review this change"
+wright -p < task.md
+```
+
+Long input is kept as a file that the agent reads as needed, up to 40 MB. In a loop such as `while read`, add `< /dev/null`; otherwise the first run takes the rest of the loop's input.
+
+`--attach FILE` adds an image or any other file and can be repeated:
+
+```bash
+wright -p "Why is the button cut off?" --attach screenshot.png --attach src/button.css
+```
+
+`--workspace`, `--model`, `--resume SESSION_ID` and `-c` work as usual. The session is saved, so you can open it in the Web console afterwards.
 
 If the session you resume is running in another Wright, your message becomes its next turn there and the answer is printed here. That session keeps its own settings, so `--model`, `--permission-mode`, `--allow`, `--deny`, `--json-schema`, `--max-steps` and `--background-wait` are refused. Approvals are answered by the people who have it open. Add `--fork-session` to run in a copy with your own settings instead.
 

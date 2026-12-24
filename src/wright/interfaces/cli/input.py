@@ -24,6 +24,7 @@ from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..command_names import session_commands, unknown_session_command
 from ..commands import control_text, help_text
+from ..first_message import FirstMessage
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
 from ..pasted_images import PastedImages
@@ -57,7 +58,9 @@ class CliInputController:
         resume_chooser: Any = None,
         listener_id: str | None = None,
         past_prompts: PromptHistory | None = None,
+        first: FirstMessage | None = None,
     ) -> None:
+        self._first = first
         self._past_prompts = past_prompts
         self._service = service
         self._idle = agent_idle
@@ -404,6 +407,24 @@ class CliInputController:
             renderer.show_submitted_input(val, queued=queueing and interpret_control(val) is None)
         return self._texts.unfold(val)
 
+    def _take_first(self) -> Any:
+        """The task Wright was started with, as if it had been typed."""
+        first, self._first = self._first, None
+        assert first is not None
+        try:
+            self._documents.extend(first.store_documents(self._service))
+        except SessionServiceError as exc:
+            self._draft = first.text
+            if self._renderer is not None:
+                self._renderer.on_system_notice(error_text(exc))
+            return PROMPT_INTERRUPTED
+        value = " ".join(part for part in (first.text, self._images.add(list(first.images))) if part)
+        if self._past_prompts is not None:
+            self._past_prompts.add(first.text)
+        if self._renderer is not None:
+            self._renderer.show_submitted_input(value)
+        return value
+
     def _send(self, value: str) -> None:
         if not hasattr(self._service, "submit"):
             self._agent_idle.clear()
@@ -440,7 +461,7 @@ class CliInputController:
                     if request is not None:
                         self.fulfill(request)
                         continue
-                value = self.read_main_input(queueing=self._working)
+                value = self._take_first() if self._first is not None else self.read_main_input(queueing=self._working)
                 if value is PROMPT_INTERRUPTED:
                     continue
                 if value is None or value in {"/exit", "/quit"}:

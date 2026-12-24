@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { api, ApiError, bootstrap } from "../api";
+import { api, ApiError, bootstrap, takeStartSession } from "../api";
 import { t } from "../i18n";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
@@ -15,7 +15,7 @@ function startFailure(error: unknown): string {
 /**
  * Loads the console once: preferences, the launch project, registered
  * projects and settings, then reopens the session last viewed (when the
- * restore setting allows). `booted` turns true when that is done; from then
+ * restore setting allows). A session named in the address goes first. `booted` turns true when that is done; from then
  * on the session list refreshes every few seconds.
  */
 export function useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal }: {
@@ -47,6 +47,12 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
     if (registry) workspaces.applyRegistry(registry);
     const items = await list.refreshSessions();
     if (cancelled()) return;
+    const started = takeStartSession();
+    if (started) {
+      list.showSession(started, true);
+      setBooted(true);
+      return;
+    }
     const restore = consoleSettings(runtimeSettings).restoreSession;
     const match = restore ? restorableSession(items, workspaces.projectKey()) : undefined;
     if (match) list.showSession(match.session_id, Boolean(match.active));
@@ -64,8 +70,13 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
   // Signed in again, the page reconnects by itself, with what was typed still there.
   const signInAgain = useEffectEvent(async () => {
     if (!await bootstrap()) return;
-    if (booted) setFatal("");
-    else location.reload();
+    if (!booted) {
+      location.reload();
+      return;
+    }
+    setFatal("");
+    const started = takeStartSession();
+    if (started) list.showSession(started, true);
   });
   useEffect(() => {
     const opened = () => { signInAgain().catch((error) => setFatal(startFailure(error))); };

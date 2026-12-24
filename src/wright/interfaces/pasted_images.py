@@ -35,11 +35,11 @@ class PastedImages:
     def paste(self) -> str:
         """The marker of the image on the clipboard; empty without one. Raises ValueError when it cannot be used."""
         found = copied_image()
-        return self._add([found]) if found is not None else ""
+        return self.add([found]) if found is not None else ""
 
     def drop(self, paths: list[Path]) -> str:
         """The markers of image files. Raises ValueError or OSError when one of them cannot be used."""
-        return self._add([image_from_file(path) for path in paths])
+        return self.add([image_from_file(path) for path in paths])
 
     def of(self, text: str) -> list[tuple[str, bytes]]:
         """The images whose markers are in ``text``, in the order of the text."""
@@ -47,7 +47,8 @@ class PastedImages:
         with self._lock:
             return [self._images[number] for number in numbers if number in self._images]
 
-    def _add(self, found: list[tuple[str, bytes]]) -> str:
+    def add(self, found: list[tuple[str, bytes]]) -> str:
+        """The markers of these images, by name and content."""
         markers = []
         with self._lock:
             for image in found:
@@ -65,14 +66,14 @@ def dropped_images(text: str) -> list[Path]:
     if not text or len(text) > _LONGEST_DROP:
         return []
     paths = [_path(word) for word in _words(text)]
-    if paths and all(path is not None and _is_image(path) for path in paths):
+    if paths and all(path is not None and is_image(path) for path in paths):
         return [path for path in paths if path is not None]
     return []
 
 
 def _words(text: str) -> list[str]:
     whole = _path(text)
-    if whole is not None and _is_image(whole):
+    if whole is not None and is_image(whole):
         return [text]  # some terminals leave the spaces of a name as they are
     if os.name == "nt":
         return [quoted or bare for quoted, bare in re.findall(r'"([^"]+)"|(\S+)', text)]
@@ -91,11 +92,11 @@ def _path(word: str) -> Path | None:
     return path if path.is_absolute() else None
 
 
-def _is_image(path: Path) -> bool:
+def is_image(path: Path) -> bool:
     try:
         return path.suffix.lower() in _SUFFIXES and path.is_file()
     except (OSError, ValueError):  # not a name a file can have
         return False
 
 
-__all__ = ["PastedImages", "dropped_images"]
+__all__ = ["PastedImages", "dropped_images", "is_image"]

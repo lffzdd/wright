@@ -47,6 +47,7 @@ uv tool install git+https://github.com/lffzdd/wright
 | 命令 | 界面 |
 |---|---|
 | `wright` | `127.0.0.1` 上的 Web 控制台 |
+| `wright "…"` | Web 控制台，打开后马上执行这个任务 |
 | `wright --ui tui` | 终端界面 |
 | `wright --ui cli` | 纯文本 REPL |
 | `wright -p "…"` | 执行[一个任务](docs/zh-CN/scripting.md)后退出，也有 [GitHub Action](docs/zh-CN/github-action.md) |

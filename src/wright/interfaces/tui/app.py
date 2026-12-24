@@ -55,6 +55,7 @@ from ..cli.startup import (
 )
 from ..command_names import mcp_prompt_commands
 from ..commands import control_text
+from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
@@ -155,9 +156,11 @@ class WrightTUI(App):
         directory: Any = None,
         listener_id: str | None = None,
         joined: Any = None,
+        first: FirstMessage | None = None,
     ) -> None:
-        """``joined`` is the open session when another process runs it."""
+        """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
         super().__init__()
+        self._first = first
         self.rt = rt
         self.directory = directory
         self._listener_id = listener_id
@@ -238,7 +241,21 @@ class WrightTUI(App):
         if self.service is not None:
             self.service.start()
             self.session_thread = self.service.runner.thread
-        self.query_one("#composer", MultilineComposer).focus()
+        composer = self.query_one("#composer", MultilineComposer)
+        composer.focus()
+        if self._first is not None:
+            self._send_first(self._first, composer)
+
+    def _send_first(self, first: FirstMessage, composer: MultilineComposer) -> None:
+        """The task Wright was started with, as if it had been typed."""
+        try:
+            self._documents.extend(first.store_documents(self.service))
+        except SessionServiceError as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            composer.set_text(first.text)
+            return
+        text = " ".join(part for part in (first.text, composer.images.add(list(first.images))) if part)
+        composer.post_message(MultilineComposer.Submitted(text))
 
     def on_unmount(self) -> None:
         self.renderer.detach()
@@ -1279,6 +1296,7 @@ def run_tui(args: Any) -> None:
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
 
+    first = first_message(args)
     workspace = resolved(getattr(args, "workspace", None) or Path.cwd())
     try:
         directory = SessionDirectory(
@@ -1324,6 +1342,7 @@ def run_tui(args: Any) -> None:
         directory=directory,
         listener_id=listener_id,
         joined=joined,
+        first=first,
     )
     app.notify_with(load_settings(workspace).ui.terminal_notifications)
     preload_model_sdk(

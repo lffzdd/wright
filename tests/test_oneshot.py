@@ -475,3 +475,11 @@ def test_the_result_of_a_command_in_the_background_is_waited_for(once):
 def test_a_command_that_does_not_exist_is_not_sent_to_the_model(once):
     with pytest.raises(SystemExit, match="/no-such:skill"):
         once("-p", "/no-such:skill now", replies=[])
+
+
+def test_a_file_and_the_prompt_reach_the_model_together(once, tmp_path):
+    log = tmp_path / "server.log"
+    log.write_text("ERROR disk full")
+    code, _out, _err, model = once("-p", "--attach", str(log), "what failed?", replies=[response(content="the disk")])
+    asked = next(text for text in model.prompts[0] if "what failed?" in text)
+    assert code == 0 and "attached file server.log" in asked and "ERROR disk full" in asked

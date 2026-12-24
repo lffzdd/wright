@@ -8,6 +8,7 @@ assembler receives the config and does not parse CLI data.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from ... import __version__
@@ -19,6 +20,7 @@ BACKGROUND_WAIT_SECONDS = 600.0
 
 def parse_cli_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=t("cli.help.description"))
+    parser.add_argument("task", nargs="?", default=None, metavar="TASK", help=t("cli.help.task"))
     parser.add_argument("--version", action="version", version=f"wright {__version__}")
     parser.add_argument("--doctor", action="store_true", help=t("cli.help.doctor"))
     sandbox_group = parser.add_mutually_exclusive_group()
@@ -30,7 +32,7 @@ def parse_cli_args() -> argparse.Namespace:
     parser.add_argument("--chatgpt-status", action="store_true", help=t("cli.help.chatgpt_status"))
     parser.add_argument("--execution-mode", choices=("sandbox", "host"), default=None, help="Shell isolation for a new conversation; resumed conversations keep their saved mode")
     once = parser.add_argument_group(t("cli.help.once"))
-    once.add_argument("-p", "--prompt", metavar="TEXT", default=None, help=t("cli.help.prompt"))
+    once.add_argument("-p", "--prompt", nargs="?", const="", metavar="TEXT", default=None, help=t("cli.help.prompt"))
     once.add_argument("--output", choices=("text", "json", "stream-json"), default="text", help=t("cli.help.output"))
     once.add_argument("--json-schema", metavar="SCHEMA", default=None, help=t("cli.help.json_schema"))
     once.add_argument(
@@ -59,6 +61,7 @@ def parse_cli_args() -> argparse.Namespace:
         action="store_true",
         help=t("cli.help.continue"),
     )
+    parser.add_argument("--attach", action="append", default=[], metavar="FILE", help=t("cli.help.attach"))
     parser.add_argument("--fork-session", action="store_true", help=t("cli.help.fork_session"))
     parser.add_argument(
         "--no-session-persistence",
@@ -148,6 +151,7 @@ def parse_cli_args() -> argparse.Namespace:
         help=t("cli.help.interface_language"),
     )
     args = parser.parse_args()
+    _settle_task(parser, args)
     if args.max_steps is not None and args.max_steps < 1:
         parser.error("--max-steps must be at least 1")
     if not args.background_wait >= 0:
@@ -159,6 +163,25 @@ def parse_cli_args() -> argparse.Namespace:
     if args.fork_session and args.prompt is None and args.ui not in {"cli", "tui"}:
         parser.error(t("cli.fork_interfaces"))
     return args
+
+
+def _settle_task(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Decide whether the task on the command line starts an interface or is the prompt of a single run."""
+    if args.task is not None and args.prompt:
+        parser.error(t("cli.two_prompts", first=args.prompt, second=args.task))
+    if args.task is not None and f"--{args.task}" in parser._option_string_actions:
+        # A bare word such as doctor would otherwise be sent to the model.
+        parser.error(t("cli.option_meant", word=args.task, option=f"--{args.task}"))
+    if args.prompt == "":
+        if args.task is None and sys.stdin is not None and sys.stdin.isatty():
+            parser.error(t("cli.prompt_needed"))
+        args.prompt, args.task = "-" if args.task is None else args.task, None
+    if args.task is not None and not args.task.strip():
+        args.task = None
+    if args.task is not None and args.ui in {"headless", "acp"}:
+        parser.error(t("cli.task_interfaces", ui=args.ui))
+    if args.attach and args.task is None and args.prompt is None:
+        parser.error(t("cli.attach_needs_task"))
 
 
 def runtime_config_from_args(args: argparse.Namespace) -> RuntimeConfig:

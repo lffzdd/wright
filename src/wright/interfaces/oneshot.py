@@ -32,6 +32,7 @@ from ..domain.policy.verifier import submitted_result
 from .cli.args import BACKGROUND_WAIT_SECONDS, runtime_config_from_args
 from .cli.startup import open_error_text
 from .command_names import unknown_session_command
+from .first_message import FirstMessage, one_shot_message
 from .i18n import present, queue_text, t
 from .interaction import InteractionHub
 from .run_report import report_runs
@@ -150,7 +151,8 @@ class ProgressLines:
 
 def run_once(args: argparse.Namespace) -> int:
     """Run ``args.prompt`` to the end, background work included, and return the exit code."""
-    prompt = sys.stdin.read() if args.prompt == "-" else args.prompt
+    message = one_shot_message(args)
+    prompt = message.text
     if not prompt.strip():
         raise SystemExit(t("cli.once.empty"))
     if args.resume == "":
@@ -176,7 +178,7 @@ def run_once(args: argparse.Namespace) -> int:
         )
         if unknown := unknown_session_command(prompt, opened.service):
             raise SystemExit(t("cli.once.unknown", command=unknown))
-        result = _run_in_open_session(opened, prompt, args) if opened.attached else _run(opened, prompt, args, hub, allow, deny)
+        result = _run_in_open_session(opened, message, args) if opened.attached else _run(opened, message, args, hub, allow, deny)
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     finally:
@@ -214,7 +216,7 @@ def _rules(texts: list[str], effect: str) -> tuple[PermissionRule, ...]:
 
 
 def _run(
-    opened: Any, prompt: str, args: argparse.Namespace, hub: RefusingHub,
+    opened: Any, message: FirstMessage, args: argparse.Namespace, hub: RefusingHub,
     allow: tuple[PermissionRule, ...], deny: tuple[PermissionRule, ...],
 ) -> dict[str, Any]:
     service, state = opened.service, opened.runtime.session_state
@@ -236,7 +238,9 @@ def _run(
     command_id = uuid4().hex
     others = _OtherTurns(state, command_id)
     service.publisher.add_listener(others)
-    service.submit(prompt, command_id, references=[])
+    service.submit(
+        message.text, command_id, message.store_images(service), message.store_documents(service), references=[],
+    )
     interrupted, unfinished = False, []
     try:
         unfinished = _wait(service, args.background_wait)
@@ -265,7 +269,7 @@ def _add_result(result: dict[str, Any], data: dict[str, Any] | None) -> None:
         result.update(status="failed", error=t(code), error_code=code)
 
 
-def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
+def _run_in_open_session(opened: Any, message: FirstMessage, args: argparse.Namespace) -> dict[str, Any]:
     """Send the prompt to the process that runs the session, as the next turn, and report on that turn.
 
     Questions stay with the people there: this run neither answers nor waits
@@ -288,7 +292,10 @@ def _run_in_open_session(opened: Any, prompt: str, args: argparse.Namespace) -> 
     opened.publisher.add_listener(follow)
     if service.view().get("execution") != "idle":
         print(t("cli.once.queued_after", interface=opened.owner.interface, pid=opened.owner.pid), file=sys.stderr)
-    service.submit(prompt, command_id, references=[], own_turn=True)
+    service.submit(
+        message.text, command_id, message.store_images(service), message.store_documents(service),
+        references=[], own_turn=True,
+    )
     interrupted = False
     record: dict[str, Any] = {}
     while record.get("status") not in _ENDED:
