@@ -95,7 +95,8 @@ execute_command_tool = Tool(
     description=(
         "Execute a shell command in the workspace, isolated by default. "
         "On macOS and Linux the sandbox reaches the network only through Wright's egress proxy "
-        "(HTTP_PROXY/HTTPS_PROXY/ALL_PROXY are set): hosts allowed by rule connect, unknown hosts are "
+        "(HTTP_PROXY/HTTPS_PROXY/ALL_PROXY are set): package registries such as PyPI, npm and crates.io and hosts "
+        "allowed by rule connect, so installing packages needs no network=true; other hosts are "
         "asked about while the command runs in the foreground and otherwise refused and listed in "
         "network_denials. Programs that ignore proxy settings have no network. "
         "There, commands can also read files outside the workspace, except credentials such as ~/.ssh and "
@@ -120,7 +121,7 @@ execute_command_tool = Tool(
                 "type": "string",
                 "description": "The shell command to execute",
             },
-            "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. On Windows it is the only way to get network access."},
+            "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},
             "ports": {
                 "type": "array",
                 "items": {"type": "integer"},

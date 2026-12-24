@@ -7,6 +7,11 @@ from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.workspace.grants import list_grants
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolCall
+from wright.domain.policy.permission.egress import decide_egress
+from wright.domain.policy.permission.settings import (
+    PermissionConfiguration,
+    PermissionSettings,
+)
 from wright.domain.policy.permission.types import PermissionResponse
 from wright.infrastructure.config.permission_store import FilePermissionRepository
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
@@ -72,3 +77,47 @@ def test_egress_policy_preserves_protected_destinations_and_prior_denials(bounda
     assert len(prompts) == 1
     network = "deny"
     assert not egress.still_allowed("example.org", 443, private=False)
+
+
+def test_packages_install_without_a_question(boundary):
+    _session, service, _backend = boundary
+    enabled = True
+    service.sandbox_package_registries = lambda: enabled
+    egress, prompts = authorize(boundary, ["allow_once"], run_in_background=True)
+    assert egress.decide("pypi.org", 443, private=False) and egress.decide("Registry.npmjs.org.", 443, private=False)
+    assert len(prompts) == 1  # the command itself
+    for host, port, private in (("pypi.org", 80, False), ("pypi.org", 443, True), ("upload.pypi.org", 443, False),
+                                ("pypi.org.example.com", 443, False), ("github.com", 443, False)):
+        assert not egress.decide(host, port, private=private)
+    service.sandbox_network_policy = lambda: "deny"
+    assert not authorize(boundary, ["allow_once"], run_in_background=True)[0].decide("pypi.org", 443, private=False)
+    enabled = False
+    assert not egress.still_allowed("pypi.org", 443, private=False)
+
+
+@pytest.mark.parametrize("effect", ["deny", "ask"])
+def test_a_rule_of_the_user_closes_a_registry(effect):
+    settings = PermissionConfiguration.from_settings(PermissionSettings.from_dict(
+        {"version": 2, "permissions": {effect: ["network(pypi.org)"]}}))
+    verdict = decide_egress("pypi.org", 443, private=False, settings=settings, package_registries=True).verdict
+    assert verdict == effect
+
+
+def without_a_person(boundary, **arguments):
+    session, service, backend = boundary
+    call = ToolCall("shell", {"command": "true", **arguments}, "call")
+    return service.authorize(session, call, execute_command_tool, backend=backend, requires_execution=True,
+                             workflow=AuthorizationWorkflow())
+
+
+def test_a_request_for_the_network_does_not_stop_a_run_that_nobody_watches(boundary):
+    session, service, _backend = boundary
+    service.sandbox_package_registries = lambda: True
+    session.authorization.set_modes(permission_mode="acceptEdits", interaction_mode="agent")
+    invocation = without_a_person(boundary, network=True)
+    assert invocation.resolution.decision == "allow", invocation.resolution.reason
+    egress = invocation.execution._egress
+    assert not invocation.resolution.grant.network_enabled
+    assert egress.decide("pypi.org", 443, private=False) and not egress.decide("example.org", 443, private=False)
+    service.sandbox_egress_mode = lambda: "legacy"
+    assert without_a_person(boundary, network=True).resolution.decision == "deny"

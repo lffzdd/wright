@@ -276,6 +276,13 @@ def sandbox_network_policy() -> str:
         return "deny"
 
 
+def sandbox_package_registries() -> bool:
+    try:
+        return settings_service(None).load().sandbox.package_registries
+    except (SettingsError, OSError):
+        return False
+
+
 def sandbox_local_servers() -> bool:
     """``sandbox.local_servers`` from the user layer; off when the file cannot be read."""
     try:
@@ -387,6 +394,7 @@ __all__ = [
     "sandbox_cache_limit",
     "sandbox_egress",
     "sandbox_local_servers",
+    "sandbox_package_registries",
     "sandbox_shared_tmp",
     "secrets_service",
     "settings_service",

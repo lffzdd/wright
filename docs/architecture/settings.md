@@ -63,6 +63,7 @@ sessions.
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |
 | `sandbox.network_policy` | `deny\|ask\|allow` | `ask` | `WRIGHT_SANDBOX_NETWORK_POLICY` | no |
+| `sandbox.package_registries` | bool | `true` | `WRIGHT_SANDBOX_PACKAGE_REGISTRIES` | no |
 | `sandbox.local_servers` | bool | `true` | `WRIGHT_SANDBOX_LOCAL_SERVERS` | no |
 | `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
 | `sandbox.cache_limit_gb` | integer | `10` | `WRIGHT_SANDBOX_CACHE_LIMIT_GB` | no |

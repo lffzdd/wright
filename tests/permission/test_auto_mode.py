@@ -453,13 +453,13 @@ def test_a_running_commands_hosts_are_reviewed_once_each(tmp_path, answer, allow
     setup = Setup(tmp_path / "p", model)
     setup.service.execution_factory = AuthorizedExecution
     egress = setup.run(execute_command_tool, {"command": "true"}, requires_execution=True).execution._egress
-    assert [egress.decide("pypi.org", 443, private=False) for _ in range(2)] == [allowed] * 2
-    assert model.evidence["action"]["connection_the_running_command_wants"] == "pypi.org:443"
+    assert [egress.decide("example.org", 443, private=False) for _ in range(2)] == [allowed] * 2
+    assert model.evidence["action"]["connection_the_running_command_wants"] == "example.org:443"
     if answer == ASK:
         assert setup.questions[-1].reason_code == "permission.auto_ask"
     else:
         assert len(model.asked) == 2 and setup.questions == []
-        assert setup.notices[0]["params"]["host"] == "pypi.org:443"
+        assert setup.notices[0]["params"]["host"] == "example.org:443"
 
 
 def test_hosts_follow_the_users_ask_rule_and_the_current_mode(tmp_path):
@@ -470,7 +470,7 @@ def test_hosts_follow_the_users_ask_rule_and_the_current_mode(tmp_path):
     egress = setup.run(execute_command_tool, {"command": "true"}, requires_execution=True).execution._egress
     assert not egress.decide("internal.dev", 443, private=False)
     setup.service.set_modes(setup.session, permission_mode="default")
-    assert not egress.decide("pypi.org", 443, private=False)
+    assert not egress.decide("example.org", 443, private=False)
     assert len(setup.questions) == 2 and len(model.asked) == 1
 
 

@@ -21,6 +21,7 @@ from ...domain.model.publication import (
 )
 from ...domain.model.session.authorization import AuthorizationState
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolCall
+from ...domain.model.tool_names import SHELL
 from ...domain.policy.permission.egress import decide_egress
 from ...domain.policy.permission.resolver import PermissionPolicy
 from ...domain.policy.permission.rule_names import (
@@ -68,6 +69,17 @@ def record_id(record: dict) -> str:
     )
 
 
+def _host_by_host(tool_call: ToolCall) -> ToolCall:
+    """The shell call without its request for the whole network.
+
+    That request is a question to a person. Where nobody can answer it, the
+    command still runs and reaches the hosts that need no question.
+    """
+    if tool_call.name != SHELL or not tool_call.arguments.get("network"):
+        return tool_call
+    return replace(tool_call, arguments={**tool_call.arguments, "network": False})
+
+
 class PermissionService:
     def __init__(self, repository: PermissionRepository, *, execution_factory=None, network_factory=None, backend_factory=None):
         self._repository = repository
@@ -80,6 +92,7 @@ class PermissionService:
         self.network_factory = network_factory
         self.publisher: Publisher | None = None
         self.sandbox_network_policy = lambda: "ask"
+        self.sandbox_package_registries = lambda: False
         self.sandbox_egress_mode = lambda: "proxy"
         # Given a session's id and the folders it must keep apart from /tmp.
         self.temporary_roots: Callable[[str, tuple[Path, ...]], tuple[Path, ...]] = lambda _session, _apart: ()
@@ -91,6 +104,7 @@ class PermissionService:
             network_factory=self.network_factory, backend_factory=self.backend_factory,
         )
         service.sandbox_network_policy = self.sandbox_network_policy
+        service.sandbox_package_registries = self.sandbox_package_registries
         service.sandbox_egress_mode = self.sandbox_egress_mode
         service.temporary_roots = self.temporary_roots
         return service
@@ -452,6 +466,8 @@ class PermissionService:
                 execution_mode=session.execution_mode, batch=template.batch, reviewer=template.reviewer, attended=attended,
                 review=partial(template.reviewer.review, session, cancelled=cancelled) if template.reviewer is not None else None)
             scope = snapshot.scope
+            if not attended and session.execution_mode == "sandbox" and self.sandbox_egress_mode() == "proxy":
+                tool_call = _host_by_host(tool_call)
         else:
             active = template
         identity = identity or InvocationIdentity(session.session_id if session is not None else "", tool_call.id, tool_call.id,
@@ -538,7 +554,7 @@ class PermissionService:
             )
         return ShellEgressPolicy(
             grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call,
-            network_policy=self.sandbox_network_policy,
+            network_policy=self.sandbox_network_policy, package_registries=self.sandbox_package_registries,
         )
 
     def grant_resource(self, session, backend, resource, lifetime, expected_version):

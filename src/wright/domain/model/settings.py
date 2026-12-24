@@ -220,6 +220,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Sandbox Shell network: deny, ask under existing permission rules, or allow public proxy destinations.",
     ),
     SettingSpec(
+        "sandbox.package_registries", "bool", True, env=("WRIGHT_SANDBOX_PACKAGE_REGISTRIES",),
+        description="Sandboxed commands may download from well-known package registries such as PyPI and npm without asking (macOS and Linux). Off asks about them like any other host.",
+    ),
+    SettingSpec(
         "sandbox.local_servers", "bool", True, env=("WRIGHT_SANDBOX_LOCAL_SERVERS",),
         description="macOS: sandboxed commands may listen on localhost and reach every service on this computer. Off leaves the ports a command declares and the servers this session started.",
     ),
@@ -379,6 +383,7 @@ class SandboxSettings:
     default_execution: str = "sandbox"
     egress: str = "proxy"
     network_policy: str = "ask"
+    package_registries: bool = True
     local_servers: bool = True
     shared_tmp: bool = True
     cache_limit_gb: int = 10

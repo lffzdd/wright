@@ -45,7 +45,7 @@ Under **Settings → Permissions → Auto review** you can describe places you t
 
 ## Where commands run
 
-Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online. In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
+Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online, except to [download packages](#installing-packages). In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
 On macOS and Linux, sandboxed commands can read most files on your computer, including those outside the project. Read-only commands do so without asking. They cannot read:
 
@@ -56,6 +56,12 @@ On macOS and Linux, sandboxed commands can read most files on your computer, inc
 If a task needs one of your credentials, allow it by name. Use the button on the failed command, the **Permissions** tab of the session, or `/allow ~/.npmrc` in a terminal. `/allow` lists what you allowed, and `/allow remove ~/.npmrc` takes it back. Allowing a folder above it, such as your home folder, does not include the credentials inside. To close other places, add a deny rule. On Windows, commands can read only the project and the folders you approved.
 
 Wright recognizes credentials by their usual locations. A key you keep elsewhere is an ordinary file to it. On Linux, a `.env` file deep in your folders can also be missed.
+
+### Installing packages
+
+On macOS and Linux, sandboxed commands can download from well-known package registries without asking: PyPI, npm, Yarn, crates.io, Go, Maven, Gradle, RubyGems, Packagist, NuGet, conda and similar, and common mirrors of them. The command itself still needs the approval its mode asks for. Any other host is asked about, and so are a private registry, GitHub and container registries.
+
+Wright sees which host a command connects to, not what it sends. Some registries, npm among them, also accept uploads on the same address, so a malicious package or command with an account of its own could publish what it can read. To be asked about registries too, turn off **Settings → Permissions → Package registries**. A deny rule such as `network(registry.npmjs.org)` closes a single one.
 
 What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use. When all of them together pass 10 GB, it removes what was unused for longest. `/settings set sandbox.cache_limit_gb 20` changes that, and `0` lifts the limit. You can also delete the folder at any time. Windows does not keep them.
 

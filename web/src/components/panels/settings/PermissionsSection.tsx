@@ -71,6 +71,7 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
           onChange={apply} />;
       },
     }, "sandbox"),
+    ctx.row("sandbox.package_registries", { dim: inHost || legacyEgress }, "sandbox"),
     ctx.row("sandbox.local_servers", { dim: inHost, confirm: confirmRisky("sandbox.local_servers") }, "sandbox"),
     ctx.row("sandbox.shared_tmp", {}, "sandbox"),
     ctx.row("sandbox.cache_limit_gb", {}, "sandbox"),

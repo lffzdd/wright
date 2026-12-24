@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ...model.tool_names import SHELL
+from .package_registries import is_package_registry
 from .settings import MatchContext, PermissionConfiguration, PermissionRule
 
 EgressVerdict = Literal["allow", "deny", "ask"]
@@ -33,6 +34,7 @@ def decide_egress(
     settings: PermissionConfiguration | None,
     session_rules: tuple[PermissionRule, ...] = (),
     all_public: bool = False,
+    package_registries: bool = False,
 ) -> EgressDecision:
     """Deny and ask rules first, then host grants; unknown hosts are asked about.
 
@@ -40,6 +42,7 @@ def decide_egress(
     (``allow_once_network``, or a sandbox-network grant on file when it
     started). Like a sandbox-network grant, it never reaches local or private
     destinations; only a host rule with ``allow_private`` does.
+    ``package_registries`` opens the hosts that package managers download from.
     """
 
     context = MatchContext(network_host=host, network_port=port, network_private=private)
@@ -61,6 +64,8 @@ def decide_egress(
         for rule in allow:
             if rule.kind == "sandbox_network" and rule.execution_mode == "sandbox":
                 return EgressDecision("allow", "permission.network_sandbox_grant", rule)
+        if package_registries and is_package_registry(host, port):
+            return EgressDecision("allow", "permission.network_package_registry")
     return EgressDecision("ask", "permission.network_private_host" if private else "permission.network_host_unknown")
 
 

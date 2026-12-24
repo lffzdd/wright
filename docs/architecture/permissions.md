@@ -219,7 +219,11 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 * 隧道里的 TLS 必须带 SNI 且等于获准主机，否则断开；IP 字面量目标可以没有 SNI。明文 HTTP 的 Host 头必须与请求目标一致。
 * 代理不可用、判断出错或权限仓储读不到时一律拒绝，不回退到直连。命令所在进程组结束时关闭该命令的代理。
 
-判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准或沙箱联网授权 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
+判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准、沙箱联网授权或内置软件源 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
+
+内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效，`web_fetch`、`http_request` 和浏览器的规则不变。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
+
+无人值守的运行里，`network: true` 不再使整条命令被拒：没有人能回答这个问题，所以去掉这项请求，命令照常运行，按主机逐个判断。只在有出口代理时这样做；Windows 和 `legacy` 没有按主机判断，仍然拒绝。
 
 主机规则是 `kind: "network"`、`tool_name: "*"`、不带方法的记录（`host`、`port`，0 表示任意端口，`host_match: exact | subdomains`，`allow_private`）。配置文件可写 `network(example.com)`、`network(*.example.com)`、`network(example.com:8443)`；带 `allow_private` 的规则用结构化记录书写。同一条规则对 Shell 出口、`web_fetch`、`http_request` 生效；HTTP 工具原有的“方法 + 源/路径”规则不授权 Shell，因为代理看不到方法。权限文件仍为版本 2，新字段只出现在主机规则里，旧版本 Wright 读到这类记录会报错而不是误读。
 
