@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from ....domain.gateway.execution import ExecutionPath
+from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -10,6 +14,7 @@ from .common import (
     _caused_errors,
     _describe_file_write,
     _detect_encoding,
+    _must_read,
     _path_lock,
     _relative_file,
     _remembered_file_view,
@@ -19,7 +24,6 @@ from .common import (
     _write_text,
 )
 from .diff import edit_diff
-from .proposed import proposed_write
 
 
 def write_file(
@@ -75,10 +79,28 @@ def write_file(
         return ToolResult.fail(str(e))
 
 
+def _proposed_change(
+    args: dict[str, Any], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime
+) -> dict[str, Any] | ToolResult:
+    if now.kind == "directory":
+        return ToolResult.fail("Path is a directory")
+    if now.kind != "missing" and not args.get("overwrite", True):
+        return ToolResult.fail("File already exists")
+    before = ""
+    if now.kind == "file":
+        view = _remembered_file_view(runtime, path)
+        blocked = _must_read(view, now, str(args.get("file")), require_complete=True)
+        if blocked is not None:
+            return blocked
+        assert view is not None
+        before = view.content
+    return edit_diff(before, str(args.get("content") or ""), path.name)
+
+
 write_file_tool = Tool(
     name="write",
     roles=ALL_ROLES,
-    proposed_change=proposed_write,
+    proposed_change=_proposed_change,
     description=(
         "Create or overwrite a workspace file. Creates parent directories. "
         "Overwriting an existing file requires a complete read first. new_errors in the "

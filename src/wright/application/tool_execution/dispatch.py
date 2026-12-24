@@ -41,6 +41,7 @@ from ...domain.model.tool_runtime import (
 )
 from ...domain.policy import (
     AccessScope,
+    CallWouldFail,
     InvocationIdentity,
     PermissionApprovalHandler,
     PermissionChoice,
@@ -475,7 +476,8 @@ class ToolDispatchService:
         )
         subject = PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
             lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details,
-            proposed_change=None if tool.proposed_change is None else lambda arguments, path: tool.proposed_change(arguments, path, runtime))
+            proposed_change=None if tool.proposed_change is None else (
+                lambda arguments, path: tool.proposed_change(arguments, path, backend.metadata(path), runtime)))
         try:
             if tool.publication_request is not None:
                 publication = self.permissions.plan_publication(
@@ -494,6 +496,8 @@ class ToolDispatchService:
                 requires_execution="execution" in tool.required_capabilities,
                 requires_network="network" in tool.required_capabilities, cancelled=runtime.is_cancelled)
             permission = invocation.resolution
+        except CallWouldFail as exc:
+            return exc.result
         except Exception as exc:
             return ToolResult.fail(f"Could not authorize invocation: {exc}", data={"display_code": "permission.auth_save_failed", "display_params": {"error": str(exc)}})
         approval_wait_ms = (time.perf_counter() - permission_started) * 1_000

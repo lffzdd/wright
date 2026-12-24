@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from ...core.logger import get_logger
 from ...domain.gateway.execution import ExecutionPath, PathResolver
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
-from ...domain.model.tool import ToolAccess, ToolCall
+from ...domain.model.tool import ToolAccess, ToolCall, ToolResult
 from ...domain.policy.permission.approval import (
     PermissionApprovalHandler,
     PermissionRequest,
@@ -44,6 +44,7 @@ from ...domain.policy.permission.settings import (
 )
 from ...domain.policy.permission.types import (
     AuthorizationChange,
+    CallWouldFail,
     InvocationIdentity,
     PermissionChoice,
     PermissionPrompt,
@@ -699,11 +700,14 @@ def _proposed_change(subject: PermissionSubject, arguments: dict, targets: tuple
     if subject.proposed_change is None or path is None:
         return None
     try:
-        return subject.proposed_change(arguments, path)
+        change = subject.proposed_change(arguments, path)
     except Exception:
         # The question is still asked; the arguments remain on the call itself.
         logger.warning("could not show what %s would change", subject.name, exc_info=True)
         return None
+    if isinstance(change, ToolResult):
+        raise CallWouldFail(change)
+    return change
 
 
 def _display_details(details: dict, cwd: str) -> tuple[str, str, str, str, str, bool]:

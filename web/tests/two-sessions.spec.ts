@@ -228,7 +228,9 @@ test("isolates sessions and completes a structured permission flow", async ({ pa
   await page.getByRole("button", { name: "Save and allow" }).click();
   await expect(page.getByText("Web smoke passed.", { exact: true })).toHaveCount(1);
   const permissionsTab = page.getByRole("tab", { name: "Permissions" });
-  if (!(await permissionsTab.isVisible())) await page.getByRole("button", { name: /^Open inspector/ }).click();
+  const openInspector = page.getByRole("button", { name: /^Open inspector/ });
+  await expect(permissionsTab.or(openInspector).first()).toBeVisible();
+  if (!(await permissionsTab.isVisible())) await openInspector.click();
   await permissionsTab.click();
   await expect(page.getByRole("button", { name: /^Revoke authorization for / })).toBeVisible();
   await page.getByRole("button", { name: /^Revoke authorization for / }).click();

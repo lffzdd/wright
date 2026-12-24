@@ -68,10 +68,14 @@ export function isToday(iso?: string): boolean {
   return date.toDateString() === now.toDateString();
 }
 
+/** The session's goal, or nothing while it still has the label every session starts with. */
+export function givenGoal(session: { user_goal?: string }): string {
+  const goal = session.user_goal?.trim() ?? "";
+  return goal === "(interactive session)" ? "" : goal;
+}
+
 export function sessionTitle(session: { session_id: string; user_goal?: string }, tr: typeof t): string {
-  const goal = session.user_goal?.trim();
-  if (goal && goal !== "(interactive session)") return goal;
-  return tr("web.session_label", { id: session.session_id.slice(0, 6) });
+  return givenGoal(session) || tr("web.session_label", { id: session.session_id.slice(0, 6) });
 }
 
 /** Keep the last few segments of a long path: `/a/b/c/d/e` -> `…/c/d/e`. */

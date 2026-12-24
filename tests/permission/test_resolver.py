@@ -15,7 +15,6 @@ from wright.domain.policy import (
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.command.permissions import _command_risk_flags
 from wright.infrastructure.tools.file import (
-    edit_file_tool,
     list_directory_tool,
     read_file_tool,
     write_file_tool,
@@ -79,17 +78,11 @@ def test_read_file_and_list_directory_are_allowed_by_default(tmp_path):
     assert read_result.ok and list_result.ok
 
 
-def test_write_file_and_edit_file_are_denied_without_interaction(tmp_path):
+def test_a_write_is_denied_without_interaction(tmp_path):
     write_result = _executor(write_file_tool, tmp_path).execute([
         ToolCall("write", {"file": "a.txt", "content": "hello"}, "c1")
     ])[0].result
-    edit_result = _executor(edit_file_tool, tmp_path).execute([
-        ToolCall(
-            "edit", {"file": "a.txt", "old_text": "a", "new_text": "b"}, "c2"
-        )
-    ])[0].result
     assert not write_result.ok and write_result.data["permission"]["decision"] == "deny"
-    assert not edit_result.ok and edit_result.data["permission"]["decision"] == "deny"
 
 
 def test_approval_handler_can_allow_and_update_non_permission_arguments(tmp_path):

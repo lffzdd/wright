@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from .tool import ToolAccess
 
 if TYPE_CHECKING:
+    from ..gateway.execution import ExecutionPath
+    from ..gateway.runtime_types import FileMetadata
     from .publication import PublicationRequest
     from .tool import ToolResult
     from .tool_runtime import ToolRuntime
@@ -60,9 +62,12 @@ class Tool:
     roles: frozenset[ExecutionRole] = ROOT_ONLY
     required_capabilities: frozenset[str] = frozenset()
     approval_details: Callable[[dict, str], dict] | None = None
-    # File edits: the change as a diff, from the arguments, the resolved path and
-    # what the session knows of the file. Shown to whoever is asked to allow it.
-    proposed_change: Callable[[dict[str, Any], Any, ToolRuntime], dict[str, Any] | None] | None = None
+    # File edits: the change as a diff, from the arguments, the resolved path, the
+    # state of the file and what the session knows of it. Shown to whoever is asked
+    # to allow it. A result instead of a diff says why the call would fail: then
+    # nobody is asked. The runtime has no permits yet, so no file can be opened.
+    proposed_change: Callable[
+        [dict[str, Any], ExecutionPath, FileMetadata, ToolRuntime], dict[str, Any] | ToolResult] | None = None
     # Pushes and pull requests: what the arguments ask for. Wright resolves it
     # against the repository before the approval, which shows the result.
     publication_request: Callable[[dict[str, Any]], PublicationRequest] | None = None

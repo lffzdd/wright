@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ....domain.gateway.execution import ExecutionPath
+from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -14,9 +16,11 @@ from .common import (
     _backend,
     _caused_errors,
     _describe_file_edit,
+    _must_read,
     _path_lock,
     _read_text,
     _relative_file,
+    _remembered_file_view,
     _safe_path,
     _stamp_write_view,
     _unread_or_stale,
@@ -24,7 +28,7 @@ from .common import (
 )
 from .diff import edit_diff
 from .notebook import parse_notebook
-from .proposed import proposed_edit
+from .proposed import likely_change
 
 
 def _line_count(content: str) -> int:
@@ -120,6 +124,40 @@ def _normalized_edits(
     return [(old_text, new_text, bool(replace_all))]
 
 
+def _is_notebook(path: ExecutionPath, content: str) -> bool:
+    return path.value.lower().endswith(".ipynb") and parse_notebook(content) is not None
+
+
+def _apply_edits(
+    content: str, planned: list[tuple[str, str, bool]], *, batched: bool, is_notebook: bool
+) -> tuple[str, int] | ToolResult:
+    """The new text and how much was replaced, applied in order. Any failure stands for the whole call."""
+    updated = content
+    replacements = 0
+    for index, (old, new, every) in enumerate(planned):
+        prefix = f"edits[{index}]: " if batched else ""
+        if not old:
+            return ToolResult.fail(f"{prefix}old_text must be non-empty")
+        count = updated.count(old)
+        if count == 0:
+            data = _not_found_data(updated, old)
+            if batched:
+                data["edit_index"] = index
+            hint = f"; {_NOTEBOOK_HINT}" if is_notebook else ""
+            return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
+        if count > 1 and not every:
+            data = _ambiguous_data(updated, old, count)
+            if batched:
+                data["edit_index"] = index
+            return ToolResult.fail(f"{prefix}old_text found {count} times, replacement is ambiguous", data=data)
+        applied = count if every else 1
+        updated = updated.replace(old, new, applied)
+        replacements += applied
+    if is_notebook and parse_notebook(updated) is None:
+        return ToolResult.fail(f"this would break the notebook, so nothing was written; {_NOTEBOOK_HINT}")
+    return updated, replacements
+
+
 def edit_file(
     file: str,
     old_text: str | None = None,
@@ -146,34 +184,11 @@ def edit_file(
                 return unread
 
             content, encoding = _read_text(safe_path, runtime)
-            is_notebook = str(safe_path.value).lower().endswith(".ipynb") and parse_notebook(content) is not None
-            updated = content
-            replacements = 0
-            # Apply in order to the in-memory text; any failure writes nothing.
-            for index, (old, new, every) in enumerate(planned):
-                prefix = f"edits[{index}]: " if batched else ""
-                if not old:
-                    return ToolResult.fail(f"{prefix}old_text must be non-empty")
-                count = updated.count(old)
-                if count == 0:
-                    data = _not_found_data(updated, old)
-                    if batched:
-                        data["edit_index"] = index
-                    hint = f"; {_NOTEBOOK_HINT}" if is_notebook else ""
-                    return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
-                if count > 1 and not every:
-                    data = _ambiguous_data(updated, old, count)
-                    if batched:
-                        data["edit_index"] = index
-                    return ToolResult.fail(
-                        f"{prefix}old_text found {count} times, replacement is ambiguous",
-                        data=data,
-                    )
-                applied = count if every else 1
-                updated = updated.replace(old, new, applied)
-                replacements += applied
-            if is_notebook and parse_notebook(updated) is None:
-                return ToolResult.fail(f"this would break the notebook, so nothing was written; {_NOTEBOOK_HINT}")
+            is_notebook = _is_notebook(safe_path, content)
+            outcome = _apply_edits(content, planned, batched=batched, is_notebook=is_notebook)
+            if isinstance(outcome, ToolResult):
+                return outcome
+            updated, replacements = outcome
             _write_text(safe_path, updated, encoding, runtime)
             _stamp_write_view(safe_path, runtime, updated)
 
@@ -195,9 +210,25 @@ def edit_file(
         return ToolResult.fail(str(e))
 
 
-def _proposed_change(args: dict, path: Any, runtime: ToolRuntime) -> dict[str, Any] | None:
-    planned = _normalized_edits(args.get("old_text"), args.get("new_text"), bool(args.get("replace_all")), args.get("edits"))
-    return None if isinstance(planned, str) else proposed_edit(planned, path, runtime)
+def _proposed_change(
+    args: dict[str, Any], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime
+) -> dict[str, Any] | ToolResult:
+    edits = args.get("edits")
+    planned = _normalized_edits(args.get("old_text"), args.get("new_text"), bool(args.get("replace_all")), edits)
+    if isinstance(planned, str):
+        return ToolResult.fail(planned)
+    if now.kind != "file":
+        return ToolResult.fail("Not a file")
+    view = _remembered_file_view(runtime, path)
+    blocked = _must_read(view, now, str(args.get("file")))
+    if blocked is not None:
+        return blocked
+    assert view is not None
+    if view.is_complete and view.untouched(now):
+        outcome = _apply_edits(
+            view.content, planned, batched=edits is not None, is_notebook=_is_notebook(path, view.content))
+        return outcome if isinstance(outcome, ToolResult) else edit_diff(view.content, outcome[0], path.name)
+    return likely_change(planned, view, path.name)
 
 
 edit_file_tool = Tool(

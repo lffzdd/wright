@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
+from ....domain.gateway.execution import ExecutionPath
+from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_names import NOTEBOOK_EDIT
@@ -12,9 +14,11 @@ from ....domain.model.tool_runtime import ToolRuntime
 from .common import (
     _backend,
     _describe_file_edit,
+    _must_read,
     _path_lock,
     _read_text,
     _relative_file,
+    _remembered_file_view,
     _safe_path,
     _stamp_write_view,
     _unread_or_stale,
@@ -25,6 +29,7 @@ from .notebook import Cell, Notebook, cell_name, parse_notebook, text_of
 
 _CELL_TYPES = ("code", "markdown", "raw")
 _MODES = ("replace", "insert", "delete")
+_NOT_A_NOTEBOOK = "Not a Jupyter notebook of format 4; change it with edit"
 
 
 def _stored(notebook: Notebook, source: str) -> str | list[str]:
@@ -79,6 +84,21 @@ def _apply(notebook: Notebook, cell_id: str | None, source: str, kind: str | Non
     return cell_name(cells[index], index), before, source
 
 
+def _wrong_arguments(new_source: str | None, cell_type: str | None, edit_mode: str) -> str:
+    if edit_mode not in _MODES:
+        return f"edit_mode must be one of {', '.join(_MODES)}"
+    if cell_type is not None and cell_type not in _CELL_TYPES:
+        return f"cell_type must be one of {', '.join(_CELL_TYPES)}"
+    if edit_mode != "delete" and not isinstance(new_source, str):
+        return f"new_source is required to {edit_mode} a cell"
+    return ""
+
+
+def _cell_diff(before: str, after: str, file: str) -> dict[str, Any]:
+    # A cell has no newline at its end, which is worth no remark in the diff.
+    return edit_diff(*(f"{text}\n" if text else "" for text in (before, after)), file)
+
+
 def edit_notebook(
     file: str,
     cell_id: str | None = None,
@@ -90,12 +110,8 @@ def edit_notebook(
     try:
         assert runtime is not None
         runtime.raise_if_cancelled()
-        if edit_mode not in _MODES:
-            return ToolResult.fail(f"edit_mode must be one of {', '.join(_MODES)}")
-        if cell_type is not None and cell_type not in _CELL_TYPES:
-            return ToolResult.fail(f"cell_type must be one of {', '.join(_CELL_TYPES)}")
-        if edit_mode != "delete" and not isinstance(new_source, str):
-            return ToolResult.fail(f"new_source is required to {edit_mode} a cell")
+        if wrong := _wrong_arguments(new_source, cell_type, edit_mode):
+            return ToolResult.fail(wrong)
         safe_path = _safe_path(file, runtime)
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
@@ -107,7 +123,7 @@ def edit_notebook(
             content, encoding = _read_text(safe_path, runtime)
             notebook = parse_notebook(content)
             if notebook is None:
-                return ToolResult.fail("Not a Jupyter notebook of format 4; change it with edit")
+                return ToolResult.fail(_NOT_A_NOTEBOOK)
             try:
                 name, before, after = _apply(notebook, cell_id, new_source or "", cell_type, edit_mode)
             except ValueError as exc:
@@ -116,8 +132,7 @@ def edit_notebook(
             _write_text(safe_path, updated, encoding, runtime)
             _stamp_write_view(safe_path, runtime, updated)
         relative = _relative_file(safe_path, runtime)
-        # A cell has no newline at its end, which is worth no remark in the diff.
-        patch = edit_diff(*(f"{text}\n" if text else "" for text in (before, after)), relative)
+        patch = _cell_diff(before, after, relative)
         return ToolResult.success(
             {
                 "message": {"replace": "Cell replaced", "insert": "Cell inserted", "delete": "Cell deleted"}[edit_mode],
@@ -136,10 +151,38 @@ def edit_notebook(
 def _approval_preview(args: dict[str, Any]) -> dict[str, str]:
     mode, cell = args.get("edit_mode") or "replace", args.get("cell_id")
     if mode == "delete":
-        return {"preview": f"delete cell {cell}"}
+        return {"preview": f"delete cell {cell}"}  # the change itself is shown as a diff
     where = (f"after cell {cell}" if cell else "as the first cell") if mode == "insert" else f"cell {cell}"
     kind = f" ({args['cell_type']})" if args.get("cell_type") else ""
-    return {"preview": f"{mode} {where}{kind}:\n{args.get('new_source') or ''}"}
+    return {"preview": f"{mode} {where}{kind}"}
+
+
+def _proposed_change(
+    args: dict[str, Any], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime
+) -> dict[str, Any] | ToolResult:
+    mode, source, kind = args.get("edit_mode") or "replace", args.get("new_source"), args.get("cell_type")
+    if wrong := _wrong_arguments(source, kind, mode):
+        return ToolResult.fail(wrong)
+    if now.kind != "file":
+        return ToolResult.fail("Not a file")
+    view = _remembered_file_view(runtime, path)
+    blocked = _must_read(view, now, str(args.get("file")))
+    if blocked is not None:
+        return blocked
+    assert view is not None
+    # Reading keeps the whole notebook, also when only some cells were shown.
+    notebook = parse_notebook(view.content)
+    if notebook is None:
+        failed = _NOT_A_NOTEBOOK
+    else:
+        try:
+            _name, before, after = _apply(notebook, args.get("cell_id"), source or "", kind, mode)
+            return _cell_diff(before, after, path.name)
+        except ValueError as exc:
+            failed = str(exc)
+    if view.untouched(now):
+        return ToolResult.fail(failed)
+    return _cell_diff("", source or "", path.name)  # it changed since; the call will see what is there now
 
 
 notebook_edit_tool = Tool(
@@ -147,6 +190,7 @@ notebook_edit_tool = Tool(
     roles=ALL_ROLES,
     defer_to_model=True,
     approval_details=lambda args, cwd: _approval_preview(args),
+    proposed_change=_proposed_change,
     description=(
         "Replace, insert or delete one cell of a Jupyter notebook (.ipynb). Call read on "
         "the notebook first; it shows the id of each cell. A replaced code cell loses its "

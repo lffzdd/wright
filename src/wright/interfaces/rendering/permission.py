@@ -168,16 +168,16 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
     risks = [flag for flag in dict.fromkeys(payload.get("risk_flags") or ()) if flag in _RISKS]
     targets = "; ".join(str(target) for target in payload.get("targets") or ())
     publication = payload.get("publication")
-    preview: str | Text = publication_lines(publication) if publication else text.get("preview", "")
-    change = payload.get("change")
-    if isinstance(change, dict) and change.get("diff"):
-        preview = diff_text(without_file_names(str(change["diff"])))
-        preview.rstrip()
+    preview = publication_lines(publication) if publication else text.get("preview", "")
+    proposed = payload.get("change")
+    change = diff_text(without_file_names(str(proposed.get("diff") or ""))) if isinstance(proposed, dict) else Text()
+    change.rstrip()
     rows = [
         ("permission.subject", subject if subject != command else ""),
         ("permission.command", command),
         ("tui.permission.http", f"{text.get('http_method', '')} {text.get('http_target', '')}".strip()),
-        ("permission.change" if isinstance(preview, Text) else "permission.preview", preview),
+        ("permission.preview", preview),
+        ("permission.change", change),
         ("permission.directory", "" if boundary else cwd),
         ("permission.reason", present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
         ("permission.grant", grant),

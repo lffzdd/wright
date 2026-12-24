@@ -20,6 +20,14 @@ from .settings import PermissionRule
 PermissionDecision = Literal["allow", "deny", "ask"]
 
 
+class CallWouldFail(Exception):
+    """The call cannot succeed as it is, so nobody is asked to allow it."""
+
+    def __init__(self, result: ToolResult) -> None:
+        super().__init__(result.err)
+        self.result = result
+
+
 @dataclass(frozen=True)
 class PermissionSubject:
     """The narrow tool contract required by permission resolution."""
@@ -33,8 +41,8 @@ class PermissionSubject:
     # A hook that judged this call: "allow" or "ask", and why.
     hook_answer: tuple[str, str] = ("", "")
     user_links: Callable[[], tuple[str, ...]] = tuple
-    # The diff of a file edit, from its arguments and the resolved path.
-    proposed_change: Callable[[dict, ExecutionPath], dict | None] | None = None
+    # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
+    proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
 
 
 @dataclass(frozen=True)

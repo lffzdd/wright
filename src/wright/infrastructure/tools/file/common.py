@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
 from ...runtime import AuthorizedExecution, ExecutionPath
@@ -139,6 +140,10 @@ class FileView:
             and not self.truncated
         )
 
+    def untouched(self, now: FileMetadata) -> bool:
+        """Nobody seems to have written to the file since."""
+        return now.modified_ns == self.mtime_ns and now.size == self.size
+
 
 def _file_views(runtime: ToolRuntime) -> dict[str, FileView]:
     views = runtime.scratch.get(_FILE_VIEWS_KEY)
@@ -225,6 +230,19 @@ def _stamp_write_view(path: ExecutionPath, runtime: ToolRuntime, content: str) -
     )
 
 
+def _stale(file: str) -> ToolResult:
+    return ToolResult.fail("file changed since it was last read; read it again", data={"reason": "stale", "file": file})
+
+
+def _must_read(view: FileView | None, now: FileMetadata, file: str, *, require_complete: bool = False) -> ToolResult | None:
+    """Why the file has to be read before it is changed, as far as that shows without opening it."""
+    if view is None:
+        return ToolResult.fail("read this path first", data={"reason": "not_read", "file": file})
+    if require_complete and not view.is_complete:
+        return ToolResult.fail("read the whole file before overwriting it", data={"reason": "incomplete", "file": file})
+    return None if view.is_complete or view.untouched(now) else _stale(file)
+
+
 def _unread_or_stale(
     path: ExecutionPath,
     runtime: ToolRuntime,
@@ -233,26 +251,15 @@ def _unread_or_stale(
 ) -> ToolResult | None:
     relative = _relative_file(path, runtime)
     viewed = _remembered_file_view(runtime, path)
-    if viewed is None:
-        return ToolResult.fail(
-            "read this path first",
-            data={"reason": "not_read", "file": relative},
-        )
-    if require_complete and not viewed.is_complete:
-        return ToolResult.fail(
-            "read the whole file before overwriting it",
-            data={"reason": "incomplete", "file": relative},
-        )
     stat = _backend(runtime).metadata(path)
+    blocked = _must_read(viewed, stat, relative, require_complete=require_complete)
+    if blocked is not None:
+        return blocked
+    assert viewed is not None
     current, _ = _read_text(path, runtime, replace=True)
-    if hashlib.sha256(current.encode("utf-8")).hexdigest() == viewed.digest and (
-        viewed.is_complete or (stat.modified_ns == viewed.mtime_ns and stat.size == viewed.size)
-    ):
+    if hashlib.sha256(current.encode("utf-8")).hexdigest() == viewed.digest:
         return None
-    return ToolResult.fail(
-        "file changed since it was last read; read it again",
-        data={"reason": "stale", "file": relative},
-    )
+    return _stale(relative)
 
 
 def _numbered_content(content: str, start_line: int) -> str:

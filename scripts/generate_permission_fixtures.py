@@ -12,6 +12,7 @@ from wright.application.permission import workflow
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.execution import ExecutionPath
+from wright.domain.gateway.runtime_types import FileMetadata
 from wright.domain.model.tool import ToolCall
 from wright.domain.model.tool_runtime import ToolRuntime
 from wright.domain.policy.permission.resolver import (
@@ -55,7 +56,7 @@ class FixturePaths:
 
 
 def _proposed(tool, arguments, path):
-    return tool.proposed_change(arguments, path, ToolRuntime())
+    return tool.proposed_change(arguments, path, FileMetadata("missing"), ToolRuntime())
 
 
 @patch.object(workflow, "SHELL_READS_OPENLY", True)  # as on macOS and Linux, wherever this runs

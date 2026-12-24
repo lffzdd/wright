@@ -2,6 +2,7 @@ import { CaretRight, Check } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
+import { givenGoal } from "../session/session";
 import type { InspectorTab } from "./InspectorTabs";
 
 const ACTIVE_STEP = ["in_progress", "running", "active"];
@@ -138,7 +139,7 @@ export function TaskOverview({ state, live, rows, onTab, activity }: {
   const waitText = useWaitText();
   const steps = state.plan.steps ?? [];
   const done = steps.filter((step) => step.status === "completed").length;
-  const goal = state.plan.objective || state.session.user_goal;
+  const goal = state.plan.objective || givenGoal(state.session);
   return <div className="inspector-body in-body" role="tabpanel" id="inspector-panel-task"
     aria-labelledby="inspector-tab-task">
     <section className="goal-card">
