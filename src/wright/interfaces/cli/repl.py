@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import signal
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from ...application.composition.runtime import WrightRuntime
@@ -12,6 +16,24 @@ from ..i18n import t
 from .console_renderer import ConsoleRenderer
 from .input import CliInputController
 from .prompter import ConsolePrompter
+
+
+@contextmanager
+def _interrupts() -> Iterator[threading.Event]:
+    """Set by a Ctrl+C that no prompt read as a key, such as one pressed between two prompts.
+
+    Python would raise it in the main thread, which only waits here: the session would
+    end instead of its work.
+    """
+    pressed = threading.Event()
+    if threading.current_thread() is not threading.main_thread():
+        yield pressed
+        return
+    previous = signal.signal(signal.SIGINT, lambda *_: pressed.set())
+    try:
+        yield pressed
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 class Repl:
@@ -82,12 +104,16 @@ class Repl:
         controller.start()
         try:
             # Another session may be in view by the time the person leaves, or this one closes.
-            while not controller.finished.is_set():
-                viewed = controller.service
-                controller.show_changed_modes()
-                controller.settle_queue_prompt()
-                if viewed.runner.join(timeout=0.1) and controller.service is viewed:
-                    break
+            with _interrupts() as interrupted:
+                while not controller.finished.is_set():
+                    viewed = controller.service
+                    if interrupted.is_set():
+                        interrupted.clear()
+                        controller.stop_work()
+                    controller.show_changed_modes()
+                    controller.settle_queue_prompt()
+                    if viewed.runner.join(timeout=0.1) and controller.service is viewed:
+                        break
             self.service = controller.service
             self.service.runner.join()
         finally:

@@ -153,6 +153,18 @@ class CliInputController:
         if self._queue_prompt_open and not self._working:
             self.interrupt_main_prompt()
 
+    def stop_work(self) -> None:
+        """As in a shell, Ctrl+C ends the work in progress, not the program."""
+        if not self._working:
+            return
+        try:
+            self._service.stop_current(own_command_id())
+            if self._renderer is not None:
+                self._renderer.show_stopping()
+        except SessionServiceError as exc:
+            if self._renderer is not None:
+                self._renderer.on_system_notice(error_text(exc))
+
     def interrupt_main_prompt(self) -> None:
         session = self._prompt_session
         app = getattr(session, "app", None)
@@ -403,12 +415,7 @@ class CliInputController:
             if self._agent_idle.is_set():
                 # The run may have ended while its queue prompt was still open.
                 return "" if queueing else None
-            # As in a shell, Ctrl+C ends the work in progress, not the program.
-            try:
-                self._service.stop_current(own_command_id())
-                renderer.show_stopping()
-            except SessionServiceError as exc:
-                renderer.on_system_notice(error_text(exc))
+            self.stop_work()
             return ""
         except EOFError:
             if self._working and not is_terminal():

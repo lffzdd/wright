@@ -206,6 +206,24 @@ def test_a_waiting_turn_can_be_cancelled_and_a_killed_process_frees_the_director
     assert not any("for the second" in str(item["messages"][-1]) for item in project.model_requests())
 
 
+def test_ctrl_c_while_no_prompt_is_open_stops_the_work_and_not_the_session(project):
+    """Between two prompts the terminal turns the key into a signal, as it does here."""
+    terminal = project.terminal("cli")
+    ready(terminal)
+    project.script(
+        {"content": "Busy with it.", "hold": "never", "when": "the long one"},
+        {"content": "Still here.", "when": "and now"},
+    )
+    terminal.send("the long one")
+    terminal.wait_for("Busy with it")
+    terminal.process.send_signal(signal.SIGINT)
+    terminal.wait_for("Your instruction", after="Busy with it")
+    # With nothing left to stop it does nothing.
+    terminal.process.send_signal(signal.SIGINT)
+    terminal.send("and now")
+    terminal.wait_for("Still here.")
+
+
 def test_fork_session_leaves_the_running_one_alone(project):
     owner = project.terminal("cli")
     session = first_session(project, owner)

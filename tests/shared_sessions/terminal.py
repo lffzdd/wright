@@ -106,13 +106,21 @@ class Screen:
                 self._control("", "K")
 
 
+# As in a real terminal, where Ctrl+C is a signal whenever no program reads the keys itself.
+_IN_TERMINAL = (
+    "import fcntl, os, sys, termios\n"
+    "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
+    "os.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
+)
+
+
 class Terminal:
     def __init__(self, ui: str, workspace: Path, env: dict[str, str], *arguments: str) -> None:
         self.ui = ui
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "wright.main", "--ui", ui, *arguments],
+            [sys.executable, "-c", _IN_TERMINAL, "-m", "wright.main", "--ui", ui, *arguments],
             stdin=slave, stdout=slave, stderr=slave, cwd=workspace, start_new_session=True,
             env={**env, "TERM": "xterm-256color", "COLUMNS": str(COLUMNS), "LINES": str(ROWS)},
         )
