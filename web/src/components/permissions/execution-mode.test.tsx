@@ -60,6 +60,16 @@ it("retains the mode on a 409 without retrying", async () => {
   expect(screen.getByRole("radio", { name: "Sandbox (default)" }).getAttribute("aria-checked")).toBe("true");
   expect(policy).toHaveBeenCalledTimes(1);
 });
+it("says that only this command leaves the sandbox", () => {
+  const interaction: Interaction = {
+    request_id: "out", kind: "permission", tool_name: "shell", execution_mode: "host", command: "gh pr view 3",
+    reason_code: "permission.outside_sandbox", choices: [{ id: "allow_once", label: "Allow once", scope: "", persistence: "" }, { id: "deny", label: "Deny", scope: "", persistence: "" }],
+  };
+  render(<PermissionApproval sessionId="s" interaction={interaction} respond={vi.fn()} />);
+  expect(screen.getByRole("heading", { name: "Wright wants to run this outside the sandbox" })).toBeTruthy();
+  expect(screen.queryByText(/This session and its subagents run Shell/)).toBeNull();
+});
+
 it("disables busy switching and localizes the host scope", () => {
   setLocale("zh-CN");
   render(<PermissionsPanel sessionId="s" grants={{ ...grants, execution_mode: "host" }} update={vi.fn()} executionBusy interactionMode="plan" permissionMode="default" />);

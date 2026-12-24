@@ -59,6 +59,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   if (batch) ask = tr("web.approval.ask.subagents", { count: tasks.length });
   else if (interaction.publication) ask = tr(`permission.publication.ask_${interaction.publication.kind}`);
   else if (delegation) ask = tr("web.approval.ask.subagent");
+  // Only this command: the session itself stays in the sandbox.
+  const leavesSandbox = interaction.reason_code === "permission.outside_sandbox";
+  if (leavesSandbox) ask = tr("web.approval.ask.outside_sandbox");
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;
@@ -201,7 +204,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         {action === "network" && interaction.command && <p className="approval-meta">{tr("web.approval.network_from", { command: interaction.command })}</p>}
         {action === "network" && <p className="approval-meta">{tr("web.approval.network_host_note")}</p>}
         {action === "shell" && interaction.cwd && displayPath(interaction.cwd, root) !== "." && <p className="approval-meta">{tr("web.approval.in_folder", { path: displayPath(interaction.cwd, root) })}</p>}
-        {action === "shell" && host && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
+        {action === "shell" && host && !leavesSandbox && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
         {action === "shell" && !host && sandboxPaths.length > 0 && <div className="sandbox-scope">
           <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
