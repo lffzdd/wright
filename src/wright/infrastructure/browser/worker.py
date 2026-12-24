@@ -180,6 +180,7 @@ class Browser:
         except TimeoutError:
             self.news.append(f"The page had not finished loading after {LOAD_MS // 1000} seconds.")
         except Error as error:
+            self._replace_tab()
             if "ERR_HTTP_RESPONSE_CODE_FAILURE" in error.message:
                 # The failed load is recorded after the answer that caused it.
                 outcomes = [line.rpartition(" -> ")[2] for line in self.network]
@@ -190,6 +191,13 @@ class Browser:
             raise Failure(f"Could not open {url}: {error.message.splitlines()[0]}") from None
         self._settle()
         return {"status": status, **self.view()}
+
+    def _replace_tab(self):
+        """A tab that failed to load still moves on to the browser's own page about it, which would stop the next load."""
+        failed, self._page = self._page, None
+        self._page = self._context.new_page()
+        if failed is not None:
+            failed.close()
 
     def act(self, action, ref=None, text=None, width=None, height=None):
         page = self.page()

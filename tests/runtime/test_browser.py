@@ -111,7 +111,11 @@ def test_a_form_is_filled_and_errors_are_reported(open_page):
 def test_an_empty_error_answer_is_not_taken_for_a_server_that_is_down(open_page):
     with pytest.raises(BrowserError, match="status 404 and no content"):
         open_page(path="/missing")
-    assert open_page("<h1>back</h1>")["status"] == 200
+    # The browser is still showing its own page about that when the next one is opened.
+    for _ in range(5):
+        assert open_page("<h1>back</h1>")["status"] == 200
+        with pytest.raises(BrowserError):
+            open_page(path="/missing")
 
 
 def test_nothing_leaves_but_to_the_served_port(open_page):
