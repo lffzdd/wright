@@ -505,7 +505,7 @@ def test_call_tool_is_only_offered_when_tools_overflow(tmp_path):
     assert llm.schema_names == [["create_schedule", "tool_search"]]
 
 
-def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
+def test_call_tool_rejects_unknown_and_hidden_targets(tmp_path):
     invoked: list = []
     tools = [
         _recording_tool("read", invoked),
@@ -515,9 +515,9 @@ def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
     llm = _ScriptLLM([
         response(calls=[
             {"name": "call_tool", "arguments": {"name": "nope", "arguments": {}}},
-            {"name": "call_tool", "arguments": {"name": "read", "arguments": {}}},
             {"name": "call_tool", "arguments": {"name": "internal", "arguments": {}}},
             {"name": "call_tool", "arguments": {"name": "call_tool", "arguments": {}}},
+            {"name": "internal", "arguments": {}},
         ]),
         response(content="done"),
     ])
@@ -527,9 +527,23 @@ def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
 
     results = _tool_results(session)
     assert [item["ok"] for item in results] == [False, False, False, False]
-    assert "tool_search" in results[0]["err"]
-    assert "directly" in results[1]["err"]
+    assert all("tool_search" in item["err"] for item in results)
     assert invoked == []
+
+
+def test_call_tool_runs_a_baseline_tool_too(tmp_path):
+    invoked: list = []
+    tools = [_recording_tool("read", invoked), *_overflow_tools(invoked)]
+    llm = _ScriptLLM([
+        response(calls=[{"name": "call_tool", "arguments": {"name": "read", "arguments": {}}}]),
+        response(content="done"),
+    ])
+    session = Session.create("baseline", tmp_path)
+
+    assert create_agent(llm, tools, session).run("go") == "done"
+
+    assert _tool_results(session)[0]["ok"] is True
+    assert invoked == [("read", {})]
 
 
 def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
@@ -542,6 +556,7 @@ def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
         response(calls=[
             {"name": "create_schedule", "arguments": {}},
             {"name": "call_tool", "arguments": {"name": "mcp__srv__create", "arguments": {}}},
+            {"name": "mcp__srv__create", "arguments": {}},
         ]),
         response(content="done"),
     ])
@@ -553,15 +568,17 @@ def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
 
     # The schema list still offers the tool; execution refuses it.
     assert "create_schedule" in llm.schema_names[0]
-    direct, wrapped = _tool_results(session)
-    for result, name in ((direct, "create_schedule"), (wrapped, "mcp__srv__create")):
+    direct, wrapped, unlisted = _tool_results(session)
+    for result, name in (
+        (direct, "create_schedule"), (wrapped, "mcp__srv__create"), (unlisted, "mcp__srv__create"),
+    ):
         assert result["ok"] is False
         assert name in result["err"]
         assert "ask mode" in result["err"]
     assert invoked == []
 
 
-def test_overflow_tool_called_directly_fails_only_that_call(tmp_path):
+def test_an_overflow_tool_called_by_its_name_runs(tmp_path):
     invoked: list = []
     tools = [_recording_tool("read", invoked), *_overflow_tools(invoked)]
     llm = _ScriptLLM([
@@ -575,11 +592,8 @@ def test_overflow_tool_called_directly_fails_only_that_call(tmp_path):
 
     assert create_agent(llm, tools, session).run("go") == "done"
 
-    deferred, read = _tool_results(session)
-    assert deferred["ok"] is False
-    assert "call_tool" in deferred["err"]
-    assert read["ok"] is True
-    assert invoked == [("read", {})]
+    assert [item["ok"] for item in _tool_results(session)] == [True, True]
+    assert sorted(invoked) == [("mcp__srv__create", {}), ("read", {})]
     assert all(turn.route != "invalid" for turn in session.turns)
 
 

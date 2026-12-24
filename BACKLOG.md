@@ -15,12 +15,6 @@
 - 为什么没做：本轮只改长期记忆，没有调整删除操作的澄清和审批流程。当前检查无法区分直接在回复中提问和未澄清。
 - 什么时候做：复查澄清行为时，结合最终回答、工具记录和临时目录状态判断失败原因。
 
-### 有的模型直接按名字调用延迟工具，不走 `call_tool`
-- 现状：`scripts/live_models.py` 在 SiliconFlow 上跑 4 个模型 × 2 种协议 × 6 个场景 × 3 次，除限流外只有 GLM-5.3（chat）的 deferred 场景失败 1 次：它反复直接调用 `mcp__vault__vault_lookup`，每次都收到"请用 call_tool(name, arguments)"的提示，仍然不改，14 次调用后放弃
-- 为什么没做：提示已经写明用法，其余模型和 GLM 的另外 5 次都按提示走了；直接调用自动改走 `call_tool` 会改变工具协议（直接名不在本次请求的 schema 里），需要单独设计
-- 什么时候做：再有模型这样失败，或换默认模型前复测仍出现时。做法可以是：直接调用已暴露的延迟工具时，按 `call_tool` 的同一套检查（模式、权限、schema 校验）执行，结果里提醒下次用 `call_tool`
-- 相关：`src/wright/application/tool_execution/tool_search.py`（`unavailable_tool_result`、`unwrap_call_tool`）、`docs/architecture/native-tool-calling.md`
-
 ### 原生 Anthropic Messages 传输没在 Anthropic 自家 API 上测过
 - 现状：在 SiliconFlow 的 Anthropic 兼容端点上，DeepSeek-V4-Flash、GLM-5.3、Kimi-K2.6、Qwen3.6-35B-A3B 都通过了全部场景（含多步工具调用和 thinking 回放）；缓存读取占比 84–93%（Qwen 为 0%，它在 chat 协议下也只有 14%，是服务商侧的差异）。Anthropic 自家 API 特有的部分没验证：`thinking-binding-controls` beta 头、adaptive thinking、折叠后丢弃 thinking 块
 - 为什么没做：没有 Anthropic API Key，用户不打算为此开通

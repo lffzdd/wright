@@ -58,6 +58,7 @@ from .executor import ConcurrentToolExecutor
 from .publication import publication_subject
 from .tool_search import (
     CALL_TOOL_NAME,
+    reachable_by_call_tool,
     unavailable_tool_result,
     unwrap_call_tool,
     with_schema_hint,
@@ -224,13 +225,16 @@ class ToolDispatchService:
         offered = self.model_callable_names
         if offered is not None and tool_call.name not in offered:
             disabled = self._mcp_disabled_result(tool_call.name)
-            return tool_call, disabled or unavailable_tool_result(
-                tool_call.name, self.tool_registry
-            )
+            if disabled is not None:
+                return tool_call, disabled
+            # A model may call by name what it can reach through call_tool.
+            # It means the same call, and the same checks follow.
+            if CALL_TOOL_NAME not in offered or not reachable_by_call_tool(tool_call.name, self.tool_registry):
+                return tool_call, unavailable_tool_result(tool_call.name)
         if tool_call.name == CALL_TOOL_NAME:
             # Everything below (mode, MCP state, capability, schema, hooks,
             # permission) applies to the tool call_tool stands for.
-            tool_call, unwrap_error = unwrap_call_tool(tool_call, self.tool_registry)
+            tool_call, unwrap_error = unwrap_call_tool(tool_call, self.tool_registry, offered)
             if unwrap_error is not None:
                 return tool_call, unwrap_error
         tool = self.tool_registry.get(tool_call.name)
