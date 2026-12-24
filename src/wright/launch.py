@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from .application.composition.runtime import load_env
+from .core.own_environment import leave_own_environment
 from .core.true_paths import resolved
 from .interfaces.cli.args import runtime_config_from_args
 from .interfaces.i18n import t
@@ -20,6 +21,7 @@ from .interfaces.i18n import t
 
 def launch(args: argparse.Namespace) -> None:
     load_env()
+    leave_own_environment(os.environ, Path(args.workspace or Path.cwd()))
     if args.chatgpt_login or args.chatgpt_logout or args.chatgpt_status:
         import json
 
