@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from ...core.git import git_dir, outside_git_folder
 from ...core.paths import wright_home
 from ...core.temp_files import temp_base
 from ...core.true_paths import resolved
@@ -123,6 +124,11 @@ def _xcode_roots() -> tuple[Path, ...]:
 
 
 def profile_paths(grant: InvocationGrant) -> tuple[list[Path], list[Path]]:
+    readable, writable = _granted_paths(grant)
+    return readable, [*writable, *_outside_git_folders(grant, writable)]
+
+
+def _granted_paths(grant: InvocationGrant) -> tuple[list[Path], list[Path]]:
     readable = [Path(path.value) for path in grant.shell_readable]
     writable = [Path(path.value) for path in grant.shell_writable]
     if not readable:
@@ -134,6 +140,15 @@ def profile_paths(grant: InvocationGrant) -> tuple[list[Path], list[Path]]:
     return list(dict.fromkeys(readable)), list(dict.fromkeys(writable))
 
 
+def _outside_git_folders(grant: InvocationGrant, writable: list[Path]) -> list[Path]:
+    """Where a writable project's commits go when that is not inside the project."""
+    origin = resolved(grant.origin or grant.cwd.value)
+    folder = outside_git_folder(origin) if origin in writable else None
+    if folder is None or _inside(folder, (*writable, resolved(wright_home()))):
+        return []
+    return [folder]
+
+
 _GIT_CONTROL_NAMES = ("config", "config.worktree", "hooks")
 
 
@@ -141,11 +156,19 @@ def git_control_paths(grant: InvocationGrant) -> tuple[Path, ...]:
     """Repository files whose content decides what Git runs.
 
     Covers the repository gitdir and every submodule gitdir present at launch;
-    a submodule initialised by the command itself is not matched again.
+    a submodule initialised by the command itself is not matched again. In a linked
+    worktree also the files that tie it to its repository.
     """
-    _, writable = profile_paths(grant)
-    gitdirs = [gitdir for root in writable for gitdir in _gitdirs(root / ".git")]
-    return tuple(dict.fromkeys(gitdir / name for gitdir in gitdirs for name in _GIT_CONTROL_NAMES))
+    _, writable = _granted_paths(grant)
+    outside = _outside_git_folders(grant, writable)
+    gitdirs = [gitdir for folder in (*(root / ".git" for root in writable), *outside) for gitdir in _gitdirs(folder)]
+    paths = [gitdir / name for gitdir in gitdirs for name in _GIT_CONTROL_NAMES]
+    if outside:
+        origin = resolved(grant.origin or grant.cwd.value)
+        own = git_dir(origin)
+        paths += [origin / ".git"] if (origin / ".git").is_file() else []
+        paths += [own / name for name in ("commondir", "gitdir", "config.worktree") if own is not None and own not in outside]
+    return tuple(dict.fromkeys(paths))
 
 
 def _gitdirs(gitdir: Path) -> list[Path]:

@@ -106,6 +106,44 @@ def git_dir(root: Path | str) -> Path | None:
     return None
 
 
+def outside_git_folder(root: Path) -> Path | None:
+    """The Git folder of the checkout at ``root`` when it lies elsewhere, for commands that commit.
+
+    That is the main repository of a linked worktree, the folder a submodule keeps in its
+    parent, and the repository around a project that is one of its folders. A ``.git`` file
+    is only believed when the folder it names points back: anyone who can write to the
+    project can write that file.
+    """
+    home = Path.home()
+    for folder in (root, *root.parents):
+        # A home folder under version control says nothing about the projects in it.
+        if folder != root and (folder == home or home.is_relative_to(folder)):
+            return None
+        marker = folder / ".git"
+        try:
+            if marker.is_symlink():
+                return None
+            if marker.is_dir():
+                return marker if folder != root and (marker / "HEAD").is_file() else None
+            if marker.is_file():
+                return _pointing_back(marker)
+        except (OSError, UnicodeDecodeError):
+            return None
+    return None
+
+
+def _pointing_back(marker: Path) -> Path | None:
+    own = git_dir(marker.parent)
+    if own is None or not (own / "HEAD").is_file():
+        return None
+    if (own / "commondir").is_file():
+        common = (own / (own / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        back = own / (own / "gitdir").read_text(encoding="utf-8").strip()
+        return common if own.parent == common / "worktrees" and back.resolve() == marker.resolve() else None
+    found = re.search(r"^\s*worktree\s*=\s*(.+?)\s*$", (own / "config").read_text(encoding="utf-8"), re.MULTILINE)
+    return own if found is not None and (own / found[1].strip('"')).resolve() == marker.parent.resolve() else None
+
+
 def head_branch(root: Path | str) -> str | None:
     """The branch checked out at ``root``, read from ``HEAD`` without running Git.
 

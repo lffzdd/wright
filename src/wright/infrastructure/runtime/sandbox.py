@@ -193,7 +193,8 @@ def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     controls = [path for path in git_control_paths(grant) if path.exists()]
     # A mount point cannot be renamed, so a repository's folder cannot be swapped
     # for another one whose settings are not protected.
-    for folder in dict.fromkeys(path.parent for path in controls):
+    # Writable roots are mounts already; another one would lay bare what is hidden inside.
+    for folder in dict.fromkeys(path.parent for path in controls if path.parent not in writable):
         argv += ["--bind", str(folder), str(folder)]
     for path in controls:
         argv += ["--ro-bind", str(path), str(path)]

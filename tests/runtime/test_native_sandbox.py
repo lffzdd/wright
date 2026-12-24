@@ -391,6 +391,34 @@ for path in {others!r}:
     assert (gitdirs[1] / "config").read_text(encoding="utf-8") == "[core]\n"
 
 
+def test_a_linked_worktree_commits_and_cannot_change_what_git_runs(sandbox, tmp_path):
+    backend, grant, *_ = sandbox
+    repository, tree = tmp_path / "repository", tmp_path / "tree"
+    repository.mkdir()
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for args in (["init", "-q"], [*identity, "commit", "-q", "--allow-empty", "-m", "base"], ["worktree", "add", "-q", str(tree)]):
+        subprocess.run(["git", *args], cwd=repository, check=True, capture_output=True)
+    place = ExecutionPath("local", str(tree.resolve()))
+    in_tree = (backend, replace(grant, cwd=place, shell_readable=(place,), shell_writable=(place,), shell_readonly=(), blocked_paths=()), tree)
+    common = repository.resolve() / ".git"
+    targets = [str(tree / ".git"), *(str(common / name) for name in ("config", "hooks/pre-commit", "worktrees/tree/commondir"))]
+    code, output, _ = run_script(in_tree, f"""
+import subprocess
+open('new.txt', 'w').write('x')
+for args in (['add', 'new.txt'], [*{identity!r}, 'commit', '-qm', 'from the tree']):
+    subprocess.run(['git', *args], check=True)
+for path in {targets!r}:
+    try:
+        open(path, 'a').write('x')
+        print('wrote', path)
+    except OSError:
+        print('blocked')
+""")
+    assert code == 0 and output.count("blocked") == 4, output
+    log = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=tree, check=True, capture_output=True, text=True).stdout
+    assert log.strip() == "from the tree"
+
+
 def test_cancel_kills_derived_background_processes(sandbox):
     backend, grant, workspace, *_ = sandbox
     script = workspace / "background.py"

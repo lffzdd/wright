@@ -65,7 +65,7 @@ Under **Settings → Permissions → Auto review** you can describe places you t
 
 ## Where commands run
 
-Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online, except to [download packages](#installing-packages). In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. The agent can also ask to run [a single command outside the sandbox](#commands-outside-the-sandbox). A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
+Commands run in a **sandbox** by default. A sandboxed command can change files only in the project and in folders you have approved, and it needs approval to go online, except to [download packages](#installing-packages). In **host** mode, commands run with your own account's access to files and the network, so every host command needs approval. The agent can also ask to run [a single command outside the sandbox](#commands-outside-the-sandbox). Commands can also commit when the repository itself lies outside the project folder, as in a worktree or in one folder of a larger repository; its configuration and hooks stay read-only. A [worktree](worktrees.md) keeps edits apart from your checkout but is not a security boundary.
 
 On macOS and Linux, sandboxed commands can read most files on your computer, including those outside the project. Read-only commands do so without asking. They cannot read:
 
