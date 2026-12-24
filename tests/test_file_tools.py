@@ -286,28 +286,36 @@ def test_edit_file_caps_ambiguous_previews(tmp_path):
     assert result.data["truncated"] is True
 
 
-def test_edit_file_requires_a_fresh_read(tmp_path):
-    (tmp_path / "a.txt").write_text("old line\n", encoding="utf-8", newline="")
+def test_edit_needs_the_exact_text_and_no_earlier_read(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_text("one\ntwo\nthree\n", encoding="utf-8", newline="")
     runtime = _runtime(tmp_path)
 
-    unread = edit_file("a.txt", "old line\n", "new line\n", runtime=runtime)
-    assert not unread.ok
-    assert unread.data["reason"] == "not_read"
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "old line\n"
+    unseen = edit_file("a.txt", "two\n", "TWO\n", runtime=runtime)
+    assert unseen.ok and "note" not in unseen.data
+    assert not edit_file("a.txt", "four\n", "x\n", runtime=runtime).ok
+    # One line of it was known, not the rest, so it cannot be replaced as a whole.
+    blind = write_file("a.txt", "all new\n", runtime=runtime)
+    assert not blind.ok and blind.data["reason"] == "incomplete"
+    assert path.read_text(encoding="utf-8") == "one\nTWO\nthree\n"
 
     assert read_file("a.txt", runtime=runtime).ok
-    (tmp_path / "a.txt").write_text("tampered\n", encoding="utf-8", newline="")
-    stale = edit_file("a.txt", "tampered\n", "new line\n", runtime=runtime)
-    assert not stale.ok
-    assert stale.data["reason"] == "stale"
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "tampered\n"
+    assert edit_file("a.txt", "one\n", "ONE\n", runtime=runtime).ok
+    assert write_file("a.txt", "all new\n", runtime=runtime).ok
 
+
+def test_edit_says_when_the_file_changed_since_it_was_read(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_text("mine\nother\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
     assert read_file("a.txt", runtime=runtime).ok
-    edited = edit_file("a.txt", "tampered\n", "new line\n", runtime=runtime)
-    assert edited.ok
-    second = edit_file("a.txt", "new line\n", "again\n", runtime=runtime)
-    assert second.ok
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "again\n"
+    path.write_text("mine\nchanged by the user\n", encoding="utf-8", newline="")
+
+    edited = edit_file("a.txt", "mine\n", "MINE\n", runtime=runtime)
+
+    assert edited.ok and "had changed" in edited.data["note"]
+    assert path.read_text(encoding="utf-8") == "MINE\nchanged by the user\n"
+    assert write_file("a.txt", "all new\n", runtime=runtime).data["reason"] == "incomplete"
 
 
 def test_write_file_grounds_a_follow_up_edit(tmp_path):
@@ -444,20 +452,6 @@ def test_edit_file_accepts_complete_view_when_mtime_lies(tmp_path):
 
     assert result.ok
     assert path.read_text(encoding="utf-8") == "new line\n"
-
-
-def test_edit_file_rejects_partial_view_when_mtime_lies(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("one\ntwo\n", encoding="utf-8", newline="")
-    runtime = _runtime(tmp_path)
-    assert read_file("a.txt", start_line=1, end_line=1, runtime=runtime).ok
-    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
-
-    stale = edit_file("a.txt", "one\n", "uno\n", runtime=runtime)
-
-    assert not stale.ok
-    assert stale.data["reason"] == "stale"
-    assert path.read_text(encoding="utf-8") == "one\ntwo\n"
 
 
 def test_file_view_stores_raw_content_not_numbered_output(tmp_path):

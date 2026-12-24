@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from ....domain.gateway.execution import ExecutionPath
@@ -16,14 +17,12 @@ from .common import (
     _backend,
     _caused_errors,
     _describe_file_edit,
-    _must_read,
     _path_lock,
     _read_text,
     _relative_file,
     _remembered_file_view,
     _safe_path,
     _stamp_write_view,
-    _unread_or_stale,
     _write_text,
 )
 from .diff import edit_diff
@@ -99,6 +98,7 @@ def _ambiguous_data(content: str, old_text: str, count: int) -> dict[str, Any]:
 
 
 MAX_EDITS = 50
+_CHANGED_SINCE = "the file had changed since you last read it; read it again before you rely on its other parts"
 _NOTEBOOK_HINT = "a notebook is stored as JSON: change its cells with notebook_edit"
 
 
@@ -179,18 +179,18 @@ def edit_file(
             runtime.raise_if_cancelled()
             if _backend(runtime).metadata(safe_path).kind != "file":
                 return ToolResult.fail("Not a file")
-            unread = _unread_or_stale(safe_path, runtime)
-            if unread is not None:
-                return unread
-
+            # Text that is found exactly is proof enough of knowing it, from a search for instance.
+            view = _remembered_file_view(runtime, safe_path)
             content, encoding = _read_text(safe_path, runtime)
+            changed = view is not None and view.digest != hashlib.sha256(content.encode("utf-8")).hexdigest()
             is_notebook = _is_notebook(safe_path, content)
             outcome = _apply_edits(content, planned, batched=batched, is_notebook=is_notebook)
             if isinstance(outcome, ToolResult):
                 return outcome
             updated, replacements = outcome
             _write_text(safe_path, updated, encoding, runtime)
-            _stamp_write_view(safe_path, runtime, updated)
+            seen = view is not None and view.seen_whole and not changed
+            _stamp_write_view(safe_path, runtime, updated, origin="write" if seen else "edit")
 
         relative = _relative_file(safe_path, runtime)
         patch = edit_diff(content, updated, relative)
@@ -202,6 +202,7 @@ def edit_file(
                 "additions": patch["additions"],
                 "deletions": patch["deletions"],
                 **({"edits": len(planned)} if batched else {}),
+                **({"note": _CHANGED_SINCE} if changed else {}),
                 **_caused_errors(safe_path, content, updated, runtime),
             },
             display=patch,
@@ -220,11 +221,7 @@ def _proposed_change(
     if now.kind != "file":
         return ToolResult.fail("Not a file")
     view = _remembered_file_view(runtime, path)
-    blocked = _must_read(view, now, str(args.get("file")))
-    if blocked is not None:
-        return blocked
-    assert view is not None
-    if view.is_complete and view.untouched(now):
+    if view is not None and view.is_complete and view.untouched(now):
         outcome = _apply_edits(
             view.content, planned, batched=edits is not None, is_notebook=_is_notebook(path, view.content))
         return outcome if isinstance(outcome, ToolResult) else edit_diff(view.content, outcome[0], path.name)
@@ -238,8 +235,7 @@ edit_file_tool = Tool(
     description=(
         "Replace exact text in an existing file. old_text must occur exactly once "
         "unless replace_all is true, and must not include the N| prefixes from "
-        "read. Call read on this path first; if the file changed since "
-        "that view, read it again. Failed matches return nearby file context in "
+        "read. The text may come from read or from a search result. Failed matches return nearby file context in "
         "data.occurrences so you can widen old_text or re-read. For several changes "
         "to one file, pass edits (applied in order, all or nothing) instead of "
         "old_text/new_text. new_errors in the result lists errors this edit caused, also in other "

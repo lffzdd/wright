@@ -61,7 +61,7 @@ def test_edit_and_shell_advice_only_when_those_tools_exist():
     ])
     assert "Prefer edit for" in with_edit
     assert "replace_all" in with_edit
-    assert "read before edit" in with_edit
+    assert "read the whole file before overwriting" in with_edit
     assert "overwriting it with write" in with_edit
     assert "N|" in with_edit
     assert "shell" not in with_edit

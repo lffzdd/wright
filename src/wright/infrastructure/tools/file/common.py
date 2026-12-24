@@ -24,7 +24,8 @@ _EDIT_PREVIEW_LINE_CHARS = 200
 _FILE_VIEWS_KEY = "file_views"
 _MAX_FILE_VIEWS = 100
 _MAX_FILE_VIEW_CHARS = 8_000_000
-FileViewOrigin = Literal["read", "write"]
+# "edit": the content is the whole file as an edit left it, of which the model has not seen every part.
+FileViewOrigin = Literal["read", "write", "edit"]
 
 _MAX_ERRORS = 10
 _ERROR_CHARS = 400
@@ -131,7 +132,8 @@ class FileView:
 
     @property
     def is_complete(self) -> bool:
-        if self.origin == "write":
+        """``content`` is all of the file."""
+        if self.origin != "read":
             return True
         return (
             self.start_line == 1
@@ -139,6 +141,10 @@ class FileView:
             and self.end_line is None
             and not self.truncated
         )
+
+    @property
+    def seen_whole(self) -> bool:
+        return self.is_complete and self.origin != "edit"
 
     def untouched(self, now: FileMetadata) -> bool:
         """Nobody seems to have written to the file since."""
@@ -215,7 +221,9 @@ def _stamp_read_view(
     )
 
 
-def _stamp_write_view(path: ExecutionPath, runtime: ToolRuntime, content: str) -> None:
+def _stamp_write_view(
+    path: ExecutionPath, runtime: ToolRuntime, content: str, *, origin: FileViewOrigin = "write",
+) -> None:
     stat = _backend(runtime).metadata(path)
     _remember_file_view(
         runtime,
@@ -224,7 +232,7 @@ def _stamp_write_view(path: ExecutionPath, runtime: ToolRuntime, content: str) -
             mtime_ns=stat.modified_ns,
             size=stat.size,
             content=content,
-            origin="write",
+            origin=origin,
             digest=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         ),
     )
@@ -238,7 +246,7 @@ def _must_read(view: FileView | None, now: FileMetadata, file: str, *, require_c
     """Why the file has to be read before it is changed, as far as that shows without opening it."""
     if view is None:
         return ToolResult.fail("read this path first", data={"reason": "not_read", "file": file})
-    if require_complete and not view.is_complete:
+    if require_complete and not view.seen_whole:
         return ToolResult.fail("read the whole file before overwriting it", data={"reason": "incomplete", "file": file})
     return None if view.is_complete or view.untouched(now) else _stale(file)
 

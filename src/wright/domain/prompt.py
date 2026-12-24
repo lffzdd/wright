@@ -74,8 +74,8 @@ def build_system_prompt(
         if "read" in names:
             edit_advice = (
                 "Prefer edit for unique in-place replacements; set replace_all to "
-                "replace every occurrence. Read the file with read before edit "
-                "or before overwriting it with write. read prefixes each line "
+                "replace every occurrence. edit needs the exact text, which a search result "
+                "also gives; read the whole file before overwriting it with write. read prefixes each line "
                 "with N|; do not copy those prefixes into edit old_text. Use "
                 "write to create a file or rewrite it whole."
             )

@@ -11,8 +11,10 @@ from .diff import edit_diff
 _HUNK = re.compile(r"^@@ -(\d+)(,\d+)? \+(\d+)(,\d+)? @@", re.MULTILINE)
 
 
-def likely_change(planned: list[tuple[str, str, bool]], view: FileView, name: str) -> dict[str, Any]:
-    """From the part of the file that was read, with the line numbers of the file."""
+def likely_change(planned: list[tuple[str, str, bool]], view: FileView | None, name: str) -> dict[str, Any]:
+    """From the part of the file that was read, if any, with the line numbers of the file."""
+    if view is None:
+        return _pieces(planned, name)
     updated = view.content
     for old, new, every in planned:
         if not old or old not in updated:

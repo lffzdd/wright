@@ -89,6 +89,11 @@ def test_an_edit_outside_the_part_that_was_read_still_shows_both_texts(asked):
     assert "@@" not in prompt.change["diff"]  # where it is in the file is not known
 
 
+def test_an_edit_of_a_file_that_was_not_read_shows_both_texts(asked):
+    prompt = asked(("edit", {"file": "a.txt", "old_text": "line 20", "new_text": "line twenty"}))
+    assert "-line 20\n" in prompt.change["diff"] and "+line twenty\n" in prompt.change["diff"]
+
+
 def test_overwriting_a_file_shows_only_what_differs(asked):
     changed = "\n".join([*LINES[:-1], "the end"]) + "\n"
     prompt = asked(("read", {"file": "a.txt"}), ("write", {"file": "a.txt", "content": changed}))
@@ -121,7 +126,6 @@ READ = ("read", {"file": "a.txt"})
 
 
 @pytest.mark.parametrize(("calls", "reason"), [
-    ([("edit", {"file": "a.txt", "old_text": "line 20", "new_text": "x"})], "read this path first"),
     ([("write", {"file": "a.txt", "content": "x"})], "read this path first"),
     ([("read", {"file": "a.txt", "start_line": 1, "end_line": 5}), ("write", {"file": "a.txt", "content": "x"})], "read the whole file"),
     ([READ, ("write", {"file": "a.txt", "content": "x", "overwrite": False})], "already exists"),
