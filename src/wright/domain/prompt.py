@@ -13,6 +13,14 @@ DEFAULT_GENERAL_ROLE = (
 )
 
 
+SINGLE_RUN_INSTRUCTION = (
+    "This is a single run, such as one from a script: nobody can answer a question or approve anything. "
+    "Decide open points yourself and say in your answer what you decided, but do not guess at anything destructive. "
+    "When you finish, Wright exits and stops the servers you started. "
+    "Do not say that one is still running; say how to start it."
+)
+
+
 def get_role_instruction(mode: str = "coding") -> str:
     """Return default role instruction for given agent mode."""
     if mode == "general":

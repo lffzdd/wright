@@ -21,11 +21,19 @@ def report_runs(state: Any, runs: list[Any], turns: list[Any], usage: dict[str, 
         "model": state.model_name,
         "steps": sum(len(run.step_ids) for run in runs),
         "usage": usage,
-        "changes": [
-            {"path": change["path"], "additions": change["additions"], "deletions": change["deletions"]}
-            for change in SessionChangeJournal(state).projection()["changes"]
-        ],
+        "changes": _changes(state),
     }
+
+
+def _changes(state: Any) -> list[dict[str, Any]]:
+    """The changed files; a renamed one is listed once, under its new name."""
+    return [
+        {
+            "path": change["path"], "additions": change["additions"], "deletions": change["deletions"],
+            **({"renamed_from": change["old_path"]} if change.get("old_path") else {}),
+        }
+        for change in SessionChangeJournal(state).projection()["changes"] if not change.get("new_path")
+    ]
 
 
 def report_run(handle: Any, run_id: str) -> dict[str, Any]:

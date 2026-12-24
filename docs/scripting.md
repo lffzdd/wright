@@ -49,7 +49,7 @@ Some commands never end, such as one that watches files. Once the agent is done,
 
 ## Read the result
 
-`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed), `unfinished` (commands stopped while they still ran in the background) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.
+`--output json` prints one JSON object with `status`, `answer`, `error`, `error_code`, `session_id`, `steps`, `seconds`, `usage`, `changes` (files this session and its subagents changed; a renamed one has `renamed_from`), `unfinished` (commands stopped while they still ran in the background) and `refused`. Entries that the reviewer of `auto` blocked also have a `reason`.
 
 `error` is written for people, in the interface language. Scripts should check `error_code`, which stays the same, such as `error.key_refused`, `error.model_unreachable` or `error.session_not_found`. It is empty for other errors.
 

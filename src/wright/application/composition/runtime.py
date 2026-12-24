@@ -60,7 +60,7 @@ from ...domain.policy import (
     PermissionResponse,
 )
 from ...domain.policy.verifier import ResultVerifier, Verifier
-from ...domain.prompt import get_role_instruction
+from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
 from ...infrastructure.browser import PlaywrightEngine, browser_available
 from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.ipc.links import FileSessionLinks
@@ -646,13 +646,14 @@ def assemble_runtime(
     application_host: ApplicationHost | None = None,
     directory_coordinator: DirectoryExecutionCoordinator | None = None,
     resume_chooser: Callable[[list[dict]], str] | None = None,
-    wait_for_mcp: bool = False,
+    single_run: bool = False,
     result_schema: dict[str, Any] | None = None,
 ) -> WrightRuntime:
     """Build one session's runtime.
 
-    ``wait_for_mcp``: a run that answers one prompt waits for slow MCP servers;
-    a session a person opened starts and takes their tools up when they arrive.
+    ``single_run``: Wright answers one prompt and exits. It waits for slow MCP servers,
+    while a session a person opened starts and takes their tools up when they arrive,
+    and the agent is told that nobody can answer it.
     ``result_schema``: the run has to hand in its result as data of this shape.
     """
     load_env()
@@ -829,7 +830,7 @@ def assemble_runtime(
             artifact_store=artifact_store,
         )
         opened.mcp_manager = mcp_manager
-        mcp_tools = mcp_manager.start(wait=None if wait_for_mcp else START_WAIT)
+        mcp_tools = mcp_manager.start(wait=None if single_run else START_WAIT)
     except Exception:
         abort_assembly()
         raise
@@ -983,6 +984,8 @@ def assemble_runtime(
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
         role_instruction = f"{role_instruction}\nReply to the user in {reply_language} unless they request another language."
+    if single_run:
+        role_instruction = f"{role_instruction}\n{SINGLE_RUN_INSTRUCTION}"
     project_instructions = services.read_instructions(workspace_dir)
     ensure_system_prompt(
         session_state, prepared, memory_manager,

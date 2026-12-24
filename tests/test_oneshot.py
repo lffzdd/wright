@@ -23,9 +23,11 @@ from wright.domain.model.llm.events import ContentDelta
 from wright.domain.model.session import Session
 from wright.domain.model.session.records import VerificationRecord
 from wright.domain.model.settings import SETTING_SPECS
+from wright.domain.prompt import SINGLE_RUN_INSTRUCTION
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.runtime.sandbox import sandbox_status
+from wright.interfaces import run_report
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import ProgressLines, run_once
@@ -94,6 +96,30 @@ def test_text_output_is_only_thefinal_answers(once):
     code, out, _err, model = once("-p", "say hi", replies=[response(content="hi there")])
     assert (code, out) == (0, "hi there\n")
     assert any("say hi" in text for text in model.prompts[0])
+
+
+def test_the_agent_knows_that_the_run_ends_with_its_answer(once):
+    systems = []
+
+    def answer(messages):
+        systems.append(messages[0]["content"])
+        return response(content="hi there")
+
+    once("-p", "say hi", replies=[answer])
+    assert SINGLE_RUN_INSTRUCTION in systems[0]
+
+
+def test_a_renamed_file_is_reported_once(tmp_path, monkeypatch):
+    rows = [
+        {"path": "old.txt", "additions": 0, "deletions": 0, "new_path": "new.txt"},
+        {"path": "new.txt", "additions": 0, "deletions": 0, "old_path": "old.txt"},
+        {"path": "other.txt", "additions": 2, "deletions": 1},
+    ]
+    monkeypatch.setattr(run_report.SessionChangeJournal, "projection", lambda _self: {"changes": rows})
+    report = run_report.report_runs(Session.create("root", tmp_path), [], [], {})
+    assert report["changes"] == [
+        {"path": "new.txt", "additions": 0, "deletions": 0, "renamed_from": "old.txt"}, rows[2],
+    ]
 
 
 def test_json_output_describes_the_run_and_permitted_edits_happen(once):
