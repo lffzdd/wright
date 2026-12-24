@@ -7,6 +7,7 @@ closed instead of waiting on a prompt nobody can answer.
 from __future__ import annotations
 
 import os
+import signal
 import threading
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -66,16 +67,33 @@ def run_headless_host(
     if host is None:
         raise RuntimeError("headless runtime has no application host")
     stop = stop_event or threading.Event()
+    if stop_event is None:
+        _stop_on_signal(stop)
     try:
         host.start()
         print(
             f"Wright headless host running for {runtime.project_context.execution_root}; "
-            "press Ctrl-C to stop"
+            "press Ctrl-C to stop",
+            flush=True,
         )
         if not host.snapshot().runs_jobs:
-            print(t("headless.standing_by"))
-        stop.wait()
+            print(t("headless.standing_by"), flush=True)
+        while not stop.wait(0.5):  # a bounded wait lets Windows deliver signals
+            pass
     finally:
         shutdown_runtime(runtime)
         if claim is not None:
             claim.release()
+
+
+def _stop_on_signal(stop: threading.Event) -> None:
+    """End like Ctrl-C also when a service manager or a closed terminal ends the host. A second signal kills."""
+    names = [name for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
+
+    def handle(*_: object) -> None:
+        for name in names:
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
+        stop.set()
+
+    for name in names:
+        signal.signal(getattr(signal, name), handle)
