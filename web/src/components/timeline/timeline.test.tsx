@@ -583,6 +583,8 @@ describe("real timeline projection", () => {
     state = emit(state, "tool.planned", { call_id: "r", name: "read", arguments: { path: "a.py" } });
     const { container, rerender } = render(transcript(state));
     expect(screen.getByRole("button", { name: "Collapse steps" }).textContent).toContain("Working");
+    // A call that has not ended, or waits for an answer, is not counted as done.
+    expect(screen.getByRole("button", { name: "Collapse steps" }).textContent).not.toContain("Read 1 file");
     fireEvent.click(screen.getByRole("button", { name: "Collapse steps" }));
     expect(shown(container, ".tool-card")).toHaveLength(0);
 

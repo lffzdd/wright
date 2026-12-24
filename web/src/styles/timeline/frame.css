@@ -61,7 +61,6 @@
 .timeline .turn-outcome,
 .timeline .compaction-divider,
 .timeline .own-command,
-.timeline .working-indicator,
 .timeline .turn,
 .timeline .system-notice,
 .timeline .queue-item,
@@ -106,7 +105,6 @@
   .conversation-stream[data-outline="ticks"] .conversation-outline-host .outline-ticks { display: flex; }
 }
 .code-lang { color: var(--text-muted); font: var(--text-2xs, 11px) var(--font-mono); letter-spacing: .02em; text-transform: lowercase; font-size: 11.5px; }
-.working-indicator { margin: 0; }
 .timeline .enter, .timeline .msg-row.assistant-msg.enter > * {
   animation: tl-enter var(--dur-base) var(--ease-out) both;
 }

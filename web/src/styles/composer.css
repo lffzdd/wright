@@ -17,7 +17,7 @@
 .interaction-dock {
   flex: 0 0 auto;
   gap: 8px; max-height: none; overflow: visible;
-  padding: 10px 0 0; border-top: 0;
+  padding: 10px 0 8px; border-top: 0;
 }
 
 /* ── .composer-wrap ── */

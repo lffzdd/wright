@@ -19,7 +19,7 @@ export function BranchChip({ branch, uncommitted }: { branch: string; uncommitte
 }
 
 const FINISHED = new Set(["completed", "failed", "cancelled", "interrupted"]);
-const ACTIVE = new Set(["waiting", "waiting-input", "queued", "cancelling", "failed", "running"]);
+const ACTIVE = new Set(["waiting", "waiting-input", "queued", "cancelling", "failed"]);
 
 /** The run state class for the top bar, most urgent first. */
 function statusClassOf(state: ViewState): string {
@@ -28,17 +28,19 @@ function statusClassOf(state: ViewState): string {
   if (state.pending_interactions.length) return "waiting";
   if (execution === "waiting_for_input") return "waiting-input";
   if (execution === "queued" || execution === "cancelling") return execution;
+  // How the turn before it ended says nothing about the one that runs.
+  if (execution === "running") return "running";
   if (execution === "failed" || agent === "failed" || agent === "interrupted") return "failed";
   if (execution === "cancelled" || agent === "cancelled") return "cancelled";
   if (execution === "completed" || agent === "completed") return "completed";
-  return execution === "running" ? "running" : "";
+  return "";
 }
 
 const PILL_CLASS: Record<string, string> = { "waiting-input": "waiting", queued: "waiting" };
 
 /**
- * Idle and finished turns are already visible in the sidebar; the top bar only
- * speaks up when something is happening.
+ * Idle and finished turns are already visible in the sidebar, and what a running one does
+ * above the message box; the top bar only speaks up when something needs attention.
  */
 function StatusPill({ state }: { state: ViewState }) {
   const tr = useT();

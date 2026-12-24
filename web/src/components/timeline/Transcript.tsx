@@ -79,11 +79,8 @@ export const Transcript = memo(function Transcript({
   const promptRecorded = timeline.some((item) => item.role === "user" && inActiveTurn(item));
   const activePrompt = state.active_turn?.prompt;
   const pendingPrompt = activePrompt && lastUser?.text !== activePrompt && !promptRecorded ? activePrompt : "";
-  const replyRecorded = timeline.some((item) => item.role === "assistant" && inActiveTurn(item));
   const replyTextRecorded = timeline.some((item) => item.kind === "text" && item.role === "assistant" && inActiveTurn(item));
   const liveText = state.active_turn?.content && !replyTextRecorded ? state.active_turn.content : "";
-  // Nothing to show for the running turn yet: say it is working.
-  const awaitingReply = Boolean(state.active_turn) && !liveText && !liveTools.length && !replyRecorded;
   // Consecutive reasoning and tool calls fold into one group; live tools join
   // the run they continue.
   const segments = segmentTimeline(timeline);
@@ -180,7 +177,7 @@ export const Transcript = memo(function Transcript({
       {pendingPrompt && <UserMessage text={pendingPrompt} userLabel={userLabel} timestamp={timestamp}
         tocId={activeTurn ? `${activeTurn}:user` : "pending-user"}
         enter={entering(activeTurn ? `user:${activeTurn}` : "pending-user")} />}
-      {(liveSegments.length > 0 || liveText || awaitingReply) && <div className="turn">
+      {(liveSegments.length > 0 || liveText) && <div className="turn">
         {liveSegments.length > 0 && <TurnProcess running steps={liveSteps} entries={liveSegments.map((segment) => ({
           key: segmentId(segment), folds: segment.type === "steps" && !segment.standalone,
           node: segment.type === "steps" && <StepGroup steps={segment.steps} live={turnRunning} thinkingId={thinkingId}
@@ -188,7 +185,6 @@ export const Transcript = memo(function Transcript({
         }))} />}
         {liveText && <AssistantMessage text={liveText} streaming
           enter={entering(activeTurn ? `reply:${activeTurn}` : "live-reply")} />}
-        {awaitingReply && <p className="empty-small working-indicator">{tr("web.working")}</p>}
       </div>}
     </> : <HistoryTurns state={state} />}
     {state.session.execution === "queued" && <p className="hint queue-reason" role="status">

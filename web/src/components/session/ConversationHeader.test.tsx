@@ -1,0 +1,27 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ViewState } from "../../types";
+import { ConversationHeader } from "./ConversationHeader";
+
+afterEach(cleanup);
+
+function pill(execution: string, agentStatus: string) {
+  const state = {
+    connection: "connected", pending_interactions: [], timeline: [],
+    session: { session_id: "s", status: execution, execution, agent_status: agentStatus },
+  } as unknown as ViewState;
+  render(<ConversationHeader state={state} title="Task" projectName="shop" railToggle={null} branchChip={null}
+    onBeginRename={() => undefined} onRename={() => undefined} terminalToggle={null} />);
+  return screen.queryByRole("status")?.className ?? "";
+}
+
+describe("the state in the top bar", () => {
+  // The line above the message box already says what a running turn does.
+  it.each(["failed", "interrupted", "cancelled", "completed", ""])("is silent while a turn runs after one that ended %s", (before) => {
+    expect(pill("running", before)).toBe("");
+  });
+
+  it("still tells that the last turn failed", () => {
+    expect(pill("idle", "failed")).toMatch(/ failed$/);
+  });
+});

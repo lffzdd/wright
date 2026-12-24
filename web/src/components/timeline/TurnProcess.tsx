@@ -9,6 +9,8 @@ import { subagentTone } from "./subagentText";
 /** Fewer steps than this stay flat: a one-line summary would be about as tall as the steps. */
 export const PROCESS_FOLD_MIN_STEPS = 4;
 
+const UNFINISHED: ReadonlySet<string> = new Set(["planned", "awaiting_approval", "running"]);
+
 /** One row of a finished turn's work before its answer; `folds` rows hide while the work is folded. */
 export type ProcessEntry = { key: string; node: ReactNode; folds: boolean };
 
@@ -54,10 +56,12 @@ export function TurnProcess({ steps, entries, running = false, flat = false }: {
   const notFailed = useMemo(() => new Set([...agents?.values() ?? []]
     .filter((agent) => subagentTone(agent) !== "failed").map((agent) => agent.tool_call_id)), [agents]);
   const summary = summarizeSteps(steps, notFailed);
-  const parts = summaryCategories(summary).map(([category, count]) => (
+  // What waits for an answer or still runs is not done yet; its own row shows it.
+  const done = running ? summarizeSteps(steps.filter((step) => !UNFINISHED.has(step.phase ?? "")), notFailed) : summary;
+  const parts = summaryCategories(done).map(([category, count]) => (
     tr(count === 1 ? `web.steps.${category}.one` : `web.steps.${category}`, { count })
   ));
-  if (!parts.length) parts.push(tr("web.steps.reasoning"));
+  if (!parts.length && !summaryCategories(summary).length) parts.push(tr("web.steps.reasoning"));
   if (running) parts.unshift(tr("web.steps.working"));
   const rowClass = (entry: ProcessEntry) => {
     if (flat) return "process-flat-item";
