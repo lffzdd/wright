@@ -40,6 +40,7 @@ from ...application.session.dispatch import SlashCommand
 from ...application.session.service import (
     SessionService,
     SessionServiceError,
+    plan_brief,
     set_session_model,
 )
 from ...application.workspace.references import active_mention_query, shown_words
@@ -1242,7 +1243,7 @@ class WrightTUI(App):
                 execution = "idle" if idle else "running"
                 context_tokens = int(getattr(self.rt.session_state, "context_tokens", 0) or 0)
                 context_limit = getattr(getattr(self.rt, "agent", None), "context_limit", None)
-                plan = _plan_brief(self.rt.session_state)
+                plan = plan_brief(self.rt.session_state)
                 model = str(getattr(getattr(self.rt, "llm", None), "model", "") or "")
                 ws_dir = getattr(self.rt.session_state, "workspace_dir", None)
                 drafts = getattr(self.rt, "draft_attachments", None)
@@ -1318,23 +1319,6 @@ def _message_text(item: dict[str, Any]) -> str:
         for index, image in enumerate(item.get("attachments") or [], 1)
     ]
     return shown_words(str(item.get("text") or "")) + ("\n🖼 " + "  ".join(labels) if labels else "")
-
-
-def _plan_brief(session_state: Any) -> str:
-    manager = getattr(session_state, "plan_manager", None)
-    if manager is None or not getattr(manager, "has_plan", False):
-        return ""
-    steps = getattr(manager, "steps", ())
-    if not steps:
-        return ""
-    current = next((step for step in steps if step.status == "in_progress"), None)
-    done = sum(1 for step in steps if step.status in {"completed", "skipped"})
-    if current is not None:
-        title = current.title
-        if len(title) > 32:
-            title = title[:29] + "…"
-        return f"plan {done}/{len(steps)} {title}"
-    return f"plan {getattr(manager, 'status', '')} {done}/{len(steps)}"
 
 
 def run_tui(args: Any) -> None:

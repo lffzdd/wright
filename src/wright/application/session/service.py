@@ -69,7 +69,7 @@ def _last_assistant_text(session_state: Any) -> str:
     return ""
 
 
-def _plan_brief(session_state: Any) -> str:
+def plan_brief(session_state: Any) -> str:
     manager = getattr(session_state, "plan_manager", None)
     if manager is None or not getattr(manager, "has_plan", False):
         return ""
@@ -1509,7 +1509,7 @@ class SessionService:
             "context_tokens": getattr(state, "context_tokens", 0),
             "context_limit": limit,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
-            "plan_brief": _plan_brief(state),
+            "plan_brief": plan_brief(state),
             "staged_references": self.staged_references(),
             "draft_attachments": [
                 {
@@ -1605,7 +1605,7 @@ class SessionService:
         snap["active_turn_start"] = state.active_turn_start_message_index
         snap["subagents"] = project_subagents(state)
         snap["accessed_files"] = project_accessed_files(state)
-        snap["plan"] = _plan_brief(state)
+        snap["plan"] = plan_brief(state)
         snap["staged_references"] = self.staged_references()
         return snap
 
