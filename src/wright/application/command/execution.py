@@ -12,15 +12,16 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 
 from ...common.constants import MAX_TOOL_WAIT_SECONDS
 from ...core.local_ports import port_in_use, port_open_to_network, port_serves
 from ...core.logger import get_logger
 from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
-from ...domain.gateway.runtime_types import ExecutionPath
+from ...domain.gateway.runtime_types import ExecutionPath, SearchMatch
 from ...domain.model.command import CommandOutcome, CommandRecord
 from ...domain.model.execution import WAIT_ENDED_BY_MESSAGE
 from ...domain.policy.permission.scope import AccessScope
@@ -32,7 +33,7 @@ from ..execution.identity import (
     ExecutionWaitCancelled,
 )
 from ..execution.paging import bounded_page_limit, decode_cursor, encode_cursor
-from .output_log import CommandOutputLog, OutputSlice
+from .output_log import DEFAULT_MAX_BYTES, CommandOutputLog, OutputSlice
 from .sandbox_denial import (
     describe_sandbox_denial,
     network_denial_message,
@@ -68,6 +69,7 @@ class _LiveCommand:
     cwd_reset: bool = False
     cwd_message: str = ""
     ports: tuple[int, ...] = ()
+    search_text: Callable[..., Iterable[SearchMatch]] | None = None
 
 
 class CommandExecution:
@@ -78,7 +80,7 @@ class CommandExecution:
         *,
         allow_background: bool = True,
         notify: Callable[[str], None] | None = None,
-        max_output_bytes: int = 1_048_576,
+        max_output_bytes: int = DEFAULT_MAX_BYTES,
         hard_timeout: int = 0,
     ) -> None:
         self._session = session
@@ -162,7 +164,9 @@ class CommandExecution:
         log = CommandOutputLog(
             self._log_dir, command_id, max_bytes=self._max_output_bytes
         )
-        live = _LiveCommand(process, log, threading.Event(), ports=ports)
+        live = _LiveCommand(
+            process, log, threading.Event(), ports=ports, search_text=getattr(execution, "search_text", None),
+        )
         with self._lock:
             self._live[command_id] = live
         live.reader = threading.Thread(
@@ -324,11 +328,12 @@ class CommandExecution:
         live.process.terminate()
 
     def get(
-        self, command_id: str, *, offset: int | None = None, limit: int = DEFAULT_OUTPUT_LIMIT
+        self, command_id: str, *, offset: int | None = None, limit: int = DEFAULT_OUTPUT_LIMIT,
+        pattern: str = "",
     ) -> dict:
         self._identity.require(command_id, "command")
         record = self._require_record(command_id)
-        return self._view(record, offset=_bounded_offset(offset), limit=_bounded_limit(limit))
+        return self._view(record, offset=_bounded_offset(offset), limit=_bounded_limit(limit), pattern=pattern)
 
     def wait(
         self,
@@ -337,6 +342,7 @@ class CommandExecution:
         timeout: float,
         offset: int | None = None,
         limit: int = DEFAULT_OUTPUT_LIMIT,
+        pattern: str = "",
         cancellation_check: Callable[[], bool] | None = None,
         message_waiting: Callable[[], bool] | None = None,
     ) -> dict:
@@ -348,7 +354,7 @@ class CommandExecution:
         offset = _bounded_offset(offset)
         limit = _bounded_limit(limit)
         if live is None:
-            view = self._view(record, offset=offset, limit=limit)
+            view = self._view(record, offset=offset, limit=limit, pattern=pattern)
             view["wait_completed"] = view["terminal"]
             view["wait_timed_out"] = not view["terminal"]
             return view
@@ -365,7 +371,7 @@ class CommandExecution:
                 for_message = True
                 break
             live.done.wait(timeout=min(0.05, remaining))
-        view = self._view(record, offset=offset, limit=limit)
+        view = self._view(record, offset=offset, limit=limit, pattern=pattern)
         view["wait_completed"] = bool(view["terminal"])
         view["wait_timed_out"] = timed_out and not view["terminal"]
         if for_message and not view["terminal"]:
@@ -648,6 +654,7 @@ class CommandExecution:
         *,
         offset: int | None,
         limit: int,
+        pattern: str = "",
         summary: bool = False,
     ) -> dict:
         live = self._live.get(record.command_id)
@@ -655,7 +662,7 @@ class CommandExecution:
         if live is None and record.disposition == "running":
             page = OutputSlice("", offset or 0, None, 0, False)
         else:
-            page = self._page(live, 0 if summary else offset, 500 if summary else limit)
+            page = self._page(live, 0 if summary else offset, 500 if summary else limit, pattern)
         text_limit = 500 if summary else limit
         fields = self._output_fields(page)
         if summary:
@@ -707,10 +714,12 @@ class CommandExecution:
             return "running"
         return record.disposition
 
-    def _page(self, live: _LiveCommand | None, offset: int | None, limit: int) -> OutputSlice:
-        """One page from ``offset``; without an offset, the beginning and the end."""
+    def _page(self, live: _LiveCommand | None, offset: int | None, limit: int, pattern: str = "") -> OutputSlice:
+        """One page from ``offset``; without an offset, the beginning and the end. With a pattern, its lines."""
         if live is None:
             return OutputSlice("", offset or 0, None, 0, False)
+        if pattern:
+            return live.log.search(partial(live.search_text, pattern=pattern), offset or 0, limit)
         return live.log.read_ends(limit) if offset is None else live.log.read(offset, limit)
 
     def _require_record(self, command_id: str) -> CommandRecord:

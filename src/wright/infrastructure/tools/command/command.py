@@ -111,8 +111,8 @@ execute_command_tool = Tool(
         "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
-        "Of a large output you get the beginning and the end; read what is left out with "
-        "shell_output(offset=next_offset)."
+        "Of a large output you get the beginning and the end; find lines in the rest with "
+        "shell_output(pattern=...) instead of running the command again."
     ),
     parameters={
         "type": "object",

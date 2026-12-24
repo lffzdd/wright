@@ -34,7 +34,7 @@ def test_the_summary_at_the_end_of_a_long_output_is_shown(tmp_path):
     assert before.encode() == data[:page.next_offset]
     assert after.startswith("line ")
     assert note == (f"{len(data) - len(before) - len(after)} bytes left out here; "
-                    f"shell_output with offset={page.next_offset} reads them")
+                    f"shell_output with pattern finds lines in them, with offset={page.next_offset} reads them")
 
 
 @pytest.mark.parametrize("limit", range(1, 40))

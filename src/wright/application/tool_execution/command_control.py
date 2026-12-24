@@ -24,9 +24,10 @@ def shell_output(
     offset: int | None = None,
     limit: int = 8000,
     timeout: float | None = None,
+    pattern: str = "",
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
-    """Read the output, or one page from an offset; with timeout, first wait up to that long for the end."""
+    """Read the output, one page from an offset, or the lines that match a pattern; with timeout, first wait up to that long for the end."""
     try:
         commands = _commands(runtime)
         if timeout is not None:
@@ -35,11 +36,12 @@ def shell_output(
                 timeout=min(timeout, MAX_TOOL_WAIT_SECONDS),
                 offset=offset,
                 limit=limit,
+                pattern=pattern,
                 cancellation_check=runtime.is_cancelled if runtime else None,
                 message_waiting=runtime.user_message_waiting if runtime else None,
             )
         else:
-            view = commands.get(command_id, offset=offset, limit=limit)
+            view = commands.get(command_id, offset=offset, limit=limit, pattern=pattern)
     except ExecutionWaitCancelled as exc:
         raise ToolCancelledError(str(exc)) from exc
     except (ExecutionNotFound, ExecutionKindMismatch, TypeError, ValueError) as exc:
@@ -81,12 +83,14 @@ shell_output_tool = Tool(
         "Read a background shell command's output and its status. "
         "Set timeout (seconds) to wait for it to end first; a timeout does not "
         "terminate it. Of a large output you get the beginning and the end; "
+        "set pattern to find lines in all of it, such as error|failed. Each comes with its offset; "
         "set offset to read one page from there, and continue with offset=next_offset."
     ),
     parameters={
         "type": "object",
         "properties": {
             "command_id": {"type": "string"},
+            "pattern": {"type": "string", "description": "Regular expression, ignoring case; only lines that match it"},
             "offset": {"type": "integer", "minimum": 0, "description": "Byte to read from; omit for the beginning and the end"},
             "limit": {"type": "integer", "default": 8000, "minimum": 1},
             "timeout": {"type": "number", "minimum": 0, "description": f"Seconds to wait for the command to end before reading, up to {MAX_TOOL_WAIT_SECONDS}; omit to read now"},

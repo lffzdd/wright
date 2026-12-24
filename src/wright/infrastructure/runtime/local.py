@@ -39,6 +39,7 @@ from .process_group import OwnedProcessGroup
 # Files searched by one rg. The first group is small, so that a common pattern
 # is answered at once; later ones save starting it hundreds of times.
 _FIRST_BATCH, _BATCH = 128, 512
+_TEXT_SEARCH_SECONDS = 10
 # Windows takes 32,767 characters for a whole command line.
 _BATCH_CHARS = 24_000 if os.name == "nt" else 200_000
 # One line of rg's output. It holds the whole matching line and every match in it,
@@ -441,6 +442,24 @@ class LocalExecutionBackend:
             close = getattr(path_iterator, "close", None)
             if callable(close):
                 close()
+
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterator[SearchMatch]:
+        folder = private_directory("wright-search-")
+        try:
+            path = folder.resolve() / "text"
+            path.write_bytes(text.replace(b"\0", b" "))  # or it would count as binary
+            yield from self.search_files(
+                [self._path_from_local(path)], pattern,
+                deadline=time.monotonic() + _TEXT_SEARCH_SECONDS, skips=skips,
+            )
+        except TimeoutError as exc:
+            raise ValueError(f"The search took longer than {_TEXT_SEARCH_SECONDS} s; use a simpler pattern") from exc
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def _search_batch(
         self, argv: list[str], skips: SearchSkips, deadline: float | None, cancellation_check: Callable[[], bool] | None,

@@ -10,6 +10,7 @@ from ....domain.gateway.runtime_types import SearchMatch, SearchSkips
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
+from ....utils.line_excerpt import around
 from .common import (
     _backend,
     _describe_file_read,
@@ -143,15 +144,6 @@ def glob_files(
         return ToolResult.fail(str(e), data={"matches": []})
 
 
-def _around(line: str, column: int) -> str:
-    """The part of a long line near its match; a minified file is one line."""
-    if len(line) <= MAX_GREP_LINE_CHARS:
-        return line
-    start = max(0, min(column - 1 - MAX_GREP_LINE_CHARS // 4, len(line) - MAX_GREP_LINE_CHARS))
-    end = start + MAX_GREP_LINE_CHARS
-    return f"{'…' if start else ''}{line[start:end]}{'…' if end < len(line) else ''}"
-
-
 def grep_files(
     pattern: str,
     path: str = ".",
@@ -198,7 +190,7 @@ def grep_files(
         try:
             for match in search:
                 runtime.raise_if_cancelled()
-                text = _around(match.text, match.column)
+                text = around(match.text, match.column, MAX_GREP_LINE_CHARS)
                 total_chars += len(text)
                 if total_chars > MAX_GREP_CHARS:
                     limit = f"Stopped after {_count(len(found), 'match', 'matches')}, at the limit of {MAX_GREP_CHARS:,} characters"

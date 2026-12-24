@@ -305,6 +305,11 @@ class AuthorizedExecution:
             if callable(close):
                 close()
 
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        return self._backend.search_text(text, pattern, skips=skips)
+
     def search_files(
         self,
         paths: Iterable[ExecutionPath],

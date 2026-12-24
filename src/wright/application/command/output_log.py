@@ -10,10 +10,17 @@ from __future__ import annotations
 import os
 import re
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_MAX_BYTES = 1_048_576
+from ...domain.gateway.runtime_types import SearchMatch, SearchSkips
+from ...utils.line_excerpt import around
+
+DEFAULT_MAX_BYTES = 8 * 1_048_576
+# Of a search: how many lines, and how much of each.
+_FOUND_LINES = 100
+_FOUND_CHARS = 400
 # Colors, cursor movement and links: they cost the model tokens and say nothing.
 _TERMINAL_CODE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z])")
 _TERMINAL_CODE_BYTES = re.compile(_TERMINAL_CODE.pattern.encode())
@@ -164,7 +171,7 @@ class CommandOutputLog:
         else:
             next_offset = head if head < len(first) else last_start
             gone = f", except {kept.lost} in the middle that were not kept" if kept.lost else ""
-            note = f"\n[{left_out} bytes left out here; shell_output with offset={next_offset} reads them{gone}]\n"
+            note = f"\n[{left_out} bytes left out here; shell_output with pattern finds lines in them, with offset={next_offset} reads them{gone}]\n"
         return OutputSlice(
             text=_plain(first[:head]) + note + _plain(last[tail:]),
             offset=0,
@@ -172,6 +179,42 @@ class CommandOutputLog:
             total_bytes=kept.total,
             storage_truncated=bool(kept.lost),
         )
+
+    def search(
+        self, find: Callable[..., Iterable[SearchMatch]], offset: int, limit: int,
+    ) -> OutputSlice:
+        """The lines from ``offset`` on that ``find`` picks, each after the offset at which it begins."""
+        kept = self._kept()
+        offsets: list[int] = []
+        lines: list[str] = []
+        for base, raw in ((0, kept.head), (kept.tail_start, kept.tail)):
+            position = base
+            for line in raw.split(b"\n") if raw else ():
+                if position >= offset:
+                    offsets.append(position)
+                    lines.append(_plain(line))
+                position += len(line) + 1
+        shown: list[str] = []
+        size, last, next_offset = 0, 0, None
+        skips = SearchSkips()
+        for match in find("\n".join(lines).encode(), skips=skips):
+            if match.line == last or match.line > len(offsets):
+                continue
+            last = match.line
+            entry = f"{offsets[last - 1]}|{around(match.text, match.column, _FOUND_CHARS)}\n"
+            if len(shown) == _FOUND_LINES or (shown and size + len(entry) > limit):
+                next_offset = offsets[last - 1]
+                shown.append(f"[more lines match; go on with offset={next_offset}]\n")
+                break
+            shown.append(entry)
+            size += len(entry)
+        if skips.oversized:
+            shown.append(f"[{skips.oversized} matching lines are too long to show]\n")
+        elif not shown:
+            shown.append("[no line matches]\n")
+        if kept.lost and offset < kept.tail_start:
+            shown.append(f"[{kept.lost} bytes in the middle were not kept, so they were not searched]\n")
+        return OutputSlice("".join(shown), offset, next_offset, kept.total, bool(kept.lost))
 
     def discard(self) -> None:
         with self._lock:

@@ -105,6 +105,12 @@ class ExecutionBackend(Protocol):
         skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
 
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        """Matches in text the caller already holds; ValueError when that is not possible, as with a wrong pattern."""
+        ...
+
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant: InvocationGrant,
                     egress: EgressDecider | None = None) -> ProcessHandle: ...
 
@@ -176,6 +182,12 @@ class AuthorizedExecutionPort(Protocol):
         cancellation_check: Callable[[], bool] | None = None,
         skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
+
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        """Matches in text the caller already holds; ValueError when that is not possible, as with a wrong pattern."""
+        ...
 
     def start_shell(self, command: str) -> ProcessHandle: ...
 
