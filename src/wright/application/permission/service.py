@@ -555,6 +555,7 @@ class PermissionService:
         return ShellEgressPolicy(
             grant, rules=rules, approve=approve, commit=commit, tool_call=tool_call,
             network_policy=self.sandbox_network_policy, package_registries=self.sandbox_package_registries,
+            user_links=session.authorization.user_links if session is not None else tuple,
         )
 
     def grant_resource(self, session, backend, resource, lifetime, expected_version):

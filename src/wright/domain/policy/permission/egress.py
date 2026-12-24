@@ -35,6 +35,7 @@ def decide_egress(
     session_rules: tuple[PermissionRule, ...] = (),
     all_public: bool = False,
     package_registries: bool = False,
+    code_hosts: frozenset[str] = frozenset(),
 ) -> EgressDecision:
     """Deny and ask rules first, then host grants; unknown hosts are asked about.
 
@@ -42,7 +43,8 @@ def decide_egress(
     (``allow_once_network``, or a sandbox-network grant on file when it
     started). Like a sandbox-network grant, it never reaches local or private
     destinations; only a host rule with ``allow_private`` does.
-    ``package_registries`` opens the hosts that package managers download from.
+    ``package_registries`` opens the hosts that package managers download from,
+    ``code_hosts`` those of repositories the user linked to.
     """
 
     context = MatchContext(network_host=host, network_port=port, network_private=private)
@@ -66,6 +68,8 @@ def decide_egress(
                 return EgressDecision("allow", "permission.network_sandbox_grant", rule)
         if package_registries and is_package_registry(host, port):
             return EgressDecision("allow", "permission.network_package_registry")
+        if port == 443 and host in code_hosts:
+            return EgressDecision("allow", "permission.named_link")
     return EgressDecision("ask", "permission.network_private_host" if private else "permission.network_host_unknown")
 
 

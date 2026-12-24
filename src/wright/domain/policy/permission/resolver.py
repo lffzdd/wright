@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from ...gateway.execution import ExecutionPath, PathResolver
 from ...model.mcp import mcp_server_of
 from ...model.tool import APPROVED_SITE, ToolAccess, ToolCall
-from ...model.tool_names import SHELL, names_tool
+from ...model.tool_names import SHELL, WEB_FETCH, names_tool
 from .approval import (
     ResolvedTarget,
 )
@@ -44,6 +44,7 @@ from .types import (
     PermissionResolution,
     PermissionSubject,
 )
+from .user_links import is_named_link
 
 _Outcome = tuple[PermissionDecision, str, str, str, dict[str, str]]
 _NETWORK = frozenset({"network_read", "network_write"})
@@ -227,6 +228,13 @@ def _hook_allows(call: _Call) -> _Outcome | None:
     return "allow", "A hook allowed this call", "hook", "permission.hook_allow", {}
 
 
+def _named_link(call: _Call) -> _Outcome | None:
+    """The user's own message holds this link, so reading it is what they asked for."""
+    if call.context is None or not call.context.named_link or call.effective.operations != frozenset({"network_read"}):
+        return None
+    return "allow", "You gave this link", "default", "permission.named_link", {}
+
+
 def _read_only_command(call: _Call) -> _Outcome | None:
     """A sandboxed, offline command made only of known readers needs no prompt.
 
@@ -352,7 +360,7 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _read_only_command, _session_temp, _mode_fallback,
+           _allow_rules, _hook_allows, _named_link, _read_only_command, _session_temp, _mode_fallback,
            _bypass_network)
 
 
@@ -560,6 +568,8 @@ class PermissionResolver:
             context = replace(context, destination=publication.destination, own_destination=publication.own)
         ports = _listen_ports(access)
         context = replace(context, ports=tuple(map(str, ports)), hook_answer=getattr(subject, "hook_answer", ("", "")))
+        if subject.name == WEB_FETCH:
+            context = replace(context, named_link=is_named_link(context.url, getattr(subject, "user_links", tuple)()))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))

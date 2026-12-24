@@ -59,9 +59,17 @@ Wright 按常见位置识别凭据，放在别处的密钥会被当成普通文�
 
 ### 安装依赖
 
-在 macOS 和 Linux 上，沙箱里的命令可以直接从常用软件源下载，不再询问：PyPI、npm、Yarn、crates.io、Go、Maven、Gradle、RubyGems、Packagist、NuGet、conda 等，以及它们的常用国内镜像。命令本身是否要批准，仍由所选模式决定。其他主机照常询问，包括私有软件源、GitHub 和容器仓库。
+在 macOS 和 Linux 上，沙箱里的命令可以直接从常用软件源下载，不再询问：PyPI、npm、Yarn、crates.io、Go、Maven、Gradle、RubyGems、Packagist、NuGet、conda 等，以及它们的常用国内镜像。命令本身是否要批准，仍由所选模式决定。其他主机照常询问，包括私有软件源、GitHub 和容器仓库，除非[链接是你自己给的](#你给出的链接)。
 
 Wright 只能看到命令连接了哪个主机，看不到发送的内容。npm 等软件源的上传和下载用同一个地址，恶意的包或命令如果自带账号，就可能把它读到的内容发布出去。想让软件源也先询问，关闭**设置 → 权限 → 软件源**；只想挡住某一个，添加拒绝规则，例如 `network(registry.npmjs.org)`。
+
+### 你给出的链接
+
+你在消息里写了链接，Wright 就直接读取那个页面，不再询问。只限这个地址本身，不包括网站的其他页面。
+
+GitHub、GitLab、Bitbucket、Codeberg 或 Gitee 的仓库链接对整个仓库有效。在这次对话里，命令也可以连接对应的网站，所以 macOS 和 Linux 上能直接 `git clone`。私有仓库仍需要你的登录信息，沙箱里没有。
+
+只有你输入的链接才算，附件、网页和 Agent 写出的链接都不算；粘贴进来的文字会当成你写的。拒绝和询问规则优先。
 
 npm、uv、Cargo、Go 等工具下载的内容会留给同一项目后面的命令，放在 `~/.wright/caches`，不会改动你自己的缓存。一个项目的下载一个月没用就会删除。全部合计超过 10 GB 时，先删最久没用的部分。用 `/settings set sandbox.cache_limit_gb 20` 调整，设为 `0` 则不限制。你也可以随时删掉这个文件夹。Windows 上不保留。
 

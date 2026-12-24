@@ -481,7 +481,8 @@ class ToolDispatchService:
         except Exception as exc:
             logger.exception("could not prepare %s", tool.name)
             return ToolResult.fail(f"Could not read the repository: {type(exc).__name__}")
-        subject = replace(subject, hook_answer=self._hook_answers.pop(effective_call.id, ("", "")))
+        subject = replace(subject, hook_answer=self._hook_answers.pop(effective_call.id, ("", "")),
+                          user_links=self.session.authorization.user_links if self.session is not None else tuple)
         try:
             invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
                 workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,

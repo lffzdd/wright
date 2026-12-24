@@ -17,6 +17,7 @@ EDIT = "edit"
 NOTEBOOK_EDIT = "notebook_edit"
 LIST = "ls"
 SHELL = "shell"
+WEB_FETCH = "web_fetch"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"

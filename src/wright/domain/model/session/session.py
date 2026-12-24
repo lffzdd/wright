@@ -20,6 +20,7 @@ from ..planning import PlanError, PlanManager
 from ..tool import ArtifactRef, ToolCall, ToolResult
 from .authorization import SessionAuthorization
 from .conversation import (
+    USER_AUTHORED_SOURCES,
     USER_INPUT_SOURCE,
     ConversationMessage,
     ImagePart,
@@ -38,6 +39,7 @@ from .records import (
     VerificationRecord,
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
+from .user_text import user_words
 
 # Label every interactive session starts with until the user names it.
 INTERACTIVE_SESSION_LABEL = "(interactive session)"
@@ -149,6 +151,14 @@ class Session:
             raise ValueError("execution_mode must be sandbox or host")
         if self.authorization.session_id != self.session_id:
             raise ValueError("Session authorization identity must match its owner")
+        self.authorization.read_user_texts_from(self._user_texts)
+
+    def _user_texts(self) -> list[str]:
+        """What the user typed, without the files attached to it."""
+        return [
+            user_words(str(record.message.get("content") or ""))[0] for record in list(self.message_records)
+            if record.source in USER_AUTHORED_SOURCES and record.message.get("role") == "user"
+        ]
 
     @classmethod
     def create(

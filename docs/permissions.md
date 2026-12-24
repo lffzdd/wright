@@ -59,9 +59,17 @@ Wright recognizes credentials by their usual locations. A key you keep elsewhere
 
 ### Installing packages
 
-On macOS and Linux, sandboxed commands can download from well-known package registries without asking: PyPI, npm, Yarn, crates.io, Go, Maven, Gradle, RubyGems, Packagist, NuGet, conda and similar, and common mirrors of them. The command itself still needs the approval its mode asks for. Any other host is asked about, and so are a private registry, GitHub and container registries.
+On macOS and Linux, sandboxed commands can download from well-known package registries without asking: PyPI, npm, Yarn, crates.io, Go, Maven, Gradle, RubyGems, Packagist, NuGet, conda and similar, and common mirrors of them. The command itself still needs the approval its mode asks for. Any other host is asked about, and so are a private registry, GitHub and container registries, unless you [gave the link yourself](#links-you-give).
 
 Wright sees which host a command connects to, not what it sends. Some registries, npm among them, also accept uploads on the same address, so a malicious package or command with an account of its own could publish what it can read. To be asked about registries too, turn off **Settings → Permissions → Package registries**. A deny rule such as `network(registry.npmjs.org)` closes a single one.
+
+### Links you give
+
+When you write a link in your message, Wright reads that page without asking. This covers the exact address, not the rest of the site.
+
+A link to a repository on GitHub, GitLab, Bitbucket, Codeberg or Gitee covers the whole repository. Commands may then also connect to that service for the rest of the conversation, so `git clone` works on macOS and Linux. Private repositories still need your sign-in, which the sandbox does not have.
+
+Only links you typed count, not ones in attached files, in web pages or in what the agent writes. Remember that pasted text counts as yours. Deny and ask rules come first.
 
 What npm, uv, Cargo, Go and similar tools download is kept for later commands of the same project, in `~/.wright/caches`. Your own caches are not changed. Wright removes a project's downloads after a month without use. When all of them together pass 10 GB, it removes what was unused for longest. `/settings set sandbox.cache_limit_gb 20` changes that, and `0` lifts the limit. You can also delete the folder at any time. Windows does not keep them.
 

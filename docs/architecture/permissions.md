@@ -223,6 +223,12 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效，`web_fetch`、`http_request` 和浏览器的规则不变。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
 
+用户在消息里写出的链接（`domain/policy/permission/user_links.py`）等于已经回答了“能不能读它”。链接取自最外层对话里用户输入的原文，附件不算，子 Agent 的任务由模型撰写，也不算。
+
+* 普通链接只放行 `web_fetch` 读取这个地址本身（`permission.named_link`）。不放行整个网站：页面里可能有陌生人写的指令，而模型自己拼出的地址能把数据带给网站的主人。`http_request` 可以带自定义请求头，所以不放行。本机和内网地址照常询问。
+* 代码托管站的仓库链接放行对整个仓库的读取，并让命令在这次对话里访问该服务的下载主机，供 `git clone` 使用。代理只看得到主机，所以命令也能用自带的账号向该服务上传，代价与软件源相同。
+* ask 和 deny 规则、Plan 和 Ask 模式先于它。
+
 无人值守的运行里，`network: true` 不再使整条命令被拒：没有人能回答这个问题，所以去掉这项请求，命令照常运行，按主机逐个判断。只在有出口代理时这样做；Windows 和 `legacy` 没有按主机判断，仍然拒绝。
 
 主机规则是 `kind: "network"`、`tool_name: "*"`、不带方法的记录（`host`、`port`，0 表示任意端口，`host_match: exact | subdomains`，`allow_private`）。配置文件可写 `network(example.com)`、`network(*.example.com)`、`network(example.com:8443)`；带 `allow_private` 的规则用结构化记录书写。同一条规则对 Shell 出口、`web_fetch`、`http_request` 生效；HTTP 工具原有的“方法 + 源/路径”规则不授权 Shell，因为代理看不到方法。权限文件仍为版本 2，新字段只出现在主机规则里，旧版本 Wright 读到这类记录会报错而不是误读。

@@ -32,6 +32,7 @@ class PermissionSubject:
     publication: Publication | None = None
     # A hook that judged this call: "allow" or "ask", and why.
     hook_answer: tuple[str, str] = ("", "")
+    user_links: Callable[[], tuple[str, ...]] = tuple
 
 
 @dataclass(frozen=True)

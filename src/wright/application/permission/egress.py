@@ -27,6 +27,7 @@ from ...domain.policy.permission.types import (
     PermissionPrompt,
     PermissionResponse,
 )
+from ...domain.policy.permission.user_links import code_hosts_of
 from .review import Review
 
 Approve = Callable[[PermissionRequest], PermissionResponse]
@@ -80,11 +81,13 @@ class ShellEgressPolicy:
         tool_call: ToolCall | None = None,
         network_policy: Callable[[], str] = lambda: "ask",
         package_registries: Callable[[], bool] = lambda: False,
+        user_links: Callable[[], tuple[str, ...]] = tuple,
     ):
         """``rules`` returns (settings, session rules, access scope) as of now."""
         self._grant = grant
         self._network_policy = network_policy
         self._package_registries = package_registries
+        self._user_links = user_links
         self._rules = rules
         self._approve = approve
         self._commit = commit
@@ -122,7 +125,8 @@ class ShellEgressPolicy:
         settings, session_rules, _ = self._rules()
         decision = decide_egress(host, port, private=private, settings=settings, session_rules=session_rules,
                                  all_public=self._grant.network_enabled or policy == "allow",
-                                 package_registries=self._package_registries())
+                                 package_registries=self._package_registries(),
+                                 code_hosts=code_hosts_of(self._user_links()))
         if decision.verdict != "deny" and (host, port, private) in self._once:
             return EgressDecision("allow", "permission.network_host_once")
         return decision
