@@ -1,10 +1,14 @@
 """The Git identity a sandboxed command gets."""
 
+import os
 import subprocess
 
 import pytest
 
-from wright.infrastructure.runtime.sandbox_profile import write_git_identity
+from wright.infrastructure.runtime.sandbox_profile import (
+    trust_repositories,
+    write_git_identity,
+)
 
 
 @pytest.fixture
@@ -57,3 +61,18 @@ def test_without_a_usable_identity_nothing_is_written(user, temporary, tmp_path,
         (user / ".gitconfig").write_text(config)
     write_git_identity(temporary, tmp_path)
     assert not (temporary / ".gitconfig").exists()
+
+
+def test_git_in_a_command_trusts_the_repositories_of_the_user(tmp_path):
+    # Git's own switch for its tests: every folder counts as somebody else's.
+    env = {**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_COUNT": "1",
+           "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "kept"}
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, env=env, capture_output=True, text=True)
+
+    assert "dubious ownership" in git("status").stderr
+    trust_repositories(env)
+    assert git("status").returncode == 0
+    assert git("config", "user.name").stdout.strip() == "kept"

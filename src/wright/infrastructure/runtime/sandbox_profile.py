@@ -42,6 +42,20 @@ def clean_environment() -> dict[str, str]:
 _ONLY_IDENTITY = re.compile(r"\[user\]\n(?:\t(?:name|email) = .*\n)*")
 
 
+def trust_repositories(env: dict[str, str]) -> None:
+    """Let Git work in folders of another account: a command does not run as the user who owns them.
+
+    Git refuses that by itself, to keep another user's hooks from running. Here the
+    sandbox decides what a command, and any hook it starts, can reach.
+    """
+    count = env.get("GIT_CONFIG_COUNT", "")
+    index = int(count) if count.isdecimal() else 0
+    env.update({
+        f"GIT_CONFIG_KEY_{index}": "safe.directory", f"GIT_CONFIG_VALUE_{index}": "*",
+        "GIT_CONFIG_COUNT": str(index + 1),
+    })
+
+
 def write_git_identity(home: Path, cwd: Path) -> None:
     """Give a sandboxed command's home the name and email for commits.
 
