@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -509,6 +510,8 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
     root, extra, outside = (tmp_path / name for name in ("root", "extra", "outside"))
     for directory in (root, extra, outside):
         directory.mkdir()
+    if SHELL_READS_OPENLY:
+        outside = Path("/var/tmp/wright-outside")  # on Linux commands do not see the /tmp that holds tmp_path
     protected = root / "permissions.json"
     monkeypatch.setenv("WRIGHT_PERMISSION_CONFIG", str(protected))
     backend = LocalExecutionBackend(root, lambda: root)
