@@ -146,6 +146,12 @@
 - 什么时候做：下次改出口检查时，把以 `/init` 开头的消息算作用户要求
 - 相关：`src/wright/domain/policy/memory/egress.py`、`src/wright/resources/skills/init/SKILL.md`
 
+### 出口检查会把写 `/tmp` 的普通命令当成泄露隐私
+
+- 现状：`printf … > /tmp/x.txt && cargo run -- /tmp/x.txt` 被拦下，理由是某条记忆里出现过 `/tmp`。脚本模式里直接被拒，模型只能绕开。两个问题：`/tmp` 这样的常见路径不该算个人信息；只写本机文件的命令也没有把内容发到外面
+- 为什么没做：出口检查属于记忆系统，由负责记忆的一方改
+- 什么时候做：下次改出口检查时优先处理，它会拦住日常命令
+
 ## 插件
 
 ### Claude Code 钩子还有几种不支持
