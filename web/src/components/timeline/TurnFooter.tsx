@@ -35,11 +35,13 @@ export function TurnFooter({
   /** Opens what was sent to the model in this turn. */
   onViewRequests?: () => void;
 }) {
+  const tr = useT();
+  const suggestions = summary.ended === "interrupted" && latest ? [tr("web.turn.continue")] : summary.suggestions;
   return <div className={`turn-footer-block${latest ? " latest" : ""}${enter ? " enter" : ""}`}>
     {summary.fileChanges && <FileSummary files={summary.fileChanges}
       additions={summary.additions} deletions={summary.deletions} onViewChanges={onViewChanges} />}
-    {Boolean(summary.suggestions?.length) && onSuggest && <div className="followups">
-      {summary.suggestions!.slice(0, 4).map((text) => <button type="button" key={text} className="fu" onClick={() => onSuggest(text)}>
+    {Boolean(suggestions?.length) && onSuggest && <div className="followups">
+      {suggestions!.slice(0, 4).map((text) => <button type="button" key={text} className="fu" onClick={() => onSuggest(text)}>
         <Sparkle className="ic" size={13} aria-hidden="true" />{text}
       </button>)}
     </div>}
@@ -105,8 +107,7 @@ function Outcome({ ended }: { ended: TurnSummary["ended"] }) {
   if (ended === "done") {
     return <><span className="ok"><FootIcon name="check" size={13} stroke={2.4} /></span><span>{tr("web.turn.done")}</span></>;
   }
-  const cancelled = ended === "cancelled";
-  return <><span className="warn"><FootIcon name="alert" size={13} /></span><span>{tr(cancelled ? "web.turn_cancelled" : "web.turn_failed")}</span></>;
+  return <><span className="warn"><FootIcon name="alert" size={13} /></span><span>{tr(`web.turn_${ended}`)}</span></>;
 }
 
 function FootIcon({ name, size = 16, stroke = 1.8 }: { name: keyof typeof ICONS; size?: number; stroke?: number }) {

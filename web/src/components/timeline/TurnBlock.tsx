@@ -83,7 +83,8 @@ function TurnSegment({ segment, narration, turn }: { segment: Segment; narration
   const item = segment.item;
   if (item.kind === "text") return <TurnReply item={item} narration={narration} turn={turn} />;
   if (item.kind === "status") {
-    if (!item.text && turn.summary?.ended === item.status) return null;
+    // The line below the turn says how it ended; Wright's exit has nothing to add to that.
+    if ((!item.text || item.status === "interrupted") && turn.summary?.ended === item.status) return null;
     return <TurnOutcome status={item.status} enter={entering(item.id)}
       detail={present(item.code, item.params, item.text ?? "")} />;
   }

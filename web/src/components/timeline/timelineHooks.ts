@@ -34,6 +34,8 @@ const JUMP_FROM = 160;
 /** Close to the end the way back is short, and the button would cover the answers of a card there. */
 const nearEnd = (node: HTMLElement) => node.scrollHeight - node.scrollTop - node.clientHeight < JUMP_FROM;
 
+const sizeOf = (node: HTMLElement) => `${node.clientWidth}x${node.clientHeight}`;
+
 /**
  * Keeps the conversation pinned to the bottom while new output arrives, until
  * the reader scrolls up or jumps elsewhere. A change in any `growth` value
@@ -46,6 +48,7 @@ export function useStickyScroll(
   const stick = useRef(true);
   const [stuck, setStuck] = useState(true);
   const lastTop = useRef(0);
+  const lastSize = useRef("");
   // Content that gets shorter moves the view up as well. Noting where it ended
   // up keeps the scroll event of that from counting as the reader's.
   const pin = useCallback(() => {
@@ -53,6 +56,7 @@ export function useStickyScroll(
     if (!node) return;
     node.scrollTo?.({ top: node.scrollHeight });
     lastTop.current = node.scrollTop;
+    lastSize.current = sizeOf(node);
   }, [scroller]);
   useLayoutEffect(() => {
     if (!restore || !scroller.current) return;
@@ -69,6 +73,13 @@ export function useStickyScroll(
   const onScroll = () => {
     const node = scroller.current;
     if (!node) return;
+    // A resized window lays the text out anew and the browser moves the view, which is not the reader either.
+    const relaid = lastSize.current !== "" && lastSize.current !== sizeOf(node);
+    lastSize.current = sizeOf(node);
+    if (relaid && stick.current) {
+      pin();
+      return;
+    }
     const near = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     // Content can grow between a programmatic scroll and its event; only an
     // upward move means the reader left the bottom.

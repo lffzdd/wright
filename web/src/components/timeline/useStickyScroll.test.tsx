@@ -3,9 +3,9 @@ import { useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useStickyScroll } from "./timelineHooks";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { VIEW = 400; cleanup(); vi.unstubAllGlobals(); });
 
-const VIEW = 400;
+let VIEW = 400;
 let resized: () => void = () => undefined;
 
 function Box() {
@@ -59,6 +59,18 @@ it("stops following when the reader scrolls up", () => {
   box.move(200);
   fireEvent.scroll(box.node);
   expect(box.node.dataset.stuck).toBe("false");
+});
+
+it("keeps following when the window is resized and the browser moves the view", () => {
+  const box = setup();
+  VIEW = 500;
+  box.height(1600);
+  box.move(300);
+  // The scroll event of the new layout comes before the resize is reported.
+  fireEvent.scroll(box.node);
+  act(() => resized());
+  expect(box.node.dataset.stuck).toBe("true");
+  expect(box.top()).toBe(1100);
 });
 
 it("offers the way back only from further up, and once new output makes it far", () => {

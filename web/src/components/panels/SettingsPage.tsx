@@ -174,7 +174,7 @@ export function SettingsPage({
   >
     <div ref={body} className="settings-content set-body">
       <StatusBar loadError={runtime.error} warnings={runtime.view?.warnings ?? []}
-        locked={lockedSettings(runtime.view?.settings)} />
+        locked={lockedSettings(runtime.view?.settings, visible.flatMap((group) => group.items))} />
       {visible.length === 0 && <div className="settings-no-match set-empty">
         <Icon name="search" size={28} strokeWidth={1.4} />
         <b>{query ? tr("web.settings.no_match", { query }) : tr("web.settings.empty_title")}</b>
@@ -213,8 +213,10 @@ function SettingsCard({ group, items }: { group: string; items: Entry[] }) {
   </div>;
 }
 
-function lockedSettings(settings: RuntimeSetting[] | undefined): RuntimeSetting[] {
-  return (settings ?? []).filter((item) => item.env_override);
+/** The locked ones among the rows on screen. */
+function lockedSettings(settings: RuntimeSetting[] | undefined, shown: Entry[]): RuntimeSetting[] {
+  const ids = new Set(shown.map((entry) => entry.id));
+  return (settings ?? []).filter((item) => item.env_override && ids.has(item.key));
 }
 
 /** Save state, load errors, and which keys the environment decides. */

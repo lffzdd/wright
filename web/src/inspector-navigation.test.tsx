@@ -5,7 +5,7 @@ import App from "./App";
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
 
-function boot(compact: boolean, permission = false, changedFile = false) {
+function boot(compact: boolean, permission = false, changedFile = false, timeline: unknown[] = []) {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: compact, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   const session = { session_id: "history", user_goal: "Review task", active: permission, status: permission ? "waiting_for_input" : "closed", execution_root: "/tmp/demo" };
   const calls: Array<{ path: string; init?: RequestInit }> = [];
@@ -36,7 +36,7 @@ function boot(compact: boolean, permission = false, changedFile = false) {
         changes: [{ path: "a.txt", status: "M", additions: 1, deletions: 1 }], revision: "r1", baseline: "HEAD", git: true,
       };
     }
-    if (path.includes("/preview")) return { session, history: [], timeline: [], usage: {} };
+    if (path.includes("/preview")) return { session, history: [], timeline, usage: {} };
     if (path.endsWith("/snapshot")) return snapshot;
     if (path.startsWith("/api/v1/sessions?")) return [session];
     return { changes: [], skills: [], rules: [], entries: [] };
@@ -221,4 +221,15 @@ it("opens memory for a history task's workspace and returns to the task from the
   fireEvent.click(screen.getByRole("button", { name: /Review task/ }));
   expect(await screen.findByRole("heading", { name: "Review task" })).toBeTruthy();
   expect(screen.queryByRole("heading", { level: 1, name: "Memory" })).toBeNull();
+});
+
+it("puts a suggestion into the message box with the cursor there, ready to send", async () => {
+  boot(false, false, false, [
+    { id: "u", kind: "text", role: "user", text: "Build it", turn_id: "t" },
+    { id: "end", kind: "status", status: "interrupted", text: "stopped", turn_id: "t" },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Wright" });
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  expect(box.value).toBe("Continue");
 });

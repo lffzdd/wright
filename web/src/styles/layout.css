@@ -137,6 +137,8 @@
 /* Header: project / title, quiet status, branch chip. */
 .head-crumb { flex: 0 20 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 13.5px; }
 .head-sep { color: var(--text-muted); opacity: .6; }
+/* No room for the project's name on a phone: the title keeps the space, without a stray slash. */
+@media (max-width: 600px) { .head-crumb, .head-sep { display: none; } }
 
 /* ── .crumbs ── */
 .conversation-head.topbar .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }

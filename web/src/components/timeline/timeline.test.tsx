@@ -938,3 +938,17 @@ it("marks a turn that Wright's exit cut off in the plain history", () => {
   expect(container.textContent).toContain("This turn was interrupted when Wright stopped.");
   expect(container.textContent).toContain("half of");
 });
+
+it("says once that Wright's exit cut the turn off, and offers to go on", () => {
+  let state = emit(fresh(), "turn.started", { prompt: "go" });
+  state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "make" } });
+  state = emit(state, "tool.finished", { call_id: "c", ok: true, data: { returncode: 0 } });
+  state = emit(state, "turn.failed", { status: "interrupted", error: "Wright stopped before this run finished" });
+  const suggest = vi.fn();
+  const { container } = render(<Timeline state={state} onSuggest={suggest} />);
+  expect(screen.getAllByText("This turn was interrupted when Wright stopped.")).toHaveLength(1);
+  expect(container.textContent).not.toContain("failed");
+  expect(container.textContent).not.toContain("before this run finished");
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(suggest).toHaveBeenCalledWith("Continue");
+});

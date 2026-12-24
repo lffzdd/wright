@@ -314,10 +314,10 @@ export default function App() {
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions}
             onViewChanges={() => showInspectorTab("changes")}
-            onSuggest={(text) => updateDraft(state.session.session_id, (current) => ({ ...current, prompt: text }))}
+            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
           >
           {(jump) => <>
-          {browsing === "preview" && <p className="hint conversation-footnote">{state.session.recoverable === false ? tr("web.history_unavailable") : tr("web.history_view")}</p>}
+          {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
           {browsing === "live" && state.pending_interactions.length > 0 && (
             <InteractionDock
               sessionId={state.session.session_id}

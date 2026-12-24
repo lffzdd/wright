@@ -30,7 +30,7 @@ function statusClassOf(state: ViewState): string {
   if (execution === "queued" || execution === "cancelling") return execution;
   // How the turn before it ended says nothing about the one that runs.
   if (execution === "running") return "running";
-  if (execution === "failed" || agent === "failed" || agent === "interrupted") return "failed";
+  if (execution === "failed" || agent === "failed") return "failed";
   if (execution === "cancelled" || agent === "cancelled") return "cancelled";
   if (execution === "completed" || agent === "completed") return "completed";
   return "";

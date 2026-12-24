@@ -225,11 +225,14 @@ describe("SettingsPage rows", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ turn_steps: "expand" }));
   });
 
-  it("locks keys the environment sets and lists them once at the top", async () => {
+  it("locks keys the environment sets and lists them at the top of their section", async () => {
     const locked = { value: "env-model", source: "env" as const, env_override: true, env_set: "OPENAI_MODEL" };
     stubServer({ settings: [view({ "llm.model": locked })] });
     page("ws");
+    openSection("Models");
     expect(await screen.findByText("Locked by environment variables: 1")).toBeTruthy();
+    openSection("Appearance");
+    expect(screen.queryByText(/Locked by environment/)).toBeNull();
     openSection("Models");
     expect(screen.getByText(/Set by OPENAI_MODEL in the environment\. Unset it/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Main model" }) as HTMLButtonElement).disabled).toBe(true);

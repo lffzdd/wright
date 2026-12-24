@@ -23,7 +23,7 @@ const HistoryTurnBlock = memo(function HistoryTurnBlock({ turn, index, sessionId
       {turn.tools?.map((tool) => toolCardFromState(tool, sessionId))}
       {turn.status === "failed" && <p className="form-error">{tr("web.turn_failed")}</p>}
       {turn.status === "cancelled" && <p className="form-error">{tr("web.turn_cancelled")}</p>}
-      {turn.status === "interrupted" && <p className="form-error">{tr("web.turn_interrupted")}</p>}
+      {turn.status === "interrupted" && <p className="empty-small">{tr("web.turn_interrupted")}</p>}
       <HistoryReply turn={turn} />
     </div>
   </Fragment>;
