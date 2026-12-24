@@ -47,7 +47,7 @@ def leave(terminal) -> None:
     else:
         terminal.type("\x03")
         terminal.type("\x03")
-    assert terminal.process.wait(20) == 0
+    assert terminal.process.wait(20) == 0, terminal.output
 
 
 @pytest.mark.parametrize(("owner_ui", "guest_ui"), [("cli", "cli"), ("cli", "tui"), ("tui", "cli"), ("tui", "tui")])

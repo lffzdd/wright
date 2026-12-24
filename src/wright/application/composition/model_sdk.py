@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import threading
 from pathlib import Path
 
@@ -15,6 +16,7 @@ logger = get_logger(__name__)
 
 # Long enough for the first screen or page, which would otherwise share the interpreter with the import.
 _DELAY_SECONDS = 1.0
+_LONGEST_LOAD_SECONDS = 10.0
 
 
 def preload_model_sdk(
@@ -37,7 +39,14 @@ def preload_model_sdk(
     timer.name = "wright-model-sdk"
     timer.daemon = True
     timer.start()
+    atexit.register(_finish, timer)
     return timer
+
+
+def _finish(timer: threading.Timer) -> None:
+    """Python ends the threads that are left when it exits. Inside a native extension that aborts the process."""
+    timer.cancel()
+    timer.join(_LONGEST_LOAD_SECONDS)
 
 
 __all__ = ["preload_model_sdk"]
