@@ -221,8 +221,14 @@ async def test_the_answers_to_an_approval_are_always_on_screen(size, locale):
             assert "    line 0" in shown  # the indentation of code is kept
 
 
+@pytest.fixture
+def long_typing_pause(monkeypatch):
+    """However slow the machine, no key counts as pressed after a pause until the test says so."""
+    monkeypatch.setattr("wright.interfaces.tui.modals._TYPING_PAUSE", 600)
+
+
 @pytest.mark.anyio
-async def test_typing_into_a_sudden_approval_does_not_approve_it():
+async def test_typing_into_a_sudden_approval_does_not_approve_it(long_typing_pause):
     app = _Approval()
     async with app.run_test() as pilot:
         modal = app.ask()
@@ -230,14 +236,38 @@ async def test_typing_into_a_sudden_approval_does_not_approve_it():
         await pilot.press("o", "k", "enter")
         await pilot.pause()
         assert app.answers == []
-        modal._last_key -= 1  # a pause, as in reading the request
+        modal._last_key -= 600  # a pause, as in reading the request
         await pilot.press("enter")
         await pilot.pause()
         assert app.answers == ["allow_once"]
 
 
 @pytest.mark.anyio
-async def test_a_number_answers_an_approval_that_was_seen():
+@pytest.mark.parametrize("key", ["down", "tab"])
+async def test_enter_right_after_moving_to_an_answer_is_an_answer(key, long_typing_pause):
+    app = _Approval()
+    async with app.run_test() as pilot:
+        app.ask()
+        await pilot.pause()
+        await pilot.press(key, "enter")
+        await _until(pilot, lambda: app.answers == ["allow_session_rule"])
+
+
+@pytest.mark.anyio
+async def test_the_typing_pause_starts_when_the_approval_appears(long_typing_pause):
+    app = _Approval()
+    async with app.run_test() as pilot:
+        modal = PermissionModal(tool_name="write", subject="a.py", choices=CHOICES)
+        modal._last_key -= 600  # it was made long before it could be drawn
+        app.push_screen(modal, app.answers.append)
+        await pilot.pause()
+        await pilot.press("4", "enter")
+        await pilot.pause()
+        assert app.answers == []
+
+
+@pytest.mark.anyio
+async def test_a_number_answers_an_approval_that_was_seen(long_typing_pause):
     app = _Approval()
     async with app.run_test() as pilot:
         modal = app.ask()
@@ -245,7 +275,7 @@ async def test_a_number_answers_an_approval_that_was_seen():
         await pilot.press("4")
         await pilot.pause()
         assert app.answers == []  # it may belong to a message being typed
-        modal._last_key -= 1
+        modal._last_key -= 600
         await pilot.press("5")
         await _until(pilot, lambda: app.focused.id == "choice-allow_user_rule")
         assert app.answers == []

@@ -43,8 +43,8 @@ class ChoiceButton(Button):
 class PermissionModal(ModalScreen[str]):
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("escape", "deny", "Deny", show=False),
-        Binding("up", "app.focus_previous", show=False, priority=True),
-        Binding("down", "app.focus_next", show=False, priority=True),
+        Binding("up,shift+tab", "move(-1)", show=False, priority=True),
+        Binding("down,tab", "move(1)", show=False, priority=True),
         Binding("pageup", "scroll_details(-1)", show=False, priority=True),
         Binding("pagedown", "scroll_details(1)", show=False, priority=True),
     ]
@@ -92,6 +92,7 @@ class PermissionModal(ModalScreen[str]):
         return ChoiceButton(Content(text), id=f"choice-{ident}", compact=True, classes="deny" if ident == "deny" else "")
 
     def on_mount(self) -> None:
+        self._last_key = time.monotonic()  # nobody could read it before this
         self._fit(self.app.size.height)
 
     def _show_more(self) -> None:
@@ -124,9 +125,7 @@ class PermissionModal(ModalScreen[str]):
     async def on_event(self, event: Event) -> None:
         if isinstance(event, Key):
             now = time.monotonic()
-            if event.key in {"up", "down", "tab", "shift+tab"}:
-                self._seen = True
-            elif event.key == "enter" and not self._seen and now - self._last_key < _TYPING_PAUSE:
+            if event.key == "enter" and not self._seen and now - self._last_key < _TYPING_PAUSE:
                 self._last_key = now
                 return
             elif event.key.isdecimal():
@@ -145,6 +144,14 @@ class PermissionModal(ModalScreen[str]):
             self._show_more()
         elif ident.startswith("choice-"):
             self.dismiss(ident.removeprefix("choice-") or "deny")
+
+    def action_move(self, step: int) -> None:
+        # Priority keys never reach ``on_event``, so the move is noted here.
+        self._seen = True
+        if step > 0:
+            self.focus_next()
+        else:
+            self.focus_previous()
 
     def action_scroll_details(self, pages: int) -> None:
         details = self.query_one(".dialog-details")
