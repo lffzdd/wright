@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 
+import pytest
+
 from tests.permission_helpers import authorize_directory
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -273,6 +275,56 @@ def test_edit_file_not_found_reports_whitespace_mismatch(tmp_path):
     assert result.data["whitespace_differs"] is True
     assert result.data["occurrences"][0]["line"] == 1
     assert "1|hello world" in result.data["occurrences"][0]["preview"]
+
+
+_CODE = """import a
+
+const check = (value) => {
+\tif (value < 0) {
+\t\tthrow new Error(`Expected \\`value\\`, got ${value}`);
+\t}
+};
+
+const other = (value) => {
+\treturn value;
+};
+"""
+
+
+@pytest.mark.parametrize(("wrong", "line"), [
+    (("\\`", "\\\\`"), 5),  # an escape too many, as models write them
+    (("\t\t", "    "), 5),
+    (("value < 0", "value <= 0"), 4),
+])
+def test_a_failed_edit_shows_the_nearest_text_and_what_differs(tmp_path, wrong, line):
+    (tmp_path / "a.ts").write_text(_CODE, encoding="utf-8", newline="")
+    asked = "\n".join(_CODE.splitlines()[2:7]).replace(*wrong)
+    data = edit_file("a.ts", edits=[
+        {"old_text": "import a\n", "new_text": ""}, {"old_text": asked, "new_text": ""},
+    ], runtime=_runtime(tmp_path)).data
+    assert data["edit_index"] == 1
+    closest = data["closest"]
+    assert (closest["start_line"], closest["end_line"]) == (3, 7)
+    assert closest["first_difference"]["line"] == line
+    assert closest["first_difference"]["file"] == _CODE.splitlines()[line - 1]
+    assert closest["first_difference"]["old_text"] == asked.splitlines()[line - 3]
+    assert "7|};" in closest["text"]
+
+
+def test_one_mistyped_line_is_found_and_unrelated_text_is_not(tmp_path):
+    (tmp_path / "a.ts").write_text(_CODE, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    assert edit_file("a.ts", "const chekc = (value) => {", "", runtime=runtime).data["closest"]["start_line"] == 3
+    assert "closest" not in edit_file("a.ts", "SELECT name FROM people", "", runtime=runtime).data
+
+
+def test_an_edit_whose_text_an_earlier_one_replaced_says_so(tmp_path):
+    (tmp_path / "a.txt").write_text("one two\n", encoding="utf-8", newline="")
+    result = edit_file("a.txt", edits=[
+        {"old_text": "one", "new_text": "1"}, {"old_text": "one two", "new_text": "x"},
+    ], runtime=_runtime(tmp_path))
+    assert "earlier edit" in str(result)
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "one two\n"
 
 
 def test_edit_file_caps_ambiguous_previews(tmp_path):

@@ -10,6 +10,7 @@ from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
+from .closest import closest_text
 from .common import (
     _EDIT_OCCURRENCE_LIMIT,
     _EDIT_PREVIEW_LINE_CHARS,
@@ -143,7 +144,16 @@ def _apply_edits(
             data = _not_found_data(updated, old)
             if batched:
                 data["edit_index"] = index
-            hint = f"; {_NOTEBOOK_HINT}" if is_notebook else ""
+            if is_notebook:
+                hint = f"; {_NOTEBOOK_HINT}"
+            elif old in content:
+                hint = "; an earlier edit of this call had already changed it"
+            else:
+                # Of the file as it is, not as the edits before this one would leave it.
+                closest = None if data["occurrences"] else closest_text(content, old)
+                hint = "; data.closest is the nearest text in the file" if closest else ""
+                if closest:
+                    data["closest"] = closest
             return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
         if count > 1 and not every:
             data = _ambiguous_data(updated, old, count)
@@ -235,8 +245,8 @@ edit_file_tool = Tool(
     description=(
         "Replace exact text in an existing file. old_text must occur exactly once "
         "unless replace_all is true, and must not include the N| prefixes from "
-        "read. The text may come from read or from a search result. Failed matches return nearby file context in "
-        "data.occurrences so you can widen old_text or re-read. For several changes "
+        "read. The text may come from read or from a search result. A failed match returns the places it could mean in "
+        "data.occurrences, or the nearest text in data.closest: correct old_text from it. For several changes "
         "to one file, pass edits (applied in order, all or nothing) instead of "
         "old_text/new_text. new_errors in the result lists errors this edit caused, also in other "
         "files: fix them, unless a later edit will. Prefer this for in-place edits. Use write to create a "
