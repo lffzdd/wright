@@ -90,10 +90,14 @@ class _Capture(dict[str, dict[str, Any]]):
 _INSTALLED_FOLDERS = frozenset({"node_modules", "__pycache__", ".venv"})
 
 
-def _outside_environments(paths: set[str]) -> set[str]:
-    """``paths`` without those in a Python virtual environment, whatever its folder is called."""
-    environments = tuple(path[:-len("pyvenv.cfg")] for path in paths if path.endswith("/pyvenv.cfg"))
-    return {path for path in paths if not path.startswith(environments)} if environments else paths
+# A file that marks its folder as a virtual environment, or as output that can be
+# made again: Cargo's target and the caches of many tools carry the second one.
+_FOLDER_MARKS = ("pyvenv.cfg", "CACHEDIR.TAG")
+
+
+def _without_marked_folders(paths: set[str]) -> set[str]:
+    marked = tuple(path[:-len(mark)] for path in paths for mark in _FOLDER_MARKS if path.endswith(f"/{mark}"))
+    return {path for path in paths if not path.startswith(marked)} if marked else paths
 
 
 class SessionChangeJournal:
@@ -638,12 +642,13 @@ class SessionChangeJournal:
         result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard",
                                             *(f"--exclude={name}/" for name in _INSTALLED_FOLDERS), "-z"), capture_output=True, check=False)
         if result.returncode == 0:
-            paths = _outside_environments(set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0"))))
+            paths = _without_marked_folders(set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0"))))
         else:
             paths = set()
             for directory, folders, files in os.walk(self.execution_root, followlinks=False):
                 folders[:] = [name for name in folders if name not in _INSTALLED_FOLDERS | {".git", ".wright"}
-                              and not (Path(directory) / name / "pyvenv.cfg").exists() and not (Path(directory) / name).is_symlink()]
+                              and not any((Path(directory) / name / mark).exists() for mark in _FOLDER_MARKS)
+                              and not (Path(directory) / name).is_symlink()]
                 paths.update((Path(directory) / name).relative_to(self.execution_root).as_posix() for name in files)
         state = self._load()
         paths.update(state.get("baseline", {}))

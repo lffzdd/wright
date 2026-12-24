@@ -193,7 +193,7 @@ def test_what_a_package_manager_installs_is_not_a_change(journal, repository):
 
     def install():
         for path in ("node_modules/ms/index.js", "web/node_modules/ms/index.js", "sub/__pycache__/a.pyc", ".venv/bin/python",
-                     "tools/env/pyvenv.cfg", "tools/env/lib/flask.py", "tools/environment.py", "package.json"):
+                     "tools/env/pyvenv.cfg", "tools/env/lib/flask.py", "target/CACHEDIR.TAG", "target/debug/app.d", "tools/environment.py", "package.json"):
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text("installed\n")
 
