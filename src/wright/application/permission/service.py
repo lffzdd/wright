@@ -411,8 +411,13 @@ class PermissionService:
         self._notify(session)
         return token
 
-    def execution_guard(self, session, baseline: PermissionSnapshot, grant=None):
-        """Permit additions; removals and hard-policy changes invalidate live work."""
+    def execution_guard(self, session, baseline: PermissionSnapshot, grant=None, *, started: bool = True):
+        """Permit additions; removals and hard-policy changes invalidate live work.
+
+        A stricter mode is about what comes next, so work that has ``started``
+        goes on, except in Plan and Ask, where nothing may change. So does what
+        a person approved. What only the earlier mode let through does not start.
+        """
 
         execution_mode = session.execution_mode
 
@@ -423,10 +428,7 @@ class PermissionService:
             for name in ("deny", "ask"):
                 if getattr(current.settings, name) != getattr(baseline.settings, name):
                     raise PermissionConflict("Authorization restrictions changed")
-            if (current.mode, current.interaction_mode) != (
-                baseline.mode,
-                baseline.interaction_mode,
-            ):
+            if current.interaction_mode != baseline.interaction_mode or not _mode_allows(current.mode, baseline.mode, started):
                 raise PermissionConflict("Permission mode changed")
             if current.scope.protected != baseline.scope.protected:
                 raise PermissionConflict("Protected boundaries changed")
@@ -470,7 +472,7 @@ class PermissionService:
             handler = template.approval_handler
             binder = getattr(handler, "with_validator", None)
             if callable(binder):
-                handler = binder(lambda: self.validate(session, snapshot.version))
+                handler = binder(self.execution_guard(session, snapshot))
             leaves_sandbox = _leaves_sandbox(session, tool_call)
             if leaves_sandbox:
                 tool_call = _without_network_request(tool_call)  # there is no proxy to ask for
@@ -493,9 +495,9 @@ class PermissionService:
             return AuthorizedInvocation(resolution, snapshot, scope)
         with self._repository.transaction(), (session.authorization.locked_lineage() if session is not None else nullcontext()):
             if snapshot is not None:
-                self.validate(session, snapshot.version)
+                self.execution_guard(session, snapshot, started=resolution.source == "approval")()
                 if resolution.changes != AuthorizationChange():
-                    self.commit(resolution.changes, session, expected_version=snapshot.version)
+                    self.commit(resolution.changes, session, expected_version=self.snapshot(session).version)
                 snapshot = self.snapshot(session)
             elif resolution.changes != AuthorizationChange():
                 raise PermissionError("Remembered authorization requires a session")
@@ -589,6 +591,16 @@ class PermissionService:
             return invocation.execution.read_bytes(backend.resolve_path(str(path)), limit=max_bytes)
         finally:
             invocation.execution.close()
+
+
+_MODE_FREEDOM = {"plan": 0, "default": 1, "acceptEdits": 2, "auto": 3, "bypass": 4}
+
+
+def _mode_allows(current: str, baseline: str, started: bool) -> bool:
+    """Whether work decided under ``baseline`` holds in the mode ``current``."""
+    if current == baseline:
+        return True
+    return current != "plan" if started else _MODE_FREEDOM[current] >= _MODE_FREEDOM[baseline]
 
 
 def _shell_depends_on(rule: PermissionRule, grant) -> bool:

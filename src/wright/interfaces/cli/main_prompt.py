@@ -46,6 +46,7 @@ def _marker_at_cursor() -> int:
 
 def main_prompt(
     prompts: PromptHistory | None, images: PastedImages | None = None, texts: PastedTexts | None = None,
+    step_mode: Callable[[], None] | None = None,
 ) -> PromptSession[str]:
     keys = KeyBindings()
     pasted = images if images is not None else PastedImages()
@@ -113,6 +114,11 @@ def main_prompt(
     @keys.add("backspace", filter=Condition(lambda: bool(_marker_at_cursor())) & ~is_searching)
     def _delete_marker(event: KeyPressEvent) -> None:
         event.current_buffer.delete_before_cursor(_marker_at_cursor())
+
+    if step_mode is not None:
+        @keys.add("s-tab", filter=~is_searching)
+        async def _step_mode(_event: KeyPressEvent) -> None:
+            await run_in_terminal(step_mode, in_executor=True)
 
     @keys.add("c-g", filter=~is_searching)
     async def _edit(event: KeyPressEvent) -> None:

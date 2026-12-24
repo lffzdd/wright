@@ -21,7 +21,6 @@ def tui_slash_commands() -> tuple[SlashCommand, ...]:
     return (
         *session_commands(),
         SlashCommand("/language", t("tui.command.language"), "/language [en|zh-CN]"),
-        SlashCommand("/clear", t("tui.command.clear"), "/clear"),
     )
 
 

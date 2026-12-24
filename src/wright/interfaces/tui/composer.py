@@ -50,6 +50,12 @@ class MultilineComposer(TextArea):
     class SlashDismissed(Message):
         pass
 
+    class EscapePressed(Message):
+        pass
+
+    class ModeStepped(Message):
+        """Shift+Tab, which the app turns into the next mode."""
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(show_line_numbers=False, **kwargs)
         self.images = PastedImages()
@@ -204,6 +210,11 @@ class MultilineComposer(TextArea):
                 event.stop()
                 self.post_message(self.SlashDismissed())
                 return
+        if event.key in {"escape", "shift+tab"}:
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.EscapePressed() if event.key == "escape" else self.ModeStepped())
+            return
         if event.key in {"up", "down"} and self._leaves_text(event.key):
             if self._recall(-1 if event.key == "up" else 1):
                 event.prevent_default()

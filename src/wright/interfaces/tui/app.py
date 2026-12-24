@@ -17,6 +17,7 @@ from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
+from textual.timer import Timer
 from textual.widgets import Static
 
 from ...application.composition.model_sdk import preload_model_sdk
@@ -30,6 +31,7 @@ from ...application.composition.terminal_input import (
 from ...application.session.controls import (
     ControlAction,
     apply_control,
+    cycle_mode,
     interpret_control,
     rewind_to,
     unknown_command,
@@ -112,6 +114,8 @@ from .view_models import ToolView
 logger = get_logger(__name__)
 
 _QUIT_SECONDS = 2.0
+_ESCAPE_SECONDS = 1.5
+_MODE_HINT_SECONDS = 5.0
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
@@ -188,6 +192,10 @@ class WrightTUI(App):
         # Documents added to sessions that are open but not shown, by session id.
         self._other_documents: dict[str, list[str]] = {}
         self._quit_until = 0.0
+        self._escape_until = 0.0
+        # What Shift+Tab chose, shown for a moment instead of the keys.
+        self._mode_hint: Text | None = None
+        self._mode_hint_timer: Timer | None = None
         # Whether the terminal has the focus. None until it reports a change; some never do.
         self._in_view: bool | None = None
 
@@ -695,9 +703,6 @@ class WrightTUI(App):
         if value == "/language" or value.startswith("/language "):
             self._set_language(value.removeprefix("/language").strip())
             return
-        if value == "/clear":
-            self._transcript().remove_children()
-            return
         assert self.service is not None
         composer = self.query_one("#composer", MultilineComposer)
         if value.startswith("/"):
@@ -1108,6 +1113,46 @@ class WrightTUI(App):
         self.renderer.on_system_notice(t("tui.stopping"))
         self._refresh_status()
 
+    def on_multiline_composer_escape_pressed(self) -> None:
+        self._escape()
+
+    def _escape(self) -> None:
+        """Esc stops the turn. When nothing runs, twice clears the message, or goes back to an earlier one."""
+        if not self.rt.agent_idle.is_set():
+            self.action_stop_turn()
+            return
+        composer = self.query_one("#composer", MultilineComposer)
+        now, written = time.monotonic(), bool(composer.text.strip())
+        if now >= self._escape_until:
+            self._escape_until = now + _ESCAPE_SECONDS
+            if written:
+                self.notify(t("tui.escape_again"), timeout=_ESCAPE_SECONDS)
+            return
+        self._escape_until = 0.0
+        if written:
+            composer.remember(composer.text)
+            composer.clear()
+        elif self.service is not None:
+            self.run_worker(self._rewind(ControlAction("rewind")), group="session-control", exit_on_error=False)
+
+    def on_multiline_composer_mode_stepped(self) -> None:
+        assert self.service is not None
+        try:
+            action, result = cycle_mode(self.service)
+        except SessionServiceError as exc:
+            self.notify(error_text(exc), severity="warning", markup=False)
+            return
+        # Under the message box: a notification would cover what is being typed.
+        self._mode_hint = Text(control_text(action, result, self.service.summary()))
+        if self._mode_hint_timer is not None:
+            self._mode_hint_timer.stop()
+        self._mode_hint_timer = self.set_timer(_MODE_HINT_SECONDS, self._show_keys_hint)
+        self._refresh_status()
+
+    def _show_keys_hint(self) -> None:
+        self._mode_hint = None
+        self._refresh_status()
+
     def action_stop_all(self) -> None:
         if self.service is None:
             return
@@ -1166,7 +1211,11 @@ class WrightTUI(App):
     def on_key(self, event: Key) -> None:
         focused = self.focused
         if focused is not None and getattr(focused, "id", None) == "transcript":
-            if event.key in ("i", "enter"):
+            if event.key == "escape":
+                event.prevent_default()
+                event.stop()
+                self._escape()
+            elif event.key in ("i", "enter"):
                 event.prevent_default()
                 event.stop()
                 try:
@@ -1210,7 +1259,7 @@ class WrightTUI(App):
                 modes = []
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
-            self.query_one("#composer-hint", Static).update(t("tui.hint"))
+            self.query_one("#composer-hint", Static).update(self._mode_hint or t("tui.hint"))
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
             if plan:

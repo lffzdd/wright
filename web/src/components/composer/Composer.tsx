@@ -9,6 +9,7 @@ import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
+import { nextMode } from "./nextMode";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
 import { MenuButton } from "../ui/Menu";
@@ -274,11 +275,9 @@ export function Composer({
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
       }
       if (menu && (menuLoading || menuError) && event.key === "Enter") { event.preventDefault(); return; }
-      // Shift+Tab steps through the interaction modes, as in a terminal agent.
       if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
         event.preventDefault();
-        const next = MODES[(MODES.indexOf(interactionMode as typeof MODES[number]) + 1) % MODES.length];
-        onPolicy({ interaction_mode: next }).catch(
+        onPolicy(nextMode(interactionMode, permissionMode, running)).catch(
           (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
         );
         return;

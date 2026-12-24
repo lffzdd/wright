@@ -47,6 +47,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return mcp_text(result["mcp_servers"])
     if action.name == "allow":
         return _allow_text(result)
+    if action.name == "rename":
+        return t("control.rename.done" if result.get("renamed") else "control.rename", title=result.get("title"))
     if action.name == "environment":
         return t(
             "control.environment", environment=result.get("environment"),

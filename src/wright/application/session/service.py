@@ -1217,60 +1217,61 @@ class SessionService:
         permission_mode: str | None = None,
         execution_mode: str | None = None,
     ) -> dict[str, Any]:
-        """Apply mode changes only while this session is idle.
+        """Change what the session may do.
 
-        An in-flight tool keeps the grant it already received. The new ceiling
-        is used the next time permission is resolved.
+        What runs without asking can change at any time: a tool in flight keeps
+        the grant it received, and the new mode is used the next time permission
+        is resolved. Everything else changes what the turn is about, or where it
+        runs, and waits until the session is idle.
         """
 
         with self._lock:
             self._require_accepting_input()
-            if not self.runtime.agent_idle.is_set() or self._interaction_snapshot():
-                raise SessionServiceError(
-                    "a turn is still executing; change the mode when the session is idle"
-                )
             state = self.runtime.session_state
-            if execution_mode is not None:
-                if self._inherits_execution_mode(state):
-                    raise SessionServiceError(
-                        "child sessions inherit the root execution mode and cannot change it"
-                    )
-                if execution_mode != state.execution_mode and not self.is_evictable():
-                    raise SessionServiceError(
-                        "execution mode requires an idle conversation with no queued work, live commands or child tasks"
-                    )
-            permissions = self.runtime.permissions
-            previous_permission_mode = state.authorization.permission_mode
-            try:
-                permissions.set_modes(
-                    state,
-                    interaction_mode=interaction_mode,
-                    permission_mode=permission_mode,
-                    execution_mode=execution_mode,
+            working = not self.runtime.agent_idle.is_set() or bool(self._interaction_snapshot())
+            if working and (
+                interaction_mode is not None or execution_mode is not None
+                or "plan" in (permission_mode, state.authorization.permission_mode)
+            ):
+                raise coded(
+                    SessionServiceError("a turn is still executing; change the mode when the session is idle"), "error.mode_busy",
                 )
-            except (ValueError, OSError, RuntimeError) as exc:
-                raise SessionServiceError(str(exc)) from exc
-            if permission_mode == "bypass" and previous_permission_mode != "bypass":
-                self._grant_project_auto_network(state)
-            result = {
-                "session_id": state.session_id,
-                "interaction_mode": state.authorization.interaction_mode,
-                "permission_mode": state.authorization.permission_mode,
-                "execution_mode": state.execution_mode,
-                "effective": "next permission resolution",
-            }
-            return result
+            if not working:
+                if execution_mode is not None:
+                    if self._inherits_execution_mode(state):
+                        raise SessionServiceError(
+                            "child sessions inherit the root execution mode and cannot change it"
+                        )
+                    if execution_mode != state.execution_mode and not self.is_evictable():
+                        raise SessionServiceError(
+                            "execution mode requires an idle conversation with no queued work, live commands or child tasks"
+                        )
+                return self._change_modes(
+                    interaction_mode=interaction_mode, permission_mode=permission_mode, execution_mode=execution_mode,
+                )
+        # Without the lock, which the working thread may need while it holds the permissions.
+        return self._change_modes(permission_mode=permission_mode)
 
-    def start_in_mode(self, permission_mode: str) -> None:
-        """Take the mode of the command line, before the session starts to work."""
+    def _change_modes(self, **modes: str | None) -> dict[str, Any]:
         state = self.runtime.session_state
         previous = state.authorization.permission_mode
         try:
-            self.runtime.permissions.set_modes(state, permission_mode=permission_mode)
+            self.runtime.permissions.set_modes(state, **modes)
         except (ValueError, OSError, RuntimeError) as exc:
             raise SessionServiceError(str(exc)) from exc
-        if permission_mode == "bypass" and previous != "bypass":
+        if modes.get("permission_mode") == "bypass" and previous != "bypass":
             self._grant_project_auto_network(state)
+        return {
+            "session_id": state.session_id,
+            "interaction_mode": state.authorization.interaction_mode,
+            "permission_mode": state.authorization.permission_mode,
+            "execution_mode": state.execution_mode,
+            "effective": "next permission resolution",
+        }
+
+    def start_in_mode(self, permission_mode: str) -> None:
+        """Take the mode of the command line, before the session starts to work."""
+        self._change_modes(permission_mode=permission_mode)
 
     def _grant_project_auto_network(self, state) -> None:
         """Entering bypass in the sandbox also opts this session into network.

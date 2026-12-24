@@ -62,7 +62,7 @@ def test_a_policy_change_stops_a_search_that_is_going_on(opened, monkeypatch):
     monkeypatch.setattr(authorized_module, "_SEARCH_RECHECK_SECONDS", 0)
     candidates = iter(execution.iter_search_candidates(execution.resolve_path(".")))
     next(candidates)
-    service.set_modes(session, permission_mode="acceptEdits")
+    service.set_modes(session, permission_mode="plan")
     with pytest.raises(PermissionConflict):
         next(candidates)
 
@@ -74,7 +74,7 @@ def test_a_match_is_not_returned_after_a_policy_change(opened, monkeypatch):
     monkeypatch.setattr(authorized_module, "_SEARCH_RECHECK_SECONDS", 60)
     matches = iter(execution.search_files(execution.iter_search_candidates(execution.resolve_path(".")), "needle"))
     next(matches)
-    service.set_modes(session, permission_mode="acceptEdits")
+    service.set_modes(session, permission_mode="plan")
     with pytest.raises(PermissionConflict):
         next(matches)
 

@@ -17,7 +17,7 @@ from uuid import uuid4
 from prompt_toolkit import prompt
 from prompt_toolkit.formatted_text import HTML
 
-from ...application.session.controls import interpret_control
+from ...application.session.controls import cycle_mode, interpret_control
 from ...application.session_runtime.errors import SessionServiceError
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
@@ -249,6 +249,18 @@ class CliInputController:
             renderer.on_system_notice(text)
         return True
 
+    def _step_mode(self) -> None:
+        """Shift+Tab: the next mode, told like the command that sets it."""
+        try:
+            with self._own_change():
+                action, result = cycle_mode(self._service)
+        except SessionServiceError as exc:
+            text = error_text(exc)
+        else:
+            text = control_text(action, result, self._service.summary())
+        if self._renderer is not None:
+            self._renderer.on_system_notice(text)
+
     @contextmanager
     def _own_change(self) -> Iterator[None]:
         """The change is answered for itself; ``show_changed_modes`` must not announce it as someone else's."""
@@ -455,7 +467,9 @@ class CliInputController:
         self.show_waiting_servers()
 
         def read() -> None:
-            self._prompt_session = main_prompt(self._past_prompts, self._images, self._texts) if self._read_main is None else None
+            self._prompt_session = main_prompt(
+                self._past_prompts, self._images, self._texts, self._step_mode,
+            ) if self._read_main is None else None
             hub = self._hub
             if hub is not None:
                 hub.bind_collector(interrupt=self.interrupt_main_prompt)

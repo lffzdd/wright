@@ -414,7 +414,7 @@ def test_skills_in_use_complete_as_slash_commands():
     ]
     completion = SlashCompletion()
     completion.update("/re", skills)
-    assert [command.name for command in completion.matches] == ["/resume", "/rewind", "/ref", "/review"]
+    assert [command.name for command in completion.matches] == ["/resume", "/rewind", "/ref", "/rename", "/review"]
     assert completion.matches[0].description != "Hidden by the command"
 
 

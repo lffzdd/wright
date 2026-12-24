@@ -19,6 +19,7 @@ from wright.application.composition import doctor
 from wright.application.session.controls import (
     apply_control,
     interpret_control,
+    next_mode,
     unknown_command,
 )
 from wright.domain.model.settings import SETTING_SPECS
@@ -397,6 +398,81 @@ async def test_ctrl_c_clears_then_stops_and_only_twice_quits(tui):
         await pilot.press("ctrl+c")
         await pilot.pause()
         assert app._exit
+
+
+@pytest.mark.anyio
+async def test_escape_stops_the_turn_and_keeps_the_draft(tui):
+    app, service = tui
+    async with app.run_test() as pilot:
+        service.idle.clear()
+        await pilot.press(*"draft", "escape")
+        await pilot.pause()
+        assert service.stopped == 1
+        assert app.query_one(MultilineComposer).text == "draft"
+
+
+@pytest.mark.anyio
+async def test_escape_twice_clears_the_message_and_then_goes_back(tui, monkeypatch):
+    app, service = tui
+    opened = []
+
+    async def rewind(action):
+        opened.append(action.name)
+
+    monkeypatch.setattr(app, "_rewind", rewind)
+    async with app.run_test() as pilot:
+        composer = app.query_one(MultilineComposer)
+        await pilot.press(*"draft", "escape")
+        await pilot.pause()
+        assert composer.text == "draft"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert composer.text == "" and opened == []
+        await pilot.press("escape", "escape")
+        await pilot.pause()
+        assert opened == ["rewind"]
+        assert service.stopped == 0
+
+
+@pytest.mark.anyio
+async def test_escape_closes_the_command_menu_without_stopping(tui):
+    app, service = tui
+    async with app.run_test() as pilot:
+        service.idle.clear()
+        await pilot.press(*"/perm")
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert service.stopped == 0
+
+
+@pytest.mark.anyio
+async def test_shift_tab_steps_through_the_modes(tui):
+    app, service = tui
+    async with app.run_test() as pilot:
+        seen = []
+        for _ in range(3):
+            await pilot.press("shift+tab")
+            await pilot.pause()
+            seen.append((service.policy["interaction_mode"], service.policy["permission_mode"]))
+            assert not app._notifications  # it would cover the message box
+        assert seen == [("agent", "acceptEdits"), ("plan", "acceptEdits"), ("agent", "default")]
+        assert "Permission mode: default" in str(app.query_one("#composer-hint").render())
+        app._show_keys_hint()
+        assert "/help" in str(app.query_one("#composer-hint").render())
+
+
+@pytest.mark.parametrize(("interaction", "permission", "working", "change"), [
+    ("agent", "bypass", False, {"interaction_mode": "plan"}),
+    ("plan", "bypass", False, {"interaction_mode": "agent", "permission_mode": "bypass"}),
+    ("agent", "plan", False, {"interaction_mode": "agent", "permission_mode": "default"}),
+    ("ask", "default", False, {"interaction_mode": "agent", "permission_mode": "default"}),
+    ("agent", "acceptEdits", True, {"permission_mode": "default"}),
+    ("agent", "auto", True, None),
+    ("plan", "default", True, None),
+])
+def test_the_next_mode(interaction, permission, working, change):
+    assert next_mode(interaction, permission, working=working) == change
 
 
 def test_a_command_typed_in_full_is_selected_before_a_longer_one():

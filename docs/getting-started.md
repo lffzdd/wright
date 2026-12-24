@@ -28,7 +28,7 @@ If you later ask Wright to run tests, check the command and directory before app
 2. Run `wright --ui tui` in your project. Until a default model is set, it lists the models you can use. Start with one of them, for example `wright --ui tui --model deepseek/deepseek-v4-pro`.
 3. Type `/settings set llm.model PROVIDER/MODEL` to make that model the default. From then on, `wright --ui tui` is enough.
 
-Type `/` for the commands, `@` to include a file and `/help` for the keys. `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2.
+Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2.
 
 To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or drop image files into the terminal. `[Image #1]` appears in your message; delete it to leave the image out. Over SSH the clipboard is out of reach, so save the image on that computer and use `/attach PATH`.
 
@@ -36,7 +36,11 @@ For a long message, press `ctrl+g` to write it in your own editor (`$VISUAL` or 
 
 A long text you paste appears as `[Pasted text #1 +45 lines]`, and Wright gets all of it. One backspace removes it, and `ctrl+g` shows it in full.
 
-`/rewind` goes back to before an earlier message. That message and everything after it leave the conversation, and its text returns to the input line for you to change. If those turns changed files, Wright lists them and asks whether to restore them too. It leaves a file alone when it was also changed outside the conversation or has been committed.
+`shift+tab` steps through the modes: ask before changes, edit files freely, plan only. The first two can be switched while Wright works, and so can the others with `/permission`, except plan. In `--ui cli`, `ctrl+c` stops a turn instead of `esc`.
+
+`/rename TITLE` names the session, so you find it again in `/resume` and the web console. `/clear` starts a new session and keeps this one saved.
+
+`/rewind` goes back to before an earlier message. That message and everything after it leave the conversation, and its text returns to the input line for you to change. In `--ui tui`, pressing `esc` twice in an empty input line opens the same list. If those turns changed files, Wright lists them and asks whether to restore them too. It leaves a file alone when it was also changed outside the conversation or has been committed.
 
 Start a line with `!` to run a shell command yourself, for example `!git status`. It runs in your own shell, without approval or sandbox, and does not start the agent. The command and its output stay in the conversation, so your next message can refer to them. During a turn it waits in the queue, and `ctrl+x` stops it. Programs that need a keyboard, such as `vim`, belong in a terminal. `!` works the same way in the web console.
 

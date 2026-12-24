@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from ...common.errors import coded
+from ..session_runtime.errors import SessionServiceError
+
 
 @dataclass(frozen=True)
 class ControlAction:
@@ -43,6 +46,8 @@ _IMMEDIATE = {
     "/environment": "environment",
     "/close": "close",
     "/new": "new",
+    "/clear": "new",
+    "/rename": "rename",
     "/resume": "resume",
     "/exit": "exit",
     "/quit": "exit",
@@ -60,6 +65,37 @@ def interpret_control(text: str) -> ControlAction | None:
     if name is None:
         return None
     return ControlAction(name, tail.strip())
+
+
+def next_mode(interaction: str, permission: str, *, working: bool = False) -> dict[str, str] | None:
+    """What Shift+Tab changes: ask first, edit freely, plan, and round again.
+
+    ``auto`` and ``bypass`` are not on the way, and stay what they are after a
+    look at Plan. None when the change has to wait until the turn is over.
+    """
+    planning = interaction != "agent" or permission == "plan"
+    if working:
+        return None if planning or permission not in _STEPS else {"permission_mode": _STEPS[permission]}
+    if planning:
+        return {"interaction_mode": "agent", "permission_mode": "default" if permission in {"acceptEdits", "plan"} else permission}
+    return {"permission_mode": "acceptEdits"} if permission == "default" else {"interaction_mode": "plan"}
+
+
+_STEPS = {"default": "acceptEdits", "acceptEdits": "default"}
+
+
+def cycle_mode(service: Any) -> tuple[ControlAction, dict[str, Any]]:
+    """Take the next step of Shift+Tab, and return it as the command that does the same."""
+    summary = service.summary()
+    change = next_mode(
+        str(summary.get("interaction_mode") or "agent"), str(summary.get("permission_mode") or "default"),
+        working=summary.get("execution") != "idle",
+    )
+    if change is None:
+        raise coded(SessionServiceError("this mode can only change when the session is idle"), "error.mode_busy")
+    result = service.set_execution_policy(**change)
+    name = "mode" if result["interaction_mode"] != "agent" else "permission"
+    return ControlAction(name, result[f"{'interaction' if name == 'mode' else 'permission'}_mode"]), result
 
 
 def unknown_command(text: str, known: Iterable[str]) -> str:
@@ -128,6 +164,10 @@ def apply_control(
     if action.name == "document":
         path_text, data = _read_user_file(action.argument)
         return service.add_document(service.session_id, path_text, data)
+    if action.name == "rename":
+        if not action.argument:
+            return {"title": service.summary().get("user_goal")}
+        return {"title": service.relabel(action.argument).get("user_goal"), "renamed": True}
     if action.name == "rewind":
         return _rewind(service, action.argument)
     if action.name == "mcp":

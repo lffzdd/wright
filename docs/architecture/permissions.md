@@ -129,6 +129,17 @@ Web 设置页的 Permissions 分区不经过会话，直接修改新会话的默
 
 闲置会话可以明确确认将本会话规则移到用户层。移动保留匹配条件，工作区相对规则固定到当前工作区的绝对路径。移除本会话规则和写入用户规则共用一个权限事务，并支持按版本撤销上一次移动。
 
+## 回合进行中切换权限模式
+
+default、acceptEdits、auto、bypass 之间随时可以切换，下一次权限判断就用新模式。进入或离开 plan、切换交互模式和 Shell 执行方式会改变这一回合在做什么或在哪里执行，仍要等会话空闲，否则返回 `error.mode_busy`。
+
+* 已经开始的工具继续执行；切到 plan 时停止。
+* 人点过的同意继续有效，包括切换时正等着回答的那一次。
+* 只因原来的模式才放行、还没开始的调用，在切到更严格的模式后不会开始。
+* 规则变化不受此影响：撤销授权、新增 deny 或 ask 规则仍然立刻中止依赖它们的工作。
+
+`Shift+Tab` 按 default → acceptEdits → 计划 → default 循环（`next_mode`，网页的 `nextMode.ts` 与它一致）。auto 和 bypass 不在循环里，从它们进入计划再出来会恢复原来的模式。
+
 ## Shell 后端
 
 `Session.execution_mode` 为 `sandbox`（默认）或 `host`，与工作区 `environment=local|worktree`、审批策略 `permission_mode` 独立。worktree 仅隔离工作目录，不是系统安全沙箱。新会话的默认方式来自用户设置 `sandbox.default_execution`（默认 sandbox，只能写在用户设置文件或环境变量 `WRIGHT_DEFAULT_EXECUTION` 里，项目文件不能设置）；值无效时退回 sandbox。旧检查点缺少该字段时使用 sandbox，恢复已有 host 会话会保留该选择。
