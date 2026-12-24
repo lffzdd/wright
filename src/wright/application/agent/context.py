@@ -171,7 +171,13 @@ def default_output_reserve(context_limit: int | None, output_limit: int | None =
     return min(max(256, context_limit // 8), MAX_OUTPUT_RESERVE)
 
 
-def _folded_content(message: dict[str, Any], content: Any) -> str | None:
+_UNREAD_NOTE = (
+    "you have not seen this result: the results of this reply were too large to show together; "
+    "if you need it, call again on its own or for a smaller part"
+)
+
+
+def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False) -> str | None:
     """The placeholder for one tool result, or None when it cannot or need not shrink."""
     if not isinstance(content, str):
         return None
@@ -195,10 +201,11 @@ def _folded_content(message: dict[str, Any], content: Any) -> str | None:
     else:
         data = raw.get("data")
         files = data.get("saved_files") if isinstance(data, dict) else None
+        note = _UNREAD_NOTE if unread else "older tool result folded for this request"
         body = {
             "ok": raw.get("ok", True),
             "err": raw.get("err", ""),
-            "data": "[older tool result folded for this request" + (f"; saved in {', '.join(files)}]" if files else "]"),
+            "data": f"[{note}" + (f"; saved in {', '.join(files)}]" if files else "]"),
             "folded": True,
         }
     replacement = json.dumps(body, ensure_ascii=False)
@@ -218,6 +225,8 @@ class ContextCompactor:
     folded request crosses the watermark again is another batch added. Each
     batch changes earlier messages and so costs the provider's prompt cache
     once; a boundary that moved on every request would cost it every time.
+    Results the model has not seen yet are folded only when the request would
+    not fit at all with them, and then their placeholder says so.
     """
 
     def __init__(
@@ -233,6 +242,8 @@ class ContextCompactor:
         self._conversation_key: str | None = None
         # Record ids folded by the batches so far, for this conversation.
         self._folded: set[str] = set()
+        # Those among them that the model never saw.
+        self._unread: set[str] = set()
         self.context_watermark = context_watermark
         self.keep_recent_tool_results = keep_recent_tool_results
 
@@ -247,6 +258,7 @@ class ContextCompactor:
         with self._compact_lock:
             copy._conversation_key = self._conversation_key
             copy._folded = set(self._folded)
+            copy._unread = set(self._unread)
         return copy
 
     def project(
@@ -271,12 +283,15 @@ class ContextCompactor:
                 self._conversation_key = conversation_key
                 self._compact_announced = False
                 self._folded = set()
+                self._unread = set()
             if context_limit is None or estimated_tokens <= context_limit * self.context_watermark:
                 # Nothing needs folding, as after a rewind or a larger window.
                 self._compact_announced = False
                 self._folded = set()
+                self._unread = set()
                 return tuple(copied), ()
-            replacements = self._replacements(copied)
+            waiting = self._waiting(copied)
+            replacements = self._replacements(copied, waiting)
             savings = {
                 index: estimate_message_tokens(copied[index].message)
                 - estimate_message_tokens({**copied[index].message, "content": text})
@@ -287,8 +302,8 @@ class ContextCompactor:
             grew = False
             if projected > context_limit * self.context_watermark:
                 target = context_limit * self.fold_target
-                for index in sorted(replacements):
-                    if projected <= target:
+                for index in sorted(replacements, key=lambda index: (index in waiting, index)):
+                    if projected <= (context_limit if index in waiting else target):
                         break
                     if index in chosen:
                         continue
@@ -302,6 +317,10 @@ class ContextCompactor:
                 if entry.record_id is not None:
                     folded.append(entry.record_id)
             self._folded = set(folded)
+            self._unread = {
+                record_id for index in chosen
+                if (record_id := copied[index].record_id) in self._unread or (record_id and index in waiting)
+            }
             if grew:
                 self._compact_announced = False
             # Say so once per batch. The flag and the callback share one
@@ -312,7 +331,14 @@ class ContextCompactor:
                 self.on_compact(len(folded), estimated_tokens, context_limit, self.context_watermark)
         return tuple(copied), tuple(folded)
 
-    def _replacements(self, copied: Sequence[ContextEntry]) -> dict[int, str]:
+    def _waiting(self, copied: Sequence[ContextEntry]) -> set[int]:
+        """Positions of the results that came in since the model's last reply."""
+        replies = [index for index, entry in enumerate(copied) if entry.message.get("role") == "assistant"]
+        return {
+            index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
+        } if replies else set()
+
+    def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
         The newest ``keep_recent_tool_results`` stay whole, and so does the
@@ -335,7 +361,8 @@ class ContextCompactor:
             if index in protected:
                 continue
             content = copied[index].message.get("content")
-            replacement = _folded_content(copied[index].message, content)
+            unread = index in waiting or copied[index].record_id in self._unread
+            replacement = _folded_content(copied[index].message, content, unread=unread)
             if replacement is not None:
                 result[index] = replacement
         return result

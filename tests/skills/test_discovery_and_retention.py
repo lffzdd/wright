@@ -181,7 +181,8 @@ def test_skill_steps_remain_in_the_model_request_after_compaction(tmp_path: Path
     )
     llm = ScriptLLM([
         response(calls=[_call("load_skill", skill_id="release-check")]),
-        response(calls=[_call("pad_result"), _call("pad_result"), _call("pad_result")]),
+        response(calls=[_call("pad_result")]),
+        response(calls=[_call("pad_result")]),
         _final("done"),
     ], context_limit=30_000)
     session = Session.create("compact-skill", tmp_path)

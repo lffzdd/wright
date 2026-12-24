@@ -330,3 +330,50 @@ def test_a_preview_folds_what_the_next_request_will(tmp_path: Path):
     assert _folded_ids(preview, session, limit) == sent
     # The preview did not move the live boundary.
     assert _folded_ids(ContextBuilder(compactor), session, limit) == sent
+
+
+def _reply_with_results(session: Session, count: int, *, start: int) -> list[str]:
+    session.append_message({"role": "assistant", "content": "calling"})
+    for index in range(start, start + count):
+        session.append_message(_tool_result(f"call_{index}", "x" * 4_000))
+    return [record.id for record in session.message_records[-count:]]
+
+
+def test_results_the_model_has_not_seen_are_not_folded(tmp_path: Path):
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("unseen", tmp_path)
+    old = _reply_with_results(session, 4, start=0)
+    new = _reply_with_results(session, 5, start=4)
+    builder = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1))
+    folded = _folded_ids(builder, session, limit)
+    assert folded and set(folded) <= set(old)
+
+    # Once the model has answered, they are folded like any other.
+    _reply_with_results(session, 4, start=9)
+    assert set(new) & set(_folded_ids(builder, session, limit))
+
+
+def test_unseen_results_that_do_not_fit_together_say_so(tmp_path: Path):
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("too-many", tmp_path)
+    new = _reply_with_results(session, 14, start=0)
+    builder = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1))
+
+    def request():
+        return builder.build(
+            session.message_records, tools=[], context_limit=limit, output_reserve_tokens=0,
+            conversation_key=session.session_id,
+        )
+
+    first = request()
+    assert not first.over_budget
+    # Only as many as needed, and the model is told that it never saw them.
+    assert 0 < len(first.folded_record_ids) < 7 and set(first.folded_record_ids) <= set(new)
+    notes = [message["content"] for message in first.messages if "have not seen" in str(message["content"])]
+    assert len(notes) == len(first.folded_record_ids)
+
+    # That stays true, word for word, in later requests.
+    session.append_message({"role": "assistant", "content": "calling"})
+    _add_results(session, 1, start=14, size=10)
+    later = [message["content"] for message in request().messages]
+    assert [text for text in later if "have not seen" in str(text)] == notes

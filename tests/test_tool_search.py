@@ -612,6 +612,8 @@ def test_searched_schemas_survive_request_folding(tmp_path):
             "arguments": {"query": "schedule recurring task"},
         }]),
         response(calls=[{"name": "read", "arguments": {}}]),
+        # The model has seen the text by now, so the next request folds it.
+        response(calls=[{"name": "tool_search", "arguments": {"query": "schedule recurring task"}}]),
         response(content="done"),
     ])
     llm.context_limit = 16_000

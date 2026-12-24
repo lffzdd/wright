@@ -45,6 +45,13 @@ def test_system_prompt_omits_search_when_nothing_is_deferred():
     assert "tool_search" not in prompt
 
 
+def test_independent_calls_are_asked_for_in_one_reply():
+    assert "together in one reply" not in build_system_prompt([_tool("read")])
+    several = build_system_prompt([_tool("read"), _tool("grep")])
+    assert "together in one reply" in several and "update_plan" not in several
+    assert "Send update_plan together with" in build_system_prompt([_tool("read"), _tool("update_plan")])
+
+
 def test_code_lookup_comes_before_grep_only_where_it_exists():
     assert "code_lookup" not in build_system_prompt([_tool("grep")])
     assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])
@@ -102,7 +109,7 @@ def test_system_prompt_sections_group_role_tools_rules_and_memory():
     assert list(sections) == ["role", "tools", "rules", "Long-term memory"]
     assert sections["role"] == "Be a pilot."
     # Every tool paragraph the builder writes is recognised as tool guidance.
-    for marker in ("Always available:", "Prefer edit", "shell keeps", "Specialized tools"):
+    for marker in ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools"):
         assert marker in sections["tools"]
     assert "Reply language:" in sections["rules"]
     assert "memory_write" in sections["Long-term memory"]

@@ -57,6 +57,19 @@ def build_system_prompt(
 
     if baseline:
         paragraphs.append("Always available: " + ", ".join(baseline) + ".")
+    if len(baseline) > 1:
+        # Left to themselves models send one call per reply, and each reply sends the whole conversation again.
+        together = (
+            "Send tool calls that do not depend on each other together in one reply: reading "
+            "several files, several searches, a listing and a search, separate checks. They run "
+            "at the same time where that is safe and in order otherwise. Use a separate reply "
+            "only when a call needs the result of an earlier one."
+        )
+        if "update_plan" in names:
+            together += (
+                " Send update_plan together with the first call of the next step, not in a reply of its own."
+            )
+        paragraphs.append(together)
     if {"edit", "write"} <= names:
         edit_advice = (
             "Prefer edit for unique in-place replacements; set replace_all to "
@@ -204,7 +217,7 @@ _QUOTED_SECTIONS = {
 
 
 # Opening words of the tool-usage paragraphs ``build_system_prompt`` writes.
-_TOOL_GUIDANCE = ("Always available:", "Prefer edit", "shell keeps", "Specialized tools")
+_TOOL_GUIDANCE = ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools")
 
 
 def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
