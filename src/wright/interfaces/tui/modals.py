@@ -16,7 +16,12 @@ from textual.widgets import Button, Input, Static
 
 from ..commands import rewind_plan_text, rewind_point_line
 from ..i18n import t
-from ..rendering.permission import choice_text, request_rows
+from ..rendering.permission import (
+    answer_text,
+    arrange_choices,
+    choice_text,
+    request_rows,
+)
 
 PERMISSION_FIELDS = (
     "tool_name", "subject", "risk_flags", "reason", "targets", "choices", "principal", "operation",
@@ -26,6 +31,9 @@ PERMISSION_FIELDS = (
 # Enter counts as an answer only after this long without a key: a request may
 # appear while the person is typing, and must not be approved by that typing.
 _TYPING_PAUSE = 0.5
+
+
+_MORE = "more-answers"
 
 
 class ChoiceButton(Button):
@@ -49,6 +57,7 @@ class PermissionModal(ModalScreen[str]):
         self.tool_name = tool_name
         self.choices = tuple(choices)
         self.request = request
+        self._main, self._more = arrange_choices({**request, "choices": self.choices})
         self._last_key = time.monotonic()
         self._seen = False  # moving between the answers shows that the request was noticed
 
@@ -65,17 +74,32 @@ class PermissionModal(ModalScreen[str]):
                         label, scope, _ = choice_text(choice)
                         yield Static(f"{label}:\n{scope}", markup=False)
             with VerticalScroll(classes="dialog-choices", can_focus=False):
-                for choice in self.choices:
-                    label, scope, _ = choice_text(choice)
-                    # The tasks of a batch are listed above; a button has no room for them.
-                    text = label if _has_tasks(choice) or not scope else f"{label} — {scope}"
-                    ident = str(choice.get("id") or "deny")
-                    yield ChoiceButton(Content(text), id=f"choice-{ident}", compact=True, classes="deny" if ident == "deny" else "")
+                for number, choice in enumerate(self._main, 1):
+                    yield self._answer(number, choice)
+                if self._more:
+                    number = len(self._main) + 1
+                    yield ChoiceButton(Content(f"{number}. {t('terminal.answer.more')}"), id=_MORE, compact=True)
+                    for later, choice in enumerate(self._more, number):
+                        button = self._answer(later, choice)
+                        button.display = False
+                        yield button
             yield Static("", classes="dialog-choice-detail", markup=False)
             yield Static(t("tui.permission.hint"), classes="dialog-hint", markup=False)
 
+    def _answer(self, number: int, choice: dict[str, Any]) -> ChoiceButton:
+        ident = str(choice.get("id") or "deny")
+        text = f"{number}. {answer_text(choice, str(self.request.get('cwd') or ''))}"
+        return ChoiceButton(Content(text), id=f"choice-{ident}", compact=True, classes="deny" if ident == "deny" else "")
+
     def on_mount(self) -> None:
         self._fit(self.app.size.height)
+
+    def _show_more(self) -> None:
+        self._seen = True
+        for button in self.query(ChoiceButton):
+            button.display = button.id != _MORE
+        self._fit(self.app.size.height)
+        self.query_one(f"#choice-{self._more[0].get('id')}").focus()
 
     def on_resize(self, event: Resize) -> None:
         self._fit(event.size.height)
@@ -83,12 +107,14 @@ class PermissionModal(ModalScreen[str]):
     def _fit(self, height: int) -> None:
         """Give the answers their rows first; the details scroll in what is left."""
         fixed = 10  # frame, title, gaps, what the answer covers (3 rows) and the key hint
-        choices = min(max(1, len(self.choices)), 10, max(2, (height - fixed) // 2 + 1))
+        choices = min(max(1, sum(button.display for button in self.query(ChoiceButton))), 10, max(2, (height - fixed) // 2 + 1))
         self.query_one(".dialog-choices").styles.max_height = choices
         self.query_one(".dialog-details").styles.max_height = max(2, height - fixed - choices)
 
     def on_descendant_focus(self, event: DescendantFocus) -> None:
         """Say in full what the highlighted answer covers; its button may be cut off."""
+        if event.widget.id == _MORE:
+            self.query_one(".dialog-choice-detail", Static).update("")
         for choice in self.choices:
             if event.widget.id == f"choice-{choice.get('id') or 'deny'}":
                 _, scope, lifetime = choice_text(choice)
@@ -103,12 +129,21 @@ class PermissionModal(ModalScreen[str]):
             elif event.key == "enter" and not self._seen and now - self._last_key < _TYPING_PAUSE:
                 self._last_key = now
                 return
+            elif event.key.isdecimal():
+                typing = not self._seen and now - self._last_key < _TYPING_PAUSE
+                self._last_key = now
+                buttons = [button for button in self.query(ChoiceButton) if button.display]
+                if not typing and 1 <= int(event.key) <= len(buttons):
+                    buttons[int(event.key) - 1].press()
+                return
             self._last_key = now
         await super().on_event(event)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         ident = event.button.id or ""
-        if ident.startswith("choice-"):
+        if ident == _MORE:
+            self._show_more()
+        elif ident.startswith("choice-"):
             self.dismiss(ident.removeprefix("choice-") or "deny")
 
     def action_scroll_details(self, pages: int) -> None:

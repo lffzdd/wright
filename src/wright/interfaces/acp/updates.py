@@ -13,7 +13,7 @@ from typing import Any
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..i18n import present, t, tool_error_text
-from ..rendering.permission import shell_note_code
+from ..rendering.permission import answer_text, arrange_choices, shell_note_code
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
@@ -201,18 +201,19 @@ def plan_entries(plan: Any) -> list[Json]:
     return entries
 
 
-def permission_options(choices: Any) -> list[Json]:
+def permission_options(prompt: Json) -> list[Json]:
     """The answers an editor offers: this call, this conversation, or no.
 
     Rules for the whole project or for all projects outlive the conversation, so
-    they stay with Wright's own interfaces, which can list and revoke them.
+    they stay with Wright's own interfaces, which can list and revoke them. An
+    editor shows every option at once, so it gets the suggested ones only.
     """
     options = []
-    for choice in choices or ():
+    for choice in arrange_choices(prompt)[0]:
         choice_id, lifetime = str(choice.get("id") or ""), choice.get("lifetime", "once")
         if not choice_id or lifetime not in {"once", "session"}:
             continue
-        name = present(f"permission.choice.{choice_id}", fallback=str(choice.get("label") or choice_id))
+        name = answer_text(choice, str(prompt.get("cwd") or ""))
         tasks = (choice.get("resource") or {}).get("tasks")
         if isinstance(tasks, list):
             name = t("acp.batch", count=len(tasks))
@@ -220,7 +221,8 @@ def permission_options(choices: Any) -> list[Json]:
             kind = "reject_once"
         elif lifetime == "session":
             kind = "allow_always"
-            name = f"{name} · {choice.get('scope') or ''}".rstrip(" ·")
+            if choice.get("resource_kind") not in {"file", "directory", "sandbox_network"}:
+                name = f"{name} · {choice.get('scope') or ''}".rstrip(" ·")
         else:
             kind = "allow_once"
         options.append({"optionId": choice_id, "name": name, "kind": kind})

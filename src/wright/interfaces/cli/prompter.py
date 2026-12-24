@@ -21,6 +21,7 @@ from prompt_toolkit.keys import Keys
 
 from ...domain.policy.permission.types import PermissionPrompt
 from ..i18n import t
+from ..rendering.permission import arrange_choices
 from .console_renderer import ConsoleRenderer
 
 # A request may appear while the person is typing. Keys count as an answer only
@@ -112,20 +113,28 @@ class ConsolePrompter:
 
     def collect_permission(self, payload: dict[str, Any], cancelled: Cancelled = _never) -> str:
         """The chosen answer. Anything but a clear one refuses or asks again, never approves."""
-        choices = tuple(payload.get("choices") or ())
+        main, more = arrange_choices(payload)
+        choices = (*main, *more)
         self._renderer.present_permission(payload)
         prompt_text = HTML(f"  <b><ansiyellow>{t('cli.allow_prompt')} </ansiyellow></b>")
         once = any(choice["id"] == "allow_once" for choice in choices)
-        accepted = t("cli.allow_unclear" if once else "cli.allow_unclear_no_once", count=len(choices))
+        unclear = "cli.allow_unclear" if once else "cli.allow_unclear_no_once"
+        hidden = bool(more)
         try:
             _discard_typed_text(cancelled)
             while True:
-                choice = _chosen(_ask(prompt_text, cancelled), choices)
+                answer = _ask(prompt_text, cancelled)
+                if hidden and answer == str(len(main) + 1):
+                    hidden = False
+                    self._renderer.show_more_answers(payload)
+                    continue
+                choice = _chosen(answer, main if hidden else choices)
                 if choice is not None:
                     return choice
                 if not _is_terminal():
                     return "deny"  # nobody there to ask again
-                self._renderer.show_line(accepted, style="yellow")
+                count = len(main) + 1 if hidden else len(choices)
+                self._renderer.show_line(t(unclear, count=count), style="yellow")
         except (EOFError, KeyboardInterrupt):
             return "deny"
         finally:

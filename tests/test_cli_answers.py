@@ -86,6 +86,16 @@ def test_an_unclear_answer_asks_again_and_says_what_is_accepted(terminal, unclea
     assert terminal.said().count("Type a number from 1 to 3, y to allow once, or n to refuse") == 1
 
 
+def test_the_other_answers_are_shown_when_asked_for(terminal):
+    more = [{**CHOICES[0], "id": ident, "label": ident} for ident in ("allow_user_rule", "allow_user_sandbox_network")]
+    choices = [CHOICES[0], {**CHOICES[1], "lifetime": "session"}, *more, CHOICES[2]]
+    _type(terminal, "5\r", "4\r", "5\r")
+    assert terminal.prompter.collect_permission({**REQUEST, "choices": choices}) == "allow_user_sandbox_network"
+    before, after = terminal.said().split("Type a number from 1 to 4")
+    assert "4. More options" in before and "all projects" not in before
+    assert "4. Remember for all projects" in after
+
+
 def test_y_is_no_answer_when_allowing_once_is_not_offered(terminal):
     _type(terminal, "y\r", "n\r")
     assert terminal.prompter.collect_permission({**REQUEST, "choices": CHOICES[1:]}) == "deny"

@@ -664,7 +664,7 @@ class AcpSession:
                 form_answer,
             )
             return
-        options = permission_options(payload.get("choices"))
+        options = permission_options(payload)
         offered = [option["optionId"] for option in options]
         if not any(option["kind"].startswith("allow") for option in options):
             if not self.opened.attached:

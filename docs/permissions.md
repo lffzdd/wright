@@ -10,9 +10,9 @@ An approval card shows the file or command, the directory it runs in and whether
 
 - **Allow once** covers only this action.
 - A **session** approval lets the same kind of action run again in this session, also after you resume it. For file edits you can pick a folder, such as all of `src/`.
-- A **project** approval, under **More options**, also covers the project's other sessions and worktrees.
+- A **project** approval also covers the project's other sessions and worktrees. In the web console it is under **More options**.
 
-In `wright --ui cli`, answer with a number, `y` to allow once or `n` to refuse. Any other text asks again. Text typed before the request appeared does not count, and `ctrl+c` refuses.
+The terminal shows the most useful of these answers. **More options** lists the rest, such as this exact command, a single file, all projects or network access. In `--ui tui`, choose with the arrow keys or a number. In `--ui cli`, type a number, `y` to allow once or `n` to refuse. Any other text asks again. Text typed before the request appeared does not count, and `ctrl+c` refuses.
 
 Approving a program such as `python` with any arguments lets it run any script. Approve the exact command when you can.
 

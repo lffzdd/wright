@@ -39,7 +39,7 @@ def test_lasting_grants_are_not_offered():
         {"id": "allow_user_rule", "label": "User", "lifetime": "user"},
         {"id": "deny", "label": "Deny"},
     ]
-    options = permission_options(choices)
+    options = permission_options({"choices": choices})
     assert [(option["optionId"], option["kind"]) for option in options] == [
         ("allow_once", "allow_once"), ("allow_session_rule", "allow_always"), ("deny", "reject_once"),
     ]

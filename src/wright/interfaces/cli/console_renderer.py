@@ -24,7 +24,12 @@ from ..i18n import agent_failure_text, format_issues, t, tool_error_text
 from ..rendering.contracts import Renderer
 from ..rendering.diff import caused_errors_text, diff_text
 from ..rendering.history import collect_history_entries
-from ..rendering.permission import choice_text, request_rows
+from ..rendering.permission import (
+    answer_text,
+    arrange_choices,
+    choice_text,
+    request_rows,
+)
 
 
 def _tool_error(result: dict) -> str:
@@ -552,11 +557,24 @@ class ConsoleRenderer(Renderer):
                     padding=(0, 1),
                 )
             )
-            for index, choice in enumerate(payload.get("choices") or (), 1):
-                label, scope, persistence = choice_text(choice)
-                self._console.print(
-                    f"  {index}. [bold]{escape(label)}[/] {escape(f'— {scope} ({persistence})')}"
-                )
+            main, more = arrange_choices(payload)
+            self._show_answers(main, 1, str(payload.get("cwd") or ""))
+            if more:
+                self._console.print(f"  {len(main) + 1}. {escape(t('terminal.answer.more'))}")
+
+    def show_more_answers(self, payload: dict[str, Any]) -> None:
+        """The answers behind "More options", numbered on from the others."""
+        with self._prompt_lock:
+            main, more = arrange_choices(payload)
+            self._show_answers(more, len(main) + 1, str(payload.get("cwd") or ""))
+
+    def _show_answers(self, choices: list[dict[str, Any]], start: int, cwd: str) -> None:
+        for index, choice in enumerate(choices, start):
+            _, scope, _ = choice_text(choice)
+            self._console.print(f"  {index}. [bold]{escape(answer_text(choice, cwd))}[/]")
+            # The exact program or address a rule is bound to; the other sentences already say it all.
+            if scope and choice.get("resource_kind") not in {"file", "directory", "sandbox_network", "invocation"}:
+                self._console.print(Text(f"     {scope}", style="dim"))
 
     def present_question(
         self,
@@ -662,7 +680,7 @@ class ConsoleRenderer(Renderer):
                 )
             )
 
-            for user_text, answer_text, attachments in entries:
+            for user_text, reply, attachments in entries:
                 con.print()
                 if user_text:
                     if pager:
@@ -682,7 +700,7 @@ class ConsoleRenderer(Renderer):
                     ))
 
                 # 回答：pager 模式不截断；摘要模式截 300 字符
-                display_answer = answer_text
+                display_answer = reply
                 truncated = False
                 if not pager and len(display_answer) > 300:
                     display_answer = display_answer[:297] + "..."

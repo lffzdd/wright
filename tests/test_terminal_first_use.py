@@ -182,6 +182,14 @@ class _Approval(App):
         return modal
 
 
+async def _until(pilot, reached) -> None:
+    for _ in range(50):
+        await pilot.pause()
+        if reached():
+            return
+    raise AssertionError("the screen did not get there")
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("size", [(100, 32), (80, 24), (60, 20), (40, 14)])
 @pytest.mark.parametrize("locale", ["en", "zh-CN"])
@@ -191,12 +199,22 @@ async def test_the_answers_to_an_approval_are_always_on_screen(size, locale):
     async with app.run_test(size=size) as pilot:
         app.ask()
         await pilot.pause()
-        for choice in CHOICES:
-            await pilot.pause()
-            assert app.focused is not None and app.focused.id == f"choice-{choice['id']}"
-            visible = app.screen.find_widget(app.focused).visible_region
-            assert visible.height == 1
-            await pilot.press("down")
+
+
+        async def walk(*ids):
+            for ident in ids:
+                await _until(pilot, lambda ident=ident: app.focused is not None and app.focused.id == ident)
+                visible = app.screen.find_widget(app.focused).visible_region
+                assert visible.height == 1
+                if ident != ids[-1]:
+                    await pilot.press("down")
+
+        await walk("choice-allow_once", "choice-allow_session_rule", "choice-allow_project_rule", "choice-deny", "more-answers")
+        await pilot.press("enter")
+        await walk(
+            "choice-allow_user_rule", "choice-allow_once_network", "choice-allow_session_sandbox_network",
+            "choice-allow_project_sandbox_network", "choice-allow_user_sandbox_network",
+        )
         shown = _screen(app)
         assert t("permission.title") in shown
         if size[1] >= 20:  # a smaller window shows it after scrolling
@@ -216,6 +234,23 @@ async def test_typing_into_a_sudden_approval_does_not_approve_it():
         await pilot.press("enter")
         await pilot.pause()
         assert app.answers == ["allow_once"]
+
+
+@pytest.mark.anyio
+async def test_a_number_answers_an_approval_that_was_seen():
+    app = _Approval()
+    async with app.run_test() as pilot:
+        modal = app.ask()
+        await pilot.pause()
+        await pilot.press("4")
+        await pilot.pause()
+        assert app.answers == []  # it may belong to a message being typed
+        modal._last_key -= 1
+        await pilot.press("5")
+        await _until(pilot, lambda: app.focused.id == "choice-allow_user_rule")
+        assert app.answers == []
+        await pilot.press("5")
+        await _until(pilot, lambda: app.answers == ["allow_user_rule"])
 
 
 def test_the_console_shows_each_answer_once_and_names_its_fields():
