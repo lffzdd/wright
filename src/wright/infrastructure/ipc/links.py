@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from ...core.file_lock import FileLock, FileLockUnavailable
+from ...core.open_files import once_free
 from ...core.paths import live_session_dir
 from ...domain.gateway.session_links import (
     Channel,
@@ -63,7 +64,12 @@ class FileSessionLinks(SessionLinks):
         stale = self._read(session_id)
         if stale is not None and stale.pid != os.getpid():
             transport.discard(stale.address)
-        self._path(session_id, ".json").unlink(missing_ok=True)
+        self._remove_record(session_id)
+
+    def _remove_record(self, session_id: str) -> None:
+        # One that cannot be removed does no harm: only the lock counts, and the next owner replaces it.
+        with contextlib.suppress(OSError):
+            once_free(lambda: self._path(session_id, ".json").unlink(missing_ok=True))
 
     def _read(self, session_id: str) -> SessionOwner | None:
         try:
@@ -78,7 +84,7 @@ class FileSessionLinks(SessionLinks):
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
                 json.dump(owner.to_dict(), stream)
-            os.replace(name, target)
+            once_free(lambda: os.replace(name, target))
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(name)
@@ -130,8 +136,7 @@ class _FileClaim(SessionClaim):
         if self._lock is None:
             return
         lock, self._lock = self._lock, None
-        with contextlib.suppress(OSError):
-            self._links._path(self.session_id, ".json").unlink(missing_ok=True)
+        self._links._remove_record(self.session_id)
         lock.release()
 
 

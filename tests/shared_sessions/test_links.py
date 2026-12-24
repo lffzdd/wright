@@ -77,6 +77,48 @@ def test_the_record_of_a_crashed_owner_counts_for_nothing(links):
     assert not (links.directory / "one.json").exists()
 
 
+@pytest.fixture
+def being_read(monkeypatch):
+    """Windows refuses to change a file that another process has open; say for how many attempts it does."""
+
+    def for_attempts(count: int) -> None:
+        left = {"unlink": count, "replace": count}
+
+        def refusing(name, change):
+            def call(*args, **kwargs):
+                if str(args[-1] if name == "replace" else args[0]).endswith(".json") and left[name] > 0:
+                    left[name] -= 1
+                    error = PermissionError(13, "used by another process")
+                    error.winerror = 32
+                    raise error
+                return change(*args, **kwargs)
+            return call
+
+        monkeypatch.setattr(Path, "unlink", refusing("unlink", Path.unlink))
+        monkeypatch.setattr(os, "replace", refusing("replace", os.replace))
+
+    return for_attempts
+
+
+def test_a_session_can_be_taken_over_while_a_guest_reads_its_record(links, being_read):
+    links.claim("s1")._lock.release()  # its owner crashed
+    links.write(owner_of("s1"))
+    being_read(3)
+    claim = links.claim("s1")
+    claim.publish(owner_of("s1", interface="web"))
+    assert links.owner("s1").interface == "web"
+    claim.release()
+    assert links.owner("s1") is None
+
+
+def test_a_record_that_stays_open_does_not_keep_the_session_closed(links, being_read, monkeypatch):
+    monkeypatch.setattr("wright.core.open_files._PATIENCE", 0.05)
+    links.claim("s1")._lock.release()
+    links.write(owner_of("s1"))
+    being_read(10_000)
+    links.claim("s1").release()
+
+
 @pytest.mark.parametrize("name", ["", ".", "..", "../other", "a/b", "a\\b"])
 def test_a_session_id_cannot_leave_the_directory(links, name):
     with pytest.raises(LinkError):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from tests.permission import test_start_permissions as starting
@@ -45,6 +47,7 @@ def _shown(request):
     return [answer_text(choice, request["cwd"]) for choice in main]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="PowerShell has a command of its own called sort")
 def test_a_command_offers_its_program(asked):
     request = asked("shell", command="sort -o out.txt in.txt")
     assert _shown(request) == [
@@ -65,7 +68,7 @@ def test_an_edit_offers_all_edits_in_the_project(asked, folder):
     assert [option["kind"] for option in permission_options(request)] == ["allow_once", "allow_always", "reject_once"]
     if folder == "src/":
         rest = [answer_text(choice, request["cwd"]) for choice in arrange_choices(request)[1]]
-        assert "Allow edits to everything in src/ in this conversation" in rest
+        assert "Allow edits to everything in src/ in this conversation" in [text.replace("\\", "/") for text in rest]
 
 
 def test_allowing_all_edits_covers_every_folder_and_nothing_else(start):
