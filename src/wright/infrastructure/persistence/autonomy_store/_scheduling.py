@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ....domain.model.scheduling import JobDefinition, advance_interval
+from ....domain.model.scheduling import JobDefinition, next_run_after
 from ._base import AutonomyStoreError, _StoreBase
 from ._helpers import _dump, _hash_payload, _load_object
 
@@ -24,7 +24,7 @@ class _SchedulingMixin(_StoreBase):
             for row in rows:
                 job = self._job_from_row(row)
                 trigger = job.trigger
-                if trigger.type in {"once", "interval"}:
+                if trigger.type in {"once", "interval", "cron"}:
                     due = job.next_run_at
                     if due is None or due > now:
                         continue
@@ -46,9 +46,7 @@ class _SchedulingMixin(_StoreBase):
                             (now, now, job.id),
                         )
                     else:
-                        next_run = advance_interval(
-                            due, float(trigger.every_seconds), now
-                        )
+                        next_run = next_run_after(trigger, due, now)
                         self._conn.execute(
                             """UPDATE automations SET next_run_at = ?,
                                updated_at = ?,

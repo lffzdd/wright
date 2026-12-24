@@ -134,6 +134,11 @@
 .cap-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-full); background: var(--accent-subtle); color: var(--accent); }
 .cap-empty-title { color: var(--text-primary); font-size: var(--text-md); font-weight: 500; }
 .interval-field { display: grid; grid-template-columns: 96px minmax(0, 160px); gap: 8px; }
+.clock-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dialog-field .clock-field input { width: 128px; }
+.dialog-field > .segmented-control { justify-self: start; align-self: flex-start; }
+.weekday-field { display: flex; flex-wrap: wrap; gap: 4px; }
+.weekday-field .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .run-list { list-style: none; margin: 10px 0 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-radius: var(--radius-md); background: var(--bg-card-secondary); }
 .run-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .run-outcome { flex-basis: 100%; margin: 0; max-height: 12em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

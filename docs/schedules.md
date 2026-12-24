@@ -5,13 +5,13 @@
 ## Try a recurring review
 
 1. Choose the project in the sidebar. Go to **Schedules → New schedule**. No session has to be open.
-2. Enter a name, an interval such as one hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
+2. Enter a name, choose when it runs, such as every hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
 3. Choose **Create schedule**. Keep Wright running. Each run is a new conversation and can use billable model calls.
-4. After the first interval, open **History** in the menu of the schedule. It shows what each run answered. Turn off the schedule switch to pause the example.
+4. After the first run, open **History** in the menu of the schedule. It shows what each run answered. Turn off the schedule switch to pause the example.
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
 
-The interval counts elapsed time. A 24-hour interval does not select a particular local clock time. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
+An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
 
 ## Run without a browser
 
@@ -23,4 +23,4 @@ To use a dedicated foreground process, replace `DIR` with the project folder.
 wright --ui headless --workspace DIR
 ```
 
-Keep the process running. Ctrl-C stops the host. If another Wright already runs the schedules of this directory, it stands by until that one exits. This command does not install a system service. Schedules created by an older version keep waiting for their session: open it once, or turn the schedule off and on. If a run was interrupted, check its history and any changes on disk before retrying.
+Keep the process running. Ctrl-C stops the host. If another Wright already runs the schedules of this directory, it stands by until that one exits. To stop it from a service manager, send SIGTERM. This command does not install a system service. Schedules created by an older version keep waiting for their session: open it once, or turn the schedule off and on. If a run was interrupted, check its history and any changes on disk before retrying.

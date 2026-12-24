@@ -13,9 +13,9 @@ from .records import (
     TriggerType,
 )
 from .rules import (
-    advance_interval,
     checked_recovery,
     initial_next_run,
+    next_run_after,
     resume_next_run,
     schedule_retry,
 )
@@ -29,9 +29,9 @@ __all__ = [
     "RecoveryPolicy",
     "TriggerSpec",
     "TriggerType",
-    "advance_interval",
     "checked_recovery",
     "initial_next_run",
+    "next_run_after",
     "resume_next_run",
     "schedule_retry",
 ]

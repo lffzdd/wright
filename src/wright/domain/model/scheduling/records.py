@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+from .cron import parse_cron
+
 TriggerType = Literal[
-    "once", "interval", "file_change", "web_change", "event"
+    "once", "interval", "cron", "file_change", "web_change", "event"
 ]
 JobStatus = Literal["active", "paused", "completed", "cancelled"]
 RecoveryPolicy = Literal["manual", "retry"]
@@ -34,6 +36,8 @@ class TriggerSpec:
     path: str = ""
     url: str = ""
     event_name: str = ""
+    # Five cron fields, read in the clock of the computer that runs the job.
+    cron: str = ""
 
     def __post_init__(self) -> None:
         if self.type == "once":
@@ -42,6 +46,9 @@ class TriggerSpec:
             _positive_number(self.every_seconds, "interval.every_seconds")
             if self.start_at is not None:
                 _positive_number(self.start_at, "interval.start_at", allow_zero=True)
+        elif self.type == "cron":
+            if parse_cron(self.cron).next_after(1_000_000_000) is None:
+                raise ValueError(f"cron: no date ever matches {self.cron!r}")
         elif self.type == "file_change":
             if not self.path.strip() or len(self.path) > 2_000:
                 raise ValueError("file_change.path must be a non-empty path")
@@ -73,6 +80,8 @@ class TriggerSpec:
             value["every_seconds"] = self.every_seconds
             if self.start_at is not None:
                 value["start_at"] = self.start_at
+        elif self.type == "cron":
+            value["cron"] = self.cron
         elif self.type == "file_change":
             value["path"] = self.path
         elif self.type == "web_change":
@@ -88,7 +97,7 @@ class TriggerSpec:
             raise TypeError("trigger must be an object")
         trigger_type = value.get("type")
         if trigger_type not in {
-            "once", "interval", "file_change", "web_change", "event"
+            "once", "interval", "cron", "file_change", "web_change", "event"
         }:
             raise ValueError(f"unsupported trigger type: {trigger_type}")
         return cls(
@@ -99,6 +108,7 @@ class TriggerSpec:
             path=str(value.get("path") or ""),
             url=str(value.get("url") or ""),
             event_name=str(value.get("event_name") or ""),
+            cron=" ".join(str(value.get("cron") or "").split()),
         )
 
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import signal
 import socket
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -351,14 +353,41 @@ def test_scheduled_tasks_need_no_open_session(project):
     first.post(f"{schedules(first)}/{later}/pause")
     first.post(
         f"{schedules(first)}/{later}/update", name="changed", prompt="scheduled changed",
-        trigger={"type": "once", "run_at": time.time()},
+        trigger={"type": "once", "run_at": time.time() + 7200},
     )
     first.post(f"{schedules(first)}/{later}/resume")
     first.process.terminate()
     first.process.wait(20)
+    # It comes due while nothing runs; before, the first process could still take it and be stopped in it.
+    [database] = (project.root / "home").glob("projects/*/tasks.sqlite3")
+    with contextlib.closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE automations SET next_run_at = 1 WHERE id = ?", (later,))
     project.script({"content": "done", "when": "scheduled changed"})
     second = project.web()
     wait_for(lambda: job_runs(second).get("changed") == ["completed"], "the task was forgotten after a restart")
+
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends a process without telling it")
+def test_a_headless_host_ends_in_order_when_it_is_terminated(project):
+    web = project.web()
+    kept = schedule(web, "kept", 3600)
+    web.process.terminate()
+    web.process.wait(20)
+
+    host = subprocess.Popen(
+        [sys.executable, "-m", "wright.main", "--ui", "headless"], env=project.env, cwd=project.workspace,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        assert any("host running" in line for line in host.stdout)
+        host.send_signal(signal.SIGTERM)
+        output, _ = host.communicate(timeout=20)
+    finally:
+        host.kill()
+    assert (host.returncode, "Traceback" in output) == (0, False), output
+    after = project.web()
+    assert [row["id"] for row in after.get(schedules(after))] == [kept]
 
 
 # Versions, sockets and leftovers

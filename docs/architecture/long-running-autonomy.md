@@ -91,6 +91,8 @@ LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台
 ## 触发器
 
 - `once`：epoch `run_at` 或相对 `delay_seconds`；
+- `cron`：五段 cron 表达式，按宿主所在电脑的本地时间计算；春季被跳过的时刻顺延，秋季重复的一小时只触发一次
+  （小时段为 `*` 时两次都触发）；错过的只补一次，合并规则同 `interval`；
 - `interval`：固定秒数；上次运行仍活跃时合并 tick，不无限堆积；
 - `file_change`：监控 workspace 内文件/目录的存在性、mtime 和大小；
 - `web_change`：在数据库事务外探测公共 HTTP(S) 页面，比较状态、ETag、

@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { Clock, Plus } from "@phosphor-icons/react";
 import { confirmDialog } from "../ui/dialogs";
-import { Select } from "../ui/Select";
 import { shortTime } from "../inspector/Inspector";
 import { CapabilityPage, EmptyState, Row, Switch, Tag } from "./capability";
-import { INTERVAL_UNITS, describeInterval, splitInterval, toSeconds, type IntervalUnit } from "./interval";
+import { describeTrigger, type Trigger } from "./trigger";
+import { WhenField, triggerOf, whenOf, type When } from "./WhenField";
 import { Field, PageNotice, noteOf, preview, stamp, statusLabel, type Notice } from "./shared";
 import { api } from "../../api";
 import { useT } from "../../i18n";
@@ -28,11 +28,9 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
   const [formOpen, setFormOpen] = useState(false);
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [count, setCount] = useState("1");
-  const [unit, setUnit] = useState<IntervalUnit>("hours");
+  // Null for a trigger the form does not know; it is left as it is.
+  const [when, setWhen] = useState<When | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  // The form only knows intervals; it leaves any other trigger as it is.
-  const [timed, setTimed] = useState(true);
   const load = async () => {
     if (!projectId) return;
     setNotice({ tone: "busy", text: tr("web.panel.loading") });
@@ -67,13 +65,10 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
     catch (error) { setNotice(noteOf(error)); }
   };
   const openForm = (row?: Record<string, unknown>) => {
-    const trigger = row?.trigger as { type?: string; every_seconds?: number } | undefined;
-    const split = splitInterval(trigger?.every_seconds ?? 3600);
     setEditing(row ? String(row.id) : null);
     setName(row ? String(row.name ?? "") : "");
     setPrompt(row ? String(row.prompt ?? "") : "");
-    setCount(String(split.count)); setUnit(split.unit);
-    setTimed(!row || trigger?.type === "interval");
+    setWhen(whenOf(row?.trigger as Trigger | undefined));
     setFormOpen(true);
   };
   const showHistory = async (id: string) => {
@@ -84,13 +79,12 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
   };
   const save = async () => {
     if (!projectId) return;
-    const amount = Number(count);
-    if (!name.trim() || !prompt.trim() || (timed && !(Number.isFinite(amount) && amount > 0))) { setNotice({ tone: "error", text: tr("web.panel.schedule_required") }); return; }
-    const trigger = { type: "interval", every_seconds: toSeconds(amount, unit) };
+    const trigger = when && triggerOf(when);
+    if (!name.trim() || !prompt.trim() || (when && !trigger)) { setNotice({ tone: "error", text: tr("web.panel.schedule_required") }); return; }
     setNotice({ tone: "busy", text: tr("web.saving") });
     try {
       if (editing) {
-        await api.scheduleAction(projectId, editing, "update", timed ? { name, prompt, trigger } : { name, prompt });
+        await api.scheduleAction(projectId, editing, "update", trigger ? { name, prompt, trigger } : { name, prompt });
       } else {
         await api.createSchedule(projectId, { name, prompt, trigger, recovery_policy: "manual" });
       }
@@ -106,13 +100,7 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
         <h3>{tr(editing ? "web.panel.edit_schedule" : "web.panel.add_schedule")}</h3>
         <Field label={tr("web.panel.name")}><input aria-label="Schedule name" value={name} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
         <Field label={tr("web.panel.prompt")}><textarea aria-label="Schedule prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} /></Field>
-        {timed && <div className="dialog-field"><span>{tr("web.panel.run_every")}</span>
-          <div className="interval-field">
-            <input aria-label={tr("web.panel.run_every")} type="number" min={1} value={count} onChange={(event) => setCount(event.target.value)} />
-            <Select className="field-select" ariaLabel={tr("web.panel.interval_unit")} value={unit} onChange={(next) => setUnit(next as IntervalUnit)}
-              options={INTERVAL_UNITS.map((value) => ({ value, label: tr(`web.panel.unit.${value}`) }))} />
-          </div>
-        </div>}
+        {when && <WhenField value={when} onChange={setWhen} />}
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>
           <button type="button" className="button primary" onClick={() => { save().catch(() => undefined); }}>{tr(editing ? "web.panel.save_schedule" : "web.panel.create_schedule")}</button>
@@ -122,14 +110,11 @@ export function SchedulesPage({ projectId }: { projectId: string | null }) {
         const id = String(row.id);
         const title = String(row.name ?? row.id);
         const status = String(row.status ?? "");
-        const trigger = row.trigger as { type?: string; every_seconds?: number } | undefined;
         const next = stamp(row.next_run_at);
         const toggleable = status === "active" || status === "paused";
         return <Row key={id} title={title} preview={preview(row.prompt)}
           meta={<>
-            <Tag>{trigger?.type === "interval" && trigger.every_seconds
-              ? describeInterval(trigger.every_seconds, tr)
-              : tr("web.panel.trigger_other", { type: String(trigger?.type ?? "?") })}</Tag>
+            <Tag>{describeTrigger(row.trigger as Trigger | undefined, tr)}</Tag>
             {status && <Tag tone={STATUS_TONES[status] ?? "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
             {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}

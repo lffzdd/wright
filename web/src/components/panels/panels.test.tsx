@@ -274,6 +274,24 @@ describe("workspace panels", () => {
     expect(bodies[0]).toMatchObject({ name: "Digest", trigger: { type: "interval", every_seconds: 10800 } });
   });
 
+  it("creates a schedule for a time on weekdays", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
+    }));
+    render(<SchedulesPage projectId="p" />);
+    fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
+    fireEvent.change(screen.getByLabelText("Schedule name"), { target: { value: "Digest" } });
+    fireEvent.change(screen.getByLabelText("Schedule prompt"), { target: { value: "Summarize changes" } });
+    fireEvent.click(screen.getByRole("radio", { name: "At a time of day" }));
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:30" } });
+    for (const day of ["Sat", "Sun"]) fireEvent.click(screen.getByRole("button", { name: day }));
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ trigger: { type: "cron", cron: "30 8 * * 1,2,3,4,5" } });
+  });
+
   it("saves settings from segmented controls", async () => {
     const save = vi.fn(async () => undefined);
     render(<SettingsPage theme="light" inspectorOpen save={save} />);
