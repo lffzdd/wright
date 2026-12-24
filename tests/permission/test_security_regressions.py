@@ -277,7 +277,7 @@ def test_compound_shell_cannot_skip_deny_or_a_simple_allow(tmp_path):
     handler = _Choices()
     asking = _shell(session, asked, handler)
     compound = _run(
-        asking, "shell", {"command": "echo hi && echo done"}, "ask"
+        asking, "shell", {"command": "touch a && touch b"}, "ask"
     )
     assert not compound.ok
     assert handler.prompts

@@ -22,6 +22,13 @@ from wright.infrastructure.tools.command import execute_command_tool
     "cd web && ls src",
     "git branch; git branch -a --sort=-committerdate; git branch --show-current; git remote -v",
     "git diff --text -- a.py | sort -u -k2,3",
+    "echo hi",
+    "which python3 && python3 --version; command -v node",
+    "for i in 1 2 3; do echo $i; sleep 1; done",
+    "for f in *.py; do head -3 \"$f\"; done",
+    "if [ -f a ]; then cat a; else ls; fi  # which",
+    "ls -la | awk '{print $1}' | sort | uniq -c",
+    "git stash list; git tag; git config --get user.name; git worktree list",
 ])
 def test_read_only_commands_run_without_asking(command):
     result = resolve(execute_command_tool, {"command": command})
@@ -46,6 +53,18 @@ def test_read_only_commands_run_without_asking(command):
     "git branch -D main",
     "git branch --edit-description",
     "git remote add evil https://example.com/x.git",
+    "echo hi > b",
+    "uniq a b",
+    "xxd -r a b",
+    "awk '{print > \"out\"}' a",
+    "awk 'BEGIN{system(\"rm a\")}'",
+    "awk -f script a",
+    "cargo --version",                         # may run a toolchain the project names
+    "python3 -V a.py",
+    "git stash", "git stash drop", "git tag v1", "git tag -d v1", "git config user.name x", "git worktree add x",
+    "for x in -delete; do find . $x; done",    # the variable may be any option
+    "for x in a b; do rm $x; done",
+    "if true; then rm a; fi",
     "cat a > b",                               # redirection
     "cat $(evil)",
     "rg foo | xargs rm",
@@ -116,7 +135,8 @@ def test_host_mode_still_asks():
     ("git", ("log", "-p", "--ext-d"), False),
     ("git", ("grep", "-nO./run", "x"), False),
     ("git", ("grep", "--open=./run", "x"), False),
-    ("python3", ("-V",), False),
+    ("python3", ("-V",), True),
+    ("python3", ("a.py",), False),
     ("bash", ("-c", "ls"), False),
 ])
 def test_read_only_program_table(name, args, expected):
@@ -134,3 +154,10 @@ def test_the_switch_must_be_a_boolean_and_defaults_on():
     with pytest.raises(TypeError):
         PermissionSettings.from_dict(data)
     assert PermissionSettings.from_dict({"version": 2}).read_only_commands is True
+
+
+def test_a_rule_does_not_answer_for_the_variable_of_a_loop():
+    settings = PermissionSettings(allow=[PermissionRule.parse("shell(git status*)")])
+    result = resolve(execute_command_tool, {"command": "for x in push; do git $x; done"}, settings=settings)
+
+    assert result.decision != "allow"

@@ -531,7 +531,7 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
     def resolve(path):
         prompts.clear()
         arguments = (
-            {"command": "echo done"}
+            {"command": "touch done"}
             if operation == "shell"
             else {"file": str(path), "old_text": "a", "new_text": "b"}
         )

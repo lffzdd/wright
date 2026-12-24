@@ -12,6 +12,8 @@ import re
 from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
 
+from .settings import UNKNOWN_TEXT
+
 _Args = Sequence[str]
 
 
@@ -59,7 +61,32 @@ def _sed(args: _Args) -> bool:
     return bool(scripts) and all(_SED_PRINT.match(script) for script in scripts)
 
 
-_GIT_READ = frozenset({"status", "diff", "log", "show", "ls-files", "rev-parse", "blame", "grep"})
+# awk writes with >, runs programs with | and system(), and loads more code with @.
+_AWK_ACTS = re.compile(r"[>|@]|system|getline")
+
+
+def _awk(args: _Args) -> bool:
+    rest = list(args)
+    while rest and rest[0].startswith("-"):
+        flag = rest.pop(0)
+        if flag in {"-F", "-v"} and rest:
+            rest.pop(0)
+        elif not re.match(r"-[Fv].", flag):
+            return False  # -f and -i read the script from a file
+    return bool(rest) and not _AWK_ACTS.search(rest[0])
+
+
+_GIT_READ = frozenset({
+    "status", "diff", "log", "show", "ls-files", "rev-parse", "blame", "grep", "shortlog", "describe", "rev-list",
+    "merge-base", "ls-tree",
+})
+# These only read when the next word says so; alone they list.
+_GIT_READ_WORDS = {
+    "stash": frozenset({"list", "show"}),
+    "worktree": frozenset({"list"}),
+    "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l"}),
+    "tag": frozenset({"-l", "--list"}),
+}
 
 
 # Without a name, ``git branch`` and ``git remote`` only list. A name would create something.
@@ -80,12 +107,19 @@ def _git(args: _Args) -> bool:
         return all(arg in _GIT_BRANCH_LIST or arg.startswith(_GIT_BRANCH_VALUES) for arg in rest)
     if command == "remote":
         return all(arg in {"-v", "--verbose"} for arg in rest)
-    if command not in _GIT_READ:
+    if words := _GIT_READ_WORDS.get(command):
+        if not (rest[:1] and rest[0] in words) and (command != "tag" or rest):
+            return False
+    elif command not in _GIT_READ:
         return False
     # ``git grep -O<pager>`` runs the pager it names, also as ``-nO<pager>``.
     if any(arg.startswith("-O") for arg in rest) or (command == "grep" and not _no_flag("-O")(rest)):
         return False
     return _no_flag("--output", "--ext-diff", "--textconv", "--open-files-in-pager")(rest)
+
+
+def _any(_args: _Args) -> bool:
+    return True
 
 
 _FIND_ACTIONS = frozenset({
@@ -94,31 +128,65 @@ _FIND_ACTIONS = frozenset({
 
 _PROGRAMS: dict[str, Callable[[_Args], bool]] = {
     "rg": _no_flag("--pre", "--hostname-bin"),
-    "grep": _no_flag(),
-    "egrep": _no_flag(),
-    "fgrep": _no_flag(),
+    "grep": _any,
+    "egrep": _any,
+    "fgrep": _any,
     "sed": _sed,
-    "cat": _no_flag(),
-    "head": _no_flag(),
-    "tail": _no_flag(),
-    "wc": _no_flag(),
-    "nl": _no_flag(),
-    "ls": _no_flag(),
-    "pwd": _no_flag(),
-    "stat": _no_flag(),
+    "cat": _any,
+    "head": _any,
+    "tail": _any,
+    "wc": _any,
+    "nl": _any,
+    "ls": _any,
+    "pwd": _any,
+    "stat": _any,
     "file": _no_flag("-C", "--compile"),
-    "du": _no_flag(),
+    "du": _any,
     # With -H, -R writes a page into every directory at the depth limit.
     "tree": _no_flag("-o", "-R"),
-    "diff": _no_flag(),
-    "cut": _no_flag(),
+    "diff": _any,
+    "cut": _any,
     "sort": _no_flag("-o", "--output", "--compress-program"),
-    "basename": _no_flag(),
-    "dirname": _no_flag(),
-    "realpath": _no_flag(),
+    "basename": _any,
+    "dirname": _any,
+    "realpath": _any,
+    "sleep": _any,
+    "date": _no_flag("-s", "--set"),
+    "uname": _any,
+    "whoami": _any,
+    "id": _any,
+    "hostname": lambda args: not args,
+    "which": _any,
+    "df": _any,
+    "ps": _any,
+    "tr": _any,
+    # A second name is the file they write.
+    "uniq": lambda args: sum(not arg.startswith("-") for arg in args) <= 1,
+    "xxd": lambda args: sum(not arg.startswith("-") for arg in args) <= 1,
+    "comm": _any,
+    "cmp": _any,
+    "column": _any,
+    "rev": _any,
+    "od": _any,
+    "strings": _any,
+    "jq": _any,
+    "awk": _awk,
+    "md5": _any,
+    "md5sum": _any,
+    "shasum": _any,
+    "sha256sum": _any,
     "find": lambda args: not _FIND_ACTIONS.intersection(args),
     "git": _git,
 }
+
+
+# Asked for nothing but their version. Left out are those that first look in the project
+# for the version to run, such as cargo, go and yarn.
+_VERSIONED = frozenset({
+    "python", "python3", "node", "npm", "ruby", "perl", "php", "java", "gcc", "g++", "clang", "make", "cmake", "git", "docker", "uv",
+    "pip", "pip3", "bash", "zsh", "rg", "jq", "gh", "ruff",
+})
+_VERSION_FLAGS = frozenset({"--version", "-V"})
 
 
 # What Settings shows for each program: the rule text and what still asks.
@@ -129,8 +197,13 @@ _EXCLUDED: dict[str, str] = {
     "sort": "-o, --output, --compress-program",
     "file": "-C, --compile",
     "find": ", ".join(sorted(_FIND_ACTIONS)),
-    "git": ("status, diff, log, show, ls-files, rev-parse, blame and grep only, right after git, "
-            "and branch and remote when they only list; "
+    "date": "-s, --set",
+    "hostname": "any argument",
+    "uniq": "a second file, which it writes",
+    "xxd": "a second file, which it writes",
+    "awk": "scripts with >, |, @, system or getline, and -f",
+    "git": ("status, diff, log, show, ls-files, rev-parse, blame, grep, shortlog, describe, rev-list, merge-base and "
+            "ls-tree only, right after git, and branch, remote, tag, stash, worktree and config when they only list; "
             "never -c or other global options, --output, --ext-diff, --textconv, -O"),
 }
 
@@ -142,8 +215,14 @@ def read_only_catalog() -> tuple[tuple[str, str], ...]:
 
 def read_only_program(executable: str, args: _Args) -> bool:
     """True when this resolved program, with these arguments, only reads."""
-    check = _PROGRAMS.get(PurePosixPath(executable).name)
-    return check is not None and check(args)
+    name = PurePosixPath(executable).name
+    if len(args) == 1 and args[0] in _VERSION_FLAGS and name in _VERSIONED:
+        return True
+    check = _PROGRAMS.get(name)
+    if check is None:
+        return False
+    # The variable of a loop may hold any option.
+    return check(args) and (check is _any or UNKNOWN_TEXT not in args)
 
 
 __all__ = ["read_only_catalog", "read_only_program"]

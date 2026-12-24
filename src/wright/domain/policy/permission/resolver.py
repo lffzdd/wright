@@ -24,6 +24,7 @@ from .sandboxed_caution import sandbox_settles
 from .scope import AccessScope, PathClass, is_under, path_module
 from .settings import (
     STOCK_PUSH_ASK,
+    UNKNOWN_TEXT,
     MatchContext,
     PermissionConfiguration,
     PermissionRule,
@@ -131,7 +132,7 @@ def _named_for_run(call: _Call, settings: PermissionConfiguration) -> bool:
         return False
     cautions = [rule for rule in settings.ask if _rule_text(rule) in STOCK_ASK_RULES]
     programs = command_segments(call.subject, dialect=command_dialect(call.context.cwd))
-    return bool(programs) and all(
+    return bool(programs) and not any(UNKNOWN_TEXT in words for words in programs) and all(
         any(_pattern_allows(rule, words) for rule in settings.run_allow)
         for words in programs if _matches(cautions, SHELL, shlex.join(words), effect="ask", context=call.context)
     )
@@ -139,7 +140,7 @@ def _named_for_run(call: _Call, settings: PermissionConfiguration) -> bool:
 
 def _pattern_allows(rule: PermissionRule, words: tuple[str, ...], *, outside: bool = False) -> bool:
     """Whether a written ``shell(...)`` rule, or with ``outside`` an ``outside_sandbox(...)`` one, allows one program of a longer command line."""
-    if rule.kind != "shell" or rule.exact or outside != (rule.execution_mode == "host"):
+    if rule.kind != "shell" or rule.exact or outside != (rule.execution_mode == "host") or UNKNOWN_TEXT in words:
         return False
     context = MatchContext(execution_mode="host") if outside else None
     return rule.matches(SHELL, shlex.join(words), effect="allow", context=context)
@@ -983,6 +984,8 @@ def _reads_only(command: str, backend, cwd: ExecutionPath, scope: AccessScope) -
     A program under the workspace or a granted directory could be anything that
     happens to share a reader's name, so it is not trusted by that name.
     """
+    if command_segments(command, dialect=command_dialect(cwd.value)) == ():
+        return True  # nothing but words the shell knows itself, such as echo and test
     segments = _resolved_segments(command, backend, cwd)
     return bool(segments) and all(
         read_only_program(target, args)

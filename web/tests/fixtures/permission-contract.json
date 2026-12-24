@@ -254,13 +254,13 @@
       "kind": "permission",
       "request_id": "approval-shell",
       "tool_name": "shell",
-      "subject": "echo hello",
+      "subject": "python3 hello.py",
       "reason": "This operation needs approval",
       "risk_flags": [
         "executes_shell"
       ],
       "targets": [
-        "echo hello"
+        "python3 hello.py"
       ],
       "choices": [
         {
@@ -276,7 +276,7 @@
         {
           "id": "allow_session_rule",
           "label": "This conversation (including resume)",
-          "scope": "echo hello · /project",
+          "scope": "python3 hello.py · /project",
           "persistence": "This conversation (including resume)",
           "lifetime": "session",
           "resource_kind": "shell",
@@ -286,7 +286,7 @@
           "resource": {
             "kind": "shell",
             "tool_name": "shell",
-            "pattern": "echo hello",
+            "pattern": "python3 hello.py",
             "id": "",
             "lifetime": "session",
             "project_id": "",
@@ -302,7 +302,7 @@
         {
           "id": "allow_session_command_executable",
           "label": "This conversation (including resume)",
-          "scope": "/usr/bin/echo (any arguments; includes scripts and subprocesses within the sandbox)",
+          "scope": "/usr/bin/python3 (any arguments; includes scripts and subprocesses within the sandbox)",
           "persistence": "This conversation (including resume)",
           "lifetime": "session",
           "resource_kind": "command",
@@ -313,11 +313,11 @@
             "kind": "command",
             "tool_name": "shell",
             "argv": [
-              "/usr/bin/echo"
+              "/usr/bin/python3"
             ],
             "command_match": "executable",
             "dialect": "posix",
-            "executable_target": "/usr/bin/echo",
+            "executable_target": "/usr/bin/python3",
             "operations": [
               "shell"
             ],
@@ -336,7 +336,7 @@
         {
           "id": "allow_project_command_executable",
           "label": "This project",
-          "scope": "/usr/bin/echo (any arguments; includes scripts and subprocesses within the sandbox)",
+          "scope": "/usr/bin/python3 (any arguments; includes scripts and subprocesses within the sandbox)",
           "persistence": "This project",
           "lifetime": "project",
           "resource_kind": "command",
@@ -347,11 +347,11 @@
             "kind": "command",
             "tool_name": "shell",
             "argv": [
-              "/usr/bin/echo"
+              "/usr/bin/python3"
             ],
             "command_match": "executable",
             "dialect": "posix",
-            "executable_target": "/usr/bin/echo",
+            "executable_target": "/usr/bin/python3",
             "operations": [
               "shell"
             ],
@@ -370,7 +370,7 @@
         {
           "id": "allow_user_command_executable",
           "label": "All projects",
-          "scope": "/usr/bin/echo (any arguments; includes scripts and subprocesses within the sandbox)",
+          "scope": "/usr/bin/python3 (any arguments; includes scripts and subprocesses within the sandbox)",
           "persistence": "All projects",
           "lifetime": "user",
           "resource_kind": "command",
@@ -381,11 +381,11 @@
             "kind": "command",
             "tool_name": "shell",
             "argv": [
-              "/usr/bin/echo"
+              "/usr/bin/python3"
             ],
             "command_match": "executable",
             "dialect": "posix",
-            "executable_target": "/usr/bin/echo",
+            "executable_target": "/usr/bin/python3",
             "operations": [
               "shell"
             ],
@@ -514,10 +514,10 @@
       ],
       "principal": "session-permission",
       "operation": "shell",
-      "grant_summary": "This invocation only: echo hello",
+      "grant_summary": "This invocation only: python3 hello.py",
       "preview": "",
       "cwd": "/project",
-      "command": "echo hello",
+      "command": "python3 hello.py",
       "http_method": "",
       "http_target": "",
       "shell_note": "Approves this whole command in a local process at /project. The process and its descendants remain inside the approved filesystem OS sandbox. Network is disabled unless separately approved for this command. It can read this computer's files except credentials, and write only to /project. Approval does not widen that.",
@@ -535,7 +535,7 @@
       "reason_params": {},
       "summary_code": "permission.scope.invocation_only",
       "summary_params": {
-        "targets": "echo hello"
+        "targets": "python3 hello.py"
       }
     },
     "python": {

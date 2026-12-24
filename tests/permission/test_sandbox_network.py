@@ -124,7 +124,7 @@ def resolve(arguments, choice=None, *, rules=(), settings=None, execution_mode="
 
 
 def test_sandbox_shell_prompt_offers_remembered_network():
-    prompt = resolve({"command": "echo hello"}).prompt
+    prompt = resolve({"command": "python3 hello.py"}).prompt
     ids = {choice.id for choice in prompt.choices}
     assert "allow_once_network" in ids
     assert "allow_session_sandbox_network" in ids
@@ -133,20 +133,20 @@ def test_sandbox_shell_prompt_offers_remembered_network():
 
 
 def test_host_prompt_does_not_offer_sandbox_network():
-    ids = {choice.id for choice in resolve({"command": "echo hello"}, execution_mode="host").prompt.choices}
+    ids = {choice.id for choice in resolve({"command": "python3 hello.py"}, execution_mode="host").prompt.choices}
     assert "allow_once_network" not in ids
     assert "allow_session_sandbox_network" not in ids
 
 
 def test_allow_once_network_does_not_save_and_enables_network():
-    result = resolve({"command": "echo hello", "network": True}, "allow_once_network")
+    result = resolve({"command": "python3 hello.py", "network": True}, "allow_once_network")
     assert result.decision == "allow"
     assert result.grant.network_enabled is True
     assert result.changes.session_rules == ()
 
 
 def test_allow_once_on_networked_command_stays_offline():
-    result = resolve({"command": "echo hello", "network": True}, "allow_once")
+    result = resolve({"command": "python3 hello.py", "network": True}, "allow_once")
     assert result.decision == "allow"
     assert result.grant.network_enabled is False
 

@@ -164,7 +164,7 @@ def test_second_permission_target_rewrite_is_rejected(tmp_path):
 
 def test_execute_command_is_denied_before_subprocess_starts(tmp_path):
     result = _executor(execute_command_tool, tmp_path).execute([
-        ToolCall("shell", {"command": "uname -a"}, "c1")
+        ToolCall("shell", {"command": "touch a"}, "c1")
     ])[0].result
     assert not result.ok
     assert "executes_shell" in result.data["permission"]["risk_flags"]

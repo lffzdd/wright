@@ -12,6 +12,7 @@ from wright.domain.model.tool import ToolCall
 from wright.domain.policy.permission.resolver import PermissionPolicy
 from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import (
+    UNKNOWN_TEXT,
     MatchContext,
     PermissionRule,
     PermissionSettings,
@@ -225,7 +226,7 @@ def test_remembered_command_issues_canonical_launch_and_deny_still_wins():
     rule = command_rule(argv=("/usr/bin/python3",), sandbox_key="placeholder")
     approved = resolve(
         execute_command_tool,
-        {"command": "python3 -V"},
+        {"command": "python3 a.py"},
         "allow_session_command_executable",
     )
     rule = approved.changes.session_rules[0]
@@ -236,13 +237,13 @@ def test_remembered_command_issues_canonical_launch_and_deny_still_wins():
     assert reused.grant.command_argv == ("/usr/bin/python3", "-c", "print(2)")
     denied = resolve(
         execute_command_tool,
-        {"command": "python3 -V"},
+        {"command": "python3 a.py"},
         rules=(rule,),
         settings=PermissionSettings(deny=[PermissionRule("shell")]),
     )
     assert denied.decision == "deny"
     network = resolve(
-        execute_command_tool, {"command": "python3 -V", "network": True}, rules=(rule,)
+        execute_command_tool, {"command": "python3 a.py", "network": True}, rules=(rule,)
     )
     assert network.decision == "deny"  # approval required; no handler supplied
 
@@ -336,6 +337,13 @@ def test_local_program_resolution_observes_clean_path_and_cwd(tmp_path, monkeypa
     ("python3 -c 'a; b | c' || uv --version", (("python3", "-c", "a; b | c"), ("uv", "--version"))),
     ("ls *.py", (("ls", "*.py"),)),
     ("echo a; pwd", ()),
+    ("# build\npython3 a.py # note\n\nuv lock", (("python3", "a.py"), ("uv", "lock"))),
+    ("python3 a.py \\\n  --fast", (("python3", "a.py", "--fast"),)),
+    ("if [ -f a.py ]; then\n  python3 a.py\nelse\n  uv lock\nfi", (("python3", "a.py"), ("uv", "lock"))),
+    ("while ! python3 a.py; do sleep 1; done", (("python3", "a.py"), ("sleep", "1"))),
+    ("for f in a b; do python3 $f \"$file\" \"x${f}\"; done", (("python3", UNKNOWN_TEXT, "$file", UNKNOWN_TEXT),)),
+    ("command -v uv && uv lock", (("uv", "lock"),)),
+    ("\"do\" python3 a.py", (("do", "python3", "a.py"),)),  # quoted it is no keyword
 ])
 def test_compound_commands_name_their_programs(command, expected):
     assert command_segments(command) == expected
@@ -343,8 +351,9 @@ def test_compound_commands_name_their_programs(command, expected):
 
 @pytest.mark.parametrize("command", [
     "python3 a.py && $(evil)", "python3 `evil`", "echo \"$(evil)\"", "python3 a.py > out", "(python3 a.py)",
-    "python3 a.py &", "sudo python3 a.py", "python3 a.py | xargs rm", "X=1 python3 a.py", "$PY a.py",
-    "cd sub && ./run", "python3 a.py # note", "python3 <<EOF\nx\nEOF",
+    "for x in a; do $x; done", "for x in $(evil); do python3 a.py; done",
+    "\"$\\\n(evil)\"", "case a in a) evil;; esac", "python3 a.py &", "sudo python3 a.py", "python3 a.py | xargs rm", "X=1 python3 a.py", "$PY a.py",
+    "cd sub && ./run", "python3 <<EOF\nx\nEOF",
 ])
 def test_compound_commands_that_stay_whole_command_approvals(command):
     assert command_segments(command) is None
@@ -353,27 +362,27 @@ def test_compound_commands_that_stay_whole_command_approvals(command):
 def test_session_program_rules_cover_compound_commands_but_not_new_programs():
     rule = PermissionRule("shell", kind="command", argv=("/usr/bin/python3",), command_match="executable",
                           cwd="/elsewhere", sandbox_key="other", operations=("shell",), executable_target="/usr/bin/python3")
-    allowed = resolve(execute_command_tool, {"command": "python3 -V && echo ok"}, rules=(rule,))
+    allowed = resolve(execute_command_tool, {"command": "python3 a.py && echo ok"}, rules=(rule,))
     assert allowed.decision == "allow" and allowed.grant.command_argv == ()
-    missing = resolve(execute_command_tool, {"command": "python3 -V && uv --version"}, rules=(rule,))
+    missing = resolve(execute_command_tool, {"command": "python3 a.py && uv lock"}, rules=(rule,))
     assert missing.decision != "allow"
     assert [item.resource["argv"] for item in missing.prompt.choices if item.id == "allow_session_command_executable"] == [["/usr/bin/uv"]]
-    both = resolve(execute_command_tool, {"command": "python3 -V && uv --version"})
+    both = resolve(execute_command_tool, {"command": "python3 a.py && uv lock"})
     chosen = next(item for item in both.prompt.choices if item.id == "allow_session_command_set")
     assert chosen.resource["programs"] == ["/usr/bin/python3", "/usr/bin/uv"]
-    remembered = resolve(execute_command_tool, {"command": "python3 -V && uv --version"}, chosen.id)
+    remembered = resolve(execute_command_tool, {"command": "python3 a.py && uv lock"}, chosen.id)
     assert [item.argv[0] for item in remembered.changes.session_rules] == ["/usr/bin/python3", "/usr/bin/uv"]
 
 
 @pytest.mark.parametrize("command,decision", [
-    ("python3 -V && uv --version", "allow"),
-    ("python3 -V | uv --version; python3 -V", "allow"),
-    ("python3 -V && uv sync", "ask"),
-    ("python3 -V && uv --version && python3 $(evil)", "ask"),
-    ("python3 -V > out && uv --version", "ask"),
+    ("python3 a.py && uv lock", "allow"),
+    ("python3 a.py | uv lock; python3 a.py", "allow"),
+    ("python3 a.py && uv sync", "ask"),
+    ("python3 a.py && uv lock && python3 $(evil)", "ask"),
+    ("python3 a.py > out && uv lock", "ask"),
 ])
 def test_written_rules_cover_a_command_line_program_by_program(command, decision):
-    settings = PermissionSettings(allow=[PermissionRule.parse(text) for text in ("shell(python3 *)", "shell(uv --version)")])
+    settings = PermissionSettings(allow=[PermissionRule.parse(text) for text in ("shell(python3 *)", "shell(uv lock)")])
     asked = []
     result = AuthorizationWorkflow(PermissionPolicy(settings), lambda request: asked.append(request) or PermissionResponse("deny")).resolve(
         ToolCall("shell", {"command": command}, "call"), execute_command_tool, backend=Paths(),

@@ -257,6 +257,7 @@ _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 _HEREDOC = re.compile(r"<<(?P<tabs>-?)[ \t]*(?P<quote>['\"]?)(?P<end>[A-Za-z0-9_]+)(?P=quote)(?=[ \t\n;|&<>]|$)")
 # Stands in a word for text known only at runtime: any characters, or none.
 _UNKNOWN = "\ufdd0"
+UNKNOWN_TEXT = _UNKNOWN
 # Arithmetic whose end is certain; its words are still read as commands.
 _ARITHMETIC = re.compile(
     r"\(\((?:[^()'\"\\`#\n$]|\$[A-Za-z0-9_]+|\((?:[^()'\"\\`#\n$]|\$[A-Za-z0-9_]+)*\))*\)\)"
@@ -944,20 +945,62 @@ def direct_command_argv(command: str, *, dialect: str = "posix") -> tuple[str, .
 
 _SHELL_WRAPPERS = frozenset({"env", "command", "exec", "sudo", "su", "doas", "nohup", "nice", "time", "timeout", "xargs", "eval", "source", ".", "cd", "export", "unset", "alias", "unalias", "set", "builtin", "function", "if", "then", "for", "while", "until", "case", "!"})
 # Harmless glue in a compound command: covered once the real programs are.
-_NEUTRAL_COMMANDS = frozenset({"cd", "echo", "pwd", "true", "false", ":", "test", "["})
+_NEUTRAL_COMMANDS = frozenset({"cd", "echo", "printf", "pwd", "true", "false", ":", "test", "[", "[[", "type", "break", "continue", "exit"})
 _DISCARD_REDIRECT = re.compile(r"(?:\d|&)?>>?\s*/dev/null(?=$|[\s;&|])|\d>&\d(?=$|[\s;&|])")
 
 
 def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str, ...], ...] | None:
     """Split a shell line into the programs it runs, or None when that is unclear.
 
-    Only sequencing and pipes are understood. Substitution, subshells, other
-    redirects, background jobs and wrappers stay whole-command approvals.
-    Neutral commands are dropped from the result.
+    Sequencing, pipes, comments and ``for``, ``while`` and ``if`` are understood.
+    Substitution, subshells, other redirects, background jobs and wrappers stay
+    whole-command approvals. Neutral commands are dropped from the result, so a line
+    of nothing else gives an empty one. An argument that holds the variable of a
+    ``for`` holds ``UNKNOWN_TEXT`` in its place.
     """
-    if dialect != "posix" or "\x00" in command:
+    pieces = _command_pieces(command) if dialect == "posix" and "\x00" not in command and UNKNOWN_TEXT not in command else None
+    if not pieces or not any(text.strip() for text, _end in pieces):
         return None
-    pieces: list[str] = []
+    segments: list[tuple[str, ...]] = []
+    variables: set[str] = set()
+    changes_directory = False
+    for number, (piece, end) in enumerate(pieces):
+        rest, keyword = _after_keywords(piece)
+        if not rest:
+            if not keyword and end != "\n" and number < len(pieces) - 1:
+                return None
+            continue
+        loop = _FOR.match(rest)
+        if loop is not None:
+            variables.add(loop[1])
+            continue
+        try:
+            argv = tuple(shlex.split(rest, posix=True))
+        except ValueError:
+            return None
+        program = argv[0]
+        if re.search(r"[$*?\[\]{}~=]", program) and program not in ("[", "[["):
+            return None
+        if PurePosixPath(program).name == "cd":
+            changes_directory = True
+        if program in _NEUTRAL_COMMANDS or (program == "command" and argv[1:2] in (("-v",), ("-V",))):
+            continue
+        if PurePosixPath(program).name in _SHELL_WRAPPERS or program.startswith("-"):
+            return None
+        # A relative path means something else after cd than when it was resolved.
+        if changes_directory and "/" in program and not program.startswith("/"):
+            return None
+        if variables:
+            names = "|".join(sorted(variables))
+            reference = re.compile(rf"\$(?:(?:{names})(?![A-Za-z0-9_])|\{{)")
+            argv = tuple(UNKNOWN_TEXT if reference.search(word) else word for word in argv)
+        segments.append(argv)
+    return tuple(segments)
+
+
+def _command_pieces(command: str) -> list[tuple[str, str]] | None:
+    """The text between the signs that end a command, each with the sign after it."""
+    pieces: list[tuple[str, str]] = []
     current: list[str] = []
     quote = ""
     index = 0
@@ -967,6 +1010,9 @@ def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str
         if quote == "'":
             quote = "" if char == "'" else quote
         elif char == "\\":
+            if following == "\n" and not quote:
+                index += 2  # the line goes on
+                continue
             if following in ("\n", "\r", ""):
                 return None
             current.append(char + following)
@@ -987,9 +1033,14 @@ def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str
             if char in ";|&\n\r":
                 if char == "&" and following != "&":
                     return None
-                index += 2 if char in "&|" and following == char else 1
-                pieces.append("".join(current))
+                sign = char * 2 if char in "&|" and following == char else char
+                index += len(sign)
+                pieces.append(("".join(current), sign))
                 current = []
+                continue
+            if char == "#" and (not current or current[-1][-1] in " \t"):
+                newline = command.find("\n", index)
+                index = len(command) if newline < 0 else newline
                 continue
             if char in "<>()#":
                 return None
@@ -997,32 +1048,23 @@ def command_segments(command: str, *, dialect: str = "posix") -> tuple[tuple[str
         index += 1
     if quote:
         return None
-    pieces.append("".join(current))
-    segments: list[tuple[str, ...]] = []
-    changes_directory = False
-    for piece in pieces:
-        if not piece.strip():
-            if piece is pieces[-1]:
-                continue
-            return None
-        try:
-            argv = tuple(shlex.split(piece, posix=True))
-        except ValueError:
-            return None
-        program = argv[0]
-        if re.search(r"[$*?\[\]{}~=]", program) and program != "[":
-            return None
-        if PurePosixPath(program).name == "cd":
-            changes_directory = True
-        if program in _NEUTRAL_COMMANDS:
-            continue
-        if PurePosixPath(program).name in _SHELL_WRAPPERS or program.startswith("-"):
-            return None
-        # A relative path means something else after cd than when it was resolved.
-        if changes_directory and "/" in program and not program.startswith("/"):
-            return None
-        segments.append(argv)
-    return tuple(segments)
+    pieces.append(("".join(current), ""))
+    return pieces
+
+
+# The words around the commands of a loop or a condition. Quoted they would name programs, so
+# they are looked for in the text as written.
+_KEYWORD = re.compile(r"(?:if|then|elif|else|while|until|do|!)(?=[ \t]|$)")
+_END_KEYWORD = re.compile(r"(?:fi|done)$")
+_FOR = re.compile(r"for[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+in(?=[ \t]|$)")
+
+
+def _after_keywords(piece: str) -> tuple[str, bool]:
+    """The command in a piece without the keywords before it, and whether there were any."""
+    rest, found = piece.strip(), False
+    while (keyword := _KEYWORD.match(rest)) is not None:
+        rest, found = rest[keyword.end():].lstrip(), True
+    return ("", True) if _END_KEYWORD.match(rest) else (rest, found)
 
 
 def command_dialect(cwd: str) -> str:

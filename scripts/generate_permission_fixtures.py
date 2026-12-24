@@ -71,7 +71,7 @@ def permission_fixtures() -> dict:
                 "content": "A new file\n" + "preview line\n" * 100,
             },
         ),
-        ("shell", execute_command_tool, {"command": "echo hello"}),
+        ("shell", execute_command_tool, {"command": "python3 hello.py"}),
         ("python", execute_command_tool, {"command": "python3 -c 'print(1)'"}),
         ("http", http_request_tool, {"url": "https://example.com/api/item?token=redacted", "method": "GET"}),
         ("search", optional_web_search_tools({"TAVILY_API_KEY": "fixture"})[0], {"query": "example"}),

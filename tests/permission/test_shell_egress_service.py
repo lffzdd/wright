@@ -36,7 +36,7 @@ def authorize(boundary, answers, **arguments):
     def approve(request):
         prompts.append(request.prompt)
         return PermissionResponse(answers.pop(0))
-    call = ToolCall("shell", {"command": "true", **arguments}, "call")
+    call = ToolCall("shell", {"command": "touch built", **arguments}, "call")
     invocation = service.authorize(session, call, execute_command_tool, backend=backend, requires_execution=True,
                                    workflow=AuthorizationWorkflow(approval_handler=approve))
     assert invocation.execution is not None
@@ -105,7 +105,7 @@ def test_a_rule_of_the_user_closes_a_registry(effect):
 
 def without_a_person(boundary, **arguments):
     session, service, backend = boundary
-    call = ToolCall("shell", {"command": "true", **arguments}, "call")
+    call = ToolCall("shell", {"command": "touch built", **arguments}, "call")
     return service.authorize(session, call, execute_command_tool, backend=backend, requires_execution=True,
                              workflow=AuthorizationWorkflow())
 
