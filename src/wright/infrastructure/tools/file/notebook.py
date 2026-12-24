@@ -17,6 +17,7 @@ from ...storage.attachments import AttachmentError, inspect_image
 Cell = dict[str, Any]
 MAX_OUTPUT_CHARS = 4000
 MAX_IMAGES = 8
+_NAMED_CELLS = 30
 _IMAGE_TYPES = ("image/png", "image/jpeg")
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _INDENT = re.compile(r'\A\{\r?\n([ \t]+)"')
@@ -61,7 +62,9 @@ class Notebook:
         number = re.fullmatch(r"#(\d+)", name)
         if number and 1 <= int(number[1]) <= len(self.cells):
             return int(number[1]) - 1
-        raise ValueError(f"no cell {name}; the notebook has {len(self.cells)} cells, read it to see their ids")
+        known = ", ".join(cell_name(cell, index) for index, cell in enumerate(self.cells[:_NAMED_CELLS]))
+        more = ", …" if len(self.cells) > _NAMED_CELLS else ""
+        raise ValueError(f"no cell {name}; the notebook has {len(self.cells)} cells: {known}{more}")
 
     def dump(self) -> str:
         """The notebook as text, laid out the way the file was, so that a diff shows only the change."""

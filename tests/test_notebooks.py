@@ -138,7 +138,8 @@ def test_what_cannot_be_done_leaves_the_file_alone(tmp_path, runtime):
     assert "read this path first" in edit_notebook("a.ipynb", "load", "x", runtime=runtime).err
     read_file("a.ipynb", runtime=runtime)
     for arguments, reason in (
-        ({"cell_id": "gone", "new_source": "x"}, "no cell gone"),
+        ({"cell_id": "gone", "new_source": "x"}, "no cell gone; the notebook has 3 cells: intro, load, plot"),
+        ({"cell_id": "new", "new_source": "x", "edit_mode": "insert"}, "the cell the new one goes after"),
         ({"cell_id": "#9", "new_source": "x"}, "no cell #9"),
         ({"new_source": "x"}, "cell_id is required"),
         ({"cell_id": "load"}, "new_source is required"),

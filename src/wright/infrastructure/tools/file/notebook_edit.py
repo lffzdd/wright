@@ -66,7 +66,10 @@ def _apply(notebook: Notebook, cell_id: str | None, source: str, kind: str | Non
     """Change the notebook; returns the cell's name and its text before and after. Raises ValueError."""
     cells = notebook.cells
     if mode == "insert":
-        index = notebook.find(cell_id) + 1 if cell_id else 0
+        try:
+            index = notebook.find(cell_id) + 1 if cell_id else 0
+        except ValueError as exc:
+            raise ValueError(f"{exc}. To insert, cell_id names the cell the new one goes after; its own id is made up for it") from exc
         cells.insert(index, _new_cell(notebook, kind or "code", source))
         return cell_name(cells[index], index), "", source
     if not cell_id:
