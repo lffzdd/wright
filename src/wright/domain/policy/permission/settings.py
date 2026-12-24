@@ -79,6 +79,8 @@ class MatchContext:
     # Every program the shell command runs is a known reader (see read_only.py),
     # installed outside the session's directories. Only the sandbox trusts this.
     read_only: bool = False
+    # Every file outside the session's folders is one that a sandboxed command can read as well.
+    open_read: bool = False
     # Ports of this computer the command asks to listen on.
     ports: tuple[str, ...] = ()
     # What a hook answered for this call ("allow" or "ask"), and why.

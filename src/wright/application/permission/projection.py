@@ -1,5 +1,6 @@
 """Application projections of permission policy for the existing interfaces."""
 from ...domain.model.tool import ToolAccess
+from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 from ...domain.policy.permission.resolver import PermissionPolicy
 from ...domain.policy.permission.settings import (
     MatchContext,
@@ -11,6 +12,7 @@ from ...domain.policy.permission.settings import (
 def summarize_policy(
     policy: PermissionPolicy, *, roots: list[str], read_only: tuple[str, ...] = (), session_rules: tuple[PermissionRule, ...] = (),
     interaction_mode: str = "agent", permission_mode: str | None = None, execution_mode: str = "sandbox",
+    commands_read: bool = SHELL_READS_OPENLY,
 ) -> list[dict]:
     """Describe defaults and conditional overrides without granting an invocation.
 
@@ -19,7 +21,7 @@ def summarize_policy(
     """
     settings = policy.settings
     mode = permission_mode or (settings.mode if settings else "default")
-    baseline = PermissionPolicy(PermissionSettings(mode=mode))
+    baseline = PermissionPolicy(PermissionSettings(mode=mode, read_only_commands=settings.read_only_commands if settings else True))
     categories = (
         ("file_read", ("read", "ls", "glob", "grep", "code_lookup", "write", "edit", "notebook_edit")),
         ("file_write", ("write", "edit", "notebook_edit")),
@@ -29,7 +31,8 @@ def summarize_policy(
         (effect, tuple(getattr(settings, effect, ()) or ()))
         for effect in ("deny", "ask", "allow")
     ] + [("allow", session_rules)]
-    context = MatchContext(execution_mode=execution_mode)
+    # Most places outside; those closed to commands still ask.
+    context = MatchContext(execution_mode=execution_mode, open_read=commands_read)
     result = []
     for operation, tool_names in categories:
         defaults = {}

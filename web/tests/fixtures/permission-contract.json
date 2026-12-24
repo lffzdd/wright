@@ -1219,13 +1219,13 @@
         "in_scope": {
           "decision": "allow",
           "source": "default",
-          "reason_code": "permission.default_allow",
+          "reason_code": "permission.open_read",
           "reason_params": {}
         },
         "outside_scope": {
-          "decision": "ask",
-          "source": "scope",
-          "reason_code": "permission.outside_scope",
+          "decision": "allow",
+          "source": "default",
+          "reason_code": "permission.open_read",
           "reason_params": {}
         }
       },

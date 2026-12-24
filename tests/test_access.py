@@ -408,7 +408,7 @@ def test_access_scope_is_immutable_and_classifies_roots(tmp_path):
 
 def test_backend_resolves_paths_but_authorized_wrapper_enforces_scope(tmp_path):
     origin = tmp_path / "workspace"
-    outside = tmp_path / "outside.txt"
+    outside = tmp_path / ".env"
     origin.mkdir()
     backend = LocalExecutionBackend(origin, lambda: origin)
     resolved = backend.resolve_path(str(outside))

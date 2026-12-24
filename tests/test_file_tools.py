@@ -148,16 +148,17 @@ def test_read_outside_asks_until_permission_allows(tmp_path):
     extra = tmp_path / "extra"
     workspace.mkdir()
     extra.mkdir()
-    (extra / "a.txt").write_text("secret\n", encoding="utf-8", newline="")
+    # Closed to sandboxed commands as well, so reading it is a question.
+    (extra / ".env").write_text("secret\n", encoding="utf-8", newline="")
     session = Session.create("read outside", workspace)
     denied = _file_executor(
         session, [read_file_tool]
-    ).execute([ToolCall("read", {"file": str(extra / "a.txt")}, "c1")])[0].result
+    ).execute([ToolCall("read", {"file": str(extra / ".env")}, "c1")])[0].result
     allowed = _file_executor(
         session,
         [read_file_tool],
         handler=lambda request: PermissionResponse("allow_once"),
-    ).execute([ToolCall("read", {"file": str(extra / "a.txt")}, "c2")])[0].result
+    ).execute([ToolCall("read", {"file": str(extra / ".env")}, "c2")])[0].result
 
     assert not denied.ok
     assert "path_outside_scope" in denied.data["permission"]["risk_flags"]

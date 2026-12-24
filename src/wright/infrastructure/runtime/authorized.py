@@ -117,6 +117,9 @@ class AuthorizedExecution:
             for item in self.grant.targets
         ):
             raise PermissionError("path is outside this invocation grant")
+        if self.grant.open_read and not any(_is_under(current, root) for root in self.grant.shell_readable) \
+                and not self._backend.commands_read(current):
+            raise PermissionError("this place is closed to commands and needs its own approval")
 
     def _look_at(self, paths: list[ExecutionPath]) -> list[DirectoryEntry]:
         """Where each path leads now and what is there."""

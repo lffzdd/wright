@@ -104,7 +104,7 @@ def permission_fixtures() -> dict:
     return {
         "prompts": prompts,
         "effective_policy": summarize_policy(PermissionPolicy(settings),
-            roots=["/project"], session_rules=records[:1]
+            roots=["/project"], session_rules=records[:1], commands_read=True,
         ),
     }
 

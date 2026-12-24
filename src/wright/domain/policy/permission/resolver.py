@@ -280,6 +280,21 @@ def _read_only_command(call: _Call) -> _Outcome | None:
     return "allow", "Read-only command in the sandbox", "default", "permission.read_only_command", {}
 
 
+def _open_read(call: _Call) -> _Outcome | None:
+    """A file elsewhere on this computer that ``cat`` in the sandbox would show without a question.
+
+    Asking about the file tools alone would protect nothing. Sign-ins and other
+    closed places are not open to commands either, so those are still asked about.
+    """
+    if call.context is None or not call.context.open_read or call.execution_mode != "sandbox":
+        return None
+    if call.effective.operations != frozenset({"file_read"}):
+        return None
+    if call.settings is not None and not call.settings.read_only_commands:
+        return None
+    return "allow", "Commands in the sandbox can read this too", "default", "permission.open_read", {}
+
+
 def _session_temp(call: _Call) -> _Outcome | None:
     """File tools may write to the session's own temporary folder without asking."""
     if call.context is None or not call.context.session_temp or not call.in_scope:
@@ -391,8 +406,8 @@ def _default(call: _Call) -> _Outcome:
 # Stages that only narrow come first, so nothing after them can widen a deny
 # or an ask; the first stage with an answer decides.
 _STAGES = (_ceiling, _restrictions, _hook_asks, _publication, _git_control, _sandbox_network, _unknown_effects,
-           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _read_only_command, _session_temp, _mode_fallback,
-           _bypass_network)
+           _allow_rules, _hook_allows, _named_link, _documentation, _local_service, _read_only_command, _open_read, _session_temp,
+           _mode_fallback, _bypass_network)
 
 
 class PermissionPolicy:
@@ -472,6 +487,17 @@ class PermissionPolicy:
             permission_mode=permission_mode,
         )
 
+
+
+def _commands_read(targets: tuple[ResolvedTarget, ...], backend: PathResolver | None) -> bool:
+    """Whether a sandboxed command can read every target that is outside the session's folders."""
+    readable = getattr(backend, "commands_read", None)
+    if not callable(readable):
+        return False
+    return all(
+        item.path is not None and readable(item.path)
+        for item in targets if item.classification not in {PathClass.IN_ORIGIN, PathClass.IN_GRANTED}
+    )
 
 
 @dataclass(frozen=True)
@@ -607,6 +633,8 @@ class PermissionResolver:
             context = replace(context, documentation=is_documentation(context.url))
         if access.operations <= _NETWORK:
             context = replace(context, local_service=self._local_service(context, subject))
+        if not in_scope and access.operations == {"file_read"} and self.execution_mode == "sandbox":
+            context = replace(context, open_read=_commands_read(resolved, backend))
         if "shell" in access.operations and self.execution_mode == "sandbox":
             context = replace(context, read_only=_reads_only(access_subject, backend, fixed_cwd, scope))
         all_rules = (*session_rules, *(self.policy.settings.allow if self.policy.settings else ()))
@@ -746,6 +774,7 @@ class PermissionResolver:
             project=str(scope.project_root or scope.origin),
             temporary=str(scope.temporary[0]) if scope.temporary else "",
             shell_files=tuple(ExecutionPath(cwd.environment_id, str(path)) for path in scope.files),
+            open_read=reason_code == "permission.open_read",
             listen_ports=_listen_ports(access),
             shell_readonly=tuple(backend.resolve_path(str(root), cwd=cwd) for root in scope.extensions) if backend else (),
         )

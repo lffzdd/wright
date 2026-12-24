@@ -106,6 +106,8 @@ class InvocationGrant:
     temporary: str = ""
     # Files authorized by name; see ``AccessScope.files``.
     shell_files: tuple[ExecutionPath, ...] = ()
+    # File tools may read outside ``shell_readable`` whatever a sandboxed command can read there.
+    open_read: bool = False
     # Ports of this computer the command may listen on.
     listen_ports: tuple[int, ...] = ()
     # Ports that commands of this session already serve on; this one may connect to them.

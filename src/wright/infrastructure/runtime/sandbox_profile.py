@@ -16,7 +16,7 @@ from pathlib import Path
 from ...core.git import git_dir, outside_git_folder
 from ...core.paths import wright_home
 from ...core.temp_files import temp_base
-from ...core.true_paths import resolved
+from ...core.true_paths import alike, resolved
 from ...domain.policy.permission.credentials import (
     SHELL_READS_OPENLY,
     credential_paths,
@@ -237,6 +237,29 @@ def closed_places(grant: InvocationGrant) -> ClosedPlaces:
     readable, writable = profile_paths(grant)
     return ClosedPlaces(tuple(places), tuple(path for path in dict.fromkeys((*readable, *writable, *authorized_files(grant)))
                                              if _inside(path, places)))
+
+
+# Devices and what the system tells about running programs, their environment included. A command sees its own,
+# and on Linux also a /tmp of its own unless the shared one is open to the session.
+_SYSTEM_VIEWS = tuple(Path(name) for name in (
+    "/dev", "/proc", "/sys", "/run", "/private/var/run", *(("/tmp",) if sys.platform.startswith("linux") else ())))
+_CLOSED_EVERY = 5.0
+
+
+@lru_cache(maxsize=2)
+def _closed_to_all(home: Path, _period: int) -> tuple[str, ...]:
+    """Closed whatever is authorized. Kept for a moment, as a search asks for each of its files."""
+    places = (*_SYSTEM_VIEWS, resolved(wright_home()), resolved(temp_base()),
+              *(resolved(path) for path in credential_paths(home, os.environ)))
+    return tuple(alike(f"{place}/") for place in places)
+
+
+def commands_read(path: Path) -> bool:
+    """Whether every sandboxed command can read this resolved path, without anything being authorized."""
+    if not SHELL_READS_OPENLY or is_env_file(path.name):
+        return False
+    closed = _closed_to_all(Path.home(), int(time.monotonic() // _CLOSED_EVERY))
+    return not alike(f"{path}/").startswith(closed)
 
 
 def authorized_files(grant: InvocationGrant) -> tuple[Path, ...]:

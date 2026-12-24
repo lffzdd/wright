@@ -39,6 +39,7 @@ from .listeners import listens
 from .orphan_guard import orphan_guard
 from .path_glob import find_paths
 from .process_group import OwnedProcessGroup
+from .sandbox_profile import commands_read
 
 # Files searched by one rg. The first group is small, so that a common pattern
 # is answered at once; later ones save starting it hundreds of times.
@@ -546,6 +547,10 @@ class LocalExecutionBackend:
             _count_unreadable(stderr, skips)
         finally:
             _close_rg_process(process)
+
+    def commands_read(self, path: ExecutionPath) -> bool:
+        """Whether a sandboxed command can read this path although nobody authorized it."""
+        return commands_read(self._local(path))
 
     def resolve_executable(self, program: str, *, cwd: ExecutionPath) -> str | None:
         """Resolve the literal program using the same clean PATH as Shell launch."""

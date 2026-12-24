@@ -19,6 +19,7 @@ from wright.domain.gateway.execution import ExecutionPath
 from wright.domain.model.planning import PlanError, PlanManager
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall
+from wright.domain.policy.permission.credentials import SHELL_READS_OPENLY
 from wright.domain.policy.permission.resolver import (
     PermissionPolicy,
 )
@@ -384,8 +385,10 @@ def test_permission_summary_defaults_match_actual_policy(
         inside, outside = ["allow", "deny", "deny"], ["ask", "deny", "deny"]
     elif execution_mode == "host" and mode != "plan":
         inside[2] = outside[2] = "ask"
+    if execution_mode == "sandbox" and SHELL_READS_OPENLY:
+        outside[0] = "allow"  # as a command in the sandbox may
     policy = PermissionPolicy(PermissionSettings(mode=mode))
-    context = MatchContext(execution_mode=execution_mode)
+    context = MatchContext(execution_mode=execution_mode, open_read=SHELL_READS_OPENLY)
     summary = summarize_policy(
         policy, roots=["/project"], interaction_mode=interaction, execution_mode=execution_mode,
     )
