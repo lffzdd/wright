@@ -27,6 +27,7 @@ from ...domain.model.llm.model_errors import (
 )
 from ...domain.model.llm.provider_usage import usage_from_provider
 from ...domain.model.session import MessageRecord, Session
+from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
 from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
@@ -52,6 +53,9 @@ logger = get_logger(__name__)
 SILENCE_NOTICE_SECONDS = 60.0
 # How often one request is sent when the provider refuses it as too long: whole, folded, summarized.
 OVERFLOW_ATTEMPTS = 3
+# How full the window may get where no mark is set, and what a result may take however full it is.
+MOST_OF_WINDOW = 0.9
+LEAST_RESULT_TOKENS = 2_000
 
 
 class ModelTurnRunner:
@@ -90,6 +94,7 @@ class ModelTurnRunner:
         # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
+        self.last_request: LastRequest | None = None
         # Where the last request had its reminders; the next one keeps them there.
         self._placed: tuple[PlacedReminder, ...] = ()
         self._partial_content: list[str] = []
@@ -191,6 +196,7 @@ class ModelTurnRunner:
         if request_id:
             response = replace(response, request_id=request_id)
             self._log_response(request_id, response, usage_record, started)
+        self.last_request = LastRequest(view.shown_calls, self._result_room(view, len(response.tool_calls)))
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
         if point is not None:
             history = self.session_state.context_history
@@ -221,6 +227,19 @@ class ModelTurnRunner:
 
         return response, usage_record
 
+    def _result_room(self, view, calls: int) -> int | None:
+        """About how many tokens each of ``calls`` results may take.
+
+        Together they get what is free up to where folding starts. Folding makes
+        room for more, so at least a quarter of what the conversation can use.
+        """
+        limit = self.context_limit
+        if limit is None:
+            return None
+        mark = min(self.compactor.context_watermark, self.summary_at or MOST_OF_WINDOW)
+        room = max(limit * mark - view.estimated_tokens, (limit - _fixed_tokens(view)) / 4)
+        return max(LEAST_RESULT_TOKENS, int(room) // max(1, calls))
+
     def compact(self, instructions: str = "", *, trigger: str = "auto") -> dict:
         """Summarize the conversation so far; later requests start from the summary.
 
@@ -250,8 +269,13 @@ class ModelTurnRunner:
 
     def _summary_due(self, view) -> bool:
         limit = self.context_limit
+        if limit and view.estimated_tokens <= limit:
+            # What the model has not read yet is shown first: a summary would keep little of it.
+            older = view.estimated_tokens - view.unseen_tokens
+        else:
+            older = view.estimated_tokens
         return bool(
-            self.summary_at and limit and view.estimated_tokens > limit * self.summary_at
+            self.summary_at and limit and older > limit * self.summary_at
             # No summary helps a window that the instructions and tools fill on their own.
             and _fixed_tokens(view) < limit
         )

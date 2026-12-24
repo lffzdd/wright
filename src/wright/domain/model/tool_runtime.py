@@ -22,6 +22,16 @@ class ToolCancelledError(RuntimeError):
     """工具观察到取消信号后主动退出。"""
 
 
+@dataclass(frozen=True)
+class LastRequest:
+    """What the model had in front of it when it made the calls that run now."""
+
+    # Calls whose results it could read in full, not folded away or summarized.
+    shown_calls: frozenset[str] = frozenset()
+    # About how many tokens each result may take so that all of this reply's fit; None when unknown.
+    result_tokens: int | None = None
+
+
 @dataclass
 class ToolRuntime:
     """执行器传给具体工具的运行期上下文。"""
@@ -44,6 +54,8 @@ class ToolRuntime:
     cancellation_reason: Callable[[], str] | None = None
     # True while a message from the user waits to join this turn.
     message_check: Callable[[], bool] | None = None
+    # None for callers without a model, such as tests: every earlier result counts as shown.
+    last_request: LastRequest | None = None
     allow_background_tasks: bool = True
     # Optional session change journal. Infrastructure calls it; it does not
     # import the application package.

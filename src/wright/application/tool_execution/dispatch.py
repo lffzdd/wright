@@ -36,6 +36,7 @@ from ...domain.model.tool import (
 from ...domain.model.tool_definition import Tool
 from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.model.tool_runtime import (
+    LastRequest,
     ToolCancelledError,
     ToolRuntime,
 )
@@ -138,6 +139,8 @@ class ToolDispatchService:
         self.cancellation_check = cancellation_check
         # The runner sets it for an agent that takes messages during a turn.
         self.message_check: Callable[[], bool] | None = None
+        # The runner sets it: the request the model answered with the calls being run.
+        self.last_request: Callable[[], LastRequest | None] | None = None
         self.on_tool_output = on_tool_output
         self.lifecycle = lifecycle
         def _shell_finished(command_id: str) -> None:
@@ -328,6 +331,7 @@ class ToolDispatchService:
             cancellation_check=lambda: local_cancel.is_set()
             or bool(self.cancellation_check and self.cancellation_check()),
             message_check=self.message_check,
+            last_request=self.last_request() if self.last_request is not None else None,
             cancellation_reason=lambda: (
                 "timeout"
                 if local_cancel.is_set()

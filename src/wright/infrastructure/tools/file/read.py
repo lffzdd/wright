@@ -39,6 +39,18 @@ _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"I
 MAX_TEXT_BYTES = 100_000_000
 
 
+_CUT_TO_FIT = (
+    "Cut here so that the results of this reply fit in the context window. "
+    "Go on from next_start_line, or use grep to find the lines you need."
+)
+
+
+def _room(runtime: ToolRuntime) -> int:
+    """The bytes one result may take, with a quarter kept for line numbers and escapes."""
+    tokens = runtime.last_request.result_tokens if runtime.last_request is not None else None
+    return MAX_READ_CHARS if tokens is None else tokens * 3
+
+
 def _is_image(head: bytes) -> bool:
     return (
         head.startswith(_IMAGE_MAGIC)
@@ -152,12 +164,13 @@ def read_file(
         except (ValueError, TypeError):
             max_chars = 8000
         max_chars = max(0, min(max_chars, MAX_READ_CHARS))
+        room = _room(runtime)
 
         head = _backend(runtime).read_bytes(safe_path, 16)
         if _is_image(head):
             return _read_image(safe_path, runtime)
         if head.startswith(b"%PDF-"):
-            return read_pdf(safe_path, runtime, pages, max_chars, bool(images))
+            return read_pdf(safe_path, runtime, pages, min(max_chars, room), bool(images))
 
         start_line = max(1, int(start_line))
         start_column = max(1, int(start_column))
@@ -180,9 +193,9 @@ def read_file(
             # Lines asked for by number are those of the file itself.
             notebook = parse_notebook(source_content)
             if notebook is not None:
-                return _read_notebook(safe_path, runtime, notebook, pages, max_chars)
+                return _read_notebook(safe_path, runtime, notebook, pages, min(max_chars, room))
         digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
-        if (viewed is not None and viewed.digest == digest) and _unchanged_read_view(
+        if viewed is not None and viewed.digest == digest and viewed.still_shown(runtime) and _unchanged_read_view(
             viewed,
             mtime_ns=stat.modified_ns,
             size=stat.size,
@@ -204,6 +217,9 @@ def read_file(
                 "truncated": viewed.truncated,
             })
 
+        # Room is counted in bytes: a character of Chinese takes three times the tokens of an English one.
+        size = len(source_content.encode("utf-8", errors="replace"))
+        fitting = min(max_chars, room * len(source_content) // size if size else room)
         selected: list[str] = []
         total_chars = 0
         truncated = False
@@ -218,10 +234,15 @@ def read_file(
             if end_line is not None and line_number > end_line:
                 break
             visible_line = line[start_column - 1:] if line_number == start_line else line
-            remaining = max_chars - total_chars
+            remaining = fitting - total_chars
+            if len(visible_line) > remaining and selected and fitting < max_chars:
+                # Wright's own cut: whole lines, so that the next part starts at the beginning of one.
+                truncated = True
+                next_start_line, next_start_column = line_number, 1
+                break
             if len(visible_line) > remaining:
                 selected.append(visible_line[:remaining])
-                total_chars = max_chars
+                total_chars = fitting
                 last_line = line_number
                 truncated = True
                 consumed_column = (
@@ -258,6 +279,7 @@ def read_file(
             "next_start_line": next_start_line,
             "next_start_column": next_start_column,
             "truncated": truncated,
+            **({"note": _CUT_TO_FIT} if truncated and fitting < max_chars else {}),
         })
     except Exception as e:
         return ToolResult.fail(str(e), data={"content": ""})

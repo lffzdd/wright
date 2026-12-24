@@ -94,6 +94,17 @@ class ContextView:
     over_budget: bool = False
     budget_reason: str = ""
     omitted_optional_reminders: bool = False
+    # Results that came in since the model's last reply, as far as they are in this request.
+    unseen_tokens: int = 0
+
+    @property
+    def shown_calls(self) -> frozenset[str]:
+        """The calls whose results this request holds in full."""
+        folded = set(self.folded_record_ids)
+        return frozenset(
+            str(entry.message.get("tool_call_id") or "") for entry in self.entries
+            if entry.message.get("role") == "tool" and entry.record_id not in folded
+        )
 
     @property
     def messages(self) -> list[dict[str, Any]]:
@@ -226,7 +237,7 @@ class ContextCompactor:
     batch changes earlier messages and so costs the provider's prompt cache
     once; a boundary that moved on every request would cost it every time.
     Results the model has not seen yet are folded only when the request would
-    not fit at all with them, and then their placeholder says so.
+    not fit at all with them, the largest first, and then their placeholder says so.
     """
 
     def __init__(
@@ -290,7 +301,7 @@ class ContextCompactor:
                 self._folded = set()
                 self._unread = set()
                 return tuple(copied), ()
-            waiting = self._waiting(copied)
+            waiting = self.waiting(copied)
             replacements = self._replacements(copied, waiting)
             savings = {
                 index: estimate_message_tokens(copied[index].message)
@@ -302,7 +313,9 @@ class ContextCompactor:
             grew = False
             if projected > context_limit * self.context_watermark:
                 target = context_limit * self.fold_target
-                for index in sorted(replacements, key=lambda index: (index in waiting, index)):
+                for index in sorted(
+                    replacements, key=lambda index: (index in waiting, -savings[index] if index in waiting else index),
+                ):
                     if projected <= (context_limit if index in waiting else target):
                         break
                     if index in chosen:
@@ -331,7 +344,7 @@ class ContextCompactor:
                 self.on_compact(len(folded), estimated_tokens, context_limit, self.context_watermark)
         return tuple(copied), tuple(folded)
 
-    def _waiting(self, copied: Sequence[ContextEntry]) -> set[int]:
+    def waiting(self, copied: Sequence[ContextEntry]) -> set[int]:
         """Positions of the results that came in since the model's last reply."""
         replies = [index for index, entry in enumerate(copied) if entry.message.get("role") == "assistant"]
         return {
@@ -341,8 +354,8 @@ class ContextCompactor:
     def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
-        The newest ``keep_recent_tool_results`` stay whole, and so does the
-        latest copy of each standing instruction.
+        The newest ``keep_recent_tool_results`` stay whole once the model has
+        read them, and so does the latest copy of each standing instruction.
         """
         candidates = [
             index for index, entry in enumerate(copied) if self._is_tool_result_message(entry.message)
@@ -357,8 +370,9 @@ class ContextCompactor:
         protected = set(latest_instruction.values())
         keep_recent = max(0, self.keep_recent_tool_results)
         result: dict[int, str] = {}
-        for index in candidates[:-keep_recent] if keep_recent else candidates:
-            if index in protected:
+        recent = set(candidates[-keep_recent:]) - waiting if keep_recent else set()
+        for index in candidates:
+            if index in protected or index in recent:
                 continue
             content = copied[index].message.get("content")
             unread = index in waiting or copied[index].record_id in self._unread
@@ -510,4 +524,7 @@ class ContextBuilder:
             over_budget=over_budget,
             budget_reason=budget_reason,
             omitted_optional_reminders=omitted_optional_reminders,
+            unseen_tokens=sum(
+                estimate_message_tokens(projected[index].message) for index in self.compactor.waiting(projected)
+            ),
         )

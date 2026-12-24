@@ -12,6 +12,7 @@ from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool_runtime import LastRequest
 from wright.domain.policy import (
     PermissionResponse,
 )
@@ -416,19 +417,19 @@ def test_write_and_edit_put_the_patch_in_display_not_model_data(tmp_path):
 
 def test_write_file_requires_a_complete_read_to_overwrite(tmp_path):
     path = tmp_path / "a.txt"
-    path.write_text("old line\n", encoding="utf-8", newline="")
+    path.write_text("old line\nand another\n", encoding="utf-8", newline="")
     runtime = _runtime(tmp_path)
 
     unread = write_file("a.txt", "new line\n", runtime=runtime)
     assert not unread.ok
     assert unread.data["reason"] == "not_read"
-    assert path.read_text(encoding="utf-8") == "old line\n"
+    assert path.read_text(encoding="utf-8") == "old line\nand another\n"
 
     assert read_file("a.txt", start_line=1, end_line=1, runtime=runtime).ok
     incomplete = write_file("a.txt", "new line\n", runtime=runtime)
     assert not incomplete.ok
     assert incomplete.data["reason"] == "incomplete"
-    assert path.read_text(encoding="utf-8") == "old line\n"
+    assert path.read_text(encoding="utf-8") == "old line\nand another\n"
 
     assert read_file("a.txt", runtime=runtime).ok
     written = write_file("a.txt", "new line\n", runtime=runtime)
@@ -620,3 +621,60 @@ def test_the_whole_result_has_a_size_limit(tmp_path):
     result = grep_files("needle", max_results=500, runtime=_runtime(tmp_path))
     assert result.data["truncated"] is True
     assert sum(len(row["text"]) for row in result.data["matches"]) <= 50_000
+
+
+def _call(runtime, call_id, *shown, tokens=None):
+    return replace(runtime, tool_call_id=call_id, last_request=LastRequest(frozenset(shown), tokens))
+
+
+def test_a_file_is_shown_again_once_its_first_reading_left_the_context(tmp_path):
+    (tmp_path / "a.txt").write_text("one\ntwo\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    read_file("a.txt", runtime=_call(runtime, "c1"))
+
+    assert read_file("a.txt", runtime=_call(runtime, "c2", "c1")).data["unchanged"] is True
+    # Folded or summarized since: "unchanged" would leave the model without the text.
+    again = read_file("a.txt", runtime=_call(runtime, "c3", "c2"))
+    assert again.data["content"] == "1|one\n2|two\n"
+    assert read_file("a.txt", runtime=_call(runtime, "c4", "c3")).data["unchanged"] is True
+
+
+def test_a_read_is_cut_to_what_the_context_window_can_take(tmp_path):
+    text = "".join(f"line {number}\n" for number in range(1, 2_001))
+    (tmp_path / "a.txt").write_text(text, encoding="utf-8", newline="")
+    (tmp_path / "zh.txt").write_text("字" * 10_000, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+
+    cut = read_file("a.txt", max_chars=1_000_000, runtime=_call(runtime, "c1", tokens=1_000)).data
+    assert cut["truncated"] and len(cut["content"]) < 4_500 and "next_start_line" in cut["note"]
+    assert cut["next_start_column"] == 1 and cut["next_start_line"] == cut["end_line"] + 1
+    assert cut["content"].endswith(f"line {cut['end_line']}\n")
+    # The model's own limit needs no explanation.
+    assert "note" not in read_file("a.txt", max_chars=100, runtime=_call(runtime, "c2", tokens=1_000)).data
+    chinese = read_file("zh.txt", max_chars=1_000_000, runtime=_call(runtime, "c3", tokens=1_000)).data
+    assert len(chinese["content"].encode()) < 3_100
+
+
+def test_a_file_read_part_by_part_counts_as_read_whole(tmp_path):
+    text = "".join(f"line {number}\n" for number in range(1, 101))
+    (tmp_path / "a.txt").write_text(text, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+
+    first = read_file("a.txt", max_chars=205, runtime=_call(runtime, "c1")).data
+    refused = write_file("a.txt", "new\n", runtime=runtime)
+    assert refused.data["reason"] == "incomplete"
+    second = read_file(
+        "a.txt", start_line=first["next_start_line"], start_column=first["next_start_column"], end_line=60,
+        runtime=_call(runtime, "c2", "c1"),
+    ).data
+    assert second["end_line"] == 60
+    read_file("a.txt", start_line=61, end_line=100, runtime=_call(runtime, "c3", "c1", "c2"))
+    assert write_file("a.txt", "new\n", runtime=runtime).ok
+
+
+def test_parts_with_a_gap_are_not_the_whole_file(tmp_path):
+    (tmp_path / "a.txt").write_text("1\n2\n3\n4\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    read_file("a.txt", end_line=1, runtime=runtime)
+    read_file("a.txt", start_line=3, runtime=runtime)
+    assert write_file("a.txt", "new\n", runtime=runtime).data["reason"] == "incomplete"

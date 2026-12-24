@@ -180,6 +180,8 @@ class Agent:
             save_partial_reply=self._save_partial_reply if session_state.agent_task_id is None else None,
         )
 
+        self.tool_dispatcher.last_request = lambda: self._model_turn.last_request
+
     @property
     def context_limit(self) -> int | None:
         return self.llm.context_limit

@@ -191,7 +191,7 @@ def test_context_projection_folds_without_rewriting_complete_history(tmp_path: P
     view = builder.build(
         session.message_records,
         tools=[],
-        context_limit=1_000,
+        context_limit=3_000,
         output_reserve_tokens=0,
     )
 
@@ -377,3 +377,18 @@ def test_unseen_results_that_do_not_fit_together_say_so(tmp_path: Path):
     _add_results(session, 1, start=14, size=10)
     later = [message["content"] for message in request().messages]
     assert [text for text in later if "have not seen" in str(text)] == notes
+
+
+def test_one_huge_unseen_result_gives_way_before_the_small_ones(tmp_path: Path):
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("huge", tmp_path)
+    session.append_message({"role": "assistant", "content": "calling"})
+    for index, size in enumerate((4_000, 80_000, 4_000)):
+        session.append_message(_tool_result(f"call_{index}", "x" * size))
+    view = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=3)).build(
+        session.message_records, tools=[], context_limit=limit, output_reserve_tokens=0,
+        conversation_key=session.session_id,
+    )
+    assert not view.over_budget
+    assert view.folded_record_ids == (session.message_records[2].id,)
+    assert view.shown_calls == {"call_0", "call_2"}

@@ -129,6 +129,8 @@ class FileView:
     last_line: int | None = None
     next_start_line: int | None = None
     next_start_column: int | None = None
+    # The calls that showed ``content`` to the model; several when it read on part by part.
+    calls: tuple[str, ...] = ()
 
     @property
     def is_complete(self) -> bool:
@@ -145,6 +147,18 @@ class FileView:
     @property
     def seen_whole(self) -> bool:
         return self.is_complete and self.origin != "edit"
+
+    def leads_to(self, digest: str, start_line: int, start_column: int) -> bool:
+        """A read from there goes on where this one, which began at the top, ended."""
+        if self.origin != "read" or self.digest != digest or self.start_line != 1 or (self.start_column or 1) != 1:
+            return False
+        if self.next_start_line is not None:
+            return (self.next_start_line, self.next_start_column) == (start_line, start_column)
+        return self.last_line is not None and (self.last_line + 1, 1) == (start_line, start_column)
+
+    def still_shown(self, runtime: ToolRuntime) -> bool:
+        """The model can still see it: no part was folded away or summarized since."""
+        return runtime.last_request is None or runtime.last_request.shown_calls.issuperset(self.calls)
 
     def untouched(self, now: FileMetadata) -> bool:
         """Nobody seems to have written to the file since."""
@@ -200,6 +214,15 @@ def _stamp_read_view(
     next_start_column: int | None,
 ) -> None:
     stat = _backend(runtime).metadata(path)
+    digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
+    calls = (runtime.tool_call_id,)
+    before = _remembered_file_view(runtime, path)
+    if before is not None and before.leads_to(digest, start_line, start_column):
+        # Reading on where the last part ended: together they are one view from the first line.
+        content, calls = before.content + content, before.calls + calls
+        start_line = start_column = 1
+    if not truncated and start_line == 1 and start_column == 1 and content == source_content:
+        end_line = None
     _remember_file_view(
         runtime,
         path,
@@ -208,7 +231,8 @@ def _stamp_read_view(
             size=stat.size,
             content=content,
             origin="read",
-            digest=hashlib.sha256(source_content.encode("utf-8")).hexdigest(),
+            digest=digest,
+            calls=calls,
             start_line=start_line,
             start_column=start_column,
             end_line=end_line,
