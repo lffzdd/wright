@@ -1,10 +1,11 @@
 import { Icon } from "../../ui/Icon";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import type { RuntimeSetting, SettingScope } from "../../../types";
 import { MenuButton, type MenuEntry } from "../../ui/Menu";
 import { Select } from "../../ui/Select";
 import { Switch, Tag } from "../capability";
+import { useDraft } from "./useDraft";
 import { display, fileValue } from "./useRuntimeSettings";
 
 /** What every row needs from the page. */
@@ -195,8 +196,7 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
 }) {
   const tr = useT();
   const saved = display(stored);
-  const [draft, setDraft] = useState(saved);
-  useEffect(() => { setDraft(saved); }, [saved]);
+  const [draft, setDraft] = useDraft(saved);
   const commit = () => {
     const text = draft.trim();
     if (text === saved) return;

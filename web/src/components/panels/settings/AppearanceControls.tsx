@@ -1,8 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { Icon } from "../../ui/Icon";
 import { useT } from "../../../i18n";
 import type { RuntimeSetting } from "../../../types";
 import { SettingRow, type ControlProps, type FieldContext } from "./fields";
+import { useDraft } from "./useDraft";
 
 const ACCENTS = ["indigo", "blue", "teal", "orange", "rose", "graphite"] as const;
 
@@ -26,8 +27,7 @@ export function RangeControl({
   min: number; max: number; step: number; fallback: number; unit: "px" | "%"; onPreview?: (value: number) => void;
 }) {
   const current = Number(stored ?? fallback);
-  const [value, setValue] = useState(current);
-  useEffect(() => { setValue(current); }, [current]);
+  const [value, setValue] = useDraft(current);
   const save = () => { if (value !== current) apply(String(value)); };
   return <>
     <input type="range" className="rng" aria-label={label} value={value} min={min} max={max} step={step}
@@ -48,8 +48,7 @@ export function RangeControl({
 export function MessageSizeSetting({ item, ctx }: { item: RuntimeSetting; ctx: FieldContext }) {
   const tr = useT();
   const fallback = Number(item.value ?? 14);
-  const [preview, setPreview] = useState(fallback);
-  useEffect(() => { setPreview(fallback); }, [fallback]);
+  const [preview, setPreview] = useDraft(fallback);
   return <SettingRow item={item} ctx={ctx} control={(props) =>
     <RangeControl {...props} min={12} max={18} step={1} unit="px" fallback={fallback} onPreview={setPreview} />}>
     <div className="fs-prev" style={{ "--msg-fs": `${preview}px` } as CSSProperties}>
