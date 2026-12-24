@@ -173,7 +173,7 @@ export default function App() {
     document.title = tabTitle(sessions, state);
   }, [sessions, state]);
 
-  if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr("web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
+  if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr(fatal === tr("web.signed_out") ? "web.signed_out_title" : "web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
   const breakdown = state?.context_breakdown;
   // The session list refreshes on its own, so a title named after the first turn shows up here too.
   const listed = state ? sessions.find((item) => item.session_id === state.session.session_id) : undefined;
@@ -338,10 +338,8 @@ export default function App() {
               projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
-              draft={draft}
-              updateDraft={updateDraft}
-              running={Boolean(running || directoryQueued)}
-              models={models}
+              draft={draft} updateDraft={updateDraft}
+              running={Boolean(running || directoryQueued)} models={models}
               currentModel={state.session.model ?? ""}
               modelOverview={settingsView?.models}
               onManageModels={() => openSettings("models")}
@@ -358,7 +356,9 @@ export default function App() {
                   composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
                 )}
               cancel={async () => { await cancelTurn(); }}
-              cancelAll={async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }}
+              cancelAll={state.queued_commands?.length
+                ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
+                : undefined}
             />
             <ComposerHints />
             </div>

@@ -155,7 +155,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const readsOpenly = Boolean(interaction.sandbox_reads_openly);
   const sandboxPaths = ((readsOpenly ? interaction.sandbox_writable : interaction.sandbox_readable) ?? [])
     .map((path) => displayPath(path, root))
-    .map((path) => path === "." ? tr("web.sandbox.this_project") : path);
+    .map((path) => path === "." ? tr("web.sandbox.this_project") : path)
+    // The session's own folder, as core/temp_files.py names it.
+    .map((path) => /[\\/]wright-[^\\/]+[\\/]sessions[\\/][^\\/]+$/.test(path) ? tr("web.sandbox.temporary") : path);
   const networkToggle = onceNetwork && <label className="approval-toggle">
     <input type="checkbox" checked={network} onChange={(event) => setNetwork(event.target.checked)} disabled={busy || shellBlocked} />
     <Icon name="globe" size={13} />

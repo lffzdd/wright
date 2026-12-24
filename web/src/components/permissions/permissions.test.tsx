@@ -278,6 +278,15 @@ it("shows only the facts that change the decision, localized", async () => {
   expect(container.querySelector(".approval-card.elevated")).toBeTruthy();
 });
 
+it("names the folders a sandboxed command may change in words", () => {
+  render(<InteractionCard sessionId="s" root="/project" respond={vi.fn()} interaction={{
+    request_id: "r", kind: "permission", tool_name: "shell", operation: "shell", command: "ls", targets: ["ls"],
+    execution_mode: "sandbox", sandbox_reads_openly: true, choices,
+    sandbox_writable: ["/project", "/private/var/folders/x/T/wright-501/sessions/c8eec81068ac", "/data"],
+  }} />);
+  expect(screen.getByText(/can write to this project, its temporary folder, \/data$/)).toBeTruthy();
+});
+
 it("does not approve while the user is using a scope selector", () => {
   const respond = vi.fn();
   render(<InteractionCard sessionId="s" interaction={{ request_id: "file", kind: "permission", choices }} respond={respond} />);

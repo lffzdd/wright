@@ -41,6 +41,19 @@ describe("message copy buttons", () => {
     expect(writeText).toHaveBeenCalledWith("fix @src/a.ts please");
   });
 
+  it("shows both ends of a long message and the rest on request", () => {
+    const lines = Array.from({ length: 40 }, (_, index) => `line ${index};`);
+    const { container } = render(<UserMessage text={[...lines, "why @src/a.ts?"].join("\n")} />);
+    const shown = () => container.querySelector(".msg-body")!.textContent!;
+    expect(shown()).toContain("line 4;");
+    expect(shown()).not.toContain("line 5;");
+    expect(shown()).toContain("why @src/a.ts?");
+    fireEvent.click(screen.getByRole("button", { name: t("web.message_more") }));
+    expect(shown()).toContain("line 20;");
+    fireEvent.click(screen.getByRole("button", { name: t("web.message_less") }));
+    expect(shown()).not.toContain("line 20;");
+  });
+
   it("names attached files instead of showing what is in them", () => {
     render(<UserMessage text={"sum up\n\n[attached file a.pdf size=3 at /tmp/s/attachments/a.pdf]\n\n[attached file b.md size=4]\nsecret"} />);
     expect(screen.getByText("sum up")).toBeDefined();

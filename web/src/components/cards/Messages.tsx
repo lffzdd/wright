@@ -5,6 +5,7 @@ import { useT } from "../../i18n";
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { splitSentText } from "../session/sentText";
 import { RevealCallContext } from "../timeline/revealCall";
+import { SentText } from "./SentText";
 import { formatDuration } from "./values";
 
 export const UserMessage = memo(function UserMessage({
@@ -15,7 +16,6 @@ export const UserMessage = memo(function UserMessage({
 }) {
   const tr = useT();
   const { typed, files } = splitSentText(text);
-  const parts = typed.split(/(@(?:[\w.-]+\/)*[\w.-]+)/g);
   return <div className={`msg-row user-msg${enter ? " enter" : ""}`} data-toc-id={tocId}>
     <div className="msg-actions">
       {onEdit && <MessageActionButton label={tr("web.edit_resend")} onClick={onEdit}><EditIcon size={15} /></MessageActionButton>}
@@ -26,7 +26,7 @@ export const UserMessage = memo(function UserMessage({
         <span><strong>{userLabel || tr("web.you")}</strong> <span className="muted">{tr(interjection ? "web.user_interjection" : "web.user_instruction")}</span></span>
         {timestamp && <span className="mono muted u-meta">{timestamp}</span>}
       </div>
-      {typed && <p className="msg-body">{parts.map((part, index) => part.startsWith("@") ? <span className="prompt-reference" key={`${part}-${index}`}>{part}</span> : part)}</p>}
+      {typed && <SentText text={typed} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
       </div>}

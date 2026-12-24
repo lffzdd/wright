@@ -1,7 +1,9 @@
 /* Capability pages, settings, welcome screen and search palette. */
+.welcome-body { min-height: 0; }
 .welcome-body .conversation-scroll { display: flex; flex-direction: column; }
 .welcome-body .conversation-scroll > .conversation-main { flex: 1 0 auto; align-content: center; padding-bottom: 8vh; }
-.welcome-body .composer-wrap { margin-bottom: 4vh; }
+/* A long draft must not push the send button out of the window. */
+.welcome-body .composer-wrap { position: sticky; bottom: 0; margin-bottom: 4vh; }
 
 /* ── .welcome-pane ── */
 

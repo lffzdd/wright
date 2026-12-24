@@ -36,6 +36,11 @@
 .msg-row.user-msg .msg-card-head { display: none; }
 .msg-row.user-msg .msg-body { overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body); }
 .msg-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-fold {
+  display: block; margin: 2px 0; padding: 0; border: 0; background: none;
+  color: var(--text-muted); font-size: var(--text-sm); cursor: pointer;
+}
+.msg-fold:hover { color: var(--text-primary); }
 .msg-body + .msg-files { margin-top: 8px; }
 .msg-files > span {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 240px; padding: 2px 8px;
