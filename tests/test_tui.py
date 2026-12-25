@@ -773,6 +773,20 @@ async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focu
 
 
 @pytest.mark.anyio
+async def test_a_title_without_room_ends_in_an_ellipsis():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    card = ToolBlock(ToolView("1", "read", {"file": "a.py"}, "error", error="它说明了很长的原因" * 20))
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(card)
+        await pilot.pause()
+        title = card.query_one("CollapsibleTitle")
+        assert title.region.right <= card.region.right
+        assert "…" in "".join(segment.text for segment in title.render_line(0))
+
+
+@pytest.mark.anyio
 async def test_every_suggested_file_can_be_seen_when_it_is_chosen():
     app = ScrollTestApp(SimpleNamespace(
         renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),

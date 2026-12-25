@@ -26,7 +26,6 @@ from ..rendering.tool import (
     output_size,
     result_outcome,
     shorten,
-    shortened,
     shown_call,
 )
 from .view_models import ToolView
@@ -91,9 +90,9 @@ def _tool_title(tool: ToolView) -> str:
     return f"{ICONS.get(tool.status, '○')} " + " · ".join(part for part in (tool_call_line(tool), summary) if part)
 
 def _failure_note(tool: ToolView) -> str:
-    """Why a call failed, short enough for the title of its card."""
+    """Why a call failed, for the title of its card, which cuts what has no room."""
     reason = call_failure(tool.failure or {}, tool.error or "").strip()
-    return shortened(reason.splitlines()[0], _SUBJECT_WIDTH) if reason else ""
+    return reason.splitlines()[0] if reason else ""
 
 
 def _display_diff(tool: ToolView) -> str | None:

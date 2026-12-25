@@ -1,5 +1,14 @@
 """Fullscreen layout applied by WrightTUI."""
 
+from rich.terminal_theme import TerminalTheme
+
+# What "red" or "cyan" in a text means here. Textual's own set has one shrill pink for both red and magenta.
+_COLORS = [
+    (25, 31, 39), (228, 122, 122), (148, 201, 160), (215, 187, 130),
+    (131, 169, 212), (191, 168, 230), (120, 196, 208), (220, 227, 235),
+]
+ANSI_COLORS = TerminalTheme((20, 24, 29), (220, 227, 235), _COLORS, [(100, 114, 130), *_COLORS[1:]])
+
 APP_CSS = """
 Screen {
     background: #14181d;
@@ -361,5 +370,11 @@ Tooltip {
     border: round #6682a1;
     padding: 1 2;
     max-width: 60;
+}
+
+CollapsibleTitle {
+    max-width: 100%;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 """

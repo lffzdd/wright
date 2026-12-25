@@ -82,8 +82,8 @@ from .blocks import (
     SystemBlock,
     TaskUsageBlock,
     ToolBlock,
-    fold_in_place,
     UserBlock,
+    fold_in_place,
 )
 from .composer import MultilineComposer
 from .format import (
@@ -120,7 +120,7 @@ from .modals import (
 from .renderer import TUIRenderer
 from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
-from .styles import APP_CSS
+from .styles import ANSI_COLORS, APP_CSS
 from .view_models import ToolView
 
 logger = get_logger(__name__)
@@ -179,6 +179,7 @@ class WrightTUI(App):
     ) -> None:
         """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
         super().__init__()
+        self.ansi_theme_dark = ANSI_COLORS
         wrap_rich_text()
         wrap_textual_input()
         self._first = first
