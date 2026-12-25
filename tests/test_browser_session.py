@@ -16,6 +16,7 @@ from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import PermissionRule, PermissionSettings
 from wright.domain.policy.permission.types import InvocationIdentity, PermissionResponse
 from wright.domain.protocol import _stub_description
+from wright.infrastructure.browser import engine
 from wright.infrastructure.tools.browser_tools import browser_tools
 
 OWN, OTHER = {"url": "http://localhost:5173/a"}, {"url": "http://localhost:8080/admin"}
@@ -111,7 +112,7 @@ def test_a_closed_conversation_reaches_nothing(browser):
     assert "closed" in run(browser, "browser_read", {}).err
 
 
-def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", **modes):
+def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", tool=None, **modes):
     asked = []
 
     class Paths:
@@ -127,7 +128,7 @@ def authorize(browser, name, args, *, rules=(), deny=(), choice="deny", **modes)
 
     settings = PermissionSettings.from_dict({"version": 2, "permissions": {"deny": list(deny)}})
     result = AuthorizationWorkflow(PermissionPolicy(settings), answer).resolve(
-        ToolCall(name, args, "c1"), tools(browser)[name], backend=Paths(), scope=AccessScope("/project"),
+        ToolCall(name, args, "c1"), tool or tools(browser)[name], backend=Paths(), scope=AccessScope("/project"),
         identity=InvocationIdentity("s"), session_rules=tuple(rules), **modes,
     )
     return result, asked
@@ -274,8 +275,27 @@ def test_the_model_learns_of_every_ability_without_a_search(browser):
     first = {name: _stub_description(tool.description) for name, tool in tools(browser).items()}
     assert "phone" in first["browser_act"] and "dark mode" in first["browser_act"] and "fetch()" in first["browser_eval"]
     assert "console" in first["browser_read"] and not any(text.endswith("...") for text in first.values())
-    (way_in,) = browser_tools(browser, installed=False)
+
+
+def test_without_browser_support_nobody_is_asked_and_nothing_opens(browser):
+    # Asked first, a person who allows it, or reruns with --allow, only then learns that it cannot work.
+    (way_in,) = browser_tools(browser, unavailable="Browser support is not installed.")
     assert way_in.name == "browser_open" and way_in.defer_to_model
+    for target in (OWN, OTHER, SITE):
+        result, asked = authorize(browser, "browser_open", target, tool=way_in)
+        assert result.decision == "allow" and not asked
+        assert way_in.call(target, SimpleNamespace(is_cancelled=lambda: False)).err == "Browser support is not installed."
+    assert not browser._engine.requests
+
+
+def test_missing_browser_support_is_explained_without_inviting_an_install(monkeypatch):
+    monkeypatch.setattr(engine.sys, "platform", "linux")
+    monkeypatch.setattr(engine, "browser_available", lambda: False)
+    assert "Do not install it yourself" in engine.why_unavailable() and engine.INSTALL_HINT in engine.why_unavailable()
+    monkeypatch.setattr(engine, "browser_available", lambda: True)
+    assert not engine.why_unavailable()
+    monkeypatch.setattr(engine.sys, "platform", "win32")
+    assert "macOS and Linux only" in engine.why_unavailable()
 
 
 def test_an_engine_error_reaches_the_model_as_text(browser, monkeypatch):

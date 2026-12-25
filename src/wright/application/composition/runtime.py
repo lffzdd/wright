@@ -59,7 +59,7 @@ from ...domain.policy import (
 )
 from ...domain.policy.verifier import ResultVerifier, Verifier
 from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
-from ...infrastructure.browser import PlaywrightEngine, browser_available
+from ...infrastructure.browser import PlaywrightEngine, why_unavailable
 from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
@@ -915,7 +915,7 @@ def assemble_runtime(
         *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
         *(
             tool for tool in (
-                browser_tools(runtime_resources.browser, installed=browser_available())
+                browser_tools(runtime_resources.browser, unavailable=why_unavailable())
                 if runtime_resources.browser is not None else ()
             )
             # Without the one that opens a page the others have nothing to work on.

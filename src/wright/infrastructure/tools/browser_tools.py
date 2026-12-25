@@ -62,11 +62,12 @@ def _size(args: dict, default: tuple[int, int] | None) -> tuple[int, int] | None
     return found
 
 
-def browser_tools(browser: BrowserPort, *, installed: bool = True) -> tuple[Tool, ...]:
+def browser_tools(browser: BrowserPort, *, unavailable: str = "") -> tuple[Tool, ...]:
     """The browser tools of one conversation. The browser starts with the first page.
 
-    Without the optional browser support only ``browser_open`` is offered: calling
-    it says how to install the rest.
+    ``unavailable`` says why no page can be opened, such as missing browser support.
+    Only ``browser_open`` is offered then, and gives that reason. It opens nothing, so
+    nobody is asked, not even when the support is installed during the conversation.
     """
 
     def call(run):
@@ -79,6 +80,8 @@ def browser_tools(browser: BrowserPort, *, installed: bool = True) -> tuple[Tool
 
     def open_access(args: dict) -> ToolAccess:
         url = str(args.get("url", ""))
+        if unavailable:
+            return ToolAccess(frozenset({"operate_page"}), subject=url, reason="open a page in the browser")
         free = browser.reaches_freely(url)
         return ToolAccess(
             frozenset({"operate_page"}) if free else frozenset({"operate_page", "network_read"}),
@@ -110,6 +113,8 @@ def browser_tools(browser: BrowserPort, *, installed: bool = True) -> tuple[Tool
         return outside("run a script in the page that is open")
 
     def open_page(args: dict, runtime) -> ToolResult:
+        if unavailable:
+            raise BrowserError(unavailable)
         width, height = _size(args, DESKTOP) or DESKTOP
         return ToolResult.success(_page_result(
             browser.open(args["url"], width=width, height=height, cancelled=runtime.is_cancelled)))
@@ -165,7 +170,7 @@ def browser_tools(browser: BrowserPort, *, installed: bool = True) -> tuple[Tool
             name=BROWSER_OPEN,
             roles=ROOT_ONLY,
             # The way in to the others, which the model otherwise knows by one sentence each.
-            defer_to_model=not installed,
+            defer_to_model=bool(unavailable),
             description=(
                 "Open a page in Wright's own browser and get its text with a ref for every element, plus errors the page "
                 "caused. Use it to check a change to a web page: start the server first with the shell tool's ports, then "
@@ -280,7 +285,7 @@ def browser_tools(browser: BrowserPort, *, installed: bool = True) -> tuple[Tool
             execution_timeout=60,
         ),
     )
-    return tools if installed else tools[:1]
+    return tools[:1] if unavailable else tools
 
 
 __all__ = ["browser_tools"]

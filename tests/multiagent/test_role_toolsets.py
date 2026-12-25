@@ -109,7 +109,7 @@ def test_durable_run_and_its_child_tools(tmp_path, every_tool):
 def test_root_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(composition, "browser_available", lambda: True)
+    monkeypatch.setattr(composition, "why_unavailable", lambda: "")
     for name in ("TAVILY_API_KEY", "BRAVE_API_KEY", "WRIGHT_SEARCH_PROVIDER"):
         monkeypatch.delenv(name, raising=False)
     runtime = assemble_runtime(RuntimeConfig(workspace=tmp_path, model="gpt-4o", with_rag=True), start_automation=False)
