@@ -17,12 +17,13 @@ from functools import lru_cache
 from pathlib import Path
 from uuid import uuid4
 
+from .project_folders import project_text
+
 _NAMES_UV = re.compile(r"(?<![\w.-])uvx?(?![\w.-])")
 _WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _LOCKED = re.compile(r'^name = "([^"]+)"\nversion = "([^"]+)"', re.MULTILINE)
 _NEEDS = re.compile(r"^Requires-Dist: *([A-Za-z0-9][A-Za-z0-9._-]*)([^\n]*)", re.MULTILINE)
 _FILES = ("pyproject.toml", "requirements.txt", "requirements-dev.txt", "uv.lock")
-_LONGEST_FILE = 5_000_000
 _AT_FDCWD, _CLONE_NOFOLLOW = -2, 1
 
 
@@ -66,12 +67,7 @@ def _wanted(command: str, folders: Iterable[Path]) -> tuple[set[str], dict[str, 
     words, locked = {_normal(word) for word in _WORD.findall(command)}, {}
     for folder in dict.fromkeys(folders):
         for name in _FILES:
-            try:
-                if (path := folder / name).stat().st_size > _LONGEST_FILE:
-                    continue
-                text = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
+            text = project_text(folder / name)
             if name == "uv.lock":
                 locked.update((_normal(package), version) for package, version in _LOCKED.findall(text))
             else:

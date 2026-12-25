@@ -375,6 +375,44 @@ def test_wheels_go_nowhere_a_command_may_have_led_them(home, cache, wheels):
     assert list(outside.iterdir()) == []
 
 
+def test_archives_the_users_npm_has_are_offered_for_a_lock_file(home, cache, monkeypatch):
+    import base64
+    import hashlib
+
+    for name in ("npm_config_cache", "NPM_CONFIG_CACHE"):
+        monkeypatch.delenv(name, raising=False)
+    content, checksums = home / ".npm/_cacache/content-v2/sha512", {}
+    for name in ("locked", "other"):
+        digest = hashlib.sha512(name.encode()).digest()
+        checksums[name] = base64.b64encode(digest).decode()
+        file = content / digest.hex()[:2] / digest.hex()[2:4] / digest.hex()[4:]
+        file.parent.mkdir(parents=True)
+        file.write_text(name)
+    (home / "work/web").mkdir()
+    (home / "work/web/package-lock.json").write_text(
+        f'{{"a": {{"integrity": "sha512-{checksums["locked"]}"}}, "b": {{"integrity": "sha512-AAAA"}}, "c": {{"integrity": "sha512-../x"}}}}')
+
+    def offered():
+        return [path.read_text() for path in (cache / "npm").glob("_cacache/content-v2/**/*") if path.is_file()]
+
+    command_cache.add_packages(cache, "npm ci", [home / "work"])
+    command_cache.add_packages(cache, "cat web/package-lock.json", [home / "work"])
+    assert offered() == []
+    for _ in range(2):
+        command_cache.add_packages(cache, "cd web && npm ci", [home / "work"])
+        assert offered() == ["locked"]
+
+
+def test_a_project_file_that_cannot_be_read_at_once_is_skipped(tmp_path):
+    from wright.infrastructure.runtime.project_folders import folders_of, project_text
+
+    os.mkfifo(tmp_path / "uv.lock")
+    assert project_text(tmp_path / "uv.lock") == project_text(tmp_path / "missing") == ""
+    (tmp_path / "web").mkdir()
+    assert folders_of("npm --prefix ./web ci . ..", [tmp_path]) == (tmp_path, tmp_path / "web")
+    assert folders_of(f"cd {tmp_path}/web && npm ci", [tmp_path]) == (tmp_path, tmp_path / "web")
+
+
 @pytest.mark.parametrize(("command", "expected"), [
     ("uv sync", True), ("cd a&&uvx ruff", True), ("/opt/homebrew/bin/uv sync", True), ("cat uv.lock", False), ("echo uv-build", False), ("make test", False),
 ])
