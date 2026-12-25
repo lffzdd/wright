@@ -6,9 +6,9 @@ import json
 import re
 from pathlib import Path
 
+from ...core.json_file import replace_text
 from ...core.paths import wright_home
 from ...domain.model.llm.providers import ListedModels
-from ..config.files import replace_text
 from .model_metadata_cache import decode_metadata_map, encode_metadata_map
 
 _SAFE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")

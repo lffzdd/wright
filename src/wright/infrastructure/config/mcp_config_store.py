@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.paths import (
     project_mcp_config_path,
     shared_mcp_config_path,
     user_mcp_config_path,
 )
 from ...domain.gateway.mcp_config import McpConfigUnreadable, McpScope
-from .files import replace_text
 
 _LOCK = threading.RLock()
 

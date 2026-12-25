@@ -7,18 +7,15 @@ When the repository changes those, the answer no longer applies.
 from __future__ import annotations
 
 import json
-import threading
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ...core.file_lock import FileLock
+from ...core.json_file import changing_json
 from ...core.logger import get_logger
 from ...core.true_paths import resolved
-from .files import replace_text
 
 logger = get_logger(__name__)
-_LOCK = threading.RLock()
 
 
 class ProjectAnswers:
@@ -34,9 +31,8 @@ class ProjectAnswers:
 
     def decide(self, name: str, fingerprint: str, approved: bool | None) -> None:
         """Remember an answer; ``None`` forgets it."""
-        self._target.parent.mkdir(parents=True, exist_ok=True)
-        with _LOCK, FileLock(self._target.with_name(f"{self._target.name}.lock")):
-            projects = self._read()
+        with changing_json(self._target) as data:
+            projects = data["projects"] = _projects(data)
             names = projects.setdefault(self._project, {})
             if approved is None:
                 names.pop(name, None)
@@ -44,18 +40,21 @@ class ProjectAnswers:
                 names[name] = {"entry": fingerprint, "approved": approved}
             if not names:
                 del projects[self._project]
-            replace_text(self._target, json.dumps({"projects": projects}, ensure_ascii=False, indent=2) + "\n", mode=0o600)
 
     def _read(self) -> dict[str, dict[str, Any]]:
         """An unreadable file approves nothing."""
-        if not self._target.is_file():
-            return {}
         try:
-            projects = json.loads(self._target.read_text(encoding="utf-8"))["projects"]
-            return {str(project): dict(names) for project, names in projects.items()}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return _projects(json.loads(self._target.read_text(encoding="utf-8")))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
             logger.warning("Ignored %s, so nothing in it counts as approved: %s", self._target, exc)
             return {}
+
+
+def _projects(data: object) -> dict[str, dict[str, Any]]:
+    found = data.get("projects") if isinstance(data, Mapping) else None
+    return {project: dict(names) for project, names in found.items() if isinstance(names, Mapping)} if isinstance(found, Mapping) else {}
 
 
 __all__ = ["ProjectAnswers"]

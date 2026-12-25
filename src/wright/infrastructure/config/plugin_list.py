@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Any
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.logger import get_logger
 from ...core.paths import wright_home
 from ...core.true_paths import resolved
 from ...domain.model.plugin import InstalledPlugin, PluginError
-from .files import replace_text
 
 logger = get_logger(__name__)
 _LOCK = threading.RLock()

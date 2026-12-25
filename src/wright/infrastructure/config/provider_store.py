@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from ...core.file_lock import FileLock
+from ...core.json_file import replace_text
 from ...core.paths import wright_home
 from ...domain.model.llm.providers import ProviderConfigError
-from .files import replace_text
 
 _LOCK = threading.RLock()
 

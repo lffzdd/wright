@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -24,7 +23,8 @@ from typing import Any, ClassVar
 from uuid import uuid4
 
 from ...common.errors import coded
-from ...core.file_lock import FileLock, FileLockUnavailable
+from ...core.file_lock import FileLockUnavailable
+from ...core.json_file import changing_json
 from ...core.paths import project_id, session_dir, task_db_path
 from ...core.true_paths import resolved
 from ...domain.gateway.scheduling import JobNotFoundError
@@ -1265,30 +1265,16 @@ class SessionDirectory:
         path = self._request_path()
         if not path.is_file():
             return
-        with FileLock(path.with_suffix(".lock")):
-            try:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return
-            if not isinstance(loaded, dict):
-                return
-            kept = {key: value for key, value in loaded.items() if value != session_id}
-            if len(kept) != len(loaded):
-                _replace_json(path, kept)
+        try:
+            with changing_json(path) as requests:
+                for key in [key for key, value in requests.items() if value == session_id]:
+                    del requests[key]
+        except OSError as exc:
+            logger.warning("requests of a deleted session not forgotten: %s", exc)
 
     def _remember_request(self, request_id: str, session_id: str) -> None:
-        path = self._request_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with FileLock(path.with_suffix(".lock")):
-            try:
-                loaded = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-            except (OSError, json.JSONDecodeError):
-                loaded = {}
-            current = {
-                key: value for key, value in (loaded.items() if isinstance(loaded, dict) else ())
-                if isinstance(value, str)
-            }
-            _replace_json(path, {**current, request_id: session_id})
+        with changing_json(self._request_path()) as requests:
+            requests[request_id] = session_id
 
     def _runtime_config(
         self, *, context: ProjectContext, model: str | None, resume: str | None,
@@ -1318,12 +1304,6 @@ class SessionDirectory:
             self.worktrees.archive(context)
         except Exception:
             logger.exception("failed to roll back worktree %s", context.execution_root)
-
-
-def _replace_json(path: Path, value: dict[str, str]) -> None:
-    temporary = path.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(value), encoding="utf-8")
-    os.replace(temporary, path)
 
 
 def _running_in(owner: SessionOwner) -> dict[str, Any]:

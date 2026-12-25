@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ...core.json_file import replace_text
 from ...core.paths import wright_home
 from ...domain.model.llm.metadata import (
     MetadataSnapshot,
@@ -14,7 +15,6 @@ from ...domain.model.llm.metadata import (
     ModelMetadata,
 )
 from ...domain.model.llm.pricing import ModelPrice
-from ..config.files import replace_text
 
 _VALID_CAPS: frozenset[str] = frozenset({"vision", "tools", "reasoning"})
 

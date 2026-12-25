@@ -24,6 +24,7 @@
 ### 并行跑测试时有偶发失败
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
+- 2026-12-25：三个真实模型任务同时在跑时，`tests/mcp_servers/test_project_servers.py` 的 `test_an_unanswered_server_does_not_take_the_place_of_the_users` 和 `test_what_the_user_adds_is_approved_but_an_edit_is_no_answer` 一起失败过一次，没留下报错。8 路并行重跑 64 遍都通过
   另见 `tests/shared_sessions/test_processes.py::test_prompt_reports_a_session_that_stopped_under_it`：全量并行时失败过一次，单独和并行重跑 10 次都通过。它只等编辑器收到文字就杀掉会话进程，`-p` 一侧可能还没收到，未证实。
 - 为什么没做：剩下的没有测试名，也没能复现
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
