@@ -88,8 +88,8 @@ export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => 
   return <div className={`run-status runbar${activity.waiting ? " waiting" : ""}`} role="status" aria-live="polite">
     <span className={activity.waiting ? "wdot" : "spin"} aria-hidden="true" />
     <span className="rb-act"><b>{verb}</b>{activity.target && <> <span className="mono" title={activity.target}>{activity.target}</span></>}</span>
-    <span className="rb-time mono">{elapsed}</span>
-    {typeof tokens === "number" && tokens > 0 && <span className="rb-tok">{formatTokens(tokens)}</span>}
+    <span className="rb-time">{elapsed}</span>
+    {typeof tokens === "number" && tokens > 0 && <span className="rb-tok">{tr("web.turn.tokens", { count: formatTokens(tokens) })}</span>}
     {onStop && <button type="button" className="rb-stop" onClick={onStop}>{tr("web.run.stop")} <kbd>{tr("web.shortcut_key", { key: "." })}</kbd></button>}
   </div>;
 }
