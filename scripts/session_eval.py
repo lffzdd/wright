@@ -33,6 +33,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -206,7 +207,10 @@ class Person:
         started = time.monotonic()
         self.directory.shutdown()
         if (took := time.monotonic() - started) > CLOSE_SECONDS or self.service.runner.thread.is_alive():
-            self.problems.append(f"the session was not closed after {took:.1f}s")
+            frames = sys._current_frames()
+            where = {thread.name: "".join(traceback.format_stack(frames[thread.ident])[-4:])
+                     for thread in threading.enumerate() if thread.ident in frames and thread is not threading.current_thread()}
+            self.problems.append(f"the session was not closed after {took:.1f}s: {where}")
             self.until(lambda: not self.service.runner.thread.is_alive(), 30, "the session to close")
         time.sleep(0.3)
         for path in self.workspace.glob("*.pid"):
@@ -373,7 +377,7 @@ def reopened(person: Person) -> None:
 
 
 def killed(person: Person) -> None:
-    person.say("Create a.txt containing: one. The code word for later is HERON.")
+    person.say("Create a.txt containing: one. This project is called HERON.")
     person.send("Run `sh long.sh` in the foreground, then create b.txt containing: two")
     person.until(lambda: person.file("long.pid"), 60, "the command")
     time.sleep(2)
@@ -385,7 +389,7 @@ def after_killed(person: Person) -> None:
     need(not any(event.type == "turn.started" for event in person.events), "went on by itself")
     shown = [text for kind, _, _, text in person.shown() if kind == "text"]
     need(any("long.sh" in text for text in shown), "the interrupted message is gone")
-    answer = person.say("Wright was killed. Do not run long.sh again. Create b.txt containing: two, and tell me the code word.")
+    answer = person.say("Wright was killed. Do not run long.sh again. Create b.txt containing: two, and tell me what this project is called.")
     says(answer, "HERON")
     need("two" in person.file("b.txt"), "b.txt was not written")
     with contextlib.suppress(ProcessLookupError):

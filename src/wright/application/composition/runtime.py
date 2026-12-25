@@ -1080,6 +1080,18 @@ def assemble_runtime(
     return runtime
 
 
+def _extract_what_is_left(rt: WrightRuntime) -> None:
+    memory = getattr(rt.agent, "memory", None)
+    if memory is None or memory.extraction_delay() is None:
+        return
+    try:
+        memory.flush_extraction(rt.session_state)
+    except Exception as exc:
+        logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
+    if rt.agent.checkpoint_store is not None:
+        rt.agent.checkpoint()  # with the receipts of what was extracted
+
+
 def shutdown_runtime(rt: WrightRuntime) -> None:
     # SessionRunner invokes us when its worker actually exits; direct legacy
     # callers are harmless too.  Do not double-close MCP/database resources.
@@ -1087,12 +1099,6 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         if rt.shutdown_complete.is_set():
             return
         rt.shutdown_complete.set()
-    memory = getattr(rt.agent, "memory", None)
-    if memory is not None:
-        try:
-            memory.flush_extraction(rt.session_state)
-        except Exception as exc:
-            logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
     if rt.unsubscribe_reminders is not None:
         rt.unsubscribe_reminders()
         rt.unsubscribe_reminders = None
@@ -1123,10 +1129,15 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
-    if rt.owns_application_host and rt.application_host is not None:
-        rt.application_host.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
+    # 关闭 MCP session / stdio 子进程,避免残留进程。
+    rt.mcp_manager.shutdown()
+    # Last, because it asks the model: interfaces exit after a few seconds, and by
+    # then no command may be left running and nothing of the session unsaved.
+    _extract_what_is_left(rt)
+    if rt.owns_application_host and rt.application_host is not None:
+        rt.application_host.close()
     if rt.agent.checkpoint_store is None and not rt.resumed:
         # The session is not kept, so nobody can ask for these again.
         discard_saved_results(session_temp(rt.session_state.session_id))
@@ -1134,6 +1145,4 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
     # deliberately retain that owner after this individual Session closes.
     if rt.application_host is None and rt.services.durable_store is not None:
         rt.services.durable_store.close()
-    # 关闭 MCP session / stdio 子进程,避免残留进程。
-    rt.mcp_manager.shutdown()
     rt.publisher.close()
