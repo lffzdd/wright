@@ -5,6 +5,7 @@ import socket
 import time
 from collections.abc import Callable
 
+from ...common.errors import coded
 from ...core.lazy_import import lazy_module
 from ...domain.policy.permission.hosts import is_public_address, normalize_host
 from ...domain.policy.permission.types import InvocationGrant
@@ -85,7 +86,9 @@ def ensure_public_destination(host: str, port: int, *, resolver: Resolver = reso
     try:
         addresses = resolver(normalized, port)
     except OSError as exc:
-        raise PermissionError(f'Could not resolve {normalized}: {exc}') from exc
+        raise coded(
+            PermissionError(f'Could not resolve {normalized}: {exc}'), 'error.web_unreachable', host=normalized,
+        ) from exc
     private = [address for address in addresses if not is_public_address(address)]
     if not addresses or private:
         raise PermissionError(
@@ -134,10 +137,20 @@ class AuthorizedNetwork:
             parsed = httpx.URL(target)
             ensure_public_destination(parsed.host, parsed.port or (443 if parsed.scheme == 'https' else 80),
                                       resolver=self._resolver)
+        try:
+            return self._send(method, url, params=params, **kwargs)
+        except httpx.TimeoutException as exc:
+            coded(exc, 'error.web_timeout', host=httpx.URL(target).host)
+            raise
+        except httpx.TransportError as exc:
+            coded(exc, 'error.web_unreachable', host=httpx.URL(target).host)
+            raise
+
+    def _send(self, method: str, url: str, **kwargs):
         send = self._transport or httpx.request
         try:
-            return send(method, url, params=params, follow_redirects=False, **kwargs)
+            return send(method, url, follow_redirects=False, **kwargs)
         except (httpx.ConnectError, httpx.ConnectTimeout):
             # No connection means nothing was sent, so once more is safe for any method.
             time.sleep(_RETRY_SECONDS)
-            return send(method, url, params=params, follow_redirects=False, **kwargs)
+            return send(method, url, follow_redirects=False, **kwargs)

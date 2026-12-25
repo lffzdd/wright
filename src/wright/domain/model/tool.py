@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -145,7 +145,16 @@ class ToolResult:
         retention: str = "",
         retention_key: str = "",
         display: Any = None,
+        code: str = "",
+        params: Mapping[str, object] | None = None,
     ) -> ToolResult:
+        """A failed call. ``err`` is what the model reads.
+
+        ``code`` names an entry of the interface catalogs that says the same to the
+        person in their language, with ``params`` filled in.
+        """
+        if code and display is None:
+            display = {"error": {"code": code, "params": {name: str(value) for name, value in (params or {}).items()}}}
         return cls(
             False, err, data, summary, tuple(content), tuple(artifacts),
             retention, retention_key, display,

@@ -117,7 +117,7 @@ def test_successful_edit_result_and_bytes_agree(tmp_path, newline):
     assert no_change.ok and no_change.display["diff"] == ""
     assert "diff" not in no_change.data
     failure = edit_file("file.txt", "missing", "new", runtime=runtime)
-    assert not failure.ok and "diff" not in (failure.data or {}) and failure.display is None
+    assert not failure.ok and "diff" not in (failure.data or {}) and "diff" not in failure.display
 
 
 def test_plan_timestamps_are_stable_across_pause_resume_and_restore(monkeypatch):

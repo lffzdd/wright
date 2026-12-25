@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "./i18n";
 import { AssistantMessage, UserMessage } from "./components/cards/Messages";
 import { InteractionCard } from "./components/cards/InteractionCard";
-import { ToolCard } from "./components/cards/ToolCard";
+import { ToolCard, toolCardFromTimeline } from "./components/cards/ToolCard";
 import { SessionRail } from "./components/session/SessionRail";
 import { Composer, visibleModels } from "./components/composer/Composer";
 import { sessionTitle } from "./components/session/session";
@@ -259,6 +259,19 @@ describe("ToolCard", () => {
     render(<ToolCard name="edit" phase="failed" args={{ file: "src/calc.py" }} output="InputValidationError" />);
     expect(screen.getByText("failed")).toBeTruthy();
     expect(screen.queryByText("+0")).toBeNull();
+  });
+
+  it("says why an edit failed in the words of the interface", () => {
+    render(toolCardFromTimeline({
+      id: "e1", kind: "edit", name: "edit", call_id: "e1", phase: "failed", order: 1, arguments: { file: "a.ts", old_text: "x" },
+      result: {
+        ok: false, err: "old_text not found", data: { reason: "not_found" },
+        display: { error: { code: "error.edit_not_found", params: {} } },
+      },
+    }, "s1"));
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }));
+    expect(screen.getByText(t("error.edit_not_found"))).toBeTruthy();
+    expect(screen.queryByText("old_text not found")).toBeNull();
   });
 
   it("says once that a command failed", () => {

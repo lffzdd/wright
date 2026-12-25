@@ -157,12 +157,15 @@ def _apply_edits(
                 hint = "; data.closest is the nearest text in the file" if closest else ""
                 if closest:
                     data["closest"] = closest
-            return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data)
+            return ToolResult.fail(f"{prefix}old_text not found{hint}", data=data, code="error.edit_not_found")
         if count > 1 and not every:
             data = _ambiguous_data(updated, old, count)
             if batched:
                 data["edit_index"] = index
-            return ToolResult.fail(f"{prefix}old_text found {count} times, replacement is ambiguous", data=data)
+            return ToolResult.fail(
+                f"{prefix}old_text found {count} times, replacement is ambiguous", data=data,
+                code="error.edit_ambiguous", params={"count": count},
+            )
         applied = count if every else 1
         updated = updated.replace(old, new, applied)
         replacements += applied
@@ -191,7 +194,7 @@ def edit_file(
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
             if (now := _backend(runtime).metadata(safe_path)).kind != "file":
-                return ToolResult.fail(_not_a("file", safe_path, now))
+                return _not_a("file", safe_path, now)
             # Text that is found exactly is proof enough of knowing it, from a search for instance.
             view = _remembered_file_view(runtime, safe_path)
             content, encoding = _read_text(safe_path, runtime)
@@ -232,7 +235,7 @@ def _proposed_change(
     if isinstance(planned, str):
         return ToolResult.fail(planned)
     if now.kind != "file":
-        return ToolResult.fail(_not_a("file", path, now))
+        return _not_a("file", path, now)
     view = _remembered_file_view(runtime, path)
     if view is not None and view.is_complete and view.untouched(now):
         outcome = _apply_edits(

@@ -10,6 +10,8 @@ from collections import OrderedDict
 from html.parser import HTMLParser
 from typing import Any
 
+from ...common.errors import coded
+from ...core.lazy_import import lazy_module
 from ...domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ...domain.model.tool_definition import ALL_ROLES, Tool
 from ..runtime.network import (
@@ -31,6 +33,8 @@ _BLOCK = {
     "table", "tr", "ul", "ol", "dl", "dt", "dd", "blockquote", "figure", "br", "hr",
 }
 _HEADINGS = {"h1": "#", "h2": "##", "h3": "###", "h4": "####", "h5": "#####", "h6": "######"}
+
+httpx = lazy_module("httpx")
 
 _cache_lock = threading.Lock()
 _cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
@@ -251,7 +255,11 @@ def web_fetch(url: str, offset: int = 0, limit: int = DEFAULT_LIMIT, timeout: in
             return _report_redirect(
                 url, resp.status_code, location or resp.headers.get("location", ""), offset, limit,
             )
-    resp.raise_for_status()
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        coded(exc, "error.web_status", host=resp.url.host, status=resp.status_code)
+        raise
     return _read_response(url, resp, offset, limit)
 
 

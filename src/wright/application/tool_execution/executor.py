@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.tool_executor import IToolExecutor
 from ...domain.model.tool import (
@@ -87,7 +88,8 @@ class ConcurrentToolExecutor(IToolExecutor):
         except ToolCancelledError as e:
             tool_result = ToolResult.fail(str(e))
         except Exception as e:
-            tool_result = ToolResult.fail(f"{type(e).__name__}: {e}")
+            code, params = error_display(e)
+            tool_result = ToolResult.fail(f"{type(e).__name__}: {e}", code=code, params=params)
         finally:
             if timings is not None and execution_started is not None:
                 timings["ended_at"] = time.time()

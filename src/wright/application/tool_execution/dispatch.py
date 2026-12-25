@@ -249,7 +249,9 @@ class ToolDispatchService:
                 return tool_call, unwrap_error
         tool = self.tool_registry.get(tool_call.name)
         if tool is None:
-            return tool_call, ToolResult.fail(err=f"Unknown tool: {tool_call.name}")
+            return tool_call, ToolResult.fail(
+                f"Unknown tool: {tool_call.name}", code="error.tool_unknown", params={"tool": tool_call.name},
+            )
         if not tool_visible(tool.name, self.session):
             return tool_call, ToolResult.fail(
                 mode_blocked_message(tool.name, self.session),
@@ -308,9 +310,11 @@ class ToolDispatchService:
     def _mcp_disabled_result(self, name: str) -> ToolResult | None:
         if mcp_tool_enabled(name, getattr(self.session, "disabled_mcp_servers", ())):
             return None
+        server = mcp_server_of(name, self.session.disabled_mcp_servers)
         return ToolResult.fail(
-            f"MCP server {mcp_server_of(name, self.session.disabled_mcp_servers)!r} is turned off for this conversation",
+            f"MCP server {server!r} is turned off for this conversation",
             data={"reason_code": "mcp.server_disabled"},
+            code="error.mcp_server_off", params={"server": server},
         )
 
     def _access_scope(self) -> AccessScope:
@@ -794,7 +798,10 @@ class ToolDispatchService:
                 return idx, None, effective_call, error
             tool = self.tool_registry.get(effective_call.name)
             if tool is None:
-                return idx, None, effective_call, ToolResult.fail(err=f"Unknown tool: {effective_call.name}")
+                return idx, None, effective_call, ToolResult.fail(
+                    f"Unknown tool: {effective_call.name}",
+                    code="error.tool_unknown", params={"tool": effective_call.name},
+                )
             egress_error = self._egress_check(effective_call, tool)
             if egress_error is not None:
                 return idx, None, effective_call, egress_error

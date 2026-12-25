@@ -257,7 +257,10 @@ def web_search(config: WebSearchConfig, args: dict, *, network, timeout: int = 2
         kwargs["json"] = request.json
     resp = network.request(request.method, request.url, operation="network_read", **kwargs)
     if resp.status_code >= 400:
-        return ToolResult.fail(f"{config.provider.name} search failed: HTTP {resp.status_code}")
+        return ToolResult.fail(
+            f"{config.provider.name} search failed: HTTP {resp.status_code}",
+            code="error.web_status", params={"host": config.provider.name, "status": resp.status_code},
+        )
     try:
         data = resp.json()
     except ValueError:

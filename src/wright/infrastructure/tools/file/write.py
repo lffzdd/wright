@@ -42,10 +42,10 @@ def write_file(
             runtime.raise_if_cancelled()
             existing = _backend(runtime).metadata(safe_path)
             if existing.kind == "directory":
-                return ToolResult.fail("Path is a directory")
+                return ToolResult.fail("Path is a directory", code="error.path_is_folder", params={"path": safe_path.value})
 
             if existing.kind != "missing" and not overwrite:
-                return ToolResult.fail("File already exists")
+                return ToolResult.fail("File already exists", code="error.file_exists", params={"path": safe_path.value})
             if existing.kind == "file":
                 blocked = _unread_or_stale(
                     safe_path, runtime, require_complete=True
@@ -85,9 +85,9 @@ def _proposed_change(
     args: dict[str, Any], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime
 ) -> dict[str, Any] | ToolResult:
     if now.kind == "directory":
-        return ToolResult.fail("Path is a directory")
+        return ToolResult.fail("Path is a directory", code="error.path_is_folder", params={"path": path.value})
     if now.kind != "missing" and not args.get("overwrite", True):
-        return ToolResult.fail("File already exists")
+        return ToolResult.fail("File already exists", code="error.file_exists", params={"path": path.value})
     before = ""
     if now.kind == "file":
         view = _remembered_file_view(runtime, path)

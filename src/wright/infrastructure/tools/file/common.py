@@ -50,11 +50,19 @@ def _path_lock(path: ExecutionPath) -> threading.RLock:
         return _path_locks.setdefault(Path(path.value), threading.RLock())
 
 
-def _not_a(wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata) -> str:
+def _not_a(
+    wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata, data: Any = None
+) -> ToolResult:
     """Why a path cannot be used. It is written in full, so a wrong starting folder shows."""
+    params = {"path": path.value}
     if now.kind == "missing":
-        return f"Not a {wanted}: {path.value} does not exist."
-    return f"Not a {wanted}: {path.value} is a {now.kind if now.kind != 'other' else 'special file'}."
+        return ToolResult.fail(
+            f"Not a {wanted}: {path.value} does not exist.", data=data, code="error.path_missing", params=params,
+        )
+    kind, code = {
+        "directory": ("directory", "error.path_is_folder"), "file": ("file", "error.path_is_file"),
+    }.get(now.kind, ("special file", "error.path_is_special"))
+    return ToolResult.fail(f"Not a {wanted}: {path.value} is a {kind}.", data=data, code=code, params=params)
 
 
 def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:
@@ -298,15 +306,24 @@ def _stamp_write_view(
 
 
 def _stale(file: str) -> ToolResult:
-    return ToolResult.fail("file changed since it was last read; read it again", data={"reason": "stale", "file": file})
+    return ToolResult.fail(
+        "file changed since it was last read; read it again", data={"reason": "stale", "file": file},
+        code="error.file_stale", params={"path": file},
+    )
 
 
 def _must_read(view: FileView | None, now: FileMetadata, file: str, *, require_complete: bool = False) -> ToolResult | None:
     """Why the file has to be read before it is changed, as far as that shows without opening it."""
     if view is None:
-        return ToolResult.fail("read this path first", data={"reason": "not_read", "file": file})
+        return ToolResult.fail(
+            "read this path first", data={"reason": "not_read", "file": file},
+            code="error.file_not_read", params={"path": file},
+        )
     if require_complete and not view.seen_whole:
-        return ToolResult.fail("read the whole file before overwriting it", data={"reason": "incomplete", "file": file})
+        return ToolResult.fail(
+            "read the whole file before overwriting it", data={"reason": "incomplete", "file": file},
+            code="error.file_partly_read", params={"path": file},
+        )
     return None if view.is_complete or view.untouched(now) else _stale(file)
 
 
