@@ -131,7 +131,7 @@ def test_effort_is_shown_or_set_the_same_way_everywhere():
     assert apply_control(service, interpret_control("/effort"))["reasoning_effort"] == "default"
     result = apply_control(service, interpret_control("/effort high"))
     assert result == {"reasoning_effort": "high", "takes_effort": True}
-    assert "high" in effort_notice(result)
+    assert "High" in effort_notice(result)
 
 
 def test_file_references_are_identity_until_execution(tmp_path):

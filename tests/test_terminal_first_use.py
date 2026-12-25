@@ -41,6 +41,7 @@ from wright.interfaces.tui.modals import (
     AskUserModal,
     ModelModal,
     PermissionModal,
+    PickModal,
     ResumeModal,
 )
 from wright.interfaces.tui.renderer import TUIRenderer
@@ -419,6 +420,19 @@ async def test_an_empty_session_says_what_can_be_asked(tui):
 
 
 @pytest.mark.anyio
+async def test_a_mode_command_without_a_value_offers_the_choices(tui):
+    app, service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.press(*"/permission", "enter")
+        await pilot.pause()
+        assert isinstance(app.screen, PickModal)
+        assert app.focused.id == "pick-1"  # the one in force
+        await pilot.press("down", "enter")
+        await pilot.pause()
+        assert service.policy["permission_mode"] == "acceptEdits"
+        assert "without asking" in app.renderer.notices[-1]
+
+
 @pytest.mark.anyio
 async def test_a_dialog_leaves_the_end_of_the_conversation_in_sight(tui):
     app, _service = tui

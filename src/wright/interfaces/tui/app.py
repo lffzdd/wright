@@ -50,6 +50,7 @@ from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ...domain.model.settings import REASONING_EFFORTS
 from ..cli.first_model import open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
@@ -110,6 +111,7 @@ from .modals import (
     AskUserModal,
     ModelModal,
     PermissionModal,
+    PickModal,
     ResumeModal,
     RewindFilesModal,
     RewindModal,
@@ -126,6 +128,8 @@ _QUIT_SECONDS = 2.0
 _ESCAPE_SECONDS = 1.5
 _MODE_HINT_SECONDS = 5.0
 _RETRY_NOTICE = "notice.model_retry"
+# Commands that offer a list when no value is given, and where the current one is.
+_PICKED = {"permission": "permission_mode", "mode": "interaction_mode", "effort": "reasoning_effort"}
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
@@ -681,6 +685,9 @@ class WrightTUI(App):
             self.renderer.on_system_notice(tui_help_text())
             return
         action = interpret_control(value)
+        if action is not None and action.name in _PICKED and not action.argument and self.service is not None:
+            self.run_worker(self._pick(action), group="session-control", exit_on_error=False)
+            return
         if action is not None and action.name == "new":
             self._open_other(environment=action.argument or "local")
             return
@@ -706,25 +713,7 @@ class WrightTUI(App):
             self.run_worker(self._rewind(action), group="session-control", exit_on_error=False)
             return
         if action is not None:
-            assert self.service is not None
-            try:
-                if action.name in {"copy", "export"}:
-                    # Not the method of this app: it would try the clipboard here again.
-                    self.renderer.on_system_notice(
-                        take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
-                    return
-                result = apply_control(self.service, action, plan_prompt=t("plan.start_message"))
-            except (SessionServiceError, ValueError, OSError) as exc:
-                self.renderer.on_system_notice(error_text(exc))
-                return
-            if action.name == "document":
-                self._documents.append(str(result["id"]))
-                text = t("control.reference", listing=result["filename"])
-            else:
-                text = control_text(action, result, self.service.summary())
-            if text:
-                self.renderer.on_system_notice(text)
-            self._refresh_status()
+            self._run_control(action)
             return
         if value == "/language" or value.startswith("/language "):
             self._set_language(value.removeprefix("/language").strip())
@@ -793,6 +782,46 @@ class WrightTUI(App):
         composer = self.query_one("#composer", MultilineComposer)
         if not composer.text.strip():
             composer.set_text(value)
+
+    def _run_control(self, action: ControlAction) -> None:
+        assert self.service is not None
+        try:
+            if action.name in {"copy", "export"}:
+                # Not the method of this app: it would try the clipboard here again.
+                self.renderer.on_system_notice(
+                    take_out(self.service, self.rt.session_state, action, super().copy_to_clipboard))
+                return
+            result = apply_control(self.service, action, plan_prompt=t("plan.start_message"))
+        except (SessionServiceError, ValueError, OSError) as exc:
+            self.renderer.on_system_notice(error_text(exc))
+            return
+        if action.name == "document":
+            self._documents.append(str(result["id"]))
+            text = t("control.reference", listing=result["filename"])
+        else:
+            text = control_text(action, result, self.service.summary())
+        if text:
+            self.renderer.on_system_notice(text)
+        self._refresh_status()
+
+    async def _pick(self, action: ControlAction) -> None:
+        """A list for ``/permission``, ``/mode`` or ``/effort`` without a value."""
+        assert self.service is not None
+        summary = self.service.summary()
+        if action.name == "effort":
+            if not summary["takes_effort"]:
+                self._run_control(action)  # says so
+                return
+            title, current = t("effort.title"), str(summary["reasoning_effort"])
+            options = [(value, t(f"effort.name.{value}"), t(f"effort.hint.{value}")) for value in REASONING_EFFORTS]
+        else:
+            title, current = t(f"control.{action.name}.title"), str(summary[_PICKED[action.name]])
+            values = ("agent", "plan", "ask") if action.name == "mode" else ("default", "acceptEdits", "auto", "bypass")
+            options = [(value, mode_name(value), t(f"control.{action.name}.{value}")) for value in values]
+        chosen = await self.push_screen_wait(PickModal(f"/{action.name}", title, options, current))
+        if chosen:
+            self._run_control(replace(action, argument=chosen))
+
 
     def _set_language(self, raw: str) -> None:
         """Change interface copy without rebuilding the agent or clearing the session."""

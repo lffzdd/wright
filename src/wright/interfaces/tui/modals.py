@@ -293,6 +293,49 @@ class ResumeModal(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+class PickModal(ModalScreen[str | None]):
+    """One of a few settings: ``options`` are the value, its name and what it means."""
+
+    BINDINGS: ClassVar[list[Binding]] = [
+        Binding("escape", "cancel", "Cancel", show=False),
+        Binding("up", "app.focus_previous", show=False, priority=True),
+        Binding("down", "app.focus_next", show=False, priority=True),
+    ]
+
+    def __init__(self, command: str, title: str, options: Sequence[tuple[str, str, str]], current: str) -> None:
+        super().__init__()
+        self.command, self.heading, self.options, self.current = command, title, tuple(options), current
+
+    def compose(self) -> ComposeResult:
+        with DialogBox(id="dialog"):
+            yield Static(self.command, classes="dialog-kicker", markup=False)
+            yield Static(self.heading, classes="dialog-title", markup=False)
+            with Vertical(classes="dialog-choices"):
+                for number, (value, name, _) in enumerate(self.options, 1):
+                    mark = " ✓" if value == self.current else ""
+                    yield ChoiceButton(Content(f"{number}. {name}{mark}"), id=f"pick-{number}", compact=True)
+            yield Static("", classes="dialog-choice-detail", markup=False)
+            yield Static(t("tui.ask.hint"), classes="dialog-hint", markup=False)
+
+    def on_mount(self) -> None:
+        values = [value for value, _, _ in self.options]
+        self.query_one(f"#pick-{values.index(self.current) + 1 if self.current in values else 1}").focus()
+
+    def on_descendant_focus(self, event: DescendantFocus) -> None:
+        number = int((event.widget.id or "").removeprefix("pick-"))
+        self.query_one(".dialog-choice-detail", Static).update(self.options[number - 1][2])
+
+    def on_key(self, event: Key) -> None:
+        if event.key.isdecimal() and 1 <= int(event.key) <= len(self.options):
+            self.dismiss(self.options[int(event.key) - 1][0])
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(self.options[int((event.button.id or "").removeprefix("pick-")) - 1][0])
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
 class RewindModal(ModalScreen[int | None]):
     """Which message to go back to, newest first. Answers with its number."""
 
