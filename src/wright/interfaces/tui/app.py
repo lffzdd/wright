@@ -43,6 +43,7 @@ from ...application.session.service import (
     plan_brief,
     set_session_model,
 )
+from ...application.workspace.context_usage import context_used
 from ...application.workspace.references import active_mention_query, shown_words
 from ...core.logger import get_logger
 from ...core.true_paths import resolved
@@ -1244,7 +1245,7 @@ class WrightTUI(App):
                 idle_event = getattr(self.rt, "agent_idle", None)
                 idle = idle_event is None or idle_event.is_set()
                 execution = "idle" if idle else "running"
-                context_tokens = int(getattr(self.rt.session_state, "context_tokens", 0) or 0)
+                context_tokens = context_used(self.rt.session_state)
                 context_limit = getattr(getattr(self.rt, "agent", None), "context_limit", None)
                 plan = plan_brief(self.rt.session_state)
                 model = str(getattr(getattr(self.rt, "llm", None), "model", "") or "")

@@ -312,6 +312,20 @@ def calibrate(breakdown: dict[str, Any], history: Any) -> dict[str, Any]:
     return report
 
 
+def context_used(session: Any) -> int:
+    """How full the context is, as one number: what /context and the Context tab show for the last request."""
+    breakdown = getattr(session, "request_context_breakdown", None)
+    if not isinstance(breakdown, Mapping):
+        return 0
+    used = breakdown.get("used")
+    if not isinstance(used, int):
+        return 0
+    for point in reversed(getattr(session, "context_history", None) or ()):
+        if isinstance(point.get("actual"), int) and isinstance(point.get("estimated"), int):
+            return max(0, point["actual"] + used - point["estimated"])
+    return used
+
+
 def empty_context(limit: int | None) -> dict[str, Any]:
     return {
         "kind": "tokenizer_estimate",
@@ -625,6 +639,7 @@ __all__ = [
     "calibrate",
     "classify_context",
     "context_detail",
+    "context_used",
     "empty_context",
     "history_entry",
 ]

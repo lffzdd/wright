@@ -287,11 +287,10 @@ class DisplayFold:
         self.notices = [*self.notices, notice][-_MAX_NOTICES:]
 
     def _usage_request(self, payload: dict[str, Any]) -> None:
-        self.request_usage = {
-            "prompt_tokens": payload.get("prompt_tokens"),
-            "completion_tokens": payload.get("completion_tokens"),
-            "total_tokens": payload.get("total_tokens"),
-        }
+        usage = {name: payload.get(name) for name in ("prompt_tokens", "completion_tokens", "total_tokens")}
+        # A summary changes the size of the context without a request of its own.
+        if self.request_usage is None or any(value is not None for value in usage.values()):
+            self.request_usage = usage
         if payload.get("context_tokens") is not None:
             self.context_tokens = payload.get("context_tokens")
         if payload.get("context_limit") is not None:

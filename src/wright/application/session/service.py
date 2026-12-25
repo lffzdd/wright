@@ -39,7 +39,7 @@ from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
 from ..workspace.change_lock import ChangeBusyError, change_operation
-from ..workspace.context_usage import calibrate, empty_context
+from ..workspace.context_usage import calibrate, context_used, empty_context
 from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
 from ..workspace.modes import ceiling_for
@@ -1381,7 +1381,6 @@ class SessionService:
             "branch_name": state.branch_name,
             "git_branch": head_branch(state.workspace_dir),
             "request_context_tokens": getattr(state, "request_context_tokens", 0),
-            "history_context_tokens": getattr(state, "context_tokens", 0),
             "pending_interactions": len(self._interaction_snapshot()),
             "active": lifecycle_state not in {"closing", "closed"},
         }
@@ -1525,7 +1524,7 @@ class SessionService:
             **summary,
             "resumed": bool(getattr(self.runtime, "resumed", False)),
             "run_status": state.current_run_status() if hasattr(state, "current_run_status") else "",
-            "context_tokens": getattr(state, "context_tokens", 0),
+            "context_tokens": context_used(state),
             "context_limit": limit,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
             "plan_brief": plan_brief(state),
