@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
+from ...domain.model.tool_names import SHELL
 from ..execution.agent_operations import agent_completion_notice
 from ..session_runtime.wake import WAKE_SOURCE
 
@@ -50,6 +51,31 @@ def end_already_read(session: Session, identifier: str) -> bool:
     return False
 
 
+def _background_commands(session: Session) -> dict[str, str]:
+    """The commands that the history says went on in the background, by id."""
+    found = {}
+    for record in list(getattr(session, "tool_executions", {}).values()):
+        data = record.result.data if record.result is not None and record.result.ok else None
+        if record.call.name == SHELL and isinstance(data, dict) and data.get("command_id") and data.get("terminal") is not True:
+            found[str(data["command_id"])] = str(record.call.arguments.get("command") or "")
+    return found
+
+
+def _gone_notice(command_id: str, command: str) -> dict[str, Any]:
+    """About a command of the process that had this session before."""
+    return {
+        "type": "task_notification",
+        "task": {
+            "object": "command", "command_id": command_id, "status": "cancelled", "description": command[:500],
+            "note": (
+                "This session was opened again since. The command was stopped when Wright closed and no longer runs, "
+                "and its later output is lost. Start it again if it is still needed. (Only if this conversation is a "
+                "copy of one that is still open may the command run there.)"
+            ),
+        },
+    }
+
+
 class EndedMeanwhile:
     """For the running turn: what ended in the background and the model does not know yet.
 
@@ -60,6 +86,8 @@ class EndedMeanwhile:
     def __init__(self, rt: WrightRuntime) -> None:
         self._rt = rt
         self._kept: dict[str, None] = {}
+        # Commands end with the process that started them, and nobody was there to say so.
+        self._gone = frozenset(_background_commands(rt.session_state))
 
     def keep(self, identifier: str) -> None:
         """This end starts no turn. The next one, whatever starts it, tells the model."""
@@ -72,7 +100,15 @@ class EndedMeanwhile:
         # What was told stays kept: a rewind can take the message with it away again.
         unread = [identifier for identifier in dict.fromkeys([*self._kept, *queued])
                   if not end_already_read(self._rt.session_state, identifier)]
-        return [notice for identifier in unread if (notice := completion_notice(self._rt, identifier)) is not None]
+        ended = [notice for identifier in unread if (notice := completion_notice(self._rt, identifier)) is not None]
+        return [*self._stopped_with_wright(), *ended]
+
+    def _stopped_with_wright(self) -> list[dict[str, Any]]:
+        if not self._gone:
+            return []
+        session = self._rt.session_state
+        return [_gone_notice(identifier, command) for identifier, command in _background_commands(session).items()
+                if identifier in self._gone and not end_already_read(session, identifier)]
 
 
 __all__ = ["EndedMeanwhile", "completion_notice", "end_already_read"]

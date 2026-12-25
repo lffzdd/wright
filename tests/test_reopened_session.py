@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import json
+import queue
+from types import SimpleNamespace
 
 import pytest
 
 from tests.permission_helpers import memory_permissions
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.permission.workflow import AuthorizationWorkflow
+from wright.application.session.notices import EndedMeanwhile
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.session import (
+    BACKGROUND_NOTICE_SOURCE,
+    USER_INPUT_SOURCE,
     Session,
 )
-from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy import PermissionResponse
 from wright.domain.policy.permission.settings import PermissionSettings
 from wright.infrastructure.tools.file import (
@@ -117,3 +122,45 @@ def test_windows_line_ends_are_kept(work):
     work.reopen()
     assert work("write", file="a.txt", content="x\ny\n").ok
     assert (work.folder / "a.txt").read_bytes() == b"x\r\ny\r\n"
+
+
+def started(command_id, **data):
+    return ToolResult.success({"command_id": command_id, "timed_out": False, "output": "listening", **data})
+
+
+def reopened(work, live=()):
+    commands = SimpleNamespace(notice=lambda identifier: {"task": {"command_id": identifier}} if identifier in live else None)
+    return EndedMeanwhile(SimpleNamespace(
+        session_state=work.session, runtime_resources=SimpleNamespace(commands=commands),
+        event_queue=queue.Queue(),
+    ))
+
+
+def test_the_agent_learns_that_its_background_commands_are_gone(work):
+    work.record("shell", {"command": "npm start"}, started("cmd_a"))
+    work.record("shell", {"command": "npm test"}, started("cmd_b"))
+    work.record("shell_output", {"command_id": "cmd_b"}, started("cmd_b", terminal=True))
+    work.record("shell", {"command": "ls"}, ToolResult.success({"output": "a.txt"}))
+    ended = reopened(work)
+    (notice,) = ended()
+    assert notice["task"]["command_id"] == "cmd_a" and notice["task"]["description"] == "npm start"
+    assert "no longer" in notice["task"]["note"]
+
+    # Told once, also after the session is opened again.
+    work.session.append_message(
+        {"role": "user", "content": json.dumps({"runtime_event": notice})}, source=BACKGROUND_NOTICE_SOURCE)
+    assert ended() == [] and reopened(work)() == []
+
+
+def test_a_command_of_this_process_is_not_called_gone(work):
+    ended = reopened(work)
+    work.record("shell", {"command": "npm start"}, started("cmd_a"))
+    assert ended() == []
+
+
+def test_a_start_that_was_rewound_is_not_mentioned(work):
+    work.session.append_message({"role": "user", "content": "start it"}, source=USER_INPUT_SOURCE)
+    work.record("shell", {"command": "npm start"}, started("cmd_a"))
+    ended = reopened(work)
+    work.session.truncate_history(0)
+    assert ended() == []

@@ -24,7 +24,9 @@ class ExecutionNotFound(LookupError):
         self.kind = kind
         self.identifier = identifier
         # After a restart the model still knows the id of a command that ended with Wright.
-        hint = ". A command ends with the Wright process that started it" if kind == "command" else ""
+        hint = (
+            ". If it was started before this session was opened again, it was stopped when Wright closed and no longer runs"
+        ) if kind == "command" else ""
         super().__init__(f"Unknown {_LABELS[kind]}: {identifier}{hint}")
 
 
