@@ -35,7 +35,7 @@ from ...domain.gateway.runtime_types import (
     SearchMatch,
     SearchSkips,
 )
-from .listeners import listens
+from .listeners import listening_ports, listens
 from .orphan_guard import orphan_guard
 from .path_glob import find_paths
 from .process_group import OwnedProcessGroup
@@ -178,6 +178,9 @@ class LocalProcessHandle:
 
     def listens(self) -> bool:
         return not self._group.leader_reused() and listens(self._group.pgid)
+
+    def listening_ports(self) -> frozenset[int]:
+        return frozenset() if self._group.leader_reused() else listening_ports(self._group.pgid)
 
     def terminate(self, *, grace_seconds: float = 2.0) -> bool:
         stopped = self._group.terminate(grace_seconds)

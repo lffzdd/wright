@@ -59,6 +59,7 @@ class CommandCancelled(RuntimeError):
     """The invoking turn was cancelled. The owned process group was signaled."""
 # Asking the system what a command listens on starts a program.
 _SERVES_CHECK_SECONDS = 1.0
+_NO_PORT_CHECK_SECONDS = 0.2
 
 
 @dataclass
@@ -77,6 +78,9 @@ class _LiveCommand:
     search_text: Callable[..., Iterable[SearchMatch]] | None = None
     serves: bool = False
     serves_checked: float = float("-inf")
+    # Ports it was found to listen on without having named them in ``ports``.
+    found_ports: frozenset[int] = frozenset()
+    ports_checked: float = float("-inf")
     # What to do once it has ended, before anyone learns that it has. None from then on.
     at_end: list[Callable[[], None]] | None = field(default_factory=list)
 
@@ -311,9 +315,21 @@ class CommandExecution:
                 logger.exception("what was to follow a command failed")
 
     def served_ports(self) -> frozenset[int]:
-        """Ports this session's running commands were approved to serve on."""
+        """Ports this session's running commands serve on, named with ``ports`` or not."""
         with self._lock:
-            return frozenset(port for live in self._live.values() if not live.done.is_set() for port in live.ports)
+            running = [live for live in self._live.values() if not live.done.is_set()]
+        return frozenset(port for live in running for port in (*live.ports, *self._found_ports(live)))
+
+    @staticmethod
+    def _found_ports(live: _LiveCommand) -> frozenset[int]:
+        """The model often starts a server without saying so. One that has just begun may listen any moment."""
+        if live.ports or not live.background:
+            return frozenset()
+        if time.monotonic() - live.ports_checked >= (_SERVES_CHECK_SECONDS if live.found_ports else _NO_PORT_CHECK_SECONDS):
+            find = getattr(live.process, "listening_ports", None)
+            live.found_ports = find() if callable(find) else frozenset()
+            live.ports_checked = time.monotonic()
+        return live.found_ports
 
     def _ports_taken(self, taken: list[int]) -> str:
         own = self.served_ports()
@@ -536,7 +552,7 @@ class CommandExecution:
                 (command_id, live) for command_id, live in self._live.items() if live.background and not live.done.is_set()
             ]
         return [
-            {"id": command_id, "name": record.command, "started_at": record.started_at, "ports": list(live.ports)}
+            {"id": command_id, "name": record.command, "started_at": record.started_at, "ports": sorted({*live.ports, *self._found_ports(live)})}
             for command_id, live in running if (record := self._session.get_command(command_id)) is not None
         ]
 
