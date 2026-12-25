@@ -31,3 +31,15 @@ def test_code_keeps_the_background_of_the_terminal():
     segments = list(console.render(AnswerMarkdown("Run `app.py`:\n\n```python\nprint('ok')\n```\n")))
     assert "print" in "".join(segment.text for segment in segments)
     assert not [segment for segment in segments if segment.style and segment.style.bgcolor]
+
+
+def test_a_task_list_shows_boxes_and_code_keeps_its_brackets():
+    text = "- [x] done\n- [ ] open\n1. [X] first\n- [x](a.md) link\n\n```md\n- [x] example\n```\n\n- [ ] after\n"
+    shown = [line.strip() for line in _shown(text)]
+    assert shown == ["• ☑ done", "• ☐ open", "1. ☑ first", "• x link", "- [x] example", "• ☐ after"]
+
+
+def test_a_quote_is_not_in_a_warning_colour():
+    console = Console(file=io.StringIO(), width=40, force_terminal=True, color_system="truecolor")
+    quote = [part for part in console.render(AnswerMarkdown("> careful")) if "careful" in part.text]
+    assert quote and all(part.style.dim and part.style.color is None for part in quote)
