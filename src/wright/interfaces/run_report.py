@@ -21,11 +21,11 @@ def report_runs(state: Any, runs: list[Any], turns: list[Any], usage: dict[str, 
         "model": state.model_name,
         "steps": sum(len(run.step_ids) for run in runs),
         "usage": usage,
-        "changes": _changes(state),
+        "changes": changed_files(state),
     }
 
 
-def _changes(state: Any) -> list[dict[str, Any]]:
+def changed_files(state: Any) -> list[dict[str, Any]]:
     """The changed files; a renamed one is listed once, under its new name."""
     return [
         {
@@ -62,4 +62,4 @@ def final_answers(turns: list[Any]) -> str:
     return "\n\n".join(answers)
 
 
-__all__ = ["final_answers", "report_run", "report_runs"]
+__all__ = ["changed_files", "final_answers", "report_run", "report_runs"]

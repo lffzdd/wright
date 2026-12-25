@@ -490,6 +490,20 @@ def test_a_command_that_never_ends_is_stopped_after_the_wait(once):
 
 
 @posix_only
+def test_files_written_by_a_command_that_was_stopped_at_the_end_are_reported(once):
+    watch = {"name": "shell", "arguments": {
+        "command": "sleep 1; echo built > out.txt; tail -f /dev/null", "run_in_background": True,
+    }}
+    code, out, _err, _model = once(
+        "-p", "watch", "--permission-mode", "bypass", "--background-wait", "3", "--output", "json",
+        replies=[response(calls=[watch]), response(content="Watching.")],
+    )
+    result = json.loads(out)
+    assert code == 0 and len(result["unfinished"]) == 1
+    assert [change["path"] for change in result["changes"]] == ["out.txt"]
+
+
+@posix_only
 def test_the_result_of_a_command_in_the_background_is_waited_for(once):
     build = {"name": "shell", "arguments": {"command": "sleep 2; echo built", "run_in_background": True}}
     code, out, _err, model = once(

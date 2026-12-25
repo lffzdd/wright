@@ -35,7 +35,7 @@ from .command_names import unknown_session_command
 from .first_message import FirstMessage, one_shot_message
 from .i18n import present, queue_text, t
 from .interaction import InteractionHub
-from .run_report import report_runs
+from .run_report import changed_files, report_runs
 from .session_operations import session_operations
 from .start_permissions import start_permissions
 
@@ -200,7 +200,7 @@ def _run_once(args: argparse.Namespace) -> int:
     workspace = Path(config.workspace or Path.cwd())
     hub = RefusingHub()
     started = time.monotonic()
-    directory = None
+    directory = opened = None
     try:
         directory = SessionDirectory(
             workspace, base_args=args,
@@ -223,6 +223,9 @@ def _run_once(args: argparse.Namespace) -> int:
     finally:
         if directory is not None:
             directory.shutdown()
+    if opened is not None and not opened.attached and "changes" in result:
+        # Commands that still ran have only now ended, and what they wrote is recorded then.
+        result["changes"] = changed_files(opened.runtime.session_state)
     result.setdefault("unfinished", [])
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
