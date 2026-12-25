@@ -16,7 +16,6 @@ from typing import IO, Any, cast
 
 from rich.console import Console, ConsoleOptions, Group, RenderResult
 from rich.json import JSON as RichJSON
-from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
 from rich.rule import Rule
@@ -40,6 +39,7 @@ from ..rendering.agents import (
     agent_reason,
     agent_state,
 )
+from ..rendering.answer_markdown import AnswerMarkdown
 from ..rendering.contracts import Renderer
 from ..rendering.history import collect_history_entries
 from ..rendering.permission import (
@@ -89,7 +89,7 @@ class _Answer:
     """Markdown without the blanks Rich fills each line up with: they would be copied along."""
 
     def __init__(self, text: str) -> None:
-        self._markdown = Markdown(text)
+        self._markdown = AnswerMarkdown(text)
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         for line in console.render_lines(self._markdown, options, pad=False):

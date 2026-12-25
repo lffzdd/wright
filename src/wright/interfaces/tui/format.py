@@ -10,11 +10,11 @@ import json
 from typing import Any
 
 from rich.console import Group
-from rich.markdown import Markdown as RichMarkdown
 from rich.text import Text
 
 from ...domain.model.session.user_command import is_user_command_id
 from ..i18n import t, tool_error_text
+from ..rendering.answer_markdown import AnswerMarkdown
 from ..rendering.diff import diff_text
 from ..rendering.tool import (
     ICONS,
@@ -62,7 +62,7 @@ def _format_assistant_text(text: str, *, draft: bool) -> Any:
     if draft:
         return text
     try:
-        return RichMarkdown(text)
+        return AnswerMarkdown(text)
     except Exception:
         return text
 
