@@ -7,6 +7,8 @@ import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon }
 import { splitSentText } from "../session/sentText";
 import { RevealCallContext } from "../timeline/revealCall";
 import { MessageImages } from "./MessageImages";
+import { MessageEditor } from "./MessageEditor";
+import { useMessageEdit } from "./messageEdit";
 import { SentText } from "./SentText";
 import { formatDuration } from "./values";
 
@@ -20,7 +22,8 @@ export const UserMessage = memo(function UserMessage({
 }) {
   const tr = useT();
   const { typed, files } = splitSentText(text);
-  return <div className={`msg-row user-msg${enter ? " enter" : ""}`} data-toc-id={tocId}>
+  const edit = useMessageEdit(sessionId, tocId);
+  return <div className={`msg-row user-msg${enter ? " enter" : ""}${edit ? " editing" : ""}`} data-toc-id={tocId}>
     <div className="msg-actions">
       {onEdit && <MessageActionButton label={tr("web.edit_resend")} onClick={onEdit}><EditIcon size={15} /></MessageActionButton>}
       <MessageCopyButton text={typed || files.join(", ")} label={tr("web.copy_message")} />
@@ -31,7 +34,8 @@ export const UserMessage = memo(function UserMessage({
         {timestamp && <span className="mono muted u-meta">{timestamp}</span>}
       </div>
       {images && images.length > 0 && sessionId && <MessageImages images={images} sessionId={sessionId} />}
-      {typed && <SentText text={typed} />}
+      {edit && <MessageEditor edit={edit} />}
+      {!edit && typed && <SentText text={typed} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
       </div>}

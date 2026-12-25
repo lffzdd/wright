@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { applyEvent } from "../../reducer";
 import type { UiEvent, ViewState } from "../../types";
+import { editMessage } from "../cards/messageEdit";
 import { Timeline } from "./Timeline";
 import { DiffBody } from "../cards/ToolBodies";
 import { toolCardFromTimeline, toolCardFromState } from "../cards/ToolCard";
@@ -813,6 +814,34 @@ describe("message actions", () => {
     ],
   });
   const actions = () => ({ regenerate: vi.fn(), edit: vi.fn(), fork: vi.fn() });
+
+  it("rewrites the message in its own bubble", async () => {
+    const restore = vi.fn();
+    const open = () => editMessage({
+      sessionId: settled().session.session_id, messageId: "msg_3", text: "second", message: "The reply is removed.",
+      check: { label: "Restore files", initial: true, onChange: restore },
+    });
+    const { container } = render(<Timeline state={settled()} messageActions={actions()} />);
+    let sent!: Promise<string | null>;
+    act(() => { sent = open(); });
+    const box = screen.getByRole("textbox", { name: "Edit and resend" });
+    expect(container.querySelector(".user-msg.editing")?.contains(box)).toBe(true);
+    expect(document.activeElement).toBe(box);
+    expect(screen.getByText("The reply is removed.")).toBeDefined();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Restore files" }));
+    expect(restore).toHaveBeenCalledWith(false);
+    fireEvent.change(box, { target: { value: " " } });
+    expect(screen.getByRole("button", { name: "Resend" })).toHaveProperty("disabled", true);
+    fireEvent.change(box, { target: { value: "third" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(await sent).toBe("third");
+    expect(screen.queryByRole("textbox")).toBeNull();
+
+    act(() => { sent = open(); });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+    expect(await sent).toBeNull();
+    expect(container.querySelector(".user-msg.editing")).toBeNull();
+  });
 
   it("offers edit on the last prompt, regenerate on the last reply, and fork on every reply", () => {
     const handlers = actions();

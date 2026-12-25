@@ -106,12 +106,11 @@
   white-space: pre-line; overflow-wrap: anywhere;
 }
 .small-dialog-check { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); color: var(--text-primary); cursor: pointer; }
-.small-dialog input:not([type="checkbox"]), .small-dialog textarea, .menu-search input {
+.small-dialog input:not([type="checkbox"]), .menu-search input {
   width: 100%; padding: 7px 9px; font: inherit; font-size: var(--text-sm); color: var(--text-primary);
   background: var(--bg-main); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); outline: none;
 }
-.small-dialog textarea { resize: vertical; font-family: var(--font-mono); font-size: var(--text-xs); }
-.small-dialog input:not([type="checkbox"]):focus, .small-dialog textarea:focus, .menu-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
+.small-dialog input:not([type="checkbox"]):focus, .menu-search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 .small-dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .menu-search { position: relative; display: block; }
 .menu-search > svg { position: absolute; inset-inline-start: 9px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }

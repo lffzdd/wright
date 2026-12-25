@@ -4,8 +4,9 @@ import { useT } from "../i18n";
 import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
 import { rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
+import { editMessage } from "../components/cards/messageEdit";
 import type { MessageActions } from "../components/timeline/Timeline";
-import { confirmDialog, promptDialog, type CheckOption } from "../components/ui/dialogs";
+import { confirmDialog, type CheckOption } from "../components/ui/dialogs";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
@@ -300,10 +301,8 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     },
     edit: (messageId, text) => {
       rewind(messageId, async (dialog) => {
-        const edited = await promptDialog({
-          title: tr("web.edit_title"), ...dialog, initial: text, multiline: true, confirmLabel: tr("web.resend"),
-        });
-        return edited?.trim() && edited !== text ? edited : null;
+        const edited = await editMessage({ sessionId: state.session.session_id, messageId, text, ...dialog });
+        return edited === text ? "" : edited;
       }).catch(fail);
     },
     fork: (replyId) => {

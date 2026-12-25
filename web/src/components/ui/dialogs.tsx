@@ -7,8 +7,7 @@ type ConfirmOptions = {
   title: string; message?: string; confirmLabel?: string; danger?: boolean; check?: CheckOption;
 };
 type PromptOptions = {
-  title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string; multiline?: boolean;
-  check?: CheckOption;
+  title: string; message?: string; initial?: string; placeholder?: string; confirmLabel?: string;
 };
 
 type Request =
@@ -73,7 +72,7 @@ export function DialogHost() {
   return <SmallDialog key={request.id} request={request} />;
 }
 
-function DialogCheck({ option }: { option: CheckOption }) {
+export function DialogCheck({ option }: { option: CheckOption }) {
   return <label className="small-dialog-check">
     <input type="checkbox" defaultChecked={option.initial} onChange={(event) => option.onChange(event.target.checked)} />
     <span>{option.label}</span>
@@ -85,7 +84,7 @@ function SmallDialog({ request }: { request: Request }) {
   const { options } = request;
   const prompt = request.kind === "prompt" ? request.options : null;
   const [value, setValue] = useState(prompt?.initial ?? "");
-  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
   const restore = useRef<Element | null>(document.activeElement);
   useEffect(() => {
@@ -112,17 +111,13 @@ function SmallDialog({ request }: { request: Request }) {
       onSubmit={submit}
       onKeyDown={(event) => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); settle(request.kind === "prompt" ? null : false); }
-        if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && prompt?.multiline) submit(event);
       }}
     >
       <h2 id="small-dialog-title">{options.title}</h2>
       {options.message && <p id="small-dialog-message">{options.message}</p>}
-      {prompt && (prompt.multiline
-        ? <textarea ref={field} aria-label={options.title} rows={8} value={value} placeholder={prompt.placeholder}
-          onChange={(event) => setValue(event.target.value)} />
-        : <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder}
-          onChange={(event) => setValue(event.target.value)} />)}
-      {options.check && <DialogCheck option={options.check} />}
+      {prompt && <input ref={field} aria-label={options.title} value={value} placeholder={prompt.placeholder}
+        onChange={(event) => setValue(event.target.value)} />}
+      {request.kind === "confirm" && request.options.check && <DialogCheck option={request.options.check} />}
       <div className="small-dialog-actions">
         <button type="button" className="button" onClick={() => settle(request.kind === "prompt" ? null : false)}>{tr("web.cancel")}</button>
         <button ref={confirm} type="submit" className={`button ${danger ? "danger-solid" : "primary"}`} disabled={Boolean(prompt) && !value.trim()}>{options.confirmLabel ?? tr("web.confirm")}</button>
