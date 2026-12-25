@@ -1781,7 +1781,7 @@ const EN: Record<string, string> = {
   "web.settings.usage_avg_min": "Avg {minutes} min",
   "web.settings.usage_avg_under_min": "Avg < 1 min",
   "web.settings.usage_vs_last_month": "{delta} vs last month",
-  "web.settings.usage_requests": "Model requests",
+  "web.settings.usage_requests": "Requests",
   "web.settings.usage_coverage": "List-price estimates from Wright’s usage ledger.",
   "web.settings.usage_unknown": "{count} requests without a known cost.",
   "web.settings.usage_pending": "{count} requests pending settlement.",

@@ -611,8 +611,9 @@
 .usage-models { border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px; background: var(--bg-elev); }
 .usage-models-h { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--text-3); }
 .usage-models table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.usage-models th, .usage-models td { padding: 6px 8px; text-align: right; vertical-align: top; }
-.usage-models th:first-child { padding-left: 0; text-align: left; font-weight: 400; }
+.usage-models th, .usage-models td { padding: 6px 8px; text-align: right; vertical-align: top; white-space: nowrap; }
+/* The name takes what the figures leave, and is the one to be shortened. */
+.usage-models th:first-child { width: 100%; max-width: 0; padding-left: 0; text-align: left; font-weight: 400; }
 .usage-models thead th { color: var(--text-3); font-size: 11.5px; font-weight: 400; }
 .usage-models tbody tr + tr > * { border-top: 1px solid var(--border-subtle); }
 .usage-model { display: flex; align-items: center; gap: 6px; min-width: 0; }
