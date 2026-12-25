@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TypeVar
+from dataclasses import replace
+from typing import Any, TypeVar
 
 from ....common.constants import MAX_TOOL_WAIT_SECONDS
 from ....domain.model.command import CommandOutcome
@@ -90,9 +91,16 @@ def _journaled(record: Callable[[], _T]) -> _T | None:
 def _project(outcome: CommandOutcome) -> ToolResult:
     if outcome.cancelled:
         raise ToolCancelledError("shell cancelled")
-    if outcome.ok:
-        return ToolResult.success(outcome.data or {})
-    return ToolResult.fail(outcome.error, data=outcome.data)
+    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(outcome.error, data=outcome.data)
+    return replace(result, model_data=_for_model(outcome.data)) if outcome.data else result
+
+
+def _for_model(data: dict[str, Any]) -> dict[str, Any]:
+    """Without what the message says already, and without paging when the output is whole."""
+    left_out = {"sandbox_denial"}
+    if data.get("next_offset") is None and not data.get("truncated"):
+        left_out |= {"offset", "next_offset", "truncated", "storage_truncated"}
+    return {key: value for key, value in data.items() if key not in left_out}
 
 
 execute_command_tool = Tool(

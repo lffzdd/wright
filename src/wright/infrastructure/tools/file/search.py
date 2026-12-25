@@ -111,6 +111,11 @@ def _found_at(entry: DirectoryEntry) -> ExecutionPath:
     return entry.link or entry.path
 
 
+def _nothing_below(root: ExecutionPath, shown_root: str) -> str:
+    """For an empty result: the folder, when it is not the project's own, may not be the one that was meant."""
+    return "" if shown_root == "." else f"Nothing matches below {root.value}, where this search started."
+
+
 def _named(entry: DirectoryEntry, name: str, root: ExecutionPath, shown_root: str) -> dict[str, str]:
     """The path to show for an entry below ``root``. A link keeps its own name and says where it leads."""
     if entry.link is None:
@@ -131,7 +136,7 @@ def glob_files(
         assert runtime is not None
         runtime.raise_if_cancelled()
         if not pattern or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
-            return ToolResult.fail("pattern must be a non-empty workspace-relative glob")
+            return ToolResult.fail("pattern must be a non-empty glob relative to directory, without ..")
         backend = _backend(runtime)
         root = _safe_path(directory, runtime)
         if (now := backend.metadata(root)).kind != "directory":
@@ -164,6 +169,7 @@ def glob_files(
                 f"The search was not finished: it was stopped after {SEARCH_SECONDS} s. Not every folder was looked into, so paths "
                 "may be missing. Narrow it with directory, or with a pattern that starts with a folder." if not search.complete else "",
                 f"{len(found):,} paths match{'' if search.complete else ' so far'}; only the first {len(shown):,} are listed. Narrow pattern or directory to see others." if truncated else "",
+                "" if matches or not search.complete else _nothing_below(root, shown_root),
                 truncated=truncated, incomplete=not search.complete, skips=skips,
             ),
         }
@@ -295,6 +301,7 @@ def grep_files(
                 f"{_count(len(matches), 'match', 'matches') if matches else 'no match'} so far, and not every file was searched. "
                 "Narrow it with path or glob." if incomplete else "",
                 f"{limit}; there may be more. Narrow it with pattern, path or glob." if limit else "",
+                "" if matches or incomplete or limit or now.kind != "directory" else _nothing_below(target, backend.display_path(target)),
                 truncated=bool(limit), incomplete=incomplete, skips=skips,
             ),
         }
@@ -327,12 +334,12 @@ list_directory_tool = Tool(
 glob_tool = Tool(
     name="glob",
     roles=ALL_ROLES,
-    description="Find files or directories by a workspace-relative glob pattern. Use ls for one known directory and grep for content. A note says when the result is not complete.",
+    description="Find files or directories by a glob pattern, relative to directory. Use ls for one known directory and grep for content. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {
             "pattern": {"type": "string", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}"},
-            "directory": {"type": "string", "default": "."},
+            "directory": {"type": "string", "default": ".", "description": "Where to look, relative to the session's current working directory"},
             "include_hidden": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},
         },

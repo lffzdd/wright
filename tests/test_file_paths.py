@@ -8,7 +8,11 @@ from tests.runtime_helpers import tool_runtime_for_session
 from wright.domain.model.session import Session
 from wright.infrastructure.tools.file.edit import edit_file
 from wright.infrastructure.tools.file.read import read_file
-from wright.infrastructure.tools.file.search import grep_files, list_directory
+from wright.infrastructure.tools.file.search import (
+    glob_files,
+    grep_files,
+    list_directory,
+)
 from wright.infrastructure.tools.file.write import write_file
 
 
@@ -56,3 +60,10 @@ def test_a_missing_file_says_where_it_was_looked_for(project, inside):
     assert grep_files("x", path="lib", runtime=inside).err.endswith("packages/web/lib does not exist.")
     assert read_file("src", runtime=inside).err == f"Not a file: {here} is a directory."
     assert list_directory("src/a.ts", runtime=inside).err == f"Not a directory: {here / 'a.ts'} is a file."
+
+
+def test_a_search_without_a_match_says_where_it_looked(project, inside):
+    looked = f"Nothing matches below {project.resolve() / 'packages/web'}, where this search started."
+    assert glob_files("packages/web/**/*.ts", runtime=inside).data["note"] == looked
+    assert grep_files("main", runtime=inside).data["note"] == looked
+    assert "note" not in glob_files("**/*.ts", runtime=inside).data
