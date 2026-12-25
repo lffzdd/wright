@@ -24,3 +24,10 @@ def test_a_list_starts_with_the_number_it_was_given():
 
 def test_headings_start_at_the_left():
     assert _shown("# Title\n\ntext\n\n## Part\n") == ["Title", "text", "Part"]
+
+
+def test_code_keeps_the_background_of_the_terminal():
+    console = Console(file=io.StringIO(), width=40, force_terminal=True, color_system="truecolor")
+    segments = list(console.render(AnswerMarkdown("Run `app.py`:\n\n```python\nprint('ok')\n```\n")))
+    assert "print" in "".join(segment.text for segment in segments)
+    assert not [segment for segment in segments if segment.style and segment.style.bgcolor]
