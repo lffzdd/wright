@@ -164,12 +164,39 @@ def add_installed(cache: Path, *, rust: bool) -> None:
         for registry in _folders(cargo / "registry" / "cache") if rust else ():
             _add_registry(cache, cargo / "registry", registry.name)
         with _folder(cache, ("uv", "python")) as folder:
-            for python in _folders(home / ".local/share/uv/python"):
-                if not python.name.startswith("."):
-                    _replace_link(folder, python.name, python)
+            versions = home / ".local/share/uv/python"
+            installed = [python for python in _folders(versions) if not python.name.startswith(".")]
+            _drop_pythons(folder, versions, {python.name for python in installed})
+        for python in installed:
+            # uv takes only a real folder for an installation. For a link it would download
+            # the version again and write through the link into the user's own.
+            with _folder(cache, ("uv", "python", python.name)) as folder:
+                for part in python.iterdir():
+                    _replace_link(folder, part.name, part)
     except OSError:
         # Only a head start: without it the tools download what they need.
         return
+
+
+def _drop_pythons(folder: int, versions: Path, installed: set[str]) -> None:
+    """Remove links to a whole version, and versions the user no longer has."""
+    for name in os.listdir(folder):
+        if _read_link(folder, name).startswith(str(versions)):
+            os.unlink(name, dir_fd=folder)
+        elif name not in installed:
+            try:
+                below = os.open(name, os.O_RDONLY | _FOLDER_FLAGS, dir_fd=folder)
+            except OSError:
+                continue
+            try:
+                parts = os.listdir(below)
+                if not parts or not all(_read_link(below, part).startswith(str(versions)) for part in parts):
+                    continue  # a command installed it here
+                for part in parts:
+                    os.unlink(part, dir_fd=below)
+            finally:
+                os.close(below)
+            os.rmdir(name, dir_fd=folder)
 
 
 def _add_registry(cache: Path, registry: Path, name: str) -> None:

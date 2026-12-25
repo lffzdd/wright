@@ -123,6 +123,28 @@ def test_crates_the_user_downloaded_are_offered_and_followed(home, cache):
     assert (kept / "index/index/.cache/se/rd/serde").read_text() == "versions: 2"
 
 
+def test_a_python_that_uv_installed_is_offered_as_a_folder_of_its_own(home, cache):
+    # uv takes a link among its versions for no installation: it would download the
+    # version again and write through the link into the user's own.
+    name = "cpython-3.12.14-linux-x86_64-gnu"
+    versions, kept = home / ".local/share/uv/python", cache / "uv/python"
+    (versions / name / "bin").mkdir(parents=True)
+    (versions / name / "BUILD").write_text("1")
+    kept.mkdir(parents=True)
+    (kept / name).symlink_to(versions / name)  # as an earlier Wright left it
+    command_cache.add_installed(cache, rust=False)
+    assert (kept / name).is_dir() and not (kept / name).is_symlink()
+    assert sorted(os.listdir(kept / name)) == ["BUILD", "bin"]
+    assert (kept / name / "bin").readlink() == versions / name / "bin"
+
+    (kept / "cpython-3.13.1-linux-x86_64-gnu/bin").mkdir(parents=True)  # a command installed this one
+    (versions / name / "BUILD").unlink()
+    (versions / name / "bin").rmdir()
+    (versions / name).rmdir()
+    command_cache.add_installed(cache, rust=False)
+    assert os.listdir(kept) == ["cpython-3.13.1-linux-x86_64-gnu"]
+
+
 def test_only_caches_nobody_used_for_a_month_are_removed(home, cache):
     old = command_cache.project_cache(home / "other")
     module = old / "go/mod/example"
