@@ -149,7 +149,7 @@ export default function App() {
   };
   const openSession = async (sessionId: string) => {
     const session = await actions.findSession(sessionId);
-    if (!session) { setFatal("This task is no longer available."); return; }
+    if (!session) { setFatal(tr("web.session_gone")); return; }
     selectSession(session); setPanel(null);
   };
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
