@@ -30,7 +30,12 @@ def reply_was_cut(finish_reason: str | None) -> bool:
     return reason == "incomplete" or reason.startswith("incomplete:missing_")
 
 
-def parse_turn(response: ContentDone) -> ParsedTurn:
+class EmptyReply(TurnAbort):
+    """The model ended its turn without a word or a call."""
+
+
+def parse_turn(response: ContentDone, *, silence_ends: bool = False) -> ParsedTurn:
+    """``silence_ends``: an empty reply is the end of the work, not a reply that got lost."""
     # "function_call" is the legacy name some compatible servers still send.
     if response.finish_reason not in {None, "stop", "tool_calls", "function_call"}:
         raise TurnAbort(f"Response did not complete: {response.finish_reason}")
@@ -83,8 +88,10 @@ def parse_turn(response: ContentDone) -> ParsedTurn:
     }
     if calls:
         return ParsedTurn("tool_calls", parsed, message, tool_calls=calls)
-    if response.finish_reason in {"tool_calls", "function_call"} or not response.content.strip():
+    if response.finish_reason in {"tool_calls", "function_call"}:
         raise TurnAbort("Response contains neither tool calls nor a final answer")
+    if not response.content.strip() and not silence_ends:
+        raise EmptyReply("Response contains neither tool calls nor a final answer")
     return ParsedTurn("final", parsed, message, final_answer=response.content)
 
 
@@ -118,4 +125,4 @@ def rename_call(turn: ParsedTurn, call: ToolCall, name: str, wire_name: str) -> 
         }
 
 
-__all__ = ["ParsedTurn", "TurnAbort", "parse_turn", "rename_call", "reply_was_cut"]
+__all__ = ["EmptyReply", "ParsedTurn", "TurnAbort", "parse_turn", "rename_call", "reply_was_cut"]

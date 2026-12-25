@@ -738,6 +738,11 @@ class Agent:
             return False
         return True
 
+    def _has_worked(self) -> bool:
+        """Whether this run has called a tool."""
+        run_id = self.session_state.active_run_id
+        return any(turn.run_id == run_id and turn.tool_execution_ids for turn in self.session_state.turns)
+
     def _tell_what_ended(self) -> None:
         """Tell the model now, not after this turn, what ended in the background."""
         if self.ended_meanwhile is None or self.session_state.agent_task_id is not None:
@@ -868,7 +873,7 @@ class Agent:
                 self._stop_if_cancelled(record_memory=record_memory)
                 return None
             try:
-                turn = parse_turn(response)
+                turn = parse_turn(response, silence_ends=counters.invalid > 0 and self._has_worked())
                 if any(
                     call.id in self.session_state.tool_executions
                     for call in turn.tool_calls
