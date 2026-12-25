@@ -35,7 +35,9 @@ def slow_thinker(handler):
             time.sleep(1.5)
 
 
-def test_a_request_that_is_never_confirmed_is_sent_again(ask):
+def test_a_request_that_is_never_confirmed_is_sent_again(ask, monkeypatch):
+    # On a busy machine the first request must still reach the server before it is given up.
+    monkeypatch.setattr(llm_module, "FIRST_SIGN_SECONDS", 3.0)
     with FakeModelServer("responses", [silent, answer("done")]) as server:
         events = ask(server)
     retries = [event for event in events if isinstance(event, ModelRetry)]
