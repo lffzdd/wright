@@ -252,7 +252,7 @@ export default function App() {
         onCreate={() => { startDraft(); list.remember(null); }}
         open={railOpen}
         collapsed={!sidebarOpen && !compactViewport}
-        connectionLatency={serverLatency}
+        connectionLatency={state?.connection === "reconnecting" ? null : serverLatency}
         workspaces={workspaces.workspaces}
         onSelectWorkspace={(projectId) => {
           workspaces.selectWorkspace(projectId);

@@ -42,6 +42,13 @@ describe("runActivity", () => {
 });
 
 describe("RunStatus", () => {
+  it("says the connection is lost instead of what the page last heard", () => {
+    const state = { ...view({ content: "Half" }), connection: "reconnecting" } as ViewState;
+    render(<RunStatus state={state} onStop={() => undefined} />);
+    expect(screen.getByRole("status").textContent).toBe("Lost the connection to Wright. Reconnecting…");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows what is running and how long the turn has run", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));

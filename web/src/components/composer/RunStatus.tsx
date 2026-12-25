@@ -39,6 +39,8 @@ function toolActivity(tool: ToolState): RunActivity {
 export function runActivity(state: ViewState): RunActivity | null {
   const turn = state.active_turn;
   if (!turn) return null;
+  // What the page last heard is not what the agent does now, and nothing can be answered.
+  if (state.connection === "reconnecting") return { key: "web.run.reconnecting", waiting: true };
   const pending = state.pending_interactions[0];
   if (pending) return { key: pending.kind === "ask_user" ? "web.run.waiting_answer" : "web.run.waiting_approval", waiting: true };
   const tool = [...turn.tools].reverse().find((item) => item.phase === "running" || item.phase === "awaiting_approval" || item.phase === "planned");
@@ -77,14 +79,15 @@ export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => 
   }, [turnKey]);
   const activity = runActivity(state);
   if (!activity) return null;
+  const lost = state.connection === "reconnecting";
   const elapsed = formatElapsed(now - started.current.at);
   const tokens = state.usage?.request_total_tokens ?? state.usage?.total_tokens;
   const verb = tr(activity.key);
   return <div className={`run-status runbar${activity.waiting ? " waiting" : ""}`} role="status" aria-live="polite">
     <span className={activity.waiting ? "wdot" : "spin"} aria-hidden="true" />
     <span className="rb-act"><b>{verb}</b>{activity.target && <> <span className="mono" title={activity.target}>{activity.target}</span></>}</span>
-    <span className="rb-time">{elapsed}</span>
+    {!lost && <span className="rb-time">{elapsed}</span>}
     {typeof tokens === "number" && tokens > 0 && <span className="rb-tok">{tr("web.turn.tokens", { count: formatTokens(tokens) })}</span>}
-    {onStop && <button type="button" className="rb-stop" onClick={onStop}>{tr("web.run.stop")} <kbd>{tr("web.shortcut_key", { key: "." })}</kbd></button>}
+    {onStop && !lost && <button type="button" className="rb-stop" onClick={onStop}>{tr("web.run.stop")} <kbd>{tr("web.shortcut_key", { key: "." })}</kbd></button>}
   </div>;
 }

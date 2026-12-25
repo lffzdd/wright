@@ -5,9 +5,9 @@ import { ConversationHeader } from "./ConversationHeader";
 
 afterEach(cleanup);
 
-function pill(execution: string, agentStatus: string, asks: string[] = []) {
+function pill(execution: string, agentStatus: string, asks: string[] = [], connection = "connected") {
   const state = {
-    connection: "connected", pending_interactions: asks.map((kind) => ({ request_id: kind, kind })), timeline: [],
+    connection, pending_interactions: asks.map((kind) => ({ request_id: kind, kind })), timeline: [],
     session: { session_id: "s", status: execution, execution, agent_status: agentStatus },
   } as unknown as ViewState;
   render(<ConversationHeader state={state} title="Task" projectName="shop" railToggle={null} branchChip={null}
@@ -19,6 +19,11 @@ describe("the state in the top bar", () => {
   // The line above the message box already says what a running turn does.
   it.each(["failed", "interrupted", "cancelled", "completed", ""])("is silent while a turn runs after one that ended %s", (before) => {
     expect(pill("running", before)).toBe("");
+  });
+
+  it("says the connection is lost whatever the turn was doing", () => {
+    expect(pill("running", "", [], "reconnecting")).toMatch(/ waiting$/);
+    expect(screen.getByRole("status").textContent).toBe("Reconnecting");
   });
 
   it("still tells that the last turn failed", () => {
