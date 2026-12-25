@@ -354,7 +354,7 @@
 .settings :is(.provider-form, .mcp-form, .rule-form) input:not([type="checkbox"]):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .provider-form-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .provider-form-actions .hint { margin: 0 auto 0 0; font-size: 11.5px; color: var(--text-3); }
-.settings :is(.provider-form, .mcp-form, .rule-form) .sbtn.primary { background: var(--text); color: var(--bg); border-color: transparent; }
+.settings :is(.provider-form, .mcp-form, .rule-form) .sbtn.primary:not(:disabled) { background: var(--text); color: var(--bg); border-color: transparent; }
 .settings :is(.provider-form, .mcp-form, .rule-form) .sbtn.primary:not(:disabled):hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
 .settings :is(.provider-form, .prov-model-add) input.bad { border-color: var(--danger); animation: provider-field-shake .3s; }
 @keyframes provider-field-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
