@@ -25,7 +25,7 @@ it("lays out a short spawn_agent result as task and fields, leaving the answer t
   expect(card.querySelector(".agent-output")).toBeTruthy();
   expect(card.querySelector(".agent-output-task")?.textContent).toBe("Only check that spawn_agent works.");
   const fields = [...card.querySelectorAll(".so-field")].map((field) => field.textContent);
-  expect(fields).toEqual(["StatusCompleted", "Steps3/20 steps", "Usage12k tokens", "Task IDa00016fb915"]);
+  expect(fields).toEqual(["StatusCompleted", "Steps3/20 steps", "Usage11.7K tokens", "Task IDa00016fb915"]);
   expect(card.querySelector(".agent-output .markdown-body")).toBeNull();
   expect(card.querySelector(".so-raw")).toBeTruthy();
 });

@@ -1,6 +1,6 @@
+import { formatTokens } from "../../numbers";
 import { useT } from "../../i18n";
 import { MarkdownContent } from "../code/Markdown";
-import { formatTokens } from "../composer/RunStatus";
 import { Expandable, RawData } from "./StructuredOutput";
 import { failureText } from "./values";
 

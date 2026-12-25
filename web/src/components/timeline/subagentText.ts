@@ -1,7 +1,8 @@
+import { formatTokens } from "../../numbers";
 import { present, type useT } from "../../i18n";
 import { toolLabel } from "../cards/toolKinds";
 import { arg } from "../cards/values";
-import { formatElapsed, formatTokens } from "../composer/RunStatus";
+import { formatElapsed } from "../composer/RunStatus";
 import { formatUsd } from "../panels/settings/fields";
 import { cacheShare } from "../ui/CacheRate";
 import type { SubagentInfo } from "./subagentIndex";

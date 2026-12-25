@@ -1,3 +1,4 @@
+import { formatTokens } from "../../numbers";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import type { ToolState, ViewState } from "../../types";
@@ -53,12 +54,6 @@ export function formatElapsed(ms: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-}
-
-export function formatTokens(count: number): string {
-  if (count < 1000) return String(count);
-  if (count < 1_000_000) return `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`;
-  return `${(count / 1_000_000).toFixed(1)}M`;
 }
 
 /**

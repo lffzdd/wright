@@ -1,3 +1,4 @@
+import { formatTokens } from "../../numbers";
 import { ArrowSquareOut, CaretLeft, CaretRight, ListMagnifyingGlass, MagnifyingGlass } from "@phosphor-icons/react";
 import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useT } from "../../i18n";
@@ -5,7 +6,6 @@ import type { ContextCategory, ContextDetail, ContextDetailQuery, ContextItem, C
 import { useHighlight } from "../code/highlight";
 import { SegmentedControl } from "../ui/SegmentedControl";
 
-export const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 export const exact = new Intl.NumberFormat();
 
 /** A share at or below this is a sliver that reads as a glitch, so it gets no shade. */
@@ -113,14 +113,14 @@ export function ContextDetailView({
     <header className="ctx-detail-head">
       {head ? <span className={`ctx-dot ctx-c-${head.id}`} aria-hidden="true" /> : null}
       <h3>{title}</h3>
-      <span className="ctx-legend-tokens" title={`${exact.format(tokens)} tok`}>{compact.format(tokens)}</span>
+      <span className="ctx-legend-tokens" title={`${exact.format(tokens)} tok`}>{formatTokens(tokens)}</span>
       {onOpenRequest ? <button type="button" className="icon-button ctx-request-open" title={tr("web.context.open_section")} aria-label={tr("web.context.open_section")} onClick={onOpenRequest}><ListMagnifyingGlass size={14} aria-hidden="true" /></button> : null}
     </header>
     {headTurn ? <p className="ctx-detail-sub">{headTurn.label}</p> : null}
     <p className="ctx-detail-sub">{tr(count === 1 ? "web.context.items_count_one" : "web.context.items_count", { count })}</p>
     {headTurn ? <TurnBar turn={headTurn} max={headTurn.tokens} legend /> : null}
     {byTool.length > 0 && <div className="ctx-by-tool" aria-label={tr("web.context.by_tool")}>
-      {byTool.map((tool) => <span key={tool.label} className="ctx-tool-sum" title={`${exact.format(tool.tokens)} tok`}><span className="mono">{tool.label}</span> ×{tool.count} · {compact.format(tool.tokens)}</span>)}
+      {byTool.map((tool) => <span key={tool.label} className="ctx-tool-sum" title={`${exact.format(tool.tokens)} tok`}><span className="mono">{tool.label}</span> ×{tool.count} · {formatTokens(tool.tokens)}</span>)}
     </div>}
     <div className="ctx-detail-tools">
       <label className="ctx-filter">
@@ -215,7 +215,7 @@ export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, o
       {snippet ? <span className="ctx-item-snippet">{marked(snippet, highlight)}</span> : null}
     </span>
     {item.folded ? <span className="ctx-badge">{tr("web.context.folded_badge")}</span> : null}
-    <span className="ctx-legend-tokens" title={`${exact.format(item.tokens)} tok`}>{compact.format(item.tokens)}</span>
+    <span className="ctx-legend-tokens" title={`${exact.format(item.tokens)} tok`}>{formatTokens(item.tokens)}</span>
   </>;
   return <li className={`ctx-entry${open ? " open" : ""}`} data-anchor={anchor}>
     <div className="ctx-entry-row">
@@ -285,6 +285,6 @@ export function TurnBar({ turn, max, legend }: { turn: ContextTurn; max: number;
 export function TurnLegend({ turn }: { turn?: ContextTurn }) {
   const tr = useT();
   return <ul className="ctx-turn-legend">
-    {TURN_PARTS.map((part) => <li key={part}><span className={`ctx-dot ctx-p-${part}`} aria-hidden="true" />{tr(`web.context.turn_part.${part}`)}{turn ? <span className="ctx-legend-tokens">{compact.format(turn.parts[part])}</span> : null}</li>)}
+    {TURN_PARTS.map((part) => <li key={part}><span className={`ctx-dot ctx-p-${part}`} aria-hidden="true" />{tr(`web.context.turn_part.${part}`)}{turn ? <span className="ctx-legend-tokens">{formatTokens(turn.parts[part])}</span> : null}</li>)}
   </ul>;
 }

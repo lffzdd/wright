@@ -68,7 +68,7 @@ describe("Inspector subagent list", () => {
     const row = screen.getByRole("button", { name: /Read the backend routes/ });
     expect(row.closest<HTMLElement>("[data-tone]")!.dataset.tone).toBe("ok");
     expect(row.textContent).toContain("3 steps");
-    expect(row.title).toContain("Completed · 3 steps · 12k tokens");
+    expect(row.title).toContain("Completed · 3 steps · 12K tokens");
     fireEvent.click(row);
     fireEvent.click(screen.getByRole("button", { name: "Show in conversation" }));
     expect(showMessage).toHaveBeenCalledWith({ callId: "call-spawn", agentTaskId: "task-1" });

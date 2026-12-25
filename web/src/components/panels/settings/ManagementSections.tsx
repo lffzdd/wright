@@ -1,3 +1,4 @@
+import { formatTokens } from "../../../numbers";
 import { LogoMark } from "../../ui/chromeIcons";
 import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type CSSProperties } from "react";
@@ -7,7 +8,7 @@ import type { ModelUsageView } from "../../../types";
 import { PanelNotice, noteOf, type Notice } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
-import { formatTokens, TextSetting } from "./fields";
+import { TextSetting } from "./fields";
 import { cacheShare } from "../../ui/CacheRate";
 import { monthName } from "./monthName";
 import { UsageByModel } from "./UsageByModel";

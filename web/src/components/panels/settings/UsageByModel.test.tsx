@@ -23,7 +23,7 @@ describe("UsageByModel", () => {
     ]} />);
     const [, plan, keyed, old] = screen.getAllByRole("row");
     expect(within(plan).getByText("90% cached")).toBeTruthy();
-    expect(within(plan).getByText("2K reasoning")).toBeTruthy();
+    expect(within(plan).getByText("1.5K reasoning")).toBeTruthy();
     expect(within(plan).getByText("Plan")).toBeTruthy();
     expect(within(plan).getByText("No charge")).toBeTruthy();
     // A low cache share stands out.

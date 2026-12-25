@@ -1,8 +1,8 @@
+import { formatTokens } from "../../numbers";
 import { ListMagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { useT } from "../../i18n";
 import type { McpServerView, SkillView } from "../../types";
-import { compact } from "./ContextDetail";
 
 const MCP_STATES: Record<string, string> = {
   auth_required: "web.mcp.auth_required",
@@ -22,7 +22,7 @@ function McpSummary({ server, onShow }: { server: McpServerView; onShow?: (name:
   const meta = [
     // A server that never connected has no tools to count.
     server.tool_count || !state ? tr(server.tool_count === 1 ? "web.mcp.tools_one" : "web.mcp.tools", { count: server.tool_count }) : "",
-    server.tokens ? `~${compact.format(server.tokens)}` : "",
+    server.tokens ? `~${formatTokens(server.tokens)}` : "",
     state ? tr(state) : "",
   ].filter(Boolean).join(" · ");
   const text = <><span className="mono">{server.name}</span> <span className="muted">{meta}</span></>;

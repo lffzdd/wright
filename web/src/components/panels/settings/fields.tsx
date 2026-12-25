@@ -222,14 +222,6 @@ export function TextSetting({ item, label, stored, disabled, apply, prefix, suff
   </span>;
 }
 
-/** Format a token count: 1M, 1.05M, 200K. */
-export function formatTokens(tokens: number | null | undefined): string {
-  if (!tokens) return "";
-  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(2))}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-  return String(tokens);
-}
-
 /** USD per million tokens, without trailing zeros. */
 export function formatUsd(value: number): string {
   return `$${Number(value.toFixed(4))}`;

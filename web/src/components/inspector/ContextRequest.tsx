@@ -1,10 +1,11 @@
+import { formatTokens } from "../../numbers";
 import { ArrowsInLineVertical, ArrowsOutLineVertical, CaretRight, Check, Copy, MagnifyingGlass, Warning, X } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
 import { markRevealed } from "../ui/revealMark";
-import { compact, type ConversationJump, exact, ItemRow, Shade } from "./ContextDetail";
+import { type ConversationJump, exact, ItemRow, Shade } from "./ContextDetail";
 
 type Section = { key: string; title: string; category?: string; turn?: number; items: ContextItem[]; tokens: number };
 
@@ -200,7 +201,7 @@ export function ContextRequestDialog({
       onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <header className="ctx-request-bar">
         <h2 id="ctx-request-title">{title ?? tr("web.context.full_request")}</h2>
-        {data ? <span className="ctx-legend-tokens" title={`${exact.format(headline)} tok`}>{compact.format(headline)}{data.limit ? ` / ${compact.format(data.limit)}` : ""}</span> : null}
+        {data ? <span className="ctx-legend-tokens" title={`${exact.format(headline)} tok`}>{formatTokens(headline)}{data.limit ? ` / ${formatTokens(data.limit)}` : ""}</span> : null}
         {data ? <span className="ctx-request-source">
           {sourceText ?? tr(data.calibrated_used != null ? "web.context.request_calibrated" : "web.context.request_estimated")}
         </span> : null}
@@ -229,7 +230,7 @@ export function ContextRequestDialog({
               <button type="button" onClick={() => jump(section.key)} title={`${exact.format(section.tokens)} tok`}>
                 <span className={`ctx-dot ctx-c-${section.category ?? "turn"}`} aria-hidden="true" />
                 <span className="ctx-request-toc-label">{section.title}</span>
-                <span className="ctx-legend-tokens">{compact.format(section.tokens)}</span>
+                <span className="ctx-legend-tokens">{formatTokens(section.tokens)}</span>
                 <Shade value={section.tokens} max={heaviest} />
               </button>
             </li>)}
@@ -248,7 +249,7 @@ export function ContextRequestDialog({
                 <span className={`ctx-dot ctx-c-${section.category ?? "turn"}`} aria-hidden="true" />
                 <span className="ctx-request-section-title">{section.title}</span>
                 <span className="ctx-count">{section.items.length}</span>
-                <span className="ctx-legend-tokens">{compact.format(section.tokens)}</span>
+                <span className="ctx-legend-tokens">{formatTokens(section.tokens)}</span>
               </button>
               {isOpen ? <ul className="ctx-detail-list">
                 {section.items.map((item, index) => {

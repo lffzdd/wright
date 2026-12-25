@@ -1,10 +1,11 @@
+import { formatTokens } from "../../../numbers";
 import { useState, type FormEvent } from "react";
 import { useT } from "../../../i18n";
 import type { CatalogModelInfo, ModelCapability, ModelOverview, ProviderStatus, RuntimeSetting } from "../../../types";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Switch, Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
-import { formatTokens, formatUsd } from "./fields";
+import { formatUsd } from "./fields";
 import { MODEL_ROLES, resolveCatalogModel } from "./modelCatalog";
 import { display } from "./useRuntimeSettings";
 

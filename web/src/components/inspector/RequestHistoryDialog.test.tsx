@@ -50,10 +50,10 @@ it("shows what each call used: input and its cache share, output and its reasoni
     } },
   });
   render(<RequestHistoryDialog sessionId="s1" turn={0} onClose={() => undefined} />);
-  expect(await screen.findByText("In 40k")).toBeTruthy();
+  expect(await screen.findByText("In 40K")).toBeTruthy();
   // One call alone is never flagged: the first call has nothing cached yet.
   expect(screen.getByText("90% cached").hasAttribute("data-low")).toBe(false);
-  expect(screen.getByText("Out 1.2k")).toBeTruthy();
+  expect(screen.getByText("Out 1.2K")).toBeTruthy();
   expect(screen.getByText("300 reasoning")).toBeTruthy();
   expect(screen.getByText("$0.0123")).toBeTruthy();
 });

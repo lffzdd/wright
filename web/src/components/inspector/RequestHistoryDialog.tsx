@@ -1,9 +1,9 @@
+import { formatTokens } from "../../numbers";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import type { RecordedRequest } from "../../types";
-import { formatTokens } from "../composer/RunStatus";
 import { CacheRate } from "../ui/CacheRate";
 import { ContextRequestDialog } from "./ContextRequest";
 

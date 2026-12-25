@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); setLocale("en"); });
 describe("context panel", () => {
   it("shows the model and what is left beside the total", () => {
     render(<ContextPanel breakdown={breakdown} usage={usage()} historyOnly={false} model="claude-opus-5-5" />);
-    expect(document.querySelector(".ctx-sub")?.textContent).toBe("claude-opus-5-5 · 181.8K left");
+    expect(document.querySelector(".ctx-sub")?.textContent).toBe("claude-opus-5-5 · 182K left");
     expect(document.querySelector(".ctx-big b")?.textContent).toBe("9%");
   });
 
