@@ -13,6 +13,7 @@ APP_CSS = """
 Screen {
     background: #14181d;
     color: #dce3eb;
+    overflow: hidden;  /* a tall dialog covers the conversation, it does not make the window scroll */
 }
 
 #status {

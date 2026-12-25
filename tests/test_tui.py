@@ -37,8 +37,10 @@ from wright.interfaces.tui.format import (
     _format_assistant_text,
     _tool_body,
     _tool_title,
+    fitting_keys,
 )
 from wright.interfaces.tui.messages import SystemNotice
+from wright.interfaces.tui.modals import PermissionModal
 from wright.interfaces.tui.renderer import TUIRenderer
 from wright.interfaces.tui.view_models import ToolView
 
@@ -770,6 +772,24 @@ async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focu
         assert [card.collapsed for card in cards] == [False, False]
         await pilot.press("ctrl+o")
         assert [card.collapsed for card in cards] == [True, True]
+
+
+def test_the_line_of_keys_drops_whole_keys_and_keeps_the_way_to_the_others():
+    line = "enter send  ·  esc stop  ·  / commands  ·  /help keys"
+    assert fitting_keys(line, 80) == line
+    assert fitting_keys(line, 40) == "enter send  ·  esc stop  ·  /help keys"
+    assert fitting_keys(line, 5) == "/help keys"
+
+
+@pytest.mark.anyio
+async def test_a_tall_dialog_does_not_make_the_window_scroll():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(60, 24)) as pilot:
+        app.push_screen(PermissionModal("shell", preview="\n".join(map(str, range(40))), choices=[{"id": "allow_once"}, {"id": "deny"}]))
+        await pilot.pause()
+        assert not app.screen_stack[0].show_vertical_scrollbar
 
 
 @pytest.mark.anyio

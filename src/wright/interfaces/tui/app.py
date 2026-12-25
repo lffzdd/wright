@@ -89,6 +89,7 @@ from .composer import MultilineComposer
 from .format import (
     _context_ring,
     _json_text,
+    fitting_keys,
     task_usage_detail,
 )
 from .history_search import HistorySearchModal
@@ -1331,7 +1332,8 @@ class WrightTUI(App):
             self.query_one(Activity).follow(self.renderer, execution)
             composer = self.query_one("#composer", MultilineComposer)
             composer.placeholder = t("tui.placeholder_idle") if idle else t("tui.placeholder_busy")
-            self.query_one("#composer-hint", Static).update(self._mode_hint or t("tui.hint"))
+            hint = self.query_one("#composer-hint", Static)
+            hint.update(self._mode_hint or fitting_keys(t("tui.hint"), hint.content_size.width or self.size.width))
             context, tooltip, context_class = _context_ring(context_tokens, context_limit)
             meta_parts = []
             if plan:

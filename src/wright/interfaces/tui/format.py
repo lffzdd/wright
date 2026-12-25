@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from rich.cells import cell_len
 from rich.console import Group
 from rich.text import Text
 
@@ -34,6 +35,7 @@ _COMMAND_OUTPUT_LINES = 24
 _DETAIL_LINES = 200
 _OWN_OUTPUT_LINES = 500
 _SUBJECT_WIDTH = 60
+_KEY_GAP = "  ·  "
 
 def _json_text(value: Any) -> str:
     if value is None:
@@ -67,6 +69,14 @@ def _format_assistant_text(text: str, *, draft: bool) -> Any:
         return AnswerMarkdown(text)
     except Exception:
         return text
+
+def fitting_keys(text: str, width: int) -> str:
+    """A line of keys without those that have no room. The last one leads to all of them, so it stays."""
+    *keys, last = text.split(_KEY_GAP)
+    while keys and cell_len(_KEY_GAP.join([*keys, last])) > width:
+        keys.pop()
+    return _KEY_GAP.join([*keys, last])
+
 
 def _tool_class(tool: ToolView) -> str:
     if tool.status == "error":
