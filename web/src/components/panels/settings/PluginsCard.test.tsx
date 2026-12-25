@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { setLocale } from "../../../i18n";
 import type { PluginRow } from "../../../types";
 import { PluginsCard } from "./PluginsCard";
 import { usePlugins } from "./resources";
 import { useSaveStatus } from "./useRuntimeSettings";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); setLocale("en"); vi.unstubAllGlobals(); });
 
 const row = (patch: Partial<PluginRow> = {}): PluginRow => ({
   name: "release", version: "1.0", description: "Ship it", enabled: true, source: "me/release", commit: "abc", ref: "",

@@ -21,6 +21,13 @@ export function pluginEntries(ctx: SectionContext): Entry[] {
   return [{ id: "plugins", terms, node: <PluginsCard plugins={ctx.plugins} onChanged={changed} /> }];
 }
 
+/** One line of what a plugin starts; the line as sent is what the person agrees to, so only the display changes. */
+function programText(line: string, tr: ReturnType<typeof useT>): string {
+  const [, kind, name, what] = /^(MCP server|hook) ([^:]+): ([\s\S]*)$/.exec(line) ?? [];
+  if (!kind) return line;
+  return tr(kind === "hook" ? "web.plugins.program_hook" : "web.plugins.program_server", { name, what });
+}
+
 /** A plugin that runs programs outside the sandbox, waiting for a yes. */
 type Question = { plugin: PluginRow; programs: string[]; update: boolean };
 
@@ -105,7 +112,7 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
       <b>{tr("web.plugins.trust", { name: question.plugin.name })}</b>
       {question.plugin.description && <p className="hint">{question.plugin.description}</p>}
       <p className="hint">{tr("web.plugins.trust_hint")}</p>
-      <ul className="plugin-programs">{question.programs.map((line) => <li key={line}><code>{line}</code></li>)}</ul>
+      <ul className="plugin-programs">{question.programs.map((line) => <li key={line}><code>{programText(line, tr)}</code></li>)}</ul>
       <div className="provider-form-actions">
         <button type="button" className="button sbtn" disabled={Boolean(busy)} onClick={close}>{tr("web.cancel")}</button>
         <button type="button" className="button sbtn primary" disabled={Boolean(busy)}
@@ -161,7 +168,7 @@ function PluginItem({ plugin, busy, onToggle, onUpdate, onRemove }: {
         <summary>{tr("web.plugins.details")}</summary>
         <dl>{lists.map(([key, values]) => values.length > 0 && <div key={key}>
           <dt>{tr(`web.plugins.${key}`)}</dt>
-          {values.map((value) => <dd key={value}><code>{value}</code></dd>)}
+          {values.map((value) => <dd key={value}><code>{key === "programs" ? programText(value, tr) : value}</code></dd>)}
         </div>)}</dl>
       </details>
       {plugin.unsupported_hooks.map((reason) => <span key={reason} className="hint">{tr("web.plugins.unsupported_hook", { reason })}</span>)}
