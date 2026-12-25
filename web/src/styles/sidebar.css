@@ -263,7 +263,7 @@ body.sidebar-resizing * { cursor: col-resize; }
 }
 .sidebar .s-sub span { overflow: hidden; text-overflow: ellipsis; }
 .sidebar .s-sub .st-label { flex: none; font-weight: 400; }
-.sidebar .s-sub .st-label.waiting, .sidebar .session-meta.attention .st-label { color: var(--warning); }
+.sidebar .s-sub .st-label.waiting { color: var(--warning); }
 .sidebar .s-sub .st-label.running { color: var(--accent); }
 .sidebar .s-sub .st-label.error { color: var(--red); }
 .sidebar .s-sub .ic { width: 11px; height: 11px; flex: none; color: var(--text-3); }
