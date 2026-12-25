@@ -309,6 +309,18 @@ ChoiceButton.deny {
     color: #e49b9b;
 }
 
+#dialog Input {
+    height: 3;
+    background: #191f27;
+    color: #dce3eb;
+    border: round #354456;
+    padding: 0 1;
+}
+
+#dialog Input:focus {
+    border: round #83a9d4;
+}
+
 .dialog-options {
     height: auto;
     max-height: 60%;
