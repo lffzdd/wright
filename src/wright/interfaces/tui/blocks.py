@@ -122,8 +122,9 @@ class SubagentBlock(Collapsible):
         self._body.update(self._details(event))
 
 class SystemBlock(Static):
-    def __init__(self, text: str | Text) -> None:
+    def __init__(self, text: str | Text, *, code: str = "") -> None:
         super().__init__(text, classes="msg system", markup=False)
+        self.code = code
 
 class TaskUsageBlock(Static):
     """Ends a turn: how long it took and what it used."""

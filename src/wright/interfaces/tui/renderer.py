@@ -304,7 +304,7 @@ class TUIRenderer(Renderer):
         self._emit(AgentEventNotice(event))
 
     def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
-        del code, params
+        del params
         with self._lock:
             self.notices.append(str(text))
-        self._emit(SystemNotice(text))
+        self._emit(SystemNotice(text, code))

@@ -24,7 +24,7 @@ from wright.interfaces.interaction import InteractionHub
 from wright.interfaces.rendering.history import collect_history_pairs
 from wright.interfaces.rendering.silent import SilentRenderer
 from wright.interfaces.tui.app import WrightTUI, require_interactive_tty
-from wright.interfaces.tui.blocks import AssistantBlock
+from wright.interfaces.tui.blocks import AssistantBlock, SystemBlock
 from wright.interfaces.tui.composer import MultilineComposer
 from wright.interfaces.tui.format import (
     _context_ring,
@@ -32,6 +32,7 @@ from wright.interfaces.tui.format import (
     _tool_body,
     _tool_title,
 )
+from wright.interfaces.tui.messages import SystemNotice
 from wright.interfaces.tui.renderer import TUIRenderer
 
 
@@ -697,21 +698,21 @@ async def test_permission_modal_shows_scope_preview_and_escape_denies():
         assert app.result == "deny"
 
 
+class ScrollTestApp(WrightTUI):
+    """Only the transcript, without a session behind it."""
+
+    def _seed_history(self) -> None:
+        pass
+
+    def _refresh_status(self) -> None:
+        pass
+
+    def _session_loop(self) -> None:
+        pass
+
+
 @pytest.mark.anyio
 async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
-    from wright.interfaces.tui.blocks import SystemBlock
-    from wright.interfaces.tui.messages import SystemNotice
-
-    class ScrollTestApp(WrightTUI):
-        def _seed_history(self) -> None:
-            pass
-
-        def _refresh_status(self) -> None:
-            pass
-
-        def _session_loop(self) -> None:
-            pass
-
     rt = SimpleNamespace(
         renderer=TUIRenderer(),
         event_queue=SimpleNamespace(put_nowait=lambda _event: None),
@@ -735,6 +736,21 @@ async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
         app.action_scroll_end()
         await pilot.pause()
         assert transcript.scroll_y == transcript.max_scroll_y
+
+
+@pytest.mark.anyio
+async def test_only_the_latest_retry_of_a_request_is_shown():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(80, 24)) as pilot:
+        for text in ("again in 1 s", "again in 2 s"):
+            app.on_system_notice(SystemNotice(text, "notice.model_retry"))
+        app.on_system_notice(SystemNotice("something else"))
+        app.on_system_notice(SystemNotice("again in 1 s, next request", "notice.model_retry"))
+        await pilot.pause()
+        shown = [str(block.render()) for block in app.query(SystemBlock)]
+    assert shown == ["again in 2 s", "something else", "again in 1 s, next request"]
 
 
 def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):

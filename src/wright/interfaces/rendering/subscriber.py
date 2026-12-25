@@ -141,7 +141,7 @@ class RendererEventSubscriber:
                     float(payload.get("context_watermark", 0)),
                 )
             else:
-                self.renderer.on_system_notice(_notice_text(payload))
+                self.renderer.on_system_notice(_notice_text(payload), code=str(payload.get("code") or ""))
         elif event.type == "turn.failed" and payload.get("error"):
             code, params = notice_display(event.type, payload)
             detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))

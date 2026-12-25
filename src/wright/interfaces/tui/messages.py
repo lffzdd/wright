@@ -58,9 +58,10 @@ class TurnBegin(RendererMessage):
 
 
 class SystemNotice(RendererMessage):
-    def __init__(self, text: str | Text) -> None:
+    def __init__(self, text: str | Text, code: str = "") -> None:
         super().__init__()
         self.text = text
+        self.code = code
 
 
 class UserMessage(RendererMessage):

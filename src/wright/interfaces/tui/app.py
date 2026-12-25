@@ -126,6 +126,7 @@ logger = get_logger(__name__)
 _QUIT_SECONDS = 2.0
 _ESCAPE_SECONDS = 1.5
 _MODE_HINT_SECONDS = 5.0
+_RETRY_NOTICE = "notice.model_retry"
 
 
 def _of_shown_session(handler: Callable[[Any, Any], None]) -> Callable[[Any, Any], None]:
@@ -546,7 +547,13 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_system_notice(self, event: SystemNotice) -> None:
-        self._transcript().mount(SystemBlock(event.text))
+        transcript = self._transcript()
+        last = transcript.children[-1] if transcript.children else None
+        if event.code == _RETRY_NOTICE and isinstance(last, SystemBlock) and last.code == event.code:
+            # Only the latest attempt matters.
+            last.update(event.text)
+            return
+        transcript.mount(SystemBlock(event.text, code=event.code))
 
     @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
