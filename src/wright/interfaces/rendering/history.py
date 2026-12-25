@@ -69,8 +69,10 @@ def collect_history_entries(
             for attachment in item.get("attachments") or []
             if isinstance(attachment, dict)
         )
-        user_text = shown_words(str(item.get("user") or ""))
+        user_text = "\n\n".join(filter(None, (shown_words(str(text or "")) for text in (item.get("user"), *item.get("added", [])))))
         answer = str(item.get("assistant") or "")
+        if item.get("status") == "cancelled":
+            answer = "\n\n".join(filter(None, (answer, t("turn.stopped"))))
         # A run without any reply is listed under its own id, and its text already is the reason.
         if answer and item.get("status") == "interrupted" and item.get("turn_id") != item.get("run_id"):
             answer = f"{answer}\n\n{t('history.interrupted')}"

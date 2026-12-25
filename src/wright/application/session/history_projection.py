@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...domain.model.session.conversation import USER_INTERJECTION_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.session import CUT_OFF_REPLY
 from ...domain.model.session.user_command import (
@@ -110,7 +111,8 @@ def project_history(
         elif parsed.get("finish_reason") == CUT_OFF_REPLY:
             status = "interrupted"  # its process was killed, so its run was never closed
         assistant = answer.strip() or str(turn.error or "")
-        user_text = _user_text(records, id_to_index.get(turn.message_id, 0))
+        position = id_to_index.get(turn.message_id, 0)
+        user_text = _user_text(records, position)
         attachments = attachment_summaries(session, user_text["attachment_ids"])
         item: dict[str, Any] = {
             "turn_id": identity,
@@ -120,6 +122,8 @@ def project_history(
             "user": user_text["text"],
             "assistant": assistant,
         }
+        if added := _added(records, max(user_text["index"], positions[-1] if positions else 0), position):
+            item["added"] = added
         usage = getattr(turn, "usage", None)
         if usage is not None:
             item["usage"] = {
@@ -133,14 +137,20 @@ def project_history(
         if tools:
             item["tools"] = tools
         history.append(item)
-        positions.append(id_to_index.get(turn.message_id, 0))
+        positions.append(position)
+    # Runs without a reply have no turn, and stand where the person sent their message.
+    order = {str(run_id): number for number, run_id in enumerate(getattr(session, "runs", {}))}
     for run in getattr(session, "runs", {}).values():
         run_id = str(run.run_id)
         if run_id in covered_runs or run_id not in published_runs:
             continue
         if run.status not in TERMINAL_RUN_STATUSES:
             continue
-        assistant = str(run.result or run.error or "")
+        place = next((at for at, item in enumerate(history) if order.get(item["run_id"], -1) > order[run_id]), len(history))
+        sent = _sent_at(records, str(run.goal or ""), positions[place - 1] if place else -1)
+        end = _next_message(records, sent)
+        # That it was cancelled says the status; the error is for the log.
+        assistant = str(run.result or ("" if run.status == "cancelled" else run.error) or "")
         item = {
             "turn_id": run_id,
             "run_id": run_id,
@@ -148,11 +158,13 @@ def project_history(
             "user": str(run.goal or ""),
             "assistant": assistant,
         }
+        if added := _added(records, sent, end):
+            item["added"] = added
         tools = _run_tools(session, run_id)
         if tools:
             item["tools"] = tools
-        history.append(item)
-        positions.append(len(records))
+        history.insert(place, item)
+        positions.insert(place, end - 1)
     for index, record in enumerate(records):
         command = parse_user_command(record.message.get("content")) if record.source == USER_COMMAND_SOURCE else None
         if command is not None:
@@ -202,10 +214,33 @@ def _user_text(records: list[Any], start: int) -> dict[str, Any]:
         attachment_ids = message.get("attachments", [])
         return {
             "text": text.strip(),
+            "index": index,
             "message_id": record.id,
             "attachment_ids": attachment_ids if isinstance(attachment_ids, list) else [],
         }
-    return {"text": "", "message_id": "", "attachment_ids": []}
+    return {"text": "", "index": 0, "message_id": "", "attachment_ids": []}
+
+
+def _sent_at(records: list[Any], goal: str, after: int) -> int:
+    """Where the message of a run is: the first one with its text behind ``after``, or the first one."""
+    asked = [
+        index for index in range(max(after + 1, 0), len(records)) if getattr(records[index], "source", "") == _USER_SOURCE
+    ]
+    same = (index for index in asked if str(records[index].message.get("content") or "").strip() == goal.strip())
+    return next(same, asked[0] if asked else len(records))
+
+
+def _next_message(records: list[Any], index: int) -> int:
+    return next((at for at in range(index + 1, len(records)) if getattr(records[at], "source", "") == _USER_SOURCE), len(records))
+
+
+def _added(records: list[Any], start: int, end: int) -> list[str]:
+    """What the person wrote while the run worked."""
+    texts = (
+        str(record.message.get("content") or "").strip()
+        for record in records[start:end] if getattr(record, "source", "") == USER_INTERJECTION_SOURCE
+    )
+    return [text for text in texts if text]
 
 
 def _run_tools(session: Any, run_id: str) -> list[dict[str, Any]]:
