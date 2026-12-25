@@ -317,7 +317,7 @@ export function Composer({
         ]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}
       {onModel && <Select className="select composer-pill pill select-model" ariaLabel={tr("web.model")} value={currentModel}
-        valueLabel={modelRow?.name ?? currentModel} title={modelTitle}
+        valueLabel={(modelRow?.name ?? currentModel) || tr("web.model_choose")} title={modelTitle}
         leading={modelTriggerLeading(modelOverview, currentModel)}
         placement="above" wide menuHeader={tr("web.model_menu_h")} menuItems={modelMenuItems} onChange={onModel} />}
       {!onModel && currentModel && <span className="composer-model-static pill">{currentModel}</span>}
@@ -328,6 +328,8 @@ export function Composer({
     </div>
     {(draft.reason || uploading || draft.phase === "awaiting" || offline || (running && cancelAll)) && <div className="row-actions composer-primary-actions">
       <span className="hint composer-status" role={draft.phase === "rejected" || draft.phase === "unknown" ? "alert" : "status"}>{draft.reason || (uploading ? tr("web.uploading") : "") || (draft.phase === "awaiting" ? tr("web.awaiting_accept") : "") || (offline ? tr("web.offline_hint") : "")}</span>
+      {draft.phase === "rejected" && onModel && !currentModel && onManageModels
+        && <button type="button" className="text-button" onClick={onManageModels}>{tr("web.open_model_settings")}</button>}
       {running && cancelAll && <button type="button" className="button stop ghost" onClick={() => { cancelAll().catch(() => undefined); }}>{tr("web.stop_all")}</button>}
     </div>}
   </form>;
