@@ -142,6 +142,9 @@ def shell_note_code(prompt: dict[str, Any]) -> str:
     return "permission.shell_note_open" if prompt.get("sandbox_reads_openly") else "permission.shell_note"
 
 
+# That it needs an answer is plain from being asked. The web console leaves out the same ones.
+_GENERIC_REASONS = frozenset({"permission.needs_approval"})
+
 # What the request itself does not show. A flag without a text only repeats it.
 _RISKS = frozenset({
     "recursive_delete", "deletes_files", "may_delete_files", "modifies_git_state", "may_modify_git", "writes_git_control",
@@ -179,7 +182,7 @@ def request_rows(payload: dict[str, Any]) -> list[tuple[str, str | Text]]:
         ("permission.preview", preview),
         ("permission.change", change),
         ("permission.directory", "" if boundary else cwd),
-        ("permission.reason", present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
+        ("permission.reason", "" if text.get("reason_code") in _GENERIC_REASONS else present(text.get("reason_code", ""), payload.get("reason_params") or {}, fallback=text.get("reason", ""))),
         ("permission.grant", grant),
         ("permission.boundary", boundary),
         ("permission.risk", ", ".join(t(f"terminal.risk.{flag}") for flag in risks)),

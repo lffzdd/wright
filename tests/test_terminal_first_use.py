@@ -623,3 +623,5 @@ def test_an_approval_says_each_thing_once_and_nothing_internal(locale):
         t("permission.command"): command, t("permission.directory"): "/project",
         t("permission.reason"): t("permission.outside_sandbox"), t("permission.risk"): t("terminal.risk.package_manager"),
     }
+    plain = dict(request_rows({"subject": "a.py", "cwd": "/project", "reason_code": "permission.needs_approval", "reason": "x"}))
+    assert t("permission.reason") not in plain

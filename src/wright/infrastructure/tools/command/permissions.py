@@ -118,7 +118,7 @@ def _command_risk_flags(command: str) -> tuple[str, ...]:
         flags.append("modifies_git_state")
     if {"curl", "wget"} & command_names:
         flags.append("network_fetch")
-    if _uses_package_manager(command_names):
+    if _changes_packages(tokens):
         flags.append("package_manager")
 
     return tuple(flags)
@@ -173,23 +173,42 @@ def _has_git_state_change(tokens: list[str]) -> bool:
     return False
 
 
-def _uses_package_manager(command_names: set[str]) -> bool:
-    return bool(
-        {
-            "npm",
-            "pnpm",
-            "yarn",
-            "pip",
-            "pip3",
-            "uv",
-            "poetry",
-            "cargo",
-            "brew",
-            "apt",
-            "apt-get",
-        }
-        & command_names
-    )
+_PACKAGE_MANAGERS = frozenset({
+    "npm", "pnpm", "yarn", "bun", "pip", "pip3", "uv", "poetry", "cargo", "brew", "apt", "apt-get",
+})
+_PACKAGE_CHANGES = frozenset({
+    "install", "i", "ci", "add", "remove", "uninstall", "rm", "un", "update", "up", "upgrade", "sync", "lock", "link",
+    "unlink", "dedupe", "prune", "purge", "reinstall", "autoremove", "tap",
+})
+# What follows these is a program or script of the project, whatever it is called.
+_RUNS_PROGRAM = frozenset({"run", "run-script", "exec", "test", "x", "dlx", "--"})
+
+
+def _changes_packages(tokens: list[str]) -> bool:
+    """Whether a package manager installs or changes packages, not only runs a script such as ``npm test``."""
+    parts: list[list[str]] = [[]]
+    for token in tokens:
+        if token in {"&&", "||", ";", "|", "&", "(", ")"}:
+            parts.append([])
+        else:
+            parts[-1].append(token.rstrip(";"))
+            if token.endswith(";"):
+                parts.append([])
+    for part in parts:
+        names = [Path(token).name.lower().removesuffix(".exe") for token in part]
+        at = next((index for index, name in enumerate(names) if name in _PACKAGE_MANAGERS), None)
+        # Before it stand only settings, ``sudo`` and the like, or ``python -m``.
+        if at is None or any(name not in {"sudo", "env", "time", "python", "python3", "-m"} and "=" not in name for name in names[:at]):
+            continue
+        rest = names[at + 1:]
+        if names[at] == "yarn" and not rest:
+            return True
+        for word in rest:
+            if word in _RUNS_PROGRAM:
+                break
+            if word in _PACKAGE_CHANGES:
+                return True
+    return False
 
 
 def _format_reason(

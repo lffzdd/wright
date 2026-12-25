@@ -168,10 +168,12 @@ def _has_tasks(choice: dict[str, Any]) -> bool:
 
 
 class AskUserModal(ModalScreen[str | None]):
+    """A question of the agent. Its options answer like those of an approval; typing goes to the field below."""
+
     BINDINGS: ClassVar[list[Binding]] = [
         Binding("escape", "cancel", "Cancel", show=False),
-        Binding("up", "app.focus_previous", show=False, priority=True),
-        Binding("down", "app.focus_next", show=False, priority=True),
+        Binding("up,shift+tab", "move(-1)", show=False, priority=True),
+        Binding("down,tab", "move(1)", show=False, priority=True),
     ]
 
     def __init__(
@@ -184,6 +186,8 @@ class AskUserModal(ModalScreen[str | None]):
         self.question = question
         self.context = context
         self.options = options
+        self._last_key = time.monotonic()
+        self._seen = False  # a key after a pause shows that the question was noticed
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -194,26 +198,46 @@ class AskUserModal(ModalScreen[str | None]):
             if self.options:
                 with VerticalScroll(classes="dialog-options", can_focus=False):
                     for idx, option in enumerate(self.options, start=1):
-                        yield Button(Content(f"{idx}. {option}"), id=f"opt-{idx}", variant="primary")
-            yield Input(placeholder=t("tui.ask.placeholder"), id="answer")
+                        yield ChoiceButton(Content(f"{idx}. {option}"), id=f"opt-{idx}", compact=True)
+            yield Input(placeholder=t("tui.ask.other" if self.options else "tui.ask.placeholder"), id="answer", select_on_focus=False)
+            yield Static(t("tui.ask.hint" if self.options else "tui.ask.hint_text"), classes="dialog-hint", markup=False)
 
     def on_mount(self) -> None:
-        self.query_one("#answer", Input).focus()
+        self._last_key = time.monotonic()  # nobody could read it before this
+        self.query_one("#opt-1" if self.options else "#answer").focus()
+
+    async def on_event(self, event: Event) -> None:
+        if isinstance(event, Key):
+            now = time.monotonic()
+            self._seen = self._seen or now - self._last_key >= _TYPING_PAUSE
+            self._last_key = now
+            answer = self.query_one("#answer", Input)
+            if event.key == "enter" and not self._seen:
+                return
+            if self.focused is not answer and event.is_printable and event.character:
+                if self._seen and event.character.isdecimal() and 1 <= int(event.character) <= len(self.options):
+                    self.dismiss(self.options[int(event.character) - 1])
+                else:
+                    answer.focus()
+                    answer.insert_text_at_cursor(event.character)
+                return
+        await super().on_event(event)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        ident = event.button.id or ""
-        if ident.startswith("opt-"):
-            try:
-                idx = int(ident.split("-", 1)[1]) - 1
-            except ValueError:
-                return
-            if 0 <= idx < len(self.options):
-                self.dismiss(self.options[idx])
+        self.dismiss(self.options[int((event.button.id or "").removeprefix("opt-")) - 1])
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         value = event.value.strip()
         if value:
             self.dismiss(value)
+
+    def action_move(self, step: int) -> None:
+        # Priority keys never reach ``on_event``, so the move is noted here.
+        self._seen = True
+        if step > 0:
+            self.focus_next()
+        else:
+            self.focus_previous()
 
     def action_cancel(self) -> None:
         self.dismiss(None)
