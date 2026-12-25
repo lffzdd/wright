@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import type { ApprovalDecision, Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
 import { permissionTarget, reviewReason } from "../cards/PermissionRecord";
+import { shownTool } from "../cards/toolKinds";
 import { subagentCard, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
 import { Switch } from "../panels/capability";
 import { SegmentedControl } from "../ui/SegmentedControl";
@@ -54,7 +55,7 @@ function LogRow({ row, onOpen }: { row: DecisionRow; onOpen?: () => void }) {
   const content = <>
     <span className="pl-ic"><Icon name={ICONS[row.decision]} size={12} strokeWidth={2.2} /></span>
     <span className="pl-main">
-      <span className="pl-top"><span className="pl-tool">{row.tool}</span>
+      <span className="pl-top"><span className="pl-tool">{shownTool(row.tool)}</span>
         {row.target && <code className="pl-target" title={row.target}>{row.target}</code>}
       </span>
       <span className="pl-why">

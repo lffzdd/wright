@@ -20,6 +20,7 @@ import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { PublicationSummary } from "./PublicationSummary";
 import { DiffBody } from "../cards/ToolBodies";
+import { shownTool } from "../cards/toolKinds";
 import { SubagentBadge } from "../timeline/SubagentBadge";
 import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
@@ -196,7 +197,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`} title={tr("web.audit_recorded")}>
         {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
         <h3 id={headingId}>{compact ? tr("web.approval.headline") : ask}</h3>
-        {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
+        {interaction.tool_name && <span className="tool-tag mono">{shownTool(interaction.tool_name)}</span>}
         {!compact && <span className="hint-k">{tr("web.approval.digit_hint")}</span>}
       </header>
 

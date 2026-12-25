@@ -23,6 +23,9 @@ export function toolLabel(name: string): string {
   return name.split(/[_\-\s]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join("");
 }
 
+/** The title of a built-in tool; one from an MCP server keeps the name its rules use. */
+export const shownTool = (name: string) => name.startsWith("mcp__") ? name : toolLabel(name);
+
 /** Directory-listing tools: `ls`, plus the legacy `list_directory` in older sessions. */
 export function isDirectoryTool(name: string): boolean {
   return name.toLowerCase() === "ls" || /directory/i.test(name);
