@@ -20,6 +20,8 @@ Say in one line what you are reviewing.
 
 For every changed function, read the whole function and search for its callers. Check the project's own instructions and existing tests. A diff alone hides most bugs.
 
+Then take the changes one by one, also those of a single character. For each changed condition, operator, key, constant or default, name an input for which the old and the new code differ, such as a value equal to a limit, an empty one or one of another type. Compare the new result with what the docstring, the comments, the callers and the tests say. A difference that nothing in the change explains is a finding, even when an obvious bug sits next to it.
+
 Look for:
 
 - wrong results: conditions, boundaries, empty and missing values, units, order of operations
@@ -32,7 +34,7 @@ Look for:
 
 ## 3. Check each finding
 
-Before reporting a problem, name the input or state that triggers it and what goes wrong. Follow the code to confirm it, and run a small check when that is cheap. Drop what you cannot support; mark what stays uncertain. Do not report style, taste, or problems that were there before the change, unless the change makes them worse.
+Before reporting a problem, name the input or state that triggers it and what goes wrong. Follow the code to confirm it, and run a small check when that is cheap, such as the tests of the changed code. Drop what you cannot support; mark what stays uncertain. Do not report style, taste, or problems that were there before the change, unless the change makes them worse.
 
 ## 4. Report
 

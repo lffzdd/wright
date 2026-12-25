@@ -130,6 +130,12 @@
 - 什么时候做：真实项目里遇到时
 - 相关：`src/wright/infrastructure/runtime/command_cache.py` 的 `_add_toolchains`
 
+### 新项目第一次装 Python 依赖要全部重新下载
+- 现状：下载缓存按项目分开，用户自己的 uv、npm 缓存用不上。2026-12-25 用 mem0 测过：第一次 `uv run --with pytest` 在沙箱里约 90 秒，沙箱外用空缓存 89 秒，沙箱外用已有缓存 14 秒。所以慢在重新下载，出口代理没有明显拖慢。同一项目之后的命令会用上缓存
+- 为什么没做：用户的缓存不能让命令写入，否则一个项目能改掉别的项目要执行的内容；整份复制又太大（本机 15 GB）。uv 的缓存格式也会随版本变
+- 什么时候做：用户抱怨首次运行慢时。可以参照 Cargo 的做法：已下载的包以只读链接提供，索引另存一份
+- 相关：`src/wright/infrastructure/runtime/command_cache.py`、`docs/architecture/permissions.md`
+
 ## 插件
 
 ### Claude Code 钩子还有几种不支持
