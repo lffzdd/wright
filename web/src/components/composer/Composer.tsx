@@ -174,6 +174,8 @@ export function Composer({
       || (current.documents ?? []).length || (current.references ?? []).length || (current.localFiles ?? []).length;
     if (!hasInput) return;
     sending.current = true;
+    // Typed in full and sent before the menu came: it would open over the empty box and take the next Enter.
+    close();
     try {
       const commandId = current.commandId && current.phase !== "rejected" ? current.commandId : crypto.randomUUID();
       const commandPrefix = current.command ? `/${current.command.replace(/^\/+/, "")}` : "";
@@ -271,6 +273,13 @@ export function Composer({
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           step(event.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
+        const typedOut = menu.kind === "command" && menu.index === 0
+          && results.some((item) => item.insert === draft.prompt.trim());
+        if (event.key === "Enter" && typedOut && !sendWithModifier) {
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
           return;
         }
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
