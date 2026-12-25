@@ -118,6 +118,13 @@ describe("Inspector overview and tab layout", () => {
     expect(screen.getByRole("tab", { name: "Permissions" }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("does not say that nothing is in the context when it is only little", () => {
+    const state = view();
+    state.context_breakdown = { total: 144, used: 144, calibrated_used: 144, limit: 128000, categories: [] };
+    render(inspector(state));
+    expect(screen.getByRole("button", { name: /^Context\s*<1% used/ })).toBeTruthy();
+  });
+
   it("gives the same context share as the Context tab, anchored on the provider's count", () => {
     const state = view();
     state.context_breakdown = { total: 98000, used: 66000, calibrated_used: 68000, limit: 272000, categories: [] };

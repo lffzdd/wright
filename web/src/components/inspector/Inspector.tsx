@@ -284,6 +284,7 @@ export function Inspector({
   const contextShare = contextLimit && typeof contextTotal === "number"
     ? Math.min(100, Math.round((contextTotal / contextLimit) * 100))
     : null;
+  const contextPercent = contextShare === 0 && contextTotal ? "<1" : contextShare;
   const permissionMode = state.session.permission_mode ?? "default";
   // A question to the person waits too, but it is not a permission.
   const pendingCount = state.pending_interactions.filter((item) => item.kind === "permission").length;
@@ -297,7 +298,7 @@ export function Inspector({
     { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
     { tab: "changes", label: tr("web.overview.changes"), value: uncommitted === null ? "—" : fileCount(uncommitted) },
     { tab: "context", label: tr("web.tab.context"),
-      value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextShare }) },
+      value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextPercent ?? "" }) },
     { tab: "permissions", label: tr("web.tab.permissions"), alert: pendingCount > 0,
       value: pendingCount ? tr("web.overview.waiting", { count: pendingCount })
         : `${modeLabel} · ${tr(state.session.execution_mode === "host" ? "web.overview.host" : "web.overview.sandbox")}` },
