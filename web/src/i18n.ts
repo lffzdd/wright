@@ -1111,6 +1111,9 @@ const EN: Record<string, string> = {
   "web.panel.scope_user": "User (all projects)",
   "web.panel.skill_required": "Name, when to use it and instructions are required.",
   "web.panel.skill_when": "When to use it",
+  "web.panel.skill_when_example": "Write release notes from the commits since the last tag",
+  "web.panel.skill_body_example":
+    "1. List the commits since the last tag\n2. Group them: new, fixed, changed\n3. Write CHANGELOG.md in our style",
   "web.panel.delete_skill_files": "Its folder is removed with {count} more files.",
   "web.panel.skill_discard": "Discard your changes to {name}?",
   "web.panel.skill_file": "SKILL.md of {name}",
@@ -3527,6 +3530,9 @@ const ZH: Record<string, string> = {
   "web.panel.scope_user": "用户（所有项目）",
   "web.panel.skill_required": "名称、使用时机和指令内容都要填写。",
   "web.panel.skill_when": "什么时候用",
+  "web.panel.skill_when_example": "根据上个版本以来的提交写更新说明",
+  "web.panel.skill_body_example":
+    "1. 列出上个 tag 之后的提交\n2. 按新增、修复、改动分组\n3. 照现有写法更新 CHANGELOG.md",
   "web.panel.delete_skill_files": "会删除整个文件夹，包括另外 {count} 个文件。",
   "web.panel.skill_discard": "放弃对 {name} 的修改？",
   "web.panel.skill_file": "{name} 的 SKILL.md",
