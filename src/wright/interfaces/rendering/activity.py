@@ -19,9 +19,13 @@ def duration_text(seconds: float) -> str:
     return f"{minutes}m {rest:02d}s" if minutes else f"{rest}s"
 
 
+def tokens_text(tokens: int) -> str:
+    return t("turn.usage", tokens=f"{tokens / 1_000:.1f}k" if tokens >= 1_000 else str(tokens))
+
+
 def usage_line(tokens: int, seconds: float | None = None) -> str:
     """What stands at the end of a turn."""
-    used = t("turn.usage", tokens=f"{tokens / 1_000:.1f}k" if tokens >= 1_000 else str(tokens))
+    used = tokens_text(tokens)
     return used if seconds is None else f"{duration_text(seconds)}  ·  {used}"
 
 

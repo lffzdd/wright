@@ -85,7 +85,7 @@ from .composer import MultilineComposer
 from .format import (
     _context_ring,
     _json_text,
-    _task_usage_detail,
+    task_usage_detail,
 )
 from .history_search import HistorySearchModal
 from .messages import (
@@ -192,6 +192,7 @@ class WrightTUI(App):
         self._draft: AssistantBlock | None = None
         self._reasoning: ReasoningBlock | None = None
         self._tools: dict[str, ToolBlock] = {}
+        self._agents: dict[str, SubagentBlock] = {}
         self._draining = False
         self._active_request: InteractionRequest | None = None
         self._slash_completion = SlashCompletion()
@@ -285,8 +286,7 @@ class WrightTUI(App):
         transcript = self.query_one("#transcript", VerticalScroll)
         if self.rt.resumed:
             sid = self.rt.session_state.session_id
-            status = self.rt.session_state.current_run_status()
-            transcript.mount(SystemBlock(f"resumed {sid}  ({status})"))
+            transcript.mount(SystemBlock(t("history.resumed", session=sid)))
         session = self.rt.session_state
         records = session.message_records
         positions = {record.id: index for index, record in enumerate(records)}
@@ -339,7 +339,7 @@ class WrightTUI(App):
                     transcript.mount(AssistantBlock(str(item["assistant"])))
                     restored = True
             if restored:
-                transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
+                transcript.mount(SystemBlock(t("history.divider")))
             if active:
                 self._seed_active_turn(active)
             self._seed_queue(queued)
@@ -399,13 +399,13 @@ class WrightTUI(App):
                 if usage.total_tokens:
                     transcript.mount(TaskUsageBlock(
                         usage_line(usage.total_tokens),
-                        _task_usage_detail(
+                        task_usage_detail(
                             usage.prompt_tokens,
                             usage.completion_tokens,
                             usage.total_tokens,
                         ),
                     ))
-            transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
+            transcript.mount(SystemBlock(t("history.divider")))
         if waiting := waiting_text(self.service):
             transcript.mount(SystemBlock(waiting))
         self._seed_queue(queued)
@@ -541,7 +541,19 @@ class WrightTUI(App):
 
     @_of_shown_session
     def on_agent_event_notice(self, event: AgentEventNotice) -> None:
-        self._transcript().mount(SubagentBlock(event.data, event.text))
+        data = event.data
+        task_id = str(data.get("task_id") or "")
+        if (known := self._agents.get(task_id)) is not None:
+            known.apply(data)
+            return
+        block = self._agents[task_id] = SubagentBlock(data)
+        call = self._tools.get(str(data.get("tool_call_id") or ""))
+        if call is None:
+            self._transcript().mount(block)
+        else:
+            # The same work, told better: the call's own card would only repeat it.
+            self._transcript().mount(block, after=call)
+            call.display = False
 
     @_of_shown_session
     def on_user_message(self, event: UserMessage) -> None:
@@ -855,6 +867,7 @@ class WrightTUI(App):
         self._draft = None
         self._reasoning = None
         self._tools = {}
+        self._agents = {}
         self._seed_history(view)
         if getattr(opened, "attached", False):
             renderer.on_system_notice(joined_text(opened))

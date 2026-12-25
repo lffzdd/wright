@@ -13,7 +13,9 @@ from textual.content import Content
 from textual.widgets import Collapsible, Static
 
 from ...domain.model.session.user_command import is_user_command_id
-from ..i18n import agent_failure_text, t
+from ..i18n import t
+from ..rendering.agents import agent_line, agent_reason, agent_state
+from ..rendering.tool import ICONS
 from .format import (
     _display_diff,
     _format_assistant_text,
@@ -88,30 +90,36 @@ class ReasoningBlock(Collapsible):
         body = str(self._body.renderable)
         self.title = t("tool.thinking") if body and body != "…" else t("tool.thinking_now")
 
-class SubagentBlock(Static):
-    def __init__(self, data: dict[str, Any], text: str) -> None:
-        status = str(data.get("status", "unknown"))
-        depth = data.get("depth", "?")
-        task_id = str(data.get("task_id", "?"))[:8]
-        task = str(data.get("task", ""))
-        if len(task) > 80:
-            task = task[:77] + "…"
+class SubagentBlock(Collapsible):
+    """One delegated agent. It stands for the call that started it and follows what the agent does."""
 
-        line = Text()
-        line.append("🤖 SubAgent ", style="bold magenta")
-        line.append(f"[{task_id}] ", style="bold white")
-        line.append(f"d{depth} ", style="dim")
-        status_style = {
-            "running": "cyan bold",
-            "completed": "green bold",
-            "failed": "red bold",
-        }.get(status, "yellow")
-        line.append(f"· {status}", style=status_style)
-        if task:
-            line.append(f"  {task}", style="dim")
-        if reason := agent_failure_text(data):
-            line.append(f"\n   {reason}", style="red")
-        super().__init__(line, classes=f"subagent {status}")
+    def __init__(self, event: dict[str, Any]) -> None:
+        self._body = Static(self._details(event), classes="tool-body", markup=False)
+        super().__init__(
+            self._body,
+            title=Content(self._heading(event)),
+            collapsed=not agent_reason(event),
+            classes=f"tool {agent_state(event)}",
+        )
+
+    @staticmethod
+    def _heading(event: dict[str, Any]) -> str:
+        return f"{ICONS[agent_state(event)]} {agent_line(event)}"
+
+    @staticmethod
+    def _details(event: dict[str, Any]) -> Text:
+        parts = [Text(str(event.get("task") or ""), style="dim")]
+        if result := str(event.get("result") or ""):
+            parts.append(Text(result))
+        if reason := agent_reason(event):
+            parts.append(Text(reason, style="bold red"))
+        return Text("\n\n").join(part for part in parts if part.plain)
+
+    def apply(self, event: dict[str, Any]) -> None:
+        self.title = Content(self._heading(event))
+        for state in ("running", "done", "error"):
+            self.set_class(state == agent_state(event), state)
+        self._body.update(self._details(event))
 
 class SystemBlock(Static):
     def __init__(self, text: str | Text) -> None:

@@ -92,7 +92,6 @@ class StatusChanged(RendererMessage):
 
 
 class AgentEventNotice(RendererMessage):
-    def __init__(self, data: dict[str, Any], text: str) -> None:
+    def __init__(self, data: dict[str, Any]) -> None:
         super().__init__()
         self.data = data
-        self.text = text

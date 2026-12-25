@@ -13,9 +13,11 @@ from typing import Any
 from rich.text import Text
 
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import agent_failure_text, format_issues, t
+from ..i18n import format_issues, t
 from ..rendering.activity import started_at, usage_line
+from ..rendering.agents import ENDED, agent_line, agent_reason
 from ..rendering.contracts import Renderer
+from .format import task_usage_detail
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
@@ -59,7 +61,6 @@ class TUIRenderer(Renderer):
         self.tools: list[ToolView] = []
         # These are distinct views of usage. Context is the latest server-reported
         # request input, never an estimate of the next request.
-        self.task_usage = ""
         self.context_tokens: int | None = None
         self.context_limit: int | None = None
         self.notices: list[str] = []
@@ -279,16 +280,7 @@ class TUIRenderer(Renderer):
         self, prompt_tokens: int, completion_tokens: int, total_tokens: int,
     ) -> None:
         with self._lock:
-            self.task_usage = (
-                f"task total  ·  {prompt_tokens:,} in  ·  "
-                f"{completion_tokens:,} out  ·  {total_tokens:,} total"
-            )
-            detail = (
-                "Task usage:\n"
-                f"{prompt_tokens:,} in\n"
-                f"{completion_tokens:,} out\n"
-                f"{total_tokens:,} total"
-            )
+            detail = task_usage_detail(prompt_tokens, completion_tokens, total_tokens)
             started = self.turn_started
         self._emit(TaskUsage(usage_line(total_tokens, None if started is None else time.monotonic() - started), detail))
 
@@ -299,34 +291,17 @@ class TUIRenderer(Renderer):
         context_limit: int | None,
         context_watermark: float,
     ) -> None:
-        if prompt_tokens is not None and context_limit:
-            ctx = f"{prompt_tokens:,}/{context_limit:,}"
-        else:
-            ctx = "?/?"
-        if folded_count > 0:
-            msg = f"context compact: folded {folded_count} · {ctx}"
-        else:
-            msg = f"context compact: nothing to fold · {ctx}"
-        self.on_system_notice(msg)
+        # The header shows how full the context is.
+        self.on_system_notice(t("context.compacted", count=folded_count) if folded_count > 0 else t("context.no_fold"))
 
     def on_checkpoint_error(self, error: str) -> None:
         self.on_system_notice(t("notice.checkpoint_failed", detail=error))
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
-        status = str(event.get("status", "unknown"))
-        task_id = str(event.get("task_id", "?"))
-        depth = event.get("depth", "?")
-        task = str(event.get("task", ""))
-        if len(task) > 80:
-            task = task[:77] + "…"
-        line = f"agent {task_id[:8]} · d{depth} · {status}"
-        if task:
-            line += f"  {task}"
-        if reason := agent_failure_text(event):
-            line += f"\n  {reason}"
-        with self._lock:
-            self.notices.append(line)
-        self._emit(AgentEventNotice(event, line))
+        if event.get("status") in ENDED:
+            with self._lock:
+                self.notices.append("\n".join(part for part in (agent_line(event), agent_reason(event)) if part))
+        self._emit(AgentEventNotice(event))
 
     def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
         del code, params

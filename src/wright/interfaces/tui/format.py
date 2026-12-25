@@ -49,20 +49,11 @@ def _context_ring(tokens: int | None, limit: int | None) -> tuple[str, str, str]
     ratio = max(0.0, min(tokens / limit, 1.0))
     ring = ("○", "◔", "◑", "◕", "●")[min(4, int(ratio * 4.999))]
     compact = f"{ring}  {ratio:.0%}"
-    detail = (
-        f"Context window:\n{ratio:.0%} full\n"
-        f"{tokens:,} / {limit:,} tokens used\n\n"
-        "Current session context"
-    )
+    detail = t("tui.context.detail", share=f"{ratio:.0%}", used=f"{tokens:,}", limit=f"{limit:,}")
     return compact, detail, "warning" if ratio >= 0.75 else "normal"
 
-def _task_usage_detail(prompt: int, completion: int, total: int) -> str:
-    return (
-        "Task usage:\n"
-        f"{prompt:,} in\n"
-        f"{completion:,} out\n"
-        f"{total:,} total"
-    )
+def task_usage_detail(prompt: int, completion: int, total: int) -> str:
+    return t("tui.usage.detail", input=f"{prompt:,}", output=f"{completion:,}", total=f"{total:,}")
 
 def _format_assistant_text(text: str, *, draft: bool) -> Any:
     if not text:

@@ -25,13 +25,20 @@ from rich.text import Text
 
 from ...domain.model.session.user_command import is_user_command_id
 from ...domain.model.tool import ToolCall
-from ..i18n import agent_failure_text, format_issues, t, tool_error_text
+from ..i18n import format_issues, t, tool_error_text
 from ..rendering.activity import (
     FRAME_SECONDS,
     activity_line,
     spinner,
     started_at,
     usage_line,
+)
+from ..rendering.agents import (
+    ENDED,
+    agent_facts,
+    agent_line,
+    agent_reason,
+    agent_state,
 )
 from ..rendering.contracts import Renderer
 from ..rendering.history import collect_history_entries
@@ -93,6 +100,8 @@ class _LiveTool:
     result: dict | None = None
     output: str = ""
     phase: str = "planned"
+    # The latest report of the agent that this call started.
+    agent: dict[str, Any] | None = None
 
     @property
     def own(self) -> bool:
@@ -201,6 +210,8 @@ class ConsoleRenderer(Renderer):
         if subject := call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
 
+        if block.agent is not None:
+            title.append(f" · {agent_facts(block.agent)}", style="dim")
         result = result_outcome(name, block.result)
         if result.summary and ok:
             title.append(f" · {result.summary}", style="dim")
@@ -245,15 +256,9 @@ class ConsoleRenderer(Renderer):
             self._console.print(renderable)
 
     def _find_tool(self, tool_call) -> _LiveTool | None:
-        call_id = getattr(tool_call, "id", None)
-        if not call_id and isinstance(tool_call, dict):
-            call_id = tool_call.get("id")
-        if call_id:
+        if call_id := _tool_call_id(tool_call):
             for block in self._tools:
-                block_id = getattr(block.call, "id", None)
-                if not block_id and isinstance(block.call, dict):
-                    block_id = block.call.get("id")
-                if block_id == call_id:
+                if _tool_call_id(block.call) == call_id:
                     return block
         name = _tool_call_name(tool_call)
         running = [
@@ -380,23 +385,16 @@ class ConsoleRenderer(Renderer):
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
         with self._change():
-            status = str(event.get("status", "unknown"))
-            task_id = str(event.get("task_id", "?"))
-            depth = event.get("depth", "?")
-            task = str(event.get("task", ""))
-            if len(task) > 100:
-                task = task[:97] + "..."
-            style = {
-                "running": "cyan",
-                "completed": "green",
-                "failed": "red",
-                "cancelled": "yellow",
-                "timed_out": "yellow",
-            }.get(status, "dim")
-            line = Text(f"agent {task_id} · d{depth} · {status}", style=style)
-            if task:
-                line.append(f" {task}", style="dim")
-            if reason := agent_failure_text(event):
+            call = next((block for block in self._tools if _tool_call_id(block.call) == event.get("tool_call_id")), None)
+            if call is not None:
+                # Its card follows the agent and ends with what came of it.
+                call.agent = event
+                return
+            if event.get("status") not in ENDED:
+                return
+            state = agent_state(event)
+            line = Text(f"{ICONS[state]} {agent_line(event)}", style={"done": "green"}.get(state, "red"))
+            if reason := agent_reason(event):
                 line.append(f"\n  {reason}", style="red")
             self._console.print(line)
 
@@ -615,7 +613,7 @@ class ConsoleRenderer(Renderer):
             con.print()
             con.print(
                 Rule(
-                    f"[dim]{title_label}  session {sid} · {suffix}[/dim]",
+                    f"[dim]{title_label}  {sid} · {suffix}[/dim]",
                     style="dim",
                 )
             )
@@ -666,6 +664,11 @@ class ConsoleRenderer(Renderer):
 
 def _tool_call_arguments(tool_call) -> Any:
     return tool_call.get("arguments") if isinstance(tool_call, dict) else getattr(tool_call, "arguments", None)
+
+
+def _tool_call_id(tool_call) -> str:
+    value = tool_call.get("id") if isinstance(tool_call, dict) else getattr(tool_call, "id", "")
+    return str(value or "")
 
 
 def _tool_call_name(tool_call) -> str:

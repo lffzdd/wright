@@ -164,26 +164,6 @@ Screen {
     padding: 0 1 1 1;
 }
 
-.subagent {
-    height: auto;
-    margin: 0 0 1 1;
-    background: #171d26;
-    border-left: solid #7c6f9e;
-    padding: 0 1;
-}
-
-.subagent.running {
-    border-left: solid #68a0cf;
-}
-
-.subagent.completed {
-    border-left: solid #5da984;
-}
-
-.subagent.failed {
-    border-left: solid #cf6868;
-}
-
 .system {
     color: #94a2b3;
     border-left: solid #354456;

@@ -295,7 +295,7 @@ class CliInputController:
         else:
             closing.close(wait_timeout=0)
         if self._renderer is not None:
-            self._renderer.on_system_notice("session closed")
+            self._renderer.on_system_notice(t("session.closed_here"))
 
     def _switch_session(self, kind: str, argument: str) -> None:
         """Show a new or saved session. One still open here is shown as it is, with the work it is doing."""
@@ -360,7 +360,7 @@ class CliInputController:
                 if getattr(opened.runtime, "resumed", False):
                     renderer.render_session_history(opened.runtime.session_state)
             renderer.on_system_notice(
-                f"viewing {opened.session_id} ({opened.runtime.session_state.environment})"
+                t("session.viewing", session=opened.session_id)
             )
             if joined:
                 renderer.on_system_notice(joined_text(opened))

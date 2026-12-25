@@ -338,8 +338,10 @@ def test_tui_renderer_completion_rejected_is_a_notice():
 def test_tui_usage_separates_task_and_context():
     renderer = TUIRenderer()
     renderer.on_usage(12_000, 800, 12_800, 128_000)
+    sent = []
+    renderer._emit = sent.append
     renderer.on_usage_summary(20_000, 2_000, 22_000)
-    assert renderer.task_usage == "task total  ·  20,000 in  ·  2,000 out  ·  22,000 total"
+    assert sent[-1].detail == "This turn:\n20,000 tokens in\n2,000 tokens out\n22,000 tokens in total"
     assert (renderer.context_tokens, renderer.context_limit) == (12_000, 128_000)
 
 
@@ -349,10 +351,7 @@ def test_context_ring_uses_current_session_context():
     )
     assert _context_ring(64_000, 128_000) == (
         "◑  50%",
-        (
-            "Context window:\n50% full\n64,000 / 128,000 tokens used\n\n"
-            "Current session context"
-        ),
+        "Context window:\n50% full\n64,000 of 128,000 tokens",
         "normal",
     )
 

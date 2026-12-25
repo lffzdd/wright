@@ -318,7 +318,7 @@ def test_cli_session_switch_moves_the_renderer_listener():
     assert old_hub.interrupt is not None
     assert controller._hub is not old_hub
     assert notices[0] == "history"
-    assert "worktree" in notices[1]
+    assert "saved" in notices[1]
 
 
 def _runtime(root: Path):
