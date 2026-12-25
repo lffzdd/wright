@@ -15,6 +15,7 @@ from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
 from ...runtime import AuthorizedExecution, ExecutionPath
+from .history import seen_content
 
 MAX_READ_CHARS = 1_000_000
 MAX_PAGES = 50
@@ -68,18 +69,6 @@ def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = Fal
     encoding = _detect_encoding(path, runtime)
     errors = "replace" if replace else "strict"
     return _backend(runtime).read_text(path, encoding=encoding, errors=errors), encoding
-
-
-def _with_line_ends_of(existing: str, text: str) -> str:
-    """``text`` with the line ends of the file it goes into, when all of that file's are Windows ones.
-
-    Models write ``\\n`` whatever a file has; taken as it is, their text would not be found
-    there, or leave the file with both kinds.
-    """
-    windows = existing.count("\r\n")
-    if not windows or windows != existing.count("\n"):
-        return text
-    return re.sub(r"\r?\n", "\r\n", text)
 
 
 def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolRuntime) -> None:
@@ -220,10 +209,28 @@ def _remember_file_view(runtime: ToolRuntime, path: ExecutionPath, view: FileVie
 
 def _remembered_file_view(runtime: ToolRuntime, path: ExecutionPath) -> FileView | None:
     with runtime.scratch_lock:
-        views = runtime.scratch.get(_FILE_VIEWS_KEY)
-        if not views:
-            return None
-        return views.get(path.value)
+        view = _file_views(runtime).get(path.value)
+        if view is None and (view := _view_from_history(runtime, path)) is not None:
+            _remember_file_view(runtime, path, view)
+        return view
+
+
+def _view_from_history(runtime: ToolRuntime, path: ExecutionPath) -> FileView | None:
+    """What a process before this one showed the model of the file, for a session that was opened again.
+
+    When the file was written is not known, so it never counts as untouched:
+    its content is compared before anything relies on the view.
+    """
+    if runtime.earlier_file_calls is None:
+        return None
+    seen = seen_content(runtime.earlier_file_calls(path))
+    if seen is None:
+        return None
+    content, calls = seen
+    return FileView(
+        mtime_ns=-1, size=-1, content=content, origin="write", calls=calls,
+        digest=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+    )
 
 
 def _stamp_read_view(

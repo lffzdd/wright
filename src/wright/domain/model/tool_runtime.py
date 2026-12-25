@@ -11,11 +11,13 @@ from ..gateway.tool_capabilities import ToolCapabilities
 from ..policy.permission.scope import AccessScope
 
 if TYPE_CHECKING:
+    from ..gateway.execution import ExecutionPath
     from ..gateway.publisher import AuthorizedPublicationPort
     from ..gateway.runtime_protocols import (
         AuthorizedExecutionPort,
         AuthorizedNetworkPort,
     )
+    from .session import ToolExecutionRecord
 
 
 class ToolCancelledError(RuntimeError):
@@ -55,6 +57,8 @@ class ToolRuntime:
     message_check: Callable[[], bool] | None = None
     # None for callers without a model, such as tests: every earlier result counts as shown.
     last_request: LastRequest | None = None
+    # The session's successful calls on one file, oldest first; they outlive ``scratch``.
+    earlier_file_calls: Callable[[ExecutionPath], list[ToolExecutionRecord]] | None = None
     allow_background_tasks: bool = True
     # Optional session change journal. Infrastructure calls it; it does not
     # import the application package.

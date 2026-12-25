@@ -28,6 +28,7 @@ from ...domain.model.agent import CapabilitySnapshot
 from ...domain.model.mcp import mcp_server_of, mcp_tool_enabled
 from ...domain.model.memory import EgressHit, EgressVerdict
 from ...domain.model.publication import PublicationError
+from ...domain.model.session import ToolExecutionRecord
 from ...domain.model.tool import (
     ToolCall,
     ToolExecutionOutcome,
@@ -153,6 +154,7 @@ class ToolDispatchService:
             emit_progress=on_progress,
             allow_background_tasks=allow_background_tasks,
             lifecycle=lifecycle,
+            earlier_file_calls=self._earlier_file_calls,
         )
         if session is not None and getattr(session, "workspace_dir", None):
             from ..workspace.journal import SessionChangeJournal
@@ -611,6 +613,19 @@ class ToolDispatchService:
             before_execute=validate_permission,
             permission_audit=audit,
         )
+
+    def _earlier_file_calls(self, path: ExecutionPath) -> list[ToolExecutionRecord]:
+        name, cwd, found = Path(path.value).name, self._execution_backend.cwd(), []
+        for record in list(getattr(self.session, "tool_executions", {}).values()):
+            file = record.call.arguments.get("file")
+            if record.result is None or not record.result.ok or not isinstance(file, str) or Path(file).name != name:
+                continue
+            try:
+                if self._execution_backend.resolve_path(file, cwd=cwd).value == path.value:
+                    found.append(record)
+            except (OSError, ValueError):
+                continue
+        return found
 
     def _current_cwd(self) -> Path:
         try:

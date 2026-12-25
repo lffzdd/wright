@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
-from ....core.text_lines import bare_lines
+from ....core.text_lines import bare_lines, with_line_ends_of
 from ....domain.gateway.execution import ExecutionPath
 from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import ToolResult
@@ -26,7 +26,6 @@ from .common import (
     _remembered_file_view,
     _safe_path,
     _stamp_write_view,
-    _with_line_ends_of,
     _write_text,
 )
 from .diff import edit_diff
@@ -139,7 +138,7 @@ def _apply_edits(
     updated = content
     replacements = 0
     for index, (old, new, every) in enumerate(planned):
-        old, new = _with_line_ends_of(content, old), _with_line_ends_of(content, new)
+        old, new = with_line_ends_of(content, old), with_line_ends_of(content, new)
         prefix = f"edits[{index}]: " if batched else ""
         if not old:
             return ToolResult.fail(f"{prefix}old_text must be non-empty")
