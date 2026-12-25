@@ -42,6 +42,7 @@ _IMMEDIATE = {
     "/doc": "document",
     "/rewind": "rewind",
     "/mcp": "mcp",
+    "/hooks": "hooks",
     "/env": "environment",
     "/environment": "environment",
     "/close": "close",
@@ -172,6 +173,10 @@ def apply_control(
         return _rewind(service, action.argument)
     if action.name == "mcp":
         return _mcp(service, action.argument)
+    if action.name == "hooks":
+        if action.argument not in {"", "trust", "distrust"}:
+            raise ValueError("use /hooks, /hooks trust or /hooks distrust")
+        return service.trust_project_hooks(action.argument == "trust") if action.argument else service.project_hooks()
     if action.name == "environment":
         summary = service.summary()
         return {

@@ -4,7 +4,7 @@ import type {
   ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
   McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
-  PluginOutcome, PluginRow, ProviderForm,
+  PluginOutcome, PluginRow, ProjectHooksView, ProviderForm,
   ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
   SessionPanels, SessionSummary,
   SettingScope, SkillFileRow, SkillFileView,
@@ -188,6 +188,10 @@ export const api = {
   removeMcpServer: (projectId: string | null, scope: SettingScope, name: string) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}`, { method: "DELETE" }),
   hooks: () => json<HooksView>("/api/v1/settings/hooks"),
   openHooksFile: () => json<{ opened: "file" }>("/api/v1/settings/hooks/open", { method: "POST" }),
+  projectHooks: (projectId: string | null) => json<ProjectHooksView>(`${settingsPath(projectId)}/hooks/project`),
+  approveProjectHooks: (projectId: string | null, approved: boolean) => json<ProjectHooksView>(
+    `${settingsPath(projectId)}/hooks/project/trust`, { method: "PUT", body: JSON.stringify({ approved }) },
+  ),
   hookRuns: (projectId: string | null) => json<{ runs: HookRun[] }>(`${settingsPath(projectId)}/hooks/runs`),
   sessions: (allProjects = false, archived = false) => json<SessionSummary[]>(
     `/api/v1/sessions?all_projects=${allProjects}${archived ? "&archived=true" : ""}`,
@@ -279,6 +283,9 @@ export const api = {
   trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,
     { method: "POST", body: JSON.stringify({ approved }) },
+  ),
+  trustProjectHooks: (sessionId: string, approved: boolean) => json<{ project_hooks: ProjectHooksView }>(
+    `/api/v1/sessions/${sessionId}/hooks/trust`, { method: "POST", body: JSON.stringify({ approved }) },
   ),
   reconnectMcpServer: (sessionId: string, name: string) => json<Record<string, unknown>>(
     `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/reconnect`, { method: "POST" },

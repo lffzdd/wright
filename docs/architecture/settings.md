@@ -68,6 +68,7 @@ sessions.
 | `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
 | `sandbox.cache_limit_gb` | integer | `10` | `WRIGHT_SANDBOX_CACHE_LIMIT_GB` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
+| `hooks.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_HOOKS` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
 follows it. `skills.disabled` drops those skills from the catalog the model
@@ -75,7 +76,7 @@ sees and makes `load_skill` refuse them; it is read on every request, so the
 Context tab's switches take effect on the next one. A body loaded before the
 switch stays in the conversation. The `memory.*` switches are described in [memory.md](memory.md#配置); a
 project file cannot set them, so a cloned repository cannot turn memory back
-on. `mcp.trust_project`, `sandbox.*` and `hooks.config` are about trust and
+on. `mcp.trust_project`, `sandbox.*` and `hooks.*` are about trust and
 code execution, so only the user file or the environment may set them; see
 [permissions.md](permissions.md). `--trust-project-mcp`, `--execution-mode` and
 `--hooks-config` still win for one run. An empty environment variable counts as unset. Booleans in the

@@ -30,7 +30,7 @@
 .composer-wrap .composer {
   margin-left: 0;
 }
-.composer-wrap .run-status, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .mcp-approval { grid-column: 2; }
+.composer-wrap .run-status, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .project-approval { grid-column: 2; }
 
 /* ── Composer: one source. Toolbar does not wrap; model and host shrink first. ── */
 .composer-wrap {
@@ -53,11 +53,11 @@
 .composer-wrap .rb-act { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-wrap .rb-act b { font-weight: 500; color: var(--text-primary); }
 .composer-wrap .subagents-bar > svg { flex: none; color: var(--text-muted); }
-.composer-wrap .mcp-approval { flex-wrap: wrap; justify-content: flex-end; }
-.mcp-approval > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--warning); }
-.mcp-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
+.composer-wrap .project-approval { flex-wrap: wrap; justify-content: flex-end; }
+.project-approval > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--warning); }
+.project-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
 /* What runs is what there is to decide on, so none of it is cut off. */
-.mcp-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
+.project-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
 .plan-ready > svg { flex: none; color: var(--accent); }
 .plan-ready .plan-ready-text { flex: 1; min-width: 0; }
 .composer-wrap button.rb-act { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

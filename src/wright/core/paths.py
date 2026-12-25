@@ -173,6 +173,16 @@ def mcp_trust_path() -> Path:
     return wright_home() / "mcp_trust.json"
 
 
+def hook_trust_path() -> Path:
+    return wright_home() / "hook_trust.json"
+
+
+def project_hook_paths(workspace: Path) -> tuple[Path, ...]:
+    """Where a repository keeps its hooks: Wright's own file first, then those of Claude Code."""
+    root = workspace.expanduser().resolve()
+    return root / ".wright" / "hooks.json", root / ".claude" / "settings.json", root / ".claude" / "settings.local.json"
+
+
 def mcp_config_project(path: Path) -> Path | None:
     """The project whose ``.wright/mcp.json`` or ``.mcp.json`` this is; None for the user's own file and any other."""
     path = path.expanduser().resolve()

@@ -304,6 +304,8 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next = addNotice(next, event);
   } else if (["system.notice", "system.checkpoint_error", "task.updated"].includes(event.type)) {
     next = addNotice(next, event);
+  } else if (event.type === "session.hooks_updated") {
+    next.project_hooks = event.payload.project_hooks as ViewState["project_hooks"];
   } else if (event.type === "session.mcp_updated") {
     if (Array.isArray(event.payload.mcp_servers)) next.mcp_servers = event.payload.mcp_servers as ViewState["mcp_servers"];
   } else if (event.type === "session.policy_updated") {

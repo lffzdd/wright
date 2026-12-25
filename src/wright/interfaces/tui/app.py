@@ -57,7 +57,7 @@ from ..cli.startup import (
     still_running_elsewhere,
 )
 from ..command_names import mcp_prompt_commands
-from ..commands import control_text, mcp_waiting_text
+from ..commands import control_text, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
@@ -402,7 +402,7 @@ class WrightTUI(App):
                         ),
                     ))
             transcript.mount(SystemBlock("earlier turns above  ·  new messages follow"))
-        if waiting := mcp_waiting_text(self.service):
+        if waiting := waiting_text(self.service):
             transcript.mount(SystemBlock(waiting))
         self._seed_queue(queued)
         self._follow_output()

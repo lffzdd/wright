@@ -64,6 +64,8 @@ from ..skills.catalog import EnabledSkills
 from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
 from .knowledge import rebuild_knowledge, try_knowledge_search
+from .lifecycle_loader import hooks_path
+from .project_hooks import ProjectHooks
 
 logger = get_logger(__name__)
 _chatgpt_lock = threading.Lock()
@@ -101,6 +103,12 @@ def settings_service(project_root: Path | None) -> SettingsService:
 
 def secrets_service() -> SecretsService:
     return SecretsService(DotenvSecretStore(), model_keys=_model_keys)
+
+
+def project_hooks(project_root: Path) -> ProjectHooks:
+    """The hooks a project brings along, with the user's answer to them."""
+    hooks = settings_service(None).load().hooks
+    return ProjectHooks(project_root, project_root, trust_all=hooks.trust_project, chosen=hooks_path(hooks.config))
 
 
 def _model_keys() -> tuple[str, ...]:

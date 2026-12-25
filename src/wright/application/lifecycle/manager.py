@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -53,9 +53,15 @@ class LifecycleManager:
         self._closed = threading.Event()
         self._cleanups: list[Callable[[], None]] = []
 
-    def register(self, registration: HookRegistration) -> None:
+    def register(self, *registrations: HookRegistration) -> None:
         with self._lock:
-            self._hooks.setdefault(registration.event, []).append(registration)
+            for registration in registrations:
+                self._hooks.setdefault(registration.event, []).append(registration)
+
+    def unregister(self, *registrations: HookRegistration) -> None:
+        with self._lock:
+            for registration in registrations:
+                self._hooks[registration.event].remove(registration)
 
     def is_closed(self) -> bool:
         return self._closed.is_set()
@@ -95,7 +101,9 @@ class LifecycleManager:
         *,
         agent_task_id: str | None = None,
         root_turn_id: str = "",
+        only: Sequence[HookRegistration] | None = None,
     ) -> HookDecision:
+        """Record the event and run its hooks, or just ``only`` these."""
         current_payload = dict(payload or {})
         with self._lock:
             lifecycle_event = self._new_event(
@@ -105,7 +113,7 @@ class LifecycleManager:
                 root_turn_id=root_turn_id,
             )
             self._record(lifecycle_event)
-            hooks = list(self._hooks.get(event, ()))
+            hooks = [hook for hook in self._hooks.get(event, ()) if only is None or hook in only]
 
         aggregate = HookDecision()
         for registration in hooks:

@@ -362,6 +362,7 @@ class SessionHandle:
                 "subagents": project_subagents(state),
                 "accessed_files": project_accessed_files(state),
                 "mcp_servers": self.service.mcp_servers(),
+                "project_hooks": self.service.project_hooks(),
             }
 
         return self.service.capture(build)
@@ -492,6 +493,12 @@ class SessionHandle:
     def trust_mcp_server(self, name: str, approved: bool) -> list[dict[str, Any]]:
         try:
             return self.service.trust_mcp_server(name, approved)
+        except SessionServiceError as exc:
+            raise RuntimeManagerError(str(exc)) from exc
+
+    def trust_project_hooks(self, approved: bool) -> dict[str, Any]:
+        try:
+            return self.service.trust_project_hooks(approved)
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc)) from exc
 

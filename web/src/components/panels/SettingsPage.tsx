@@ -9,7 +9,9 @@ import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
 import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
-import { useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useSecrets, useSkillSwitches } from "./settings/resources";
+import {
+  useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useReloadOnChange, useSecrets, useSkillSwitches,
+} from "./settings/resources";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
@@ -76,13 +78,8 @@ export function SettingsPage({
   const mcp = useMcpConfig(projectId, status.run);
   const plugins = usePlugins(status.run);
   const hooks = useHooks(projectId, String(runtime.item("hooks.config")?.value ?? ""), status.run);
-  const trustProject = runtime.item("mcp.trust_project")?.value;
-  const prevTrustProject = useRef<unknown>(undefined);
-  const reloadMcp = mcp.reload;
-  useEffect(() => {
-    if (prevTrustProject.current !== undefined && prevTrustProject.current !== trustProject) reloadMcp();
-    prevTrustProject.current = trustProject;
-  }, [trustProject, reloadMcp]);
+  useReloadOnChange(runtime.item("mcp.trust_project")?.value, mcp.reload);
+  useReloadOnChange(runtime.item("hooks.trust_project")?.value, hooks.project.reload);
   const [localSection, setSection] = useState<SectionId>("general");
   const section = requestedSection ?? localSection;
   const body = useRef<HTMLDivElement>(null);

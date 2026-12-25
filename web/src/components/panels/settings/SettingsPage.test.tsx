@@ -143,6 +143,7 @@ function stubServer(responses: {
       body = checks[Math.min(idx, checks.length - 1)];
     } else if (url.includes("/settings/mcp")) body = pick("mcp", responses.mcp, mcp(), write);
     else if (url.includes("/settings/plugins")) body = { plugins: [] };
+    else if (url.includes("/settings/hooks/project")) body = { status: "none", files: [], hooks: [], problems: [] };
     else if (url.includes("/settings/hooks")) body = { path: "", error: null, hooks: [] };
     else if (url.includes("/settings/usage")) {
       const recentDays = Array.from({ length: 14 }, (_, idx) => {

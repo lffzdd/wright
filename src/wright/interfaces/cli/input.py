@@ -24,7 +24,7 @@ from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
 from ..command_names import session_commands, unknown_session_command
-from ..commands import control_text, help_text, mcp_waiting_text
+from ..commands import control_text, help_text, waiting_text
 from ..first_message import FirstMessage
 from ..i18n import error_text, t
 from ..interaction import PROMPT_INTERRUPTED, InteractionHub, InteractionRequest
@@ -367,7 +367,7 @@ class CliInputController:
             self.show_waiting_servers()
 
     def show_waiting_servers(self) -> None:
-        if self._renderer is not None and (waiting := mcp_waiting_text(self._service)):
+        if self._renderer is not None and (waiting := waiting_text(self._service)):
             self._renderer.on_system_notice(waiting)
 
     def read_main_input(self, *, queueing: bool = False) -> str | None:

@@ -190,6 +190,12 @@ describe("UI event reducer", () => {
     expect(next.mcp_servers).toEqual(servers);
   });
 
+  it("replaces the project's hooks when they are answered for", () => {
+    const hooks = { status: "approved", files: [".claude/settings.json"], hooks: [], problems: [] };
+    const next = applyEvent(state, event(1, "session.hooks_updated", { project_hooks: hooks }));
+    expect(next.project_hooks).toEqual(hooks);
+  });
+
   it("keeps cache hits and cost from task usage, and keeps them when a later event omits them", () => {
     let next = applyEvent(state, event(1, "usage.task", { prompt_tokens: 30 }));
     expect(next.usage.cache_read_tokens).toBeNull();

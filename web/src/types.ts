@@ -562,6 +562,7 @@ export type Snapshot = {
   };
   /** Configured MCP servers; not sent by the server yet. */
   mcp_servers?: McpServerView[];
+  project_hooks?: ProjectHooksView;
 };
 
 /**
@@ -875,6 +876,15 @@ export type HookRun = {
   /** Why it was denied, or the error; empty otherwise. */
   detail: string;
 };
+/** The hooks a repository brings along. They run once the person approved them. */
+export type ProjectHooksView = {
+  status: "none" | "unasked" | "approved" | "rejected";
+  files: string[];
+  hooks: { event: string; matcher: string; command: string }[];
+  /** Files and hooks that Wright cannot use. */
+  problems: { file: string; text: string; code?: string; params?: Record<string, string> }[];
+};
+
 export type HooksView = {
   /** The file sessions opened from now on will read; empty for none. */
   path: string;

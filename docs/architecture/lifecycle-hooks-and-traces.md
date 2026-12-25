@@ -73,8 +73,8 @@ Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调�
 
 ## 配置命令 Hook
 
-命令 Hook 不会从仓库自动加载。复制或修改 `examples/lifecycle-hooks.example.json` 后，必须由
-用户显式指定：启动时传 `--hooks-config`，或在用户设置里写 `hooks.config`（环境变量
+用户自己的命令 Hook 要显式指定，仓库自带的要先批准（见[仓库自带的 Hook](#仓库自带的-hook)）。复制或修改 `examples/lifecycle-hooks.example.json` 后，
+启动时传 `--hooks-config`，或在用户设置里写 `hooks.config`（环境变量
 `WRIGHT_HOOKS_CONFIG`，Web 设置页 Tools → Lifecycle hooks）。命令行参数优先。`hooks.config`
 只能写在用户设置文件里，项目文件不能设置；它是 fail closed 的路径，文件不存在或解析失败时
 会话直接报错，不会在没有 Hook 的情况下继续运行。
@@ -106,6 +106,22 @@ Hook 可不输出内容，或在 stdout 输出一个 JSON 对象：
   一个永远不触发的保护比没有保护更糟。没有工具或子 Agent 的事件忽略 matcher。
 - `updated_input` 目前只在 `pre_tool_use` 生效；`additional_context` 对
   所有事件生效。
+
+### 仓库自带的 Hook
+
+`ProjectHooks`（`application/composition/project_hooks.py`）读工作区里的 `.wright/hooks.json`、
+`.claude/settings.json` 和 `.claude/settings.local.json`。它们在沙箱外运行仓库选的命令，所以用户批准后才注册。
+
+- **按项目整组问一次**：同一仓库的 Hook 常常互相配合，逐个批准没有意义。答案存在 `~/.wright/hook_trust.json`，
+  按项目根目录记录，worktree 共用；Agent 不能写这个文件，文件读不出来时等于没有批准。
+- **内容变了重新问**：指纹取自文件里的 `hooks` 部分，不含其他设置，也不取 Wright 解析后的结果，
+  所以改模型或升级 Wright 不会重新询问。Hook 指向的脚本不在指纹里，和项目 MCP 服务器一样。
+- **读不了的不拦会话**：仓库的文件不归用户修，所以无效的文件和不能运行的 Hook 只列出来，其余照常。
+  用户自己指定的文件仍是 fail closed。`disableAllHooks: true` 让仓库的 Hook 全部停用。
+  已经由 `hooks.config` 指定的那个文件不会再跑一遍。
+- **当场生效**：批准后注册到当前会话，并补跑它们的 `session_start`；拒绝后立即注销。
+- **没人回答时**：`wright -p` 不运行它们，并在日志里说明怎么批准。`hooks.trust_project`
+  （`WRIGHT_TRUST_PROJECT_HOOKS`，只能由用户设置）对所有项目免询问，明确的拒绝仍然优先。
 
 ### 在设置页查看
 

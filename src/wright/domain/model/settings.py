@@ -205,6 +205,10 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         description="Start the MCP servers that any project brings along without asking; they run commands from the repository.",
     ),
     SettingSpec(
+        "hooks.trust_project", "bool", False, env=("WRIGHT_TRUST_PROJECT_HOOKS",),
+        description="Run the hooks that any project brings along without asking; they run commands from the repository outside the sandbox.",
+    ),
+    SettingSpec(
         "sandbox.default_execution", "choice", "sandbox", env=("WRIGHT_DEFAULT_EXECUTION",),
         choices=("sandbox", "host"),
         description="Where shell commands of new sessions run; host runs them without the system sandbox.",
@@ -401,6 +405,7 @@ class AutoModeSettings:
 @dataclass(frozen=True)
 class HooksSettings:
     config: str = ""
+    trust_project: bool = False
 
 
 @dataclass(frozen=True)

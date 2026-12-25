@@ -21,6 +21,7 @@ function Card({ path = "/home/me/hooks.json" }: { path?: string }) {
 beforeEach(() => {
   setLocale("en");
   vi.spyOn(api, "hooks").mockResolvedValue(file());
+  vi.spyOn(api, "projectHooks").mockResolvedValue({ status: "none", files: [], hooks: [], problems: [] });
   vi.spyOn(api, "hookRuns").mockResolvedValue({ runs: [] });
   vi.spyOn(api, "openHooksFile").mockResolvedValue({ opened: "file" });
 });
@@ -86,4 +87,22 @@ it("reads another file when the setting changes, and with none still names sessi
   await waitFor(() => expect(screen.getByText("No hooks file is set.")).toBeTruthy());
   expect(screen.getByText(/still using hooks they loaded earlier: 1/)).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("shows the hooks a repository brings along, what it cannot use, and takes the answer", async () => {
+  const project = {
+    status: "unasked" as const, files: [".claude/settings.json"],
+    hooks: [{ event: "PreToolUse", matcher: "Bash", command: "./check.sh" }],
+    problems: [{ file: ".wright/hooks.json", text: "not JSON" }],
+  };
+  vi.mocked(api.projectHooks).mockResolvedValue(project);
+  const approve = vi.spyOn(api, "approveProjectHooks").mockResolvedValue({ ...project, status: "approved" });
+  render(<Card />);
+  expect(await screen.findByText("Not approved yet")).toBeTruthy();
+  expect(screen.getByText("./check.sh")).toBeTruthy();
+  expect(screen.getByText(".wright/hooks.json: not JSON")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Run them" }));
+  expect(await screen.findByText("Running")).toBeTruthy();
+  expect(approve).toHaveBeenCalledWith("p", true);
+  expect(screen.queryByRole("button", { name: "Run them" })).toBeNull();
 });

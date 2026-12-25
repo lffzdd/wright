@@ -194,6 +194,8 @@ class AcpSession:
         self._show_plan(self._state.plan_manager.snapshot())
         self._show_title()
         self._report_servers()
+        if self.service.project_hooks()["status"] == "unasked":
+            self._notice(t("acp.hooks_waiting"))
 
     def _report_servers(self) -> None:
         """Say once which of the editor's own MCP servers failed. They start in the background."""

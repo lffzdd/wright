@@ -10,7 +10,7 @@ from rich.text import Text
 from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from .command_names import mcp_prompt_commands
-from .i18n import effort_notice, queue_text, t
+from .i18n import effort_notice, failure_text, queue_text, t
 from .rendering.diff import diff_text
 
 
@@ -45,6 +45,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return effort_notice(result)
     if action.name == "mcp":
         return mcp_text(result["mcp_servers"])
+    if action.name == "hooks":
+        return project_hooks_text(result)
     if action.name == "allow":
         return _allow_text(result)
     if action.name == "rename":
@@ -160,6 +162,41 @@ def mcp_text(servers: list[dict[str, Any]]) -> str:
         lines.extend(f"    {command.usage}  {command.description}" for command in mcp_prompt_commands([server]))
     lines.append(t("control.mcp.usage"))
     return "\n".join(lines)
+
+
+def project_hooks_text(view: dict[str, Any], *, commands: str = "/hooks") -> str:
+    """The hooks this repository brings along, whether they run, and how to change that."""
+    problems = [
+        "  " + t("control.hooks.problem", file=item["file"], reason=_problem_text(item)) for item in view["problems"]
+    ]
+    if view["status"] == "none":
+        return "\n".join([t("control.hooks.none"), *problems])
+    return "\n".join([
+        t("control.hooks", files=", ".join(view["files"])), *_hook_lines(view), *problems,
+        t(f"control.hooks.{view['status']}", commands=commands),
+    ])
+
+
+def _hook_lines(view: dict[str, Any]) -> list[str]:
+    return [
+        f"  {hook['event']}{'' if hook['matcher'] in {'', '*'} else ' (' + hook['matcher'] + ')'}: {hook['command']}"
+        for hook in view["hooks"]
+    ]
+
+
+def _problem_text(item: dict[str, Any]) -> str:
+    return failure_text(item.get("code", ""), item.get("params") or {}, fallback=item["text"])
+
+
+def waiting_text(service: Any) -> str:
+    """What the repository brings along and nobody answered for yet, for the start of a session; empty without any."""
+    return "\n\n".join(filter(None, (mcp_waiting_text(service), _hooks_waiting_text(service))))
+
+
+def _hooks_waiting_text(service: Any) -> str:
+    read = getattr(service, "project_hooks", None)
+    view = read() if callable(read) else {"status": "none"}
+    return t("control.hooks.waiting", hooks="\n".join(_hook_lines(view))) if view["status"] == "unasked" else ""
 
 
 def mcp_waiting_text(service: Any) -> str:
@@ -285,4 +322,4 @@ def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line"]
+__all__ = ["control_text", "help_text", "mcp_text", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text"]

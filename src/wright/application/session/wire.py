@@ -30,7 +30,7 @@ SERVICE_OPERATIONS = frozenset({
     "respond_interaction", "rewind", "rewind_files", "rewind_points", "session_changes", "set_effort", "set_execution_policy",
     "set_mcp_server", "set_model", "set_skill", "skills", "stage_reference", "staged_references", "start_plan",
     "run_user_command", "stop_all", "stop_current", "subagent_timeline", "submit", "summary", "take_back", "touch",
-    "trust_mcp_server", "view",
+    "project_hooks", "trust_mcp_server", "trust_project_hooks", "view",
 })
 
 _BYTES = "$bytes"

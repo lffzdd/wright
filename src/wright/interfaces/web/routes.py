@@ -416,6 +416,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
+    @router.post("/sessions/{session_id}/hooks/trust")
+    def trust_project_hooks(session_id: str, body: McpTrustRequest, request: Request) -> dict[str, Any]:
+        """Approve or refuse the hooks that the repository brings along."""
+        _require_auth(request, auth)
+        try:
+            return {"project_hooks": manager.get(session_id).trust_project_hooks(body.approved)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
     @router.get("/sessions/{session_id}/skills")
     def session_skills(session_id: str, request: Request) -> dict[str, Any]:
         """Skills on disk and whether each is offered to the model."""

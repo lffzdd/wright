@@ -6,6 +6,7 @@ import { formatDuration } from "../../cards/values";
 import { Icon } from "../../ui/Icon";
 import { Tag } from "../capability";
 import { relativeTime } from "../memory/labels";
+import { ProjectHooks } from "./ProjectHooks";
 import { messageOf, type HooksState } from "./resources";
 
 const RUNS_SHOWN = 5;
@@ -66,6 +67,7 @@ export function HooksCard({ hooks }: { hooks: HooksState }) {
     setChecking(true); setOpenError("");
     const failure = await hooks.refetch();
     void hooks.runs.refetch();
+    void hooks.project.refetch();
     setChecking(false);
     if (failure) return;
     setChecked(true);
@@ -110,6 +112,7 @@ export function HooksCard({ hooks }: { hooks: HooksState }) {
         <code>{hook.command.join(" ")}</code>
       </li>)}
     </ul>}
+    <ProjectHooks hooks={hooks} />
     {runs && (view.path || runs.length > 0) && <HookRuns runs={runs} />}
   </>;
 }

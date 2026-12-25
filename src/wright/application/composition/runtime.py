@@ -117,13 +117,14 @@ from .auto_review import auto_reviewer
 from .capabilities import local_permission_service, optional_code_lookup
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
-from .lifecycle_loader import load_lifecycle_manager
+from .lifecycle_loader import hooks_path, load_lifecycle_manager
 from .mcp_tools import SessionMcpTools
 from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
     memory_tools,
 )
+from .project_hooks import ProjectHooks
 from .project_mcp import ProjectMcp
 from .runtime_config import RuntimeConfig
 from .settings import (
@@ -156,6 +157,7 @@ class WrightRuntime:
     lifecycle: Any
     mcp_manager: McpManager
     project_mcp: ProjectMcp
+    project_hooks: ProjectHooks
     checkpoint_store: FileSessionRepository
     autonomy_store: AutonomyStore
     permissions: PermissionService
@@ -765,15 +767,24 @@ def assemble_runtime(
         opened.publisher = publisher
         opened.abort()
     plugins = PluginLibrary()
+    chosen_hooks = hooks_path(settings.hooks.config, config.hooks_config)
+    # hooks.trust_project is user-only, like mcp.trust_project below.
+    project_hooks = ProjectHooks(
+        workspace_dir, project_root, trust_all=settings.hooks.trust_project, chosen=chosen_hooks,
+    )
+    if single_run and project_hooks.status == "unasked":
+        # Nobody can answer here.
+        logger.warning(
+            "This project's hooks (%s) were not approved and do not run. Look at them with wright hooks, "
+            "then approve them with wright hooks trust, or set WRIGHT_TRUST_PROJECT_HOOKS=1",
+            ", ".join(project_hooks.files),
+        )
     try:
         lifecycle = load_lifecycle_manager(
             workspace_dir,
             session_state.session_id,
-            config_path=(
-                config.hooks_config
-                if config.hooks_config is not None
-                else Path(settings.hooks.config).expanduser() if settings.hooks.config else None
-            ),
+            config_path=chosen_hooks,
+            project=project_hooks,
             trace_dir=trace_dir(project_root),
             plugins=plugins,
             session=session_state,
@@ -1041,6 +1052,7 @@ def assemble_runtime(
         lifecycle=lifecycle,
         mcp_manager=mcp_manager,
         project_mcp=project_mcp,
+        project_hooks=project_hooks,
         checkpoint_store=checkpoint_store,
         autonomy_store=autonomy_store,
         permissions=agent.executor.permissions,

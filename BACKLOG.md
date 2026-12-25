@@ -150,12 +150,6 @@
 - 什么时候做：有常用插件靠它们工作时
 - 相关：`src/wright/domain/model/claude_hooks.py`、`src/wright/infrastructure/lifecycle/claude_protocol.py`
 
-### 仓库里的钩子不会自动启用
-- 现状：钩子只来自 `hooks.config`、`--hooks-config` 和插件。仓库自带的 `.claude/settings.json` 里的钩子不会运行，也没有提示；用户可以自己把 `hooks.config` 指过去，但那样对所有项目都生效。
-- 为什么没做：钩子在沙箱外运行仓库选的命令，要像项目 MCP 服务器那样先问用户、记住答案、命令变了再问，三个界面都要改。
-- 什么时候做：有用户在多个带钩子的仓库里使用 Wright 时。可以照搬项目 MCP 的信任流程。
-- 相关：`src/wright/application/composition/lifecycle_loader.py`、`~/.wright/mcp_trust.json` 的读写
-
 ## 模型厂商
 
 ### 知识库向量检索还是 Python 逐条比较

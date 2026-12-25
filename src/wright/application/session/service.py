@@ -1188,6 +1188,25 @@ class SessionService:
                 raise SessionServiceError(f"could not save the answer: {exc}") from exc
         return self.mcp_servers()
 
+    def project_hooks(self) -> dict[str, Any]:
+        """The hooks this repository brings along and whether they run here."""
+        hooks = getattr(self.runtime, "project_hooks", None)
+        return hooks.view() if hooks is not None else {"status": "none", "files": [], "hooks": [], "problems": []}
+
+    def trust_project_hooks(self, approved: bool) -> dict[str, Any]:
+        """Answer for the repository's hooks. The answer is kept, and holds for this session from now on."""
+        with self._lock:
+            self._require_accepting_input()
+            if self.project_hooks()["status"] == "none":
+                raise coded(SessionServiceError("this project brings no hooks along"), "error.no_project_hooks")
+            try:
+                self.runtime.project_hooks.decide(approved)
+            except OSError as exc:
+                raise SessionServiceError(f"could not save the answer: {exc}") from exc
+            view = self.project_hooks()
+        self.publisher.publish("session.hooks_updated", {"project_hooks": view})
+        return view
+
     def skills(self) -> list[dict[str, Any]]:
         """Every skill on disk and whether the model is offered it."""
         catalog = getattr(self.runtime, "skills", None)

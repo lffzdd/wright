@@ -41,6 +41,7 @@ _LEGACY = {
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
     "WRIGHT_CHECK_EDITS": ("tools.check_edits", "0", False),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
+    "WRIGHT_TRUST_PROJECT_HOOKS": ("hooks.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),
     "WRIGHT_SANDBOX_EGRESS": ("sandbox.egress", "legacy", "legacy"),
     "WRIGHT_HOOKS_CONFIG": ("hooks.config", "/opt/hooks.json", "/opt/hooks.json"),
@@ -377,12 +378,12 @@ def test_runtime_reports_a_missing_provider_key_without_exiting(tmp_path, clean_
 
 
 def test_trust_and_sandbox_keys_stay_user_only_and_fall_back_to_the_strict_default():
-    project = {"mcp": {"trust_project": True}, "sandbox": {"default_execution": "host", "egress": "legacy"}}
+    project = {"mcp": {"trust_project": True}, "hooks": {"trust_project": True}, "sandbox": {"default_execution": "host", "egress": "legacy"}}
     resolved = resolve_settings(project=project)
-    assert resolved.settings.mcp.trust_project is False
+    assert resolved.settings.mcp.trust_project is False and resolved.settings.hooks.trust_project is False
     assert resolved.settings.sandbox.default_execution == "sandbox"
     assert resolved.settings.sandbox.egress == "proxy"
-    assert len(resolved.warnings) == 3
+    assert len(resolved.warnings) == 4
     # A typo in the user file keeps the sandbox, not the host.
     typo = resolve_settings(user={"sandbox": {"default_execution": "hots", "egress": "open"}})
     assert typo.settings.sandbox.default_execution == "sandbox"
