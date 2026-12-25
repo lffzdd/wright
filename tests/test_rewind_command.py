@@ -137,7 +137,7 @@ def test_a_busy_session_refuses(session, model):
     session.service.submit("slow one")
     with pytest.raises(SessionServiceError) as caught:
         _run(session.service, "/rewind 1 chat")
-    assert "/stop-all" in error_text(caught.value)
+    assert "/tasks stop all" in error_text(caught.value)
     model.release.set()
 
 

@@ -1249,6 +1249,7 @@ class WrightTUI(App):
                 pending = view.get("draft_attachments") or []
                 staged = view.get("staged_references") or []
                 queue_reason = queue_text(view)
+                background = int(view.get("background_commands") or 0)
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
                 modes = [
                     str(view.get(key)) for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
@@ -1267,6 +1268,7 @@ class WrightTUI(App):
                 pending = drafts.summaries() if drafts is not None else []
                 staged = []
                 queue_reason = ""
+                background = 0
                 modes = []
             self.query_one(Activity).follow(self.renderer, execution)
             composer = self.query_one("#composer", MultilineComposer)
@@ -1280,6 +1282,8 @@ class WrightTUI(App):
                 meta_parts.append(queue_reason)
             elif execution == "waiting_for_input":
                 meta_parts.append(t("tui.status.waiting"))
+            if background:
+                meta_parts.append(t("tui.status.background", count=background))
             meta_parts.extend(modes)
             if model:
                 self.query_one("#status-model", Static).update(f"🤖 {model}")

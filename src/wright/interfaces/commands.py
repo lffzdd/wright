@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from typing import Any
 
@@ -11,6 +12,7 @@ from ..application.session.controls import ControlAction, restorable_files
 from ..application.session.dispatch import SlashCommand, slash_command_matches
 from .command_names import mcp_prompt_commands
 from .i18n import effort_notice, failure_text, queue_text, t
+from .rendering.activity import duration_text
 from .rendering.diff import diff_text
 
 
@@ -39,6 +41,8 @@ def control_text(action: ControlAction, result: dict[str, Any], summary: dict[st
         return text if action.argument else f"{text}\n{t(f'control.{action.name}.usage')}"
     if action.name == "cancel_queued":
         return _queue_text(action.argument, result)
+    if action.name == "tasks":
+        return _tasks_text(result)
     if action.name == "rewind":
         return _rewind_text(result)
     if action.name == "effort":
@@ -232,6 +236,28 @@ def _queue_text(wanted: str, result: dict[str, Any]) -> str:
         lines.append(t("control.queue.usage"))
     else:
         lines.append(t("control.queue.none"))
+    return "\n".join(lines)
+
+
+def _tasks_text(result: dict[str, Any]) -> str:
+    lines = [t("control.tasks.stopped", task=_start(task["name"], 60)) for task in result.get("stopped") or ()]
+    if result.get("stopping"):
+        lines.append(t("control.tasks.stopping"))
+    elif "wanted" in result and not lines and result["wanted"] != "all":
+        lines.append(t("control.tasks.gone", number=_start(result["wanted"], 20)))
+    tasks = result["tasks"]
+    if not tasks:
+        return "\n".join(lines or [t("control.tasks.none")])
+    lines.append(t("control.tasks"))
+    for task in tasks:
+        began = task.get("started_at")
+        facts = [
+            t(f"control.tasks.{task['kind']}"),
+            duration_text(time.time() - began) if began else "",
+            *(f"http://localhost:{port}" for port in task["ports"]),
+        ]
+        lines.append(f"  {task['number']}  {_start(task['name'], 60)}  ({' · '.join(fact for fact in facts if fact)})")
+    lines.append(t("control.tasks.usage"))
     return "\n".join(lines)
 
 

@@ -15,6 +15,10 @@ CommandDisposition = Literal[
 ]
 
 
+# The reason kept for a command that the person stopped, not the agent.
+STOPPED_BY_USER = "stopped by the user"
+
+
 @dataclass
 class CommandRecord:
     command_id: str
@@ -36,7 +40,7 @@ class CommandRecord:
             self.started_at = self.created_at
 
 
-__all__ = ["CommandDisposition", "CommandOutcome", "CommandRecord"]
+__all__ = ["STOPPED_BY_USER", "CommandDisposition", "CommandOutcome", "CommandRecord"]
 
 
 @dataclass(frozen=True)

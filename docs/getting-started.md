@@ -28,7 +28,7 @@ If you later ask Wright to run tests, check the command and directory before app
 2. Run `wright --ui tui` in your project. Until a default model is set, it lists the models you can use. Start with one of them, for example `wright --ui tui --model deepseek/deepseek-v4-pro`.
 3. Type `/settings set llm.model PROVIDER/MODEL` to make that model the default. From then on, `wright --ui tui` is enough.
 
-Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2.
+Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. `/tasks` lists the commands and subagents running in the background, and `/tasks stop 1` stops number 1.
 
 To show Wright a screenshot, copy it and press `ctrl+v` (`alt+v` on Windows), or drop image files into the terminal. `[Image #1]` appears in your message; delete it to leave the image out. Over SSH the clipboard is out of reach, so save the image on that computer and use `/attach PATH`.
 

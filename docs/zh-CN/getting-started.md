@@ -28,7 +28,7 @@ uv tool install git+https://github.com/lffzdd/wright
 2. 在项目目录运行 `wright --ui tui`。还没有默认模型时，它会列出现在能用的模型。选一个启动，例如 `wright --ui tui --model deepseek/deepseek-v4-pro`。
 3. 输入 `/settings set llm.model 厂商/模型`，把它设为默认。以后直接运行 `wright --ui tui` 即可。
 
-输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。
+输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。`/tasks` 列出在后台运行的命令和子 Agent，`/tasks stop 1` 停止 1 号。
 
 要给 Wright 看截图，复制后按 `Ctrl+V`（Windows 上用 `Alt+V`），或者把图片文件拖进终端。消息里会出现 `[Image #1]`，删掉它就不发送这张图。通过 SSH 使用时读不到你的剪贴板，请把图片存到那台电脑上，再用 `/attach 路径`。
 

@@ -27,6 +27,7 @@ _IMMEDIATE = {
     "/stop": "stop_current",
     "/stop-all": "stop_all",
     "/cancel": "cancel_queued",
+    "/tasks": "tasks",
     "/status": "status",
     "/context": "context",
     "/diff": "diff",
@@ -128,6 +129,8 @@ def apply_control(
         return service.stop_all()
     if action.name == "cancel_queued":
         return _cancel_queued(service, action.argument)
+    if action.name == "tasks":
+        return _tasks(service, action.argument)
     if action.name == "status":
         return service.activity()
     if action.name == "context":
@@ -272,6 +275,20 @@ def _cancel_queued(service: Any, wanted: str) -> dict[str, Any]:
         if event["type"] == "command.accepted":
             return {"cancelled": target}
     return {"cancelled": None, "queued": service.queued_messages()}
+
+
+def _tasks(service: Any, argument: str) -> dict[str, Any]:
+    """List what runs in the background, or stop the one with a number, or all."""
+    tasks = service.background_tasks()
+    if not argument:
+        return {"tasks": tasks}
+    verb, _, wanted = argument.partition(" ")
+    wanted = wanted.strip().removeprefix("#")
+    if verb != "stop" or not wanted:
+        raise ValueError("use /tasks, /tasks stop NUMBER or /tasks stop all")
+    chosen = [task for task in tasks if wanted in {"all", str(task["number"])}]
+    stopped = [task for task in chosen if service.stop_background(task["id"])["stopped"]]
+    return {"tasks": service.background_tasks(), "wanted": wanted, "stopped": stopped, "stopping": len(chosen) > len(stopped)}
 
 
 def _read_user_file(argument: str) -> tuple[str, bytes]:

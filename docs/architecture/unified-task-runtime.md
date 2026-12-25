@@ -47,6 +47,9 @@ Model
 - `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
   `include_all_turns=true` 只扩展到当前 session
 
+用户在终端用 `/tasks` 查看和停止后台命令与子 Agent（`SessionService.background_tasks` / `stop_background`）。
+用户停止的命令不唤醒 Agent：他已经知道结果，再跑一轮只是多花一次请求。
+
 持久化调度见 [`long-running-autonomy.md`](long-running-autonomy.md)。
 
 等待超时只结束这次等待。`unknown` / `outcome=unconfirmed` 表示无法确认，不是成功完成。

@@ -36,6 +36,7 @@ def session_commands() -> tuple[SlashCommand, ...]:
         SlashCommand("/close", t("tui.command.close"), "/close"),
         SlashCommand("/stop", t("tui.command.stop"), "/stop"),
         SlashCommand("/stop-all", t("tui.command.stop_all"), "/stop-all"),
+        SlashCommand("/tasks", t("tui.command.tasks"), "/tasks [stop NUMBER|all]"),
         SlashCommand("/cancel", t("tui.command.cancel"), "/cancel [NUMBER]"),
         SlashCommand("/rewind", t("tui.command.rewind"), "/rewind [NUMBER [files|chat]]"),
         SlashCommand("/model", t("tui.command.model"), "/model [name]"),

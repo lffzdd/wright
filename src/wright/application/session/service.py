@@ -25,6 +25,7 @@ from ...domain.model.agent.control import (
     AgentControlError,
 )
 from ...domain.model.attachment import AttachmentError
+from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
@@ -1430,6 +1431,33 @@ class SessionService:
         commands = self._running_commands()
         return commands.unfinished() if commands is not None else []
 
+    def background_tasks(self) -> list[dict[str, Any]]:
+        """What runs besides the conversation, numbered for :meth:`stop_background`: commands, then subagents."""
+        commands = self._running_commands()
+        running = [{"kind": "command", **item} for item in commands.in_background()] if commands is not None else []
+        tree = getattr(getattr(self.runtime.session_state, "control_plane", None), "tree", None)
+        waiting = list(tree()) if callable(tree) else []
+        while waiting:
+            node = waiting.pop(0)
+            waiting.extend(node.get("children") or ())
+            if node["status"] not in TERMINAL_AGENT_TASK_STATUSES:
+                running.append({
+                    "kind": "agent", "id": node["id"], "name": node.get("title") or node["task"],
+                    "started_at": node.get("started_at"), "ports": [],
+                })
+        return [{"number": number, **item} for number, item in enumerate(running, 1)]
+
+    def stop_background(self, task_id: str) -> dict[str, Any]:
+        """Stop one of :meth:`background_tasks` on behalf of the person."""
+        task = next((item for item in self.background_tasks() if item["id"] == task_id), None)
+        if task is None:
+            return {"stopped": False}
+        if task["kind"] == "agent":
+            self.cancel_subagent(task_id)
+            return {"stopped": True}
+        view = self._running_commands().terminate(task_id, STOPPED_BY_USER)
+        return {"stopped": bool(view["terminal"])}
+
     def _running_commands(self) -> Any:
         """The command service, or None for a session that has ended."""
         if self.runner.state not in {"new", "running"}:
@@ -1528,6 +1556,7 @@ class SessionService:
             "run_status": state.current_run_status() if hasattr(state, "current_run_status") else "",
             "context_tokens": context_used(state),
             "context_limit": limit,
+            "background_commands": len(commands.in_background()) if (commands := self._running_commands()) is not None else 0,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
             "plan_brief": plan_brief(state),
             "staged_references": self.staged_references(),

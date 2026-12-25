@@ -16,6 +16,7 @@ from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
+from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
@@ -554,6 +555,9 @@ def process_session_event(
                     # The turn already failed (a usage limit, a bad key); waking it
                     # would send the same request again. The next message picks it up.
                     _notice(rt, f"background task {identifier} finished: {task.get('status')}")
+                elif task.get("cancel_reason") == STOPPED_BY_USER:
+                    # The person knows; a turn about it would only cost.
+                    logger.debug("background task %s was stopped by the user", identifier)
                 elif _end_already_read(rt.session_state, str(identifier)):
                     logger.debug("background task %s was already read by the agent", identifier)
                 else:

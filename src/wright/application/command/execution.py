@@ -523,6 +523,17 @@ class CommandExecution:
         with self._lock:
             return any(not live.done.is_set() for live in self._live.values())
 
+    def in_background(self) -> list[dict]:
+        """The commands that run on without a call waiting for them, oldest first."""
+        with self._lock:
+            running = [
+                (command_id, live) for command_id, live in self._live.items() if live.background and not live.done.is_set()
+            ]
+        return [
+            {"id": command_id, "name": record.command, "started_at": record.started_at, "ports": list(live.ports)}
+            for command_id, live in running if (record := self._session.get_command(command_id)) is not None
+        ]
+
     def unfinished(self) -> list[str]:
         """The running commands that may still end by themselves; one that serves a port does not."""
         with self._lock:
