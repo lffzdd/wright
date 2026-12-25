@@ -258,6 +258,19 @@ describe("ToolCard", () => {
 });
 
 describe("ToolCard states", () => {
+  it("says a command went to the background instead of how long starting it took", () => {
+    render(<ToolCard name="shell" phase="succeeded" args={{ command: "npm run dev" }} duration={449}
+      result={{ command_id: "cmd_1", output: "" }} />);
+    expect(screen.getByText("Moved to background")).toBeTruthy();
+    expect(screen.queryByText("449ms")).toBeNull();
+  });
+  it("gives the time of a command that ended, also when its output has more pages", () => {
+    render(<ToolCard name="shell" phase="succeeded" args={{ command: "npm test" }} duration={449}
+      result={{ command_id: "cmd_1", returncode: 0, output: "" }} />);
+    expect(screen.queryByText("Moved to background")).toBeNull();
+    expect(screen.getByText("449ms")).toBeTruthy();
+  });
+
   it("shows the errors an edit caused below its diff", () => {
     const data = { file: "a.py", new_errors: ["b.py:1:15 \"add\" is unknown (rule)"], more_new_errors: 2 };
     render(<ToolCard name="edit" phase="succeeded" args={{ file: "a.py" }} data={data} callId="edit1"

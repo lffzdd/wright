@@ -182,7 +182,9 @@ export const ToolCard = memo(function ToolCard({
   if (code !== null && code !== 0) {
     metaParts.push(<span className="edit-del">exit {code}</span>);
   }
-  if (typeof duration === "number") metaParts.push(formatDuration(duration));
+  const background = name === "shell" && Boolean(backgroundId(metricSource));
+  // Its time is how long starting it took, which reads as if it had ended.
+  if (typeof duration === "number" && !background) metaParts.push(formatDuration(duration));
   const view: ToolView = {
     name, family, refKind, phase, path, pattern, command, body, code, testFailed, rejected: Boolean(rejection), args,
     metricSource, directory, matches, hits, content, readRange, hasDiff,
@@ -200,6 +202,7 @@ export const ToolCard = memo(function ToolCard({
           {rejection && <span className="denied-pill">{tr("web.plan.not_applied")}</span>}
           <ApprovalTag approval={approval} audit={audit} />
           {stopped && <span className="denied-pill">{tr("web.subagent.status.cancelled")}</span>}
+          {background && <span className="denied-pill">{tr("web.command.background")}</span>}
           {phase === "failed" && code === null && !rejection && !stopped && !unrun
             && <span className="fail-pill">{tr("web.status.failed")}</span>}
           {metaParts.map((part, index) => <span key={index} className="tool-meta-part">{part}</span>)}
@@ -250,6 +253,12 @@ function timelineTool(item: TimelineItem): ToolState {
 /** What the terminal's Agent tab and the overview show for one shell call in the transcript. */
 export const isShellItem = (item: TimelineItem) => item.kind === "shell" || item.name === "shell";
 
+/** The id of a command the call left running, or null when the command ended with the call. */
+function backgroundId(data: Record<string, unknown> | null | undefined): string | null {
+  const id = data?.command_id;
+  return typeof id === "string" && data?.terminal !== true && exitCode(data, null) === null ? id : null;
+}
+
 export function shellCallFromTimeline(item: TimelineItem) {
   const tool = timelineTool(item);
   const data = tool.data && typeof tool.data === "object" ? tool.data as Record<string, unknown> : null;
@@ -257,7 +266,7 @@ export function shellCallFromTimeline(item: TimelineItem) {
   return {
     callId: tool.call_id, command: typeof command === "string" ? command : "", phase: item.phase ?? "",
     code: exitCode(data, null), output: toolOutput(tool), durationMs: item.duration_ms ?? null,
-    refused: Boolean(refusalOf(item.phase, tool.data)),
+    refused: Boolean(refusalOf(item.phase, tool.data)), backgroundId: backgroundId(data),
   };
 }
 export type ShellCall = ReturnType<typeof shellCallFromTimeline>;

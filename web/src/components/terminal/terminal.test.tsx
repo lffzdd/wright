@@ -16,7 +16,7 @@ vi.mock("./ShellView", () => ({
 }));
 
 const call = (overrides: Partial<ShellCall>): ShellCall => ({
-  callId: "c1", command: "npm test", phase: "succeeded", code: 0, output: "ok", durationMs: 1200, refused: false, ...overrides,
+  callId: "c1", command: "npm test", phase: "succeeded", code: 0, output: "ok", durationMs: 1200, refused: false, backgroundId: null, ...overrides,
 });
 
 function shellsStub(overrides: Partial<UserShells> = {}): UserShells {
