@@ -245,7 +245,7 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准、沙箱联网授权或内置软件源 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
 
-内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单只收提供下载的主机，限 443 端口；代码托管、对象存储和容器仓库任何人都能放自己的文件，不收。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。npm 等软件源的发布和下载是同一个主机，代理分不出来，这是已知的代价。
+内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单限 443 端口，收软件源、工具链下载站和 GitHub（不含 gist）；其他代码托管站、对象存储和容器仓库不收。收 GitHub 是因为 Composer、SwiftPM、Cargo 的 git 依赖和很多包的安装脚本都从那里下载，不收就装不完依赖。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。GitHub 和 npm 等软件源的上传和下载是同一个主机，代理分不出来：命令自带账号就能上传，这是已知的代价。用户自己的登录信息在沙箱里默认读不到，所以命令不能以用户的身份推送。
 
 官方文档网站（`domain/policy/permission/documentation.py`）用 `web_fetch` 读取时不询问（`permission.documentation`）：查资料是日常工作，而请求地址只有网站自己看得到。清单只收由官方发布内容的站点，限 HTTPS；代码托管、维基和按上传的包生成的文档（docs.rs、pkg.go.dev）任何人都能发布，不收。命令、浏览器和 `http_request` 不受影响。
 

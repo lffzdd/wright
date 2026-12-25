@@ -85,9 +85,12 @@ def test_packages_install_without_a_question(boundary):
     service.sandbox_package_registries = lambda: enabled
     egress, prompts = authorize(boundary, ["allow_once"], run_in_background=True)
     assert egress.decide("pypi.org", 443, private=False) and egress.decide("Registry.npmjs.org.", 443, private=False)
+    # Composer gets itself from its site and every package from GitHub.
+    for host in ("getcomposer.org", "repo.packagist.org", "api.github.com", "codeload.github.com", "github.com"):
+        assert egress.decide(host, 443, private=False)
     assert len(prompts) == 1  # the command itself
     for host, port, private in (("pypi.org", 80, False), ("pypi.org", 443, True), ("upload.pypi.org", 443, False),
-                                ("pypi.org.example.com", 443, False), ("github.com", 443, False)):
+                                ("pypi.org.example.com", 443, False), ("github.com", 22, False), ("gist.github.com", 443, False)):
         assert not egress.decide(host, port, private=private)
     service.sandbox_network_policy = lambda: "deny"
     assert not authorize(boundary, ["allow_once"], run_in_background=True)[0].decide("pypi.org", 443, private=False)

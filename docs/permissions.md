@@ -79,9 +79,9 @@ Wright recognizes credentials by their usual locations. A key you keep elsewhere
 
 ### Installing packages
 
-On macOS and Linux, sandboxed commands can download from well-known package registries without asking: PyPI, npm, Yarn, crates.io, Go, Maven, Gradle, RubyGems, Packagist, NuGet, conda and similar, and common mirrors of them. The command itself still needs the approval its mode asks for. Any other host is asked about, and so are a private registry, GitHub and container registries, unless you [gave the link yourself](#links-you-give).
+On macOS and Linux, sandboxed commands can download from well-known package registries without asking: PyPI, npm, Yarn, crates.io, Go, Maven, Gradle, RubyGems, Packagist, NuGet, conda and similar, common mirrors of them, and GitHub, where Composer, Swift and many install scripts get their files. The command itself still needs the approval its mode asks for. Any other host is asked about, and so are a private registry, other code hosts and container registries, unless you [gave the link yourself](#links-you-give).
 
-Wright sees which host a command connects to, not what it sends. Some registries, npm among them, also accept uploads on the same address, so a malicious package or command with an account of its own could publish what it can read. To be asked about registries too, turn off **Settings → Permissions → Package registries**. A deny rule such as `network(registry.npmjs.org)` closes a single one.
+Wright sees which host a command connects to, not what it sends. GitHub and some registries, npm among them, also accept uploads on the same address, so a malicious package or command with an account of its own could publish what it can read. It cannot use your own accounts unless you allowed it to read your credentials. To be asked about registries too, turn off **Settings → Permissions → Package registries**. A deny rule such as `network(github.com)` closes a single one.
 
 ### Links you give
 
