@@ -114,6 +114,7 @@ html.light .code-block pre code {
   font: 0.88em var(--font-mono);
 }
 .markdown-body { color: var(--text); overflow-wrap: anywhere; }
+.markdown-body hr { height: 0; margin: 14px 0; border: 0; border-top: 1px solid var(--border); }
 .markdown-body ul, .markdown-body ol { margin: 0 0 8px; padding-left: 1.25rem; }
 .markdown-body blockquote {
   margin: 0 0 8px;
