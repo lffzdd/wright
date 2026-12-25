@@ -113,11 +113,6 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
   color: var(--accent);
   user-select: none;
 }
-:is(.conversation-stage .timeline, .subagent-steps) .tool-card-body > .term .term-exit {
-  margin-top: 6px;
-  font: 11px / 1.4 var(--font-sans);
-  color: var(--text-muted);
-}
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .diff-body,
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .cv,
 :is(.conversation-stage .timeline, .subagent-steps) .tool-card-body .search-results,
@@ -188,7 +183,6 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 /* Code: one component for read results, search hits and the Files preview. */
 .cv { position: relative; overflow: auto; background: var(--cv-bg); font: 12px/1.6 var(--font-mono); tab-size: 4; color: var(--text-primary); outline: none; }
 .cv:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
-.term-body.failed::first-line { color: var(--term-danger-strong); font-weight: 700; }
 .term-body.test-failure-output { color: var(--term-fg); }
 
 /* ── .term-line ── */
@@ -320,7 +314,6 @@ a.web-hit-title:hover { color: var(--accent); }
 .search-hit-path { color: var(--accent); }
 .search-hit-line { color: var(--text-muted); }
 .search-hit-text { overflow: hidden; text-overflow: ellipsis; color: var(--text-primary); }
-.term-exit { display: block; padding: 0; }
 
 /* ── .tool-error ── */
 /* Why a call failed or was turned down: inset like the rest of the card body, tinted by tone. */

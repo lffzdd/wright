@@ -414,7 +414,7 @@ describe("real timeline projection", () => {
     const result = { ok: false, err: "Process failed", data: { stdout: "failure details", stderr: "problem on stderr", returncode: 2 } };
     const { container, rerender } = render(toolCardFromTimeline({ id: "c", kind: "shell", name: "shell", phase: "failed", arguments: { command: "false" }, result }));
     const snapshotText = container.textContent;
-    expect(screen.getByText("exit 2")).toBeTruthy();
+    expect(screen.getByText("exit code 2")).toBeTruthy();
     expect(screen.getByText(/Process failed/).textContent).toContain("problem on stderr");
     let state = emit(fresh(), "turn.started", { prompt: "Check failure" });
     state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "false" } });

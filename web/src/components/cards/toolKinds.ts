@@ -111,3 +111,9 @@ export function exitCode(result: Record<string, unknown> | null | undefined, dat
   const value = source.returncode ?? source.exit_code ?? source.exitCode;
   return typeof value === "number" ? value : null;
 }
+
+/** The card's heading gives the exit code, so the line the engine puts before the output is left out. */
+export function withoutExitLine(body: string, code: number): string {
+  const [first, ...rest] = body.split("\n");
+  return first.trim() === `Command exited with code ${code}` ? rest.join("\n") : body;
+}

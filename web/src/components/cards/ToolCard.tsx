@@ -13,6 +13,7 @@ import { FoldedCardsContext } from "./foldedCards";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
   exitCode, isDirectoryTool, referenceToolCompact, referenceToolKind, toolCategory, toolFamily, toolIcon, toolLabel,
+  withoutExitLine,
 } from "./toolKinds";
 import { arg, asRecord, failureText, formatDuration, textOf } from "./values";
 
@@ -134,7 +135,8 @@ export const ToolCard = memo(function ToolCard({
   const diffSource = editDiffSource(family, metricSource, display);
   const hasDiff = family === "edit" && typeof diffSource?.diff === "string";
   const fallback = result ?? (data && typeof data === "object" ? data as Record<string, unknown> : null);
-  const body = hasDiff ? diffSource.diff as string : compactToolBody(name, rawOutput(output, result), fallback);
+  const text = hasDiff ? diffSource.diff as string : compactToolBody(name, rawOutput(output, result), fallback);
+  const body = code === null ? text : withoutExitLine(text, code);
   const category = toolCategory(name, kind);
   const isDirectory = category === "directories";
   const isSearch = category === "searches";
@@ -180,7 +182,7 @@ export const ToolCard = memo(function ToolCard({
   }
   if (readRange) metaParts.push(tr("web.n_lines", { count: readRange.end - readRange.start + 1 }));
   if (code !== null && code !== 0) {
-    metaParts.push(<span className="edit-del">exit {code}</span>);
+    metaParts.push(<span className="edit-del">{tr("web.exit_code", { code })}</span>);
   }
   const background = name === "shell" && Boolean(backgroundId(metricSource));
   // Its time is how long starting it took, which reads as if it had ended.

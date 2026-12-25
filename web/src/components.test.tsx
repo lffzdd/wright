@@ -261,9 +261,17 @@ describe("ToolCard", () => {
     expect(screen.queryByText("+0")).toBeNull();
   });
 
+  it("says once that a command failed", () => {
+    const { container } = render(<ToolCard name="shell" phase="failed" args={{ command: "npm test" }}
+      output={"Command exited with code 2\nno tests found"} data={{ exit_code: 2 }} />);
+    expect(container.textContent).not.toContain("Command exited");
+    expect(container.textContent!.split(t("web.exit_code", { code: 2 }))).toHaveLength(2);
+    expect(screen.getByText("no tests found")).toBeDefined();
+  });
+
   it("does not add a failed label beside a shell exit code", () => {
     render(<ToolCard name="shell" phase="failed" args={{ command: "false" }} data={{ exit_code: 1 }} />);
-    expect(screen.getByText("exit 1")).toBeTruthy();
+    expect(screen.getByText(t("web.exit_code", { code: 1 }))).toBeTruthy();
     expect(screen.queryByText("failed")).toBeNull();
   });
 });

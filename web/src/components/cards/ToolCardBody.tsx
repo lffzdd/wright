@@ -121,15 +121,12 @@ function ResultView({ view }: { view: ToolView }) {
 }
 
 function ShellBody({ view }: { view: ToolView }) {
-  const tr = useT();
-  const { command, body, code } = view;
+  const { command, body } = view;
   return <div className="term">
     {command && <div className="term-cmd"><span className="term-prompt">$ </span>{command}</div>}
     {view.rejected && body && <p className="plan-rejection">{body}</p>}
     {body && <TextOutput view={view} structured={false} />}
     <ServedPorts data={view.metricSource} />
-    {code !== null && view.phase !== "running"
-      && <div className={`term-exit${code !== 0 ? " failed" : ""}`}>{tr("web.exit_code", { code })}</div>}
     <DenialHint view={view} />
   </div>;
 }
