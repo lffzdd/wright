@@ -213,12 +213,13 @@ Screen {
 }
 
 ModalScreen {
-    align: center middle;
+    align: center bottom;
+    background: transparent;
 }
 
 #dialog {
-    width: 72;
-    max-width: 95%;
+    width: 100%;
+    margin: 0 2;
     height: auto;
     max-height: 90%;
     background: #191f27;

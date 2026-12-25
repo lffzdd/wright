@@ -37,6 +37,21 @@ _TYPING_PAUSE = 0.5
 _MORE = "more-answers"
 
 
+class DialogBox(Vertical):
+    """A dialog at the bottom of the window. The conversation moves up, so that its end stays readable."""
+
+    def on_resize(self, event: Resize) -> None:
+        self._make_room(event.size.height + 1)  # the frame, without the edge of the message box
+
+    def on_unmount(self) -> None:
+        self._make_room(None)
+
+    def _make_room(self, height: int | None) -> None:
+        if self.app.screen_stack:
+            for composer in self.app.screen_stack[0].query("#composer-wrap"):
+                composer.styles.min_height = height
+
+
 class ChoiceButton(Button):
     """One answer to an approval request, on one line."""
 
@@ -63,7 +78,7 @@ class PermissionModal(ModalScreen[str]):
         self._seen = False  # moving between the answers shows that the request was noticed
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog", classes="permission"):
+        with DialogBox(id="dialog", classes="permission"):
             yield Static(t("permission.title"), classes="dialog-kicker")
             yield Static(self.tool_name, classes="dialog-title", markup=False)
             with VerticalScroll(classes="dialog-details", can_focus=False):
@@ -190,7 +205,7 @@ class AskUserModal(ModalScreen[str | None]):
         self._seen = False  # a key after a pause shows that the question was noticed
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static(t("cli.answer_needed"), classes="dialog-kicker")
             yield Static(self.question, classes="dialog-title", markup=False)
             if self.context:
@@ -255,7 +270,7 @@ class ResumeModal(ModalScreen[str | None]):
         self.sessions = sessions
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/resume", classes="dialog-kicker", markup=False)
             yield Static(t("tui.resume.title"), classes="dialog-title")
             with VerticalScroll(classes="dialog-options", can_focus=False):
@@ -292,7 +307,7 @@ class RewindModal(ModalScreen[int | None]):
         self.points = points
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/rewind", classes="dialog-kicker", markup=False)
             yield Static(t("tui.rewind.title"), classes="dialog-title")
             with VerticalScroll(classes="dialog-options", can_focus=False):
@@ -323,7 +338,7 @@ class RewindFilesModal(ModalScreen[str | None]):
         self.plan = plan
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static(Content(f"/rewind {rewind_point_line(self.point)}"), classes="dialog-kicker")
             yield Static(t("tui.rewind.confirm"), classes="dialog-title")
             with VerticalScroll(classes="dialog-details rewind-files", can_focus=False):
@@ -357,7 +372,7 @@ class ModelModal(ModalScreen[str | None]):
         self.current = current
 
     def compose(self) -> ComposeResult:
-        with Vertical(id="dialog"):
+        with DialogBox(id="dialog"):
             yield Static("/model", classes="dialog-kicker", markup=False)
             yield Static(t("tui.model.title", model=self.current), classes="dialog-title", markup=False)
             if self.models:

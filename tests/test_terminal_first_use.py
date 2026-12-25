@@ -419,6 +419,22 @@ async def test_an_empty_session_says_what_can_be_asked(tui):
 
 
 @pytest.mark.anyio
+@pytest.mark.anyio
+async def test_a_dialog_leaves_the_end_of_the_conversation_in_sight(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        for number in range(40):
+            app._transcript().mount(SystemBlock(f"line {number}"))
+        app.push_screen(PermissionModal(tool_name="write", subject="a.py", choices=CHOICES))
+        await pilot.pause()
+        await pilot.pause()
+        assert "line 39" in _screen(app) and "a.py" not in _screen(app).split("line 39")[0]
+        app.screen.dismiss("deny")
+        await pilot.pause()
+        assert app.query_one("#composer-wrap").styles.min_height is None
+
+
+@pytest.mark.anyio
 async def test_a_mistyped_command_is_not_sent_to_the_model(tui):
     app, service = tui
     async with app.run_test() as pilot:
