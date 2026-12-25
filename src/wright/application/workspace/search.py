@@ -23,6 +23,9 @@ _EXTRA_SKIP_DIRS = frozenset({
     ".claude", ".codex", ".cursor", ".wright", ".pytest_cache", ".ruff_cache", ".mypy_cache",
 })
 
+# Written by tools, never by the person; a project without a .gitignore would list them.
+_INSTALLED = re.compile(r"(?:^|/)(?:__pycache__|node_modules|\.venv)/")
+
 _DEFINITION = {
     ".go": re.compile(
         r"^(?:func\s+(?:\([^)]*\)\s*)?(\w+)|type\s+(\w+)\s+(?:struct|interface))",
@@ -40,21 +43,32 @@ _JS = re.compile(
 
 
 def search_files(root: Path, query: str, *, limit: int = 50) -> list[dict[str, str]]:
-    """List project files whose path contains the query, or the first ``limit`` files when the query is empty."""
+    """List project files whose path contains the query, or the first ``limit`` files when the query is empty.
+
+    A file whose name starts with the query comes first, then one whose name contains it, then the rest.
+    """
     needle = query.strip().lower()
     matches: list[dict[str, str]] = []
     root_resolved = root.expanduser().resolve()
     listed = _git_paths(root_resolved)
     if listed is None:
         listed = (path.relative_to(root_resolved).as_posix() for path in _iter_files(root_resolved))
-    for relative in listed:
-        # Names first: asking the disk about every file is what takes long in a large repository.
-        if needle not in relative.lower() or not (root_resolved / relative).is_file():
+    # Names first: asking the disk about every file is what takes long in a large repository.
+    named = (relative for relative in listed if needle in relative.lower())
+    for relative in sorted(named, key=lambda path: _name_rank(path, needle)) if needle else named:
+        if not (root_resolved / relative).is_file():
             continue
         matches.append({"path": relative, "name": relative.rpartition("/")[2], "kind": "file"})
         if len(matches) >= limit:
             break
     return matches
+
+
+def _name_rank(relative: str, needle: str) -> int:
+    name = relative.rpartition("/")[2].lower()
+    if name.startswith(needle):
+        return 0
+    return 1 if needle in name else 2
 
 
 def search_content(root: Path, query: str, *, limit: int = 50) -> list[dict[str, object]]:
@@ -133,7 +147,7 @@ def search_within(root: Path, relative_root: str = "") -> Path:
 
 
 def _git_paths(root: Path) -> list[str] | None:
-    """Return non-ignored paths in a git checkout, or None outside git / on failure."""
+    """Return non-ignored paths in a git checkout, installed packages and caches left out, or None outside git / on failure."""
     try:
         result = subprocess.run(
             git_command(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"),
@@ -145,7 +159,8 @@ def _git_paths(root: Path) -> list[str] | None:
         return None
     if result.returncode != 0:
         return None
-    return [path for path in result.stdout.decode("utf-8", errors="surrogateescape").split("\0") if path]
+    return [path for path in result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+            if path and not _INSTALLED.search(path)]
 
 
 def _git_files(root: Path, *, limit: int) -> list[Path] | None:
