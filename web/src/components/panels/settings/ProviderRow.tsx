@@ -116,7 +116,8 @@ function Summary({ provider, models, open, checking, detailId, onToggle }: {
   // Loom shows chips only for a connected provider: an unconfigured one has nothing in use yet.
   const names = provider.status === "ready" && !checking && !open ? enabled : [];
   const tone = checking ? "busy" : STATE_TONE[provider.status];
-  const label = checking ? tr("web.providers.checking") : tr(`web.providers.status.${provider.status}`);
+  const state = provider.status === "needs_key" && provider.sign_in ? "needs_key_or_sign_in" : provider.status;
+  const label = tr(checking ? "web.providers.checking" : `web.providers.status.${state}`);
   const count = provider.status === "ready" && !checking
     ? tr("web.providers.models_enabled", { on: enabled.length, total: models.length }) : "";
   return <button type="button" className="prov-head" aria-expanded={open}
