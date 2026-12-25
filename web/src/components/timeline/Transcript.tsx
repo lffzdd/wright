@@ -1,3 +1,4 @@
+import { Info } from "@phosphor-icons/react";
 import { memo, useMemo, type ReactNode } from "react";
 import { present, useT } from "../../i18n";
 import type { TimelineItem, ViewState } from "../../types";
@@ -22,6 +23,21 @@ const visibleNotices = (notices: ViewState["notices"]) => notices
   .filter((notice, index, all) => notice.code !== "notice.context_compact"
     || !all.slice(index + 1).some((item) => item.code === notice.code))
   .slice(-5);
+
+/** Notices that say the same one after another, as one line with how often it was said. */
+function NoticeList({ notices }: { notices: ViewState["notices"] }) {
+  const lines: { id: string; text: string; count: number }[] = [];
+  for (const notice of visibleNotices(notices)) {
+    const text = present(notice.code, notice.params, notice.text);
+    const last = lines.at(-1);
+    if (last?.text === text) last.count += 1;
+    else lines.push({ id: notice.id, text, count: 1 });
+  }
+  return lines.map((line) => <div className="system-notice" role="status" key={line.id}>
+    <Info size={13} aria-hidden="true" /><span>{line.text}</span>
+    {line.count > 1 && <span className="notice-count">×{line.count}</span>}
+  </div>);
+}
 
 const isUserText = (item: { kind: string; role?: string }) => item.kind === "text" && item.role === "user";
 
@@ -201,8 +217,6 @@ export const Transcript = memo(function Transcript({
       ) })}
     </p>}
     <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} />
-    {visibleNotices(state.notices).map((notice) => <div className="system-notice" role="status" key={notice.id}>
-      {present(notice.code, notice.params, notice.text)}
-    </div>)}
+    <NoticeList notices={state.notices} />
   </LatestPlanContext.Provider>;
 });

@@ -50,10 +50,16 @@
 }
 
 /* ── .turn ── */
-.turn, .system-notice {
+.turn {
   border: 1px solid var(--border-subtle); background: var(--bg-card); border-radius: var(--radius-md); padding: 8px 10px;
 }
-.system-notice { border-radius: 10px; font-size: var(--text-sm); }
+/* A remark beside the conversation, not a message in it: one quiet line. */
+.system-notice {
+  display: flex; align-items: baseline; gap: 7px; padding: 2px 0;
+  color: var(--text-muted); font-size: var(--text-xs); white-space: pre-wrap;
+}
+.system-notice > svg { flex: none; align-self: flex-start; margin-top: 3px; }
+.system-notice .notice-count { font-variant-numeric: tabular-nums; }
 
 /* ── .tl-indent ── */
 .tl-indent { min-width: 0; }
