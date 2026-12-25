@@ -25,4 +25,18 @@ def user_words(content: str) -> tuple[str, bool]:
     return (content, False) if found is None else (content[:found.start()].rstrip(), True)
 
 
-__all__ = ["ATTACHED_CONTENT_HEADER", "user_words"]
+_ATTACHED_NAME = re.compile(
+    r"(?m)^\[(?:attached )?file (.+?)(?: sha256=| size=\d| missing when the turn started| not read: |\]$)"
+)
+_MENTION = re.compile(r"@\[([^\]\n]+)\]")
+
+
+def request_title(content: str) -> str:
+    """A request as a title: the words without the attached text, or the files' names when there are no words."""
+    words, attached = user_words(content)
+    if attached and not words.strip():
+        return ", ".join(dict.fromkeys(_ATTACHED_NAME.findall(content))) or content
+    return _MENTION.sub(r"\1", words)
+
+
+__all__ = ["ATTACHED_CONTENT_HEADER", "request_title", "user_words"]

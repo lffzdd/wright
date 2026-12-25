@@ -85,3 +85,21 @@ def test_older_checkpoints_get_their_branch_from_git_history(tmp_path):
         f"{zero} {zero} T <t@t> {int(saved) + 60} +0000\tcheckout: moving from feat/old to main\n"
     )
     assert store.list_recent_sessions(limit=10)[0]["git_branch"] == "feat/old"
+
+
+def test_title_leaves_out_the_text_of_attached_files(tmp_path):
+    store = FileSessionRepository(tmp_path / "sessions")
+    capture = f"[file src/主程序.py sha256={'a' * 64} captured]\nprint('hi')"
+    for prompt, title in (
+        (f"read @[src/主程序.py] and run it\n\n{capture}", "read src/主程序.py and run it"),
+        (capture, "src/主程序.py"),
+        ("[attached file notes a.md size=4]\nbody", "notes a.md"),
+    ):
+        session = Session.create("(interactive session)", tmp_path)
+        session.begin_user_turn(prompt)
+        session.append_user_message(prompt)
+        store.save(session)
+
+        assert session.display_title() == title
+        rows = {row["session_id"]: row for row in store.list_recent_sessions(limit=10)}
+        assert rows[session.session_id]["user_goal"] == title

@@ -39,7 +39,7 @@ from .records import (
     VerificationRecord,
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
-from .user_text import user_words
+from .user_text import request_title, user_words
 
 # Label every interactive session starts with until the user names it.
 INTERACTIVE_SESSION_LABEL = "(interactive session)"
@@ -306,7 +306,7 @@ class Session:
             return label
         for run in self.runs.values():
             if run.source == "user_input" and run.goal:
-                return run.goal
+                return request_title(run.goal)
         return self.current_goal()
 
     def _next_message_id(self) -> MessageId:

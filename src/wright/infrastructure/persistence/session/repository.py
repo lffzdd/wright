@@ -19,6 +19,7 @@ from ....core.logger import get_logger
 from ....domain.gateway.session_repository import ISessionRepository
 from ....domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ....domain.model.session.errors import CheckpointError as _CheckpointError
+from ....domain.model.session.user_text import request_title
 from ...permission_transaction import (
     atomic_write,
     register_checkpoint_root,
@@ -62,7 +63,7 @@ def _checkpoint_title(session_info: dict[str, Any]) -> str:
             if isinstance(run, dict) and run.get("source") == "user_input" and run.get("goal")
         ]
         if goals:
-            return goals[0]
+            return request_title(goals[0])
     return label
 
 
