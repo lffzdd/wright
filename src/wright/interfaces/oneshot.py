@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import signal
 import sys
 import threading
@@ -27,6 +28,7 @@ from ..application.session.service import SessionServiceError
 from ..application.session_runtime.errors import SessionClosedError
 from ..application.session_runtime.events import notice_display, notice_text
 from ..application.tool_execution.validation import schema_problem
+from ..application.workspace.modes import plan_ready
 from ..common.errors import coded, error_display
 from ..domain.policy.verifier import submitted_result
 from .cli.args import BACKGROUND_WAIT_SECONDS, runtime_config_from_args
@@ -60,7 +62,8 @@ class RefusingHub(InteractionHub):
     def request(self, kind, payload, *, validator=None, cancelled=None) -> Any:
         del validator, cancelled
         if kind == "permission":
-            self._refuse(tool=str(payload.get("tool_name", "")), subject=str(payload.get("subject", "")))
+            allow = {"allow": str(payload["allow_rule"])} if payload.get("allow_rule") else {}
+            self._refuse(tool=str(payload.get("tool_name", "")), subject=str(payload.get("subject", "")), **allow)
             return "deny"
         self._refuse(tool="ask_user", subject=str(payload.get("question", "")))
         return None
@@ -206,6 +209,7 @@ def _run_once(args: argparse.Namespace) -> int:
     hub = RefusingHub()
     started = time.monotonic()
     directory = opened = None
+    planned = False
     try:
         directory = SessionDirectory(
             workspace, base_args=args,
@@ -221,6 +225,9 @@ def _run_once(args: argparse.Namespace) -> int:
         if unknown := unknown_session_command(prompt, opened.service):
             raise SystemExit(t("cli.once.unknown", command=unknown))
         result = _run_in_open_session(opened, message, args) if opened.attached else _run(opened, message, args, hub)
+        planned = not opened.attached and result["status"] == "completed" and (
+            args.permission_mode == "plan" or plan_ready(opened.runtime.session_state)
+        )
     except (SessionDirectoryError, SessionServiceError) as exc:
         result = {"status": "failed", "answer": "", "error": open_error_text(exc, workspace), "error_code": error_display(exc)[0]}
     except KeyboardInterrupt:  # before the task began
@@ -234,6 +241,9 @@ def _run_once(args: argparse.Namespace) -> int:
     result.setdefault("unfinished", [])
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
+    if planned and args.output == "text" and not args.no_session_persistence:
+        go_on = shlex.join(["wright", "--resume", opened.session_id, "--permission-mode", "acceptEdits", "-p", t("cli.once.go_ahead")])
+        print(t("cli.once.plan", command=go_on), file=sys.stderr)
     return {"completed": EXIT_OK, "cancelled": EXIT_INTERRUPTED}.get(result["status"], EXIT_FAILED)
 
 
@@ -462,6 +472,8 @@ def _print(result: dict[str, Any], output: str) -> None:
     for item in result["refused"]:
         reason = f" ({item['reason']})" if item.get("reason") else ""
         print(t("cli.once.refused", tool=item["tool"], subject=item["subject"]) + reason, file=sys.stderr)
+    if rules := list(dict.fromkeys(item["allow"] for item in result["refused"] if item.get("allow"))):
+        print(t("cli.once.allow", options=" ".join(f"--allow {shlex.quote(rule)}" for rule in rules)), file=sys.stderr)
 
 
 __all__ = ["ProgressLines", "RefusingHub", "run_once"]

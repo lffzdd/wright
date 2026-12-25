@@ -57,6 +57,12 @@ class PermissionRequest:
         self.identity = identity
         self.prompt = prompt
 
+    def with_prompt(self, prompt: PermissionPrompt) -> PermissionRequest:
+        """The same request, put to the user in other words."""
+        return PermissionRequest(
+            self.tool_call, self.arguments, self.access, self.targets, self.cwd, self.scope, self.identity, prompt,
+        )
+
     @property
     def subject(self) -> str:
         return self.access.subject

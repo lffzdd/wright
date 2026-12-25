@@ -171,7 +171,7 @@ def test_what_needs_approval_is_refused_and_reported(once):
         "-p", "write it", replies=[response(calls=[WRITE]), response(content="could not write")],
     )
     assert (code, out) == (0, "could not write\n")
-    assert "write a.txt" in err
+    assert "write a.txt" in err and err.rstrip().endswith("--allow write")
     assert not (once.workspace / "a.txt").exists()
 
 
@@ -553,3 +553,48 @@ def test_a_run_that_is_told_to_stop_while_it_opens_reports_too(once, monkeypatch
     monkeypatch.setattr(oneshot.SessionDirectory, "open", lambda *_a, **_k: os.kill(os.getpid(), signal.SIGTERM) or time.sleep(5))
     status, out, _err, _model = once("-p", "hello", "--output", "json", replies=[])
     assert (status, json.loads(out)["status"]) == (143, "cancelled")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PowerShell commands are not taken apart")
+@pytest.mark.parametrize(("command", "rule"), [
+    ("rm -rf .git", "shell(rm *)"),
+    ("git tag v1", "shell(git tag *)"),
+    ("rm -rf .git && touch b.txt", None),  # no single rule covers both programs
+])
+def test_a_refusal_names_the_rule_that_allows_it(once, command, rule):
+    told = []
+
+    def answer(messages):
+        told.extend(str(item.get("content")) for item in messages if item.get("role") == "tool")
+        return response(content="refused")
+
+    run = ("-p", "go", "--output", "json", "--permission-mode", "default")
+    _code, out, _err, _model = once(*run, replies=[response(calls=[_shell(command)]), answer])
+    [refused] = json.loads(out)["refused"]
+    assert refused.get("allow") == rule
+    assert any(f"--allow '{rule}'" in text for text in told) is (rule is not None)
+    if rule is not None:
+        _code, out, _err, _model = once(*run, "--allow", rule, replies=[response(calls=[_shell(command)]), response(content="done")])
+        assert json.loads(out)["refused"] == []
+
+
+def test_no_rule_is_named_when_a_rule_of_the_users_own_asks(once):
+    path = user_permission_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 2, "permissions": {"ask": ["write"]}}))
+    _code, out, _err, _model = once(
+        "-p", "go", "--output", "json", replies=[response(calls=[WRITE]), response(content="refused")],
+    )
+    [refused] = json.loads(out)["refused"]
+    assert "allow" not in refused
+
+
+def test_a_plan_comes_with_the_command_that_carries_it_out(once):
+    steps = {"name": "update_plan", "arguments": {"objective": "write it", "steps": [{"title": "Write a.txt", "status": "pending"}]}}
+    # Models write short plans down in the answer alone.
+    for replies in ([response(calls=[steps]), response(content="the plan")], [response(content="the plan")]):
+        code, out, err, _model = once("-p", "write it", "--permission-mode", "plan", replies=replies)
+        assert (code, out) == (0, "the plan\n")
+        assert re.search(r"wright --resume \w+ --permission-mode acceptEdits -p 'Go ahead'", err)
+    _code, _out, err, _model = once("-p", "hello", replies=[response(content="hi")])
+    assert "--resume" not in err

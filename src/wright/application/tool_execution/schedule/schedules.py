@@ -15,6 +15,13 @@ from .convert import (
     scheduling,
 )
 
+# People otherwise expect it to run like a system service.
+_WHEN_IT_RUNS = (
+    "It runs only while a Wright is open in this project: a terminal session, the Web console, or "
+    "`wright --ui headless`, which needs no browser. A run that came due before starts once when one opens. "
+    "Say so when you report the schedule."
+)
+
 
 def create_schedule(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResult:
     try:
@@ -27,7 +34,7 @@ def create_schedule(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolResu
             retry_delay_seconds=float(arguments.get("retry_delay_seconds", 30)),
             run_config=arguments.get("run_config"),
         )
-        return ToolResult.success(schedule_view(record))
+        return ToolResult.success({**schedule_view(record), "note": _WHEN_IT_RUNS})
     except TOOL_FAILURES as exc:
         return ToolResult.fail(str(exc))
 

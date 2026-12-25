@@ -197,6 +197,8 @@ class PermissionPrompt:
     publication: Mapping[str, object] | None = None
     # What a file edit changes: ``diff``, ``additions``, ``deletions``, ``diff_truncated``.
     change: Mapping[str, object] | None = None
+    # Where nobody can answer: the rule that would have allowed it, as ``--allow`` takes it.
+    allow_rule: str = ""
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -227,6 +229,8 @@ class PermissionPrompt:
             payload["publication"] = dict(self.publication)
         if self.change is not None:
             payload["change"] = dict(self.change)
+        if self.allow_rule:
+            payload["allow_rule"] = self.allow_rule
         if self.reason_code:
             payload["reason_code"] = self.reason_code
             payload["reason_params"] = dict(self.reason_params)
