@@ -25,10 +25,8 @@ def read_unpushed(folder: Path, push: Push) -> UnpushedCommits:
         # The separate end of options keeps a branch from being read as a file.
         selection = (*revisions, "--not", "--remotes", "--")
         messages = _git(folder, "log", "--no-show-signature", "--format=%B", *selection)
-        files = _added(_git(
-            folder, "log", "-p", "--no-show-signature", "--no-color", "--no-ext-diff", "--no-textconv",
-            "--unified=0", "--format=", *selection,
-        ))
+        # A merge is compared with all its parents: what differs from each was written in it.
+        files = _changes(folder, "log", "--cc", "--no-show-signature", "--format=", *selection)
     if push.uncommitted or not revisions:
         files += _uncommitted(folder)
     return UnpushedCommits(messages, files)
@@ -37,7 +35,7 @@ def read_unpushed(folder: Path, push: Push) -> UnpushedCommits:
 def _uncommitted(folder: Path) -> str:
     text = ""
     if _known(folder, "HEAD"):
-        text = _added(_git(folder, "diff", "HEAD", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0"))
+        text = _changes(folder, "diff", "HEAD", "--")
         names = _git(folder, "ls-files", "--others", "--exclude-standard", "-z", "--full-name", ":/")
     else:
         names = _git(folder, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name", ":/")
@@ -57,8 +55,28 @@ def _file_text(path: Path) -> str:
     return "" if b"\0" in data else data.decode("utf-8", errors="replace")
 
 
+def _changes(folder: Path, command: str, *args: str) -> str:
+    """Names of the files a comparison leaves behind, then the lines it adds."""
+    # A patch quotes unusual names, so they are asked for separately.
+    names = _git(folder, command, "--name-only", "-z", "--diff-filter=d", *args)
+    patch = _git(
+        folder, command, "--patch", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", *args,
+    )
+    return names.replace("\0", "\n") + _added(patch)
+
+
 def _added(patch: str) -> str:
-    return "\n".join(line[1:] for line in patch.split("\n") if line.startswith("+"))
+    """Added lines without file headers; in the patch of a merge, those that no parent has."""
+    added = []
+    marks = ""  # one per parent, empty outside the changed lines of a file
+    for line in patch.split("\n"):
+        if line.startswith("diff "):
+            marks = ""
+        elif line.startswith("@@"):
+            marks = "+" * (len(line) - len(line.lstrip("@")) - 1)
+        elif marks and line.startswith(marks):
+            added.append(line[len(marks):])
+    return "\n".join(added)
 
 
 def _known(folder: Path, revision: str) -> bool:

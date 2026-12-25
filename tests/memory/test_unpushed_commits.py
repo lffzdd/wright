@@ -54,6 +54,36 @@ def test_another_branch_is_read_when_it_is_the_one_pushed(repo):
     assert "other = 1" in read_unpushed(repo, Push(revisions=("--branches",))).files
 
 
+def test_what_only_the_merge_commit_adds_is_read(repo):
+    git(repo, "switch", "-qc", "other")
+    commit(repo, "old.py", "theirs = 1\n", "Other")
+    git(repo, "push", "-q", "origin", "other")
+    git(repo, "switch", "-q", "main")
+    commit(repo, "old.py", "ours = 1\n", "Main")
+    git(repo, "merge", "-q", "-s", "ours", "--no-commit", "other")
+    (repo / "old.py").write_text("ours = 1\ntheirs = 1\nresolved = 1\n", encoding="utf-8")
+    (repo / "extra.py").write_text("extra = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "Merge")
+    found = read_unpushed(repo, Push()).files
+    assert "resolved = 1" in found and "extra = 1" in found and "extra.py" in found
+    assert "theirs = 1" not in found  # published with the other branch
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_file_names_are_read_as_they_are(repo, committed):
+    git(repo, "mv", "old.py", "给小美的\t游戏.py")
+    if committed:
+        git(repo, "commit", "-qm", "Rename")
+    found = read_unpushed(repo, Push(uncommitted=not committed)).files
+    assert "给小美的\t游戏.py" in found and "old.py" not in found
+
+
+def test_an_added_line_that_looks_like_a_header_is_read(repo):
+    commit(repo, "a.sql", "++ b/secret-name\n", "Add")
+    assert "++ b/secret-name" in read_unpushed(repo, Push()).files
+
+
 def test_files_that_the_same_command_commits_are_read(repo):
     (repo / "old.py").write_text("edited = 3\n", encoding="utf-8")
     (repo / "new.py").write_text("名字 = 4\n", encoding="utf-8")
