@@ -42,6 +42,7 @@ from ..rendering.permission import (
     request_rows,
 )
 from ..rendering.tool import ICONS, call_subject, result_outcome, shorten, shown_call
+from ..rendering.wrapping import wrap_rich_text
 from .screen import Screen
 
 
@@ -106,6 +107,7 @@ class ConsoleRenderer(Renderer):
     """
 
     def __init__(self) -> None:
+        wrap_rich_text()
         # highlight=False: 关闭 Rich 对纯文本的自动高亮（数字/URL 等），
         # 避免流式输出时把部分 token 误判为可高亮对象。
         # RichJSON / Markdown 等 Renderable 有自己的高亮逻辑，不受此影响。

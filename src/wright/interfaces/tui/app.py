@@ -66,6 +66,7 @@ from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
 from ..rendering.notify import TurnNotifier
+from ..rendering.wrapping import wrap_rich_text, wrap_textual_input
 from ..session_operations import session_operations
 from ..take_out import take_out
 from ..typed_input import send_typed
@@ -169,6 +170,8 @@ class WrightTUI(App):
     ) -> None:
         """``joined`` is the open session when another process runs it. ``first`` is sent at once."""
         super().__init__()
+        wrap_rich_text()
+        wrap_textual_input()
         self._first = first
         self.rt = rt
         self.directory = directory
