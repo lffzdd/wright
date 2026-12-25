@@ -283,7 +283,8 @@ all of them.
 **CLI and TUI:**
 
 ```
-/settings                                 list keys, values and sources
+/settings                                 list what differs from the defaults, with its source
+/settings all                             list every key
 /settings set [--project] KEY VALUE       write to the user (or project) file
 /settings unset [--project] KEY           remove the key from that file
 ```

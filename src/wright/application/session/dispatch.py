@@ -34,7 +34,7 @@ from ..session_runtime.loops import (
 )
 from ..session_runtime.wake import wake_fields
 from ..settings.command import USAGE as SETTINGS_USAGE
-from ..settings.command import run_settings_command
+from ..settings.command import run_settings_command, settings_rows
 from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
 from .history_projection import (
@@ -201,7 +201,17 @@ def _cmd_event(text: str, rt: WrightRuntime) -> None:
 
 def _cmd_settings(text: str, rt: WrightRuntime) -> None:
     service = settings_service(rt.project_context.project_root)
-    _notice(rt, run_settings_command(text, service))
+    words = text.split()[1:]
+    if words not in ([], ["all"]):
+        _notice(rt, run_settings_command(text, service))
+        return
+    view = service.describe()
+    rows, paths = settings_rows(view, every=bool(words)), view["paths"]
+    _notice(
+        rt, f"Settings (new sessions use these; environment variables override the files)\n{rows}",
+        code="notice.settings.all" if words else "notice.settings" if rows else "notice.settings.none",
+        rows=rows, user=paths["user"], project=paths["project"] or "-",
+    )
 
 
 def _cmd_loop(text: str, rt: WrightRuntime) -> None:

@@ -16,9 +16,13 @@ from wright.interfaces.tui.slash import tui_help_text
 class _Notices:
     def __init__(self) -> None:
         self.notices: list[str] = []
+        self.codes: list[str] = []
+        self.params: list[dict] = []
 
     def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
         self.notices.append(text)
+        self.codes.append(code)
+        self.params.append(params or {})
 
 
 @pytest.fixture
@@ -39,13 +43,22 @@ def runtime(tmp_path, monkeypatch):
 def test_lists_every_key_with_its_source(runtime, monkeypatch):
     rt, renderer, project = runtime
     monkeypatch.setenv("OPENAI_MODEL", "env-model")
-    assert dispatch_slash("/settings", rt) is True
+    assert dispatch_slash("/settings all", rt) is True
     text = renderer.notices[-1]
     for spec in SETTING_SPECS:
         assert spec.key in text
     assert "env-model" in text and "env OPENAI_MODEL" in text
-    assert str(project_settings_path(project)) in text
-    assert "user-only" in text
+    assert renderer.params[-1]["project"] == str(project_settings_path(project))
+
+
+def test_without_a_word_only_what_somebody_set_is_listed(runtime, monkeypatch):
+    rt, renderer, _project = runtime
+    dispatch_slash("/settings", rt)
+    assert renderer.codes[-1] == "notice.settings.none"
+    monkeypatch.setenv("OPENAI_MODEL", "env-model")
+    dispatch_slash("/settings", rt)
+    assert renderer.codes[-1] == "notice.settings"
+    assert [line.split()[0] for line in renderer.params[-1]["rows"].splitlines()] == ["llm.model"]
 
 
 def test_set_and_unset_write_the_right_file(runtime):
