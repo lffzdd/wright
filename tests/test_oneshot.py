@@ -29,7 +29,7 @@ from wright.domain.prompt import SINGLE_RUN_INSTRUCTION
 from wright.infrastructure.persistence.session.codec import _serialize_session
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.runtime.sandbox import sandbox_status
-from wright.interfaces import oneshot, run_report
+from wright.interfaces import oneshot
 from wright.interfaces.cli.args import parse_cli_args
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.oneshot import ProgressLines, run_once
@@ -111,17 +111,31 @@ def test_the_agent_knows_that_the_run_ends_with_its_answer(once):
     assert SINGLE_RUN_INSTRUCTION in systems[0]
 
 
-def test_a_renamed_file_is_reported_once(tmp_path, monkeypatch):
-    rows = [
-        {"path": "old.txt", "additions": 0, "deletions": 0, "new_path": "new.txt"},
-        {"path": "new.txt", "additions": 0, "deletions": 0, "old_path": "old.txt"},
-        {"path": "other.txt", "additions": 2, "deletions": 1},
+@posix_only
+def test_a_renamed_file_is_reported_once(once):
+    (once.workspace / "old.txt").write_text("one\ntwo\n")
+    move = {"name": "shell", "arguments": {"command": "mv old.txt new.txt; echo three > other.txt"}}
+    _code, out, _err, _model = once(
+        "-p", "rename it", "--output", "json", "--permission-mode", "bypass",
+        replies=[response(calls=[move]), response(content="renamed")],
+    )
+    assert json.loads(out)["changes"] == [
+        {"path": "new.txt", "additions": 0, "deletions": 0, "renamed_from": "old.txt"},
+        {"path": "other.txt", "additions": 1, "deletions": 0},
     ]
-    monkeypatch.setattr(run_report.SessionChangeJournal, "projection", lambda _self: {"changes": rows})
-    report = run_report.report_runs(Session.create("root", tmp_path), [], [], {})
-    assert report["changes"] == [
-        {"path": "new.txt", "additions": 0, "deletions": 0, "renamed_from": "old.txt"}, rows[2],
-    ]
+
+
+def test_a_continued_session_reports_only_what_this_run_changed(once):
+    def run(*options, replies):
+        _code, out, _err, _model = once("-p", "go", "--output", "json", "--permission-mode", "acceptEdits", *options, replies=replies)
+        return json.loads(out)
+
+    first = run(replies=[response(calls=[WRITE]), response(content="written")])
+    follow = ("--resume", first["session_id"])
+    assert run(*follow, replies=[response(content="only an answer")])["changes"] == []
+    more = {"name": "edit", "arguments": {"file": "a.txt", "old_text": "hi\n", "new_text": "hi\nyou\n"}}
+    third = run(*follow, replies=[response(calls=[more]), response(content="edited")])
+    assert third["changes"] == [{"path": "a.txt", "additions": 1, "deletions": 0}]
 
 
 def test_json_output_describes_the_run_and_permitted_edits_happen(once):

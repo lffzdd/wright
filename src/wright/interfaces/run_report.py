@@ -8,8 +8,13 @@ from ..application.workspace.journal import SessionChangeJournal
 from .i18n import failure_text
 
 
-def report_runs(state: Any, runs: list[Any], turns: list[Any], usage: dict[str, Any]) -> dict[str, Any]:
-    """The last of ``runs`` decides the outcome; ``turns`` are the model replies they consist of."""
+def report_runs(
+    state: Any, runs: list[Any], turns: list[Any], usage: dict[str, Any], *, since: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    """The last of ``runs`` decides the outcome; ``turns`` are the model replies they consist of.
+
+    ``since`` is what the change journal had recorded before them.
+    """
     last = runs[-1] if runs else None
     return {
         "status": last.status if last else "failed",
@@ -21,18 +26,21 @@ def report_runs(state: Any, runs: list[Any], turns: list[Any], usage: dict[str, 
         "model": state.model_name,
         "steps": sum(len(run.step_ids) for run in runs),
         "usage": usage,
-        "changes": changed_files(state),
+        "changes": changed_files(state, runs, since=since),
     }
 
 
-def changed_files(state: Any) -> list[dict[str, Any]]:
-    """The changed files; a renamed one is listed once, under its new name."""
+def changed_files(state: Any, runs: list[Any], *, since: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """The files these runs and their subagents changed; a renamed one is listed once, under its new name."""
+    run_ids = {run.run_id for run in runs}
+    # What a subagent changes is recorded under the call that started it.
+    calls = {call_id for call_id, record in state.tool_executions.items() if record.run_id in run_ids}
     return [
         {
             "path": change["path"], "additions": change["additions"], "deletions": change["deletions"],
             **({"renamed_from": change["old_path"]} if change.get("old_path") else {}),
         }
-        for change in SessionChangeJournal(state).projection()["changes"] if not change.get("new_path")
+        for change in SessionChangeJournal(state).changes_by(calls, since=since) if not change.get("new_path")
     ]
 
 

@@ -19,6 +19,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+from collections.abc import Container, Mapping
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -146,10 +147,11 @@ class SessionChangeJournal:
         with self._lock:
             self.ensure_baseline()
             captured = _Capture(self._snapshot())
-            captured.recorded = self._recorded_calls()
+            captured.recorded = self.recorded_calls()
             return captured
 
-    def _recorded_calls(self) -> dict[str, int]:
+    def recorded_calls(self) -> dict[str, int]:
+        """How many calls changed each file so far."""
         return {path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()}
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
@@ -167,7 +169,7 @@ class SessionChangeJournal:
             # One look at the files for both: the command writes on, and nothing may fall between two.
             now = self.capture()
             self._apply_delta(before, now, call_id=call_id, tool_name="shell")
-            now.recorded = self._recorded_calls()
+            now.recorded = self.recorded_calls()
             self._held[command_id] = {"before": now, "call_id": call_id}
 
     def finish_held(self, command_id: str) -> None:
@@ -255,6 +257,34 @@ class SessionChangeJournal:
                 "semantics": {"accept": "mark a task edit as reviewed; the bytes are already on disk",
                               "revert": "restore bytes from before this task first changed the file"},
             }
+
+    def changes_by(self, call_ids: Container[str], *, since: Mapping[str, int] | None = None) -> list[dict[str, Any]]:
+        """What only these calls did to each file, whatever the session did before or after them.
+
+        ``since`` is an earlier ``recorded_calls``. It leaves out older calls of the
+        same id: some providers number calls per reply.
+        """
+        since = since or {}
+        changes: list[dict[str, Any]] = []
+        with self._lock:
+            for path, raw in sorted((self._load().get("heads") or {}).items()):
+                calls = [
+                    call for call in (raw.get("calls") or [])[since.get(path, 0):]
+                    if call.get("call_id") in call_ids and "before_exists" in call
+                ]
+                if not calls or _call_token(calls[0], "before") == _call_token(calls[-1], "after"):
+                    continue
+                first, last = calls[0], calls[-1]
+                row = {
+                    **raw, "path": path, "calls": calls,
+                    "kind": "add" if not first["before_exists"] else "delete" if not last["after_exists"] else "modify",
+                    **{f"before_{key}": first.get(f"before_{key}") for key in ("sha256", "mode", "exists")},
+                    **{f"after_{key}": last.get(f"after_{key}") for key in ("sha256", "mode", "exists")},
+                }
+                details = self._patch_details(path, row)
+                changes.append({**row, "additions": details["additions"], "deletions": details["deletions"]})
+        _annotate_renames(changes)
+        return changes
 
     def patch(self, path: str) -> dict[str, Any]:
         # The diff reads immutable journal blobs, so a later symlink or missing

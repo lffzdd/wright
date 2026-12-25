@@ -15,7 +15,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -28,6 +28,7 @@ from ..application.session.service import SessionServiceError
 from ..application.session_runtime.errors import SessionClosedError
 from ..application.session_runtime.events import notice_display, notice_text
 from ..application.tool_execution.validation import schema_problem
+from ..application.workspace.journal import SessionChangeJournal
 from ..application.workspace.modes import plan_ready
 from ..common.errors import coded, error_display
 from ..domain.policy.verifier import submitted_result
@@ -208,7 +209,7 @@ def _run_once(args: argparse.Namespace) -> int:
     workspace = Path(config.workspace or Path.cwd())
     hub = RefusingHub()
     started = time.monotonic()
-    directory = opened = None
+    directory = opened = changes = None
     planned = False
     try:
         directory = SessionDirectory(
@@ -224,7 +225,10 @@ def _run_once(args: argparse.Namespace) -> int:
         )
         if unknown := unknown_session_command(prompt, opened.service):
             raise SystemExit(t("cli.once.unknown", command=unknown))
-        result = _run_in_open_session(opened, message, args) if opened.attached else _run(opened, message, args, hub)
+        if opened.attached:
+            result = _run_in_open_session(opened, message, args)
+        else:
+            result, changes = _run(opened, message, args, hub)
         planned = not opened.attached and result["status"] == "completed" and (
             args.permission_mode == "plan" or plan_ready(opened.runtime.session_state)
         )
@@ -235,9 +239,9 @@ def _run_once(args: argparse.Namespace) -> int:
     finally:
         if directory is not None:
             directory.shutdown()
-    if opened is not None and not opened.attached and "changes" in result:
+    if changes is not None:
         # Commands that still ran have only now ended, and what they wrote is recorded then.
-        result["changes"] = changed_files(opened.runtime.session_state)
+        result["changes"] = changes()
     result.setdefault("unfinished", [])
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)
@@ -261,7 +265,10 @@ def _result_schema(text: str | None) -> dict[str, Any] | None:
     return schema
 
 
-def _run(opened: Any, message: FirstMessage, args: argparse.Namespace, hub: RefusingHub) -> dict[str, Any]:
+def _run(
+    opened: Any, message: FirstMessage, args: argparse.Namespace, hub: RefusingHub,
+) -> tuple[dict[str, Any], Callable[[], list[dict[str, Any]]]]:
+    """The report, and what gives its changed files once every command has ended."""
     service, state = opened.service, opened.runtime.session_state
     if args.max_steps:
         state.max_steps = args.max_steps
@@ -276,6 +283,7 @@ def _run(opened: Any, message: FirstMessage, args: argparse.Namespace, hub: Refu
     earlier, turns_before = set(state.runs), len(state.turns)
     calls_before = frozenset(state.tool_executions)
     usage_before = vars(state.session_usage())
+    recorded_before = SessionChangeJournal(state).recorded_calls()
     command_id = uuid4().hex
     others = _OtherTurns(state, command_id)
     service.publisher.add_listener(others)
@@ -293,13 +301,13 @@ def _run(opened: Any, message: FirstMessage, args: argparse.Namespace, hub: Refu
         if run_id not in earlier and not run.parent_run_id and (others.runs is None or run_id in others.runs)
     ]
     usage = {name: value - usage_before[name] for name, value in vars(state.session_usage()).items()}
-    result = report_runs(state, runs, state.turns[turns_before:others.turns], usage)
+    result = report_runs(state, runs, state.turns[turns_before:others.turns], usage, since=recorded_before)
     result["unfinished"] = unfinished
     if interrupted:
         result["status"] = "cancelled"
     if args.json_schema is not None:
         _add_result(result, submitted_result(state, calls_before))
-    return result
+    return result, partial(changed_files, state, runs, since=recorded_before)
 
 
 def _add_result(result: dict[str, Any], data: dict[str, Any] | None) -> None:
