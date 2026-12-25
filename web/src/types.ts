@@ -417,6 +417,8 @@ export type ReviewChange = {
   can_revert?: boolean;
   reason?: string;
   committed?: boolean;
+  /** The tool calls that changed it, oldest first. */
+  calls?: { tool_name?: string }[];
 };
 
 export type GitChangeScope = "working" | "unstaged" | "staged";
