@@ -55,11 +55,16 @@ export function MenuPopover({
     const frame = window.requestAnimationFrame(() => setShown(true));
     return () => { window.cancelAnimationFrame(frame); setShown(false); };
   }, [position]);
+  // Until it has its place it is hidden, and what is hidden cannot take the focus.
+  const placed = position !== null;
   useEffect(() => {
+    if (!placed) return;
     const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-checked="true"]:not(:disabled)')
       ?? ref.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
     first?.focus({ preventScroll: true });
     first?.scrollIntoView?.({ block: "nearest" });
+  }, [placed]);
+  useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!ref.current?.contains(target) && !anchorRef?.current?.contains(target)) onClose(false);

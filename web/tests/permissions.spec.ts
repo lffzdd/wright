@@ -147,3 +147,16 @@ for (const locale of ["en", "zh-CN"]) {
     await expect.poll(() => page.evaluate(() => (window as unknown as { decisions: Array<{ answer: string }> }).decisions[0]?.answer)).toBe("allow_once");
   });
 }
+
+test("an opened menu takes the keyboard, and Escape closes it and gives the focus back", async ({ page }) => {
+  await permissionPage(page, "policy");
+  const trigger = page.locator(".composer .select-permissions");
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitemradio").nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
