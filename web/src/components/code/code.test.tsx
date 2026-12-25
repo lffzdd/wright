@@ -250,3 +250,11 @@ it("highlights and opens only server-verified files and requests resolution for 
   expect(openFile).toHaveBeenCalledTimes(countBefore);
   expect(container.querySelector('[data-file-path="v1.2.3"]')).toBeNull();
 });
+
+it("opens web links beside the console, while other links stay in it", () => {
+  render(<MarkdownContent content={"[docs](https://example.com/a) and [part](#part)"} />);
+  const link = screen.getByRole("link", { name: "docs" });
+  expect(link.getAttribute("target")).toBe("_blank");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(screen.getByRole("link", { name: "part" }).getAttribute("target")).toBeNull();
+});

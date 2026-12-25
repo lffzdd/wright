@@ -33,13 +33,19 @@ markdownRenderer.codespan = function (token) {
   );
 };
 
+/** A web address opens beside the console: following it here would leave the conversation. */
+markdownRenderer.link = function (token) {
+  const html = baseRenderer.link.call(this, token);
+  return /^https?:/i.test(token.href) ? html.replace(/^<a /, '<a target="_blank" rel="noopener noreferrer" ') : html;
+};
+
 const ALLOWED_URI_REGEXP = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i;
 
 function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP,
-    ADD_ATTR: ["data-file-path", "data-file-line"],
+    ADD_ATTR: ["data-file-path", "data-file-line", "target"],
     FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "input", "button", "script"],
     FORBID_ATTR: ["style"],
   });
