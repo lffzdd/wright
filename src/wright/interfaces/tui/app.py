@@ -309,6 +309,10 @@ class WrightTUI(App):
         # The messages of this session come first; behind them, those of the project's other sessions.
         others = [prompt.text for prompt in past.entries() if prompt.text not in here] if past is not None else []
         self.query_one("#composer", MultilineComposer).set_history([*others, *here])
+        if not (history or active or queued or session.turns or self.rt.resumed or self._first):
+            project = Path(getattr(session, "workspace_dir", None) or Path.cwd()).name
+            transcript.mount(Static(t("tui.welcome", project=project), classes="welcome", markup=False))
+            return
         if history or active:
             for item in history:
                 turn_id = str(item.get("turn_id") or "")

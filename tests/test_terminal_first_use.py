@@ -411,6 +411,14 @@ async def test_enter_in_the_command_menu_uses_the_highlighted_command(tui):
 
 
 @pytest.mark.anyio
+async def test_an_empty_session_says_what_can_be_asked(tui):
+    app, _service = tui
+    async with app.run_test(size=(100, 30)) as pilot:
+        await pilot.pause()
+        assert "Say what you want done" in _screen(app)
+
+
+@pytest.mark.anyio
 async def test_a_mistyped_command_is_not_sent_to_the_model(tui):
     app, service = tui
     async with app.run_test() as pilot:

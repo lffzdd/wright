@@ -164,6 +164,12 @@ Screen {
     padding: 0 1 1 1;
 }
 
+.welcome {
+    height: auto;
+    color: #94a2b3;
+    margin: 0 0 1 0;
+}
+
 .system {
     color: #94a2b3;
     border-left: solid #354456;
