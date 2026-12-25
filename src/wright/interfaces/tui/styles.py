@@ -302,6 +302,7 @@ ChoiceButton {
 ChoiceButton:focus {
     background: #2b4059;
     color: #f0f0f0;
+    text-style: bold;
 }
 
 ChoiceButton.deny {
