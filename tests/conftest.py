@@ -44,6 +44,7 @@ def isolated_temporary_folders(tmp_path_factory, monkeypatch):
 
     root = tmp_path_factory.getbasetemp().resolve()
     monkeypatch.setattr(temp_files, "_parent", lambda: root)
+    monkeypatch.setenv("TMPDIR", str(root))  # for a Wright that the test starts
 
 
 @pytest.fixture(autouse=True)

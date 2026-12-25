@@ -7,7 +7,6 @@ and deletes logs on close. Session records stay free of handles and callbacks.
 
 from __future__ import annotations
 
-import os
 import shutil
 import threading
 import time
@@ -15,6 +14,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
+from pathlib import Path
 
 from ...common.constants import MAX_TOOL_WAIT_SECONDS
 from ...core.local_ports import port_in_use, port_open_to_network, port_serves
@@ -100,11 +100,17 @@ class CommandExecution:
         self._hard_timeout = hard_timeout
         self._live: dict[str, _LiveCommand] = {}
         self._lock = threading.RLock()
-        self._log_dir = private_directory(f"wright-cmd-{session.session_id}-")
-        os.chmod(self._log_dir, 0o700)
+        self._log_dir: Path | None = None
         self._closed = False
         self._coordinator = None
         self._background_leases: dict[str, str] = {}
+
+    def _logs(self) -> Path:
+        """Made for the first command: most sessions and subagents that are opened run none."""
+        with self._lock:
+            if self._log_dir is None:
+                self._log_dir = private_directory(f"wright-cmd-{self._session.session_id}-")
+            return self._log_dir
 
     def execute(self, *, execution, **options) -> CommandOutcome:
         try:
@@ -171,7 +177,7 @@ class CommandExecution:
             run_id=run_id,
         )
         log = CommandOutputLog(
-            self._log_dir, command_id, max_bytes=self._max_output_bytes
+            self._logs(), command_id, max_bytes=self._max_output_bytes
         )
         live = _LiveCommand(
             process, log, threading.Event(), ports=ports, search_text=getattr(execution, "search_text", None),
@@ -575,7 +581,8 @@ class CommandExecution:
             live.log.discard()
         with self._lock:
             self._live.clear()
-        shutil.rmtree(self._log_dir, ignore_errors=True)
+            if self._log_dir is not None:
+                shutil.rmtree(self._log_dir, ignore_errors=True)
         return tuple(terminated)
 
     def attach_directory(self, coordinator) -> None:

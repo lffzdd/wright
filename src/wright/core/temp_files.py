@@ -14,16 +14,19 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import stat
 import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
+from .remove_tree import remove_tree
+
 _UNUSED_SECONDS = 7 * 24 * 3600
-_LEFT_BEHIND_SECONDS = 30 * 24 * 3600
+# Windows does not tell which process still runs, and one may run for long.
+_LEFT_BEHIND_SECONDS = (30 if sys.platform == "win32" else 1) * 24 * 3600
 _DARWIN_USER_TEMP_DIR = 65537  # _CS_DARWIN_USER_TEMP_DIR, which Python has no name for
 _lock = threading.Lock()
 _fallbacks: dict[Path, Path] = {}
@@ -93,8 +96,9 @@ def temp_base() -> Path:
 def private_directory(prefix: str) -> Path:
     """A new directory for Wright's own files."""
     parent = temp_base() / "run"
-    if not _make_private(parent):
-        raise OSError(f"{parent} is not a private directory")
+    for folder in (parent, parent := parent / str(os.getpid())):
+        if not _make_private(folder):
+            raise OSError(f"{folder} is not a private directory")
     return Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
 
 
@@ -114,16 +118,32 @@ def session_temp(session_id: str) -> Path:
 
 
 def delete_session_temp(session_id: str) -> None:
-    shutil.rmtree(temp_base() / "sessions" / _folder_name(session_id), ignore_errors=True)
+    remove_tree(temp_base() / "sessions" / _folder_name(session_id))
 
 
 def prune_session_temps(*, keep: str = "") -> None:
-    """Remove folders of sessions that nobody used for a week, and what a killed Wright left behind."""
-    _prune("sessions", _UNUSED_SECONDS, _folder_name(keep))
-    _prune("run", _LEFT_BEHIND_SECONDS)
+    """Remove folders of sessions that nobody used for a week, and what a killed Wright left behind.
+
+    That includes the text of its commands, which may hold secrets.
+    """
+    kept = _folder_name(keep)
+    _prune("sessions", _UNUSED_SECONDS, lambda name: name == kept)
+    _prune("run", _LEFT_BEHIND_SECONDS, _runs)
 
 
-def _prune(name: str, seconds: int, kept: str = "") -> None:
+def _runs(process: str) -> bool:
+    if not process.isdigit() or sys.platform == "win32":  # there, asking with a signal would end it
+        return False
+    try:
+        os.kill(int(process), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        return True
+    return True
+
+
+def _prune(name: str, seconds: int, needed: Callable[[str], bool]) -> None:
     limit = time.time() - seconds
     try:
         entries = list((temp_base() / name).iterdir())
@@ -131,11 +151,11 @@ def _prune(name: str, seconds: int, kept: str = "") -> None:
         return
     for path in entries:
         try:
-            unused = path.name != kept and path.lstat().st_mtime < limit
+            unused = path.lstat().st_mtime < limit and not needed(path.name)
         except OSError:
             continue
         if unused:
-            shutil.rmtree(path, ignore_errors=True)
+            remove_tree(path)
 
 
 __all__ = ["delete_session_temp", "private_directory", "prune_session_temps", "session_temp", "shared_temp", "temp_base"]

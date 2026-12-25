@@ -78,3 +78,13 @@ def test_a_pipe_nobody_closes_does_not_hold_the_result(run):
     outcome = run([b"done\n"])
     assert outcome.ok and outcome.data["output"] == "done\n"
     assert time.monotonic() - started < 3
+
+
+def test_a_session_that_runs_no_command_leaves_no_folder(tmp_path):
+    from wright.core.temp_files import temp_base
+
+    before = set(temp_base().rglob("wright-cmd-*"))
+    session = Session.create("goal", tmp_path)
+    commands = CommandExecution(session, bind_identity(session))
+    assert set(temp_base().rglob("wright-cmd-*")) == before
+    commands.close()

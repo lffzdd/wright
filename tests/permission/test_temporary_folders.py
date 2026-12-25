@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -188,9 +189,35 @@ def test_programs_can_put_a_socket_in_the_session_folder(monkeypatch):
     assert temp_files._parent() == Path.home().resolve()  # a place the user chose stays
 
 
-def test_what_a_killed_wright_left_behind_goes_after_a_month():
-    left, recent = temp_files.private_directory("wright-cmd-"), temp_files.private_directory("wright-cmd-")
-    for path, days in ((left, 31), (recent, 8)):
-        os.utime(path, (time.time() - days * 86400,) * 2)
+@posix
+def test_what_a_killed_wright_left_behind_goes_after_a_day(monkeypatch):
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    mine = temp_files.private_directory("wright-command-")
+    monkeypatch.setattr(temp_files.os, "getpid", lambda: ended.pid)
+    left = temp_files.private_directory("wright-command-")
+    (left / "command.sh").write_text("curl -H 'Authorization: secret'")
     temp_files.prune_session_temps()
-    assert not left.exists() and recent.exists()
+    assert left.exists() and mine.exists()
+    for path in (left, mine):
+        os.utime(path.parent, (time.time() - 2 * 86400,) * 2)
+    temp_files.prune_session_temps()
+    assert not left.exists() and mine.exists()
+
+
+@posix
+@pytest.mark.parametrize("how", ["deleted", "unused"])
+def test_a_folder_with_read_only_files_goes_too(how):
+    """Go makes the folders of the modules it downloads read-only."""
+    own = temp_files.session_temp("s1")
+    module = own / "go" / "mod" / "example.org"
+    module.mkdir(parents=True)
+    (module / "go.mod").write_text("module example.org")
+    module.chmod(0o500)
+    module.parent.chmod(0o500)
+    if how == "deleted":
+        temp_files.delete_session_temp("s1")
+    else:
+        os.utime(own, (0, 0))
+        temp_files.prune_session_temps()
+    assert not own.exists()
