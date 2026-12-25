@@ -174,7 +174,6 @@ button.ctx-item { cursor: pointer; }
 .mcp-row.connected .status-dot { background: var(--ok); }
 .mcp-row.auth_required .status-dot, .mcp-row.disconnected .status-dot { background: var(--warning); }
 .mcp-row.failed .status-dot { background: var(--danger); }
-.mcp-row .switch[aria-checked="true"] { background: var(--ok); }
 .mcp-row .mono { font: var(--text-xs) var(--font-mono); }
 .mcp-row-body { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 
