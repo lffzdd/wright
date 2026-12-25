@@ -278,6 +278,7 @@ class ResumeModal(ModalScreen[str | None]):
                     goal = str(session.get("user_goal") or t("cli.no_goal")).replace("\n", " ")
                     label = f"{str(session.get('saved_at') or '')[:16].replace('T', ' ')}  {goal}".strip()
                     yield ChoiceButton(Content(label), id=f"session-{index}", compact=True)
+            yield Static(t("tui.ask.hint"), classes="dialog-hint", markup=False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         ident = event.button.id or ""
@@ -356,6 +357,7 @@ class RewindModal(ModalScreen[int | None]):
             with VerticalScroll(classes="dialog-options", can_focus=False):
                 for point in reversed(self.points):
                     yield ChoiceButton(Content(rewind_point_line(point)), id=f"point-{point['number']}", compact=True)
+            yield Static(t("tui.ask.hint"), classes="dialog-hint", markup=False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(int((event.button.id or "").removeprefix("point-")))
@@ -390,6 +392,7 @@ class RewindFilesModal(ModalScreen[str | None]):
                 yield ChoiceButton(t("tui.rewind.both"), id="files", compact=True)
                 yield ChoiceButton(t("tui.rewind.chat"), id="chat", compact=True)
                 yield ChoiceButton(t("tui.rewind.cancel"), id="cancel", compact=True, classes="deny")
+            yield Static(t("tui.ask.hint"), classes="dialog-hint", markup=False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id if event.button.id in {"files", "chat"} else None)
@@ -421,8 +424,9 @@ class ModelModal(ModalScreen[str | None]):
             if self.models:
                 with VerticalScroll(classes="dialog-options", can_focus=False):
                     for index, model in enumerate(self.models):
-                        yield ChoiceButton(Content(model), id=f"model-{index}", compact=True)
+                        yield ChoiceButton(Content(f"{model} ✓" if model == self.current else model), id=f"model-{index}", compact=True)
             yield Input(placeholder=t("tui.model.placeholder" if self.models else "tui.model.none"), id="model-input")
+            yield Static(t("tui.ask.hint"), classes="dialog-hint", markup=False)
 
     def on_mount(self) -> None:
         # The list is the common way; the field is for a model it does not name.
