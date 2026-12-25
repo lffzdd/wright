@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ...core.git import git_command
+from ...core.git import git_command, reading_config_once
 from ...core.temp_files import temp_base
 from ...domain.model.workspace.project import ProjectContext
 from .change_lock import change_operation, workspace_change_lock
@@ -64,13 +64,14 @@ def _scope(value: str) -> str:
     return value
 
 
-def _is_git(root: Path) -> bool:
+def _prefix(root: Path) -> str | None:
+    """Where ``root`` lies in its checkout, ``""`` at the top; ``None`` when it is not in one."""
     if not root.is_dir():
         raise DiffError("the execution directory is no longer available")
-    return (
-        _run(root, "rev-parse", "--is-inside-work-tree", allowed=(0, 128)).strip()
-        == b"true"
-    )
+    inside, _, rest = _run(
+        root, "rev-parse", "--is-inside-work-tree", "--show-prefix", allowed=(0, 128)
+    ).partition(b"\n")
+    return rest.removesuffix(b"\n").decode("utf-8", "surrogateescape") if inside == b"true" else None
 
 
 def _head(root: Path) -> str:
@@ -106,8 +107,7 @@ def _safe(root: Path, path: str) -> Path:
     return target
 
 
-def _status_rows(root: Path) -> list[dict[str, Any]]:
-    prefix = _run(root, "rev-parse", "--show-prefix").decode().strip()
+def _status_rows(root: Path, prefix: str) -> list[dict[str, Any]]:
     parts = (
         _run(root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
         .decode("utf-8", "surrogateescape")
@@ -223,9 +223,8 @@ class _Batch:
     diffs: dict[str, bytes] = field(default_factory=dict)
 
     @classmethod
-    def load(cls, root: Path, rows: list[dict] = (), scope: str = "working") -> _Batch:
-        prefix = _run(root, "rev-parse", "--show-prefix").decode().strip()
-        batch = cls(prefix, _base(root))
+    def load(cls, root: Path, rows: list[dict], scope: str, prefix: str, base: str) -> _Batch:
+        batch = cls(prefix, base)
         batch.sizes = _object_sizes(
             root, [name for row in rows for name in batch.object_names(row, scope)]
         )
@@ -387,9 +386,8 @@ def _combined_diffs(root: Path, scope: str, base: str, rows: list[dict]) -> dict
     return diffs
 
 
-def _patch_data(root: Path, row: dict, scope: str, batch: _Batch | None = None) -> dict:
+def _patch_data(root: Path, row: dict, scope: str, batch: _Batch) -> dict:
     path = row["path"]
-    batch = batch or _Batch.load(root, [row], scope)
     target, size, binary, truncated = _measure(root, row, scope, batch)
     raw = b""
     if row.get("untracked"):
@@ -440,9 +438,16 @@ def _patch_data(root: Path, row: dict, scope: str, batch: _Batch | None = None) 
 
 
 def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, Any]:
+    with reading_config_once():
+        return _listing(context, scope)[0]
+
+
+def _listing(context: ProjectContext, scope: str, wanted: str | None = None) -> tuple[dict[str, Any], str | None]:
+    """The changes, and the patch of the ``wanted`` path. Then the files must hold still while it is read."""
     scope = _scope(scope)
     root = context.execution_root
-    if not _is_git(root):
+    prefix = _prefix(root)
+    if prefix is None:
         return {
             "scope": scope,
             "environment": context.environment,
@@ -451,8 +456,9 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
             "changes": [],
             "git": False,
             "revision": "",
-        }
-    status = _status_rows(root)
+        }, None
+    status = _status_rows(root, prefix)
+    before = _fingerprint(root, status) if wanted is not None else ""
     base = _base(root)
     rows = _diff_rows(root, scope, base)
     status_map = {row["path"]: row for row in status}
@@ -465,7 +471,7 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
         {**status_map.get(original["path"], {}), **original}
         for original in sorted(rows, key=lambda item: item["path"])
     ]
-    batch = _Batch.load(root, merged, scope)
+    batch = _Batch.load(root, merged, scope, prefix, base)
     diffable = []
     for row in merged:
         try:
@@ -475,6 +481,7 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
             pass  # reported for the row below
     batch.diffs = _combined_diffs(root, scope, batch.base, diffable)
     changes = []
+    wanted_patch = None
     for row in merged:
         try:
             metadata = _patch_data(root, row, scope, batch)
@@ -490,6 +497,10 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
             }
             error = str(exc)
         patch = metadata.pop("patch")
+        if row["path"] == wanted:
+            if error:
+                raise DiffError(error)
+            wanted_patch = patch
         target = root / row["path"]
         if not error and target.is_file() and target.stat().st_nlink > 1:
             error = "Hard-linked files do not support safe changes from this view."
@@ -523,8 +534,11 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
             and not row.get("untracked"),
         }
         changes.append(row)
+    after = _fingerprint(root, status)
+    if wanted is not None and before != after:
+        raise ChangeConflict("files changed while loading the diff; refresh and retry")
     revision = hashlib.sha256(
-        (scope + _fingerprint(root, status) + json.dumps(rows, sort_keys=True)).encode(
+        (scope + after + json.dumps(rows, sort_keys=True)).encode(
             "utf-8", "surrogateescape"
         )
     ).hexdigest()
@@ -536,21 +550,19 @@ def list_changes(context: ProjectContext, scope: str = "working") -> dict[str, A
         "git": True,
         "changes": changes,
         "revision": revision,
-    }
+    }, wanted_patch
 
 
 def change_patch(
     context: ProjectContext, path: str, scope: str = "working"
 ) -> dict[str, Any]:
     _safe(context.execution_root, path)
-    view = list_changes(context, scope)
+    with reading_config_once():
+        view, patch = _listing(context, scope, path)
     row = next((row for row in view["changes"] if row["path"] == path), None)
-    if row is None:
+    if row is None or patch is None:
         raise DiffError("path is not an active change in this scope")
-    data = _patch_data(context.execution_root, row, scope)
-    if list_changes(context, scope)["revision"] != view["revision"]:
-        raise ChangeConflict("files changed while loading the diff; refresh and retry")
-    return {**row, **data, "revision": view["revision"], "scope": scope}
+    return {**row, "patch": patch, "revision": view["revision"], "scope": scope}
 
 
 def _hunk_patch(patch: str, index: int) -> bytes:
@@ -662,7 +674,7 @@ def apply_action(
         raise ChangeConflict("refresh changes before applying an action")
     if action in {"discard", "commit"} and not confirm:
         raise DiffError("confirmation is required")
-    with workspace_change_lock(root):
+    with workspace_change_lock(root), reading_config_once():
         view = list_changes(context, scope)
         if not view["git"]:
             raise DiffError("Git actions require a Git repository")
@@ -675,7 +687,7 @@ def apply_action(
                 raise DiffError("enter a commit message in the staged view")
             if not view["changes"]:
                 raise DiffError("there are no staged changes to commit")
-            if any(row.get("conflicted") for row in _status_rows(root)):
+            if any(row.get("conflicted") for row in _status_rows(root, _prefix(root) or "")):
                 raise DiffError("resolve merge conflicts before committing")
             _check_commit_scope(root)
             with _index_transaction(root, reserve=True) as run:
@@ -736,7 +748,7 @@ def apply_action(
                         "files changed before this action; refresh and retry"
                     )
                 if action == "discard":
-                    _discard_selected(root, scope, rows, run, backups, written, hunk)
+                    _discard_selected(root, context, scope, rows, run, backups, written, hunk)
                 else:
                     _apply_selected(
                         root,
@@ -776,7 +788,7 @@ def _apply_selected(
     root, context, run, rows, all_paths, action, scope, hunk, expected_revision
 ):
     if hunk is not None:
-        data = _hunk_patch(_patch_data(root, rows[0], scope)["patch"], hunk)
+        data = _hunk_patch(change_patch(context, rows[0]["path"], scope)["patch"], hunk)
         flags = ["--cached"]
         if action == "unstage":
             flags.append("--reverse")
@@ -839,7 +851,7 @@ def _reverse_hunk(scratch: Path, target: Path, patch: bytes) -> bytes:
     return apply().replace(b"\n", b"\r\n")
 
 
-def _discard_selected(root, scope, rows, run, backups, written, hunk):
+def _discard_selected(root, context, scope, rows, run, backups, written, hunk):
     desired = {}
     for path, original in backups.items():
         if _disk_state(_safe(root, path)) != original:
@@ -857,7 +869,7 @@ def _discard_selected(root, scope, rows, run, backups, written, hunk):
             target = scratch / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(original[0])
-            data = _hunk_patch(_patch_data(root, rows[0], scope)["patch"], hunk)
+            data = _hunk_patch(change_patch(context, path, scope)["patch"], hunk)
             desired[path] = (_reverse_hunk(scratch, target, data), original[1])
     if scope == "working":
         tracked = list(
