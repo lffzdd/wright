@@ -180,6 +180,7 @@ def grep_files(
         limit = ""
         incomplete = False
         total_chars = 0
+        shown_from = 0  # the column the last excerpt was cut around
         skips = SearchSkips()
         backend = _backend(runtime)
         deadline = time.monotonic() + SEARCH_SECONDS
@@ -213,7 +214,13 @@ def grep_files(
                 if hits >= max_results and (match.is_match or last is None or match.path != last.path or match.line != last.line + 1):
                     limit = f"Stopped after the first {_count(hits, 'match', 'matches')}"
                     break
-                text = around(match.text, match.column, MAX_GREP_LINE_CHARS)
+                if (
+                    last is not None and match.is_match and last.is_match and (match.path, match.line) == (last.path, last.line)
+                    and match.column < shown_from + MAX_GREP_LINE_CHARS // 2
+                ):
+                    text = last.text  # the excerpt before shows this match as well
+                else:
+                    text, shown_from = around(match.text, match.column, MAX_GREP_LINE_CHARS), match.column
                 total_chars += len(text)
                 if total_chars > room:
                     limit = f"Stopped after {_count(hits, 'match', 'matches')}, at the limit of {room:,} characters"
@@ -240,9 +247,15 @@ def grep_files(
                 {"path": name, "count": len(in_files[path])}
                 for path, name in zip(paths, backend.display_paths(paths), strict=True) if name is not None
             ]
-            if len(matches) > max_results:
-                limit = f"{len(matches):,} files match; only the first {max_results:,} are listed"
-                matches = matches[:max_results]
+            fitting = 0
+            for item in matches[:max_results]:
+                total_chars += len(files_with_counts([item])) + 1
+                if total_chars > room:
+                    break
+                fitting += 1
+            if len(matches) > fitting:
+                limit = f"{len(matches):,} files match; only the first {fitting:,} are listed"
+                matches = matches[:fitting]
             as_text = {"matches": files_with_counts(matches)} if matches else {}
         else:
             named = [

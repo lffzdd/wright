@@ -26,15 +26,16 @@ def with_paths_as_text(data: dict[str, Any], key: str) -> dict[str, Any]:
 def lines_by_file(places: Iterable[tuple[str, int, str, bool]]) -> str:
     """As ripgrep prints them: the path once, then ``line: text`` for each match and ``line- text`` for a line near one."""
     lines: list[str] = []
-    path = last = None
+    path: str | None = None
+    last: tuple[int, str] | None = None
     for name, line, text, is_match in places:
         if name != path:
             path, last = name, None
             lines.append(name)
-        # Two hits in one line differ only in the column.
-        if line != last:
+        # Two hits in one line differ only in the column, unless they are far apart in a long one.
+        if (line, text) != last:
             lines.append(f"{line}{':' if is_match else '-'} {text}")
-        last = line
+        last = (line, text)
     return "\n".join(lines)
 
 

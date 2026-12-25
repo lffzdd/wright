@@ -68,3 +68,21 @@ def test_empty_fields_are_left_out_for_the_model_only():
     result = ToolResult.success("done")
     assert result.to_model_dict() == {"ok": True, "data": "done"}
     assert result.to_dict()["artifacts"] == []
+
+
+def test_far_apart_matches_in_one_long_line_are_both_shown(tmp_path, runtime):
+    (tmp_path / "bundle.js").write_text("FIRST_HIT;" + "a" * 1_000 + ";SECOND_HIT;x;SECOND_HIT\n")
+    seen = _seen(grep_files("FIRST_HIT|SECOND_HIT", path="bundle.js", runtime=runtime))["matches"]
+    assert "FIRST_HIT" in seen and "SECOND_HIT" in seen
+    assert len(seen.splitlines()) == 3  # the two neighbours share one excerpt
+
+
+def test_files_only_leaves_room_in_a_small_context_window(tmp_path, runtime):
+    folder = tmp_path / ("deep_folder_name_" * 8)
+    folder.mkdir()
+    for number in range(100):
+        (folder / f"file_{number:03}.txt").write_text("needle\n")
+    runtime.last_request = LastRequest(frozenset(), 500)
+    result = grep_files("needle", files_only=True, runtime=runtime)
+    assert result.data["truncated"] and "100 files match" in result.data["note"]
+    assert 0 < len(_seen(result)["matches"]) <= 1_500
