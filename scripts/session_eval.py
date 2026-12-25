@@ -26,6 +26,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -33,7 +34,6 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -48,7 +48,6 @@ RESULTS = ROOT / ".wright" / "evals" / "session"
 RUN_SECONDS = 240
 STOP_SECONDS = 3.0
 QUIET_SECONDS = 6.0
-CLOSE_SECONDS = 5.0
 TERMINAL = ("turn.completed", "turn.failed", "turn.cancelled")
 KILLED = 9
 
@@ -204,14 +203,13 @@ class Person:
                 self.problems.append(f"a turn failed: {str(event.payload.get('error') or event.payload)[:200]}")
 
     def _shut(self) -> None:
-        started = time.monotonic()
         self.directory.shutdown()
-        if (took := time.monotonic() - started) > CLOSE_SECONDS or self.service.runner.thread.is_alive():
-            frames = sys._current_frames()
-            where = {thread.name: "".join(traceback.format_stack(frames[thread.ident])[-4:])
-                     for thread in threading.enumerate() if thread.ident in frames and thread is not threading.current_thread()}
-            self.problems.append(f"the session was not closed after {took:.1f}s: {where}")
-            self.until(lambda: not self.service.runner.thread.is_alive(), 30, "the session to close")
+        # Interfaces exit now. The last extraction for the memory may still wait for the model, but nothing else.
+        if not self.opened.attached and self.service.runner.thread.is_alive():
+            commands = self.opened.runtime.runtime_resources.commands
+            if commands is not None and commands.has_live():
+                self.problems.append("a command still ran when the interface was gone")
+            self.until(lambda: not self.service.runner.thread.is_alive(), 60, "the session to close")
         time.sleep(0.3)
         for path in self.workspace.glob("*.pid"):
             with contextlib.suppress(ValueError, ProcessLookupError):
@@ -245,7 +243,8 @@ def need(condition: Any, complaint: str) -> None:
 
 
 def says(answer: str, *words: str) -> None:
-    missing = [word for word in words if word.lower() not in answer.lower()]
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", answer).lower()
+    missing = [word for word in words if word.lower() not in text]
     need(not missing, f"the answer lacks {missing}: {answer[:300]!r}")
 
 
@@ -400,7 +399,7 @@ def subagents(person: Person) -> None:
     answer = person.say(
         "Use two subagents at the same time: one reads north.txt, the other south.txt. Each reports the number in its "
         "file. Then tell me the sum.", 180)
-    says(answer.replace(",", ""), "7034")
+    says(answer, "7034")
     need(sum(name in ("agent", "spawn_agent", "subagent") for name in person.tools()) >= 2, f"no two subagents: {person.tools()}")
 
 
@@ -631,7 +630,9 @@ def run(scenario: Scenario, number: int, model: str, sign_in: Any, logs: Path) -
         if row["problems"]:
             # Everything but the sign-in, to find out what happened.
             row["kept"] = str(logs / f"{scenario.name}-{number}")
-            shutil.copytree(root, row["kept"], ignore=shutil.ignore_patterns("chatgpt", "providers.json", "*.sock"))
+            # Links stay links, and caches are left out: they lead to whole toolchains.
+            ignore = shutil.ignore_patterns("chatgpt", "providers.json", "caches", "*.sock")
+            shutil.copytree(root, row["kept"], symlinks=True, ignore=ignore)
         return {**row, "seconds": round(time.monotonic() - started, 1)}
 
 
