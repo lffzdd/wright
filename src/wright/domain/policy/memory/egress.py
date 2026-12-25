@@ -16,11 +16,12 @@ Rules (docs/architecture/memory.md, "规则"):
 from __future__ import annotations
 
 import re
+import shlex
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from itertools import groupby
-from pathlib import PurePath
+from itertools import groupby, takewhile
+from pathlib import PurePath, PurePosixPath
 from typing import Any
 
 from ...model.memory import (
@@ -33,7 +34,7 @@ from ...model.memory import (
     SinkLevel,
     space_type_of,
 )
-from ..permission.settings import certain_programs
+from ..permission.settings import UNKNOWN_TEXT, Spelling, certain_programs
 from .secrets import find_secrets
 from .write import marker_is_distinctive, normalize_for_match
 
@@ -41,10 +42,8 @@ from .write import marker_is_distinctive, normalize_for_match
 
 # Each pattern is matched where a program starts, so a commit message or a search
 # pattern that mentions ``curl`` or ``gh`` sends nothing.
-_GIT = r"git(?:\s+-[-\w]+(?:[ =][^\s]+)?)*\s+"
-_GIT_PUSH = re.compile(_GIT + r"push(?=\s|$)")
-_GIT_SEND = re.compile(_GIT + r"(?:push|send-email|request-pull)(?=\s|$)")
-_GIT_COMMIT = re.compile(_GIT + r"(?:commit|tag|notes|am|merge|cherry-pick|revert|rebase)(?=\s|$)")
+_GIT_SEND = frozenset({"push", "send-email", "request-pull"})
+_GIT_COMMIT = frozenset({"commit", "tag", "notes", "am", "merge", "cherry-pick", "revert", "rebase"})
 _FORGE = re.compile(r"(?:gh|glab|hub|tea)\s+[a-z]")
 # These only send their own arguments, as a search does.
 _FORGE_READ = re.compile(r"(?:gh|glab)\s+(?:[a-z-]+\s+(?:view|list|status|checks|diff|watch|checkout|clone|download)|status|search)(?=\s|$)")
@@ -88,7 +87,8 @@ def classify_command(command: str) -> SinkClass:
     text = str(command or "")
     best = SinkClass("E1", "shell file write") if _SHELL_FILE_WRITE.search(text) else SinkClass("E0")
     for program in _programs(text):
-        if _GIT_SEND.match(program):
+        git = _git_call(program)
+        if git is not None and git.subcommand in _GIT_SEND:
             return SinkClass("E2", "git")
         if _FORGE.match(program) and not _FORGE_READ.match(program):
             return SinkClass("E2", "forge")
@@ -96,7 +96,7 @@ def classify_command(command: str) -> SinkClass:
             return SinkClass("E2", "publish")
         if _FORGE_READ.match(program) or _NETWORK.match(program):
             best = SinkClass("E3", "network command")
-        elif _GIT_COMMIT.match(program):
+        elif git is not None and git.subcommand in _GIT_COMMIT:
             best = _higher(best, SinkClass("E1", "commit"))
     return best
 
@@ -112,32 +112,77 @@ def _programs(command: str) -> tuple[str, ...]:
     return certain_programs(command) or tuple(command[match.start():] for match in _WORD_START.finditer(command))
 
 
+def _words(program: str) -> tuple[str, ...]:
+    """The words of one command, quotes read; of a line that cannot be read, up to where a command may end."""
+    if isinstance(program, Spelling):
+        return program.words
+    lexer = shlex.shlex(program, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return tuple(takewhile(lambda word: not re.fullmatch(r"[();<>|&]+", word), lexer))
+    except ValueError:  # it starts inside a quote
+        return tuple(program.split())
+
+
+@dataclass(frozen=True)
+class _GitCall:
+    # The repository it works on, relative to where it runs; empty for that folder.
+    folder: str
+    subcommand: str
+    arguments: tuple[str, ...]
+
+
+_GIT_VALUE_OPTIONS = frozenset({"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix"})
+
+
+def _git_call(program: str) -> _GitCall | None:
+    words = _words(program)
+    if not words or PurePosixPath(words[0]).name.casefold().removesuffix(".exe") != "git":
+        return None
+    folder = PurePath()
+    git_dir = ""
+    index = 1
+    while index < len(words) and words[index].startswith(("-", "$", UNKNOWN_TEXT)):
+        option, equals, value = words[index].partition("=")
+        if option.startswith("$") or UNKNOWN_TEXT in option:
+            folder /= option  # may name another repository: no folder has this name, so the push is held
+        elif not equals and option in _GIT_VALUE_OPTIONS:
+            index += 1
+            value = words[index] if index < len(words) else ""
+        if option == "-C":
+            folder /= value
+        elif option == "--git-dir":
+            git_dir = value
+        index += 1
+    if index >= len(words):
+        return None
+    folder /= git_dir
+    return _GitCall("" if folder == PurePath() else str(folder), words[index], words[index + 1:])
+
+
 _PUSH_VALUE_OPTIONS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
 
 
 def pushes_of(command: str) -> tuple[Push, ...]:
     """Every ``git push`` in a shell line, with the folder and branches it names."""
     found: list[Push] = []
-    folder = ""
-    previous: str | None = None
+    folder = PurePath()
     commits = False
-    # A program comes in several spellings, and most of them are the same.
-    for program, _ in groupby(program.strip() for program in _programs(command)):
-        if program.startswith("cd "):
-            folder = str(PurePath(folder, program[3:].strip()))
-        commits = commits or _GIT_COMMIT.match(program) is not None
-        match = _GIT_PUSH.match(program)
-        if match is None:
+    # The spellings of one command share their words.
+    for _, spellings in groupby(_programs(command), key=lambda program: id(getattr(program, "words", program))):
+        program = next(spellings)
+        words = _words(program)
+        if words and words[0] == "cd":
+            folder /= next((word for word in words[1:] if word not in ("-L", "-P", "--")), "~")
+        git = _git_call(program)
+        if git is None:
             continue
-        # The first spelling still has the options of git, the next one repeats it without.
-        arguments = program[match.end():].strip()
-        options = re.findall(r"\s-C\s+(\S+)", match.group())
-        if not options and arguments == previous:
-            continue
-        previous = arguments
-        revisions = _pushed_revisions(arguments.split())
+        commits = commits or git.subcommand in _GIT_COMMIT
+        revisions = _pushed_revisions(git.arguments) if git.subcommand == "push" else ()
         if revisions:
-            found.append(Push(str(PurePath(folder, *options)) if folder or options else "", revisions, commits))
+            target = folder / git.folder
+            found.append(Push("" if target == PurePath() else str(target), revisions, commits))
     return tuple(dict.fromkeys(found))
 
 

@@ -413,6 +413,18 @@ def test_the_push_tool_is_checked_like_the_command(world):
     ("git add -A && git commit -m x && git push", [("", ("HEAD",), True)]),
     ("git commit -m push", []),
     ("$TOOL; git push origin x", [("", ("x",), False)]),
+    ('git -C "my project" push', [("my project", ("HEAD",), False)]),
+    ('git -c user.name="A B" -C "my project" push origin x', [("my project", ("x",), False)]),
+    ("/usr/bin/git -C other push", [("other", ("HEAD",), False)]),
+    ("git --git-dir='my project/.git' push", [("my project/.git", ("HEAD",), False)]),
+    ("git --git-dir=other/.git push", [("other/.git", ("HEAD",), False)]),
+    ('cd "my project" && git push', [("my project", ("HEAD",), False)]),
+    ("sh -c 'git -C \"my project\" push'", [("my project", ("HEAD",), False)]),
+    ('$TOOL; git -C "my project" push; ls', [("my project", ("HEAD",), False)]),
+    # May name another repository, so no folder is found and the push is held.
+    ("git $OPTIONS push", [("$OPTIONS", ("HEAD",), False)]),
+    # Git reads a name after --repo as the repository, which takes the option's place.
+    ("git push --repo origin other", [("", ("HEAD",), False)]),
 ])
 def test_what_a_command_pushes(command, expected):
     assert [(push.folder, push.revisions, push.uncommitted) for push in pushes_of(command)] == expected
