@@ -155,9 +155,7 @@
 }
 
 /* ── .run-pill ── */
-.conversation-head .run-pill { align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 0 10px; height: 24px; border-radius: 99px; white-space: nowrap; }
-.conversation-head .run-pill.running, .conversation-head .run-pill.waiting,
-.conversation-head .run-pill.waiting-input, .conversation-head .run-pill.queued { display: inline-flex; }
+.conversation-head .run-pill { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 0 10px; height: 24px; border-radius: 99px; white-space: nowrap; }
 .conversation-head .run-pill.running { color: var(--accent); background: var(--accent-subtle); }
 .conversation-head .run-pill.waiting, .conversation-head .run-pill.waiting-input, .conversation-head .run-pill.queued { color: var(--warning); background: var(--warning-soft); box-shadow: inset 0 0 0 1px var(--warning-border); }
 .conversation-head .run-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
