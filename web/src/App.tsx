@@ -393,9 +393,9 @@ export default function App() {
     {fatal && project && <div className="toast" role="alert"><Warning size={16} /><span>{fatal}</span><button className="icon-button" onClick={() => setFatal("")} aria-label={tr("web.dismiss")}><X size={14} /></button></div>}
     {panel === "search" && <SearchDialog sessionId={selected} projectId={state?.session.project_id || workspaceId.current || launchProject || null} previewFiles={!selected} close={() => setPanel(null)} openFile={(path) => {
       if (!selected) return;
-      focus.focusFile(selected, path);
-      setPanel(null); openInspector();
-    }} openSession={openSession} openSettings={openSettings} />}
+      focus.focusFile(selected, path); setPanel(null); openInspector();
+    }} openSession={openSession} openSettings={openSettings}
+      sessions={sessions} newSession={() => { setPanel(null); startDraft(); list.remember(null); }} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
       onRuntimeSaved={runtimeSaved}
       onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}
