@@ -259,6 +259,17 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     scratch = scratch.resolve()
     profile = ['(version 1)', '(deny default)', '(allow process-fork process-exec)',
                '(allow signal (target same-sandbox))', '(allow sysctl-read)', '(allow file-read-metadata)', '(allow mach-lookup (global-name "com.apple.system.logger"))']
+    # Python's multiprocessing needs semaphores, and it, PyTorch, OpenMP and PostgreSQL share memory by these names.
+    profile.append('(allow ipc-posix-sem)')
+    profile.append(r'(allow ipc-posix-shm* (ipc-posix-name-regex #"^/(psm_|mp-|torch_|PostgreSQL\.|__KMP_REGISTERED_LIB_)"))')
+    # Names of users and groups, and a lower priority (`nice`).
+    profile.append('(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))')
+    profile.append('(allow system-sched)')
+    # What other programs were started with, their environment included, which often holds keys. Seatbelt gives
+    # it out unless both of its ways are closed by name; the default covers neither. Names of programs stay visible.
+    profile.append('(deny process-info*)')
+    profile.append('(deny sysctl-read (sysctl-name-prefix "kern.procargs"))')
+    profile.append('(allow process-info* (target same-sandbox))')
     # The last matching rule decides, so what is open comes first and each limit after it.
     # Tools read from all over the computer; writing and the network are what is confined.
     profile.append('(allow file-read*)')
@@ -266,6 +277,10 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     profile.append('(deny file-read-data (subpath "/dev"))')
     for path in ("/dev", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
         profile.append(f'(allow {_READ} (literal {quote(path)}))')
+    # Terminals the command makes for the programs it runs, as test tools and `script` do; no other program's.
+    own_terminal = '(require-all (regex #"^/dev/ttys[0-9]+$") (extension "com.apple.sandbox.pty"))'
+    profile.append('(allow pseudo-tty)')
+    profile.append(f'(allow {_READ} file-write* file-ioctl (literal "/dev/ptmx") {own_terminal})')
     # Only what the program already holds open; `> >(tee log)` writes to one.
     profile.append(f'(allow {_READ} file-write* (subpath "/dev/fd"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
@@ -423,7 +438,7 @@ def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
         start_new_session=True, pass_fds=pass_fds).result()
 
 
-# Stand-ins for programs that would start a sandbox of their own, which macOS refuses inside one.
+# Stand-ins for programs that macOS refuses in a sandbox: setuid ones, and those that start a sandbox of their own.
 _MACOS_SHIMS = Path(__file__).with_name("macos_shims")
 
 
@@ -441,6 +456,7 @@ def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None =
             # The user's toolchains are linked there, and a command can add another.
             env.pop("RUSTUP_HOME", None)
     if sys.platform == "darwin":
+        env["WRIGHT_PYTHON"] = _interpreter()  # for the stand-ins
         env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
         # A sandboxed command cannot open a window. matplotlib would try to, and abort, even to save a file.
         env["MPLBACKEND"] = "Agg"

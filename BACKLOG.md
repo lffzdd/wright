@@ -173,6 +173,13 @@
 
 ## 记忆
 
+### 几个 Wright 同时第一次启动时，可能因记忆数据库被锁而退出
+
+- 现状：`SqliteMemoryStore` 直接执行 `PRAGMA journal_mode=WAL`，SQLite 对这一步不等待，立刻报 `database is locked`，Wright 启动失败。4 个进程同时新建数据库，24 次里失败 2 次。数据库建好后不再出现
+- 为什么没做：记忆系统由另一条工作线在改
+- 什么时候做：下次改记忆存储时。改用 `core/sqlite_wal.py` 的 `use_wal`，其他数据库已经这样做
+- 相关：`src/wright/infrastructure/persistence/memory/sqlite_store.py`
+
 ### 路线图与下一步
 
 **第二轮三批已收尾，下一轮暂缓。恢复记忆专项时，优先核对回复偏好的写入与执行，再评估跨语言召回。复现用例与结果见第三批进度。** 接续时先核对分支和未提交改动。每批复用已有评测，按风险补对照题，程序保证用离线测试，语义行为用 `openai/gpt-6-luna` 回归和独立验收。沿用[评测指南](tests/memory/evaluation.md)。
