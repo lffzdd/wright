@@ -600,7 +600,7 @@ describe("SettingsPage permissions", () => {
     const calls = stubServer({ permissions: [permissions(), permissions("bypass")] });
     page("ws");
     openSection("Permissions");
-    fireEvent.click(await screen.findByRole("radio", { name: /Don't ask/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Full auto/ }));
     await vi.waitFor(() => expect(writes(calls)).toEqual([
       { url: "/api/v1/workspaces/ws/settings/permissions/mode", method: "PUT", body: { mode: "bypass" } },
     ]));
