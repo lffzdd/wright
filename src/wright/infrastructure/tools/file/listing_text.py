@@ -50,6 +50,8 @@ def _paths(entries: Iterable[dict[str, Any]]) -> str:
 
 def _path(entry: dict[str, Any]) -> str:
     kind, size = entry.get("type"), entry.get("size")
+    if entry.get("leads_to"):
+        return f"{entry['path']}{'/' if kind == 'directory' else ''} -> {entry['leads_to']}"
     if kind == "directory":
         return f"{entry['path']}/"
     if kind not in {"file", None}:

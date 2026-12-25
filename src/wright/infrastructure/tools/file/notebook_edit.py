@@ -15,6 +15,7 @@ from .common import (
     _backend,
     _describe_file_edit,
     _must_read,
+    _not_a,
     _path_lock,
     _read_text,
     _relative_file,
@@ -118,8 +119,8 @@ def edit_notebook(
         safe_path = _safe_path(file, runtime)
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
-            if _backend(runtime).metadata(safe_path).kind != "file":
-                return ToolResult.fail("Not a file")
+            if (now := _backend(runtime).metadata(safe_path)).kind != "file":
+                return ToolResult.fail(_not_a("file", safe_path, now))
             unread = _unread_or_stale(safe_path, runtime)
             if unread is not None:
                 return unread
@@ -167,7 +168,7 @@ def _proposed_change(
     if wrong := _wrong_arguments(source, kind, mode):
         return ToolResult.fail(wrong)
     if now.kind != "file":
-        return ToolResult.fail("Not a file")
+        return ToolResult.fail(_not_a("file", path, now))
     view = _remembered_file_view(runtime, path)
     blocked = _must_read(view, now, str(args.get("file")))
     if blocked is not None:

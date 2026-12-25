@@ -1,6 +1,7 @@
 """What the model reads of a search: the facts once, as text. Interfaces keep the structured data."""
 
 import json
+import os
 
 import pytest
 
@@ -86,3 +87,24 @@ def test_files_only_leaves_room_in_a_small_context_window(tmp_path, runtime):
     result = grep_files("needle", files_only=True, runtime=runtime)
     assert result.data["truncated"] and "100 files match" in result.data["note"]
     assert 0 < len(_seen(result)["matches"]) <= 1_500
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need a privilege on Windows")
+def test_a_link_is_listed_under_its_own_name(tmp_path, runtime):
+    (tmp_path / "AGENTS.md").write_text("rules\n")
+    (tmp_path / "CLAUDE.md").symlink_to("AGENTS.md")
+    (tmp_path / "lib").symlink_to("src")
+    listed = list_directory(".", runtime=runtime)
+    shown = [line for line in _seen(listed)["entries"].splitlines() if not line.startswith("wright-state")]
+    assert shown == ["AGENTS.md (6 bytes)", "CLAUDE.md -> AGENTS.md", "lib/ -> src", "src/"]
+    assert {"AGENTS.md", "CLAUDE.md", "lib", "src"} <= {item["name"] for item in listed.data["entries"]}
+    assert _seen(glob_files("CLAUDE.md", runtime=runtime))["matches"] == "CLAUDE.md -> AGENTS.md"
+    assert _seen(glob_files("*.md", runtime=runtime))["matches"] == "AGENTS.md"  # found once, under its real name
+
+
+@pytest.mark.skipif(os.name == "nt", reason="links need a privilege on Windows")
+def test_a_link_out_of_the_project_stays_unlisted(tmp_path_factory, tmp_path, runtime):
+    outside = tmp_path_factory.mktemp("outside") / "note.txt"
+    outside.write_text("x")
+    (tmp_path / "note").symlink_to(outside)
+    assert "note" not in str(_seen(list_directory(".", runtime=runtime))["entries"])

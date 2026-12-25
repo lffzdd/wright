@@ -7,7 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from ....domain.gateway.runtime_types import ExecutionPath, SearchMatch, SearchSkips
+from ....domain.gateway.runtime_types import (
+    DirectoryEntry,
+    ExecutionPath,
+    SearchMatch,
+    SearchSkips,
+)
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -15,6 +20,7 @@ from ....utils.line_excerpt import around
 from .common import (
     _backend,
     _describe_file_read,
+    _not_a,
     _safe_path,
     result_room,
 )
@@ -63,7 +69,7 @@ def list_directory(
         safe_directory = _safe_path(directory, runtime)
         directory_meta = backend.metadata(safe_directory)
         if directory_meta.kind != "directory":
-            return ToolResult.fail("Not a directory", data={"entries": []})
+            return ToolResult.fail(_not_a("directory", safe_directory, directory_meta), data={"entries": []})
         max_entries = max(1, min(int(max_entries), 2_000))
         skips = SearchSkips()
         listing = backend.glob(
@@ -71,15 +77,16 @@ def list_directory(
             deadline=time.monotonic() + SEARCH_SECONDS, cancellation_check=runtime.is_cancelled, skips=skips,
         )
         found = sorted(
-            (entry for entry in listing.entries if include_hidden or not entry.path.name.startswith(".")),
-            key=lambda item: item.path.name.lower(),
+            (entry for entry in listing.entries if include_hidden or not _found_at(entry).name.startswith(".")),
+            key=lambda item: _found_at(item).name.lower(),
         )
         shown = found[:max_entries]
         names = backend.display_paths([entry.path for entry in shown])
+        shown_directory = backend.display_path(safe_directory)
         entries = [
             {
-                "name": entry.path.name,
-                "path": name,
+                "name": _found_at(entry).name,
+                **_named(entry, name, safe_directory, shown_directory),
                 "type": entry.metadata.kind,
                 "size": entry.metadata.size if entry.metadata.kind == "file" else None,
             }
@@ -87,7 +94,7 @@ def list_directory(
         ]
         truncated = len(found) > len(shown)
         data = {
-            "directory": backend.display_path(safe_directory),
+            "directory": shown_directory,
             "entries": entries,
             **_outcome(
                 f"Not finished after {SEARCH_SECONDS} s: the folder has more entries." if not listing.complete else "",
@@ -98,6 +105,18 @@ def list_directory(
         return ToolResult.success(data, model_data=with_paths_as_text(data, "entries"))
     except Exception as e:
         return ToolResult.fail(str(e), data={"entries": []})
+
+
+def _found_at(entry: DirectoryEntry) -> ExecutionPath:
+    return entry.link or entry.path
+
+
+def _named(entry: DirectoryEntry, name: str, root: ExecutionPath, shown_root: str) -> dict[str, str]:
+    """The path to show for an entry below ``root``. A link keeps its own name and says where it leads."""
+    if entry.link is None:
+        return {"path": name}
+    below = Path(entry.link.value).relative_to(root.value).as_posix()
+    return {"path": below if shown_root == "." else f"{shown_root.rstrip('/')}/{below}", "leads_to": name}
 
 
 def glob_files(
@@ -115,8 +134,8 @@ def glob_files(
             return ToolResult.fail("pattern must be a non-empty workspace-relative glob")
         backend = _backend(runtime)
         root = _safe_path(directory, runtime)
-        if backend.metadata(root).kind != "directory":
-            return ToolResult.fail("Not a directory", data={"matches": []})
+        if (now := backend.metadata(root)).kind != "directory":
+            return ToolResult.fail(_not_a("directory", root, now), data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         skips = SearchSkips()
         search = backend.glob(
@@ -125,15 +144,17 @@ def glob_files(
         )
         root_parts = tuple(part for part in root.value.rstrip("/").split("/") if part)
         # A link can lead to a hidden path, or to one that was found as well.
+        # A path of its own comes last, so that it wins over a link to it.
         found = {
-            entry.path: entry.metadata.kind for entry in search.entries
+            entry.path: entry for entry in sorted(search.entries, key=lambda entry: entry.link is None)
             if include_hidden or not any(
                 part.startswith(".") for part in [part for part in entry.path.value.split("/") if part][len(root_parts):]
             )
         }
         shown = sorted(found, key=lambda path: path.value)[:max_results]
+        shown_root = backend.display_path(root)
         matches = [
-            {"path": name, "type": found[path]}
+            {**_named(found[path], name, root, shown_root), "type": found[path].metadata.kind}
             for path, name in zip(shown, backend.display_paths(shown), strict=True) if name is not None
         ]
         truncated = len(found) > len(shown)
@@ -169,8 +190,8 @@ def grep_files(
         if not pattern:
             return ToolResult.fail("pattern cannot be empty", data={"matches": []})
         target = _safe_path(path, runtime)
-        if _backend(runtime).metadata(target).kind == "missing":
-            return ToolResult.fail("Path does not exist", data={"matches": []})
+        if (now := _backend(runtime).metadata(target)).kind == "missing":
+            return ToolResult.fail(_not_a("file or directory", target, now), data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         context = 0 if files_only else max(0, min(int(context), MAX_CONTEXT))
         room = result_room(runtime, MAX_GREP_CHARS)

@@ -259,8 +259,21 @@ class LocalExecutionBackend:
         candidate = Path(requested).expanduser()
         if not candidate.is_absolute():
             base = Path(cwd.value) if cwd is not None else Path(self.cwd().value)
-            candidate = base / candidate
+            candidate = (self.workspace_dir if self._names_from_workspace(requested, base) else base) / candidate
         return self._path_from_local(candidate)
+
+    def _names_from_workspace(self, requested: str, base: Path) -> bool:
+        """Whether a relative path is spelled as results show it, from the project folder.
+
+        Results name files from there, also while the session is in a folder below.
+        Taken from that folder, ``web/src/a.ts`` would mean ``web/web/src/a.ts``. Only
+        a path that starts like the folder itself is meant: any other may be a new
+        file here, whatever the project has under that name.
+        """
+        first = Path(requested).parts[:1]
+        if not first or requested.startswith(".") or not base.is_relative_to(self.workspace_dir):
+            return False
+        return base.relative_to(self.workspace_dir).parts[:1] == first and not os.path.lexists(base / first[0])
 
     def revalidate_path(self, path: ExecutionPath) -> ExecutionPath:
         if path.environment_id != self.environment_id:

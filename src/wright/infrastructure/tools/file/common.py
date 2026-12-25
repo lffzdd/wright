@@ -49,6 +49,13 @@ def _path_lock(path: ExecutionPath) -> threading.RLock:
         return _path_locks.setdefault(Path(path.value), threading.RLock())
 
 
+def _not_a(wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata) -> str:
+    """Why a path cannot be used. It is written in full, so a wrong starting folder shows."""
+    if now.kind == "missing":
+        return f"Not a {wanted}: {path.value} does not exist."
+    return f"Not a {wanted}: {path.value} is a {now.kind if now.kind != 'other' else 'special file'}."
+
+
 def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:
     return _backend(runtime).display_path(path)
 

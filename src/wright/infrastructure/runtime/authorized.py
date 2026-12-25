@@ -147,13 +147,17 @@ class AuthorizedExecution:
                 out_of_time = exc  # what was found before it still counts
             if not group:
                 break
-            for entry in self._look_at([path for path in group if path.environment_id == self.environment_id]):
+            group = [path for path in group if path.environment_id == self.environment_id]
+            for path, entry in zip(group, self._look_at(group), strict=True):
                 try:
                     if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
                         checked = None
                         self._ensure_unchanged()
                         checked = time.monotonic()
                     self._ensure_allowed(entry.path, "file_read")
+                    if entry.path != path:
+                        self._ensure_allowed(path, "file_read")
+                        entry = replace(entry, link=path)
                 except PermissionError:
                     continue
                 yield entry

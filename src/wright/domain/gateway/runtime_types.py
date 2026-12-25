@@ -90,6 +90,8 @@ class FileMetadata:
 class DirectoryEntry:
     path: ExecutionPath
     metadata: FileMetadata
+    # Where a search found it, when that is a link or below one: ``path`` is where it leads.
+    link: ExecutionPath | None = None
 
 
 @dataclass(frozen=True)

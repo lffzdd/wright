@@ -24,6 +24,7 @@ from .common import (
     _backend,
     _describe_file_read,
     _detect_encoding,
+    _not_a,
     _numbered_content,
     _remember_file_view,
     _remembered_file_view,
@@ -152,8 +153,8 @@ def read_file(
         runtime.raise_if_cancelled()
         safe_path = _safe_path(file, runtime)
 
-        if _backend(runtime).metadata(safe_path).kind != "file":
-            return ToolResult.fail("Not a file", data={"content": ""})
+        if (now := _backend(runtime).metadata(safe_path)).kind != "file":
+            return ToolResult.fail(_not_a("file", safe_path, now), data={"content": ""})
 
         try:
             max_chars = int(max_chars)
