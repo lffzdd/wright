@@ -27,7 +27,8 @@ import { commandRuleDetails } from "./permission-resource";
 import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, LONG_RULE, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels,
   displayPath,
-  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickLabel, quickRuleDetails, rank, sentence, targetOf, type Choice,
+  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickLabel,
+  quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
 
 /** Longer changes start folded: the answers should stay in view. */

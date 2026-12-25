@@ -106,7 +106,7 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
         <StateMark state={state} pending={pending} />
         <span className="s-main">
           <span className="session-title s-title">{title}</span>
-          {(statusLabel || elsewhere || branch || time) && <span className={`session-meta s-sub${pending ? " attention" : ""}`}>
+          {(statusLabel || elsewhere || branch || time) && <span className="session-meta s-sub">
             {statusLabel && <span className={`st-label ${status}`}>{statusLabel}</span>}
             {statusLabel && " · "}
             {elsewhere && <><span className="st-label">{tr("web.sess.elsewhere")}</span>{(branch || time) && " · "}</>}
