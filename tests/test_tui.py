@@ -4,6 +4,7 @@ import queue
 import sys
 import threading
 import time
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
@@ -24,7 +25,7 @@ from wright.interfaces.interaction import InteractionHub
 from wright.interfaces.rendering.history import collect_history_pairs
 from wright.interfaces.rendering.silent import SilentRenderer
 from wright.interfaces.tui.app import WrightTUI, require_interactive_tty
-from wright.interfaces.tui.blocks import AssistantBlock, SystemBlock
+from wright.interfaces.tui.blocks import AssistantBlock, SystemBlock, ToolBlock
 from wright.interfaces.tui.composer import MultilineComposer
 from wright.interfaces.tui.format import (
     _context_ring,
@@ -34,6 +35,7 @@ from wright.interfaces.tui.format import (
 )
 from wright.interfaces.tui.messages import SystemNotice
 from wright.interfaces.tui.renderer import TUIRenderer
+from wright.interfaces.tui.view_models import ToolView
 
 
 def test_cli_ui_flag_defaults_to_web(monkeypatch):
@@ -536,8 +538,6 @@ def test_collect_history_pairs_empty():
 
 
 def test_tool_title_formats_icons_and_arguments():
-    from wright.interfaces.tui.view_models import ToolView
-
     running = ToolView(key="1", name="shell", arguments={"command": "pytest -v"}, status="running")
     assert _tool_title(running) == "⏳ shell · $ pytest -v"
 
@@ -550,8 +550,6 @@ def test_tool_title_formats_icons_and_arguments():
 
 def test_tool_body_renders_edit_file_replacement():
     from rich.console import Group
-
-    from wright.interfaces.tui.view_models import ToolView
 
     tool = ToolView(
         key="1",
@@ -568,8 +566,6 @@ def test_tool_body_renders_edit_file_replacement():
 
 
 def test_tool_body_prefers_display_diff_over_arguments_and_result():
-    from wright.interfaces.tui.view_models import ToolView
-
     tool = ToolView(
         key="1",
         name="write",
@@ -739,6 +735,21 @@ async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
 
 
 @pytest.mark.anyio
+async def test_closed_tool_cards_follow_each_other_and_other_blocks_keep_an_empty_line():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    read = [ToolBlock(ToolView(str(n), "read", {"file": "a.py"}, "done")) for n in range(4)]
+    blocks = [AssistantBlock("before"), *read, AssistantBlock("after")]
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(*blocks)
+        read[2].collapsed = False
+        await pilot.pause()
+        gaps = [below.region.y - above.region.bottom for above, below in pairwise(blocks)]
+    assert gaps == [1, 0, 1, 1, 1]
+
+
+@pytest.mark.anyio
 async def test_only_the_latest_retry_of_a_request_is_shown():
     app = ScrollTestApp(SimpleNamespace(
         renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
@@ -821,10 +832,7 @@ def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
 
 
 def test_a_shell_result_shows_its_output_and_the_persons_own_command_is_open():
-    from wright.interfaces.tui.blocks import ToolBlock
     from wright.interfaces.tui.format import _tool_body
-    from wright.interfaces.tui.view_models import ToolView
-
     def text(tool):
         console = Console(width=100, file=io.StringIO())
         console.print(_tool_body(tool))

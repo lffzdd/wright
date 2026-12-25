@@ -125,9 +125,10 @@ Screen {
     text-overflow: ellipsis;
 }
 
+/* One empty line between blocks: margins that meet count once. */
 .msg {
     height: auto;
-    margin: 0 0 1 0;
+    margin: 1 0;
     padding: 0 0 0 1;
 }
 
@@ -151,7 +152,7 @@ Screen {
 
 .reasoning {
     height: auto;
-    margin: 0 0 1 1;
+    margin: 1 0 1 1;
     color: #a4afc2;
     background: #191f27;
     border: none;
@@ -167,7 +168,7 @@ Screen {
 .welcome {
     height: auto;
     color: #94a2b3;
-    margin: 0 0 1 0;
+    margin: 1 0;
 }
 
 .system {
@@ -178,7 +179,7 @@ Screen {
 
 .usage {
     height: auto;
-    margin: 0 0 1 2;
+    margin: 1 0 1 2;
     color: #8999ad;
 }
 
@@ -188,11 +189,16 @@ Screen {
 
 .tool {
     height: auto;
-    margin: 0 0 1 1;
+    margin: 1 0 1 1;
     background: #191f27;
     border: none;
     border-left: solid #354456;
     padding: 0;
+}
+
+/* Closed cards are one line each, and follow each other without a gap. */
+.tool.-collapsed, .reasoning.-collapsed {
+    margin: 0 0 0 1;
 }
 
 .tool.running {
