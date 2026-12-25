@@ -406,7 +406,7 @@ async def test_enter_in_the_command_menu_uses_the_highlighted_command(tui):
         await pilot.pause()
         assert service.policy["permission_mode"] == "plan"
         assert "only reads" in app.renderer.notices[-1]
-        assert "plan" in str(app.query_one("#status-meta").render())
+        assert str(app.query_one("#status-meta").render()) == "Plan"
         assert service.submitted == []
 
 

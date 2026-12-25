@@ -87,6 +87,7 @@ from .composer import MultilineComposer
 from .format import (
     _context_ring,
     _json_text,
+    mode_name,
     task_usage_detail,
 )
 from .history_search import HistorySearchModal
@@ -1259,10 +1260,11 @@ class WrightTUI(App):
                 queue_reason = queue_text(view)
                 background = int(view.get("background_commands") or 0)
                 # Modes other than the usual ones change what Wright may do, so they stay in sight.
-                modes = [
-                    str(view.get(key)) for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
+                modes = list(dict.fromkeys(
+                    mode_name(str(view.get(key)))
+                    for key, usual in (("interaction_mode", "agent"), ("permission_mode", "default"))
                     if view.get(key) not in (None, usual)
-                ]
+                ))
             else:
                 idle_event = getattr(self.rt, "agent_idle", None)
                 idle = idle_event is None or idle_event.is_set()

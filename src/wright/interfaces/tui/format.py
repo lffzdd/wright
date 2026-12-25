@@ -33,6 +33,14 @@ _DETAIL_LINES = 200
 _OWN_OUTPUT_LINES = 500
 _SUBJECT_WIDTH = 60
 
+def mode_name(mode: str) -> str:
+    """An interaction or permission mode as the other interfaces call it."""
+    for key in (f"acp.mode.{mode}", f"acp.permission.{mode}"):
+        if (name := t(key)) != key:
+            return name
+    return mode
+
+
 def _json_text(value: Any) -> str:
     if value is None:
         return ""
