@@ -256,6 +256,7 @@ def _spawn_python(script: str) -> subprocess.Popen:
         [sys.executable, "-c", script],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        bufsize=0,
         start_new_session=True,
     )
 
