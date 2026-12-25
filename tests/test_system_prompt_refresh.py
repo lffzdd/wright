@@ -133,6 +133,8 @@ def test_the_prompt_names_the_environment_and_only_tools_that_exist(tmp_path):
 @pytest.mark.parametrize(("programs", "line"), [
     (["python3", "uv", "node"], "- Installed: python3 (there is no python), uv, node\n"),
     (["python", "python3"], "- Installed: python, python3\n"),
+    (["node", "corepack"], "- Installed: node, pnpm (as corepack pnpm), yarn (as corepack yarn)\n"),
+    (["node", "pnpm", "corepack"], "- Installed: node, pnpm, yarn (as corepack yarn)\n"),
     ([], None),
 ])
 def test_the_prompt_names_the_programs_that_are_installed(tmp_path, monkeypatch, programs, line):
