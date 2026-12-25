@@ -253,3 +253,14 @@ def test_the_web_console_receives_the_code_with_the_original_text(tmp_path, monk
         "message": "checkpoint not found: nope", "code": "error.session_not_found", "params": {"session_id": "nope"},
     }
     assert client.get("/api/v1/sessions/nope/preview").json()["detail"]["code"] == "error.session_not_found"
+
+
+def test_a_first_message_without_a_model_says_to_choose_one(tmp_path, monkeypatch):
+    for name in ("OPENAI_MODEL", "WRIGHT_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("wright.application.composition.runtime.load_env", lambda: None)
+    set_locale("zh-CN")
+    with pytest.raises(SessionDirectoryError) as caught:
+        _directory(tmp_path, monkeypatch).open()
+    assert error_display(caught.value) == ("error.no_model", {})
+    assert "还没有选择模型" in error_text(caught.value)
