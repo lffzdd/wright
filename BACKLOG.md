@@ -111,6 +111,12 @@
 - 什么时候做：Windows 沙箱支持交互进程后；sourcekit-lsp 提供进程内开关，或有人用 Wright 写 Swift 时
 - 相关：`src/wright/infrastructure/language/catalog.py` 的 `cannot_run`、`src/wright/infrastructure/runtime/windows_sandbox.py`
 
+### 沙箱里不能给用户已装的 Rust 工具链加组件
+- 现状：用户的工具链以链接提供，`~/.rustup` 不可写。项目的 `rust-toolchain.toml` 要求已装版本里没有的组件（如 `rust-src`）时，`rustup` 安装失败；没装过的版本能正常安装
+- 为什么没做：每个项目复制一份工具链要占 1 GB 以上。APFS 的克隆不占空间，但 Linux 常用的文件系统没有，而且缓存上限会按完整大小计算
+- 什么时候做：真实项目里遇到时
+- 相关：`src/wright/infrastructure/runtime/command_cache.py` 的 `_add_toolchains`
+
 ## 插件
 
 ### Claude Code 钩子还有几种不支持

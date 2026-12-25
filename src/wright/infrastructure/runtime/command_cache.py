@@ -45,7 +45,7 @@ _FOLDER_FLAGS = getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | g
 # Folder in a command's home -> its name in the project's cache. Only folders of
 # downloads and what is built from them, not settings.
 _KEPT = {
-    ".cache": "cache", ".npm": "npm", ".cargo": "cargo", "go/pkg": "go", ".local/share/uv": "uv",
+    ".cache": "cache", ".npm": "npm", ".cargo": "cargo", "go/pkg": "go", ".local/share/uv": "uv", ".rustup": "rustup",
     ".bun/install/cache": "bun", ".local/share/pnpm": "pnpm", ".yarn/berry": "yarn", ".m2/repository": "maven",
     ".gradle/caches": "gradle", ".gradle/wrapper": "gradle-wrapper", ".nuget/packages": "nuget",
     ".pub-cache": "pub", ".local/share/gem": "gem",
@@ -173,9 +173,24 @@ def add_installed(cache: Path, *, rust: bool) -> None:
             with _folder(cache, ("uv", "python", python.name)) as folder:
                 for part in python.iterdir():
                     _replace_link(folder, part.name, part)
+        _add_toolchains(cache, Path(os.environ.get("RUSTUP_HOME") or home / ".rustup"))
     except OSError:
         # Only a head start: without it the tools download what they need.
         return
+
+
+def _add_toolchains(cache: Path, rustup: Path) -> None:
+    """The user's Rust toolchains, in a folder where rustup can install the version a project names."""
+    toolchains = rustup / "toolchains"
+    with _folder(cache, ("rustup", "toolchains")) as folder:
+        for name in os.listdir(folder):
+            if (target := _read_link(folder, name)).startswith(str(toolchains)) and not os.path.exists(target):
+                os.unlink(name, dir_fd=folder)
+        for toolchain in _folders(toolchains):
+            _replace_link(folder, toolchain.name, toolchain)
+    if (rustup / "settings.toml").is_file():  # which one is the default
+        with _folder(cache, ("rustup",)) as folder:
+            _copy_newer(rustup / "settings.toml", folder, "settings.toml")
 
 
 def _drop_pythons(folder: int, versions: Path, installed: set[str]) -> None:

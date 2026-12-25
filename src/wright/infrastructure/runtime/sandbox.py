@@ -327,6 +327,9 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
             profile.append(f'(allow network-bind network-inbound (local ip "localhost:{int(port)}"))')
         for port in (*grant.listen_ports, *(grant.reachable_ports if egress_port is not None else ())):
             profile.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
+    # How macOS tells of changed files. Refused, Node reports too many open files,
+    # and development servers and test watchers do not notice an edit.
+    profile.append('(allow mach-lookup (global-name "com.apple.FSEvents"))')
     script = bash_launch_script(command, scratch, cwd_file)
     return [program, "-p", "\n".join(profile), "/bin/bash", "--noprofile", "--norc", "-c", script]
 
@@ -426,6 +429,9 @@ def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None =
         # What an earlier command installed there; the user's own programs come first.
         installed = (str(home / folder) for folder in (".local/bin", ".cargo/bin", "go/bin"))
         env["PATH"] = os.pathsep.join((env.get("PATH") or os.defpath, *installed))
+        if (home / ".rustup" / "toolchains").is_dir():
+            # The user's toolchains are linked there, and a command can add another.
+            env.pop("RUSTUP_HOME", None)
     if sys.platform == "darwin":
         env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
         # A sandboxed command cannot open a window. matplotlib would try to, and abort, even to save a file.
