@@ -32,6 +32,10 @@
 @media (max-width: 860px) {
   .sidebar { box-shadow: var(--shadow); }
 }
+/* The width dragged on a desktop is for sharing the screen; over it, there is room for whole titles. */
+@media (max-width: 600px) {
+  .sidebar, .sidebar .sidebar-inner { width: min(320px, 86vw); min-width: 0; }
+}
 /* Like the inspector: the content keeps its width while the panel narrows,
    so folding slides it out instead of reflowing every frame. */
 .sidebar-inner {
