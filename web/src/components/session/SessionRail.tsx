@@ -65,11 +65,13 @@ function sessionMenu(session: SessionSummary, actions: RowActions, tr: ReturnTyp
   if (actions.onRenameStart) items.push({ label: tr("web.rename"), icon: <PencilSimple size={13} />, onSelect: () => actions.onRenameStart?.(session) });
   items.push({ label: tr("web.copy_session_id"), icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(session.session_id).catch(() => undefined); } });
   if (actions.onArchive || actions.onClose || actions.onDelete) items.push("separator");
+  if (actions.onClose) {
+    items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, onSelect: () => actions.onClose?.(session) });
+  }
   if (actions.onArchive) items.push({ label: tr("web.archive"), icon: <Archive size={13} />, onSelect: () => actions.onArchive?.(session) });
   if (actions.onDelete) {
     items.push({ label: tr("web.delete_session"), icon: <Trash size={13} />, danger: true, onSelect: () => actions.onDelete?.(session) });
   }
-  if (actions.onClose) items.push({ label: tr("web.close_session"), icon: <XCircle size={13} />, danger: true, onSelect: () => actions.onClose?.(session) });
   return items;
 }
 
