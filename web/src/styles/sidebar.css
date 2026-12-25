@@ -275,6 +275,7 @@ body.sidebar-resizing * { cursor: col-resize; }
 }
 .sidebar .sdot.st-idle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
 .sidebar .sdot.st-running { background: var(--accent); box-shadow: none; animation: pulse-ring 1.6s infinite; }
+.sidebar .sdot.st-queued { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .sidebar .sdot.st-waiting { background: var(--amber); box-shadow: none; }
 .sidebar .sdot.st-error { background: var(--red); box-shadow: none; }
 .sidebar .sb-foot, .sidebar .sidebar-foot {

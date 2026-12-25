@@ -925,7 +925,10 @@ it("says whom a queued turn waits for, by code when there is one", () => {
     queue_code: "queue.session_elsewhere", queue_name: "other", queue_pid: "12",
   })));
   const line = () => container.querySelector(".queue-reason")?.textContent;
-  expect(line()).toContain("session other in another Wright (process 12) is working in this directory");
+  expect(line()).toContain("“other” in another Wright (process 12) is working in this directory");
+  rerender(<Timeline state={queued({ queue_code: "queue.session", queue_name: "2f8de6" })} queuedBehind="Tidy the page" />);
+  expect(line()).toContain("“Tidy the page” is working in this directory");
+  expect(container.textContent).not.toContain("No execution yet");
   rerender(transcript(queued({})));
   expect(line()).toContain("raw reason");
 });

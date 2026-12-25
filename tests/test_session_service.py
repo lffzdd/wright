@@ -11,7 +11,10 @@ from wright.application.session.service import (
     SessionServiceError,
 )
 from wright.application.session_runtime.publisher import EventPublisher
-from wright.domain.model.session import SessionAuthorization
+from wright.domain.model.session import (
+    INTERACTIVE_SESSION_LABEL,
+    SessionAuthorization,
+)
 from wright.infrastructure.persistence.autonomy_store import AutonomyStore
 from wright.interfaces.interaction import InteractionBroker
 
@@ -526,6 +529,7 @@ def test_idle_session_flushes_memory_on_its_worker_and_checkpoints_once():
 
 def test_a_message_waiting_for_the_directory_stays_listed_and_can_be_cancelled(tmp_path):
     runtime = _interjection_runtime(tmp_path)
+    runtime.session_state.user_goal = INTERACTIVE_SESSION_LABEL
     waiting = ["waiting for session other"]
     runtime.directory_coordinator = SimpleNamespace(waiting_reason=lambda _session_id: waiting[0])
     seen = []
@@ -533,6 +537,7 @@ def test_a_message_waiting_for_the_directory_stays_listed_and_can_be_cancelled(t
     def process(_runtime, _kind, _payload):
         # Taken off the queue, but its turn cannot start yet.
         seen.append([item["command_id"] for item in service.snapshot()["queued_commands"]])
+        seen.append(service.summary()["user_goal"])  # lists have nothing else to call it by
         seen.append(service.cancel_queued("cancel-a", "a")["type"])
         seen.append(runtime.cancellation_event.is_set())
         waiting[0] = None
@@ -543,5 +548,5 @@ def test_a_message_waiting_for_the_directory_stays_listed_and_can_be_cancelled(t
     service.submit("after the other session", "a")
     service._consume("USER_INPUT", runtime.event_queue.get_nowait()[1])
 
-    assert seen == [["a"], "command.accepted", True, []]
+    assert seen == [["a"], "after the other session", "command.accepted", True, []]
     assert runtime.autonomy_store.get_command("session:session", "a")["status"] == "cancelled"

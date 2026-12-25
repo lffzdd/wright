@@ -30,10 +30,13 @@ function byRecency(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => time(b) - time(a));
 }
 
-function sessStatus(state: string, pending?: boolean): "running" | "waiting" | "error" | "interrupted" | "idle" {
+type RowStatus = "running" | "waiting" | "queued" | "error" | "interrupted" | "idle";
+
+function sessStatus(state: string, pending?: boolean): RowStatus {
   if (pending) return "waiting";
   if (state === "running" || state === "cancelling") return "running";
-  if (state === "waiting_for_input" || state === "queued") return "waiting";
+  if (state === "waiting_for_input") return "waiting";
+  if (state === "queued") return "queued";
   if (state === "failed") return "error";
   if (state === "interrupted") return "interrupted";
   return "idle";

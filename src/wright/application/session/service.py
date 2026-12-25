@@ -29,10 +29,11 @@ from ...domain.model.command import STOPPED_BY_USER
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
 from ...domain.model.llm.model_names import takes_reasoning_effort
 from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
-from ...domain.model.session import HistoryRewriteError
+from ...domain.model.session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError
 from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
 from ...domain.model.session.user_command import USER_COMMAND_PREFIX
+from ...domain.model.session.user_text import request_title
 from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
@@ -1384,7 +1385,7 @@ class SessionService:
             "agent_status": agent_status,
             # Legacy API field holding the task title (label, else the first
             # request), projected from Runs rather than a writable field.
-            "user_goal": state.display_title() if hasattr(state, "display_title") else state.user_goal,
+            "user_goal": self._title(state),
             "model": state.model_name,
             "reasoning_effort": str(getattr(llm, "reasoning_effort", "") or "default"),
             "takes_effort": takes_reasoning_effort(state.model_name or "")
@@ -1403,6 +1404,15 @@ class SessionService:
             "pending_interactions": len(self._interaction_snapshot()),
             "active": lifecycle_state not in {"closing", "closed"},
         }
+
+    def _title(self, state: Any) -> str:
+        title = state.display_title() if hasattr(state, "display_title") else state.user_goal
+        if title != INTERACTIVE_SESSION_LABEL:
+            return title
+        # Its first message still waits, for example for another session in the same directory.
+        with self._lock:
+            waiting = self._starting or next(iter(self._queued.values()), None)
+        return request_title(str(waiting["prompt"])) if waiting and waiting.get("prompt") else title
 
     def touch(self) -> None:
         """Record that someone used or looked at this session."""

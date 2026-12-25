@@ -48,8 +48,11 @@ export function QueuedCommands({ items, onCancel }: {
 
 export function Timeline({
   state, userLabel, timestamp, children, revealCall, messageActions, onViewChanges, onSuggest, restoreScroll = false,
+  queuedBehind,
 }: {
   state: ViewState;
+  /** The title of the session that this one waits for. */
+  queuedBehind?: string;
   restoreScroll?: boolean;
   /** Opens the Changes view from a turn's summary line. */
   onViewChanges?: () => void;
@@ -126,11 +129,11 @@ export function Timeline({
     <div className="conversation-main">
     <div className="timeline">
     <TimelineTOC {...toc} />
-    {!timelineLength && !state.history.length && !state.active_turn
+    {!timelineLength && !state.history.length && !state.active_turn && state.session.execution !== "queued"
       && <p className="empty-small">{tr("web.empty_timeline")}</p>}
     <Transcript state={state} userLabel={userLabel} timestamp={timestamp} entering={entering}
       messageActions={stableActions} onViewChanges={viewChanges} onSuggest={suggest}
-      onViewRequests={setRequestsTurn} />
+      onViewRequests={setRequestsTurn} queuedBehind={queuedBehind} />
     {revealMissed && <p className="hint reveal-missed" role="status">{tr("web.reveal_call_missing")}</p>}
     {requestsTurn != null && <RequestHistoryDialog sessionId={state.session.session_id} turn={requestsTurn}
       onClose={() => setRequestsTurn(null)} />}

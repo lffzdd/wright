@@ -40,7 +40,7 @@ import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
 import { ArchivedSessions } from "./components/session/ArchivedSessions";
 import { SessionRail } from "./components/session/SessionRail";
-import { sessionTitle } from "./components/session/session";
+import { sessionTitle, titleOf } from "./components/session/session";
 import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
@@ -311,7 +311,7 @@ export default function App() {
           <Timeline
             key={state.session.session_id}
             state={state}
-            restoreScroll={ui.restoreSession}
+            restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions}
             onViewChanges={() => showInspectorTab("changes")}
@@ -360,7 +360,7 @@ export default function App() {
                   composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
                 )}
               cancel={async () => { await cancelTurn(); }}
-              cancelAll={state.queued_commands?.length
+              cancelAll={state.queued_commands?.length > (state.active_turn ? 0 : 1)
                 ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
                 : undefined}
             />

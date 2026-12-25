@@ -73,6 +73,8 @@ export type TranscriptProps = {
   userLabel?: string;
   timestamp?: string;
   entering: (key: string) => boolean;
+  /** The title of the session that this one waits for. */
+  queuedBehind?: string;
   /** Same object while the actions on offer are the same, so finished turns need not render again. */
   messageActions?: MessageActions;
   onViewChanges?: () => void;
@@ -86,7 +88,7 @@ export type TranscriptProps = {
  * around it does, such as the composer on every keystroke.
  */
 export const Transcript = memo(function Transcript({
-  state, userLabel, timestamp, entering, messageActions, onViewChanges, onSuggest, onViewRequests,
+  state, userLabel, timestamp, entering, messageActions, onViewChanges, onSuggest, onViewRequests, queuedBehind,
 }: TranscriptProps) {
   const tr = useT();
   const timeline = state.timeline ?? NO_ITEMS;
@@ -212,7 +214,7 @@ export const Transcript = memo(function Transcript({
     </> : <HistoryTurns state={state} />}
     {state.session.execution === "queued" && <p className="hint queue-reason" role="status">
       {tr("web.queued_reason", { reason: present(
-        state.session.queue_code, { name: state.session.queue_name ?? "", pid: state.session.queue_pid ?? "" },
+        state.session.queue_code, { name: queuedBehind || state.session.queue_name || "", pid: state.session.queue_pid ?? "" },
         state.session.queue_reason || tr("web.queued_default"),
       ) })}
     </p>}
