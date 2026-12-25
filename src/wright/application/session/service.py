@@ -785,6 +785,8 @@ class SessionService:
             memory = getattr(self.runtime.agent, "memory", None)
             if memory is not None:
                 memory.discard_turns(state, [root for run_id, root in runs_before.items() if run_id not in state.runs])
+            # What is left still fills part of the context, and the interfaces show how much.
+            state.request_context_breakdown = self._preview_context() or {}
             self.publisher.history_rewritten()
             self._checkpoint()
         return original, attachment_ids, restored

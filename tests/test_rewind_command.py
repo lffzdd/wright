@@ -109,6 +109,12 @@ def test_the_message_comes_back_and_is_not_sent_again(session, line, left, said)
     assert _prompts(session.service) == ["write one", "something else"]
 
 
+def test_the_size_of_the_context_is_known_after_going_back(session):
+    before = session.service.view()["context_tokens"]
+    _run(session.service, "/rewind 2 chat")
+    assert 0 < session.service.view()["context_tokens"] < before
+
+
 def test_a_turn_without_changes_needs_no_second_answer(session, directory):
     result, _ = _run(session.service, "/rewind 3")
     assert result["taken"]["prompt"] == "just talk"
