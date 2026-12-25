@@ -24,7 +24,7 @@ from rich.text import Text
 
 from ...domain.model.session.user_command import is_user_command_id
 from ...domain.model.tool import ToolCall
-from ..i18n import format_issues, t, tool_error_text
+from ..i18n import format_issues, t
 from ..rendering.activity import (
     FRAME_SECONDS,
     activity_line,
@@ -51,6 +51,7 @@ from ..rendering.permission import (
 )
 from ..rendering.tool import (
     ICONS,
+    call_failure,
     call_name,
     call_subject,
     result_outcome,
@@ -62,7 +63,7 @@ from .screen import Screen
 
 
 def _tool_error(result: dict) -> str:
-    return tool_error_text(result, fallback=str(result.get("err") or t("error.unknown")))
+    return call_failure(result, str(result.get("err") or t("error.unknown")))
 
 
 _LIVE_OUTPUT_LINES = 15

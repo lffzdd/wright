@@ -145,3 +145,27 @@ def test_shortening_leaves_short_text_alone():
     text = outcome("tool", "one\ntwo").detail
     assert shorten(text, 2).plain == "one\ntwo"
     assert shorten(text, 1).plain == "one\n… 1 more line"
+
+
+def _ran(code: int, output: str, **more) -> ToolResult:
+    data = {"output": output, "returncode": code, "truncated": False, **more}
+    return ToolResult.success(data) if code == 0 else ToolResult.fail(f"Command exited with code {code}", data=data)
+
+
+@pytest.mark.parametrize(("result", "note"), [
+    (_ran(0, "1\n2\n"), "2 lines"), (_ran(0, ""), "no output"), (_ran(0, "1\n", truncated=True), "long output"),
+    (_ran(3, "boom\n"), "exit code 3"), (ToolResult.fail("No such\nfolder"), "No such"),
+])
+def test_the_title_of_a_command_says_how_it_went(result, note):
+    assert _tui("shell", {"command": "make"}, result)[0].endswith(f"$ make · {note}")
+
+
+def test_an_exit_code_is_told_in_the_interface_language():
+    set_locale("zh-CN")
+    assert "退出码 3" in _console("shell", {"command": "make"}, _ran(3, "boom\n"))
+    assert "退出码 3" in _tui("shell", {"command": "make"}, _ran(3, "boom\n"))[1]
+
+
+def test_an_answered_question_shows_its_answer_once():
+    result = ToolResult.success({"question": "Add a footer?", "answer": "Yes"})
+    assert _console("ask_user", {"question": "Add a footer?"}, result) == "✓ ask_user · Add a footer? · Yes"

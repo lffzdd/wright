@@ -14,7 +14,7 @@ from typing import Any
 from rich.text import Text
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
-from ..i18n import t
+from ..i18n import t, tool_error_text
 from .agents import agent_facts
 from .diff import caused_errors_text, diff_text, without_file_names
 
@@ -53,23 +53,23 @@ def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
         return next((" ".join(arguments[key].split()) for key in keys if isinstance(arguments.get(key), str) and arguments[key].strip()), "")
 
     if name == "spawn_agent":
-        return _cut(text("title", "task"), width)
+        return shortened(text("title", "task"), width)
     if command := text("command"):
-        return f"$ {_cut(command, width)}"
+        return f"$ {shortened(command, width)}"
     if name == "code_lookup" and text("symbol"):
-        return _cut(f"{text('action')} {text('symbol')}", width)
+        return shortened(f"{text('action')} {text('symbol')}", width)
     if path := text(*_PATH_ARGUMENTS) if not text("pattern") else "":
         parts = re.split(r"[\\/]", path)
         absolute = path[:1] in {"/", "~"} or path[1:2] == ":"
         return path if not absolute or len(parts) <= 3 else "/".join(["…", *parts[-2:]])
     if query := text(*_QUERY_ARGUMENTS):
-        return f'"{_cut(query, width)}"'
+        return f'"{shortened(query, width)}"'
     if task := text(*_TASK_ARGUMENTS):
-        return _cut(task, width)
-    return next((_cut(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
+        return shortened(task, width)
+    return next((shortened(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
 
 
-def _cut(text: str, width: int) -> str:
+def shortened(text: str, width: int) -> str:
     return text if len(text) <= width else f"{text[:max(1, width - 1)]}…"
 
 
@@ -104,6 +104,8 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
         return Outcome(detail=Text(plain(data)))
     if data.get("agent_task_id") and data.get("status"):
         return _agent(data)
+    if name == "ask_user" and isinstance(data.get("answer"), str):
+        return Outcome(shortened(" ".join(data["answer"].split()), 60), Text(data["answer"]), quiet=True)
     known = _command(data) if name in {"shell", "shell_output"} and "output" in data else _listing(data) or _read(data)
     if known is not None:
         return known
@@ -151,6 +153,25 @@ def _command(data: dict[str, Any]) -> Outcome:
     output = "\n".join(parts)
     looks_like_diff = re.search(r"^@@ ", output, re.MULTILINE)
     return Outcome(detail=diff_text(output) if looks_like_diff else Text(output), from_end=True)
+
+
+def call_failure(failure: dict[str, Any], fallback: str) -> str:
+    """Why a call failed, in the interface language where Wright knows the reason."""
+    data = failure.get("data")
+    code = data.get("returncode") if isinstance(data, dict) else None
+    if fallback.strip() == f"Command exited with code {code}":
+        return t("tool.exit_code", code=code)
+    return tool_error_text(failure, fallback=fallback)
+
+
+def output_size(name: str, data: Any) -> str:
+    """How much a command printed, for a place that does not show the output itself."""
+    if name != "shell" or not isinstance(data, dict) or "returncode" not in data:
+        return ""
+    lines = len(str(data.get("output") or "").splitlines())
+    if not lines:
+        return t("tool.no_output")
+    return t("tool.output_cut") if data.get("truncated") else _count("line", lines)
 
 
 def _listing(data: dict[str, Any]) -> Outcome | None:

@@ -13,17 +13,20 @@ from rich.console import Group
 from rich.text import Text
 
 from ...domain.model.session.user_command import is_user_command_id
-from ..i18n import t, tool_error_text
+from ..i18n import t
 from ..rendering.answer_markdown import AnswerMarkdown
 from ..rendering.diff import diff_text
 from ..rendering.tool import (
     ICONS,
+    call_failure,
     call_name,
     call_subject,
     fields,
     outcome,
+    output_size,
     result_outcome,
     shorten,
+    shortened,
     shown_call,
 )
 from .view_models import ToolView
@@ -81,8 +84,17 @@ def tool_call_line(tool: ToolView) -> str:
 
 def _tool_title(tool: ToolView) -> str:
     name, _arguments = shown_call(tool.name, tool.arguments)
-    summary = outcome(name, tool.result, tool.display).summary if tool.status == "done" else ""
+    if tool.status == "done":
+        summary = outcome(name, tool.result, tool.display).summary or output_size(name, tool.result)
+    else:
+        summary = _failure_note(tool) if tool.status == "error" else ""
     return f"{ICONS.get(tool.status, '○')} " + " · ".join(part for part in (tool_call_line(tool), summary) if part)
+
+def _failure_note(tool: ToolView) -> str:
+    """Why a call failed, short enough for the title of its card."""
+    reason = call_failure(tool.failure or {}, tool.error or "").strip()
+    return shortened(reason.splitlines()[0], _SUBJECT_WIDTH) if reason else ""
+
 
 def _display_diff(tool: ToolView) -> str | None:
     display = tool.display
@@ -126,10 +138,8 @@ def _tool_body(tool: ToolView) -> Any:
     elif result.summary:
         parts.append(Text(result.summary, style="dim"))
     if failed and tool.error:
-        parts.append(Text(
-            tool_error_text(tool.failure or {}, fallback=t("tool.error_line", error=tool.error)),
-            style="bold red",
-        ))
+        reason = call_failure(tool.failure or {}, tool.error)
+        parts.append(Text(t("tool.error_line", error=reason) if reason == tool.error else reason, style="bold red"))
 
     if not parts:
         return Text(t("tool.no_payload"), style="dim italic")
