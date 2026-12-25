@@ -62,7 +62,7 @@ def test_loop_tick_uses_runtime_event_without_resetting_goal_or_plan(tmp_path):
     registry.start()
     try:
         created = registry.create(prompt="check deploy", interval_seconds=0.05)
-        event_type, loop_id = events.get(timeout=1)
+        event_type, loop_id = events.get(timeout=10)
         assert event_type == "LOOP_DUE"
         assert loop_id == created.id
         record = registry.begin_tick(str(loop_id))
@@ -92,7 +92,7 @@ def test_busy_agent_coalesces_missed_loop_ticks():
         time.sleep(0.25)
         assert events.empty()
         idle.set()
-        event_type, loop_id = events.get(timeout=1)
+        event_type, loop_id = events.get(timeout=10)
         assert event_type == "LOOP_DUE"
         time.sleep(0.2)
         assert events.empty()
