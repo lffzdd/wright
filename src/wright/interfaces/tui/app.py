@@ -62,6 +62,7 @@ from ..commands import control_text, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
+from ..lost_terminal import end_with_terminal
 from ..rendering.activity import usage_line
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
@@ -1343,6 +1344,7 @@ def _message_text(item: dict[str, Any]) -> str:
 
 
 def run_tui(args: Any) -> None:
+    end_with_terminal()
     require_interactive_tty()
     from ...application.session.directory import SessionDirectory, SessionDirectoryError
 

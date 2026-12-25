@@ -14,6 +14,7 @@ from ...core.true_paths import resolved
 from ..first_message import first_message
 from ..i18n import error_text, t
 from ..interaction import InteractionHub
+from ..lost_terminal import end_with_terminal
 from ..rendering.attach import attach_renderer
 from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
@@ -34,6 +35,7 @@ def _write_terminal(sequence: str) -> None:
 
 
 def run_console(args: argparse.Namespace) -> None:
+    end_with_terminal()
     first = first_message(args)
     renderer = ConsoleRenderer()
     hub = InteractionHub()
