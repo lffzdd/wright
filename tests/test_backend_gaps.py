@@ -715,6 +715,8 @@ def test_scripted_web_session_projects_diff_wait_policy_and_history(
             if item.type == "tool.finished" and item.payload["name"] == "edit"
         )
         assert edit_event.payload["ok"], edit_event.payload
+        audit = edit_event.payload["permission_audit"]
+        assert audit["remembered"] and audit["session_only"]
         assert any(item.type == "session.policy_updated" for item in finished)
         updated_grants = client.get(f"/api/v1/sessions/{session_id}/grants").json()
         assert any(rule["source"] == "session" for rule in updated_grants["grants"])

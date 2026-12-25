@@ -1,7 +1,7 @@
 import { Icon, type IconName } from "../ui/Icon";
 import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
-import type { Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
+import type { ApprovalDecision, Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
 import { permissionTarget, reviewReason } from "../cards/PermissionRecord";
 import { subagentCard, subagentIndex, type SubagentInfo } from "../timeline/subagentIndex";
 import { Switch } from "../panels/capability";
@@ -73,10 +73,13 @@ function LogRow({ row, onOpen }: { row: DecisionRow; onOpen?: () => void }) {
     : <div className={className}>{content}</div>}</li>;
 }
 
+/** The log has one word for every saved answer, however long it lasts. */
+const logged = (answer: ApprovalDecision): Decision => answer === "session" ? "always" : answer;
+
 function decision(item: TimelineItem): DecisionRow | undefined {
   if (item.kind === "approval" && item.decision && item.interaction) {
     const { tool_name: tool = "", agent_task_id: agentTaskId } = item.interaction;
-    return { id: item.id, tool, target: askedTarget(item.interaction), decision: item.decision, agentTaskId };
+    return { id: item.id, tool, target: askedTarget(item.interaction), decision: logged(item.decision), agentTaskId };
   }
   if (item.kind !== "tool" && item.kind !== "shell" && item.kind !== "edit") return;
   const data = item.result?.data;
@@ -93,14 +96,14 @@ function decision(item: TimelineItem): DecisionRow | undefined {
     const asked = audit.source === "approval";
     let outcome: Decision = "auto";
     if (audit.decision !== "allow") outcome = "deny";
-    else if (asked) outcome = audit.remembered || item.approval === "always" ? "always" : "allow";
+    else if (asked) outcome = audit.remembered ? "always" : logged(item.approval ?? "allow");
     else if (audit.source === "auto_review") outcome = "reviewed";
     else if (audit.source === "rule_config") outcome = "rule";
     else if (audit.read_only) outcome = "readonly";
     return { ...row, decision: outcome, timestamp: audit.decided_at, asked, rule: permission?.rule,
       reason: reviewReason(audit) };
   }
-  if (item.approval) return { ...row, decision: item.approval, asked: true };
+  if (item.approval) return { ...row, decision: logged(item.approval), asked: true };
   if (permission?.decision === "deny") return { ...row, decision: "deny" };
   if (permission?.auto && permission.rule) return { ...row, decision: "rule", rule: permission.rule };
 }

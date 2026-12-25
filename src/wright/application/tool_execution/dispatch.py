@@ -547,6 +547,7 @@ class ToolDispatchService:
         ):
             # The person's answer also saved a rule; the interface says so on the call.
             audit["remembered"] = True
+            audit["session_only"] = not (changes.project_rules or changes.persistent_rules)
         if permission.decision != "allow" and permission.prompt is not None and runtime.is_cancelled():
             # The question was withdrawn because this agent was stopped; nobody refused it.
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")

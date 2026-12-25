@@ -48,6 +48,8 @@ def _permission_decision(status: str, choice: str) -> str | None:
         return "deny"
     if status != "approved" and not choice.startswith("allow"):
         return None
+    if choice.startswith("allow_session"):
+        return "session"
     return "always" if choice.startswith("allow") and not choice.startswith("allow_once") else "allow"
 
 

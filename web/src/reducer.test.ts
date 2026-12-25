@@ -376,7 +376,7 @@ describe("UI event reducer", () => {
     const remembered = applyEvent({ ...waiting, last_seq: 0, seen: [] }, event(1, "interaction.resolved", {
       request_id: "perm-1", status: "approved", choice: "allow_session_shell",
     }));
-    expect(remembered.timeline?.find((item) => item.id === "perm-1")?.decision).toBe("always");
+    expect(remembered.timeline?.find((item) => item.id === "perm-1")?.decision).toBe("session");
     const denied = applyEvent({ ...waiting, last_seq: 0, seen: [] }, event(1, "interaction.resolved", {
       request_id: "perm-1", status: "denied", choice: "deny",
     }));

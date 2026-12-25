@@ -50,12 +50,14 @@ export type SessionSummary = {
 export const REASONING_EFFORTS = ["default", "low", "medium", "high", "max"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
-export type ApprovalDecision = "allow" | "always" | "deny" | "abort";
+export type ApprovalDecision = "allow" | "session" | "always" | "deny" | "abort";
 
 export type PermissionAudit = {
   reason_code?: string; source?: string; decision?: string; decided_at?: number; read_only?: boolean;
   /** The answer also saved a rule. */
   remembered?: boolean;
+  /** That rule ends with the session. */
+  session_only?: boolean;
   /** What the reviewer model of auto mode said, when it was asked. */
   review?: {
     decision: "allow" | "block" | "ask"; code: string; params?: Record<string, string>;

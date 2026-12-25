@@ -5,9 +5,9 @@ import { ConversationHeader } from "./ConversationHeader";
 
 afterEach(cleanup);
 
-function pill(execution: string, agentStatus: string) {
+function pill(execution: string, agentStatus: string, asks: string[] = []) {
   const state = {
-    connection: "connected", pending_interactions: [], timeline: [],
+    connection: "connected", pending_interactions: asks.map((kind) => ({ request_id: kind, kind })), timeline: [],
     session: { session_id: "s", status: execution, execution, agent_status: agentStatus },
   } as unknown as ViewState;
   render(<ConversationHeader state={state} title="Task" projectName="shop" railToggle={null} branchChip={null}
@@ -23,5 +23,10 @@ describe("the state in the top bar", () => {
 
   it("still tells that the last turn failed", () => {
     expect(pill("idle", "failed")).toMatch(/ failed$/);
+  });
+
+  it.each([["ask_user", "Waiting for your answer"], ["permission", "Permission Required"]])("names what a waiting %s wants", (kind, text) => {
+    pill("waiting_input", "", [kind]);
+    expect(screen.getByRole("status").textContent).toBe(text);
   });
 });
