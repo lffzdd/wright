@@ -113,7 +113,7 @@ export function SearchDialog({
         <Icon name="search" />
         <input autoFocus id="search-title" aria-label={tr("web.search")} value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={onKeyDown} placeholder={tr("web.search")} />
-        <Select className="field-select" ariaLabel="Search kind" value={kind} onChange={setKind}
+        <Select className="pal-kind" ariaLabel={tr("web.panel.search_kind")} value={kind} onChange={setKind}
           options={["file", "content", "task", "symbol"].map((value) => ({ value, label: tr(`web.panel.kind_${value}`) }))} />
       </div>
       <PanelNotice notice={notice} />

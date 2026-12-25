@@ -216,6 +216,11 @@
   transition: transform .18s var(--ease);
 }
 .palette .pal-in { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--text-3); }
+.palette .pal-kind {
+  flex: none; gap: 4px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: transparent;
+  color: var(--text-secondary); font-size: var(--text-sm);
+}
+.palette .pal-kind:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--text); }
 .palette .pal-in input::placeholder { color: var(--text-3); }
 .palette .pal-in input { flex: 1; height: 52px; border: 0; outline: none; background: none; font-size: 15px; color: var(--text-primary); }
 .palette .pal-list { max-height: min(380px, 50vh); overflow: auto; padding: 6px; }
