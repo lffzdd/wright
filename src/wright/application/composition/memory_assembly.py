@@ -16,6 +16,7 @@ from ...infrastructure.persistence.memory import (
     SqliteMemoryStore,
     memory_dir,
 )
+from ...infrastructure.publishing.unpushed import read_unpushed
 from ..memory.egress import EgressGuard
 from ..memory.manager import MemoryManager
 from ..memory.service import MemoryService
@@ -74,7 +75,12 @@ def memory_tools(manager: MemoryManager):
 
 def egress_guard(manager: MemoryManager) -> EgressGuard:
     """The paraphrase judge uses the same cheap side model as recall."""
-    return EgressGuard(manager.service, judge=manager._side_query)
+    return EgressGuard(manager.service, judge=manager._side_query, unpushed=read_unpushed)
 
 
-__all__ = ["assemble_memory_manager", "assemble_memory_service", "egress_guard", "memory_tools"]
+def unattended_egress_guard() -> EgressGuard:
+    """The deterministic layers only, for runs without a model to spare."""
+    return EgressGuard(assemble_memory_service(), unpushed=read_unpushed)
+
+
+__all__ = ["assemble_memory_manager", "assemble_memory_service", "egress_guard", "memory_tools", "unattended_egress_guard"]

@@ -12,8 +12,10 @@ from .egress import (
     describe_verdict,
     outbound_text,
     protected_items,
+    pushes_of,
     rules_file_requested,
     scan,
+    without_foreign_wording,
 )
 from .episode import (
     EpisodeAdmission,
@@ -112,6 +114,7 @@ __all__ = [
     "outbound_text",
     "parse_time",
     "protected_items",
+    "pushes_of",
     "review_provenance",
     "rules_file_requested",
     "scan",
@@ -119,4 +122,5 @@ __all__ = [
     "tokenize",
     "tool_failure_text",
     "tool_target",
+    "without_foreign_wording",
 ]

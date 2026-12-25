@@ -381,6 +381,7 @@ class ToolDispatchService:
                 write_paths=write_paths,
                 project_root=project_root,
                 session=self.session,
+                cwd=str(cwd),
             )
         except Exception as exc:
             logger.warning("egress check raised for %s: %s", call.name, type(exc).__name__)

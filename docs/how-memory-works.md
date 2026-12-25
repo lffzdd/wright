@@ -97,9 +97,9 @@ Past conversations, independent work episodes, older episodes without links and 
 
 Memories are stored on your machine in `~/.wright/memory/memory.db`. Recalled memories are part of each request sent to your model provider. The memory model also sees candidate memories when it picks them or learns a lesson.
 
-Before a tool call runs, Wright checks whether its arguments contain private memories, then applies the usual [permissions](permissions.md). Suppose Wright remembers your email address and tries to write it into a project file. It asks you first, even if file edits are already approved. Credentials are blocked. The check stays on when `memory.enabled` is `false`, because a resumed conversation can still contain earlier memories.
+Before a tool call sends something out, such as a push, a pull request, a web search or a message, Wright checks it for private memories, then applies the usual [permissions](permissions.md). For a push it reads every commit that is not on a remote yet. Suppose Wright remembers your email address and it ended up in a project file. Wright asks you before pushing that commit, even if pushes are already approved. Files and commits that stay on your machine are not held. Credentials are blocked there as well. The check stays on when `memory.enabled` is `false`, because a resumed conversation can still contain earlier memories.
 
-The check reads tool arguments only. It can miss reworded text, writes outside the project and network calls made inside scripts. Review sensitive actions yourself and keep secrets out of memory.
+The check can miss reworded text, network calls made inside scripts and commits that you push yourself outside Wright. Review sensitive actions yourself and keep secrets out of memory.
 
 ## From one task to the next
 
