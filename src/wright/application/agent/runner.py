@@ -431,8 +431,12 @@ class Agent:
 
         active_run = self.session_state.active_run()
         if active_run is None:
-            raise ValueError("runtime event requires an active Run")
-        if active_run.status in {"completed", "failed", "cancelled", "interrupted"}:
+            # A loop can come due before anyone sent a message.
+            loop = event.get("loop") if isinstance(event.get("loop"), dict) else {}
+            active_run = self.session_state.begin_run(
+                str(loop.get("prompt") or event.get("type") or "runtime_event"), source="runtime_event"
+            )
+        elif active_run.status in {"completed", "failed", "cancelled", "interrupted"}:
             active_run = self.session_state.begin_continuation_run(
                 str(event.get("type") or "runtime_event"), source="runtime_event"
             )
@@ -468,6 +472,7 @@ class Agent:
         elif (
             self.memory is not None
             and result is not None
+            and current_turn_id  # without a request there is nothing to remember
             and (not event_root_turn_id or event_root_turn_id == current_turn_id)
             and current_turn_id not in self._memory_finalized_turns
         ):

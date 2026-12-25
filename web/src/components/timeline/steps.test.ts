@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineItem } from "../../types";
 import { latestPlanCall, narrationIds, segmentTimeline, stepCategory, stepFromItem, summarizeSteps, summaryCategories } from "./steps";
+import { turnKeys } from "./turnSummary";
 
 const item = (id: string, kind: TimelineItem["kind"], extra: Partial<TimelineItem> = {}): TimelineItem => ({ id, kind, ...extra });
 
@@ -108,15 +109,17 @@ describe("latestPlanCall", () => {
 });
 
 describe("narrationIds", () => {
-  it("keeps an answer in view when a notice made the agent go on", () => {
+  it("keeps an answer in view when something woke the agent afterwards", () => {
     const items = [
       item("a", "text", { role: "assistant", text: "Looking." }),
       item("t1", "shell", { name: "shell", call_id: "t1" }),
-      item("b", "text", { role: "assistant", text: "Done.", answer: true }),
+      item("b", "text", { role: "assistant", text: "Done." }),
+      item("w", "wake", { name: "command", text: "npm run dev" }),
       item("t2", "shell", { name: "shell_output", call_id: "t2" }),
       item("c", "text", { role: "assistant", text: "That was the old server." }),
     ];
-    expect([...narrationIds(items, items.map(() => "t"))]).toEqual(["a"]);
+    const keys = turnKeys([item("u", "text", { role: "user" }), ...items]).slice(1);
+    expect([...narrationIds(items, keys)]).toEqual(["a"]);
   });
 
   it("marks text with a step after it in the same turn, and live text while live steps follow", () => {

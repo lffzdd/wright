@@ -33,6 +33,7 @@ from ..session_runtime.loops import (
     SessionLoopRegistry,
     parse_loop_command,
 )
+from ..session_runtime.wake import wake_fields
 from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command
 from ..workspace.modes import plan_ready
@@ -357,6 +358,8 @@ def _publish_turn_terminal(
     command_id: str,
     started_turn_id: str,
     failure: Exception | None = None,
+    *,
+    first_message: int | None = None,
 ) -> None:
     """Publish the terminal event after the session record exists.
 
@@ -371,7 +374,7 @@ def _publish_turn_terminal(
     run = session.current_run()
     if run is not None:
         payload.update(run_result_fields(run, session))
-    payload["message_ids"] = turn_message_ids(session)
+    payload["message_ids"] = turn_message_ids(session, first_message)
     if failure is not None:
         payload["error"] = _failure_text(failure)
         payload.update(_failure_code(*error_display(failure)))
@@ -397,6 +400,96 @@ def _publish_turn_terminal(
             payload["error"] = detail
             payload.update(_failure_code(run.error_code, run.error_params))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
+
+
+def _run_turn(
+    rt: WrightRuntime,
+    work: Callable[[], object],
+    opening: dict[str, object],
+    *,
+    command_id: str = "",
+) -> None:
+    """Run one turn of the root agent, whether a person or an event started it.
+
+    It holds the directory meanwhile, can be stopped, and tells every interface
+    when it starts and how it ends. ``opening`` says what started it.
+    """
+    session_state = rt.session_state
+    first_message = len(session_state.message_records)
+    turn_id = f"{session_state.session_id}:{first_message}"
+    coordinator = getattr(rt, "directory_coordinator", None)
+    lease = None
+    token = None
+    rt.agent_idle.clear()
+    if coordinator is not None:
+        try:
+            lease = coordinator.acquire(
+                rt.project_context.execution_root,
+                kind="turn",
+                holder_id=command_id or turn_id,
+                session_id=session_state.session_id,
+                label=f"session {session_state.session_id}",
+                cancel=rt.cancellation_event,
+                on_queued=lambda reason: _publish_execution(rt, "queued", reason),
+            )
+        except DirectoryWaitCancelled:
+            rt.agent_idle.set()
+            _publish_execution(rt, "idle")
+            return
+        token = bind_directory_work(coordinator, lease)
+        _publish_execution(rt, "running")
+    try:
+        rt.publisher.publish(
+            "turn.started",
+            {**opening, "message_index": first_message, "command_id": command_id},
+            turn_id=turn_id,
+        )
+        try:
+            work()
+            _publish_turn_terminal(rt, command_id, turn_id, first_message=first_message)
+        except Exception as exc:
+            # The turn failed before the Agent could record it (for example
+            # while preparing the Run). Record and report it, but keep the
+            # session alive: one bad turn must not close the conversation.
+            logger.warning("turn failed outside the agent loop", exc_info=True)
+            if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
+                session_state.mark_failed(_failure_text(exc), *error_display(exc))
+                checkpoint = getattr(rt.agent, "checkpoint", None)
+                if callable(checkpoint):
+                    checkpoint()
+            _publish_turn_terminal(rt, command_id, turn_id, failure=exc, first_message=first_message)
+    finally:
+        if token is not None:
+            reset_directory_work(token)
+        if lease is not None:
+            lease.release()
+        # Before the event: a client that reads the session on seeing "idle"
+        # would otherwise be told "running", and no later event corrects it.
+        rt.agent_idle.set()
+        if coordinator is not None:
+            _publish_execution(rt, "idle")
+
+
+def _wake(rt: WrightRuntime, event: dict) -> None:
+    """Let the agent go on because of ``event``, in a turn of its own that nobody typed."""
+    # A stop meant for an earlier turn must not end this one.
+    rt.cancellation_event.clear()
+    _run_turn(rt, lambda: rt.agent.run_runtime_event(event), {"prompt": "", "wake": wake_fields(event)})
+
+
+def _tell_ended(rt: WrightRuntime, task: dict, identifier: str) -> None:
+    """Say that background work ended when the agent is not woken for it."""
+    ended = {"completed": "ended", "failed": "failed", "cancelled": "stopped"}.get(str(task.get("status")), "ended")
+    name = wake_fields({"type": "task_notification", "task": task})["text"] or identifier
+    _notice(rt, f"background task {identifier} {ended}: {name}", code=f"notice.background_{ended}", task=name)
+
+
+def _of_this_request(session, run_id: str) -> bool:
+    """Whether a run works on what the person asked last. Being woken starts a new run for the same request."""
+    active, run = session.active_run(), session.runs.get(run_id)
+    if active is None or run is None:
+        return False
+    return (run.root_run_id or run.run_id) == (active.root_run_id or active.run_id)
 
 
 def process_session_event(
@@ -470,69 +563,23 @@ def process_session_event(
             from ..workspace.references import capture_turn_references
 
             user_input, captured = capture_turn_references(rt, user_input, references)
-        turn_id = f"{session_state.session_id}:{len(session_state.message_records)}"
-        coordinator = getattr(rt, "directory_coordinator", None)
-        lease = None
-        token = None
-        if coordinator is not None:
-            try:
-                lease = coordinator.acquire(
-                    rt.project_context.execution_root,
-                    kind="turn",
-                    holder_id=command_id or turn_id,
-                    session_id=session_state.session_id,
-                    label=f"session {session_state.session_id}",
-                    cancel=rt.cancellation_event,
-                    on_queued=lambda reason: _publish_execution(rt, "queued", reason),
-                )
-            except DirectoryWaitCancelled:
-                agent_idle.set()
-                _publish_execution(rt, "idle")
-                return False
-            token = bind_directory_work(coordinator, lease)
-            _publish_execution(rt, "running")
-        rt.publisher.publish(
-            "turn.started",
+        _run_turn(
+            rt,
+            lambda: rt.agent.run(
+                user_input,
+                cancellation_check=rt.cancellation_event.is_set,
+                attachment_ids=attachment_ids,
+            ),
             {
                 "prompt": user_input,
-                "message_index": len(session_state.message_records),
-                "command_id": command_id,
                 "references": captured,
                 "attachments": [
                     public_attachment(record)
                     for record in session_state.attachment_records(attachment_ids)
                 ],
             },
-            turn_id=turn_id,
+            command_id=command_id,
         )
-        try:
-            rt.agent.run(
-                user_input,
-                cancellation_check=rt.cancellation_event.is_set,
-                attachment_ids=attachment_ids,
-            )
-            _publish_turn_terminal(rt, command_id, turn_id)
-        except Exception as exc:
-            # The turn failed before the Agent could record it (for example
-            # while preparing the Run). Record and report it, but keep the
-            # session alive: one bad turn must not close the conversation.
-            logger.warning("turn failed outside the agent loop", exc_info=True)
-            if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
-                session_state.mark_failed(_failure_text(exc), *error_display(exc))
-                checkpoint = getattr(rt.agent, "checkpoint", None)
-                if callable(checkpoint):
-                    checkpoint()
-            _publish_turn_terminal(rt, command_id, turn_id, failure=exc)
-        finally:
-            if token is not None:
-                reset_directory_work(token)
-            if lease is not None:
-                lease.release()
-            # Before the event: a client that reads the session on seeing "idle"
-            # would otherwise be told "running", and no later event corrects it.
-            agent_idle.set()
-            if coordinator is not None:
-                _publish_execution(rt, "idle")
         return False
 
     if event_type == "TASK_DONE":
@@ -543,26 +590,23 @@ def process_session_event(
                 logger.warning("ignored unknown background completion event: %s", payload)
             else:
                 task = notice["task"]
-                active = rt.session_state.active_run_id
                 task_run = task.get("run_id") or ""
                 identifier = task.get("command_id") or task.get("agent_task_id") or payload
-                if task_run and task_run != active:
-                    _notice(
-                        rt,
-                        f"background task {identifier} for run {task_run} finished: {task.get('status')}",
-                    )
-                elif rt.session_state.current_run_status() == "failed":
-                    # The turn already failed (a usage limit, a bad key); waking it
-                    # would send the same request again. The next message picks it up.
-                    _notice(rt, f"background task {identifier} finished: {task.get('status')}")
+                if task_run and not _of_this_request(rt.session_state, task_run):
+                    _tell_ended(rt, task, str(identifier))
                 elif task.get("cancel_reason") == STOPPED_BY_USER:
                     # The person knows; a turn about it would only cost.
                     # Views only read again when something is published.
                     _publish_execution(rt, "idle")
+                elif rt.session_state.current_run_status() in {"failed", "cancelled"}:
+                    # The turn already failed (a usage limit, a bad key); waking it
+                    # would send the same request again. Or the person stopped it, and
+                    # it should stay stopped. The next message picks the result up.
+                    _tell_ended(rt, task, str(identifier))
                 elif _end_already_read(rt.session_state, str(identifier)):
                     logger.debug("background task %s was already read by the agent", identifier)
                 else:
-                    rt.agent.run_runtime_event(notice)
+                    _wake(rt, notice)
         finally:
             agent_idle.set()
         return False
@@ -571,11 +615,7 @@ def process_session_event(
         # Heard already when a request went out since; otherwise it starts a turn of its own.
         state = rt.session_state
         if rt.lifecycle.has_context() and state.active_run_id and state.current_run_status() not in {"failed", "cancelled"}:
-            agent_idle.clear()
-            try:
-                rt.agent.run_runtime_event({"type": "hook_feedback"})
-            finally:
-                agent_idle.set()
+            _wake(rt, {"type": "hook_feedback"})
         return False
 
     if event_type == "DURABLE_RUN_DUE":
@@ -629,7 +669,7 @@ def process_session_event(
                 else None
             )
             if record is not None and loop_registry is not None:
-                rt.agent.run_runtime_event(loop_registry.runtime_event(record))
+                _wake(rt, loop_registry.runtime_event(record))
         except Exception:
             logger.exception("session loop execution failed: %s", payload)
         finally:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
+from typing import Any
 
 from ..i18n import t
 
@@ -46,3 +47,9 @@ def started_at(value: str) -> float | None:
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
     return time.monotonic() - max(0.0, (datetime.now(timezone.utc) - started).total_seconds())
+
+
+def wake_text(wake: dict[str, Any]) -> str:
+    """Why Wright went on by itself."""
+    label = t(f"turn.wake.{wake.get('name') or 'other'}")
+    return f"{label}: {wake['text']}" if wake.get("text") else label

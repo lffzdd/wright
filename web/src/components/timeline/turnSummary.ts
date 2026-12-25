@@ -39,6 +39,10 @@ function editPath(item: TimelineItem): string {
   return item.call_id || item.id;
 }
 
+export const startsTurn = (item: TimelineItem) => (
+  item.kind === "wake" || (item.kind === "text" && item.role === "user" && !item.interjection)
+);
+
 /**
  * What a finished turn did: tool calls made and files its successful edits
  * touched, keyed by turn id. Counts come only from the recorded steps, so a
@@ -46,12 +50,13 @@ function editPath(item: TimelineItem): string {
  */
 /**
  * The turn each item belongs to. Live items carry a turn id; history loaded
- * from disk does not, so a turn there runs from one prompt to the next.
+ * from disk does not, so a turn there runs from one prompt, or one event that
+ * woke the agent, to the next.
  */
 export function turnKeys(items: TimelineItem[]): string[] {
   let current = "";
   return items.map((item) => {
-    if (item.kind === "text" && item.role === "user" && !item.interjection) current = item.turn_id || `after:${item.id}`;
+    if (startsTurn(item)) current = item.turn_id || `after:${item.id}`;
     // A compaction marker or a command of the person sits between turns and belongs to none.
     if (item.kind === "compaction" || item.kind === "command") return "";
     return item.turn_id || current;

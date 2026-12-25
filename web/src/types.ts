@@ -247,11 +247,9 @@ export type TimelineItem = {
   turn_id?: string;
   /** A user message sent while its turn was already running. */
   interjection?: boolean;
-  /** A reply that ended its run, though a notice to the agent made it go on. */
-  answer?: boolean;
   attachments?: Attachment[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command" | "wake";
   status?: string;
   /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
   command?: string;
@@ -267,6 +265,7 @@ export type TimelineItem = {
   /** On a failed turn: which common failure `text` is, to explain it in the interface language. */
   code?: string;
   params?: Record<string, string>;
+  /** The tool, or on a `wake` what made Wright go on by itself; `text` then says which one. */
   name?: string;
   phase?: string;
   call_id?: string;

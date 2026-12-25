@@ -857,10 +857,12 @@ class SessionService:
         }
         if info.get("references"):
             payload["references"] = info["references"]
-        self.publisher.publish(
-            "turn.interjected", payload,
-            turn_id=f"{state.session_id}:{getattr(state, 'active_turn_start_message_index', 0)}",
+        # The turn it joins may be one that an event started, not the person's last message.
+        running = self.publisher.display.root
+        turn_id = running["turn_id"] if running is not None else (
+            f"{state.session_id}:{getattr(state, 'active_turn_start_message_index', 0)}"
         )
+        self.publisher.publish("turn.interjected", payload, turn_id=turn_id)
 
     def interjection_rejected(self, command_id: str, reason: str) -> None:
         """Report a message the running turn did not take, such as one a hook denied."""

@@ -31,6 +31,7 @@ from ..rendering.activity import (
     spinner,
     started_at,
     usage_line,
+    wake_text,
 )
 from ..rendering.agents import (
     ENDED,
@@ -304,6 +305,8 @@ class ConsoleRenderer(Renderer):
                 self._show_question(text)
             elif item["kind"] == "tool":
                 self._replay_tool(item)
+            elif item["kind"] == "wake":
+                self.on_system_notice(wake_text(item))
             else:
                 if previous == "text":
                     self.on_turn_begin()

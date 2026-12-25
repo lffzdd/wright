@@ -12,7 +12,8 @@ import { spawnCallIds, UnplacedSubagents } from "./SubagentGroup";
 import { persisted, segmentId, TurnBlock, type MessageActions } from "./TurnBlock";
 import { TurnProcess } from "./TurnProcess";
 import { appendStep, latestPlanCall, narrationIds, segmentTimeline, stepFromTool, streamingReasoningId, type Segment } from "./steps";
-import { summarizeTurns, turnKeys } from "./turnSummary";
+import { startsTurn, summarizeTurns, turnKeys } from "./turnSummary";
+import { WakeDivider } from "./WakeDivider";
 
 const NO_ITEMS: TimelineItem[] = [];
 
@@ -26,9 +27,9 @@ const isUserText = (item: { kind: string; role?: string }) => item.kind === "tex
 
 type ItemSegment = Extract<Segment, { type: "item" }>;
 
-/** A user message, a command the person ran or a compaction marker stands between turns, never inside one. */
+/** A message, what woke the agent, the person's own command or a compaction marker stands between turns, not in one. */
 const standsAlone = (segment: Segment): segment is ItemSegment => (
-  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command"].includes(segment.item.kind))
+  segment.type === "item" && (isUserText(segment.item) || ["compaction", "command", "wake"].includes(segment.item.kind))
 );
 
 /** What the transcript needs to know about each settled or running turn, read off the timeline once. */
@@ -37,10 +38,15 @@ function indexTurns(timeline: TimelineItem[]) {
   const keyOf = new Map<string, string>();
   const ordinals = new Map<string, number>();
   const replies = new Map<string, TimelineItem>();
+  let messages = 0;
   timeline.forEach((item, index) => {
     const key = keys[index];
     keyOf.set(item.id, key);
-    if (isUserText(item) && !item.interjection && !ordinals.has(key)) ordinals.set(key, ordinals.size);
+    if (startsTurn(item) && !ordinals.has(key)) {
+      if (item.kind !== "wake") messages += 1;
+      // The requests of a turn that an event started are listed with the message before it.
+      if (messages) ordinals.set(key, messages - 1);
+    }
     if (key && item.kind === "text" && item.role === "assistant" && item.text) replies.set(key, item);
   });
   return { keys, keyOf, ordinals, replies, summaries: summarizeTurns(timeline, keys) };
@@ -95,7 +101,7 @@ export const Transcript = memo(function Transcript({
   let lastPrompt = -1;
   // A message sent mid-turn does not start a turn: steps after it stay live.
   segments.forEach((segment, index) => {
-    if (segment.type === "item" && isUserText(segment.item) && !segment.item.interjection) lastPrompt = index;
+    if (segment.type === "item" && startsTurn(segment.item)) lastPrompt = index;
   });
   const turnRunning = Boolean(state.active_turn);
   // History can only be rewritten when nothing is running, queued or waiting.
@@ -132,6 +138,7 @@ export const Transcript = memo(function Transcript({
   };
   const renderAlone = ({ item }: ItemSegment) => {
     if (item.kind === "command") return <OwnCommand key={item.id} item={item} />;
+    if (item.kind === "wake") return <WakeDivider key={item.id} name={item.name} text={item.text} />;
     return isUserText(item) ? renderUser(item) : <CompactionDivider key={item.id} text={item.text || ""} />;
   };
   const renderTurn = (key: string, nodeKey: string, first: number, group: Segment[]) => {

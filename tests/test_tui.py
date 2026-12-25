@@ -738,6 +738,7 @@ async def test_tui_transcript_keeps_reader_position_until_asked_to_follow():
 
 
 def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
+    from wright.application.session_runtime.publisher import EventPublisher
     from wright.domain.model.session import Session
 
     session = Session.create("root", tmp_path)
@@ -752,6 +753,8 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
         agent_idle=threading.Event(),
         runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
         agent=SimpleNamespace(run_runtime_event=woken.append),
+        publisher=EventPublisher(project_id="project", session_id=session.session_id),
+        cancellation_event=threading.Event(),
         event_renderer=SimpleNamespace(on_system_notice=lambda text, **_kw: notices.append(text)),
     )
 
@@ -768,6 +771,7 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
 
 @pytest.mark.parametrize("key", ["command_id", "agent_task_id"])
 def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
+    from wright.application.session_runtime.publisher import EventPublisher
     from wright.domain.model.session import Session
 
     session = Session.create("root", tmp_path)
@@ -780,6 +784,8 @@ def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
         agent_idle=threading.Event(),
         runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
         agent=SimpleNamespace(run_runtime_event=woken.append),
+        publisher=EventPublisher(project_id="project", session_id=session.session_id),
+        cancellation_event=threading.Event(),
         event_renderer=SimpleNamespace(on_system_notice=lambda *_a, **_kw: None),
     )
 

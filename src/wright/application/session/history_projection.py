@@ -19,8 +19,10 @@ from ...domain.model.session.user_command import (
     parse_user_command,
 )
 from ..session_runtime.tool_projection import tool_phase
+from ..session_runtime.wake import WAKE_SOURCE
 
 _USER_SOURCE = "user_input"
+_NO_MESSAGE: dict[str, Any] = {"text": "", "index": 0, "message_id": "", "attachment_ids": []}
 
 
 def public_attachment(record: Any) -> dict[str, Any]:
@@ -112,7 +114,9 @@ def project_history(
             status = "interrupted"  # its process was killed, so its run was never closed
         assistant = answer.strip() or str(turn.error or "")
         position = id_to_index.get(turn.message_id, 0)
-        user_text = _user_text(records, position)
+        # A turn that an event started answers no message of its own.
+        woken = getattr(getattr(session, "runs", {}).get(run_id), "source", "") == WAKE_SOURCE
+        user_text = _NO_MESSAGE if woken else _user_text(records, position)
         attachments = attachment_summaries(session, user_text["attachment_ids"])
         item: dict[str, Any] = {
             "turn_id": identity,
@@ -147,7 +151,9 @@ def project_history(
         if run.status not in TERMINAL_RUN_STATUSES:
             continue
         place = next((at for at, item in enumerate(history) if order.get(item["run_id"], -1) > order[run_id]), len(history))
-        sent = _sent_at(records, str(run.goal or ""), positions[place - 1] if place else -1)
+        woken = getattr(run, "source", "") == WAKE_SOURCE
+        last = positions[place - 1] if place else -1
+        sent = max(last, 0) if woken else _sent_at(records, str(run.goal or ""), last)
         end = _next_message(records, sent)
         # That it was cancelled says the status; the error is for the log.
         assistant = str(run.result or ("" if run.status == "cancelled" else run.error) or "")
@@ -155,7 +161,7 @@ def project_history(
             "turn_id": run_id,
             "run_id": run_id,
             "status": run.status,
-            "user": str(run.goal or ""),
+            "user": "" if woken else str(run.goal or ""),
             "assistant": assistant,
         }
         if added := _added(records, sent, end):
@@ -218,7 +224,7 @@ def _user_text(records: list[Any], start: int) -> dict[str, Any]:
             "message_id": record.id,
             "attachment_ids": attachment_ids if isinstance(attachment_ids, list) else [],
         }
-    return {"text": "", "index": 0, "message_id": "", "attachment_ids": []}
+    return _NO_MESSAGE
 
 
 def _sent_at(records: list[Any], goal: str, after: int) -> int:

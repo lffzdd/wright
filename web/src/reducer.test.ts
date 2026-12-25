@@ -312,6 +312,22 @@ describe("UI event reducer", () => {
     expect(texts).toEqual([["msg_4", "go"], ["msg_5", "first"], ["msg_7", "also this"], ["msg_8", "second"]]);
   });
 
+  it("shows the work of a turn nobody typed, behind what started it", () => {
+    let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", {
+      prompt: "", wake: { name: "command", text: "npm test" },
+    }, "abc:4"));
+    expect(next.active_turn?.turn_id).toBe("abc:4");
+    next = applyEvent(next, event(2, "tool.finished", { call_id: "call-a", name: "read", ok: true }, "abc:4"));
+    next = applyEvent(next, event(3, "content.delta", { piece: "All passed." }, "abc:4"));
+    next = applyEvent(next, event(4, "turn.completed", { turn_elapsed_ms: 1200 }, "step-9"));
+    expect(next.timeline).toMatchObject([
+      { kind: "wake", name: "command", text: "npm test", turn_id: "abc:4" },
+      { kind: "tool", call_id: "call-a" },
+      { kind: "text", role: "assistant", text: "All passed.", turn_elapsed_ms: 1200 },
+    ]);
+    expect(next.active_turn).toBeNull();
+  });
+
   it("keeps live ids for a role whose saved ids do not line up", () => {
     let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "go" }));
     next = applyEvent(next, event(2, "content.delta", { piece: "partial" }));

@@ -267,10 +267,10 @@ def test_steps_are_counted_once_for_all_finished_runs(tmp_path):
     assert reads(3) == reads(30)
 
 
-def test_an_answer_stays_one_when_a_notice_made_the_agent_go_on(tmp_path):
+def test_what_woke_the_agent_stands_between_its_answers(tmp_path):
     session = Session.create("goal", tmp_path)
     _turn(session, "start it", answer="The server runs.")
     session.append_message({"role": "user", "content": "{}"}, source="runtime_event")
     session.append_message({"role": "assistant", "content": "That was the old one."}, source="model")
-    texts = [(item["text"], item.get("answer")) for item in project_timeline(session) if item.get("role") == "assistant"]
-    assert texts == [("The server runs.", True), ("That was the old one.", None)]
+    shown = [(item["kind"], item["text"]) for item in project_timeline(session)][1:]
+    assert shown == [("text", "The server runs."), ("wake", ""), ("text", "That was the old one.")]

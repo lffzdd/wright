@@ -63,7 +63,7 @@ from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
 from ..lost_terminal import end_with_terminal
-from ..rendering.activity import usage_line
+from ..rendering.activity import usage_line, wake_text
 from ..rendering.attach import attach_renderer, detach_renderer, rejoin_renderer
 from ..rendering.contracts import own_command_id
 from ..rendering.history import show_joined_history
@@ -428,6 +428,8 @@ class WrightTUI(App):
                 transcript.mount(reasoning)
                 if item["id"] == unfinished.format(kind="reasoning"):
                     self._reasoning = reasoning
+            elif item["kind"] == "wake":
+                transcript.mount(SystemBlock(wake_text(item)))
             elif item.get("role") == "user":
                 transcript.mount(UserBlock(_message_text(item)))
             elif item["id"] == unfinished.format(kind="assistant"):

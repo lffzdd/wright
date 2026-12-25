@@ -60,8 +60,19 @@ Model
 
 Agent worker 和 Shell reader 仍向 REPL 投递内部 `TASK_DONE`。REPL 读取真实 owner 后，
 交给模型的事件带有 `agent_task_id` 或 `command_id`，以及对应的后续工具名。
-所属 Run 已经失败时（例如额度用完、Key 无效）不再唤醒 Agent，只给用户一条通知：
-唤醒只会把同样会失败的请求再发一次。用户下一条消息时，Agent 可以用任务工具查结果。
+
+后台任务、会话内循环和钩子反馈唤醒 Agent 时，和用户消息走同一条路径（`session/dispatch.py` 的 `_run_turn`）：
+占用目录、清掉上一轮留下的停止信号、可以被停止，并发布 `turn.started` 和结束事件。`turn.started` 的 `prompt` 为空，
+`wake` 说明是什么唤醒的（`name` 是 `command`、`agent`、`loop`、`hook` 或 `other`，`text` 是具体哪一个）；
+各界面据此显示一行原因，网页刷新后由会话记录里的 `runtime_event` 消息还原（`session_runtime/wake.py`）。
+不要绕过它直接调用 `run_runtime_event`：界面只在一轮之内显示实时进展。
+
+只有属于当前请求的任务才唤醒。每次唤醒都会新建一个接续的 Run，所以按 `root_run_id` 判断，不比较 `run_id`。
+以下情况只给用户一条通知，用户下一条消息时 Agent 可以用任务工具查结果：
+
+- 任务属于更早的请求。
+- 当前请求已经失败（例如额度用完、Key 无效）：唤醒只会把同样会失败的请求再发一次。
+- 用户停止了当前请求：停下之后不该自己又开始。
 
 模型已经知道的结果不再通知，否则它会多跑一轮，用一句“之前已经报告过”盖住真正的回答：
 

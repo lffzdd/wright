@@ -165,10 +165,14 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     // session's opening stays for its first turn: a message can start both at once.
     next.notices = state.notices.filter((item) => item.kind === "opening").map((item) => ({ ...item, kind: "opened" }));
     next.session = { ...state.session, status: "running" };
-    if (next.timeline) next.timeline = [...next.timeline, {
-      id: `${event.turn_id || event.event_id}:user`, kind: "text", role: "user",
-      turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
-    }];
+    const turn = event.turn_id || event.event_id;
+    const wake = event.payload.wake as { name?: string; text?: string } | undefined;
+    if (next.timeline) next.timeline = [...next.timeline, wake
+      ? { id: `${turn}:wake`, kind: "wake", turn_id: event.turn_id, name: wake.name, text: wake.text }
+      : {
+        id: `${turn}:user`, kind: "text", role: "user",
+        turn_id: event.turn_id, text: next.active_turn.prompt, attachments: next.active_turn.attachments,
+      }];
     const commandId = String(event.payload.command_id ?? "");
     next.queued_commands = next.queued_commands.filter((item) => item.command_id !== commandId);
     next.queue_depth = next.queued_commands.length;

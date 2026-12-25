@@ -21,6 +21,7 @@ from ...domain.model.session import (
 from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
 from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
+from ..session_runtime.wake import WAKE_SOURCE, saved_wake_fields
 
 _SHELL = frozenset({"shell"})
 # Directory-level tools: their target is a folder, not a file to preview.
@@ -61,6 +62,11 @@ def project_timeline(
             command = parse_user_command(message.get("content"))
             if command is not None:
                 items.append({**command.item(), "order": index})
+        elif source == WAKE_SOURCE:
+            items.append({
+                "id": getattr(record, "id", f"wake:{index}"), "kind": "wake",
+                **saved_wake_fields(message.get("content")), "order": index,
+            })
         elif role == "user" and source in USER_AUTHORED_SOURCES:
             item = {
                 "id": getattr(record, "id", f"user:{index}"),
@@ -97,9 +103,6 @@ def project_timeline(
                     "text": text,
                     "order": index,
                 }
-                if getattr(next(iter(records[index + 1:index + 2]), None), "source", "") == "runtime_event":
-                    # Wright woke the agent after this answer, so what follows is not its work.
-                    item["answer"] = True
                 items.append(item)
             for call in message.get("tool_calls") or []:
                 if not isinstance(call, dict):
@@ -155,7 +158,7 @@ def _rounds_by_run(session: Any) -> Counter[str]:
 
 
 def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None = None) -> dict[str, Any]:
-    """Elapsed, usage and model-round count for a finished user run's result row.
+    """Elapsed, usage and model-round count for a finished run's result row.
 
     Pass ``rounds_by_run`` when asking about many runs, so the steps are counted once.
     """
@@ -188,10 +191,12 @@ def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None
     return fields
 
 
-def _user_positions(items: list[dict[str, Any]]) -> list[int]:
+def _turn_positions(items: list[dict[str, Any]]) -> list[int]:
+    """Where each turn starts: with a message of the person, or with what woke the agent."""
     return [
         index for index, item in enumerate(items)
-        if item.get("kind") == "text" and item.get("role") == "user" and not item.get("interjection")
+        if item.get("kind") == "wake"
+        or (item.get("kind") == "text" and item.get("role") == "user" and not item.get("interjection"))
     ]
 
 
@@ -215,10 +220,10 @@ def _run_status(run: Any, stopped: bool) -> str:
 def _with_run_outcomes(
     session: Any, items: list[dict[str, Any]], *, stopped: bool = False,
 ) -> list[dict[str, Any]]:
-    """Insert one status item where each failed or cancelled user turn ended.
+    """Insert one status item where each failed or cancelled turn ended.
 
-    Runs are created in the order people sent messages, so the n-th user Run
-    belongs to the n-th user message. Alignment starts from the newest turn,
+    Runs are created in the order turns start, so the n-th Run belongs to the
+    n-th message of the person or event that woke the agent. Alignment starts from the newest turn,
     which keeps recent history right even if an old Run never recorded input.
     Terminal runs also stamp elapsed, usage and model-round count on the last
     item of that slice so the result row can show them. Completed runs do not
@@ -226,15 +231,15 @@ def _with_run_outcomes(
     """
     runs = [
         run for run in (getattr(session, "runs", {}) or {}).values()
-        if getattr(run, "source", "") == "user_input"
+        if getattr(run, "source", "") in {"user_input", WAKE_SOURCE}
     ]
-    user_positions = _user_positions(items)
-    if not runs or not user_positions:
+    turn_positions = _turn_positions(items)
+    if not runs or not turn_positions:
         return items
-    pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
+    pairs = list(zip(reversed(turn_positions), reversed(runs), strict=False))
     inserts: dict[int, dict[str, Any]] = {}
-    boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
-    end_of = dict(zip(user_positions, boundaries, strict=True))
+    boundaries = [_turn_end(items, end) for end in (*turn_positions[1:], len(items))]
+    end_of = dict(zip(turn_positions, boundaries, strict=True))
     for position, run in pairs:
         status = _run_status(run, stopped)
         if status not in _UNSUCCESSFUL:
@@ -257,10 +262,10 @@ def _with_run_outcomes(
         if len(items) in inserts:
             result.append(inserts[len(items)])
         items = result
-        user_positions = _user_positions(items)
-        pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
-        boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
-        end_of = dict(zip(user_positions, boundaries, strict=True))
+        turn_positions = _turn_positions(items)
+        pairs = list(zip(reversed(turn_positions), reversed(runs), strict=False))
+        boundaries = [_turn_end(items, end) for end in (*turn_positions[1:], len(items))]
+        end_of = dict(zip(turn_positions, boundaries, strict=True))
     rounds = _rounds_by_run(session)
     for position, run in pairs:
         if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
@@ -461,14 +466,15 @@ def turn_request_ids(session: Any, ordinal: int) -> list[str]:
     return ids
 
 
-def turn_message_ids(session: Any) -> list[dict[str, str]]:
-    """Ids of the current turn's messages, as the timeline shows them.
+def turn_message_ids(session: Any, start: int | None = None) -> list[dict[str, str]]:
+    """Ids of the messages of the turn that began at ``start``, else of the person's last one, as the timeline shows them.
 
     The browser draws a running turn with temporary ids; when the turn ends it
     swaps in these, in order, so actions on saved messages work at once.
     """
     records = getattr(session, "message_records", None) or []
-    start = int(getattr(session, "active_turn_start_message_index", 0) or 0)
+    if start is None:
+        start = int(getattr(session, "active_turn_start_message_index", 0) or 0)
     ids: list[dict[str, str]] = []
     for record in records[start:]:
         message = getattr(record, "message", {}) or {}

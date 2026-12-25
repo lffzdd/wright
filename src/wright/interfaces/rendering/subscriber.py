@@ -19,6 +19,7 @@ from ...application.session_runtime.events import (
 from ...application.workspace.references import shown_words
 from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
+from .activity import wake_text
 from .agents import AgentProgress
 from .contracts import Renderer, is_own_command
 from .tool import call_line
@@ -68,6 +69,8 @@ class RendererEventSubscriber:
             return
         if event.type == "turn.started":
             self.renderer.on_turn_started()
+            if isinstance(wake := payload.get("wake"), dict):
+                self.renderer.on_system_notice(wake_text(wake))
         elif event.type in {"turn.completed", "turn.failed", "turn.cancelled"}:
             if event.type != "turn.completed":
                 # What was being written gets no end of its own. Settle it before saying why.
