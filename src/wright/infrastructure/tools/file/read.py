@@ -40,6 +40,9 @@ from .pdf import read_pdf
 _IMAGE_MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\0", b"MM\0*")
 # Up to here a text file is loaded whole, in several times its size of memory. Of a larger one only the lines asked for are.
 MAX_TEXT_BYTES = 100_000_000
+# What one read returns when the model sets no max_chars: of a file, and of lines it asked for by number.
+DEFAULT_READ_CHARS = 30_000
+RANGE_READ_CHARS = 100_000
 
 
 _CUT_TO_FIT = (
@@ -143,7 +146,7 @@ def read_file(
     start_line: int = 1,
     start_column: int = 1,
     end_line: int | None = None,
-    max_chars: int = 8000,
+    max_chars: int | None = None,
     pages: str | None = None,
     images: bool = False,
     runtime: ToolRuntime | None = None,
@@ -156,10 +159,12 @@ def read_file(
         if (now := _backend(runtime).metadata(safe_path)).kind != "file":
             return ToolResult.fail(_not_a("file", safe_path, now), data={"content": ""})
 
+        whole_lines = max_chars is None  # a limit the model set is kept to the character
+        usual = DEFAULT_READ_CHARS if end_line is None else RANGE_READ_CHARS
         try:
-            max_chars = int(max_chars)
+            max_chars = usual if max_chars is None else int(max_chars)
         except (ValueError, TypeError):
-            max_chars = 8000
+            max_chars = usual
         max_chars = max(0, min(max_chars, MAX_READ_CHARS))
         room = result_room(runtime, MAX_READ_CHARS)
 
@@ -239,7 +244,7 @@ def read_file(
                 break
             visible_line = line[start_column - 1:] if line_number == start_line else line
             remaining = fitting - total_chars
-            if len(visible_line) > remaining and selected and fitting < max_chars:
+            if len(visible_line) > remaining and selected and (whole_lines or fitting < max_chars):
                 # Wright's own cut: whole lines, so that the next part starts at the beginning of one.
                 truncated = True
                 next_start_line, next_start_column = line_number, 1
@@ -313,7 +318,8 @@ read_file_tool = Tool(
             "start_line": {"type": "integer", "minimum": 1, "default": 1},
             "start_column": {"type": "integer", "minimum": 1, "default": 1},
             "end_line": {"type": "integer", "minimum": 1},
-            "max_chars": {"type": "integer", "minimum": 0, "maximum": MAX_READ_CHARS, "default": 8000},
+            "max_chars": {"type": "integer", "minimum": 0, "maximum": MAX_READ_CHARS,
+                          "description": f"{DEFAULT_READ_CHARS} by default, {RANGE_READ_CHARS} with end_line"},
             "pages": {"type": "string", "description": "PDF pages or notebook cells: a 1-based number or range, e.g. \"3\" or \"1-5\""},
             "images": {"type": "boolean", "default": False, "description": "Also show the PDF pages as pictures"},
         },
