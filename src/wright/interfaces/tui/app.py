@@ -50,6 +50,7 @@ from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
+from ..cli.first_model import open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
     joined_text,
@@ -1366,7 +1367,7 @@ def run_tui(args: Any) -> None:
     renderer = TUIRenderer()
     hub = InteractionHub()
     try:
-        opened = directory.open(
+        opened = open_with_model(lambda: directory.open(
             environment=getattr(args, "environment", None),
             model=getattr(args, "model", None),
             resume=getattr(args, "resume", None),
@@ -1374,7 +1375,7 @@ def run_tui(args: Any) -> None:
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
             fork=bool(getattr(args, "fork_session", False)),
-        )
+        ), workspace)
     except SessionDirectoryError as exc:
         directory.shutdown()
         raise SystemExit(open_error_text(exc, workspace)) from exc

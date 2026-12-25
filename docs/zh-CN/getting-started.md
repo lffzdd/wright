@@ -24,9 +24,11 @@ uv tool install git+https://github.com/lffzdd/wright
 
 ## 只用终端
 
-1. 连接厂商。把 Key 写入 `~/.wright/.env`，例如 `DEEPSEEK_API_KEY=...`；使用 [ChatGPT 套餐](models.md)则运行 `wright --chatgpt-login`。
-2. 在项目目录运行 `wright --ui tui`。还没有默认模型时，它会列出现在能用的模型。选一个启动，例如 `wright --ui tui --model deepseek/deepseek-v4-pro`。
-3. 输入 `/settings set llm.model 厂商/模型`，把它设为默认。以后直接运行 `wright --ui tui` 即可。
+1. 在项目目录运行 `wright --ui tui`。
+2. 第一次启动时会让你选厂商：粘贴它的 API Key，或登录使用 [ChatGPT 套餐](models.md)。然后选一个模型，它会成为默认模型。使用 Ollama 或自定义服务时选最后一项，按打印的步骤操作。
+3. 直接说你想做什么。以后用 `/model` 换模型。
+
+界面语言跟随系统，用 `/language en` 或 `/language zh-CN` 更改。
 
 输入 `/` 查看命令，输入 `@` 引用文件，用 `/help` 查看按键。`Esc` 或 `Ctrl+X` 停止当前回合。`Ctrl+C` 清空输入或停止回合，连按两次退出。回合进行中发送的消息会排队，`/cancel` 列出它们和编号，`/cancel 2` 移除 2 号。`/tasks` 列出在后台运行的命令和子 Agent，`/tasks stop 1` 停止 1 号。
 

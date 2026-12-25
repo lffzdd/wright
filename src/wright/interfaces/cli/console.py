@@ -20,6 +20,7 @@ from ..rendering.notify import TurnNotifier
 from ..session_operations import session_operations
 from .args import runtime_config_from_args
 from .console_renderer import ConsoleRenderer
+from .first_model import open_with_model
 from .prompter import ConsolePrompter
 from .repl import Repl
 from .resume_select import choose_resume_session
@@ -44,7 +45,7 @@ def run_console(args: argparse.Namespace) -> None:
     workspace = resolved(config.workspace or Path.cwd())
     try:
         directory = SessionDirectory(workspace, base_args=args, interface="cli", operations=session_operations)
-        opened = directory.open(
+        opened = open_with_model(lambda: directory.open(
             environment=getattr(args, "environment", None),
             model=config.model,
             resume=getattr(args, "resume", None),
@@ -52,7 +53,7 @@ def run_console(args: argparse.Namespace) -> None:
             interaction_broker=hub,
             resume_chooser=choose_resume_session,
             fork=bool(getattr(args, "fork_session", False)),
-        )
+        ), workspace)
     except SessionDirectoryError as exc:
         raise SystemExit(open_error_text(exc, workspace)) from exc
     if sys.stdout.isatty():

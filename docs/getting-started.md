@@ -24,9 +24,11 @@ If you later ask Wright to run tests, check the command and directory before app
 
 ## Work only in the terminal
 
-1. Connect a provider. Put its key in `~/.wright/.env`, for example `DEEPSEEK_API_KEY=...`, or run `wright --chatgpt-login` to use a [ChatGPT plan](models.md).
-2. Run `wright --ui tui` in your project. Until a default model is set, it lists the models you can use. Start with one of them, for example `wright --ui tui --model deepseek/deepseek-v4-pro`.
-3. Type `/settings set llm.model PROVIDER/MODEL` to make that model the default. From then on, `wright --ui tui` is enough.
+1. Run `wright --ui tui` in your project.
+2. The first time, it asks for a provider. Paste its API key, or sign in to use a [ChatGPT plan](models.md). Then choose a model, which becomes the default. For Ollama or a custom server, choose the last entry and follow the steps it prints.
+3. Say what you want done. `/model` changes the model later.
+
+The interface follows the language of your system. `/language en` or `/language zh-CN` changes it.
 
 Type `/` for the commands, `@` to include a file and `/help` for the keys. `esc` or `ctrl+x` stops the current turn. `ctrl+c` clears the message or stops the turn, and pressing it twice quits. Messages you send during a turn wait in a queue. `/cancel` lists them with a number, and `/cancel 2` removes number 2. `/tasks` lists the commands and subagents running in the background, and `/tasks stop 1` stops number 1.
 
