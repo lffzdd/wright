@@ -69,7 +69,7 @@ const PERM_ICONS = {
   plan: <Compass size={15} />,
 } as const;
 
-/** The keys worth knowing, shown under the composer. */
+/** The keys worth knowing, shown where a session starts; Settings lists them all. */
 export function ComposerHints() {
   const tr = useT();
   return <div className="composer-hints hint" aria-hidden="true">

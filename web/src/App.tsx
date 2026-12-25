@@ -26,7 +26,7 @@ import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
 import { withFileReference } from "./components/composer/draft";
 import { ComposerBars } from "./components/composer/ComposerBars";
-import { Composer, ComposerHints } from "./components/composer/Composer";
+import { Composer } from "./components/composer/Composer";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
 import type { SectionId } from "./components/panels/settings/entries";
@@ -364,7 +364,6 @@ export default function App() {
                 ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
                 : undefined}
             />
-            <ComposerHints />
             </div>
           </div>
           </>}
