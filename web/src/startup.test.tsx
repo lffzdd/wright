@@ -214,8 +214,10 @@ describe("web startup", () => {
     expect(screen.getByLabelText("Message Wright").hasAttribute("disabled")).toBe(false);
     expect(screen.queryByText(/Offline/)).toBeNull();
     const head = document.querySelector(".conversation-head") as HTMLElement;
-    expect(within(head).getByRole("button", { name: "Copy conversation as Markdown" })).toBeTruthy();
-    expect(within(head).getByRole("button", { name: "Export conversation" })).toBeTruthy();
+    fireEvent.click(within(head).getByRole("button", { name: "Copy or download the conversation" }));
+    expect(screen.getByRole("menuitem", { name: "Copy conversation as Markdown" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Download as Markdown" })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(within(head).queryByRole("button", { name: "Session actions" })).toBeNull();
     fireEvent.click(within(document.querySelector(".sidebar") as HTMLElement).getByRole("button", { name: "Session actions" }));
     expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();

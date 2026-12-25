@@ -1,11 +1,10 @@
 import { GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { downloadText } from "../../app/browser";
 import { useT } from "../../i18n";
 import type { ViewState } from "../../types";
-import { CopyIcon, PanelIcon, ShareIcon } from "../ui/chromeIcons";
+import { PanelIcon } from "../ui/chromeIcons";
+import { ConversationMenu } from "./ConversationMenu";
 import { HeaderTitle } from "./HeaderTitle";
-import { conversationMarkdown, markdownFileName } from "./session";
 
 /** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
 export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
@@ -78,14 +77,6 @@ export function ConversationHeader({
   inspector?: { shown: boolean; toggle: () => void };
 }) {
   const tr = useT();
-  const timeline = state.timeline || [];
-  const copy = () => {
-    navigator.clipboard?.writeText(conversationMarkdown(title, timeline, tr)).catch(() => undefined);
-  };
-  const exportFile = () => {
-    if (!timeline.some((item) => item.kind === "text" && item.text?.trim())) return;
-    downloadText(markdownFileName(title), conversationMarkdown(title, timeline, tr));
-  };
   const inspectorLabel = tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
   return <header className="conversation-head topbar">
     {railToggle}
@@ -99,10 +90,7 @@ export function ConversationHeader({
     <span className="spacer" />
     <div className="task-status">
       <StatusPill state={state} />
-      <button type="button" className="icon-button" aria-label={tr("web.copy_conversation")}
-        title={tr("web.copy_conversation")} onClick={copy}><CopyIcon /></button>
-      <button type="button" className="icon-button" aria-label={tr("web.export_conversation")}
-        title={tr("web.export_conversation")} onClick={exportFile}><ShareIcon /></button>
+      <ConversationMenu title={title} timeline={state.timeline || []} />
       {terminalToggle}
       {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
