@@ -234,3 +234,4 @@
 .palette .pal-i > svg { flex: none; color: var(--text-3); }
 .palette .pal-empty { padding: 28px; text-align: center; color: var(--text-muted); font-size: 13px; margin: 0; }
 .palette .pal-foot { display: flex; gap: 16px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-3); background: var(--bg-sub); }
+@media (hover: none), (max-width: 600px) { .palette .pal-foot { display: none; } }

@@ -307,6 +307,11 @@ kbd, .kbd {
   font: 500 10.5px/16px var(--font-mono); color: var(--text-muted);
   background: var(--bg-card-secondary); border: 1px solid var(--border-subtle); border-bottom-width: 2px; border-radius: 4px;
 }
+/* Nobody presses these on a phone, and the labels beside them need the room. */
+@media (hover: none), (max-width: 600px) {
+  :is(.perm-choice, .rb-stop, .sidebar .sb-search, .sidebar .new-btn) kbd,
+  .hint-k { display: none; }
+}
 
 /* ── .icon-button ── */
 .icon-button { width: 28px; height: 28px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); }

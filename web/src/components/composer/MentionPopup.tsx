@@ -25,7 +25,7 @@ export function MentionPopup({ menu, results, menuError, listRef, anchor, title,
     <div ref={listRef} className="mention-menu popup" style={style} role="listbox">
       <div className="pop-h">
         <span>{title}</span>
-        <span>{hints}</span>
+        <span className="hint-k">{hints}</span>
       </div>
       {menuError ? <p className="form-error" role="alert">{menuError}</p> : null}
       {results.map((item, index) => (
