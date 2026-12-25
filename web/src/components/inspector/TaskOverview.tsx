@@ -1,6 +1,6 @@
 import { CaretRight, Check } from "@phosphor-icons/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useT } from "../../i18n";
+import { getLocale, useT } from "../../i18n";
 import type { PlanStep, ViewState, WaitReason } from "../../types";
 import { formatElapsed } from "../composer/RunStatus";
 import { givenGoal } from "../session/session";
@@ -18,8 +18,8 @@ export function shortTime(seconds: number, now = new Date()): string {
   const date = new Date(seconds * 1000);
   const sameDay = date.toDateString() === now.toDateString();
   return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    ? date.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 const titleCase = (value: string) => value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -80,7 +80,7 @@ function StepRow({ step, index, duration, expanded, onToggle }: {
   // the full wording and the end time sit in the tooltip.
   const timeTitle = [
     duration && tr("web.step_elapsed", { duration }),
-    ended !== null && tr("web.step_ended", { time: new Date(ended * 1000).toLocaleString() }),
+    ended !== null && tr("web.step_ended", { time: new Date(ended * 1000).toLocaleString(getLocale()) }),
   ].filter(Boolean).join(" · ");
   const statusKey = `web.plan.status.${step.status}`;
   const statusLabel = tr(statusKey) === statusKey ? step.status : tr(statusKey);

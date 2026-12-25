@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../../../api";
-import { present, useT } from "../../../i18n";
+import { getLocale, present, useT } from "../../../i18n";
 import type { HookRun, HooksView } from "../../../types";
 import { formatDuration } from "../../cards/values";
 import { Icon } from "../../ui/Icon";
@@ -38,7 +38,7 @@ function HookRuns({ runs }: { runs: HookRun[] }) {
           <span className="settings-label row-t">{run.hook}</span>
           <Tag>{run.event}</Tag>
           <Tag tone={RESULT_TONE[run.result]}>{tr(`web.hooks.result.${run.result}`)}</Tag>
-          <span className="hook-run-when" title={when.toLocaleString()}>
+          <span className="hook-run-when" title={when.toLocaleString(getLocale())}>
             {run.duration_ms !== null && <>{formatDuration(run.duration_ms)} · </>}
             {relativeTime(tr, when.toISOString())}
           </span>

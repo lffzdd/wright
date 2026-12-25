@@ -77,3 +77,18 @@ it("does not offer to update a folder on this computer", async () => {
   await screen.findByText("Remove");
   expect(screen.queryByText("Update")).toBeNull();
 });
+
+it("says what a plugin starts in the page's language, and still agrees to the line as it was sent", async () => {
+  setLocale("zh-CN");
+  const programs = ["MCP server release-npm: npx npm-mcp", "hook pre_tool_use: check"];
+  const { sent } = show([], [
+    { status: "confirm", plugin: row(), programs }, { status: "installed", plugin: row(), programs: [] },
+  ]);
+  fireEvent.click(await screen.findByRole("button", { name: "添加插件" }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "me/release" } });
+  fireEvent.click(screen.getByRole("button", { name: "安装" }));
+  expect(await screen.findByText("MCP 服务器 release-npm：npx npm-mcp")).toBeTruthy();
+  expect(screen.getByText("钩子 pre_tool_use：check")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "信任并安装" }));
+  await waitFor(() => expect(sent[1]?.body).toMatchObject({ agreed: programs }));
+});

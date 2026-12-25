@@ -1,6 +1,6 @@
 import { Icon, type IconName } from "../ui/Icon";
 import { useMemo, useState } from "react";
-import { useT } from "../../i18n";
+import { getLocale, useT } from "../../i18n";
 import type { ApprovalDecision, Interaction, PermissionAudit, TimelineItem, ViewState } from "../../types";
 import { permissionTarget, reviewReason } from "../cards/PermissionRecord";
 import { shownTool } from "../cards/toolKinds";
@@ -65,7 +65,7 @@ function LogRow({ row, onOpen }: { row: DecisionRow; onOpen?: () => void }) {
       </span>
     </span>
     {row.timestamp && <span className="pl-time">
-      {new Date(row.timestamp * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      {new Date(row.timestamp * 1000).toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" })}
     </span>}
   </>;
   const className = `pl ${row.decision} ${TONES[row.decision]}`;

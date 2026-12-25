@@ -3,7 +3,7 @@ import { LogoMark } from "../../ui/chromeIcons";
 import { Icon } from "../../ui/Icon";
 import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../../../api";
-import { useT } from "../../../i18n";
+import { getLocale, useT } from "../../../i18n";
 import type { ModelUsageView } from "../../../types";
 import { PanelNotice, noteOf, type Notice } from "../shared";
 import { ConfigurationBundle } from "./ConfigurationBundle";
@@ -147,7 +147,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
   if (error) return <p className="settings-problem" role="alert">{error}</p>;
   if (!usage) return <p className="hint" role="status">{tr("web.panel.loading")}</p>;
   const totals = summarizeUsage(usage);
-  const currency = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+  const currency = new Intl.NumberFormat(getLocale(), { style: "currency", currency: "USD", maximumFractionDigits: 2 });
   const integer = new Intl.NumberFormat();
   const change = usage.comparison?.delta_pct ?? null;
   // Compared with a month of next to nothing, a percentage says nothing.
