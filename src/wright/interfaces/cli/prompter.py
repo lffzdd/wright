@@ -15,13 +15,16 @@ from typing import Any
 
 from prompt_toolkit import prompt
 from prompt_toolkit.application import get_app, get_app_session
-from prompt_toolkit.formatted_text import HTML
+from prompt_toolkit.formatted_text import StyleAndTextTuples
 from prompt_toolkit.input.typeahead import clear_typeahead
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
+from rich.console import Console
+from rich.text import Text
 
 from ...domain.policy.permission.types import PermissionPrompt
 from ..i18n import t
-from ..rendering.permission import arrange_choices
+from ..rendering.permission import answer_text, arrange_choices, choice_detail
 from .console_renderer import ConsoleRenderer
 from .screen import Screen
 
@@ -60,8 +63,53 @@ def is_terminal() -> bool:
     return sys.stdin is not None and sys.stdin.isatty()
 
 
-def _ask(prompt_text: HTML, cancelled: Cancelled, screen: Screen) -> str:
-    """Read one line. A request cancelled meanwhile ends it like the end of input."""
+class _Menu:
+    """Answers above the line for typing: the arrows move through them, and a number typed there does too."""
+
+    def __init__(self, rows: list[tuple[str, str]], *, hint: str, index: int = 0) -> None:
+        self.rows = rows
+        self.hint = hint
+        self.index = index
+
+    @property
+    def current(self) -> int:
+        typed = get_app().current_buffer.text.strip()
+        return int(typed) - 1 if typed.isdecimal() and 1 <= int(typed) <= len(self.rows) else self.index
+
+    def keys(self) -> KeyBindings:
+        bindings = KeyBindings()
+
+        def move(event: Any, step: int) -> None:
+            self.index = (self.current + step) % len(self.rows)
+            event.current_buffer.reset()
+
+        bindings.add("up")(lambda event: move(event, -1))
+        bindings.add("down")(lambda event: move(event, 1))
+        return bindings
+
+    def draw(self, label: StyleAndTextTuples) -> StyleAndTextTuples:
+        current, width = self.current, get_app().output.get_size().columns
+        shown: StyleAndTextTuples = []
+        for index, (answer, detail) in enumerate(self.rows):
+            chosen = index == current
+            for line, text in enumerate(_wrapped(f"{index + 1}. {answer}", width - 5)):
+                mark = "❯ " if chosen and not line else "  "
+                shown.append(("bold ansicyan" if chosen else "", f"  {mark}{text}\n"))
+            if chosen and detail:
+                shown += [("dim", f"       {text}\n") for text in _wrapped(detail, width - 8)]
+        return [*shown, ("dim", f"  {self.hint}\n"), *label]
+
+
+def _wrapped(text: str, width: int) -> list[str]:
+    width = max(10, width)
+    return [line.plain.rstrip() for line in Text(text).wrap(Console(width=width), width)]
+
+
+def _ask(label: StyleAndTextTuples, cancelled: Cancelled, screen: Screen, menu: _Menu | None = None) -> str:
+    """Read one line. A request cancelled meanwhile ends it like the end of input.
+
+    With a menu, an empty line is the number of the marked answer, and the menu is gone afterwards.
+    """
 
     def close_when_cancelled() -> None:
         begun()
@@ -77,7 +125,15 @@ def _ask(prompt_text: HTML, cancelled: Cancelled, screen: Screen) -> str:
     if cancelled():
         raise EOFError
     with screen.line() as begun:
-        return prompt(prompt_text, pre_run=close_when_cancelled).strip()
+        if menu is None:
+            return prompt(label, pre_run=close_when_cancelled).strip()
+
+        def begin_menu() -> None:
+            get_app().erase_when_done = True
+            close_when_cancelled()
+
+        answer = prompt(lambda: menu.draw(label), key_bindings=menu.keys(), pre_run=begin_menu).strip()
+        return answer or str(menu.index + 1)
 
 
 def _chosen(answer: str, choices: Iterable[dict[str, Any]]) -> str | None:
@@ -118,23 +174,34 @@ class ConsolePrompter:
         """The chosen answer. Anything but a clear one refuses or asks again, never approves."""
         main, more = arrange_choices(payload)
         choices = (*main, *more)
-        self._renderer.present_permission(payload)
-        prompt_text = HTML(f"  <b><ansiyellow>{t('cli.allow_prompt')} </ansiyellow></b>")
+        person = is_terminal()
+        self._renderer.present_permission(payload, answers=not person)
+        label: StyleAndTextTuples = [("bold ansiyellow", f"  {t('cli.allow_prompt')} ")]
+        cwd = str(payload.get("cwd") or "")
+        rows = [(answer_text(choice, cwd), choice_detail(choice)) for choice in choices]
+        start = 0
         once = any(choice["id"] == "allow_once" for choice in choices)
         unclear = "cli.allow_unclear" if once else "cli.allow_unclear_no_once"
         hidden = bool(more)
         try:
             _discard_typed_text(cancelled)
             while True:
-                answer = _ask(prompt_text, cancelled, self._renderer.screen)
+                shown = [*rows[:len(main)], (t("terminal.answer.more"), "")] if hidden else rows
+                menu = _Menu(shown, hint=t("cli.allow_hint"), index=start) if person else None
+                answer = _ask(label, cancelled, self._renderer.screen, menu)
                 if hidden and answer == str(len(main) + 1):
-                    hidden = False
-                    self._renderer.show_more_answers(payload)
+                    hidden, start = False, len(main)
+                    if not person:
+                        self._renderer.show_more_answers(payload)
                     continue
                 choice = _chosen(answer, main if hidden else choices)
                 if choice is not None:
+                    if person:
+                        said = next((row[0] for row, offered in zip(rows, choices, strict=True) if offered["id"] == choice),
+                                    t("permission.choice.deny"))
+                        self._renderer.show_line(f"  {t('cli.allow_prompt')} {said}", style="dim")
                     return choice
-                if not is_terminal():
+                if not person:
                     return "deny"  # nobody there to ask again
                 count = len(main) + 1 if hidden else len(choices)
                 self._renderer.show_line(t(unclear, count=count), style="yellow")
@@ -143,17 +210,23 @@ class ConsolePrompter:
 
     def collect_user(self, payload: dict[str, Any], cancelled: Cancelled = _never) -> str | None:
         options = tuple(payload.get("options") or ())
+        person = is_terminal() and bool(options)
         self._renderer.present_question(
             question=str(payload.get("question", "")),
             context=str(payload.get("context", "")),
-            options=options,
+            options=() if person else options,
         )
-        prompt_text = HTML(f"<b><ansicyan>{t('cli.answer_prompt')} ❯ </ansicyan></b>")
+        label: StyleAndTextTuples = [("bold ansicyan", f"{t('cli.answer_prompt')} ❯ ")]
+        menu = _Menu([(str(option), "") for option in options], hint=t("cli.answer_hint")) if person else None
         try:
             _discard_typed_text(cancelled)
             while True:
-                answer = _ask(prompt_text, cancelled, self._renderer.screen)
+                answer = _ask(label, cancelled, self._renderer.screen, menu)
+                if answer.isdecimal() and answer not in options and 1 <= int(answer) <= len(options):
+                    answer = str(options[int(answer) - 1])
                 if answer:
+                    if person:
+                        self._renderer.show_line(f"{t('cli.answer_prompt')} ❯ {answer}", style="dim")
                     return answer
                 self._renderer.show_line(t("cli.answer_empty"), style="yellow")
         except (EOFError, KeyboardInterrupt):

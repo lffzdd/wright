@@ -46,7 +46,7 @@ from ..rendering.history import collect_history_entries
 from ..rendering.permission import (
     answer_text,
     arrange_choices,
-    choice_text,
+    choice_detail,
     request_rows,
 )
 from ..rendering.tool import (
@@ -494,8 +494,8 @@ class ConsoleRenderer(Renderer):
         else:
             self._console.print(text, markup=False)
 
-    def present_permission(self, payload: dict[str, Any]) -> None:
-        """Show an approval request and its numbered answers."""
+    def present_permission(self, payload: dict[str, Any], *, answers: bool = True) -> None:
+        """Show an approval request, and its numbered answers unless a menu shows them."""
         with self._change():
             info = Text()
             info.append(f"{t('permission.tool')}  ", style="bold")
@@ -515,6 +515,8 @@ class ConsoleRenderer(Renderer):
                     padding=(0, 1),
                 )
             )
+            if not answers:
+                return
             main, more = arrange_choices(payload)
             self._show_answers(main, 1, str(payload.get("cwd") or ""))
             if more:
@@ -528,11 +530,9 @@ class ConsoleRenderer(Renderer):
 
     def _show_answers(self, choices: list[dict[str, Any]], start: int, cwd: str) -> None:
         for index, choice in enumerate(choices, start):
-            _, scope, _ = choice_text(choice)
             self._console.print(f"  {index}. [bold]{escape(answer_text(choice, cwd))}[/]")
-            # The exact program or address a rule is bound to; the other sentences already say it all.
-            if scope and choice.get("resource_kind") not in {"file", "directory", "sandbox_network", "invocation"}:
-                self._console.print(Text(f"     {scope}", style="dim"))
+            if detail := choice_detail(choice):
+                self._console.print(Text(f"     {detail}", style="dim"))
 
     def present_question(
         self,

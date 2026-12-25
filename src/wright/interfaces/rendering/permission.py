@@ -24,6 +24,13 @@ def choice_text(choice: dict[str, Any]) -> tuple[str, str, str]:
     return label, scope, lifetime
 
 
+def choice_detail(choice: dict[str, Any]) -> str:
+    """The exact program or address a rule is bound to; for other answers their sentence says it all."""
+    if choice.get("resource_kind") in {"file", "directory", "sandbox_network", "invocation"}:
+        return ""
+    return choice_text(choice)[1]
+
+
 def _program_scope(choice: dict[str, Any]) -> str:
     """The exact program a rule is bound to, and what it covers besides."""
     resource = choice.get("resource") or {}
