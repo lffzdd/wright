@@ -45,7 +45,10 @@ def _grep(project, monkeypatch, *, without_rg, **arguments):
     monkeypatch.undo()
     if not result.ok:
         return "error"
-    return sorted((m["path"], m["line"], m["column"], m["text"]) for m in result.data["matches"])
+    found = sorted((m["path"], m.get("line", 0), m.get("column", 0), m.get("text", m.get("count"))) for m in result.data["matches"])
+    # Files come in no particular order, so each is compared by itself.
+    text = result.to_model_dict()["data"]["matches"] or ""
+    return found, sorted(text.splitlines())
 
 
 @pytest.mark.skipif(shutil.which("rg") is None, reason="compares with the real ripgrep")
@@ -66,17 +69,21 @@ def _grep(project, monkeypatch, *, without_rg, **arguments):
     {"pattern": "needle", "path": ".hidden/d.py"},
     {"pattern": "nothing like this"},
     {"pattern": "("},
+    {"pattern": "axb", "context": 1},
+    {"pattern": "needle", "glob": "*.py", "context": 5},
+    {"pattern": "needle", "files_only": True},
 ], ids=str)
 def test_the_stand_in_finds_what_ripgrep_finds(project, monkeypatch, arguments):
     expected = _grep(project, monkeypatch, without_rg=False, **arguments)
     if expected != "error":
         # ripgrep reports matches in binary files it is given by name; the stand-in skips them.
-        expected = [match for match in expected if match[0] != "blob.bin"]
+        matches, lines = expected
+        expected = [match for match in matches if match[0] != "blob.bin"], lines
     assert _grep(project, monkeypatch, without_rg=True, **arguments) == expected
 
 
 def test_search_works_without_ripgrep(project, monkeypatch):
-    found = _grep(project, monkeypatch, without_rg=True, pattern="needle", glob="*.py")
+    found, _text = _grep(project, monkeypatch, without_rg=True, pattern="needle", glob="*.py")
     assert [match[:2] for match in found] == [("a.py", 2), ("a.py", 2), ("src/deep/c.py", 2)]
 
 

@@ -180,6 +180,12 @@ class FileView:
         return now.modified_ns == self.mtime_ns and now.size == self.size
 
 
+def result_room(runtime: ToolRuntime, most: int) -> int:
+    """The bytes one result may take, at most ``most``, with a quarter kept for line numbers and escapes."""
+    tokens = runtime.last_request.result_tokens if runtime.last_request is not None else None
+    return most if tokens is None else min(most, tokens * 3)
+
+
 def _file_views(runtime: ToolRuntime) -> dict[str, FileView]:
     views = runtime.scratch.get(_FILE_VIEWS_KEY)
     if views is None:

@@ -18,6 +18,7 @@ from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_names import CODE_LOOKUP
 from ....domain.model.tool_runtime import ToolRuntime
 from .common import _backend, _describe_file_read, _safe_path
+from .listing_text import with_places_as_text
 from .search import SEARCH_SECONDS
 
 _MAX_PLACES = 200
@@ -64,7 +65,8 @@ def look_up_code(
             cancelled=runtime.is_cancelled,
         )
         runtime.raise_if_cancelled()
-        return ToolResult.success(_result(action, answer, backend))
+        data = _result(action, answer, backend)
+        return ToolResult.success(data, model_data=with_places_as_text(data))
     except CodeLookupFailed as exc:
         return ToolResult.fail(str(exc))
     except Exception as exc:

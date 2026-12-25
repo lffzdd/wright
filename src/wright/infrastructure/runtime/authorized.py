@@ -359,6 +359,7 @@ class AuthorizedExecution:
         *,
         case_sensitive: bool = False,
         fixed_string: bool = False,
+        context: int = 0,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
         skips: SearchSkips | None = None,
@@ -370,6 +371,7 @@ class AuthorizedExecution:
             pattern,
             case_sensitive=case_sensitive,
             fixed_string=fixed_string,
+            context=context,
             deadline=deadline,
             cancellation_check=cancellation_check,
             skips=skips,
@@ -380,7 +382,7 @@ class AuthorizedExecution:
                     authorized = self._target(match.path, "file_read")
                 except PermissionError:
                     continue
-                yield SearchMatch(authorized, match.line, match.column, match.text)
+                yield replace(match, path=authorized)
         finally:
             close = getattr(matches, "close", None)
             if callable(close):

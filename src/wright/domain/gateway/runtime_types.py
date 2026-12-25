@@ -115,6 +115,8 @@ class SearchMatch:
     line: int
     column: int
     text: str
+    # False for a line that is only near a match; its column says nothing.
+    is_match: bool = True
 
 
 @dataclass(frozen=True)

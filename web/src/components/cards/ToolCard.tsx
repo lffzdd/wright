@@ -8,7 +8,7 @@ import { browserSubject, isBrowserTool } from "./BrowserOutput";
 import { PlanToolCard, planCardPayload, planRejection } from "./PlanCard";
 import { StatusGlyph, cardStatus } from "./toolHead";
 import { QuestionRecord } from "./QuestionRecord";
-import { compactToolBody, directoryEntryCount, looksLikeTestFailure, searchMatches, webHits } from "./ToolBodies";
+import { compactToolBody, directoryEntryCount, looksLikeTestFailure, matchCount, searchMatches, webHits } from "./ToolBodies";
 import { FoldedCardsContext } from "./foldedCards";
 import { ToolCardBody, type ToolView } from "./ToolCardBody";
 import {
@@ -174,7 +174,7 @@ export const ToolCard = memo(function ToolCard({
     if (directoryCount > 0) metaParts.push(tr(directoryCount === 1 ? "web.n_files_one" : "web.n_files", { count: directoryCount }));
     if (matches) {
       const files = new Set(matches.map((match) => String(match.path ?? ""))).size;
-      metaParts.push(tr("web.steps.match_count", { count: matches.length, files }));
+      metaParts.push(tr("web.steps.match_count", { count: matchCount(matches), files }));
     }
     if (hits) metaParts.push(tr("web.steps.result_count", { count: hits.length }));
   }

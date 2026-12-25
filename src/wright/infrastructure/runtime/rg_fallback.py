@@ -15,6 +15,8 @@ import os
 import re
 import subprocess
 import sys
+from collections import deque
+from collections.abc import Sequence
 from itertools import islice
 
 # More of one line than any caller shows.
@@ -103,7 +105,7 @@ def list_files(root: str, glob: str | None) -> int:
     return 2 if failed else 0
 
 
-def byte_offsets(line: str, starts: list[int]):
+def byte_offsets(line: str, starts: Sequence[int]):
     offset = counted = 0
     for start in starts:
         offset += len(line[counted:start].encode("utf-8"))
@@ -111,7 +113,14 @@ def byte_offsets(line: str, starts: list[int]):
         yield offset
 
 
-def search(pattern: str, paths: list[str], *, ignore_case: bool, fixed: bool) -> int:
+def show(kind: str, path: str, number: int, line: str, starts: Sequence[int] = ()) -> None:
+    print(json.dumps({"type": kind, "data": {
+        "path": {"text": path}, "lines": {"text": line}, "line_number": number,
+        "submatches": [{"start": start} for start in byte_offsets(line, starts)],
+    }}), flush=True)
+
+
+def search(pattern: str, paths: list[str], *, ignore_case: bool, fixed: bool, context: int = 0) -> int:
     if "\n" in pattern:
         print("a pattern cannot contain a line break: files are searched line by line", file=sys.stderr)
         return 2
@@ -133,14 +142,26 @@ def search(pattern: str, paths: list[str], *, ignore_case: bool, fixed: bool) ->
             continue
         if plain and not wanted.search(data.decode("utf-8", errors="replace")):
             continue
-        for number, raw in enumerate(data.split(b"\n"), 1):
+        # Lines before a match wait here until there is one; ``after`` lines are still to be shown behind the last.
+        before: deque[tuple[int, str]] = deque(maxlen=context)
+        after = 0
+        lines = data.split(b"\n")
+        if not lines[-1]:
+            lines.pop()  # what follows the last line break is no line
+        for number, raw in enumerate(lines, 1):
             line = raw.decode("utf-8", errors="replace")
             found = list(islice((match for match in wanted.finditer(line.rstrip("\r")) if match.group()), MAX_LINE_MATCHES))
             if found:
-                print(json.dumps({"type": "match", "data": {
-                    "path": {"text": path}, "lines": {"text": line}, "line_number": number,
-                    "submatches": [{"start": start} for start in byte_offsets(line, [match.start() for match in found])],
-                }}), flush=True)
+                for near in before:
+                    show("context", path, *near)
+                before.clear()
+                after = context
+                show("match", path, number, line, [match.start() for match in found])
+            elif after:
+                after -= 1
+                show("context", path, number, line)
+            else:
+                before.append((number, line))
     print(json.dumps({"type": "summary"}), flush=True)
     return 2 if failed else 0
 
@@ -152,7 +173,10 @@ def main(argv: list[str]) -> int:
         return list_files(paths[0], options[options.index("--glob") + 1] if "--glob" in options else None)
     at = options.index("-e")
     flags = options[:at]
-    return search(options[at + 1], paths, ignore_case="--ignore-case" in flags, fixed="--fixed-strings" in flags)
+    return search(
+        options[at + 1], paths, ignore_case="--ignore-case" in flags, fixed="--fixed-strings" in flags,
+        context=int(flags[flags.index("--context") + 1]) if "--context" in flags else 0,
+    )
 
 
 if __name__ == "__main__":

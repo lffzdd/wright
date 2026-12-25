@@ -31,6 +31,7 @@ from .common import (
     _stamp_read_view,
     _unchanged_read_view,
     page_range,
+    result_room,
 )
 from .notebook import MAX_IMAGES, Notebook, parse_notebook, show_cell
 from .pdf import read_pdf
@@ -44,12 +45,6 @@ _CUT_TO_FIT = (
     "Cut here so that the results of this reply fit in the context window. "
     "Go on from next_start_line, or use grep to find the lines you need."
 )
-
-
-def _room(runtime: ToolRuntime) -> int:
-    """The bytes one result may take, with a quarter kept for line numbers and escapes."""
-    tokens = runtime.last_request.result_tokens if runtime.last_request is not None else None
-    return MAX_READ_CHARS if tokens is None else tokens * 3
 
 
 def _is_image(head: bytes) -> bool:
@@ -165,7 +160,7 @@ def read_file(
         except (ValueError, TypeError):
             max_chars = 8000
         max_chars = max(0, min(max_chars, MAX_READ_CHARS))
-        room = _room(runtime)
+        room = result_room(runtime, MAX_READ_CHARS)
 
         head = _backend(runtime).read_bytes(safe_path, 16)
         if _is_image(head):

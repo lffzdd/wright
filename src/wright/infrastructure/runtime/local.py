@@ -453,6 +453,7 @@ class LocalExecutionBackend:
         *,
         case_sensitive: bool = False,
         fixed_string: bool = False,
+        context: int = 0,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
         skips: SearchSkips | None = None,
@@ -481,6 +482,8 @@ class LocalExecutionBackend:
                     argv.append("--ignore-case")
                 if fixed_string:
                     argv.append("--fixed-strings")
+                if context:
+                    argv.extend(("--context", str(context)))
                 argv.extend(("-e", pattern, "--", *local_paths))
                 yield from self._search_batch(argv, skips, deadline, cancellation_check)
         finally:
@@ -522,7 +525,7 @@ class LocalExecutionBackend:
                     skips.oversized += len(raw) >= _MAX_EVENT_BYTES
                     continue
                 finished = finished or event.get("type") == "summary"
-                if event.get("type") != "match":
+                if event.get("type") not in {"match", "context"}:
                     continue
                 name = _rg_bytes((event.get("data") or {}).get("path"))
                 path = Path(os.fsdecode(name))
@@ -536,7 +539,7 @@ class LocalExecutionBackend:
                     binary[value] = _is_binary(path)
                     skips.binary += binary[value]
                 if not binary[value]:
-                    yield from _rg_matches(event["data"], self._path_from_local(path))
+                    yield from _rg_lines(event, self._path_from_local(path))
             returncode = _rg_returncode(process)
             # rg sums up after it has searched, also when some of the files could
             # not be read. It does not get there with a pattern it rejects.
@@ -927,9 +930,14 @@ def _rg_bytes(value: dict | None) -> bytes:
         return b""
 
 
-def _rg_matches(data: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
+def _rg_lines(event: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
+    """Every match of a matching line, or the one line near a match."""
+    data = event["data"]
     line = _rg_bytes(data.get("lines")).rstrip(b"\r\n")
     text = line.decode("utf-8", errors="replace")
+    if event["type"] == "context":
+        yield SearchMatch(path, int(data.get("line_number", 0)), 1, text, is_match=False)
+        return
     counted = column = 0
     for submatch in data.get("submatches") or ():
         start = int(submatch.get("start", 0))
