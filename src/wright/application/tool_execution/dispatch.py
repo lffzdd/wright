@@ -553,6 +553,9 @@ class ToolDispatchService:
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")
             stopped.permission_audit = audit
             return stopped
+        if permission.source == "unusable_call":
+            # Nobody refused it: it names something that cannot be opened.
+            return ToolResult.fail(permission.reason)
         if permission.decision != "allow":
             denied = ToolResult.fail(
                 err=f"Permission denied: {permission.reason}",

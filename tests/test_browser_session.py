@@ -40,6 +40,9 @@ class Engine:
         self.closed = True
 
 
+SILENT = 4600
+
+
 @pytest.fixture
 def served():
     return {5173}
@@ -53,7 +56,10 @@ def rules():
 
 @pytest.fixture
 def browser(served, rules):
-    return BrowserSession(Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, "ask"))
+    return BrowserSession(
+        Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, "ask"),
+        answers=lambda port: port != SILENT,
+    )
 
 
 def tools(browser):
@@ -145,6 +151,14 @@ def test_another_programs_page_is_always_asked_about(browser, mode):
     result, (prompt,) = authorize(browser, "browser_open", OTHER, permission_mode=mode)
     assert result.decision == "deny" and prompt.reason_code == "permission.other_page"
     assert prompt.http_target == OTHER["url"]
+
+
+@pytest.mark.parametrize("mode", ["default", "bypass"])
+def test_an_address_where_nothing_listens_is_not_called_another_programs(browser, mode):
+    result, asked = authorize(browser, "browser_open", {"url": f"http://localhost:{SILENT}/items"}, permission_mode=mode)
+    assert result.decision == "deny" and not asked
+    assert f"Nothing answers at localhost:{SILENT}" in result.reason
+    assert not browser._engine.requests
 
 
 SITE = {"url": "https://docs.example.com/a"}

@@ -22,6 +22,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
+from ...core.local_ports import port_in_use
 from ...domain.gateway.browser import BrowserEngineFactory, BrowserError
 from ...domain.policy.permission.hosts import (
     format_authority,
@@ -67,7 +68,9 @@ class BrowserSession:
     def __init__(
         self, engine_factory: BrowserEngineFactory, served_ports: Callable[[], frozenset[int]],
         rules: HostRules = lambda _host, _port, _private: "ask",
+        answers: Callable[[int], bool] = port_in_use,
     ) -> None:
+        self._answers = answers
         self._served_ports = served_ports
         self._rules = rules
         self._engine = engine_factory(self)
@@ -82,10 +85,19 @@ class BrowserSession:
     # Decisions -------------------------------------------------------------
 
     def reaches_freely(self, url: str) -> bool:
-        """Whether opening ``url`` needs no question; raises ``ValueError`` when it is never opened."""
+        """Whether opening ``url`` needs no question; raises ``ValueError`` when it cannot be opened."""
         origin = page_origin(url)
         if _on_this_computer(origin[0]):
-            return origin[1] in self._served_ports() or origin == self._approved
+            if origin[1] in self._served_ports() or origin == self._approved:
+                return True
+            # Without a program there, nobody can say whether to trust it. The usual reason
+            # is a server of the agent's own that has ended.
+            if not self._answers(origin[1]):
+                raise ValueError(
+                    f"Nothing answers at {format_authority(*origin)}: no server is running there. "
+                    "Start it with the shell tool in the background, naming its port in ports, then open the page"
+                )
+            return False
         return self._is_approved_site(origin)
 
     def website(self) -> str:

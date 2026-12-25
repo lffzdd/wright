@@ -291,7 +291,7 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 * **网站**：放行所有公网地址，拒绝回环和内网，公网域名解析到内网也拒绝。例外是带 `allow_private` 的主机规则，以及用户直接批准打开的内网 IP。主机 deny 规则始终有效。
 * 回环地址不绕过代理；WebRTC 会用 UDP 绕过代理，用启动参数关掉了直连。`tests/runtime/test_browser.py` 用真实浏览器检查 fetch、WebSocket、`sendBeacon`、Worker、WebRTC、新标签页，以及网站与本机的隔离。
 * 审批：
-  * 自己启动的服务的页面是操作 `operate_page`，直接放行。其他本机地址和内网 IP 在所有模式下都询问（用户自己给出的本机链接除外），`auto` 的审查模型不能代答；没有人回答时拒绝。
+  * 自己启动的服务的页面是操作 `operate_page`，直接放行。其他本机地址和内网 IP 在所有模式下都询问（用户自己给出的本机链接除外），`auto` 的审查模型不能代答；没有人回答时拒绝。本机地址上没有程序应答时不询问，直接告诉模型那里没有服务（`BrowserSession.reaches_freely`）。
   * 打开网站再加 `network_read`，按来源询问，可以记住（`permission.website`）；用户自己给出的链接不询问。批准在这个网站处于前台期间有效，`http` 转 `https` 和有无 `www` 算同一个网站。
   * 在网站里点击和填写标为 `network_write`，带 `approved_site` 标记时放行。标成发送，是为了让出口检查能看到填写的内容。
   * 在网站里运行 Agent 自己的脚本每次询问（`permission.website_script`），因为脚本可以绕开按主机的审批，把数据发到任何地方。

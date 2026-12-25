@@ -562,6 +562,9 @@ class PermissionResolver:
             access = subject.describe_access(arguments)
             if not isinstance(access, ToolAccess) or not access.operations:
                 raise TypeError("describe_access must return ToolAccess with operations")
+        except ValueError as exc:
+            # What the call asks for cannot be done, which is no fault of the tool.
+            return self._deny(arguments, str(exc), source="unusable_call")
         except Exception as exc:
             return self._deny(
                 arguments,
