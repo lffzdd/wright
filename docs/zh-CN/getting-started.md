@@ -11,7 +11,7 @@ uv tool install git+https://github.com/lffzdd/wright
 ## 完成第一个任务
 
 1. 在你要处理的项目目录打开终端，运行 `wright --interface-language zh-CN`。使用本地 Web 控制台期间保持终端运行。语言偏好会保存，以后直接运行 `wright` 即可。
-2. 进入 **设置 → 模型**，填写厂商的 API Key，选择模型。使用 ChatGPT 或自定义服务时，参阅[模型配置](models.md)。
+2. 点击 **连接模型**，或进入 **设置 → 模型**，填写厂商的 API Key。连接第一家厂商时会自动设好主模型，可以在 **模型分配** 里更换。使用 ChatGPT 或自定义服务时，参阅[模型配置](models.md)。
 
    ![在设置的模型页展开 DeepSeek，输入 API Key 后选择保存并验证](../assets/guides/getting-started.zh.png)
 
