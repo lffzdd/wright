@@ -1127,7 +1127,7 @@ ZH: dict[str, str] = {
     "permission.question_title": "需要你的回答",
     "permission.you": "你的提问",
     "permission.choice.allow_once": "仅允许这一次",
-    "permission.choice.allow_once_batch": "允许这一批子代理",
+    "permission.choice.allow_once_batch": "允许这一批子 Agent",
     "permission.choice.allow_session_rule": "本会话允许，恢复后仍有效",
     "permission.choice.deny": "拒绝",
     "permission.scope.once": "仅本次调用",
