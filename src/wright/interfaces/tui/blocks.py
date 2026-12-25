@@ -70,6 +70,14 @@ class AssistantBlock(Static):
         self.set_classes("msg assistant")
         self.update(_format_assistant_text(text, draft=False))
 
+def fold_in_place(card: Collapsible, collapsed: bool) -> None:
+    """Open or close a card without the scrolling that a reader's click on it causes."""
+    card.set_reactive(Collapsible.collapsed, collapsed)
+    card.set_class(collapsed, "-collapsed")
+    for title in card.query("CollapsibleTitle"):
+        title.collapsed = collapsed
+
+
 class ReasoningBlock(Collapsible):
     """A visible, in-place view of the model's streamed reasoning."""
 
@@ -154,13 +162,6 @@ class ToolBlock(Collapsible):
         self._tool = tool
         self._change_shown = _shows_change(tool)
 
-    def _open_in_place(self) -> None:
-        """Open the card without the scrolling that a reader's click on it causes."""
-        self.set_reactive(Collapsible.collapsed, False)
-        self.remove_class("-collapsed")
-        for title in self.query("CollapsibleTitle"):
-            title.collapsed = False
-
     def apply(self, tool: ToolView) -> None:
         self._tool = tool
         self.tool_key = tool.key
@@ -170,5 +171,5 @@ class ToolBlock(Collapsible):
             self.set_class(state == _tool_class(tool), state)
         if _shows_change(tool) and not self._change_shown:
             self._change_shown = True
-            self._open_in_place()
+            fold_in_place(self, False)
         self._body.update(_tool_body(tool))

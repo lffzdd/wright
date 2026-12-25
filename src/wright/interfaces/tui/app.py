@@ -18,7 +18,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Key
 from textual.timer import Timer
-from textual.widgets import Static
+from textual.widgets import Collapsible, Static
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.runtime import WrightRuntime, assemble_runtime
@@ -82,6 +82,7 @@ from .blocks import (
     SystemBlock,
     TaskUsageBlock,
     ToolBlock,
+    fold_in_place,
     UserBlock,
 )
 from .composer import MultilineComposer
@@ -159,7 +160,7 @@ class WrightTUI(App):
         Binding("ctrl+c", "interrupt", "Interrupt", show=False),
         Binding("ctrl+x", "stop_turn", "Stop", priority=True),
         Binding("ctrl+shift+x", "stop_all", "Stop all", priority=True),
-        Binding("ctrl+e", "toggle_tools", "Toggle tools", show=False),
+        Binding("ctrl+o", "toggle_tools", "Toggle tools", show=False),
         Binding("ctrl+g", "edit_message", "Edit in your editor", show=False),
         Binding("ctrl+r", "search_history", "Search messages", show=False),
         Binding("ctrl+l", "scroll_end", "Scroll to bottom", show=False),
@@ -1232,12 +1233,10 @@ class WrightTUI(App):
         self._refresh_status()
 
     def action_toggle_tools(self) -> None:
-        tools = list(self.query(ToolBlock))
-        if not tools:
-            return
-        any_collapsed = any(t.collapsed for t in tools)
-        for tool in tools:
-            tool.collapsed = not any_collapsed
+        cards = [card for card in self.query("ToolBlock, SubagentBlock").results(Collapsible) if card.display]
+        close = not any(card.collapsed for card in cards)
+        for card in cards:
+            fold_in_place(card, close)
 
     def action_edit_message(self) -> None:
         """Hand the terminal to the person's editor with the message in it. Wright keeps working meanwhile."""

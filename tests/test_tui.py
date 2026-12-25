@@ -25,7 +25,12 @@ from wright.interfaces.interaction import InteractionHub
 from wright.interfaces.rendering.history import collect_history_pairs
 from wright.interfaces.rendering.silent import SilentRenderer
 from wright.interfaces.tui.app import WrightTUI, require_interactive_tty
-from wright.interfaces.tui.blocks import AssistantBlock, SystemBlock, ToolBlock
+from wright.interfaces.tui.blocks import (
+    AssistantBlock,
+    SubagentBlock,
+    SystemBlock,
+    ToolBlock,
+)
 from wright.interfaces.tui.composer import MultilineComposer
 from wright.interfaces.tui.format import (
     _context_ring,
@@ -747,6 +752,24 @@ async def test_closed_tool_cards_follow_each_other_and_other_blocks_keep_an_empt
         await pilot.pause()
         gaps = [below.region.y - above.region.bottom for above, below in pairwise(blocks)]
     assert gaps == [1, 0, 1, 1, 1]
+
+
+@pytest.mark.anyio
+async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focus():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    agent = SubagentBlock({"task_id": "t", "title": "look", "task": "look around", "status": "completed"})
+    cards = [ToolBlock(ToolView("1", "read", {"file": "a.py"}, "done")), agent]
+    replaced = ToolBlock(ToolView("2", "spawn_agent", {}, "done"))
+    async with app.run_test(size=(80, 40)) as pilot:
+        await app.query_one("#transcript").mount(*cards, replaced)
+        replaced.display = False
+        app.query_one(MultilineComposer).focus()
+        await pilot.press("ctrl+o")
+        assert [card.collapsed for card in cards] == [False, False]
+        await pilot.press("ctrl+o")
+        assert [card.collapsed for card in cards] == [True, True]
 
 
 @pytest.mark.anyio
