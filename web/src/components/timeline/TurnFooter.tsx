@@ -86,10 +86,16 @@ function TurnResult({ summary }: { summary: TurnSummary }) {
   const showTokens = summary.inputTokens != null || summary.outputTokens != null;
   const rounds = summary.modelTurns;
   const cost = summary.costUsd;
+  // The card of a failed turn already says that it failed, and why.
+  const showOutcome = summary.ended !== "failed";
+  const showElapsed = typeof summary.elapsedMs === "number";
   return <>
-    <Outcome ended={summary.ended} />
-    {typeof summary.elapsedMs === "number" && <><span className="sep">·</span><span>{fmtDur(summary.elapsedMs)}</span></>}
-    {showTokens && <><span className="sep">·</span><span>{tr("web.turn.tokens", { count: fmtK(tokens) })}</span></>}
+    {showOutcome && <Outcome ended={summary.ended} />}
+    {showElapsed && <>{showOutcome && <span className="sep">·</span>}<span>{fmtDur(summary.elapsedMs!)}</span></>}
+    {showTokens && <>
+      {(showOutcome || showElapsed) && <span className="sep">·</span>}
+      <span>{tr("web.turn.tokens", { count: fmtK(tokens) })}</span>
+    </>}
     {summary.cacheReadTokens ? <Meta>
       <CacheRate cached={summary.cacheReadTokens} input={summary.inputTokens ?? 0} requests={rounds ?? 2} />
     </Meta> : null}

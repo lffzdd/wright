@@ -902,11 +902,24 @@ describe("message actions", () => {
     expect(bad.hasAttribute("data-low")).toBe(true);
   });
 
-  it("names the outcome in the footer only when a turn did not finish", () => {
+  it("names a cancelled turn in the footer", () => {
     const state = settled();
-    state.timeline = [...state.timeline!, { id: "s1", kind: "status", status: "failed", order: 5 }];
+    state.timeline = [...state.timeline!, { id: "s1", kind: "status", status: "cancelled", order: 5 }];
     const { container } = render(<Timeline state={state} />);
     expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(1);
+    expect(container.querySelectorAll(".turn-outcome")).toHaveLength(0);
+  });
+
+  it("tells a failure once, in its card, and keeps the figures below", () => {
+    const state = settled();
+    state.timeline = [
+      ...state.timeline!.map((item) => item.id === "msg_4" ? { ...item, turn_usage: { input_tokens: 120, output_tokens: 30 } } : item),
+      { id: "s1", kind: "status", status: "failed", order: 5 },
+    ];
+    const { container } = render(<Timeline state={state} />);
+    expect(container.querySelectorAll(".turn-outcome.failed")).toHaveLength(1);
+    expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(0);
+    expect([...container.querySelectorAll(".turn-foot")].at(-1)?.textContent).toContain("150");
   });
 
   it("offers to try a failed turn again, and nothing of the kind while it cannot be", () => {
