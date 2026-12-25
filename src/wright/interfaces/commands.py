@@ -338,18 +338,32 @@ def _start(text: str, limit: int) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
+def _execution_name(execution: str) -> str:
+    key = "tui.status." + {"waiting_for_input": "waiting_input"}.get(execution, execution)
+    name = t(key)
+    return execution if name == key else name
+
+
 def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
     execution = str(summary.get("execution") or "")
     rows = [
-        ("control.status.state", " ".join(part for part in (execution, queue_text(summary)) if part)),
+        ("control.status.state", " ".join(part for part in (_execution_name(execution), queue_text(summary)) if part)),
         ("control.status.session", summary.get("session_id")),
-        ("control.status.directory", f"{summary.get('execution_root')} ({summary.get('environment')})"),
+        ("control.status.directory", f"{summary.get('execution_root')} ({t('control.status.' + str(summary.get('environment') or 'local'))})"),
         ("control.status.model", summary.get("model")),
-        ("control.status.permission", summary.get("permission_mode")),
-        ("control.status.mode", summary.get("interaction_mode")),
+        ("control.status.permission", mode_name(str(summary.get("permission_mode") or ""))),
+        ("control.status.mode", mode_name(str(summary.get("interaction_mode") or ""))),
         ("control.status.subagents", len(subagents) or None),
     ]
-    return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
+    return "\n".join(t("control.status.row", name=t(name), value=value) for name, value in rows if value)
 
 
-__all__ = ["control_text", "help_text", "mcp_text", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text"]
+def mode_name(mode: str) -> str:
+    """An interaction or permission mode as the other interfaces call it."""
+    for key in (f"acp.mode.{mode}", f"acp.permission.{mode}"):
+        if (name := t(key)) != key:
+            return name
+    return mode
+
+
+__all__ = ["control_text", "help_text", "mcp_text", "mode_name", "project_hooks_text", "rewind_plan_text", "rewind_point_line", "waiting_text"]

@@ -59,7 +59,7 @@ from ..cli.startup import (
     still_running_elsewhere,
 )
 from ..command_names import mcp_prompt_commands
-from ..commands import control_text, waiting_text
+from ..commands import control_text, mode_name, waiting_text
 from ..first_message import FirstMessage, first_message
 from ..i18n import error_text, language_label, queue_text, set_locale, t
 from ..interaction import InteractionHub, InteractionRequest
@@ -87,7 +87,6 @@ from .composer import MultilineComposer
 from .format import (
     _context_ring,
     _json_text,
-    mode_name,
     task_usage_detail,
 )
 from .history_search import HistorySearchModal
