@@ -391,6 +391,16 @@ describe("SettingsPage models", () => {
     expect(screen.getByText("Alibaba Qwen")).toBeTruthy();
   });
 
+  it.each([["needs_key", true], ["ready", false]] as const)("lists providers %s before the roles: %s", async (status, first) => {
+    const models = { ...overview, providers: overview.providers.map((item) => ({ ...item, status })) };
+    stubServer({ settings: [view({}, models)] });
+    page();
+    openSection("Models");
+    const providers = await screen.findByRole("button", { name: /Add provider/ });
+    const role = screen.getByText("Main model");
+    expect(Boolean(providers.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(first);
+  });
+
   it("shows provider readiness and saves a key, then fetches that provider's models", async () => {
     const calls = stubServer({ secrets: [secrets(), secrets({ OPENAI_API_KEY: "file" })] });
     page();

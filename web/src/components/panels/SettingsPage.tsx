@@ -14,7 +14,7 @@ import {
 } from "./settings/resources";
 import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
-import { useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
+import { useProvidersFirst, useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
 import { shortcutEntries } from "./settings/ShortcutSection";
 import { SettingsFrame } from "./settings/SettingsFrame";
@@ -72,6 +72,7 @@ export function SettingsPage({
   const tr = useT();
   const status = useSaveStatus();
   const runtime = useRuntimeSettings(projectId, status.run, onRuntimeSaved);
+  const providersFirst = useProvidersFirst(runtime.view, shown);
   const secrets = useSecrets(status.run);
   const permissions = usePermissionDefaults(projectId, status.run, onPermissionDefault);
   const skills = useSkillSwitches(projectId, status.run);
@@ -93,7 +94,7 @@ export function SettingsPage({
   const needle = query.trim().toLowerCase();
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
-    tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
+    tr, projectId, searching: Boolean(needle), providersFirst, runtime, run: status.run, field,
     secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
     configurationApplied: () => {
       runtime.reload();

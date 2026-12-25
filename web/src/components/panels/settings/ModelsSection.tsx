@@ -27,13 +27,17 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     ...(overview?.templates ?? []).map((item) => item.name),
     tr("web.models.chatgpt"), tr("web.models.chatgpt_continue"), "providers.json",
   ].join(" ");
+  const connection: Entry = {
+    id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} />,
+  };
   return present([
+    ctx.providersFirst && connection,
     ...MODEL_ROLES.map((key) => roleEntry(ctx, key, overview, main)),
     modelsItem && {
       id: modelsItem.key, group: "models", terms: settingTerms(tr, modelsItem),
       node: <ModelChoices key={ctx.projectId ?? ""} item={modelsItem} ctx={ctx} />,
     },
-    { id: "connection", group: "connection", terms: providerTerms, node: <ProvidersCard ctx={ctx} /> },
+    !ctx.providersFirst && connection,
     effort && ctx.row(effort.key, {
       showMenu: false, control: (props) => <ReasoningEffort item={effort} {...props} />,
     }, "reasoning"),

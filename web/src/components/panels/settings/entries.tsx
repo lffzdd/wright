@@ -34,6 +34,8 @@ export type SectionContext = {
   onOpenMemory?: () => void;
   onOpenSkills?: () => void;
   searching: boolean;
+  /** Nothing was connected when Settings opened: providers come before the roles their models take. */
+  providersFirst: boolean;
   runtime: RuntimeSettingsState;
   /** Runs one write and reports it in the page header. */
   run: Run;
