@@ -26,12 +26,17 @@ def user_instructions_path() -> Path:
     return wright_home() / "AGENTS.md"
 
 
+_SLUG_BYTES = 164
+
+
 def project_id(workspace: Path) -> str:
     root = resolved(workspace)
     digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
     slug = "".join(
         ch if ch.isalnum() else "-" for ch in root.name
     ).strip("-") or "workspace"
+    # The id names folders, and a name takes at most 255 bytes on most systems.
+    slug = slug.encode("utf-8")[:_SLUG_BYTES].decode("utf-8", errors="ignore").rstrip("-")
     return f"{slug}-{digest}"
 
 

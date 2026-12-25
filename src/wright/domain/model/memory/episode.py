@@ -7,12 +7,12 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .fact import FACT_ID_RE
+from .space import PROJECT_ID_RE
 
 EpisodeStatus = Literal["completed", "failed", "cancelled"]
 EPISODE_STATUSES = frozenset({"completed", "failed", "cancelled"})
 EPISODE_ID_RE = re.compile(r"ep-[A-Za-z0-9_-]{1,180}")
 EPISODE_SCHEMA_VERSION = 4
-PROJECT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,180}")
 EpisodeSearchScope = Literal["current_project", "all_projects"]
 EPISODE_SEARCH_SCOPES = frozenset({"current_project", "all_projects"})
 SourceKind = Literal[

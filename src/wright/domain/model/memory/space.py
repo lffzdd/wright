@@ -16,7 +16,9 @@ SpaceType = Literal["global", "personal", "repo"]
 SPACE_TYPES = frozenset({"global", "personal", "repo"})
 
 GLOBAL_SPACE_ID = "global"
-_PROJECT_ID = r"[A-Za-z0-9][A-Za-z0-9_-]{0,180}"
+# As ``core/paths.py:project_id`` makes them from a folder's name, which may be in any script.
+_PROJECT_ID = r"[^\W_][\w-]{0,180}"
+PROJECT_ID_RE = re.compile(_PROJECT_ID)
 _PERSONAL_SLUG = r"[^\s:;=/\\]{1,60}"
 SPACE_ID_RE = re.compile(rf"global|repo:{_PROJECT_ID}|personal:{_PERSONAL_SLUG}")
 
@@ -26,7 +28,7 @@ class SpaceError(ValueError):
 
 
 def repo_space_id(project_id: str) -> str:
-    if not project_id or re.fullmatch(_PROJECT_ID, project_id) is None:
+    if not project_id or PROJECT_ID_RE.fullmatch(project_id) is None:
         raise SpaceError("invalid project id")
     return f"repo:{project_id}"
 
