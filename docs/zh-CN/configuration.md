@@ -68,4 +68,8 @@
 
 ## 启用钩子
 
-[钩子示例](../../examples/lifecycle-hooks.example.json)演示如何在调用工具前或 Agent 停止时执行检查。脚本名是占位符，请换成自己审查过的脚本，去掉不用的条目。用 `wright --hooks-config /absolute/path/to/hooks.json` 显式加载配置。钩子在本机执行，不单独触发工具审批，启用前务必核对命令。
+[钩子示例](../../examples/lifecycle-hooks.example.json)演示如何在调用工具前或 Agent 停止时执行检查。脚本名是占位符，请换成自己审查过的脚本，去掉不用的条目。只用一次时，运行 `wright --hooks-config /absolute/path/to/hooks.json`；想每个会话都用，在 `~/.wright/settings.json` 里把 `hooks.config` 设为它的路径。`matcher` 里多个工具用 `|` 分开，例如 `edit|write`；`*` 代表任意文字。
+
+Claude Code 格式的文件也能用，可以直接填 `~/.claude/settings.json`。这些钩子看到的仍是它们熟悉的工具名，如 `Bash`。Wright 没有的事件（如 `Notification`）会跳过。
+
+钩子在本机执行，不单独触发工具审批，启用前务必核对命令。

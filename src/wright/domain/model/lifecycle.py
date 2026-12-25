@@ -12,7 +12,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
-from .tool_names import legacy_tool_names
+from .tool_names import BUILTIN_TOOL_NAMES, LEGACY_TOOL_NAMES, legacy_tool_names
 
 LifecycleEventName = Literal[
     "session_start",
@@ -143,6 +143,20 @@ class LifecycleEvent:
         }
 
 
+def matcher_patterns(matcher: str) -> tuple[str, ...]:
+    """The name patterns of a matcher: ``edit|write`` covers both."""
+    return tuple(filter(None, map(str.strip, matcher.split("|"))))
+
+
+def unknown_tool_in(matcher: str) -> str | None:
+    """The first part of a matcher that no tool can have as its name: a hook for it would never run."""
+    known = (*BUILTIN_TOOL_NAMES, *LEGACY_TOOL_NAMES)
+    return next((
+        pattern for pattern in matcher_patterns(matcher)
+        if not pattern.startswith(("mcp", "*", "?", "[")) and not any(fnmatchcase(name, pattern) for name in known)
+    ), None)
+
+
 HookCallback = Callable[[LifecycleEvent], HookDecision | Mapping[str, Any] | None]
 
 
@@ -164,13 +178,15 @@ class HookRegistration:
         if self.wants is not None:
             return self.wants(self.event, payload)
         subject = str(payload.get("tool_name") or payload.get("agent_type") or "")
-        if self.matcher == "*":
+        # An event about no tool or agent has nothing to compare: a matcher there must not silence the hook.
+        if self.matcher == "*" or not subject:
             return True
         # A matcher written for a tool's legacy name (``execute_command``,
         # ``*_file``) keeps firing. A blocking hook must not silently lapse.
         return any(
-            fnmatchcase(name, self.matcher)
+            fnmatchcase(name, pattern)
             for name in (subject, *legacy_tool_names(subject))
+            for pattern in matcher_patterns(self.matcher)
         )
 
 

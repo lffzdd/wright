@@ -68,4 +68,8 @@ Where two disagree, the more specific one wins. Wright cuts each file at 20,000 
 
 ## Run a hook
 
-The [hook example](../examples/lifecycle-hooks.example.json) shows how to run checks before a tool call or when the agent stops. The script names are placeholders. Supply your own reviewed scripts and remove unused entries. Run `wright --hooks-config /absolute/path/to/hooks.json` to enable the file. Hooks run locally without a separate tool approval. Inspect the commands before enabling them.
+The [hook example](../examples/lifecycle-hooks.example.json) shows how to run checks before a tool call or when the agent stops. The script names are placeholders. Supply your own reviewed scripts and remove unused entries. Run `wright --hooks-config /absolute/path/to/hooks.json` to enable the file once, or set `hooks.config` to its path in `~/.wright/settings.json` to use it in every session. In `matcher`, separate several tools with `|`, for example `edit|write`; `*` stands for any text.
+
+A file in the format of Claude Code works too, so you can name `~/.claude/settings.json` itself. Its hooks see their own tool names, such as `Bash`. Events that Wright does not have, such as `Notification`, are skipped.
+
+Hooks run locally without a separate tool approval. Inspect the commands before enabling them.

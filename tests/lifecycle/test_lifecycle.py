@@ -232,7 +232,7 @@ def test_command_hook_config_uses_argv_and_matcher(tmp_path):
         "hooks": {
             "pre_tool_use": [{
                 "name": "rewrite",
-                "matcher": "sample",
+                "matcher": "edit|write",
                 "command": [
                     sys.executable,
                     "-c",
@@ -244,7 +244,7 @@ def test_command_hook_config_uses_argv_and_matcher(tmp_path):
     manager = load_lifecycle_manager(tmp_path, "session", config_path=config)
 
     matched = manager.emit(
-        "pre_tool_use", {"tool_name": "sample", "arguments": {"value": 1}}
+        "pre_tool_use", {"tool_name": "write", "arguments": {"value": 1}}
     )
     skipped = manager.emit(
         "pre_tool_use", {"tool_name": "other", "arguments": {"value": 1}}

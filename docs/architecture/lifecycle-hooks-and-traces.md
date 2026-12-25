@@ -101,7 +101,9 @@ Hook 可不输出内容，或在 stdout 输出一个 JSON 对象：
 - 退出码 `0`：正常；stdout 为空等同 allow。
 - 退出码 `2`：明确 deny，stderr 作为原因。
 - 其他退出码、超时、非法 JSON：记入 `hook_error`，当前执行继续。
-- `matcher` 使用大小写敏感 glob，匹配工具名；省略时匹配全部。
+- `matcher` 使用大小写敏感 glob，匹配工具名，多个用 `|` 分开（`edit|write`）；省略时匹配全部。
+  工具事件的 matcher 里若有一段不可能匹配任何工具（如写成 `Bash`），文件按无效处理：
+  一个永远不触发的保护比没有保护更糟。没有工具或子 Agent 的事件忽略 matcher。
 - `updated_input` 目前只在 `pre_tool_use` 生效；`additional_context` 对
   所有事件生效。
 
@@ -121,7 +123,10 @@ Hook 可不输出内容，或在 stdout 输出一个 JSON 对象：
 
 ## Claude Code 格式的 Hook
 
-插件的 `hooks/hooks.json` 和 `plugin.json` 的 `hooks` 用这种格式时由下面几部分处理：
+插件的 `hooks/hooks.json`、`plugin.json` 的 `hooks`，以及用户用 `hooks.config` 或 `--hooks-config` 指定的文件
+都可以用这种格式。用户的文件按事件名区分格式，两种可以混用，所以能直接指向 `~/.claude/settings.json`。
+其中 Wright 没有、也不起保护作用的事件（如 `Notification`）跳过；其余不能运行的 Hook 使文件无效。
+由下面几部分处理：
 
 - `domain/model/claude_hooks.py`：解析、matcher 和 `if` 规则。不支持的事件和类型记入 `unsupported_hooks`，在插件列表里显示，不静默忽略。
 - `infrastructure/lifecycle/claude_protocol.py`：双向翻译。工具名和参数译成对方的词汇，回答译成 `HookDecision`。

@@ -28,6 +28,12 @@ CLAUDE_EVENTS: Mapping[str, tuple[LifecycleEventName, ...]] = {
     "PreCompact": ("pre_compact",),
     "PostCompact": ("post_compact",),
 }
+# Events of theirs that Wright does not have and that guard nothing, so a file may name them.
+OTHER_CLAUDE_EVENTS = frozenset({
+    "ConfigChange", "CwdChanged", "Elicitation", "ElicitationResult", "FileChanged", "InstructionsLoaded", "Notification",
+    "PermissionDenied", "PermissionRequest", "SessionEnd", "Setup", "StopFailure", "TaskCompleted", "TaskCreated", "TeammateIdle",
+    "WorktreeCreate", "WorktreeRemove",
+})
 _TOOL_EVENTS = frozenset({"PreToolUse", "PostToolUse", "PostToolUseFailure"})
 _WITHOUT_MATCHER = frozenset({"UserPromptSubmit", "Stop"})
 _DEFAULT_SECONDS = 600.0
@@ -156,4 +162,4 @@ def _glob(pattern: str) -> re.Pattern[str]:
     return re.compile(".*".join(map(re.escape, re.split(r"\*+", pattern))), re.DOTALL)
 
 
-__all__ = ["CLAUDE_EVENTS", "ClaudeHook", "command_subjects", "read_claude_hooks"]
+__all__ = ["CLAUDE_EVENTS", "OTHER_CLAUDE_EVENTS", "ClaudeHook", "command_subjects", "read_claude_hooks"]
