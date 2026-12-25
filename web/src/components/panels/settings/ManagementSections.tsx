@@ -173,13 +173,16 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
   const series = usage.recent_days?.length ? usage.recent_days : usage.days;
   const chartTitle = tr(usage.recent_days?.length ? "web.settings.usage_daily_14" : "web.settings.usage_daily");
   const projected = usage.forecast?.projected_cost_usd ?? 0;
+  // Nothing is priced: a zero would read as free.
+  const costUnknown = totals.cost_usd === 0 && totals.unknown > 0;
   const coverage = totals.unknown ? tr("web.settings.usage_unknown", { count: totals.unknown }) : "";
   return <div className="srow stack">
     <h3 className="set-sec-h">{tr("web.settings.usage_month", { month: usage.month })}</h3>
     <dl className="ustats">
       <div className="ustat">
         <dt className="ustat-l">{tr("web.context.cost")}</dt>
-        <dd className="ustat-v">{currency.format(totals.cost_usd)}</dd>
+        <dd className="ustat-v">{costUnknown ? "—" : currency.format(totals.cost_usd)}</dd>
+        {costUnknown && <dd className="ustat-s">{tr("web.settings.usage_no_price")}</dd>}
         {delta !== null && <dd className={`ustat-s${deltaTone(delta)}`}>{deltaLabel}</dd>}
       </div>
       <div className="ustat">
