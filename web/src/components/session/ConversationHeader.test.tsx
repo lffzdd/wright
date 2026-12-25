@@ -25,7 +25,7 @@ describe("the state in the top bar", () => {
     expect(pill("idle", "failed")).toMatch(/ failed$/);
   });
 
-  it.each([["ask_user", "Waiting for your answer"], ["permission", "Permission Required"]])("names what a waiting %s wants", (kind, text) => {
+  it.each([["ask_user", "Waiting for your answer"], ["permission", "Permission required"]])("names what a waiting %s wants", (kind, text) => {
     pill("waiting_input", "", [kind]);
     expect(screen.getByRole("status").textContent).toBe(text);
   });

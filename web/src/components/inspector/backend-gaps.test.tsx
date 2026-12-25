@@ -171,7 +171,7 @@ describe("backend data in workspace panels", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Permissions/ }));
     await waitFor(() => expect(request).toHaveBeenCalled());
     fireEvent.click(await screen.findByText("How each decision is made"));
-    expect(await screen.findByText("File Write")).toBeTruthy();
+    expect(await screen.findByText("File write")).toBeTruthy();
     // Project-scoped conditional rules stay in the audit list; global denies are deduped to Always blocked.
     const conditional = screen.getAllByText(/Conditional rule/);
     expect(conditional.length).toBeGreaterThan(0);

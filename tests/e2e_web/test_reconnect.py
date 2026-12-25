@@ -119,7 +119,7 @@ def test_an_approval_or_answer_given_in_one_tab_settles_the_other(stack, console
     assert console.page.locator(".ask-card").count() == 0
     _open(stack, other, "settled.txt")
     _assert_same(console.page, other)
-    other.get_by_role("button", name="Allow Once").first.click()
+    other.get_by_role("button", name="Allow once").first.click()
 
     _wait_text(console.page, "Both settled")
     assert console.page.locator(".approval-card").count() == 0
