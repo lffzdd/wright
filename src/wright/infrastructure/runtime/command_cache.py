@@ -30,6 +30,7 @@ from uuid import uuid4
 from ...core.paths import project_id, wright_home
 from ...core.remove_tree import remove_tree
 from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
+from .uv_packages import clone, packages_for, user_cache
 
 _UNUSED_SECONDS = 30 * 24 * 3600
 _RECENT_SECONDS = 24 * 3600
@@ -149,6 +150,28 @@ def place_link(home: Path, cache: Path | None, name: str, target: Path) -> None:
             _replace_link(folder, parts[-1], target)
     except OSError:
         # A command left something else where the folder should be.
+        return
+
+
+def add_packages(cache: Path, command: str, folders: Iterable[Path]) -> None:
+    """Offer the wheels the user's uv has for what ``command`` may install in ``folders``."""
+    try:
+        user = user_cache()
+        for package, wheels in packages_for(command, folders, user).items():
+            for name, unpacked in wheels.items():
+                with _folder(cache, ("cache", "uv", unpacked.parent.name)) as folder:
+                    if unpacked.name not in os.listdir(folder):
+                        clone(unpacked, folder, unpacked.name)
+                with _folder(cache, ("cache", "uv", *package.relative_to(user).parts)) as folder:
+                    for said in package.glob(f"{name}.*"):
+                        if said.suffix != ".lock":
+                            _copy_newer(said, folder, said.name)
+                    _add_link(folder, name, Path(os.readlink(package / name)))
+            for index in user.glob(f"simple-v*/pypi/{package.name}.rkyv"):
+                with _folder(cache, ("cache", "uv", *index.parent.relative_to(user).parts)) as folder:
+                    _copy_newer(index, folder, index.name)
+    except (OSError, ValueError):
+        # Only a head start, as below.
         return
 
 
@@ -413,4 +436,4 @@ def _remove(path: Path) -> None:
     remove_tree(away)
 
 
-__all__ = ["add_installed", "caches_dir", "command_home", "place_link", "project_cache", "prune", "put_settings"]
+__all__ = ["add_installed", "add_packages", "caches_dir", "command_home", "place_link", "project_cache", "prune", "put_settings"]

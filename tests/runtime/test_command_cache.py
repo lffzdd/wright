@@ -302,3 +302,83 @@ def test_a_development_server_can_watch_files(home):
         "setTimeout(() => process.exit(2), 8000)\n"
     )
     assert run(home, "node watch.js").strip() == "changed"
+
+
+@pytest.fixture
+def wheels(home, monkeypatch):
+    """The user's uv cache: package, version and tag, what it needs, in the order they came."""
+    if sys.platform != "darwin":
+        pytest.skip("only APFS makes free copies")
+    for name in ("UV_CACHE_DIR", "XDG_CACHE_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    packages = home / ".cache/uv"
+    (packages / "simple-v25/pypi").mkdir(parents=True)
+    came = iter(range(1, 100))
+
+    def add(name, version, tag="py3-none-any", needs=""):
+        number = next(came)
+        unpacked, folder = packages / f"archive-v0/{name}{number}", packages / "wheels-v6/pypi" / name
+        info = unpacked / f"{name}-{version}.dist-info"
+        info.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        (unpacked / f"{name}.py").write_text(version)
+        (info / "METADATA").write_text(f"Name: {name}\n{needs}\n\nRequires-Dist: only-in-the-text\n")
+        link = folder / f"{version}-{tag}"
+        link.symlink_to(f"../../../archive-v0/{unpacked.name}")
+        os.utime(link, (number, number), follow_symlinks=False)
+        (folder / f"{version}-{tag}.http").write_text("where")
+        (folder / f"{version}-{tag}.lock").write_text("")
+        (packages / f"simple-v25/pypi/{name}.rkyv").write_text("versions")
+    return add
+
+
+def _offered(cache):
+    return sorted(f"{path.parent.name} {path.name}" for path in (cache / "cache/uv/wheels-v6/pypi").glob("*/*") if path.is_symlink())
+
+
+def test_wheels_the_user_downloaded_are_offered_to_those_who_ask_for_them(home, cache, wheels):
+    wheels("web", "1.0", needs='Requires-Dist: Tool_Kit>=1\nRequires-Dist: extra-one; extra == "all"')
+    wheels("tool-kit", "2.0", "cp312-cp312-macosx_11_0_arm64")
+    wheels("tool-kit", "2.1", "cp313-cp313-macosx_11_0_arm64")
+    wheels("tool-kit", "2.2", "cp313-cp313-macosx_11_0_arm64")
+    for name in ("extra-one", "only-in-the-text", "other"):
+        wheels(name, "1.0")
+    command_cache.add_packages(cache, "uv run --with web python app.py", [home / "work"])
+    assert _offered(cache) == ["tool-kit 2.0-cp312-cp312-macosx_11_0_arm64", "tool-kit 2.2-cp313-cp313-macosx_11_0_arm64", "web 1.0-py3-none-any"]
+
+    kept = cache / "cache/uv"
+    module = kept / "wheels-v6/pypi/web/1.0-py3-none-any/web.py"
+    assert module.read_text() == "1.0" and (kept / "simple-v25/pypi/web.rkyv").read_text() == "versions"
+    assert not list(kept.glob("**/*.lock")) and not list(kept.glob("archive-v0/.*"))
+    # Folders of its own, not links: uv can only clone from links, and commands may change what they have.
+    assert not any(path.is_symlink() for path in (kept / "archive-v0").iterdir())
+    module.write_text("changed by a command")
+    command_cache.add_packages(cache, "uv run --with web python app.py", [home / "work"])
+    assert module.read_text() == "changed by a command"
+    assert (home / ".cache/uv/archive-v0/web1/web.py").read_text() == "1.0"
+
+
+def test_a_lock_file_says_which_version_is_offered(home, cache, wheels):
+    wheels("web", "1.0")
+    wheels("web", "2.0")
+    (home / "work/uv.lock").write_text('[[package]]\nname = "web"\nversion = "1.0"\n')
+    command_cache.add_packages(cache, "uv sync", [home / "work"])
+    assert _offered(cache) == ["web 1.0-py3-none-any"]
+
+
+def test_wheels_go_nowhere_a_command_may_have_led_them(home, cache, wheels):
+    wheels("web", "1.0")
+    outside = home / "outside"
+    outside.mkdir()
+    (cache / "cache").symlink_to(outside, target_is_directory=True)
+    command_cache.add_packages(cache, "uv run --with web x", [home / "work"])
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize(("command", "expected"), [
+    ("uv sync", True), ("cd a&&uvx ruff", True), ("/opt/homebrew/bin/uv sync", True), ("cat uv.lock", False), ("echo uv-build", False), ("make test", False),
+])
+def test_commands_that_use_uv(command, expected):
+    from wright.infrastructure.runtime.uv_packages import uses_uv
+
+    assert uses_uv(command) is expected
