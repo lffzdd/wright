@@ -285,7 +285,8 @@ export function Inspector({
     ? Math.min(100, Math.round((contextTotal / contextLimit) * 100))
     : null;
   const permissionMode = state.session.permission_mode ?? "default";
-  const pendingCount = state.pending_interactions.length;
+  // A question to the person waits too, but it is not a permission.
+  const pendingCount = state.pending_interactions.filter((item) => item.kind === "permission").length;
   const modeKey = `web.perm_short.${permissionMode}`;
   const modeLabel = tr(modeKey) === modeKey ? permissionMode : tr(modeKey);
   const fileCount = (count: number) => {
@@ -336,7 +337,7 @@ export function Inspector({
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
     <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
-      onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
+      onClose={close} pending={pendingCount} splitWith={splitWith} split={split}
       onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
     {tab === "task" && <OverviewPanel state={state} live={livePlan} rows={overviewRows} subagentId={subagentId}
       onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback} />}

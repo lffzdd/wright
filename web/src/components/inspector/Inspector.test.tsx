@@ -126,6 +126,11 @@ describe("Inspector overview and tab layout", () => {
   });
 
   it("shows an icon and label on every tab and flags waiting approvals", () => {
+    const asked = view();
+    asked.pending_interactions = [{ request_id: "q", kind: "ask_user" }] as ViewState["pending_interactions"];
+    const question = render(inspector(asked));
+    expect(screen.queryByText("1 waiting")).toBeNull();
+    question.unmount();
     const state = view(); state.pending_interactions = [{ interaction_id: "i", kind: "permission" } as unknown as ViewState["pending_interactions"][number]];
     render(inspector(state));
     for (const name of ["Overview", "Changes", "Files", "Context", "Permissions"]) {
