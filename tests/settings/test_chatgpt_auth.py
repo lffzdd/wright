@@ -250,6 +250,24 @@ def test_chatgpt_rejects_chat_transport_and_the_token_rotates():
     assert client._api_key == "second"
 
 
+def _key_route(key: str, ref: str = "acme/m") -> ModelRoute:
+    return ModelRoute(ref, "m", "acme", "https://acme.test/v1", key, "chat", 128_000)
+
+
+def test_a_replaced_key_is_used_by_the_next_request():
+    client = LLMClient.for_route(_key_route("old"))
+    client.router = lambda ref: _key_route("new", ref)
+    client._refresh_credential()
+    assert client._api_key == "new" and client.transport_name == "chat"
+
+    def gone(_ref):
+        raise ModelRouteError("switched off")
+
+    client.router = gone  # a session that is open goes on with what it has
+    client._refresh_credential()
+    assert client._api_key == "new"
+
+
 def test_usage_limit_error_points_at_chatgpt_settings():
     error = type("Err", (), {"status_code": 429, "body": {
         "error": {"code": "subscription_sharing_usage_limit_exceeded", "message": "limit"},

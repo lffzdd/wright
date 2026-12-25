@@ -211,7 +211,9 @@ A saved role stays assigned when its model leaves the list.
 
 Sessions ask on every look and read the settings as they are then, so a key
 added, a sign-in finished or a model enabled while a session is open shows
-up without restarting it.
+up without restarting it. Every request also takes the credential that is set at
+that moment, so a replaced key works in sessions that are already open. In a
+terminal, `/connect` replaces it.
 
 ## Protocol of a session
 
