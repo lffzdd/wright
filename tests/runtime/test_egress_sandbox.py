@@ -1,6 +1,7 @@
 """How sandbox launchers confine a command to its egress proxy (no real sandbox)."""
 
 import ast
+import json
 import socket
 import struct
 import sys
@@ -23,12 +24,20 @@ def grant(tmp_path):
                            shell_writable=(cwd,), command="true", network_enabled=True)
 
 
+def _network_rules(profile, scratch):
+    """Rules that open the network. Unix sockets reach none, as long as they are in the command's own folder."""
+    rules = [line for line in profile.splitlines() if "network" in line]
+    local = [line for line in rules if "unix-socket" in line]
+    assert len(local) == 2 and all(f'unix-socket (subpath {json.dumps(str(scratch.resolve()))})' in line for line in local)
+    return [line for line in rules if line not in local]
+
+
 def test_macos_profile_reaches_only_the_proxy_port(monkeypatch, grant, tmp_path):
     monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/sandbox-exec")
     profile = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd", egress_port=40123)[2]
     assert '(allow network-outbound (remote ip "localhost:40123"))' in profile
     assert "(allow network*)" not in profile and "mDNSResponder" not in profile
-    assert profile.count("network") == 1 and "com.apple.trustd.agent" in profile
+    assert len(_network_rules(profile, tmp_path)) == 1 and "com.apple.trustd.agent" in profile
     legacy = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2]
     assert "(allow network*)" in legacy
 
@@ -38,7 +47,7 @@ def test_macos_profile_reaches_the_session_servers_only_when_there_is_a_network(
     grant = replace(grant, network_enabled=False, reachable_ports=(5173,))
     rule = '(allow network-outbound (remote ip "localhost:5173"))'
     assert rule in sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd", egress_port=40123)[2]
-    assert "network" not in sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2]
+    assert not _network_rules(sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2], tmp_path)
 
 
 def test_linux_launcher_is_told_which_session_servers_to_offer(monkeypatch, grant, tmp_path):
@@ -67,7 +76,7 @@ def test_proxy_mode_never_opens_the_network_without_a_decider(monkeypatch, grant
     process, lease = sandbox.launch("true", grant, tmp_path, tmp_path / "cwd")
     argv, env = launched[0]
     assert process == "process" and lease is None
-    assert "network" not in argv[2] and "trustd" not in argv[2] and "HTTPS_PROXY" not in env
+    assert not _network_rules(argv[2], tmp_path) and "trustd" not in argv[2] and "HTTPS_PROXY" not in env
 
 
 def test_egress_environment_names_the_proxy_for_common_clients():

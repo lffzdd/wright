@@ -86,7 +86,8 @@ def test_packages_install_without_a_question(boundary):
     egress, prompts = authorize(boundary, ["allow_once"], run_in_background=True)
     assert egress.decide("pypi.org", 443, private=False) and egress.decide("Registry.npmjs.org.", 443, private=False)
     # Composer gets itself from its site and every package from GitHub.
-    for host in ("getcomposer.org", "repo.packagist.org", "api.github.com", "codeload.github.com", "github.com"):
+    for host in ("getcomposer.org", "repo.packagist.org", "api.github.com", "codeload.github.com", "github.com",
+                 "proxy.golang.org", "storage.googleapis.com"):
         assert egress.decide(host, 443, private=False)
     assert len(prompts) == 1  # the command itself
     for host, port, private in (("pypi.org", 80, False), ("pypi.org", 443, True), ("upload.pypi.org", 443, False),

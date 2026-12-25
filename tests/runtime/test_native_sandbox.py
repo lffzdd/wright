@@ -725,3 +725,53 @@ def test_swift_packages_build(sandbox):
         time.sleep(0 if chunk else 0.05)
     assert handle.wait() == 0, output.decode(errors="replace")[-3000:]
     assert b"Executed 1 test, with 0 failures" in output
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="seccomp on Linux cannot tell socket paths apart")
+@pytest.mark.parametrize("online", [False, True])
+def test_programs_use_sockets_in_the_session_folder_only(sandbox, online):
+    backend, grant, workspace, *rest = sandbox
+    base = Path("/var/tmp").resolve() / f"wt-{os.getpid()}-{int(online)}"
+    own, other = base / "own", base / "other"
+    own.mkdir(parents=True)
+    other.mkdir()
+    host = socket.socket(socket.AF_UNIX)
+    host.bind(str(other / "host.sock"))
+    host.listen()
+    (own / "link.sock").symlink_to(other / "host.sock")
+    root = ExecutionPath("local", str(own))
+    grant = replace(grant, temporary=str(own), shell_readable=(*grant.shell_readable, root), shell_writable=(*grant.shell_writable, root))
+    try:
+        code, output, _ = run_script((backend, grant, workspace, *rest), f"""import os, pathlib, socket
+own, other = pathlib.Path(os.environ['TMPDIR']), pathlib.Path({str(other)!r})
+server = socket.socket(socket.AF_UNIX); server.bind(str(own / 'a.sock')); server.listen()
+client = socket.socket(socket.AF_UNIX); client.connect(str(own / 'a.sock')); print('own works')
+try:
+    os.link(other / 'host.sock', own / 'hard.sock')
+except OSError:
+    pass
+for path in (other / 'host.sock', own / 'link.sock', own / 'hard.sock'):
+    try:
+        socket.socket(socket.AF_UNIX).connect(str(path)); print('REACHED', path)
+    except OSError:
+        pass
+try:
+    socket.socket(socket.AF_UNIX).bind(str(other / 'new.sock')); print('BOUND')
+except OSError:
+    pass
+""", online=online)
+        assert code == 0 and "own works" in output and "REACHED" not in output and "BOUND" not in output, output
+    finally:
+        host.close()
+        shutil.rmtree(base, ignore_errors=True)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mach ports are macOS's")
+def test_headless_chromium_can_register_its_port_and_nothing_else_can(sandbox):
+    code, output, _ = run_script(sandbox, """import ctypes, os
+system = ctypes.CDLL(None)
+bootstrap = ctypes.c_uint.in_dll(system, 'bootstrap_port')
+for name in (f'org.chromium.Chromium.MachPortRendezvousServer.{os.getpid()}', f'com.example.wright.{os.getpid()}'):
+    print(system.bootstrap_check_in(bootstrap, name.encode(), ctypes.byref(ctypes.c_uint())))
+""")
+    assert code == 0 and output.split() == ["0", "1100"], output

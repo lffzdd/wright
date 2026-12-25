@@ -142,6 +142,13 @@
 - 什么时候做：真实项目里遇到时
 - 相关：`src/wright/infrastructure/runtime/command_cache.py` 的 `_add_toolchains`
 
+### Linux 沙箱里不能用 Unix socket
+
+- 现状：seccomp 看不到 socket 的路径，所以整类拒绝；tsx、gpg-agent、本地 PostgreSQL 这类靠 socket 和自己的进程通信的程序在 Linux 沙箱里跑不了。macOS 已按路径放开会话临时文件夹和项目缓存
+- 为什么没做：整台电脑只读挂载在沙箱里，直接放开会让命令连上用户其他程序的 socket（`/tmp` 和 `/run` 以外的位置）。需要 Landlock 或 seccomp 通知来按路径判断，要在真实 Linux 上做
+- 什么时候做：有人在 Linux 上用 tsx 等工具受阻时，或下次改 Linux 沙箱时
+- 相关：`infrastructure/runtime/sandbox.py` 的 `egress_socket_filter`、`offline_socket_filter`
+
 ### 新项目第一次装 Python 依赖要全部重新下载
 - 现状：下载缓存按项目分开，用户自己的 uv、npm 缓存用不上。2026-12-25 用 mem0 测过：第一次 `uv run --with pytest` 在沙箱里约 90 秒，沙箱外用空缓存 89 秒，沙箱外用已有缓存 14 秒。所以慢在重新下载，出口代理没有明显拖慢。同一项目之后的命令会用上缓存
 - 为什么没做：用户的缓存不能让命令写入，否则一个项目能改掉别的项目要执行的内容；整份复制又太大（本机 15 GB）。uv 的缓存格式也会随版本变

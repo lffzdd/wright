@@ -174,7 +174,7 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 
 * 每个根会话有一个只属于当前账户的临时文件夹，跨命令、跨恢复保留，子 Agent 共用。沙箱命令的 `TMPDIR` 指向它，文件工具写它不询问（`permission.session_temp`，排在 deny/ask 规则和 Plan/Ask 上限之后）；路径写在系统提示里。删除会话时删除，一周没用过的会被清理。
 * 用户设置 `sandbox.shared_tmp`（默认开）让会话也能写这台电脑共用的 `/tmp`，和工作区一样受模式约束。代价是 Agent 能改动其他程序放在那里的文件。项目、受保护文件或 Wright 自己的临时文件夹位于 `/tmp` 时不开放。Linux 上整条命令直接联网（`legacy`）时没有 socket 过滤，命令仍用私有的 `/tmp`。
-* 命令的启动脚本、日志、终端启动文件等由 Wright 执行或信任的文件，放在同一账户文件夹的 `run/` 下，任何沙箱都不能写。系统临时目录在 `/tmp` 时改用 `/var/tmp`。文件夹是链接、属于别人或权限过宽时不使用，另建一个。
+* 命令的启动脚本、日志、终端启动文件等由 Wright 执行或信任的文件，放在同一账户文件夹的 `run/` 下，任何沙箱都不能写。系统临时目录在 `/tmp` 时改用 `/var/tmp`；macOS 给每个账户的临时目录也改用它，因为那条路径太长，tsx 这类程序在 `TMPDIR` 里建的 socket 会超过 103 个字符的上限。用户自己设的 `TMPDIR` 不变。会话文件夹一周没用就清理，`run/` 下被强行结束的进程留下的文件夹一个月后清理。文件夹是链接、属于别人或权限过宽时不使用，另建一个。
 * 临时文件夹不计入命令记忆的沙箱指纹，否则记住的命令换个会话就失效。
 
 沙箱命令不用用户的 home，同一项目的命令共用 `~/.wright/caches/<项目>/home`（`command_cache.py` 的 `command_home`、`sandbox_profile.py` 的 `make_home`）。路径必须固定，因为很多工具会把缓存的绝对路径写进产物：Clang 模块缓存、pnpm 的 `node_modules`、uv 虚拟环境里的 Python 链接。工具写在里面的设置和装在 `.local/bin`、`.cargo/bin`、`go/bin` 的程序对后面的命令有效，这几个目录排在 `PATH` 末尾。Wright 只把用户全局 Git 配置里的 `user.name` 和 `user.email` 写进去，让提交有作者；`.gitconfig` 有了其他设置后不再改它。里面的内容都可能是命令放的，Wright 只通过目录描述符写入，不跟随链接；`home` 本身被换成别的东西时，退回到这条命令自己的临时目录。没有下载缓存时（Windows）也用临时目录。其余配置可能含凭据或要运行的程序，不带入。`RUSTUP_HOME` 指向用户已安装的工具链，`GOPROXY` 先查本机已下载的模块，两者都只读。
@@ -229,7 +229,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 
-* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
+* macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他网络 socket。Unix socket 只能建在、连到会话临时文件夹和项目缓存（含命令的 home）里，tsx、gpg-agent 靠它和自己的辅助进程通信；规则按真实路径判断，链接绕不出去，`/tmp` 不在其中，因为用户的 ssh-agent 在那里。无头 Chromium 可以用 `org.chromium.Chromium.MachPortRendezvousServer.<pid>` 注册 Mach 端口，否则一启动就退出，浏览器测试跑不了；带窗口的浏览器需要窗口服务，仍不能在沙箱里运行。`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
 * macOS：命令可以查找 `com.apple.FSEvents` 服务，用来监听文件改动。不放行时 Node 会误报 `EMFILE: too many open files`，开发服务器和测试的 watch 模式都不能用。它只给出文件名，文件名在沙箱里本来就看得到。
 * macOS 上命令默认可以监听 `localhost` 并连接这台电脑上的本地服务，否则会启动服务的测试都会失败。Seatbelt 分不清命令自己的服务和其他程序的服务，所以命令也能连到数据库、Docker 等；`localhost` 指这台电脑的所有地址，命令若监听 `0.0.0.0`，同一网络里的其他设备也可能连进来。关闭用户设置 `sandbox.local_servers` 后，只剩命令声明的端口和本会话已启动的服务。`sandbox.network_policy=deny` 只管连到其他机器，不影响这项设置：禁止联网时，会启动服务的测试也要能跑。Linux 的每条命令有自己的 `localhost`，不受这项设置影响。
 * Linux：命令始终在离线网络命名空间里。启动器（`sandbox_launcher.py`，复制到命令的临时目录，由可信解释器执行）在命名空间的 `127.0.0.1:3128` 监听，派生一个转发进程，把连接转到宿主侧代理的 Unix socket；随后给自己装上 seccomp 再执行 bash。命令的新 socket 只能是 AF_INET/AF_INET6（命名空间里只有 `lo`），Unix、netlink、packet socket、io_uring、ptrace 和 `process_vm_*` 都被拒绝；转发进程不可 dump，随 shell 退出。
@@ -245,7 +245,7 @@ macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的�
 
 判断由 `domain/policy/permission/egress.py` 完成，顺序是：主机 deny 规则 → 主机 ask 规则 → 主机 allow 规则 → （仅公网目的地）本次命令的联网批准、沙箱联网授权或内置软件源 → 询问。本机和内网目的地只有带 `allow_private` 的主机规则或用户对该连接的明确批准才能放行，沙箱联网授权和 bypass 都不覆盖。每次连接都读取最新规则；打开的隧道每秒复核一次，撤销规则后断开。
 
-内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单限 443 端口，收软件源、工具链下载站和 GitHub（不含 gist）；其他代码托管站、对象存储和容器仓库不收。收 GitHub 是因为 Composer、SwiftPM、Cargo 的 git 依赖和很多包的安装脚本都从那里下载，不收就装不完依赖。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。GitHub 和 npm 等软件源的上传和下载是同一个主机，代理分不出来：命令自带账号就能上传，这是已知的代价。用户自己的登录信息在沙箱里默认读不到，所以命令不能以用户的身份推送。
+内置软件源（`domain/policy/permission/package_registries.py`）让装依赖不必询问，因为它是日常工作的一部分，Codex cloud 和 Claude Code 网页版的默认环境也这样做。清单限 443 端口，收软件源、工具链下载站和 GitHub（不含 gist）；其他代码托管站、对象存储和容器仓库不收，例外是 `storage.googleapis.com`：Go 的官方模块代理把大模块和工具链的下载转到那里。收 GitHub 是因为 Composer、SwiftPM、Cargo 的 git 依赖和很多包的安装脚本都从那里下载，不收就装不完依赖。ask 和 deny 主机规则先于它。用户设置 `sandbox.package_registries` 可关闭，设置读不到时按关闭处理。它只对 Shell 出口生效。GitHub 和 npm 等软件源的上传和下载是同一个主机，代理分不出来：命令自带账号就能上传，这是已知的代价。用户自己的登录信息在沙箱里默认读不到，所以命令不能以用户的身份推送。
 
 官方文档网站（`domain/policy/permission/documentation.py`）用 `web_fetch` 读取时不询问（`permission.documentation`）：查资料是日常工作，而请求地址只有网站自己看得到。清单只收由官方发布内容的站点，限 HTTPS；代码托管、维基和按上传的包生成的文档（docs.rs、pkg.go.dev）任何人都能发布，不收。命令、浏览器和 `http_request` 不受影响。
 

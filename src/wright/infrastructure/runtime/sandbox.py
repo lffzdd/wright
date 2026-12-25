@@ -327,6 +327,14 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
             profile.append(f'(allow network-bind network-inbound (local ip "localhost:{int(port)}"))')
         for port in (*grant.listen_ports, *(grant.reachable_ports if egress_port is not None else ())):
             profile.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
+    # Programs talk to their own helpers through sockets in TMPDIR or the home folder, as tsx and
+    # gpg-agent do. Only the session's commands write there; /tmp has the user's ssh-agent.
+    for path in dict.fromkeys((scratch, *([Path(grant.temporary).resolve()] if grant.temporary else ()), *([cache] if cache else ()))):
+        profile.append(f'(allow network-bind network-inbound (local unix-socket (subpath {quote(path)})))')
+        profile.append(f'(allow network-outbound (remote unix-socket (subpath {quote(path)})))')
+    # Headless Chromium, which browser tests run, hands its processes their ports under this name
+    # and ends at once without it. Another Chromium answers only the processes it started.
+    profile.append(r'(allow mach-register mach-lookup (global-name-regex #"^org\.chromium\.Chromium\.MachPortRendezvousServer\.[0-9]+$"))')
     # How macOS tells of changed files. Refused, Node reports too many open files,
     # and development servers and test watchers do not notice an edit.
     profile.append('(allow mach-lookup (global-name "com.apple.FSEvents"))')

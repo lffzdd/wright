@@ -175,3 +175,22 @@ def test_wright_keeps_its_own_files_out_of_shared_tmp(tmp_path, monkeypatch):
     if not os.access("/var/tmp", os.W_OK):
         pytest.skip("needs /var/tmp")
     assert not temp_files._parent().is_relative_to(temp_files.shared_temp())
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the long folder is what macOS gives each account")
+def test_programs_can_put_a_socket_in_the_session_folder(monkeypatch):
+    """tsx listens at TMPDIR/tsx-501/12345.pipe; macOS allows 103 characters."""
+    monkeypatch.undo()
+    monkeypatch.setattr(temp_files.tempfile, "gettempdir", lambda: os.confstr(65537))
+    assert len(str(temp_files.temp_base() / "sessions" / ("a" * 12) / "some-program" / "12345.sock")) < 80
+    assert not temp_files.temp_base().is_relative_to(temp_files.shared_temp())
+    monkeypatch.setattr(temp_files.tempfile, "gettempdir", lambda: str(Path.home()))
+    assert temp_files._parent() == Path.home().resolve()  # a place the user chose stays
+
+
+def test_what_a_killed_wright_left_behind_goes_after_a_month():
+    left, recent = temp_files.private_directory("wright-cmd-"), temp_files.private_directory("wright-cmd-")
+    for path, days in ((left, 31), (recent, 8)):
+        os.utime(path, (time.time() - days * 86400,) * 2)
+    temp_files.prune_session_temps()
+    assert not left.exists() and recent.exists()
