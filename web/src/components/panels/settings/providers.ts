@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../../api";
-import type { ProviderForm, ProviderStatus } from "../../../types";
+import type { ProviderForm, ProviderStatus, RuntimeSettingsView } from "../../../types";
 import type { SectionContext } from "./entries";
+import { catalogForRefs } from "./modelCatalog";
 
 type Changes = Partial<Pick<ProviderStatus, "name" | "base_url" | "protocol" | "enabled" | "manual_models">>;
+
+/** The main model for someone who just connected their first provider; nothing once one is chosen. */
+export function firstMainModel(view: RuntimeSettingsView, provider: string): string | undefined {
+  if (view.settings.find((item) => item.key === "llm.model")?.value) return undefined;
+  const choices = catalogForRefs(view.models, view.models?.role_choices ?? [])
+    .filter((model) => model.provider === provider);
+  return (choices.find((model) => model.preset) ?? choices[0])?.ref;
+}
 
 /** Provider edits. Each one reloads the settings view and the key list, which follows the providers. */
 export function useProviderActions(ctx: Pick<SectionContext, "run" | "runtime" | "secrets">) {
@@ -19,14 +28,20 @@ export function useProviderActions(ctx: Pick<SectionContext, "run" | "runtime" |
     add: (form: ProviderForm) => ctx.run(() => api.addProvider(form)),
     update: (id: string, changes: Changes) => act(() => api.updateProvider(id, changes)),
     remove: (id: string) => act(() => api.removeProvider(id)),
-    refresh: (id: string) => ctx.run(async () => {
-      try {
-        const result = await api.refreshProviderModels(id);
-        if (result?.error) throw new Error(result.error);
-      } finally {
-        await ctx.runtime.reload();
-      }
-    }, { success: false }),
+    refresh: async (id: string) => {
+      const view = await ctx.run(async () => {
+        try {
+          const result = await api.refreshProviderModels(id);
+          if (result?.error) throw new Error(result.error);
+        } catch (error) {
+          await ctx.runtime.reload();
+          throw error;
+        }
+        return ctx.runtime.reload();
+      }, { success: false });
+      const model = view && firstMainModel(view, id);
+      if (model) await ctx.runtime.save("llm.model", model, "user");
+    },
   };
 }
 export type ProviderActions = ReturnType<typeof useProviderActions>;

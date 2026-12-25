@@ -71,7 +71,8 @@ export type RuntimeSettingsState = {
   view: RuntimeSettingsView | null;
   error: string;
   save: (key: string, value: unknown, scope: SettingScope) => Promise<boolean>;
-  reload: () => Promise<void>;
+  /** The fresh view, or null when it could not be read or a later request took over. */
+  reload: () => Promise<RuntimeSettingsView | null>;
   item: (key: string) => RuntimeSetting | undefined;
 };
 
@@ -98,10 +99,12 @@ export function useRuntimeSettings(
         setView(fresh);
         setError("");
         if (fresh) saved.current?.(fresh);
+        return fresh;
       }
     } catch (reason) {
       if (request === generation.current) setError(reason instanceof Error ? reason.message : String(reason));
     }
+    return null;
   }, [projectId]);
 
   useEffect(() => {
