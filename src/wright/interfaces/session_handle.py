@@ -249,6 +249,9 @@ class SessionHandle:
         except SessionServiceError as exc:
             raise RuntimeManagerError(str(exc), status_code=404) from exc
 
+    def stop_background(self, task_id: str) -> dict[str, Any]:
+        return self.service.stop_background(task_id)
+
     def snapshot(self, *, transcript: bool = True) -> dict[str, Any]:
         """Project the view at one sequence watermark.
 
@@ -360,6 +363,7 @@ class SessionHandle:
                 },
                 "context_breakdown": breakdown,
                 "subagents": project_subagents(state),
+                "background_tasks": self.service.background_tasks(),
                 "accessed_files": project_accessed_files(state),
                 "mcp_servers": self.service.mcp_servers(),
                 "project_hooks": self.service.project_hooks(),

@@ -518,6 +518,10 @@ export type Grants = {
 /** A snapshot without the conversation, for a page that already follows the event stream. */
 export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn">;
 
+export type BackgroundTask = {
+  number: number; kind: "command" | "agent"; id: string; name: string; started_at: number | null; ports: number[];
+};
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
@@ -540,6 +544,8 @@ export type Snapshot = {
     error?: string; error_code?: string; error_params?: Record<string, string>;
     result?: string; cost_usd?: number | null;
   }>;
+  /** What runs besides the conversation; subagents are listed here too. */
+  background_tasks?: BackgroundTask[];
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
     last_calls?: Record<string, string>;

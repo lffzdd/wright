@@ -170,6 +170,11 @@
   .activity-item:has(.activity-locate):hover .activity-status,
   .activity-item:has(.activity-locate:focus-visible) .activity-status { visibility: hidden; }
 }
+/* A command in the background: its address and the button to stop it are always there. */
+.background-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 8px; color: var(--text-primary); }
+.background-item > a, .background-item > small { flex: none; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.background-item > a { color: var(--accent); }
+.background-item > .text-button { flex: none; }
 /* An opened command lines up with its name, past the mark. */
 .activity-open { padding: 0 8px 8px 30px; }
 .activity-open > .agent-command-output { max-height: 220px; border: 0; border-radius: var(--radius-md); }

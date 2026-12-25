@@ -14,6 +14,8 @@ from wright.application.session.controls import apply_control, interpret_control
 from wright.interfaces.commands import control_text
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.interaction import InteractionHub
+from wright.interfaces.session_handle import session_handle
+from wright.interfaces.session_operations import run_on_session
 
 model, directory = model_fixture, directory_fixture
 
@@ -66,12 +68,18 @@ def test_a_background_command_is_listed_and_stopped_without_waking_the_agent(ope
     _, text = _run(service, "/tasks")
     assert "  1  sleep 60  (command · " in text and "/tasks stop NUMBER" in text
 
-    requests = model.requests
+    handle = session_handle(opened)
+    [listed] = run_on_session(handle, "snapshot", transcript=False)["background_tasks"]
+    assert (listed["kind"], listed["name"], listed["ports"]) == ("command", "sleep 60", [])
+    assert run_on_session(handle, "stop_background", "gone") == {"stopped": False}
+
+    requests, seen = model.requests, handle.snapshot()["last_seq"]
     result, text = _run(service, "/tasks stop 1")
     assert result["tasks"] == [] and text == "Stopped: sleep 60"
     _until(service.is_evictable, "the end of the command")
     time.sleep(0.3)
     assert model.requests == requests
+    assert handle.snapshot()["last_seq"] > seen  # a page that follows the session reads the list again
     assert _run(service, "/tasks")[1] == "Nothing is running in the background."
 
 

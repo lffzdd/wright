@@ -557,7 +557,8 @@ def process_session_event(
                     _notice(rt, f"background task {identifier} finished: {task.get('status')}")
                 elif task.get("cancel_reason") == STOPPED_BY_USER:
                     # The person knows; a turn about it would only cost.
-                    logger.debug("background task %s was stopped by the user", identifier)
+                    # Views only read again when something is published.
+                    _publish_execution(rt, "idle")
                 elif _end_already_read(rt.session_state, str(identifier)):
                     logger.debug("background task %s was already read by the agent", identifier)
                 else:

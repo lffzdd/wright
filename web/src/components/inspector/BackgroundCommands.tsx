@@ -1,0 +1,34 @@
+import { useState } from "react";
+import { api } from "../../api";
+import { useT } from "../../i18n";
+import type { BackgroundTask } from "../../types";
+import { formatElapsed } from "../composer/RunStatus";
+import { useNow } from "../ui/useNow";
+import { ActivityCard } from "./OverviewActivity";
+
+function BackgroundRow({ sessionId, task, now }: { sessionId: string; task: BackgroundTask; now: number }) {
+  const tr = useT();
+  const [asked, setAsked] = useState(false);
+  const stop = () => {
+    setAsked(true);
+    // It leaves the list once it has ended; one that is still there can be asked again.
+    api.stopBackground(sessionId, task.id).then(({ stopped }) => setAsked(stopped), () => setAsked(false));
+  };
+  return <div className="background-item">
+    <span className="activity-name mono" title={task.name}>{task.name}</span>
+    {task.ports.map((port) => <a key={port} href={`http://localhost:${port}`} target="_blank" rel="noreferrer">
+      {`localhost:${port}`}</a>)}
+    {task.started_at !== null && <small>{formatElapsed(Math.max(0, now - task.started_at * 1000))}</small>}
+    <button type="button" className="text-button" disabled={asked} onClick={stop}
+      aria-label={`${tr("web.stop")}: ${task.name}`}>{tr(asked ? "web.subagent.stopping" : "web.stop")}</button>
+  </div>;
+}
+
+/** Commands that run on after the call that started them, such as a server. */
+export function BackgroundCommands({ sessionId, tasks }: { sessionId: string; tasks: BackgroundTask[] }) {
+  const tr = useT();
+  const now = useNow(true);
+  return <ActivityCard label={tr("web.overview.background")} count={tasks.length} running={0}>
+    {tasks.map((task) => <BackgroundRow key={task.id} sessionId={sessionId} task={task} now={now} />)}
+  </ActivityCard>;
+}

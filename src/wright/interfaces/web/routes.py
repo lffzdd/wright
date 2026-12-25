@@ -267,6 +267,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         except RuntimeManagerError as exc:
             raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
+    @router.post("/sessions/{session_id}/background/{task_id}/stop")
+    def stop_background(session_id: str, task_id: str, request: Request) -> dict[str, Any]:
+        """Stop a command that runs in the background. One that has ended already is no error."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).stop_background(task_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
+
     @router.get("/references")
     def references(request: Request, q: str = "") -> dict[str, Any]:
         """Project-file candidates. Does not create a session or read file bytes."""

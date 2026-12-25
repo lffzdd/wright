@@ -41,7 +41,7 @@ _HANDLE_METHODS = (
     "cancel", "cancel_all", "cancel_queued", "cancel_subagent", "command_status", "context_detail",
     "context_request", "reconnect_mcp_server", "recorded_request", "remove_attachment", "respond", "rewind", "rewind_files",
     "set_effort", "set_execution_policy", "set_mcp_server", "set_model", "set_skill", "skills", "snapshot", "start_plan",
-    "subagent_timeline", "submit", "summary", "trust_mcp_server", "trust_project_hooks", "turn_requests", "upload_attachment", "upload_document",
+    "stop_background", "subagent_timeline", "submit", "summary", "trust_mcp_server", "trust_project_hooks", "turn_requests", "upload_attachment", "upload_document",
 )
 
 

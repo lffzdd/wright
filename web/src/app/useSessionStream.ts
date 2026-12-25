@@ -78,6 +78,7 @@ export function useSessionStream({
           context_breakdown: snapshot.context_breakdown,
           accessed_files: snapshot.accessed_files,
           subagents: snapshot.subagents,
+          background_tasks: snapshot.background_tasks,
           queued_commands: snapshot.queued_commands ?? [],
           queue_depth: snapshot.queued_commands?.length ?? 0,
         } : current);

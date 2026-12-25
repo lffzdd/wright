@@ -276,6 +276,8 @@ export const api = {
     sessionRead(sessionId, `agents/${encodeURIComponent(taskId)}/timeline`, projectId)),
   cancelSubagent: (sessionId: string, taskId: string) => json<{ task_id: string; status: string }>(
     `/api/v1/sessions/${sessionId}/agents/${encodeURIComponent(taskId)}/cancel`, { method: "POST" }),
+  stopBackground: (sessionId: string, taskId: string) => json<{ stopped: boolean }>(
+    `/api/v1/sessions/${sessionId}/background/${encodeURIComponent(taskId)}/stop`, { method: "POST" }),
   recordedRequest: (sessionId: string, requestId: string) => json<RecordedRequest>(`/api/v1/sessions/${sessionId}/requests/${encodeURIComponent(requestId)}`),
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),

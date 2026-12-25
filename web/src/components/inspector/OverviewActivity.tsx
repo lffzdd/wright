@@ -39,7 +39,7 @@ function ActivityRow({ tone, status, title, code = false, expanded, children, on
 }
 
 /** Everything of one kind, in a card whose list scrolls under its heading; the cards share the panel's height. */
-function ActivityCard({ label, count, running, scroll, children }: {
+export function ActivityCard({ label, count, running, scroll, children }: {
   label: string; count: number; running: number; scroll?: RefObject<number>; children: ReactNode;
 }) {
   const tr = useT();
