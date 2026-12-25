@@ -6,6 +6,7 @@ import type { EffectivePolicy, Grants, Interaction } from "../../types";
 import { InteractionCard } from "../cards/InteractionCard";
 import { PermissionGrants, PermissionsPanel } from "./permissions";
 import { DIGIT_ARM_MS, describeChoice, quickChoice } from "./approval";
+import { quickLabel } from "./approvalChoices";
 import { describeGrant } from "./permissions";
 import { commandRuleDetails } from "./permission-resource";
 import { SubagentContext } from "../timeline/subagentIndex";
@@ -131,6 +132,14 @@ it("supports keyboard once approval and denial in Chinese", async () => {
   expect(screen.getByRole("button", { name: /拒绝/ })).toBeTruthy();
   fireEvent.keyDown(screen.getByRole("alert"), { key: "Enter", altKey: true });
   await waitFor(() => expect(respond).toHaveBeenCalledWith("r", "allow_once"));
+});
+
+it("names a file by its name on the button when its path is long", () => {
+  const rule = (scope: string) => ({
+    id: "f", label: "", scope, lifetime: "session", resource_kind: "file", operations: ["file_write"],
+  }) as Parameters<typeof quickLabel>[0];
+  expect(quickLabel(rule(`/var/${"long/way/".repeat(6)}notes.txt`), "/work")).toBe("edits to notes.txt for this session");
+  expect(quickLabel(rule("/work/src/a.ts"), "/work")).toBe("edits to src/a.ts for this session");
 });
 
 it("answers with number keys once the card has been up long enough", async () => {

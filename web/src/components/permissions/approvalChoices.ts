@@ -57,6 +57,19 @@ function isAllEdits(choice: Choice): boolean {
   return Boolean(choice.whole_project && choice.operations?.includes("file_write"));
 }
 
+/** A rule longer than this gets a line of its own. */
+export const LONG_RULE = 56;
+
+/**
+ * The rule on its quick button. The card shows the file's full path right above,
+ * so one far away on the disk goes by its name here and the button stays short.
+ */
+export function quickLabel(choice: Choice, root?: string): string {
+  const text = describeChoice(choice, root);
+  if (choice.resource_kind !== "file" || text.length <= LONG_RULE) return text;
+  return describeChoice({ ...choice, scope: choice.scope.split(/[\\/]/).pop() || choice.scope }, root);
+}
+
 /** One readable line for a remembered rule: what, where, and for how long. */
 export function describeChoice(choice: Choice, root?: string): string {
   const kind = choice.resource_kind;

@@ -24,8 +24,9 @@ import { SubagentBadge } from "../timeline/SubagentBadge";
 import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
 import {
-  DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
-  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
+  DIGIT_ARM_MS, IMPLIED_FLAGS, LONG_RULE, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels,
+  displayPath,
+  isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickLabel, quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
 
 /** Longer changes start folded: the answers should stay in view. */
@@ -141,12 +142,13 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   // These details describe the remembered rule, so they sit with its button, not under the target.
   const quickDetails = quickRuleDetails(quick, host);
   const quickNote = quickDetails && tr("web.approval.quick_note", { details: quickDetails });
-  const longRule = Boolean(quick) && describeChoice(quick as Choice, root).length > 56;
+  const quickText = quick ? quickLabel(quick, root) : "";
+  const longRule = quickText.length > LONG_RULE;
   const quickShown = Boolean(quick) && (!network || quick?.resource_kind === "sandbox_network");
   const sessionButton = quick && quickShown && <button type="button"
     className={`perm-choice session${longRule ? " long" : ""}`} disabled={busy || shellBlocked}
     onClick={() => choose(quick.id)} title={quick.resource_kind === "command" ? quick.scope : describeChoice(quick, root)}>
-    {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
+    {label(quick.id, tr("web.approval.allow_quick", { rule: quickText }))}<kbd>2</kbd>
   </button>;
 
   // Digits answer in button order: allow once, the quick rule or the whole batch, deny.
