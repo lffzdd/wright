@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
+import { focusComposer } from "./useWorkspaceLayout";
 import { restorableSession, type useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
@@ -46,6 +47,9 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
     if (typeof project.default_permission_mode === "string") drafts.setDefaultPermission(project.default_permission_mode);
     workspaces.setLaunchProject(project);
     if (registry) workspaces.applyRegistry(registry);
+    // The composer starts anew for the project; someone already typing keeps the text and the cursor.
+    const typing = Boolean(document.activeElement?.closest(".composer textarea"));
+    drafts.adoptLocalDraft(`draft:${workspaces.projectKey()}`);
     const items = await list.refreshSessions();
     if (cancelled()) return;
     const started = takeStartSession();
@@ -63,6 +67,7 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
     if (match) list.showSession(match.session_id, Boolean(match.active));
     else list.showDraft();
     setBooted(true);
+    if (typing && !match) focusComposer();
   });
   useEffect(() => {
     document.documentElement.classList.add("dark");

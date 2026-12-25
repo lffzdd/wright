@@ -13,7 +13,7 @@ import { useDefaultModel } from "./app/useDefaultModel";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
-import { useDrafts } from "./app/useDrafts";
+import { LOCAL_DRAFT, useDrafts } from "./app/useDrafts";
 import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
 import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
@@ -162,7 +162,7 @@ export default function App() {
   const running = execution === "running" || execution === "waiting_for_input";
   const directoryQueued = execution === "queued";
   const cardWaits = browsing === "live" && Boolean(state?.pending_interactions.length);
-  const draftKey = projectKey() ? `draft:${projectKey()}` : "draft:local";
+  const draftKey = projectKey() ? `draft:${projectKey()}` : LOCAL_DRAFT;
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
