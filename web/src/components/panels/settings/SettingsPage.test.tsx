@@ -113,6 +113,8 @@ type Call = { url: string; method: string; body: unknown };
  * write with the next one. ``settings`` lists runtime settings views.
  */
 function stubServer(responses: {
+  /** Tokens without prices, as with a ChatGPT plan. */
+  unpricedUsage?: boolean;
   settings?: RuntimeSettingsView[];
   secrets?: SecretsView[];
   permissions?: PermissionDefaultsView[];
@@ -153,7 +155,7 @@ function stubServer(responses: {
         if (day === "2026-11-23") return { day, cost_usd: 3.5, tokens: 24000, requests: 8 };
         if (day === "2026-11-24") return { day, cost_usd: 4.0, tokens: 30000, requests: 10 };
         return { day, cost_usd: 0, tokens: 0, requests: 0 };
-      });
+      }).map((day) => responses.unpricedUsage ? { ...day, cost_usd: 0 } : day);
       body = {
         month: "2026-11",
         days: [
@@ -939,4 +941,12 @@ it("toggles an MCP server persistently without a live session and renders model 
   expect(writes(calls)).toEqual([
     { url: "/api/v1/settings/mcp/user/docs/enabled", method: "PUT", body: { enabled: false } },
   ]);
+});
+
+it("charts tokens when no day has a price", async () => {
+  stubServer({ unpricedUsage: true });
+  page();
+  openSection("Usage & billing");
+  const chart = await screen.findByRole("list", { name: "Daily tokens · last 14 days" });
+  expect(chart.querySelector(".ubar.today")?.getAttribute("aria-label")).toMatch(/30(,000|k)/i);
 });
