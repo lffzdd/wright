@@ -187,6 +187,12 @@ _UNREAD_NOTE = (
     "if you need it, call again on its own or for a smaller part"
 )
 
+# Without the hint, models take the gap for something they have not read and start over.
+_SEEN_NOTE = (
+    "older tool result folded for this request: you have seen this result, and it was left out to save room. "
+    "Call again only if you need its exact content, and write down what you still need before reading more"
+)
+
 
 def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False) -> str | None:
     """The placeholder for one tool result, or None when it cannot or need not shrink."""
@@ -212,7 +218,7 @@ def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = Fal
     else:
         data = raw.get("data")
         files = data.get("saved_files") if isinstance(data, dict) else None
-        note = _UNREAD_NOTE if unread else "older tool result folded for this request"
+        note = _UNREAD_NOTE if unread else _SEEN_NOTE
         body = {
             "ok": raw.get("ok", True),
             "err": raw.get("err", ""),
@@ -231,7 +237,7 @@ class ContextCompactor:
     """Deterministically fold old tool results in a ContextView only.
 
     Folding goes in batches. Once a request crosses the watermark, the oldest
-    tool results are folded until the request is back near ``fold_target``,
+    tool results are folded until the request is back near :meth:`fold_target`,
     and that set stays folded, unchanged, on later requests. Only when the
     folded request crosses the watermark again is another batch added. Each
     batch changes earlier messages and so costs the provider's prompt cache
@@ -258,10 +264,14 @@ class ContextCompactor:
         self.context_watermark = context_watermark
         self.keep_recent_tool_results = keep_recent_tool_results
 
-    @property
-    def fold_target(self) -> float:
-        """Share of the limit a new batch folds down to: two thirds of the watermark, 50% at 75%."""
-        return self.context_watermark * 2 / 3
+    def fold_target(self, context_limit: int, fixed_tokens: int = 0) -> float:
+        """What a new batch folds down to: two thirds of the watermark, 50% of the window at 75%.
+
+        In a small window most of that is ``fixed_tokens``: instructions, tools and room for the
+        reply. The conversation then keeps half of what is left to it below the watermark.
+        """
+        mark = context_limit * self.context_watermark
+        return max(mark * 2 / 3, min(mark, (mark + fixed_tokens) / 2))
 
     def detached(self) -> ContextCompactor:
         """Same folding, batches included, with no announcement, for side-effect-free previews."""
@@ -279,6 +289,7 @@ class ContextCompactor:
         estimated_tokens: int,
         context_limit: int | None,
         conversation_key: str | None = None,
+        fixed_tokens: int = 0,
     ) -> tuple[tuple[ContextEntry, ...], tuple[str, ...]]:
         """Return copies with this conversation's folded tool results replaced.
 
@@ -312,7 +323,7 @@ class ContextCompactor:
             projected = estimated_tokens - sum(savings[index] for index in chosen)
             grew = False
             if projected > context_limit * self.context_watermark:
-                target = context_limit * self.fold_target
+                target = self.fold_target(context_limit, fixed_tokens)
                 for index in sorted(
                     replacements, key=lambda index: (index in waiting, -savings[index] if index in waiting else index),
                 ):
@@ -488,6 +499,9 @@ class ContextBuilder:
             estimated_tokens=estimated,
             context_limit=context_limit,
             conversation_key=conversation_key,
+            fixed_tokens=tool_tokens + reserve + sum(
+                estimate_message_tokens(entry.message) for entry in entries if entry.message.get("role") == "system"
+            ),
         )
         projected_history = sum(
             estimate_message_tokens(entry.message)
