@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from ...application.composition.model_sdk import preload_model_sdk
 from ...application.composition.settings import load_settings
 from ...application.session.directory import SessionDirectory, SessionDirectoryError
 from ...application.session_runtime.errors import SessionServiceError
+from ...core.logger import drawn_terminal
 from ...core.true_paths import resolved
 from ..first_message import first_message
 from ..i18n import error_text, t
@@ -80,7 +82,9 @@ def run_console(args: argparse.Namespace) -> None:
     )
     preload_model_sdk(workspace, model=config.model, transport=config.transport)
     try:
-        repl.run()
+        # Piped output is read by a program or later; there the warnings stay.
+        with drawn_terminal(full_screen=False) if sys.stdout.isatty() else nullcontext():
+            repl.run()
     finally:
         left_running = still_running_elsewhere(directory, repl.service.session_id)
         directory.shutdown()

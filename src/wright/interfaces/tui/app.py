@@ -45,7 +45,7 @@ from ...application.session.service import (
 )
 from ...application.workspace.context_usage import context_used
 from ...application.workspace.references import active_mention_query, shown_words
-from ...core.logger import get_logger
+from ...core.logger import drawn_terminal, get_logger
 from ...core.true_paths import resolved
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
@@ -1417,7 +1417,8 @@ def run_tui(args: Any) -> None:
         workspace, model=getattr(args, "model", None), transport=getattr(args, "transport", None),
     )
     try:
-        app.run()
+        with drawn_terminal(full_screen=True):
+            app.run()
     finally:
         left_running = still_running_elsewhere(directory, app.rt.session_state.session_id)
         directory.shutdown()

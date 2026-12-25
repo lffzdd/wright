@@ -51,7 +51,7 @@ sessions.
 | `memory.enabled` | boolean | true | `WRIGHT_MEMORY_ENABLED` | no |
 | `memory.recall` | boolean | true | `WRIGHT_MEMORY_RECALL` | no |
 | `memory.auto_extract` | boolean | true | `WRIGHT_MEMORY_AUTO_EXTRACT` | no |
-| `logging.level` | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
+| `logging.level` (what reaches the terminal; the full-screen TUI writes only to `~/.wright/logs/wright.log`, and the CLI shows log lines only when a level is set) | `DEBUG` … `CRITICAL` | `WARNING` | `WRIGHT_LOG_LEVEL` | no |
 | `logging.request_days` | integer ≥ 0 | 14 (0: record no requests) | `WRIGHT_REQUEST_LOG_DAYS` | no |
 | `knowledge.enabled` | boolean | false | `WRIGHT_KNOWLEDGE_ENABLED` | no |
 | `knowledge.paths` | list of paths in the project | `docs`, `README.md` | `WRIGHT_KNOWLEDGE_PATHS` | yes |

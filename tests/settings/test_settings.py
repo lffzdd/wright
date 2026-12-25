@@ -11,7 +11,7 @@ import pytest
 
 from tests.model_helpers import use_local_provider
 from wright.application.composition.settings import load_settings, settings_service
-from wright.core.logger import get_logger, set_configured_terminal_level
+from wright.core.logger import drawn_terminal, get_logger, set_configured_terminal_level
 from wright.core.paths import project_settings_path, user_settings_path
 from wright.domain.model.settings import SETTING_SPECS, SettingsError, WrightSettings
 from wright.domain.policy.settings import resolve_settings
@@ -307,6 +307,22 @@ def test_log_level_from_user_file_reaches_the_terminal_filter(tmp_path, clean_en
     finally:
         set_configured_terminal_level(None)
     assert shown == ["visible"]
+
+
+def test_log_lines_stay_out_of_a_drawn_terminal(clean_env, monkeypatch):
+    logger = get_logger("wright.test.drawn_terminal")
+    terminal = next(h for h in logger.handlers if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler))
+    shown = []
+    monkeypatch.setattr(terminal, "emit", lambda record: shown.append(record.getMessage()))
+    monkeypatch.delenv("WRIGHT_LOG_LEVEL", raising=False)
+    with drawn_terminal(full_screen=False):
+        logger.warning("not between the lines")
+        monkeypatch.setenv("WRIGHT_LOG_LEVEL", "WARNING")
+        logger.warning("asked for")
+    with drawn_terminal(full_screen=True):
+        logger.error("never over a full screen")
+    logger.warning("after")
+    assert shown == ["asked for", "after"]
 
 
 def test_runtime_is_built_from_the_settings_files(tmp_path, clean_env):
