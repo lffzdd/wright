@@ -26,7 +26,6 @@
 - 又见一次（2026-12-25）：`tests/e2e_web/test_reconnect.py::test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done` 和后端全量测试同时跑时失败，刷新后的页面与原页面文字不同，具体差异没记下。之后单条连跑 21 次、整套再跑一次都通过。再出现时用 `-vv` 留下差异。
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 2026-12-25：三个真实模型任务同时在跑时，`tests/mcp_servers/test_project_servers.py` 的 `test_an_unanswered_server_does_not_take_the_place_of_the_users` 和 `test_what_the_user_adds_is_approved_but_an_edit_is_no_answer` 一起失败过一次，没留下报错。8 路并行重跑 64 遍都通过
-  另见 `tests/shared_sessions/test_processes.py::test_prompt_reports_a_session_that_stopped_under_it`：全量并行时失败过一次，单独和并行重跑 10 次都通过。它只等编辑器收到文字就杀掉会话进程，`-p` 一侧可能还没收到，未证实。
 - 为什么没做：剩下的没有测试名，也没能复现
 - 什么时候做：再次出现时记下测试名和并行数，查共享状态或时序问题
 
@@ -471,8 +470,8 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 什么时候做：下次改记忆面板时，把 `web.panel.tier_*` 和 `web.panel.facts_hint` 改成和 `web.memory.tier.*` 一致
 - 相关：`web/src/i18n.ts`
 
-### README 里的动图和终端截图还是旧界面
-- 现状：静态的网页截图已在 2026-12-24 重拍。`docs/assets/` 里的 `demo`、`tour-*` 动图和视频还是 12 月初的界面，`tour-memory.gif` 第一帧邮箱后缀有一块异常高亮，动图有 1280 和 1600 两种宽度；`tui.png` 里工具步骤还画在回答下面，现在在上面
+### README 里的动图还是旧界面
+- 现状：静态的网页和终端截图已在 2026-12-24、25 重拍。`docs/assets/` 里的 `demo`、`tour-*` 动图和视频还是 12 月初的界面，`tour-memory.gif` 第一帧邮箱后缀有一块异常高亮，动图有 1280 和 1600 两种宽度
 - 为什么没做：需要真实运行 Web 控制台和模型重新录制，和文字修改分开做
 - 什么时候做：下次重录演示时一起做，统一 1600×1000；录制脚本在被忽略的 `scripts/local/readme-assets/`
 - 相关：`README.md`、`README.zh-CN.md`
