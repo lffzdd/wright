@@ -16,7 +16,7 @@ Wright 在项目内可以直接工作；联网、动到项目以外或执行破�
 
 允许 `python` 这类程序带任意参数运行，就等于允许它执行任意脚本。能批准具体命令时，尽量批准具体命令。
 
-![审批卡中对比 src/calc.py 的修改内容，选择允许一次或授权本会话修改整个 src 目录](../assets/guides/permissions.zh.png)
+![审批卡用 diff 显示对 invoicer/totals.py 的修改，可以只允许这一次，也可以允许本次会话修改项目里的所有文件](../assets/guides/permissions.zh.png)
 
 ## 选择哪些操作不用询问
 
