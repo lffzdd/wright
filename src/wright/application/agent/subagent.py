@@ -95,12 +95,13 @@ SPAWN_AGENT_PARAMETERS = {
 
 SPAWN_AGENT_DESCRIPTION = (
     "Hand a self-contained subtask to a child subagent with an isolated context. "
-    "Consecutive spawn_agent calls may run concurrently; the control plane "
-    "records agent_task_id, parent/child links, status, budget, and usage. "
+    "Calls sent in one reply run at the same time. A call sent in a later reply only "
+    "starts once the earlier ones have finished, so send the calls for independent "
+    "subtasks together. "
+    "The child shares the workspace and permission boundary, but not your "
+    "history, long-term memory, or ask_user: put everything it needs in the task. "
     "agent_task_id identifies this delegation, not a reusable Agent. "
     "Use get_agent, wait_agent, or cancel_agent with that id. "
-    "Child Agents share the workspace and permission boundary, but not parent "
-    "history, long-term memory, or ask_user. "
     "run_in_background=true is root-only; completion notifies the parent session."
 )
 
