@@ -9,6 +9,7 @@ import { ConfigurationBundle } from "./ConfigurationBundle";
 import { present, type Entry, type SectionContext } from "./entries";
 import { formatTokens, TextSetting } from "./fields";
 import { cacheShare } from "../../ui/CacheRate";
+import { monthName } from "./monthName";
 import { UsageByModel } from "./UsageByModel";
 
 export function usageEntries(ctx: SectionContext): Entry[] {
@@ -177,7 +178,7 @@ function ModelUsage({ budget, alert }: { budget: number; alert: boolean }) {
   const costUnknown = totals.cost_usd === 0 && totals.unknown > 0;
   const coverage = totals.unknown ? tr("web.settings.usage_unknown", { count: totals.unknown }) : "";
   return <div className="srow stack">
-    <h3 className="set-sec-h">{tr("web.settings.usage_month", { month: usage.month })}</h3>
+    <h3 className="set-sec-h">{tr("web.settings.usage_month", { month: monthName(usage.month) })}</h3>
     <dl className="ustats">
       <div className="ustat">
         <dt className="ustat-l">{tr("web.context.cost")}</dt>

@@ -865,7 +865,7 @@ it("places About last and renders Loom usage cards, bar chart, and budget meter"
   expect(tabs.at(-1)?.textContent).toBe("About");
 
   openSection("Usage & billing");
-  expect(await screen.findByText("Usage for 2026-11")).toBeTruthy();
+  expect(await screen.findByText("Usage for November 2026")).toBeTruthy();
   expect(container.querySelectorAll(".ustat")).toHaveLength(3);
   expect(screen.getByText("+13% vs last month")).toBeTruthy();
   expect(screen.getByText("In 50K · Out 16K")).toBeTruthy();
