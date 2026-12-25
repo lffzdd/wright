@@ -417,6 +417,8 @@ class SessionChangeJournal:
 
         ``kept`` holds the calls that stay in the conversation. ``action`` is
         ``restore``, ``delete``, ``unchanged`` or ``blocked`` with a reason.
+        ``shell_calls`` are the commands a file changed under: the person may
+        have saved it meanwhile, which its contents do not tell.
         """
         with self._lock:
             files = [
@@ -427,7 +429,7 @@ class SessionChangeJournal:
             _block_half_renames(files)
             token = json.dumps([[row["path"], row["action"], row["from"], row["to"]] for row in files], sort_keys=True)
             return {
-                "files": [{key: row[key] for key in ("path", "action", "reason")} for row in files],
+                "files": [{key: row[key] for key in ("path", "action", "reason", "shell_calls")} for row in files],
                 "revision": hashlib.sha256(token.encode()).hexdigest(),
                 "rows": files,
             }
@@ -438,7 +440,8 @@ class SessionChangeJournal:
         tail = calls[first:]
         current = self._read_path(path)
         now = _file_token(current)
-        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None}
+        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None,
+               "shell_calls": [str(call["call_id"]) for call in tail if call.get("tool_name") == "shell"]}
         # Some providers number calls per reply, so one id can name two calls.
         if any(call.get("call_id") not in dropped or call.get("call_id") in kept for call in tail):
             row["reason"] = "A part of the conversation that stays may have changed it too."

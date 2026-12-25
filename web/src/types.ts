@@ -998,6 +998,7 @@ export type ConfigFileView = {
 
 /** Files changed since a message, and what a rewind to it can do with each. */
 export type RewindFiles = {
-  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string }[];
+  /** `during` names the command a file changed under, when it was not an edit of the agent. */
+  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string; during?: string }[];
   revision: string;
 };

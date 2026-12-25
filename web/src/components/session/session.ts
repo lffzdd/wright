@@ -134,10 +134,12 @@ export function rewindNotes(impact: RewindImpact, plan: RewindFiles): { message:
     ...impact.files.filter((path) => !known(path)).map((path) => `${path} (${t("web.rewind_unknown")})`),
   ];
   const created = (path: string) => t("web.rewind_deleted", { path });
-  const restored = back.map((file) => file.action === "delete" ? created(file.path) : file.path);
+  const restored = back.map((file) => (file.action === "delete" ? created(file.path) : file.path)
+    + (file.during ? t("web.rewind_during", { command: file.during }) : ""));
   const message = [
     t("web.rewind_help"),
     restored.length ? [t("web.rewind_restored"), ...restored].join("\n") : "",
+    back.some((file) => file.during) ? t("web.rewind_yours") : "",
     left.length ? [t("web.rewind_left"), ...left].join("\n") : "",
     impact.shell ? t("web.rewind_shell") : "",
   ].filter(Boolean).join("\n\n");

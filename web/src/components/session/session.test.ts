@@ -61,6 +61,14 @@ describe("rewindNotes", () => {
     expect(message).not.toContain("same.ts");
   });
 
+  it("says which command a file changed under, since the person may have saved it meanwhile", () => {
+    const changed = { path: "a.ts", action: "restore" as const, reason: "" };
+    const { message } = rewindNotes(impact, { revision: "r", files: [{ ...changed, during: "npm run fmt" }] });
+    expect(message).toContain("a.ts (changed while this ran: npm run fmt)");
+    expect(message).toContain("saved yourself");
+    expect(rewindNotes(impact, { revision: "r", files: [changed] }).message).not.toContain("saved yourself");
+  });
+
   it("offers nothing to restore when every file is blocked", () => {
     const files = [{ path: "a.ts", action: "blocked" as const, reason: "Already committed." }];
     expect(rewindNotes(impact, { revision: "r", files }).restorable).toBe(false);

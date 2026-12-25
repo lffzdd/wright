@@ -698,7 +698,19 @@ class SessionService:
             plan = SessionChangeJournal(state).rewind_plan(dropped, kept)
         except (HistoryRewriteError, ChangeJournalError) as exc:
             raise SessionServiceError(str(exc)) from exc
-        return {"files": plan["files"], "revision": plan["revision"]}
+        files = [{key: value for key, value in row.items() if key != "shell_calls"} for row in plan["files"]]
+        for row, source in zip(files, plan["files"], strict=True):
+            commands = [self._command_of(call_id) for call_id in source["shell_calls"]]
+            if commands:
+                row["during"] = commands[-1]
+        return {"files": files, "revision": plan["revision"]}
+
+    def _command_of(self, call_id: str) -> str:
+        """The start of a shell call's command, or "shell" for one that a subagent made."""
+        execution = self.runtime.session_state.tool_executions.get(call_id)
+        arguments = execution.call.arguments if execution is not None else {}
+        text = " ".join(str(arguments.get("command") or "").split())
+        return (text if len(text) <= 60 else f"{text[:59]}…") or "shell"
 
     def rewind_points(self) -> list[dict[str, Any]]:
         """The messages that started a turn, oldest first: what :meth:`rewind` and :meth:`take_back` accept."""

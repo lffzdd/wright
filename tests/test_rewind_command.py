@@ -40,6 +40,9 @@ class Writer(test_session_switching.Model):
             self.calls += 1
             yield response(calls=[{"id": f"call_{self.calls}", "name": "write", "arguments": {
                 "file": "a.txt", "content": text.removeprefix("write ") + "\n"}}])
+        elif last["role"] == "user" and text.startswith("run "):
+            self.calls += 1
+            yield response(calls=[{"id": f"call_{self.calls}", "name": "shell", "arguments": {"command": text.removeprefix("run ")}}])
         else:
             yield response(content="done" if last["role"] == "tool" else f"heard {text}")
 
@@ -131,6 +134,15 @@ def test_a_file_changed_by_hand_stays_and_is_named(session):
     result, text = _run(session.service, "/rewind 2 files")
     assert result["taken"]["restored"] == [] and "a.txt (Changed outside" in text
     assert _file(session).read_text() == "by hand\n"
+
+
+def test_a_file_that_changed_while_a_command_ran_is_marked(session):
+    """The person may have saved it then; its contents do not tell."""
+    assert "saved yourself" not in _run(session.service, "/rewind 2")[1]
+    session.service.set_execution_policy(permission_mode="bypass")
+    _wait(session.service, "run echo formatted > a.txt")
+    _result, said = _run(session.service, "/rewind 4")
+    assert "a.txt (changed while this ran: echo formatted > a.txt)" in said and "saved yourself" in said
 
 
 def test_a_busy_session_refuses(session, model):

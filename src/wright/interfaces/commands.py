@@ -298,12 +298,16 @@ def rewind_point_line(point: dict[str, Any]) -> str:
 
 def rewind_plan_text(plan: dict[str, Any]) -> str:
     """Which files would go back, and which would not and why."""
+    files = restorable_files(plan)
     back = [
-        t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"]
-        for item in restorable_files(plan)
+        (t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"])
+        + (t("control.rewind.during", command=item["during"]) if item.get("during") else "")
+        for item in files
     ]
     lines = [t("control.rewind.restorable"), *(f"  {line}" for line in back)] if back else []
     lines.extend(_left_lines(plan))
+    if any(item.get("during") for item in files):
+        lines.append(t("control.rewind.yours"))
     if back:
         lines.append(t("control.rewind.shell"))
     return "\n".join(lines)
