@@ -111,6 +111,9 @@ class ToolResult:
     # the UI but never sent to the model, so ``data`` stays the model's view.
     display: Any = None
     permission_audit: dict[str, Any] | None = None
+    # What the model reads in place of ``data`` where the same facts take far
+    # fewer tokens as text. Interfaces and records keep ``data``.
+    model_data: Any = None
 
     @classmethod
     def success(
@@ -123,10 +126,11 @@ class ToolResult:
         retention: str = "",
         retention_key: str = "",
         display: Any = None,
+        model_data: Any = None,
     ) -> ToolResult:
         return cls(
             True, "", data, summary, tuple(content), tuple(artifacts),
-            retention, retention_key, display,
+            retention, retention_key, display, model_data=model_data,
         )
 
     @classmethod
@@ -167,11 +171,13 @@ class ToolResult:
         return payload
 
     def to_model_dict(self) -> dict[str, Any]:
-        """The result as the model sees it: ``to_dict`` without interface-only fields."""
+        """The result as the model sees it: without interface-only fields and fields that say nothing."""
         payload = self.to_dict()
         payload.pop("display", None)
         payload.pop("permission_audit", None)
-        return payload
+        if self.model_data is not None:
+            payload["data"] = self.model_data
+        return {key: value for key, value in payload.items() if value or key in {"ok", "data"}}
 
 
 @dataclass(frozen=True)

@@ -7,6 +7,7 @@ export type Approval = ApprovalDecision | "auto_deny" | "reviewed";
 
 const LABEL: Record<Approval, string> = {
   allow: "web.perm_done.allow",
+  session: "web.perm_done.session",
   always: "web.perm_done.always",
   deny: "web.perm_done.deny",
   abort: "web.perm_done.cancel",
@@ -32,7 +33,8 @@ export function approvalOf(
   if (audit?.source !== "approval") return stamped;
   // Not allowed and not refused: the question was withdrawn before anyone answered it.
   if (audit.decision !== "allow") return "abort";
-  return audit.remembered || stamped === "always" ? "always" : "allow";
+  if (audit.remembered) return audit.session_only ? "session" : "always";
+  return stamped === "session" || stamped === "always" ? stamped : "allow";
 }
 
 const isRefusal = (approval: Approval) => approval === "deny" || approval === "auto_deny";

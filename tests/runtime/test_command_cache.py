@@ -123,6 +123,48 @@ def test_crates_the_user_downloaded_are_offered_and_followed(home, cache):
     assert (kept / "index/index/.cache/se/rd/serde").read_text() == "versions: 2"
 
 
+def test_a_python_that_uv_installed_is_offered_as_a_folder_of_its_own(home, cache):
+    # uv takes a link among its versions for no installation: it would download the
+    # version again and write through the link into the user's own.
+    name = "cpython-3.12.14-linux-x86_64-gnu"
+    versions, kept = home / ".local/share/uv/python", cache / "uv/python"
+    (versions / name / "bin").mkdir(parents=True)
+    (versions / name / "BUILD").write_text("1")
+    kept.mkdir(parents=True)
+    (kept / name).symlink_to(versions / name)  # as an earlier Wright left it
+    command_cache.add_installed(cache, rust=False)
+    assert (kept / name).is_dir() and not (kept / name).is_symlink()
+    assert sorted(os.listdir(kept / name)) == ["BUILD", "bin"]
+    assert (kept / name / "bin").readlink() == versions / name / "bin"
+
+    (kept / "cpython-3.13.1-linux-x86_64-gnu/bin").mkdir(parents=True)  # a command installed this one
+    (versions / name / "BUILD").unlink()
+    (versions / name / "bin").rmdir()
+    (versions / name).rmdir()
+    command_cache.add_installed(cache, rust=False)
+    assert os.listdir(kept) == ["cpython-3.13.1-linux-x86_64-gnu"]
+
+
+def test_commands_have_the_users_rust_toolchains_and_can_add_their_own(home, cache, monkeypatch):
+    # A project that names a version which is not installed makes rustup download it.
+    monkeypatch.delenv("RUSTUP_HOME", raising=False)
+    user, kept = home / ".rustup", cache / "rustup"
+    for name in ("stable-x", "1.90-x"):
+        (user / "toolchains" / name / "bin").mkdir(parents=True)
+    (user / "settings.toml").write_text('default_toolchain = "stable-x"\n')
+    folder = command_cache.command_home(cache)
+    command_cache.add_installed(cache, rust=False)
+    assert (folder / ".rustup/toolchains/stable-x").readlink() == user / "toolchains/stable-x"
+    assert "stable-x" in (folder / ".rustup/settings.toml").read_text()
+    env = sandbox._sandbox_environment(folder, home=folder)
+    assert "RUSTUP_HOME" not in env  # its own, below HOME
+
+    (kept / "toolchains/1.95-x/bin").mkdir(parents=True)  # a command installed this one
+    shutil.rmtree(user / "toolchains/1.90-x")
+    command_cache.add_installed(cache, rust=False)
+    assert sorted(os.listdir(kept / "toolchains")) == ["1.95-x", "stable-x"]
+
+
 def test_only_caches_nobody_used_for_a_month_are_removed(home, cache):
     old = command_cache.project_cache(home / "other")
     module = old / "go/mod/example"
@@ -247,3 +289,16 @@ def test_a_program_an_earlier_command_installed_is_found_after_the_users_own(hom
     run(home, "mkdir -p ~/.local/bin && " + " && ".join(script.format(f"~/.local/bin/{name}") for name in ("newtool", "ls")))
     output = run(home, "newtool; ls -d /")
     assert output.split() == ["installed", "/"], output
+
+
+@native
+@pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("node"), reason="how macOS reports changed files")
+def test_a_development_server_can_watch_files(home):
+    (home / "work/watch.js").write_text(
+        "const fs = require('fs')\n"
+        "const watcher = fs.watch('.', { recursive: true }, () => { console.log('changed'); process.exit(0) })\n"
+        "watcher.on('error', error => { console.log(error.code); process.exit(1) })\n"
+        "setInterval(() => fs.writeFileSync('seen', String(Date.now())), 200)\n"
+        "setTimeout(() => process.exit(2), 8000)\n"
+    )
+    assert run(home, "node watch.js").strip() == "changed"

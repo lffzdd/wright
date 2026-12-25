@@ -116,7 +116,12 @@ export function directoryEntryCount(result?: Record<string, unknown> | null, dat
   return 0;
 }
 
-export type SearchMatch = { path?: unknown; line?: unknown; text?: unknown };
+/** One matching line, or with ``count`` a whole file and how many of its lines match. */
+export type SearchMatch = { path?: unknown; line?: unknown; text?: unknown; count?: unknown };
+
+export function matchCount(matches: SearchMatch[]): number {
+  return matches.reduce((sum, match) => sum + (typeof match.count === "number" ? match.count : 1), 0);
+}
 
 export function searchMatches(source: Record<string, unknown> | null | undefined): SearchMatch[] | null {
   return source && Array.isArray(source.matches) ? source.matches as SearchMatch[] : null;
@@ -161,6 +166,7 @@ export function SearchResults({ matches, pattern, literal, partial }: {
     {matches.map((hit, index) => {
       const path = String(hit.path ?? "");
       const line = typeof hit.line === "number" ? hit.line : undefined;
+      const count = typeof hit.count === "number" ? `×${hit.count}` : "";
       const open = openFile ? () => openFile(path, line) : undefined;
       // A hit opens its file at its line; it is a button for keyboards and screen readers too.
       const activate = open ? {
@@ -169,7 +175,7 @@ export function SearchResults({ matches, pattern, literal, partial }: {
       } : {};
       return <div className={`grep-row search-hit${open ? " clickable" : ""}`} key={index} {...activate}>
         <span className="search-hit-path mono">{path}</span>
-        <span className="search-hit-line mono">{line ?? ""}</span>
+        <span className="search-hit-line mono">{line ?? count}</span>
         <span className="search-hit-text mono"><Highlighted text={textOf(hit.text).trim()} pattern={regex} /></span>
       </div>;
     })}

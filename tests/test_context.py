@@ -318,6 +318,30 @@ def test_folding_goes_in_batches_and_keeps_its_boundary(tmp_path: Path):
     assert set(first) < set(second)
 
 
+def test_a_small_window_keeps_half_of_what_the_conversation_can_use(tmp_path: Path):
+    result = estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    # Seven results' worth goes to instructions, tools and the reply; folding starts at 15, so 8 are left to results.
+    limit, fixed = 20 * result, 7 * result
+    session = Session.create("small", tmp_path)
+    _add_results(session, 9)
+    builder = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1))
+    view = builder.build(
+        session.message_records, tools=[], context_limit=limit, output_reserve_tokens=fixed, conversation_key="small",
+    )
+    kept = 9 - len(view.folded_record_ids)
+    assert view.folded_record_ids and kept >= 3
+
+
+def test_a_folded_result_says_that_it_was_read(tmp_path: Path):
+    limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
+    session = Session.create("read", tmp_path)
+    _add_results(session, 9)
+    view = ContextBuilder(ContextCompactor(context_watermark=0.75, keep_recent_tool_results=1)).build(
+        session.message_records, tools=[], context_limit=limit, output_reserve_tokens=0, conversation_key="read",
+    )
+    assert any("you have seen this result" in str(message["content"]) for message in view.messages)
+
+
 def test_a_preview_folds_what_the_next_request_will(tmp_path: Path):
     limit = 10 * estimate_message_tokens(_tool_result("call_x", "x" * 4_000))
     session = Session.create("preview", tmp_path)

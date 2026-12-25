@@ -90,6 +90,8 @@ class FileMetadata:
 class DirectoryEntry:
     path: ExecutionPath
     metadata: FileMetadata
+    # Where a search found it, when that is a link or below one: ``path`` is where it leads.
+    link: ExecutionPath | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,8 @@ class SearchMatch:
     line: int
     column: int
     text: str
+    # False for a line that is only near a match; its column says nothing.
+    is_match: bool = True
 
 
 @dataclass(frozen=True)

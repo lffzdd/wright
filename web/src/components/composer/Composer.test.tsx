@@ -71,9 +71,21 @@ describe("composer input", () => {
     expect((box as HTMLTextAreaElement).value).toBe("@new");
     await act(async () => { finish({ kind: "file", results: [{ path: "new.txt" }] }); });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(screen.getByText("new.txt")).toBeTruthy();
-    expect((box as HTMLTextAreaElement).value).toBe("");
+    expect((box as HTMLTextAreaElement).value).toBe("@[new.txt] ");
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a picked file in the sentence, with the cursor after it", async () => {
+    vi.spyOn(api, "search").mockResolvedValue({ kind: "file", results: [{ path: "src/主程序.py" }, { path: "a[1].py" }] });
+    const { box, submit } = mount("");
+    const field = box as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "读 @主 并运行它", selectionStart: 4, selectionEnd: 4 } });
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "src/主程序.py" }));
+    expect(field.value).toBe("读 @[src/主程序.py] 并运行它");
+    expect(field.selectionStart).toBe("读 @[src/主程序.py] ".length);
+    fireEvent.keyDown(box, { key: "Enter" });
+    await act(async () => undefined);
+    expect(submit.mock.calls[0]?.[1]).toBe("读 @[src/主程序.py] 并运行它");
   });
 
   it("lists files when @ is typed with an empty query", async () => {

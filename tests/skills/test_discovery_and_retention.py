@@ -198,7 +198,7 @@ def test_skill_steps_remain_in_the_model_request_after_compaction(tmp_path: Path
     assert answer == "done"
     final_request = json.dumps(llm.seen_messages[-1], ensure_ascii=False)
     assert "STEP-KEEP-RELEASE-GATE" in final_request
-    assert "[older tool result folded for this request]" in final_request
+    assert "[older tool result folded for this request:" in final_request
     stored = json.dumps(
         [record.message for record in session.message_records], ensure_ascii=False,
     )
@@ -268,7 +268,7 @@ def test_budget_failure_reports_that_instructions_were_not_folded(tmp_path: Path
     assert "required instruction content" in run.error_params["detail"]
     sent = json.dumps(llm.seen_messages, ensure_ascii=False)
     assert "BUDGET-STEP" not in sent
-    assert "[older tool result folded for this request]" not in sent
+    assert "[older tool result folded for this request:" not in sent
     stored = json.dumps(
         [record.message for record in session.message_records], ensure_ascii=False,
     )

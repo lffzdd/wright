@@ -111,7 +111,8 @@ picks how it works and `llm.compact_threshold` (a share of the context window) s
 when it starts.
 
 - `fold` (default): past the threshold, the oldest tool results are folded down to
-  two thirds of it, and that set stays until the folded request crosses the
+  two thirds of it (in a small window, where instructions and tools take most of that,
+  to half of what the conversation has below the threshold), and that set stays until the folded request crosses the
   threshold again. Only a request still above 90% of the window, or above the
   threshold if that is higher, gets a summary.
 - `summary`: past the threshold, the conversation is summarized and later

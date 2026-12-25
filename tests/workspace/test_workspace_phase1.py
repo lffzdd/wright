@@ -1120,6 +1120,25 @@ def test_accessed_files_counts_each_tool_per_path():
     assert entry["calls"] == {"read": ["c1", "c3"], "grep": ["c2"], "write": ["c4"]}
 
 
+def test_a_folder_named_in_chinese_opens_in_the_console(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("OPENAI_MODEL", "openai/gpt-6-luna")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    root = tmp_path / "我的项目"
+    root.mkdir()
+    manager = RuntimeManager(root, base_args=argparse.Namespace())
+    client = _client(tmp_path, manager)
+    base = f"/api/v1/workspaces/{project_id(root)}"
+    origin = {"origin": "http://testserver"}
+    try:
+        opened = client.post(f"{base}/sessions", headers=origin)
+        assert opened.status_code == 200, opened.text
+        assert opened.json()["session"]["project_id"] == project_id(root)
+        assert client.get(f"{base}/memory").status_code == 200
+    finally:
+        manager.shutdown()
+
+
 def test_workspace_changes_report_git_status_without_starting_a_session(
     tmp_path: Path, monkeypatch
 ):

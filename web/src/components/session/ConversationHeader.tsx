@@ -52,7 +52,8 @@ function StatusPill({ state }: { state: ViewState }) {
   const agent = state.session.agent_status;
   const displayStatus = execution === "idle" && agent && FINISHED.has(agent) ? agent : execution;
   let text = tr(`web.connection.${connection}`);
-  if (state.pending_interactions.length) text = tr("web.permission_required");
+  const [pending] = state.pending_interactions;
+  if (pending) text = tr(pending.kind === "ask_user" ? "web.run.waiting_answer" : "web.permission_required");
   else if (displayStatus) text = tr(`web.status.${displayStatus}`);
   return <span className={`top-agent-state run-pill ${PILL_CLASS[statusClass] ?? statusClass}`} role="status">
     <span className="dot" />{text}

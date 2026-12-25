@@ -35,7 +35,7 @@ from .command_names import unknown_session_command
 from .first_message import FirstMessage, one_shot_message
 from .i18n import present, queue_text, t
 from .interaction import InteractionHub
-from .run_report import report_runs
+from .run_report import changed_files, report_runs
 from .session_operations import session_operations
 from .start_permissions import start_permissions
 
@@ -60,10 +60,15 @@ class RefusingHub(InteractionHub):
     def request(self, kind, payload, *, validator=None, cancelled=None) -> Any:
         del validator, cancelled
         if kind == "permission":
-            self.refused.append({"tool": str(payload.get("tool_name", "")), "subject": str(payload.get("subject", ""))})
+            self._refuse(tool=str(payload.get("tool_name", "")), subject=str(payload.get("subject", "")))
             return "deny"
-        self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
+        self._refuse(tool="ask_user", subject=str(payload.get("question", "")))
         return None
+
+    def _refuse(self, **item: str) -> None:
+        """Once each: a program may try its telemetry host again and again."""
+        if item not in self.refused:
+            self.refused.append(item)
 
     def on_event(self, event: Any) -> None:
         """List what the reviewer of ``auto`` stopped, too: nobody was asked about it."""
@@ -77,7 +82,7 @@ class RefusingHub(InteractionHub):
             audit = payload.get("permission_audit") or {}
             if audit.get("source") == "auto_review" and audit.get("decision") == "deny":
                 reason = str((audit.get("review") or {}).get("reason") or payload.get("err") or "")
-                self.refused.append({"tool": str(payload["name"]), "subject": subject, "reason": reason})
+                self._refuse(tool=str(payload["name"]), subject=subject, reason=reason)
 
 
 # What went wrong on the way and may explain a wait or lost work.
@@ -200,7 +205,7 @@ def _run_once(args: argparse.Namespace) -> int:
     workspace = Path(config.workspace or Path.cwd())
     hub = RefusingHub()
     started = time.monotonic()
-    directory = None
+    directory = opened = None
     try:
         directory = SessionDirectory(
             workspace, base_args=args,
@@ -223,6 +228,9 @@ def _run_once(args: argparse.Namespace) -> int:
     finally:
         if directory is not None:
             directory.shutdown()
+    if opened is not None and not opened.attached and "changes" in result:
+        # Commands that still ran have only now ended, and what they wrote is recorded then.
+        result["changes"] = changed_files(opened.runtime.session_state)
     result.setdefault("unfinished", [])
     result.update(seconds=round(time.monotonic() - started, 1), refused=hub.refused)
     _print(result, args.output)

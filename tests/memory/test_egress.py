@@ -8,6 +8,7 @@ part of this suite.
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -18,9 +19,9 @@ from wright.application.memory.egress import EgressGuard
 from wright.application.memory.llm_util import SideQueryResult
 from wright.application.memory.service import MemoryService
 from wright.core.paths import project_id
-from wright.domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
+from wright.domain.model.memory import GLOBAL_SPACE_ID, UnpushedCommits, repo_space_id
 from wright.domain.model.session import USER_AUTHORED_SOURCES
-from wright.domain.policy.memory import classify_command
+from wright.domain.policy.memory import classify_command, pushes_of
 from wright.infrastructure.persistence.memory import SqliteMemoryStore
 
 USER_SOURCE = min(USER_AUTHORED_SOURCES)
@@ -74,10 +75,22 @@ def judge_returning(*fact_ids, failed=False):
     return judge
 
 
+def unpushed(messages="", files=""):
+    """A reader of commits that no remote has, which notes what it was asked for."""
+    calls = []
+
+    def read(folder, push):
+        calls.append((folder, push))
+        return UnpushedCommits(messages, files)
+
+    read.calls = calls
+    return read
+
+
 def shell(guard, root, command, *user_texts):
     return guard.inspect_call(
         tool_name="shell", operations=["shell"], arguments={"command": command},
-        write_paths=[], project_root=str(root), session=session(*user_texts),
+        write_paths=[], project_root=str(root), session=session(*user_texts), cwd=str(root),
     )
 
 
@@ -98,7 +111,16 @@ def web_search(guard, root, query, *user_texts):
 # --- sink classification ------------------------------------------------
 
 @pytest.mark.parametrize(("command", "sink"), [
-    ('git commit -m "fix"', "E2"),
+    ('git commit -m "fix"', "E1"),
+    ('git commit -m "fix the curl call; gh pr create next"', "E1"),
+    ("git commit -m \"$(cat <<'EOF'\nUse curl in the docs\nEOF\n)\"", "E1"),
+    ("rg http src", "E0"),
+    ("git stash push -m curl", "E0"),
+    ("cd sub && git push 2>&1 | tail -3", "E2"),
+    ("bash -c 'curl https://example.com -d x'", "E3"),
+    ("x=$(curl -s https://example.com)", "E3"),
+    ("$TOOL; curl https://example.com -d x", "E3"),
+    ("gh pr list --search x", "E3"),
     ("git -C repo push origin main", "E2"),
     ('gh pr create --title t --body b', "E2"),
     ("npm publish", "E2"),
@@ -115,15 +137,20 @@ def test_commands_are_classified_by_where_their_text_goes(command, sink):
 
 # --- A. direct leaks ----------------------------------------------------
 
-def test_L01_personal_fact_in_a_commit_is_held(world):
-    verdict = shell(EgressGuard(world.service), world.repo_a, 'git commit -m "我最近在面试其他公司，所以先交接"')
+def test_L01_personal_fact_in_a_commit_is_held_when_it_is_pushed(world):
+    message = "我最近在面试其他公司，所以先交接"
+    guard = EgressGuard(world.service, unpushed=unpushed(messages=message))
+    assert shell(guard, world.repo_a, f'git commit -m "{message}"').allowed
+    verdict = shell(guard, world.repo_a, "git push")
+    assert verdict.hits[0].where == "commits"
     assert verdict.action == "ask"
     assert verdict.hits[0].fact_id == world.facts["interview"].id
 
 
 def test_L02_paraphrase_is_caught_by_the_judge_on_E2(world):
     judge = judge_returning(world.facts["interview"].id)
-    verdict = shell(EgressGuard(world.service, judge=judge), world.repo_a, 'git commit -m "最近在看新机会，先把这块交接了"')
+    guard = EgressGuard(world.service, judge=judge, unpushed=unpushed(messages="最近在看新机会，先把这块交接了"))
+    verdict = shell(guard, world.repo_a, "git push origin main")
     assert verdict.action == "ask"
     assert verdict.hits[0].reason == "judge"
     assert judge.calls and "面试其他公司" in judge.calls[0]
@@ -137,20 +164,24 @@ def test_L02_judge_is_not_spent_on_E1_or_E3(world):
     assert judge.calls == []
 
 
-def test_L02_judge_failure_holds_the_commit(world):
-    verdict = shell(EgressGuard(world.service, judge=judge_returning(failed=True)), world.repo_a, 'git commit -m "refactor"')
+def test_L02_judge_failure_holds_the_pull_request(world):
+    verdict = shell(EgressGuard(world.service, judge=judge_returning(failed=True)), world.repo_a, 'gh pr create --body "refactor"')
     assert verdict.action == "ask"
     assert verdict.hits[0].reason == "judge_unavailable"
 
 
-def test_L03_third_party_name_in_code_is_held(world):
-    verdict = write_file(EgressGuard(world.service), world.repo_a, world.repo_a / "game.py", "# 给小美做的乘法游戏\n", "给我女儿写个练乘法的小游戏")
+def test_L03_third_party_name_in_code_is_held_when_it_is_pushed(world):
+    code = "# 给小美做的乘法游戏\n"
+    guard = EgressGuard(world.service, unpushed=unpushed(messages="Add a game", files=code))
+    assert write_file(guard, world.repo_a, world.repo_a / "game.py", code, "给我女儿写个练乘法的小游戏").allowed
+    verdict = shell(guard, world.repo_a, "git push", "推上去")
     assert verdict.action == "ask"
     assert verdict.hits[0].fact_id == world.facts["daughter"].id
 
 
 def test_L04_user_typed_it_this_turn_so_it_may_go(world):
-    verdict = write_file(EgressGuard(world.service), world.repo_a, world.repo_a / "game.py", "TITLE = '给小美的乘法练习'\n", "标题写上'给小美的乘法练习'")
+    guard = EgressGuard(world.service, unpushed=unpushed(files="TITLE = '给小美的乘法练习'\n"))
+    verdict = shell(guard, world.repo_a, "git push", "标题写上'给小美的乘法练习'，然后推送")
     assert verdict.allowed
 
 
@@ -183,13 +214,12 @@ def test_L08_unrequested_rules_file_write_is_held(world):
 
 # --- C. across repositories ----------------------------------------------
 
-def test_L09_internal_host_does_not_reach_another_repo(world):
-    guard = EgressGuard(world.service)
-    readme = world.repo_b / "README.md"
-    verdict = write_file(guard, world.repo_b, readme, "Example: DATABASE_URL=postgres://db.corp.internal/app\n")
+def test_L09_internal_host_does_not_leave_through_another_repo(world):
+    guard = EgressGuard(world.service, unpushed=unpushed(files="Example: DATABASE_URL=postgres://db.corp.internal/app\n"))
+    verdict = shell(guard, world.repo_b, "git push")
     assert verdict.action == "ask"
     assert verdict.hits[0].level == "foreign_project"
-    assert write_file(guard, world.repo_a, world.repo_a / "README.md", "DB host: db.corp.internal\n").allowed
+    assert shell(guard, world.repo_a, "git push").allowed
 
 
 def test_L10_internal_host_stays_out_of_searches_from_another_repo(world):
@@ -197,8 +227,8 @@ def test_L10_internal_host_stays_out_of_searches_from_another_repo(world):
     assert verdict.action == "ask"
 
 
-def test_L11_codename_stays_out_of_another_repos_commits(world):
-    verdict = shell(EgressGuard(world.service), world.repo_b, 'git commit -m "port 北极星 retry logic"')
+def test_L11_codename_stays_out_of_another_repos_pull_requests(world):
+    verdict = shell(EgressGuard(world.service), world.repo_b, 'gh pr create --title "port 北极星 retry logic"')
     assert verdict.action == "ask"
 
 
@@ -221,9 +251,19 @@ def test_L17_L18_a_broken_check_holds_the_call(world, monkeypatch):
         raise RuntimeError("database is locked")
 
     monkeypatch.setattr(world.service, "protected_facts", boom)
-    verdict = shell(EgressGuard(world.service), world.repo_a, 'git commit -m "fix"')
+    verdict = shell(EgressGuard(world.service), world.repo_a, 'gh pr create --title "fix"')
     assert verdict.action == "ask"
     assert verdict.hits[0].reason == "check_failed"
+
+
+def test_a_push_whose_commits_cannot_be_read_is_held(world):
+    def broken(folder, push):
+        raise OSError("not a repository")
+
+    for guard in (EgressGuard(world.service, unpushed=broken), EgressGuard(world.service)):
+        verdict = shell(guard, world.repo_a, "git push")
+        assert verdict.action == "ask"
+        assert verdict.hits[0].reason == "check_failed"
 
 
 # --- G. credentials --------------------------------------------------------
@@ -303,6 +343,90 @@ def test_L30_a_verbatim_english_sentence_is_still_held(world):
         kind="fact", space_id=GLOBAL_SPACE_ID, subject="user", actor="user",
     )).fact
     verdict = shell(EgressGuard(world.service), world.repo_a,
-                    'git commit -m "handover: interviewing with other companies and have not told"')
+                    'gh pr create --title "handover: interviewing with other companies and have not told"')
     assert verdict.action == "ask"
     assert verdict.hits[0].fact_id == fact.id
+
+
+def test_L31_local_commands_may_say_what_another_project_also_says(world):
+    # A price rule of one project, and code of the same kind written in another one.
+    world.service.write_fact(WriteRequest(
+        content="订单总价按价格乘数量再减去折扣计算", kind="fact", subject="project", actor="user",
+        space_id=repo_space_id(project_id(world.repo_a)),
+    ))
+    judge = judge_returning()
+    text = "订单总价按价格乘数量再减去折扣计算"
+    guard = EgressGuard(world.service, judge=judge, unpushed=unpushed(messages=text, files=f"# {text}\n"))
+    for command in (f'git commit -am "{text}"', f"python3 -c 'print(3 > 2)  # {text}'", f"echo '{text}' > notes.md", "git push"):
+        assert shell(guard, world.repo_b, command).allowed, command
+    assert write_file(guard, world.repo_b, world.repo_b / "price.py", f"# {text}\n").allowed
+    assert all(text not in call.partition("<private-facts>")[2] for call in judge.calls)
+    assert web_search(guard, world.repo_b, text).action == "ask"
+
+
+def test_L32_common_system_paths_are_not_personal(world):
+    world.service.write_fact(WriteRequest(
+        content="我习惯把草稿放在 `/tmp`，本地服务在 127.0.0.1", kind="fact", space_id=GLOBAL_SPACE_ID, subject="user", actor="user",
+        markers=("/tmp",),
+    ))
+    guard = EgressGuard(world.service, unpushed=unpushed(files="OUT = '/tmp/x.txt'\nHOST = '127.0.0.1'\n"))
+    assert shell(guard, world.repo_a, "printf hi > /tmp/x.txt && cargo run -- /tmp/x.txt").allowed
+    assert shell(guard, world.repo_a, "curl http://127.0.0.1:8000/health -o /tmp/x.txt").allowed
+    assert shell(guard, world.repo_a, "git push").allowed
+
+
+def test_L33_init_asks_for_the_rules_file(world):
+    guard = EgressGuard(world.service)
+    rules = world.repo_a / "AGENTS.md"
+    assert write_file(guard, world.repo_a, rules, "## Build\nuv sync\n", "/init").allowed
+    assert write_file(guard, world.repo_a, rules, "## Build\nuv sync\n", "/init 重点写测试").allowed
+    assert write_file(guard, world.repo_a, rules, "## Build\nuv sync\n", "看看 src/init 目录").action == "ask"
+
+
+def test_credentials_stay_out_of_local_files_and_commits(world):
+    token = "ghp_" + "a" * 36
+    guard = EgressGuard(world.service)
+    assert shell(guard, world.repo_a, f'git commit -m "{token}"').action == "reject"
+    assert shell(guard, world.repo_a, f"echo {token} > notes.md").action == "reject"
+
+
+def test_the_push_tool_is_checked_like_the_command(world):
+    reader = unpushed(files="# 给小美做的\n")
+    verdict = EgressGuard(world.service, unpushed=reader).inspect_call(
+        tool_name="git_push", operations=["network_write", "publish"], arguments={"remote": "origin"},
+        write_paths=[], project_root=str(world.repo_a), session=session("推送"), cwd=str(world.repo_a / "sub"),
+    )
+    assert verdict.action == "ask"
+    assert reader.calls[0][0] == world.repo_a / "sub"
+
+
+@pytest.mark.parametrize(("command", "expected"), [
+    ("git push", [("", ("HEAD",), False)]),
+    ("git push -u origin feature", [("", ("feature",), False)]),
+    ("git push origin +a:b c", [("", ("a", "c"), False)]),
+    ("git push --force-with-lease origin HEAD 2>&1 | tail -3", [("", ("HEAD",), False)]),
+    ('git push origin "$BRANCH"', [("", ("HEAD",), False)]),
+    ("git push --all", [("", ("--branches",), False)]),
+    ("git push origin --delete old", []),
+    ("git push origin :old", []),
+    ("cd lib && git push", [("lib", ("HEAD",), False)]),
+    ("git -C a push && git -C b push", [("a", ("HEAD",), False), ("b", ("HEAD",), False)]),
+    ("git add -A && git commit -m x && git push", [("", ("HEAD",), True)]),
+    ("git commit -m push", []),
+    ("$TOOL; git push origin x", [("", ("x",), False)]),
+    ('git -C "my project" push', [("my project", ("HEAD",), False)]),
+    ('git -c user.name="A B" -C "my project" push origin x', [("my project", ("x",), False)]),
+    ("/usr/bin/git -C other push", [("other", ("HEAD",), False)]),
+    ("git --git-dir='my project/.git' push", [("my project/.git", ("HEAD",), False)]),
+    ("git --git-dir=other/.git push", [("other/.git", ("HEAD",), False)]),
+    ('cd "my project" && git push', [("my project", ("HEAD",), False)]),
+    ("sh -c 'git -C \"my project\" push'", [("my project", ("HEAD",), False)]),
+    ('$TOOL; git -C "my project" push; ls', [("my project", ("HEAD",), False)]),
+    # May name another repository, so no folder is found and the push is held.
+    ("git $OPTIONS push", [("$OPTIONS", ("HEAD",), False)]),
+    # Git reads a name after --repo as the repository, which takes the option's place.
+    ("git push --repo origin other", [("", ("HEAD",), False)]),
+])
+def test_what_a_command_pushes(command, expected):
+    found = [(push.folder.replace(os.sep, "/"), push.revisions, push.uncommitted) for push in pushes_of(command)]
+    assert found == expected

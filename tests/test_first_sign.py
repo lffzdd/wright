@@ -1,5 +1,6 @@
 """OpenAI confirms a request at once; one it never confirms is sent again soon."""
 
+import threading
 import time
 
 import pytest
@@ -15,12 +16,16 @@ from wright.infrastructure.llm.llm import LLMClient
 def ask(monkeypatch):
     monkeypatch.setattr(llm_module, "FIRST_SIGN_SECONDS", 0.6)
 
-    def ask(server, *, openai=True, idle=20.0, attempts=5):
+    def ask(server, *, openai=True, idle=20.0, attempts=5, seen=lambda event: None):
         client = LLMClient(server.url, "test-key", "m", context_limit=100_000, transport=server.protocol,
                            base_wait=0.01, max_attempts=attempts)
         client.idle_timeout = idle
         monkeypatch.setattr(client, "_openai_host", lambda: openai)
-        return list(client([{"role": "user", "content": "hi"}]))
+        events = []
+        for event in client([{"role": "user", "content": "hi"}]):
+            seen(event)
+            events.append(event)
+        return events
 
     return ask
 
@@ -36,8 +41,15 @@ def slow_thinker(handler):
 
 
 def test_a_request_that_is_never_confirmed_is_sent_again(ask):
-    with FakeModelServer("responses", [silent, answer("done")]) as server:
-        events = ask(server)
+    # Decided by what the client did, not by the order of arrival: on a busy
+    # machine the first request may be given up before it reaches the server.
+    retried = threading.Event()
+
+    def silent_at_first(handler):
+        (answer("done") if retried.is_set() else silent)(handler)
+
+    with FakeModelServer("responses", [silent_at_first] * 2) as server:
+        events = ask(server, seen=lambda event: retried.set() if isinstance(event, ModelRetry) else None)
     retries = [event for event in events if isinstance(event, ModelRetry)]
     assert events[-1].content == "done"
     assert [type(event.error) for event in retries] == [NoAnswer]

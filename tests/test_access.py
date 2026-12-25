@@ -188,7 +188,7 @@ class _MemoryExecutionBackend:
                 continue
             yield ExecutionPath(self.environment_id, value)
 
-    def search_files(self, paths, pattern, *, case_sensitive=False, fixed_string=False,
+    def search_files(self, paths, pattern, *, case_sensitive=False, fixed_string=False, context=0,
                      deadline=None, cancellation_check=None, skips=None):
         from wright.infrastructure.runtime import ExecutionPath, SearchMatch
 

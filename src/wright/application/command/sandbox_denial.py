@@ -184,11 +184,15 @@ def _inside(path: str, roots: list[str]) -> bool:
                for root in (os.path.normcase(os.path.realpath(item)) for item in roots))
 
 
-def network_denial_message(denials: list[dict]) -> str:
-    """Name the hosts Wright's egress proxy refused, and how to allow one."""
+def network_denial_message(denials: list[dict], *, succeeded: bool = False) -> str:
+    """Name the hosts Wright's egress proxy refused, and what to do about it."""
     hosts = ", ".join(f"{item.get('host')}:{item.get('port')}" for item in denials[:5])
+    if succeeded:
+        # Mostly telemetry and update checks.
+        return f"Wright blocked network access to {hosts}. The command succeeded without it, so usually nothing needs to be done."
     return (
         f"Wright blocked network access to {hosts}. The sandbox reaches the network only through "
         "Wright's egress proxy, which asks about unknown hosts while the command runs in the "
-        "foreground. Allow the host (for example with a network host rule) and run the command again."
+        "foreground. If the command needs the host, the user has to allow it (for example with a network "
+        "host rule) before it is run again."
     )

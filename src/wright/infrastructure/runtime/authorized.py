@@ -48,7 +48,6 @@ class AuthorizedExecution:
         backend: ExecutionBackend,
         grant: InvocationGrant,
         *,
-        dynamic_cwd: bool = False,
         validator: Callable[[], None] | None = None,
         process_validator: Callable[[], None] | None = None,
         egress=None,
@@ -57,10 +56,6 @@ class AuthorizedExecution:
             raise ValueError("grant and execution backend use different environments")
         self._backend = backend
         self.grant = grant
-        # Only direct tool-test adapters use a live cwd. Production callers
-        # leave this false so the grant remains bound to the resolver's fixed
-        # cwd for the whole invocation.
-        self._dynamic_cwd = dynamic_cwd
         self._closed = False
         self._blocked_alike = tuple(f"{alike(path.value)}/" for path in grant.blocked_paths)
         self._validator = validator
@@ -147,13 +142,17 @@ class AuthorizedExecution:
                 out_of_time = exc  # what was found before it still counts
             if not group:
                 break
-            for entry in self._look_at([path for path in group if path.environment_id == self.environment_id]):
+            group = [path for path in group if path.environment_id == self.environment_id]
+            for path, entry in zip(group, self._look_at(group), strict=True):
                 try:
                     if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
                         checked = None
                         self._ensure_unchanged()
                         checked = time.monotonic()
                     self._ensure_allowed(entry.path, "file_read")
+                    if entry.path != path:
+                        self._ensure_allowed(path, "file_read")
+                        entry = replace(entry, link=path)
                 except PermissionError:
                     continue
                 yield entry
@@ -167,8 +166,6 @@ class AuthorizedExecution:
 
     def cwd(self) -> ExecutionPath:
         self._ensure_open()
-        if self._dynamic_cwd:
-            return self._backend.cwd()
         if self.grant.cwd.environment_id != self.environment_id:
             raise PermissionError("cwd belongs to another execution environment")
         current = self._backend.revalidate_path(self.grant.cwd)
@@ -359,6 +356,7 @@ class AuthorizedExecution:
         *,
         case_sensitive: bool = False,
         fixed_string: bool = False,
+        context: int = 0,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
         skips: SearchSkips | None = None,
@@ -370,6 +368,7 @@ class AuthorizedExecution:
             pattern,
             case_sensitive=case_sensitive,
             fixed_string=fixed_string,
+            context=context,
             deadline=deadline,
             cancellation_check=cancellation_check,
             skips=skips,
@@ -380,7 +379,7 @@ class AuthorizedExecution:
                     authorized = self._target(match.path, "file_read")
                 except PermissionError:
                     continue
-                yield SearchMatch(authorized, match.line, match.column, match.text)
+                yield replace(match, path=authorized)
         finally:
             close = getattr(matches, "close", None)
             if callable(close):
@@ -403,8 +402,7 @@ class AuthorizedExecution:
             if self._backend.revalidate_path(path) != path:
                 raise PermissionError("Sandbox resource changed since approval")
         cwd = self.cwd()
-        grant = replace(self.grant, cwd=cwd) if self._dynamic_cwd else self.grant
-        grant = replace(self._with_denied_resources(grant), reachable_ports=reachable_ports)
+        grant = replace(self._with_denied_resources(self.grant), reachable_ports=reachable_ports)
         if grant.command_argv:
             import shlex
 

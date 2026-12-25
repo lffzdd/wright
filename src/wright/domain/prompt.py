@@ -133,7 +133,10 @@ def build_system_prompt(
                 "linters the project has for that code, or run the program itself. If a "
                 "check fails, fix it or report the failure with its output. If the tool for it is "
                 "not installed, get it without changing the project, such as uv run --with pytest, "
-                "npx, or a virtual environment in the temporary folder. Never call work done that "
+                "npx, or a virtual environment in the temporary folder. If the project's own dependencies "
+                "are missing, install them the way its lockfile says, in the folder that holds it and "
+                "without changing the lockfile, such as npx pnpm install --frozen-lockfile, npm ci or "
+                "uv sync --frozen, as long as Git ignores what that creates. Never call work done that "
                 "you have not checked, and say what you could not check."
             )
             if "read" in names:

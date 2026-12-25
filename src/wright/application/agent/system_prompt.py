@@ -62,6 +62,8 @@ def _programs() -> str:
     found = [name for name in _PROGRAMS if shutil.which(name)]
     if "python3" in found and "python" not in found:
         found[found.index("python3")] = "python3 (there is no python)"
+    if shutil.which("corepack"):  # comes with Node and runs these without installing them
+        found += [f"{name} (as corepack {name})" for name in ("pnpm", "yarn") if name not in found]
     return ", ".join(found)
 
 

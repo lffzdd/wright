@@ -694,7 +694,7 @@ def test_context_projection_folds_old_results_without_mutating_history():
         result = folded
         assert result["ok"] is True
         assert result["err"] == ""
-        assert result["data"] == "[older tool result folded for this request]"
+        assert result["data"].startswith("[older tool result folded for this request:")
 
     folded_messages = [
         msg
@@ -723,7 +723,7 @@ def test_context_projection_is_idempotent():
                 "role": "tool",
                 "tool_call_id": f"call_{i}",
                 "content": json.dumps(
-                    {"ok": False, "err": f"err {i}", "data": "x" * 200},
+                    {"ok": False, "err": f"err {i}", "data": "x" * 2000},
                     ensure_ascii=False,
                 ),
             }

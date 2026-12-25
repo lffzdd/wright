@@ -73,3 +73,16 @@ def test_search_files_reaches_the_end_of_a_large_checkout_and_stats_only_matches
 
     assert [item["path"] for item in search_files(tmp_path, "FILE_05999")] == [names[-1]]
     assert len(asked) == 1
+
+
+def test_a_name_that_matches_comes_before_a_folder_that_does_and_caches_are_left_out(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for name in ("checks/readme.md", "__pycache__/check.cpython-312.pyc", "node_modules/check/index.js",
+                 "src/precheck.py", "src/check.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x", encoding="utf-8")
+
+    assert [item["path"] for item in search_files(tmp_path, "che")] == [
+        "src/check.py", "src/precheck.py", "checks/readme.md",
+    ]
+    assert [item["path"] for item in search_files(tmp_path, "che", limit=1)] == ["src/check.py"]

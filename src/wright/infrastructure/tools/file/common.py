@@ -49,6 +49,13 @@ def _path_lock(path: ExecutionPath) -> threading.RLock:
         return _path_locks.setdefault(Path(path.value), threading.RLock())
 
 
+def _not_a(wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata) -> str:
+    """Why a path cannot be used. It is written in full, so a wrong starting folder shows."""
+    if now.kind == "missing":
+        return f"Not a {wanted}: {path.value} does not exist."
+    return f"Not a {wanted}: {path.value} is a {now.kind if now.kind != 'other' else 'special file'}."
+
+
 def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:
     return _backend(runtime).display_path(path)
 
@@ -178,6 +185,12 @@ class FileView:
     def untouched(self, now: FileMetadata) -> bool:
         """Nobody seems to have written to the file since."""
         return now.modified_ns == self.mtime_ns and now.size == self.size
+
+
+def result_room(runtime: ToolRuntime, most: int) -> int:
+    """The bytes one result may take, at most ``most``, with a quarter kept for line numbers and escapes."""
+    tokens = runtime.last_request.result_tokens if runtime.last_request is not None else None
+    return most if tokens is None else min(most, tokens * 3)
 
 
 def _file_views(runtime: ToolRuntime) -> dict[str, FileView]:

@@ -381,6 +381,7 @@ class ToolDispatchService:
                 write_paths=write_paths,
                 project_root=project_root,
                 session=self.session,
+                cwd=str(cwd),
             )
         except Exception as exc:
             logger.warning("egress check raised for %s: %s", call.name, type(exc).__name__)
@@ -546,6 +547,7 @@ class ToolDispatchService:
         ):
             # The person's answer also saved a rule; the interface says so on the call.
             audit["remembered"] = True
+            audit["session_only"] = not (changes.project_rules or changes.persistent_rules)
         if permission.decision != "allow" and permission.prompt is not None and runtime.is_cancelled():
             # The question was withdrawn because this agent was stopped; nobody refused it.
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")

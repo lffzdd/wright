@@ -39,6 +39,7 @@ function permissionDecision(status: string, choice: string) {
   if (status === "cancelled") return "abort";
   if (status === "denied" || choice === "deny") return "deny";
   if (status !== "approved" && !choice.startsWith("allow")) return null;
+  if (choice.startsWith("allow_session")) return "session";
   return choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow";
 }
 

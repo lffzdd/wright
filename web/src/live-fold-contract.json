@@ -36,7 +36,7 @@
       {"id": "turn-1:reasoning:0", "kind": "reasoning", "text": "Look first.", "duration_ms": 1250},
       {"id": "turn-1:assistant:0", "kind": "text", "role": "assistant", "text": "Checking."},
       {"id": "c1", "kind": "tool", "phase": "succeeded", "output": "a\n", "duration_ms": 750, "approval": "allow"},
-      {"id": "r2", "kind": "approval", "phase": "approved", "decision": "always"},
+      {"id": "r2", "kind": "approval", "phase": "approved", "decision": "session"},
       {"id": "cmd-2:interjection", "kind": "text", "role": "user", "text": "also this", "interjection": true},
       {"id": "turn-1:assistant:1", "kind": "text", "role": "assistant", "text": "Will do."},
       {"id": "spawn", "kind": "tool", "phase": "running", "running_since": "2026-12-06T10:00:09.100000+00:00"},

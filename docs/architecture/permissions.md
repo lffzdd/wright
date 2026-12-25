@@ -183,7 +183,7 @@ sandbox 模式的 Shell 没有直接网络，只能经出口代理访问获准�
 下载缓存跨命令保留（`infrastructure/runtime/command_cache.py`）：`HOME` 里的 `.npm`、`.cache`、`.cargo`、`go/pkg` 等目录链接到 `~/.wright/caches/<项目>` 下各自的目录，一个月没用就删除。所有项目合计超过 `sandbox.cache_limit_gb`（默认 10）时，先整个删掉最久没用的项目，再在使用中的项目里删掉最久没有新下载的工具目录，直到够小。最近一天用过的项目不会整个删掉，最近一天有新下载的工具目录也会保留，因为可能有命令正在用，所以可能暂时超出。每个进程在首次运行命令时检查，之后最多每 6 小时一次。删除前先把目录改名移出命令能碰到的范围。
 
 * 按项目分开，同一项目的会话和 worktree 共用。命令可以改缓存，后面的命令又会执行其中的内容，所以不能跨项目共用。
-* 用户的 `~/.cargo` 不可写。已下载的 crate 以链接提供，索引复制一份，因为 Cargo 会原地更新它；uv 安装的 Python 也以链接提供。
+* 用户的 `~/.cargo` 不可写。已下载的 crate 以链接提供，索引复制一份，因为 Cargo 会原地更新它；uv 安装的 Python 每个版本是一个真目录，里面的内容是链接。版本目录本身不能是链接：uv 不把它当作已安装的版本，会重新下载，并顺着链接往用户的目录里写。Rust 工具链也以链接提供，`rustup` 的目录在缓存里，所以项目指定的版本没装时，命令可以自己装。给链接过来的工具链加组件会失败，因为用户的 `~/.rustup` 不可写。
 * 缓存里的内容不可信：命令可能把其中的目录换成指向别处的链接。Wright 自己往里写时一律经过 `_folder`，它不跟随链接。缓存目录本身不能被移走或替换。
 * Windows 没有这项功能。
 
@@ -229,6 +229,7 @@ host 模式使用真正的宿主 Shell，以运行 Wright 的账户权限执行�
 macOS 和 Linux 上，sandbox 模式的每条命令都有一个只属于它的出口代理（`infrastructure/runtime/egress_proxy.py`），这是命令唯一能连到的地方：
 
 * macOS：Seatbelt 只允许 `network-outbound` 到代理监听的那个本机端口，没有 DNS 和其他 socket；`/private/etc/ssl` 只读开放，供 TLS 客户端读取系统证书配置。`/private/etc/hosts` 只读开放，用来解析 `localhost`（Linux 同样开放）；不放行系统的 DNS 服务，因为查询本身就能把数据带出去。有网络时放行 `com.apple.trustd.agent`：Go 写的程序靠它校验证书，没有它就完全连不上。代价是该服务可能绕过代理，去取证书里写明的地址。`/private/var/db/timezone` 只读开放，供程序读取时区。
+* macOS：命令可以查找 `com.apple.FSEvents` 服务，用来监听文件改动。不放行时 Node 会误报 `EMFILE: too many open files`，开发服务器和测试的 watch 模式都不能用。它只给出文件名，文件名在沙箱里本来就看得到。
 * macOS 上命令默认可以监听 `localhost` 并连接这台电脑上的本地服务，否则会启动服务的测试都会失败。Seatbelt 分不清命令自己的服务和其他程序的服务，所以命令也能连到数据库、Docker 等；`localhost` 指这台电脑的所有地址，命令若监听 `0.0.0.0`，同一网络里的其他设备也可能连进来。关闭用户设置 `sandbox.local_servers` 后，只剩命令声明的端口和本会话已启动的服务。`sandbox.network_policy=deny` 只管连到其他机器，不影响这项设置：禁止联网时，会启动服务的测试也要能跑。Linux 的每条命令有自己的 `localhost`，不受这项设置影响。
 * Linux：命令始终在离线网络命名空间里。启动器（`sandbox_launcher.py`，复制到命令的临时目录，由可信解释器执行）在命名空间的 `127.0.0.1:3128` 监听，派生一个转发进程，把连接转到宿主侧代理的 Unix socket；随后给自己装上 seccomp 再执行 bash。命令的新 socket 只能是 AF_INET/AF_INET6（命名空间里只有 `lo`），Unix、netlink、packet socket、io_uring、ptrace 和 `process_vm_*` 都被拒绝；转发进程不可 dump，随 shell 退出。
 * 命令环境带 `HTTP(S)_PROXY`、`ALL_PROXY`（都是 `http://` 地址；给 `socks5h://` 的话，没装 `socksio` 的 httpx 连客户端都建不了）、npm 代理设置和 `NODE_USE_ENV_PROXY=1`，`NO_PROXY` 只含 localhost。不读这些设置的程序没有网络。

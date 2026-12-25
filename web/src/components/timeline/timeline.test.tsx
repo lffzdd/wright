@@ -205,14 +205,14 @@ describe("real timeline projection", () => {
     state = emit(state, "interaction.resolved", { request_id: "p", kind: "permission", status: "approved", choice: "allow_session" });
     const { container, rerender } = render(transcript(state));
     const tag = () => container.querySelector(".tool-card .approval-tag")?.textContent;
-    expect(tag()).toBe("Always allowed");
+    expect(tag()).toBe("Allowed for this session");
     // The command shows once, on its card.
     expect(container.querySelector(".perm-done")).toBeNull();
 
     state = emit(state, "tool.finished", { call_id: "c", name: "shell", ok: true, data: { returncode: 0, output: "3 passed" },
-      permission_audit: { decision: "allow", source: "approval", remembered: true } });
+      permission_audit: { decision: "allow", source: "approval", remembered: true, session_only: true } });
     rerender(transcript(state));
-    expect(tag()).toBe("Always allowed");
+    expect(tag()).toBe("Allowed for this session");
     fireEvent.click(container.querySelector(".tool-card-head")!);
     expect(container.querySelector(".tool-card-body")?.textContent).toContain("3 passed");
   });

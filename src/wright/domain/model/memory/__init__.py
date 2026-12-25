@@ -18,7 +18,9 @@ from .egress import (
     EgressRequest,
     EgressVerdict,
     InfoLevel,
+    Push,
     SinkLevel,
+    UnpushedCommits,
 )
 from .episode import (
     EPISODE_ID_RE,
@@ -162,6 +164,7 @@ __all__ = [
     "MemoryNotFoundError",
     "MemoryStoreError",
     "Origin",
+    "Push",
     "Sensitivity",
     "SinkLevel",
     "SourceKind",
@@ -170,6 +173,7 @@ __all__ = [
     "SpaceError",
     "SpaceType",
     "Tier",
+    "UnpushedCommits",
     "encode_locator",
     "episode_fact_pieces",
     "is_locator",

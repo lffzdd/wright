@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from ....domain.gateway.runtime_types import SearchMatch, SearchSkips
+from ....domain.gateway.runtime_types import (
+    DirectoryEntry,
+    ExecutionPath,
+    SearchMatch,
+    SearchSkips,
+)
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -14,12 +20,17 @@ from ....utils.line_excerpt import around
 from .common import (
     _backend,
     _describe_file_read,
+    _not_a,
     _safe_path,
+    result_room,
 )
+from .listing_text import files_with_counts, lines_by_file, with_paths_as_text
 
 # Characters of one matching line, and of all matches in one result.
 MAX_GREP_LINE_CHARS = 500
-MAX_GREP_CHARS = 50_000
+MAX_GREP_CHARS = 20_000
+# Lines that may be shown on either side of a match.
+MAX_CONTEXT = 20
 # What a search may take. After that it returns what it has found.
 SEARCH_SECONDS = 20
 
@@ -58,7 +69,7 @@ def list_directory(
         safe_directory = _safe_path(directory, runtime)
         directory_meta = backend.metadata(safe_directory)
         if directory_meta.kind != "directory":
-            return ToolResult.fail("Not a directory", data={"entries": []})
+            return ToolResult.fail(_not_a("directory", safe_directory, directory_meta), data={"entries": []})
         max_entries = max(1, min(int(max_entries), 2_000))
         skips = SearchSkips()
         listing = backend.glob(
@@ -66,32 +77,51 @@ def list_directory(
             deadline=time.monotonic() + SEARCH_SECONDS, cancellation_check=runtime.is_cancelled, skips=skips,
         )
         found = sorted(
-            (entry for entry in listing.entries if include_hidden or not entry.path.name.startswith(".")),
-            key=lambda item: item.path.name.lower(),
+            (entry for entry in listing.entries if include_hidden or not _found_at(entry).name.startswith(".")),
+            key=lambda item: _found_at(item).name.lower(),
         )
         shown = found[:max_entries]
         names = backend.display_paths([entry.path for entry in shown])
+        shown_directory = backend.display_path(safe_directory)
         entries = [
             {
-                "name": entry.path.name,
-                "path": name,
+                "name": _found_at(entry).name,
+                **_named(entry, name, safe_directory, shown_directory),
                 "type": entry.metadata.kind,
                 "size": entry.metadata.size if entry.metadata.kind == "file" else None,
             }
             for entry, name in zip(shown, names, strict=True) if name is not None
         ]
         truncated = len(found) > len(shown)
-        return ToolResult.success({
-            "directory": backend.display_path(safe_directory),
+        data = {
+            "directory": shown_directory,
             "entries": entries,
             **_outcome(
                 f"Not finished after {SEARCH_SECONDS} s: the folder has more entries." if not listing.complete else "",
                 f"The folder has {len(found):,} entries; only the first {len(shown):,} are listed. Use glob to find particular names." if truncated else "",
                 truncated=truncated, incomplete=not listing.complete, skips=skips,
             ),
-        })
+        }
+        return ToolResult.success(data, model_data=with_paths_as_text(data, "entries"))
     except Exception as e:
         return ToolResult.fail(str(e), data={"entries": []})
+
+
+def _found_at(entry: DirectoryEntry) -> ExecutionPath:
+    return entry.link or entry.path
+
+
+def _nothing_below(root: ExecutionPath, shown_root: str) -> str:
+    """For an empty result: the folder, when it is not the project's own, may not be the one that was meant."""
+    return "" if shown_root == "." else f"Nothing matches below {root.value}, where this search started."
+
+
+def _named(entry: DirectoryEntry, name: str, root: ExecutionPath, shown_root: str) -> dict[str, str]:
+    """The path to show for an entry below ``root``. A link keeps its own name and says where it leads."""
+    if entry.link is None:
+        return {"path": name}
+    below = Path(entry.link.value).relative_to(root.value).as_posix()
+    return {"path": below if shown_root == "." else f"{shown_root.rstrip('/')}/{below}", "leads_to": name}
 
 
 def glob_files(
@@ -106,11 +136,11 @@ def glob_files(
         assert runtime is not None
         runtime.raise_if_cancelled()
         if not pattern or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
-            return ToolResult.fail("pattern must be a non-empty workspace-relative glob")
+            return ToolResult.fail("pattern must be a non-empty glob relative to directory, without ..")
         backend = _backend(runtime)
         root = _safe_path(directory, runtime)
-        if backend.metadata(root).kind != "directory":
-            return ToolResult.fail("Not a directory", data={"matches": []})
+        if (now := backend.metadata(root)).kind != "directory":
+            return ToolResult.fail(_not_a("directory", root, now), data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         skips = SearchSkips()
         search = backend.glob(
@@ -119,27 +149,31 @@ def glob_files(
         )
         root_parts = tuple(part for part in root.value.rstrip("/").split("/") if part)
         # A link can lead to a hidden path, or to one that was found as well.
+        # A path of its own comes last, so that it wins over a link to it.
         found = {
-            entry.path: entry.metadata.kind for entry in search.entries
+            entry.path: entry for entry in sorted(search.entries, key=lambda entry: entry.link is None)
             if include_hidden or not any(
                 part.startswith(".") for part in [part for part in entry.path.value.split("/") if part][len(root_parts):]
             )
         }
         shown = sorted(found, key=lambda path: path.value)[:max_results]
+        shown_root = backend.display_path(root)
         matches = [
-            {"path": name, "type": found[path]}
+            {**_named(found[path], name, root, shown_root), "type": found[path].metadata.kind}
             for path, name in zip(shown, backend.display_paths(shown), strict=True) if name is not None
         ]
         truncated = len(found) > len(shown)
-        return ToolResult.success({
+        data = {
             "matches": matches,
             **_outcome(
                 f"The search was not finished: it was stopped after {SEARCH_SECONDS} s. Not every folder was looked into, so paths "
                 "may be missing. Narrow it with directory, or with a pattern that starts with a folder." if not search.complete else "",
                 f"{len(found):,} paths match{'' if search.complete else ' so far'}; only the first {len(shown):,} are listed. Narrow pattern or directory to see others." if truncated else "",
+                "" if matches or not search.complete else _nothing_below(root, shown_root),
                 truncated=truncated, incomplete=not search.complete, skips=skips,
             ),
-        })
+        }
+        return ToolResult.success(data, model_data=with_paths_as_text(data, "matches"))
     except Exception as e:
         return ToolResult.fail(str(e), data={"matches": []})
 
@@ -151,6 +185,8 @@ def grep_files(
     case_sensitive: bool = False,
     fixed_string: bool = False,
     max_results: int = 100,
+    context: int = 0,
+    files_only: bool = False,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """Search file contents with ripgrep and return structured locations."""
@@ -160,14 +196,18 @@ def grep_files(
         if not pattern:
             return ToolResult.fail("pattern cannot be empty", data={"matches": []})
         target = _safe_path(path, runtime)
-        if _backend(runtime).metadata(target).kind == "missing":
-            return ToolResult.fail("Path does not exist", data={"matches": []})
+        if (now := _backend(runtime).metadata(target)).kind == "missing":
+            return ToolResult.fail(_not_a("file or directory", target, now), data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
-        matches: list[dict[str, Any]] = []
+        context = 0 if files_only else max(0, min(int(context), MAX_CONTEXT))
+        room = result_room(runtime, MAX_GREP_CHARS)
         found: list[SearchMatch] = []
+        in_files: dict[ExecutionPath, set[int]] = {}
+        hits = 0
         limit = ""
         incomplete = False
         total_chars = 0
+        shown_from = 0  # the column the last excerpt was cut around
         skips = SearchSkips()
         backend = _backend(runtime)
         deadline = time.monotonic() + SEARCH_SECONDS
@@ -183,6 +223,7 @@ def grep_files(
             pattern,
             case_sensitive=case_sensitive,
             fixed_string=fixed_string,
+            context=context,
             deadline=deadline,
             cancellation_check=runtime.is_cancelled,
             skips=skips,
@@ -190,14 +231,31 @@ def grep_files(
         try:
             for match in search:
                 runtime.raise_if_cancelled()
-                text = around(match.text, match.column, MAX_GREP_LINE_CHARS)
-                total_chars += len(text)
-                if total_chars > MAX_GREP_CHARS:
-                    limit = f"Stopped after {_count(len(found), 'match', 'matches')}, at the limit of {MAX_GREP_CHARS:,} characters"
+                if files_only:
+                    in_files.setdefault(match.path, set()).add(match.line)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
+                    continue
+                # The last match is still followed by its own lines, but not by those before the next one.
+                last = found[-1] if found else None
+                if hits >= max_results and (match.is_match or last is None or match.path != last.path or match.line != last.line + 1):
+                    limit = f"Stopped after the first {_count(hits, 'match', 'matches')}"
                     break
-                found.append(SearchMatch(match.path, match.line, match.column, text))
-                if len(found) >= max_results:
-                    limit = f"Stopped after the first {_count(len(found), 'match', 'matches')}"
+                if (
+                    last is not None and match.is_match and last.is_match and (match.path, match.line) == (last.path, last.line)
+                    and match.column < shown_from + MAX_GREP_LINE_CHARS // 2
+                ):
+                    text = last.text  # the excerpt before shows this match as well
+                else:
+                    text, shown_from = around(match.text, match.column, MAX_GREP_LINE_CHARS), match.column
+                total_chars += len(text)
+                if total_chars > room:
+                    limit = f"Stopped after {_count(hits, 'match', 'matches')}, at the limit of {room:,} characters"
+                    break
+                found.append(replace(match, text=text))
+                hits += match.is_match
+                if hits >= max_results and not context:
+                    limit = f"Stopped after the first {_count(hits, 'match', 'matches')}"
                     break
                 if time.monotonic() >= deadline:
                     raise TimeoutError
@@ -210,19 +268,44 @@ def grep_files(
             close = getattr(candidates, "close", None)
             if callable(close):
                 close()
-        for match, name in zip(found, backend.display_paths([match.path for match in found]), strict=True):
-            if name is not None:
-                matches.append({"path": name, "line": match.line, "column": match.column, "text": match.text})
-        return ToolResult.success({
+        if files_only:
+            paths = sorted(in_files, key=lambda path: path.value)
+            matches = [
+                {"path": name, "count": len(in_files[path])}
+                for path, name in zip(paths, backend.display_paths(paths), strict=True) if name is not None
+            ]
+            fitting = 0
+            for item in matches[:max_results]:
+                total_chars += len(files_with_counts([item])) + 1
+                if total_chars > room:
+                    break
+                fitting += 1
+            if len(matches) > fitting:
+                limit = f"{len(matches):,} files match; only the first {fitting:,} are listed"
+                matches = matches[:fitting]
+            as_text = {"matches": files_with_counts(matches)} if matches else {}
+        else:
+            named = [
+                (match, name) for match, name in
+                zip(found, backend.display_paths([match.path for match in found]), strict=True) if name is not None
+            ]
+            matches = [
+                {"path": name, "line": match.line, "column": match.column, "text": match.text}
+                for match, name in named if match.is_match
+            ]
+            as_text = {"matches": lines_by_file((name, match.line, match.text, match.is_match) for match, name in named)} if named else {}
+        data = {
             "matches": matches,
             **_outcome(
                 f"The search was not finished: it was stopped after {SEARCH_SECONDS} s with "
                 f"{_count(len(matches), 'match', 'matches') if matches else 'no match'} so far, and not every file was searched. "
                 "Narrow it with path or glob." if incomplete else "",
                 f"{limit}; there may be more. Narrow it with pattern, path or glob." if limit else "",
+                "" if matches or incomplete or limit or now.kind != "directory" else _nothing_below(target, backend.display_path(target)),
                 truncated=bool(limit), incomplete=incomplete, skips=skips,
             ),
-        })
+        }
+        return ToolResult.success(data, model_data={**data, **as_text})
     except Exception as e:
         return ToolResult.fail(str(e), data={"matches": []})
 
@@ -251,12 +334,12 @@ list_directory_tool = Tool(
 glob_tool = Tool(
     name="glob",
     roles=ALL_ROLES,
-    description="Find files or directories by a workspace-relative glob pattern. Use ls for one known directory and grep for content. A note says when the result is not complete.",
+    description="Find files or directories by a glob pattern, relative to directory. Use ls for one known directory and grep for content. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {
             "pattern": {"type": "string", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}"},
-            "directory": {"type": "string", "default": "."},
+            "directory": {"type": "string", "default": ".", "description": "Where to look, relative to the session's current working directory"},
             "include_hidden": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},
         },
@@ -271,7 +354,7 @@ glob_tool = Tool(
 grep_tool = Tool(
     name="grep",
     roles=ALL_ROLES,
-    description="Search file contents with ripgrep and return path, line, column, and matching text. Files that Git ignores and hidden files are left out unless path names one, binary files always. Long lines are cut around the match. A note says when the result is not complete.",
+    description="Search file contents with ripgrep and return the matching lines under the path of their file, each as line: text. files_only lists the files with their number of matching lines, which is much shorter: use it first when a name may be in many places. context also shows the lines around each match, as line- text, which often saves reading the file. Files that Git ignores and hidden files are left out unless path names one, binary files always. Long lines are cut around the match. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {
@@ -281,6 +364,8 @@ grep_tool = Tool(
             "case_sensitive": {"type": "boolean", "default": False},
             "fixed_string": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 100},
+            "context": {"type": "integer", "minimum": 0, "maximum": MAX_CONTEXT, "default": 0, "description": "Lines to show before and after each match"},
+            "files_only": {"type": "boolean", "default": False},
         },
         "required": ["pattern"],
     },

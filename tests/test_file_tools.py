@@ -656,6 +656,16 @@ def test_a_read_is_cut_to_what_the_context_window_can_take(tmp_path):
     assert len(chinese["content"].encode()) < 3_100
 
 
+def test_lines_asked_for_by_number_are_returned_whole(tmp_path):
+    (tmp_path / "a.py").write_text("".join(f"value_{number} = {number}  # {'x' * 60}\n" for number in range(1, 2_001)), encoding="utf-8")
+    asked = read_file("a.py", start_line=1_330, end_line=1_680, runtime=_runtime(tmp_path)).data
+    assert asked["end_line"] == 1_680 and not asked["truncated"]
+    # Without a range the usual size applies, and the cut falls between two lines.
+    usual = read_file("a.py", runtime=_runtime(tmp_path)).data
+    assert usual["truncated"] and usual["next_start_column"] == 1 and usual["content"].endswith("x\n")
+    assert usual["next_start_line"] == usual["end_line"] + 1
+
+
 def test_a_file_read_part_by_part_counts_as_read_whole(tmp_path):
     text = "".join(f"line {number}\n" for number in range(1, 101))
     (tmp_path / "a.txt").write_text(text, encoding="utf-8", newline="")

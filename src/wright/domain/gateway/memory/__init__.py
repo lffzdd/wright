@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .egress import IEgressGuard
+from .egress import IEgressGuard, ReadUnpushed
 from .evidence import EvidenceRead, IEpisodeEvidenceSource
 from .selector import IContextSelector, SelectorChoice
 from .store import IMemoryStore
@@ -13,5 +13,6 @@ __all__ = [
     "IEgressGuard",
     "IEpisodeEvidenceSource",
     "IMemoryStore",
+    "ReadUnpushed",
     "SelectorChoice",
 ]

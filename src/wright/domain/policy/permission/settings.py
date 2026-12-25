@@ -214,8 +214,22 @@ def shell_rule_certain(pattern: str | None, command: str) -> bool:
     return any(fnmatch(text, pattern) for text in programs)
 
 
-def certain_programs(command: str) -> tuple[str, ...]:
-    """Each program the text certainly runs, in every spelling; none when the text cannot be read."""
+class Spelling(str):
+    """A command as one text, with the words it was made of: a word may hold spaces."""
+
+    words: tuple[str, ...]
+
+    def __new__(cls, text: str, words: tuple[str, ...]) -> Spelling:
+        spelling = super().__new__(cls, text)
+        spelling.words = words
+        return spelling
+
+
+def certain_programs(command: str) -> tuple[Spelling, ...]:
+    """Each program the text certainly runs, in every spelling; none when the text cannot be read.
+
+    The spellings of one command follow each other and share one ``words``.
+    """
     return _deny_candidates(command) or ()
 
 
@@ -689,7 +703,7 @@ def _balanced(text: str) -> bool:
     return not depth
 
 
-def _deny_candidates(command: str) -> tuple[str, ...] | None:
+def _deny_candidates(command: str) -> tuple[Spelling, ...] | None:
     """Every spelling a deny rule should see; None when the program cannot be known.
 
     Names programs through paths, quoting, wrappers, substitutions and ``sh -c``.
@@ -703,14 +717,14 @@ def _deny_candidates(command: str) -> tuple[str, ...] | None:
         return None
 
 
-def _spellings(command: str, depth: int) -> list[str]:
+def _spellings(command: str, depth: int) -> list[Spelling]:
     if depth > 3:
         raise _Unclear
     return _level_spellings(_ShellReader(command).commands(), depth)
 
 
-def _level_spellings(level: _Commands, depth: int) -> list[str]:
-    result: list[str] = []
+def _level_spellings(level: _Commands, depth: int) -> list[Spelling]:
+    result: list[Spelling] = []
     nested = level.nested()
     own = [word for entry in level.entries for word in entry]
     bodies: list[str] = []
@@ -764,7 +778,7 @@ def _join(name: str, arguments: tuple[_Word, ...]) -> str:
     )
 
 
-def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
+def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[Spelling]:
     if _UNKNOWN in argv[0].text:
         if not _names_program(argv[0]):
             raise _Unclear
@@ -781,7 +795,8 @@ def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
             arguments = arguments[2 if takes_value else 1:]
     joined = _join(name, arguments)
     # The trailing space lets `rm *` see a bare `rm`, whose arguments may come from a pipe.
-    result = [_join(argv[0].text, argv[1:]), joined, joined + " "]
+    words = tuple(word.text for word in argv)
+    result = [Spelling(text, words) for text in (_join(argv[0].text, argv[1:]), joined, joined + " ")]
     if name != name.casefold():  # macOS finds `rm` under `RM` as well
         result.extend(_command_spellings((_Word(name.casefold()), *argv[1:]), depth))
     if name in _PREFIX_COMMANDS:
@@ -799,9 +814,9 @@ def _command_spellings(argv: tuple[_Word, ...], depth: int) -> list[str]:
     return result
 
 
-def _prefixed_spellings(name: str, argv: tuple[_Word, ...], depth: int) -> list[str]:
+def _prefixed_spellings(name: str, argv: tuple[_Word, ...], depth: int) -> list[Spelling]:
     """The program that ``env``, ``sudo`` and the like run may start at any word."""
-    result: list[str] = []
+    result: list[Spelling] = []
     if name == "su" and any(_UNKNOWN in word.text for word in argv):
         raise _Unclear
     # Up to the word that is certainly the program, an unknown one could be it.
@@ -832,8 +847,8 @@ def _prefixed_spellings(name: str, argv: tuple[_Word, ...], depth: int) -> list[
     return result
 
 
-def _shell_spellings(arguments: tuple[_Word, ...], depth: int) -> list[str]:
-    result: list[str] = []
+def _shell_spellings(arguments: tuple[_Word, ...], depth: int) -> list[Spelling]:
+    result: list[Spelling] = []
     commands = option = False
     for word in arguments:
         if _UNKNOWN in word.text:

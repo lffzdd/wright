@@ -1,5 +1,5 @@
 import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
-import { FormEvent, type ReactNode, useMemo, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
 import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
@@ -197,11 +197,24 @@ export function Composer({
       sending.current = false;
     }
   };
+  // Where the cursor goes once a picked name is in the text: React would leave it at the end.
+  const caretAfterPick = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (caretAfterPick.current === null) return;
+    box.current?.setSelectionRange(caretAfterPick.current, caretAfterPick.current);
+    caretAfterPick.current = null;
+  }, [draft.prompt]);
   const applyMenu = (item: MentionItem) => {
     const node = box.current;
     const value = draft.prompt;
     const caret = node?.selectionStart ?? value.length;
-    if (item.reference) {
+    if (item.reference && !item.reference.path.includes("]")) {
+      // The name stays in the sentence, where it says which file is meant; the server attaches the file.
+      const before = `${value.slice(0, caret).replace(/(^|\s)[@/][^\s]*$/, "$1")}@[${item.reference.path}] `;
+      caretAfterPick.current = before.length;
+      updateDraft(sessionId, (current) => ({ ...current, prompt: before + value.slice(caret).replace(/^ /, "") }));
+    } else if (item.reference) {
+      // ``@[path]`` ends at the first bracket, so such a file is attached beside the text.
       const before = value.slice(0, caret).replace(/(^|\s)[@/][^\s]*$/, "$1");
       updateDraft(sessionId, (current) => ({
         ...current,

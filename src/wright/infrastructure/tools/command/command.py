@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from typing import TypeVar
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import Any, TypeVar
 
 from ....common.constants import MAX_TOOL_WAIT_SECONDS
 from ....domain.model.command import CommandOutcome
@@ -22,6 +23,7 @@ _FOREGROUND_SECONDS = 20
 _ONLY_FOREGROUND_SECONDS = 120
 # Other agents take milliseconds, and models write them here out of habit. Nobody waits this many seconds.
 _SURELY_MILLISECONDS = 10_000
+_CREATED_SHOWN = 10
 
 
 def execute_command(
@@ -65,17 +67,18 @@ def execute_command(
         set_cwd=capabilities.set_cwd,
         message_waiting=runtime.user_message_waiting,
     )
+    created: list[str] = []
     if journal is not None and before is not None:
         data = outcome.data or {}
         if "returncode" in data:
-            _journaled(lambda: journal.commit_capture(
+            created = _journaled(lambda: journal.commit_capture(
                 before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
-            ))
+            )) or []
         elif data.get("command_id"):
             command_id = str(data["command_id"])
             _journaled(lambda: journal.hold(command_id, before, call_id=getattr(runtime, "tool_call_id", "")))
             commands.at_end(command_id, lambda: _journaled(lambda: journal.finish_held(command_id)))
-    return _project(outcome)
+    return _project(outcome, created)
 
 
 def _journaled(record: Callable[[], _T]) -> _T | None:
@@ -87,12 +90,26 @@ def _journaled(record: Callable[[], _T]) -> _T | None:
         return None
 
 
-def _project(outcome: CommandOutcome) -> ToolResult:
+def _project(outcome: CommandOutcome, created: Sequence[str] = ()) -> ToolResult:
     if outcome.cancelled:
         raise ToolCancelledError("shell cancelled")
-    if outcome.ok:
-        return ToolResult.success(outcome.data or {})
-    return ToolResult.fail(outcome.error, data=outcome.data)
+    result = ToolResult.success(outcome.data or {}) if outcome.ok else ToolResult.fail(outcome.error, data=outcome.data)
+    return replace(result, model_data=_for_model(outcome.data, created)) if outcome.data else result
+
+
+def _for_model(data: dict[str, Any], created: Sequence[str] = ()) -> dict[str, Any]:
+    """Without what the message says already, and without paging when the output is whole.
+
+    ``created`` names new files that Git does not ignore: a tool may leave one, such as a lock file, that nobody asked for.
+    """
+    left_out = {"sandbox_denial"}
+    if data.get("next_offset") is None and not data.get("truncated"):
+        left_out |= {"offset", "next_offset", "truncated", "storage_truncated"}
+    shown = {key: value for key, value in data.items() if key not in left_out}
+    if created:
+        more = len(created) - _CREATED_SHOWN
+        shown["created_files"] = [*created[:_CREATED_SHOWN], *([f"and {more} more"] if more > 0 else [])]
+    return shown
 
 
 execute_command_tool = Tool(

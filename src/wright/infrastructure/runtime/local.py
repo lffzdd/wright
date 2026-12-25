@@ -259,8 +259,21 @@ class LocalExecutionBackend:
         candidate = Path(requested).expanduser()
         if not candidate.is_absolute():
             base = Path(cwd.value) if cwd is not None else Path(self.cwd().value)
-            candidate = base / candidate
+            candidate = (self.workspace_dir if self._names_from_workspace(requested, base) else base) / candidate
         return self._path_from_local(candidate)
+
+    def _names_from_workspace(self, requested: str, base: Path) -> bool:
+        """Whether a relative path is spelled as results show it, from the project folder.
+
+        Results name files from there, also while the session is in a folder below.
+        Taken from that folder, ``web/src/a.ts`` would mean ``web/web/src/a.ts``. Only
+        a path that starts like the folder itself is meant: any other may be a new
+        file here, whatever the project has under that name.
+        """
+        first = Path(requested).parts[:1]
+        if not first or requested.startswith(".") or not base.is_relative_to(self.workspace_dir):
+            return False
+        return base.relative_to(self.workspace_dir).parts[:1] == first and not os.path.lexists(base / first[0])
 
     def revalidate_path(self, path: ExecutionPath) -> ExecutionPath:
         if path.environment_id != self.environment_id:
@@ -453,6 +466,7 @@ class LocalExecutionBackend:
         *,
         case_sensitive: bool = False,
         fixed_string: bool = False,
+        context: int = 0,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
         skips: SearchSkips | None = None,
@@ -481,6 +495,8 @@ class LocalExecutionBackend:
                     argv.append("--ignore-case")
                 if fixed_string:
                     argv.append("--fixed-strings")
+                if context:
+                    argv.extend(("--context", str(context)))
                 argv.extend(("-e", pattern, "--", *local_paths))
                 yield from self._search_batch(argv, skips, deadline, cancellation_check)
         finally:
@@ -522,7 +538,7 @@ class LocalExecutionBackend:
                     skips.oversized += len(raw) >= _MAX_EVENT_BYTES
                     continue
                 finished = finished or event.get("type") == "summary"
-                if event.get("type") != "match":
+                if event.get("type") not in {"match", "context"}:
                     continue
                 name = _rg_bytes((event.get("data") or {}).get("path"))
                 path = Path(os.fsdecode(name))
@@ -536,14 +552,17 @@ class LocalExecutionBackend:
                     binary[value] = _is_binary(path)
                     skips.binary += binary[value]
                 if not binary[value]:
-                    yield from _rg_matches(event["data"], self._path_from_local(path))
+                    yield from _rg_lines(event, self._path_from_local(path))
             returncode = _rg_returncode(process)
             # rg sums up after it has searched, also when some of the files could
             # not be read. It does not get there with a pattern it rejects.
             if returncode not in (0, 1) and not finished:
-                raise RuntimeError(
-                    f"ripgrep search failed: {os.fsdecode(bytes(stderr)).strip()}"
+                problem = os.fsdecode(bytes(stderr)).strip()
+                hint = (
+                    "\nTo find this text as it is, set fixed_string=true; in a regex, put \\ before ( [ { and the like."
+                    if "regex parse error" in problem else ""
                 )
+                raise RuntimeError(f"ripgrep search failed: {problem}{hint}")
             _count_unreadable(stderr, skips)
         finally:
             _close_rg_process(process)
@@ -927,9 +946,14 @@ def _rg_bytes(value: dict | None) -> bytes:
         return b""
 
 
-def _rg_matches(data: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
+def _rg_lines(event: dict, path: ExecutionPath) -> Iterator[SearchMatch]:
+    """Every match of a matching line, or the one line near a match."""
+    data = event["data"]
     line = _rg_bytes(data.get("lines")).rstrip(b"\r\n")
     text = line.decode("utf-8", errors="replace")
+    if event["type"] == "context":
+        yield SearchMatch(path, int(data.get("line_number", 0)), 1, text, is_match=False)
+        return
     counted = column = 0
     for submatch in data.get("submatches") or ():
         start = int(submatch.get("start", 0))

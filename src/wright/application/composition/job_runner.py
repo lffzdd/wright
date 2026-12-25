@@ -44,14 +44,14 @@ from ..execution.directory import (
 from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
 from ..execution.services import RuntimeServices
-from ..memory.egress import EgressGuard, LazyEgressGuard
+from ..memory.egress import LazyEgressGuard
 from ..models.selection import client_for_model
 from ..scheduling.scheduler import JobScheduler
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
 from .auto_review import auto_reviewer
-from .memory_assembly import assemble_memory_service
+from .memory_assembly import unattended_egress_guard
 from .stores import run_conversations
 
 logger = get_logger(__name__)
@@ -432,7 +432,7 @@ def launch_job_run(
     # skips that call; the deterministic layers run, the model judge does not.
     child_assembly = replace(
         child_assembly,
-        egress_guard=LazyEgressGuard(lambda: EgressGuard(assemble_memory_service())),
+        egress_guard=LazyEgressGuard(unattended_egress_guard),
     )
     durable_profile = AgentProfile(
         "durable",

@@ -16,7 +16,7 @@ The terminal shows the most useful of these answers. **More options** lists the 
 
 Approving a program such as `python` with any arguments lets it run any script. Approve the exact command when you can.
 
-![Review the proposed edit to src/calc.py and choose between one edit and a session grant for src/](assets/guides/permissions.en.png)
+![The proposed edit to invoicer/totals.py as a diff, with the choice between this one edit and all edits in the project for this session](assets/guides/permissions.en.png)
 
 ## Choose what runs without asking
 

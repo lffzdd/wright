@@ -310,6 +310,14 @@ describe("ToolCard states", () => {
     expect(document.body.textContent).toContain("2: method A.run");
   });
 
+  it("lists files with their number of matching lines", () => {
+    const data = { matches: [{ path: "a.py", count: 4 }, { path: "b.py", count: 1 }], truncated: false };
+    render(<ToolCard name="grep" phase="succeeded" args={{ pattern: "x", files_only: true }} data={data} />);
+    expect(screen.getByText("5 matches in 2 files")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button"));
+    expect([...document.querySelectorAll(".search-hit-line")].map((node) => node.textContent)).toEqual(["×4", "×1"]);
+  });
+
   it("lists search hits with their file and marks the pattern", () => {
     const data = { matches: [
       { path: "a.py", line: 3, column: 1, text: "raise HostBusy()" },

@@ -19,6 +19,7 @@ from .common import (
     _backend,
     _caused_errors,
     _describe_file_edit,
+    _not_a,
     _path_lock,
     _read_text,
     _relative_file,
@@ -190,8 +191,8 @@ def edit_file(
 
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
-            if _backend(runtime).metadata(safe_path).kind != "file":
-                return ToolResult.fail("Not a file")
+            if (now := _backend(runtime).metadata(safe_path)).kind != "file":
+                return ToolResult.fail(_not_a("file", safe_path, now))
             # Text that is found exactly is proof enough of knowing it, from a search for instance.
             view = _remembered_file_view(runtime, safe_path)
             content, encoding = _read_text(safe_path, runtime)
@@ -232,7 +233,7 @@ def _proposed_change(
     if isinstance(planned, str):
         return ToolResult.fail(planned)
     if now.kind != "file":
-        return ToolResult.fail("Not a file")
+        return ToolResult.fail(_not_a("file", path, now))
     view = _remembered_file_view(runtime, path)
     if view is not None and view.is_complete and view.untouched(now):
         outcome = _apply_edits(

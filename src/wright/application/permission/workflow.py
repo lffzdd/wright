@@ -59,6 +59,17 @@ _PREVIEW_LIMIT = 800
 _BATCH_CHOICE = "allow_once_batch"
 
 
+# An answer that is missing is no refusal: models told of a denial give the question up.
+_UNANSWERED = (
+    "The question was not answered: the user skipped it, or their interface cannot show it. Nothing was refused. "
+    "If you need the answer, put the question into your reply, with its options, and end the turn. "
+    "Otherwise go on and say what you assumed"
+)
+_NOBODY_TO_ANSWER = (
+    "Nobody can answer questions in this run. Decide the open point yourself and say in your answer what you decided"
+)
+
+
 class ApprovalBatch:
     """Calls of one model step that one answer may allow together, each once.
 
@@ -325,6 +336,16 @@ class AuthorizationWorkflow:
                 prompt=prompt,
                 reason_code="permission.adapter_failed",
                 reason_params=_pairs({"error_type": type(exc).__name__, "error": str(exc)}),
+            )
+        if subject.requires_user_interaction and response.choice == "deny":
+            return PermissionResolution(
+                arguments,
+                "deny",
+                _UNANSWERED if self.attended else _NOBODY_TO_ANSWER,
+                effective_access.risk_flags,
+                "approval",
+                prompt=prompt,
+                reason_code="permission.question_unanswered",
             )
         if response.choice in {"ask", "abstain", "deny", ""}:
             return PermissionResolution(

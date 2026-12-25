@@ -147,7 +147,8 @@ def _item(item: Any) -> str:
         return plain(item)
     if item.get("path"):
         place = f"{item['path']}:{item['line']}" if item.get("line") else str(item["path"])
-        return f"{place}: {str(item['text']).strip()}" if item.get("text") else place
+        said = str(item.get("text") or item.get("count") or "").strip()
+        return f"{place}: {said}" if said else place
     if item.get("title") or item.get("url"):
         return "  ".join(str(item[key]) for key in ("title", "url") if item.get(key))
     if item.get("name"):

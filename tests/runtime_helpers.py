@@ -117,7 +117,6 @@ def tool_runtime_for_session(
                 shell_writable=tuple(target.path for target in targets if target.operation == "file_write"),
                 shell_readonly=tuple(backend.resolve_path(str(root)) for root in access_scope.read_only),
             ),
-            dynamic_cwd=True,
         )
     return ToolRuntime(
         capabilities=capabilities,

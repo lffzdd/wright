@@ -23,12 +23,14 @@ from ...application.session_runtime.events import (
     notice_text,
 )
 from ...core.logger import get_logger
+from ...domain.model.session.user_text import user_words
 from ..cli.startup import joined_text
 from ..command_names import mcp_prompt_commands
 from ..i18n import error_text, failure_text, present, t
 from .connection import INTERNAL_ERROR, INVALID_REQUEST, Connection, RpcError
 from .requests import chosen_option, form_answer, invalid, question_form
 from .updates import (
+    changed_places,
     clip,
     fenced,
     history_updates,
@@ -125,12 +127,16 @@ class AcpSession:
         self._streamed = False
         self._plan: list[Json] = []
         self._title = ""
-        self._options: list[Json] = self.config_options()
+        self._options: list[Json] = []
         self._following = threading.Event()
         # Events that arrive while the conversation so far is being shown; None once they pass straight through.
         self._held: list[Any] | None = None
         self._joined = False
         self._own_servers = own_servers
+        self._reported_servers: set[str] = set()
+        # Modes chosen while a turn runs that would change what the turn is about; the next one has them.
+        self._wanted: dict[str, str] = {}
+        self._options = self.config_options()
 
     @property
     def _state(self) -> Any:
@@ -187,6 +193,17 @@ class AcpSession:
         self._send({"sessionUpdate": "available_commands_update", "availableCommands": commands})
         self._show_plan(self._state.plan_manager.snapshot())
         self._show_title()
+        self._report_servers()
+
+    def _report_servers(self) -> None:
+        """Say once which of the editor's own MCP servers failed. They start in the background."""
+        if self.opened.attached:
+            return
+        for server in self.service.mcp_servers():
+            name = server["name"]
+            if name in self._own_servers and name not in self._reported_servers and server["status"] in {"failed", "auth_required"}:
+                self._reported_servers.add(name)
+                self._notice(t("acp.mcp_failed", name=name, error=server.get("error") or server["status"]))
 
     def _join(self, *, history: bool) -> None:
         """Follow the session from the turn it is working on, with everything of that turn."""
@@ -230,7 +247,7 @@ class AcpSession:
                 if item.get("result") is not None:
                     self._on_tool("tool.finished", {**item["result"], **call, "ok": item.get("phase") == "succeeded"}, False)
             elif item["kind"] == "text" and item.get("role") == "user":
-                self._send({"sessionUpdate": "user_message_chunk", "messageId": str(item["id"]), "content": text_block(text)})
+                self._send({"sessionUpdate": "user_message_chunk", "messageId": str(item["id"]), "content": text_block(user_words(text)[0])})
             elif item["kind"] in {"text", "reasoning"}:
                 if after_tool:
                     self._begin_message()
@@ -267,6 +284,7 @@ class AcpSession:
             if self._prompt is not None:
                 raise RpcError(INVALID_REQUEST, "a prompt is already running in this session")
             self._prompt = prompt
+        self._apply_wanted()
         try:
             attachments = [
                 self.service.add_attachment(self.session_id, name, data)["id"] for name, data in images
@@ -298,6 +316,12 @@ class AcpSession:
         except SessionServiceError as exc:
             logger.info("nothing to cancel in session %s: %s", self.session_id, exc)
         return True
+
+    def leave(self) -> None:
+        """The client closes the session: whatever its prompt was doing ends as cancelled."""
+        with self._lock:
+            if self._prompt is not None:
+                self._prompt.cancelled = True
 
     def _stop(self, prompt: _Prompt | None) -> None:
         """What someone else queued in a shared session stays; the client's own prompt goes."""
@@ -336,14 +360,38 @@ class AcpSession:
         try:
             self.service.set_execution_policy(**modes)
         except SessionServiceError as exc:
-            raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
+            if getattr(exc, "display_code", "") != "error.mode_busy":
+                raise RpcError(INVALID_REQUEST, error_text(exc)) from exc
+            # The protocol lets a client change the mode at any time.
+            with self._lock:
+                self._wanted.update(modes)
+            self._notice(t("acp.mode_later"))
+        else:
+            with self._lock:
+                for name in modes:
+                    self._wanted.pop(name, None)
+        self._show_options()
+
+    def _apply_wanted(self) -> None:
+        with self._lock:
+            wanted = dict(self._wanted)
+        if not wanted:
+            return
+        try:
+            self.service.set_execution_policy(**wanted)
+        except SessionServiceError as exc:
+            if getattr(exc, "display_code", "") == "error.mode_busy":
+                return  # still working; the next turn asks again
+            logger.warning("could not change the mode of session %s: %s", self.session_id, exc)
+        with self._lock:
+            self._wanted = {name: mode for name, mode in self._wanted.items() if wanted.get(name) != mode}
         self._show_options()
 
     # Modes and options
 
     def _modes(self) -> Json:
         return {
-            "currentModeId": self._state.authorization.interaction_mode,
+            "currentModeId": self._wanted.get("interaction_mode", self._state.authorization.interaction_mode),
             "availableModes": [
                 {"id": mode, "name": t(f"acp.mode.{mode}"), "description": t(f"acp.mode.{mode}.hint")}
                 for mode in _MODES
@@ -352,7 +400,8 @@ class AcpSession:
 
     def config_options(self) -> list[Json]:
         authorization = self._state.authorization
-        permission, model = authorization.permission_mode, self._state.model_name
+        permission = self._wanted.get("permission_mode", authorization.permission_mode)
+        model = self._state.model_name
         permissions = [
             {"value": mode, "name": t(f"acp.permission.{mode}"), "description": t(f"acp.permission.{mode}.hint")}
             for mode in _PERMISSION_MODES
@@ -363,7 +412,7 @@ class AcpSession:
         return [
             {
                 "id": "mode", "name": t("acp.mode"), "category": "mode", "type": "select",
-                "currentValue": authorization.interaction_mode,
+                "currentValue": self._modes()["currentModeId"],
                 "options": [
                     {"value": mode["id"], "name": mode["name"], "description": mode["description"]}
                     for mode in self._modes()["availableModes"]
@@ -411,6 +460,7 @@ class AcpSession:
         if prompt.plan_ready:
             self._notice(t("plan.ready"), in_answer=True)
         self._show_title()
+        self._report_servers()
         if isinstance(result, RpcError):
             self._connection.respond_error(prompt.request_id, result)
         else:
@@ -530,7 +580,7 @@ class AcpSession:
             return
         self._send({
             "sessionUpdate": "user_message_chunk", "messageId": str(payload.get("command_id")),
-            "content": text_block(str(payload.get("prompt") or "")),
+            "content": text_block(user_words(str(payload.get("prompt") or ""))[0]),
         })
 
     def _on_reload(self) -> None:
@@ -589,10 +639,12 @@ class AcpSession:
             with self._lock:
                 call = self._calls.pop(call_id, None)
             if call is not None and call.announced:
+                places = changed_places(call.arguments, payload, self._cwd())
                 self._send({
                     "sessionUpdate": "tool_call_update", "toolCallId": call_id,
                     "status": "completed" if payload.get("ok") else "failed",
-                    "content": result_content(call.name, call.arguments, payload, self._cwd()),
+                    "content": result_content(call.name, call.arguments, payload, self._cwd(), streamed=call.output),
+                    **({"locations": places} if places else {}),
                 })
             return
         with self._lock:
@@ -686,7 +738,7 @@ class AcpSession:
                     "status": "pending",
                     "content": [
                         text_content(clip(permission_text(payload))),
-                        *proposed_diffs(call.name, call.arguments, self._cwd()),
+                        *proposed_diffs(call.name, call.arguments, self._cwd(), payload.get("change")),
                     ],
                 },
                 "options": options,
