@@ -48,7 +48,14 @@ from ..rendering.permission import (
     choice_text,
     request_rows,
 )
-from ..rendering.tool import ICONS, call_subject, result_outcome, shorten, shown_call
+from ..rendering.tool import (
+    ICONS,
+    call_name,
+    call_subject,
+    result_outcome,
+    shorten,
+    shown_call,
+)
 from ..rendering.wrapping import wrap_rich_text
 from .screen import Screen
 
@@ -204,16 +211,16 @@ class ConsoleRenderer(Renderer):
         ok = done and bool(block.result.get("ok"))
         phase = block.phase if not done else "done" if ok else "error"
         color = {"done": "green", "error": "red"}.get(phase, "yellow")
-        title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (name, "bold"))
+        title = Text.assemble((f"{ICONS.get(phase, '○')} ", color), (call_name(name), "bold"))
         # The whole command: nothing here can be opened to read the rest of it.
         room = self._console.width * (3 if name == "shell" else 1) - len(name) - 20
         if subject := call_subject(name, arguments, max(20, room)):
             title.append(f" · {subject}")
 
+        result = result_outcome(name, block.result)
         if block.agent is not None:
             title.append(f" · {agent_facts(block.agent)}", style="dim")
-        result = result_outcome(name, block.result)
-        if result.summary and ok:
+        elif result.summary and ok:
             title.append(f" · {result.summary}", style="dim")
         parts: list[Any] = [title]
         if not done and block.output:

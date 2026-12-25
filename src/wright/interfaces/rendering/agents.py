@@ -7,10 +7,8 @@ from typing import Any
 
 from ..i18n import agent_failure_text, t
 from .activity import duration_text, tokens_text
-from .tool import call_subject, shown_call
 
 _TITLE_WIDTH = 60
-_SUBJECT_WIDTH = 48
 ENDED = frozenset({"completed", "failed", "cancelled", "timed_out"})
 
 
@@ -27,13 +25,11 @@ class AgentProgress:
         self._latest[task_id] = event
         return event
 
-    def calls(self, task_id: str, name: str, arguments: Any) -> dict[str, Any] | None:
+    def calls(self, task_id: str, doing: str) -> dict[str, Any] | None:
         """The agent's entry with the call it just began; None for an agent that was never reported."""
         known = self._latest.get(task_id)
         if known is None or known.get("status") in ENDED:
             return None
-        name, arguments = shown_call(name, arguments)
-        doing = " ".join(part for part in (name, call_subject(name, arguments, _SUBJECT_WIDTH)) if part)
         self._latest[task_id] = {**known, "doing": doing}
         return self._latest[task_id]
 

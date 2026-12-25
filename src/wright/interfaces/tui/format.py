@@ -18,6 +18,7 @@ from ..i18n import t, tool_error_text
 from ..rendering.diff import diff_text
 from ..rendering.tool import (
     ICONS,
+    call_name,
     call_subject,
     fields,
     outcome,
@@ -76,7 +77,7 @@ def _tool_class(tool: ToolView) -> str:
 
 def tool_call_line(tool: ToolView) -> str:
     name, arguments = shown_call(tool.name, tool.arguments)
-    return " · ".join(part for part in (name, call_subject(name, arguments, _SUBJECT_WIDTH)) if part)
+    return " · ".join(part for part in (call_name(name), call_subject(name, arguments, _SUBJECT_WIDTH)) if part)
 
 def _tool_title(tool: ToolView) -> str:
     name, _arguments = shown_call(tool.name, tool.arguments)

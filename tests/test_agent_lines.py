@@ -9,9 +9,11 @@ import pytest
 from rich.console import Console
 from textual.app import App
 
+from wright.domain.model.tool import ToolResult
 from wright.interfaces.cli.console_renderer import ConsoleRenderer
 from wright.interfaces.i18n import set_locale
 from wright.interfaces.rendering.agents import agent_facts, agent_line, agent_state
+from wright.interfaces.rendering.tool import call_line, outcome
 from wright.interfaces.tui.blocks import SubagentBlock
 
 RUNNING = {
@@ -93,3 +95,27 @@ def test_the_console_says_when_an_agent_in_the_background_ends():
     assert renderer._console.file.getvalue() == ""
     renderer.on_agent_event(DONE)
     assert renderer._console.file.getvalue().count("Read the tests") == 1
+
+
+def test_an_agents_answer_reads_as_an_answer_and_not_as_data():
+    data = {
+        "agent_task_id": "a0002c3eaa1", "status": "completed", "terminal": True, "depth": 1, "result": "They cover turns.",
+        "usage": {"prompt_tokens": 8642, "completion_tokens": 205, "total_tokens": 8847}, "steps_used": 2,
+    }
+    shown = outcome("spawn_agent", data)
+    assert shown.summary == "done · 2 steps · 8.8k tokens"
+    assert shown.detail.plain == "They cover turns." and shown.quiet
+    assert call_line("spawn_agent", {"task": "Read it all", "title": "Test coverage"}) == "Agent Test coverage"
+
+
+def test_the_console_says_once_how_the_agent_of_a_call_ended():
+    renderer = _console()
+    call = SimpleNamespace(id="call_1", name="spawn_agent", arguments={"task": "long words", "title": "Test coverage"})
+    renderer.on_tool_call(call)
+    renderer.on_agent_event(DONE)
+    renderer.on_tool_result(call, ToolResult(ok=True, data={
+        "agent_task_id": "a0002dba", "status": "completed", "result": "They cover turns.", "steps_used": 3,
+    }))
+    renderer.on_turn_ended("completed")
+    said = renderer._console.file.getvalue()
+    assert said.strip() == "✓ Agent · Test coverage · done · 3 steps · 9s · 12.3k tokens"

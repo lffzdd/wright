@@ -15,6 +15,7 @@ from rich.text import Text
 
 from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
 from ..i18n import t
+from .agents import agent_facts
 from .diff import caused_errors_text, diff_text, without_file_names
 
 _PATH_ARGUMENTS = ("path", "file_path", "file", "directory")
@@ -34,12 +35,25 @@ def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
     return canonical_tool_name(name), arguments
 
 
+def call_name(name: str) -> str:
+    """The tool in the words of a reader."""
+    return t("agent.name") if name == "spawn_agent" else name
+
+
+def call_line(name: str, arguments: Any, width: int = 36) -> str:
+    """A call in one short phrase, such as ``read src/app.py``."""
+    name, arguments = shown_call(name, arguments)
+    return " ".join(part for part in (call_name(name), call_subject(name, arguments, width)) if part)
+
+
 def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
     """What the call is about, on one line."""
 
     def text(*keys: str) -> str:
         return next((" ".join(arguments[key].split()) for key in keys if isinstance(arguments.get(key), str) and arguments[key].strip()), "")
 
+    if name == "spawn_agent":
+        return _cut(text("title", "task"), width)
     if command := text("command"):
         return f"$ {_cut(command, width)}"
     if name == "code_lookup" and text("symbol"):
@@ -88,6 +102,8 @@ def outcome(name: str, data: Any, display: Any = None) -> Outcome:
             return _plan(display["steps"])
     if not isinstance(data, dict):
         return Outcome(detail=Text(plain(data)))
+    if data.get("agent_task_id") and data.get("status"):
+        return _agent(data)
     known = _command(data) if name in {"shell", "shell_output"} and "output" in data else _listing(data) or _read(data)
     if known is not None:
         return known
@@ -108,6 +124,16 @@ def _change(data: Any, display: dict[str, Any]) -> Outcome:
         detail.append(caused, style="red")
     added, removed = display.get("additions"), display.get("deletions")
     return Outcome(f"+{added} −{removed}" if isinstance(added, int) and isinstance(removed, int) else "", detail)
+
+
+def _agent(data: dict[str, Any]) -> Outcome:
+    """What a delegated agent answered; its ids and counters are for the model."""
+    usage = data.get("usage")
+    facts = agent_facts({
+        "status": data["status"], "steps": data.get("steps_used"),
+        "usage": usage.get("total_tokens") if isinstance(usage, dict) else None,
+    })
+    return Outcome(facts, Text(str(data.get("result") or "")), quiet=True)
 
 
 def _plan(steps: list[Any]) -> Outcome:

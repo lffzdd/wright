@@ -21,6 +21,7 @@ from ...domain.model.tool import ToolCall, ToolResult
 from ..i18n import failure_text, format_issues, present, queue_text, t
 from .agents import AgentProgress
 from .contracts import Renderer, is_own_command
+from .tool import call_line
 
 
 class RendererEventSubscriber:
@@ -199,7 +200,8 @@ class RendererEventSubscriber:
         prefix = "    " * (depth - 1) + "│ "
         if event.type == "tool.planned":
             entry = self._agents.calls(
-                str(payload.get("agent_task_id") or ""), str(payload.get("name", "tool")), payload.get("arguments"),
+                str(payload.get("agent_task_id") or ""),
+                call_line(str(payload.get("name", "tool")), payload.get("arguments"), width=48),
             )
             if entry is not None:
                 self.renderer.on_agent_event(entry)
