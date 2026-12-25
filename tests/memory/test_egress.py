@@ -8,6 +8,7 @@ part of this suite.
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -427,4 +428,5 @@ def test_the_push_tool_is_checked_like_the_command(world):
     ("git push --repo origin other", [("", ("HEAD",), False)]),
 ])
 def test_what_a_command_pushes(command, expected):
-    assert [(push.folder, push.revisions, push.uncommitted) for push in pushes_of(command)] == expected
+    found = [(push.folder.replace(os.sep, "/"), push.revisions, push.uncommitted) for push in pushes_of(command)]
+    assert found == expected
