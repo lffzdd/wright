@@ -137,12 +137,17 @@
 /* Header: project / title, quiet status, branch chip. */
 .head-crumb { flex: 0 20 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 13.5px; }
 .head-sep { color: var(--text-muted); opacity: .6; }
-/* No room for the project's name on a phone: the title keeps the space, without a stray slash
-   or a branch cut to one letter. The session list names the branch, and
-   the inspector has the terminal's button. */
-@media (max-width: 600px) { .head-crumb, .head-sep, .conversation-head :is(.branch-pill, .terminal-toggle) { display: none; } }
-/* With room for all, a long title gives way: it is the part that reads well when cut. */
-@media (min-width: 900px) { .head-crumb, .conversation-head .branch-pill, .conversation-head .branch-pill .dirty { flex-shrink: 0; } }
+/* The inspector has the terminal's button. */
+@media (max-width: 600px) { .conversation-head .terminal-toggle { display: none; } }
+/* With room for all, a long title gives way: it is the part that reads well when cut.
+   Beside open panels the title needs the room itself: the session list names the project
+   and the branch, and the Changes tab counts the files. */
+@container conversation (min-width: 640px) {
+  .head-crumb, .conversation-head .branch-pill, .conversation-head .branch-pill .dirty { flex-shrink: 0; }
+}
+@container conversation (max-width: 639.9px) {
+  .head-crumb, .head-sep, .conversation-head .branch-pill { display: none; }
+}
 
 /* ── .crumbs ── */
 .conversation-head.topbar .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }
