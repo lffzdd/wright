@@ -374,6 +374,7 @@ class AcpServer:
         self._supplied.pop(session_id, None)
         if session is None:
             return
+        session.leave()
         try:
             self._directory(session.opened.runtime.project_context.project_root).close(session_id)
         except SessionServiceError as exc:

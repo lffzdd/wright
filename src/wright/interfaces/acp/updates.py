@@ -11,12 +11,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ...domain.model.session.user_text import user_words
 from ..i18n import present, t, tool_error_text
 from ..rendering.permission import answer_text, arrange_choices, shell_note_code
 from ..rendering.tool import shown_call
 
 MAX_TEXT = 20_000
 MAX_TITLE = 160
+_OUTPUT_KEYS = ("output", "output_so_far", "content")
 
 _KINDS = {
     "read": "read", "ls": "read", "load_skill": "read", "memory_read": "read", "shell_output": "read",
@@ -96,14 +98,17 @@ def tool_call(call_id: str, name: str, arguments: Json, cwd: Path) -> Json:
     }
 
 
-def proposed_diffs(name: str, arguments: Json, cwd: Path) -> list[Json]:
-    """What a file edit is about to do, from its arguments alone."""
+def proposed_diffs(name: str, arguments: Json, cwd: Path, change: Any = None) -> list[Json]:
+    """What a file edit is about to do: ``change`` as the approval worked it out, else from the arguments alone."""
     file = arguments.get("file")
     if not isinstance(file, str) or not file:
         return []
     path = absolute(file, cwd)
+    if isinstance(change, dict) and isinstance(change.get("diff"), str):
+        diffs = patch_diffs(change["diff"], path)
+        if diffs:
+            return [*diffs, text_content(t("acp.diff_truncated"))] if change.get("diff_truncated") else diffs
     if name == "write":
-        # The file is not read here, so an overwrite shows only its new text.
         old = "" if os.path.exists(path) else None
         return [_diff(path, old, str(arguments.get("content") or ""))]
     if name != "edit":
@@ -146,8 +151,31 @@ def patch_diffs(patch: str, path: str) -> list[Json]:
     return diffs
 
 
-def result_content(name: str, arguments: Json, result: Json, cwd: Path) -> list[Json]:
-    """What a finished call shows: its diffs, its error, or its output."""
+def changed_places(arguments: Json, result: Json, cwd: Path) -> list[Json]:
+    """Where a finished edit changed its file, for an editor that follows along."""
+    display = result.get("display")
+    if not isinstance(display, dict) or not isinstance(display.get("diff"), str):
+        return []
+    path, places = absolute(str(arguments.get("file") or ""), cwd), []
+    line = 0
+    waiting = False  # for the first changed line of the hunk
+    for text in display["diff"].splitlines():
+        header = _HUNK.match(text)
+        if header:
+            line, waiting = max(1, int(header[3])), True
+        elif waiting and text[:1] in {"+", "-"}:
+            places.append({"path": path, "line": line})
+            waiting = False
+        else:
+            line += 1
+    return places
+
+
+def result_content(name: str, arguments: Json, result: Json, cwd: Path, *, streamed: str = "") -> list[Json]:
+    """What a finished call shows: its diffs, its error, or its output.
+
+    ``streamed`` is the output it showed while it ran, which a stopped command does not repeat.
+    """
     display = result.get("display")
     if isinstance(display, dict) and isinstance(display.get("diff"), str):
         diffs = patch_diffs(display["diff"], absolute(str(arguments.get("file") or ""), cwd))
@@ -159,7 +187,10 @@ def result_content(name: str, arguments: Json, result: Json, cwd: Path) -> list[
     review = (result.get("permission_audit") or {}).get("review") or {}
     if review.get("decision") == "allow":
         parts.append(text_content(present(str(review.get("code")), review.get("params") or {}, fallback="")))
-    output = _output(result.get("data"))
+    data = result.get("data")
+    if parts and isinstance(data, dict) and not any(isinstance(data.get(key), str) for key in _OUTPUT_KEYS):
+        data = None  # the error says it in words; the fields are for the model
+    output = _output(data) or streamed
     if output:
         parts.append(text_content(fenced(clip(output))))
     return parts
@@ -171,10 +202,22 @@ def _output(data: Any) -> str:
     if isinstance(data, str):
         return data
     if isinstance(data, dict):
-        for key in ("output", "output_so_far", "content"):
+        for key in _OUTPUT_KEYS:
             if isinstance(data.get(key), str):
                 return data[key]
+        for key in ("matches", "entries"):
+            if isinstance(data.get(key), list):
+                return "\n".join(filter(None, (*map(_place, data[key]), str(data.get("note") or ""))))
     return json.dumps(data, ensure_ascii=False, indent=2, default=str)
+
+
+def _place(item: Any) -> str:
+    """One found file, folder or line."""
+    if not isinstance(item, dict) or "path" not in item:
+        return json.dumps(item, ensure_ascii=False, default=str)
+    if "line" in item:
+        return f"{item['path']}:{item['line']}: {item.get('text') or ''}"
+    return f"{item['path']}/" if item.get("type") == "directory" else str(item["path"])
 
 
 def plan_entries(plan: Any) -> list[Json]:
@@ -244,6 +287,8 @@ def history_updates(timeline: list[Json], cwd: Path) -> list[Json]:
     updates: list[Json] = []
     for item in timeline:
         text = str(item.get("text") or "")
+        if item.get("role") == "user":
+            text = user_words(text)[0]
         if item["kind"] == "text" and item.get("role") in chunks and text:
             updates.append({"sessionUpdate": chunks[item["role"]], "messageId": str(item["id"]), "content": text_block(text)})
         elif item["kind"] == "reasoning" and text:
@@ -261,6 +306,7 @@ def history_updates(timeline: list[Json], cwd: Path) -> list[Json]:
 
 
 __all__ = [
+    "changed_places",
     "clip",
     "fenced",
     "history_updates",

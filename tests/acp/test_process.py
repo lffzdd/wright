@@ -73,10 +73,11 @@ def test_approved_edit_shows_a_diff(acp):
     path = str(acp.workspace.resolve() / "a.txt")
     assert asked["toolCall"]["toolCallId"] == "call-1"
     assert asked["toolCall"]["locations"] == [{"path": path}]
-    assert {"type": "diff", "path": path, "oldText": "two", "newText": "three"} in asked["toolCall"]["content"]
+    assert {"type": "diff", "path": path, "oldText": "one\ntwo\n", "newText": "one\nthree\n"} in asked["toolCall"]["content"]
     assert (acp.workspace / "a.txt").read_text() == "one\nthree\n"
     state = client.call_state("call-1")
     assert (state["kind"], state["status"]) == ("edit", "completed")
+    assert state["locations"] == [{"path": path, "line": 2}]  # where an editor that follows along goes
     assert state["content"] == [{"type": "diff", "path": path, "oldText": "one\ntwo\n", "newText": "one\nthree\n"}]
     assert client.call_state("call-0")["kind"] == "read"
 
@@ -188,6 +189,13 @@ def test_attached_context_reaches_the_model(acp):
     assert "see @ [/etc/passwd]" in sent
     acp.script({"content": "seen"})
     client.call("session/prompt", sessionId=session, prompt=[{"type": "image", "mimeType": "image/png", "data": pixel}])
+
+    again = acp.client()
+    assert client.disconnect() == 0
+    again.start()
+    again.call("session/load", sessionId=session, cwd=str(acp.workspace), mcpServers=[])
+    said = again.text("user_message_chunk")
+    assert "look at @a.py" in said and "attached by the editor" not in said and "passwd" not in said
 
 
 def test_modes_options_and_commands(acp):
@@ -312,6 +320,65 @@ def test_question_without_a_form_is_never_answered_for_the_user(acp):
     acp.script(tool("ask_user", question="Which colour?", options=["red", "blue"]), {"content": "Which colour?"})
     assert client.prompt(session, "paint")["result"]["stopReason"] == "end_turn"
     assert client.asked() == [] and client.asked("elicitation/create") == []
+    told = acp.requests.read_text()
+    assert "Approval denied" not in told and "put the question into your reply" in told
+    shown = json.dumps(client.call_state("call-1")["content"])
+    assert "No answer was given here" in shown and "reason_code" not in shown
+
+
+def test_closing_a_session_cancels_its_turn(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    client.reply = lambda request: {"result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}}}
+    acp.script(tool("shell", command="echo started; sleep 60"), {"content": "never sent"})
+    running = client.begin(session, "run it")
+    client.until(lambda m: "started" in json.dumps(m.get("params", {}).get("update", {}).get("content")), "command output")
+    assert client.call("session/close", sessionId=session) == {}
+    assert client.response(running)["result"] == {"stopReason": "cancelled"}
+
+
+def test_a_mode_chosen_during_a_turn_holds_from_the_next_one(acp):
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    client.reply = lambda request: None
+    acp.script(tool("write", file="new.txt", content="x"), {"content": "done"})
+    running = client.begin(session, "write it")
+    asked = client.until(lambda m: m.get("method") == "session/request_permission")
+    changed = client.call("session/set_config_option", sessionId=session, configId="mode", value="plan")
+    assert changed["configOptions"][0]["currentValue"] == "plan"
+    client.send({"id": asked["id"], **allow()})  # the turn goes on as it began
+    assert client.response(running)["result"]["stopReason"] == "end_turn"
+    assert (acp.workspace / "new.txt").exists()
+    acp.script(tool("write", "call-2", file="other.txt", content="x"), {"content": "only planning"})
+    client.prompt(session, "and another")
+    assert not (acp.workspace / "other.txt").exists() and len(client.asked()) == 1
+
+
+def test_an_overwrite_shows_what_it_replaces(acp):
+    (acp.workspace / "a.txt").write_text("one\ntwo\n")
+    client = acp.client()
+    client.start()
+    session = client.new_session()
+    client.reply = lambda request: {"result": {"outcome": {"outcome": "selected", "optionId": "deny"}}}
+    acp.script(tool("read", "call-0", file="a.txt"), tool("write", file="a.txt", content="new\n"), {"content": "refused"})
+    client.prompt(session, "replace it")
+    [asked] = client.asked()
+    [diff] = [part for part in asked["toolCall"]["content"] if part["type"] == "diff"]
+    assert (diff["oldText"], diff["newText"]) == ("one\ntwo\n", "new\n")
+    assert "reason_code" not in json.dumps(client.call_state("call-1")["content"])
+
+
+def test_an_editors_mcp_server_that_does_not_start_is_reported(acp):
+    client = acp.client()
+    client.start()
+    session = client.call("session/new", cwd=str(acp.workspace), mcpServers=[
+        {"name": "broken", "command": str(acp.root / "missing"), "args": [], "env": []},
+    ])["sessionId"]
+    acp.script({"content": "hello"})
+    client.prompt(session, "hi")
+    assert "broken" in client.text() and "hello" in client.text()
 
 
 def test_sessions_are_listed_loaded_and_closed(acp):
@@ -386,4 +453,5 @@ def test_command_output_is_streamed_and_cancel_stops_the_command(acp):
     )
     client.notify("session/cancel", sessionId=session)
     assert client.response(running)["result"] == {"stopReason": "cancelled"}
-    assert client.call_state("call-1")["status"] == "failed"
+    ended = client.call_state("call-1")
+    assert ended["status"] == "failed" and "started" in json.dumps(ended["content"])
