@@ -10,6 +10,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ...common.errors import coded
+
 MAX_LOOPS = 20
 MIN_INTERVAL_SECONDS = 5.0
 MAX_NAME_CHARS = 200
@@ -119,16 +121,17 @@ class SessionLoopRegistry:
         name = _optional_name(name, prompt)
         interval = _finite_number(interval_seconds, "interval")
         if interval < self.min_interval:
-            raise LoopError(
-                f"interval must be >= {self.min_interval:g} seconds "
-                f"(got {interval:g})"
+            raise coded(
+                LoopError(f"interval must be >= {self.min_interval:g} seconds (got {interval:g})"),
+                "notice.loop_too_short", interval=short_interval(self.min_interval),
             )
         now = time.time() if now is None else float(now)
         with self._lock:
             self._ensure_open()
             if len(self._loops) >= self.max_loops:
-                raise LoopError(
-                    f"at most {self.max_loops} in-session loops per session"
+                raise coded(
+                    LoopError(f"at most {self.max_loops} in-session loops per session"),
+                    "notice.loop_too_many", count=self.max_loops,
                 )
             record = LoopRecord(
                 id=f"loop_{secrets.token_hex(4)}",
@@ -152,7 +155,7 @@ class SessionLoopRegistry:
             self._ensure_open()
             record = self._loops.pop(loop_id, None)
             if record is None:
-                raise LoopError(f"unknown loop_id: {loop_id}")
+                raise coded(LoopError(f"unknown loop_id: {loop_id}"), "notice.loop_unknown", loop_id=loop_id)
             snapshot = record.snapshot()
         self._wake.set()
         return snapshot
@@ -245,28 +248,44 @@ class SessionLoopRegistry:
 
 def parse_loop_command(value: str) -> tuple[LoopCommand, Any]:
     """Parse `/loop ...` into ('list', None) | ('stop', id) | ('create', (interval, prompt))."""
-    usage = "Usage: /loop <interval> <prompt>  |  /loop list  |  /loop stop <id>"
+    usage = coded(
+        ValueError("Usage: /loop <interval> <prompt>  |  /loop list  |  /loop stop <id>"), "notice.loop_usage",
+    )
     parts = value.strip().split(maxsplit=2)
     if len(parts) < 2:
-        raise ValueError(usage)
+        return "list", None
     verb = parts[1].lower()
     if verb == "list":
         if len(parts) != 2:
-            raise ValueError(usage)
+            raise usage
         return "list", None
     if verb == "stop":
         if len(parts) < 3 or not parts[2].strip():
-            raise ValueError("Usage: /loop stop <id>")
+            raise coded(ValueError("Usage: /loop stop <id>"), "notice.loop_usage")
         return "stop", parts[2].strip().split()[0]
     if len(parts) < 3 or not parts[2].strip():
-        raise ValueError(usage)
+        raise usage
     return "create", (parse_interval(parts[1]), parts[2].strip())
+
+
+def short_interval(seconds: float) -> str:
+    """``300`` as ``5m``, the way it is typed."""
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size and seconds % size == 0:
+            return f"{seconds / size:g}{unit}"
+    return f"{seconds:g}s"
+
+
+def _bad_interval(token: str) -> ValueError:
+    return coded(
+        ValueError("interval must be a duration such as 30s, 5m, 2h, or 10"), "notice.loop_interval", given=token,
+    )
 
 
 def parse_interval(token: str) -> float:
     raw = str(token).strip().lower()
     if not raw:
-        raise ValueError("interval must be a duration such as 30s, 5m, 2h, or 10")
+        raise _bad_interval(token)
     unit = 1.0
     if raw[-1] in {"s", "m", "h", "d"} and len(raw) > 1 and raw[-2].isdigit():
         unit = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}[raw[-1]]
@@ -274,9 +293,7 @@ def parse_interval(token: str) -> float:
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ValueError(
-            "interval must be a duration such as 30s, 5m, 2h, or 10"
-        ) from exc
+        raise _bad_interval(token) from exc
     return _finite_number(value * unit, "interval")
 
 

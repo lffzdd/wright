@@ -2,22 +2,26 @@ import json
 import queue
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
+from wright.application.session.dispatch import dispatch_slash
 from wright.application.session_runtime.loops import (
     LoopError,
     SessionLoopRegistry,
     parse_interval,
     parse_loop_command,
+    short_interval,
 )
 from wright.domain.gateway.tool_capabilities import RunScope, ToolCapabilities
 from wright.domain.model.session import Session
 from wright.domain.model.tool_runtime import ToolRuntime
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.tools.loop_tools import manage_loop_tool
+from wright.interfaces.i18n import present, set_locale
 
 
 def _final(answer):
@@ -167,5 +171,49 @@ def test_parse_loop_command_and_interval_units():
     assert payload == (10.0, "check deploy")
     action, loop_id = parse_loop_command("/loop stop loop_ab12")
     assert action == "stop" and loop_id == "loop_ab12"
+    assert parse_loop_command("/loop") == ("list", None)  # nothing else could be meant
     with pytest.raises(ValueError, match="Usage:"):
-        parse_loop_command("/loop")
+        parse_loop_command("/loop 5m")
+    assert [short_interval(seconds) for seconds in (45, 90, 300, 7200, 86400)] == ["45s", "90s", "5m", "2h", "1d"]
+
+
+def _typed():
+    """A session for typed commands, its loops, and what it says to the person."""
+    _events, _idle, registry = _registry(min_interval=5)
+    said = []
+    return SimpleNamespace(
+        services=SimpleNamespace(loop_registry=registry, job_scheduler=None),
+        event_renderer=SimpleNamespace(
+            on_system_notice=lambda text, code="", params=None: said.append(present(code, params, fallback=text))),
+    ), registry, said
+
+
+@pytest.mark.parametrize(("text", "shown"), [
+    ("/loop", "没有正在运行的循环。用 /loop 5m 要做的事 创建一个。"),
+    ("/loop 5m", "用法：/loop 5m 要做的事  |  /loop list  |  /loop stop ID"),
+    ("/loop soon check", "soon 不是有效的间隔。写成 30s、5m 或 2h 这样。"),
+    ("/loop 1s check", "间隔至少要 5s。"),
+    ("/loop stop nope", "没有循环 nope。用 /loop list 查看正在运行的循环。"),
+    ("/event", "用法：/event 名称 [JSON 对象]"),
+    ("/event deploy {", '事件名称后面要写 JSON 对象，例如 {"key": 1}。'),
+    ("/event deploy", "这个会话不能用 /event。"),
+])
+def test_what_a_command_answers_is_in_the_language_of_the_person(text, shown):
+    set_locale("zh-CN")
+    rt, registry, said = _typed()
+    assert dispatch_slash(text, rt)
+    assert said == [shown]
+    registry.close()
+
+
+def test_a_loop_says_how_to_stop_it():
+    set_locale("en")
+    rt, registry, said = _typed()
+    dispatch_slash("/loop 5m check the build", rt)
+    dispatch_slash("/loop", rt)
+    loop_id = registry.list_loops()[0].id
+    assert said == [
+        f"Loop {loop_id} runs every 5m: check the build\nTo stop it: /loop stop {loop_id}",
+        f"  {loop_id}  every 5m  ·  ran 0 times  ·  check the build",
+    ]
+    registry.close()

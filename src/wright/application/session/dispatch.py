@@ -12,7 +12,7 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ...common.errors import error_display
+from ...common.errors import coded, error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
 from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
@@ -31,6 +31,7 @@ from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
     SessionLoopRegistry,
     parse_loop_command,
+    short_interval,
 )
 from ..session_runtime.wake import wake_fields
 from ..settings.command import USAGE as SETTINGS_USAGE
@@ -98,12 +99,15 @@ def _render_job_run_finished(store: JobRunLedger, run_id: str, rt: WrightRuntime
 def _parse_external_event_command(value: str) -> tuple[str, dict]:
     parts = value.strip().split(maxsplit=2)
     if len(parts) < 2:
-        raise ValueError("Usage: /event <name> [JSON object]")
+        raise coded(ValueError("Usage: /event <name> [JSON object]"), "notice.event_usage")
     payload: dict = {}
     if len(parts) == 3:
-        parsed = json.loads(parts[2])
+        try:
+            parsed = json.loads(parts[2])
+        except ValueError:
+            parsed = None
         if not isinstance(parsed, dict):
-            raise ValueError("event payload must be a JSON object")
+            raise coded(ValueError("event payload must be a JSON object"), "notice.event_payload")
         payload = parsed
     return parts[1], payload
 
@@ -116,10 +120,11 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
             _notice(rt, "No loop is running", code="notice.no_loops")
             return
         for record in records:
+            every = short_interval(record.interval_seconds)
             _notice(
                 rt,
-                f"  {record.id}  every {record.interval_seconds:g}s  "
-                f"tick={record.tick_count}  {record.name}",
+                f"  {record.id}  every {every}  tick={record.tick_count}  {record.name}",
+                code="notice.loop_row", loop_id=record.id, interval=every, count=record.tick_count, name=record.name,
             )
         return
     if action == "stop":
@@ -134,9 +139,11 @@ def _handle_loop_command(value: str, registry: SessionLoopRegistry, rt: WrightRu
         return
     interval, prompt = payload
     record = registry.create(prompt=prompt, interval_seconds=interval)
+    every = short_interval(record.interval_seconds)
     _notice(
         rt,
-        f"loop {record.id} every {record.interval_seconds:g}s: {record.prompt}",
+        f"loop {record.id} every {every}: {record.prompt}",
+        code="notice.loop_created", loop_id=record.id, interval=every, prompt=record.prompt,
     )
 
 
@@ -194,9 +201,9 @@ def _cmd_event(text: str, rt: WrightRuntime) -> None:
     event_name, event_payload = _parse_external_event_command(text)
     scheduler = rt.services.job_scheduler
     if scheduler is None:
-        raise RuntimeError("autonomy scheduler is not configured")
+        raise coded(RuntimeError("autonomy scheduler is not configured"), "notice.command_unavailable", command="/event")
     event_id = scheduler.emit_event(event_name, event_payload)
-    _notice(rt, f"external event accepted (id={event_id})")
+    _notice(rt, f"external event accepted (id={event_id})", code="notice.event_sent", name=event_name)
 
 
 def _cmd_settings(text: str, rt: WrightRuntime) -> None:
@@ -217,7 +224,7 @@ def _cmd_settings(text: str, rt: WrightRuntime) -> None:
 def _cmd_loop(text: str, rt: WrightRuntime) -> None:
     registry = rt.services.loop_registry
     if registry is None:
-        raise RuntimeError("in-session loop runtime is not configured")
+        raise coded(RuntimeError("in-session loop runtime is not configured"), "notice.command_unavailable", command="/loop")
     _handle_loop_command(text, registry, rt)
 
 
@@ -265,7 +272,11 @@ def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
             return False
         command.handler(text, rt)
     except Exception as exc:
-        _notice(rt, f"{head} rejected: {exc}")
+        code, params = error_display(exc)
+        if code:
+            _notice(rt, str(exc), code=code, **params)
+        else:
+            _notice(rt, f"{head} rejected: {exc}", code="notice.command_failed", command=head, reason=exc)
     return True
 
 
