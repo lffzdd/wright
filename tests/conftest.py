@@ -21,7 +21,17 @@ def never_the_real_home(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def isolated_permission_state(tmp_path, monkeypatch, request):
+def the_environment_stays_as_it_was():
+    """``load_env`` and code like it write to ``os.environ`` themselves, which ``monkeypatch`` does not undo."""
+    before = dict(os.environ)
+    yield
+    for name in os.environ.keys() - before.keys():
+        del os.environ[name]
+    os.environ.update(before)
+
+
+@pytest.fixture(autouse=True)
+def isolated_permission_state(the_environment_stays_as_it_was, tmp_path, monkeypatch, request):
     if os.name == "nt" and request.node.get_closest_marker("native_sandbox") and os.getenv("WRIGHT_SANDBOX_INTEGRATION") == "1":
         return
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "wright-state"))

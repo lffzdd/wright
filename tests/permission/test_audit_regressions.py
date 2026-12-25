@@ -128,7 +128,6 @@ def test_wright_home_env_may_set_configuration(tmp_path, monkeypatch):
     monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP", raising=False)
     load_env()
     assert os.environ["WRIGHT_TRUST_PROJECT_MCP"] == "1"
-    monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP")
 
 
 @pytest.mark.parametrize("command", [
