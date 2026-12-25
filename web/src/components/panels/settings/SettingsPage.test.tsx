@@ -283,6 +283,15 @@ describe("SettingsPage rows", () => {
     ]);
   });
 
+  it("closes on Escape after the focused control is gone", async () => {
+    stubServer({});
+    const onClose = vi.fn();
+    render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} onClose={onClose} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("shows a server refusal", async () => {
     stubServer();
     page();
