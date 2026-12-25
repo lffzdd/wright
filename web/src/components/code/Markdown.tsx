@@ -33,6 +33,9 @@ markdownRenderer.codespan = function (token) {
   );
 };
 
+/** The mark of a task as text: a form field would be cut out with the rest of the forms. */
+markdownRenderer.checkbox = ({ checked }) => `<span class="task-check">${checked ? "☑" : "☐"}</span> `;
+
 /** A picture beside the file has no address here, so its name stands for it. */
 markdownRenderer.image = function (token) {
   if (/^(?:https?:|data:|\/api\/)/i.test(token.href)) return baseRenderer.image.call(this, token);

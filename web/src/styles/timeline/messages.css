@@ -126,6 +126,8 @@ html.light .code-block pre code {
 .code-block pre { padding: 12px 14px; font-size: 12.5px; line-height: 1.65; }
 /* Replies read as the page. */
 .markdown-body strong { font-weight: 600; }
+.markdown-body li:has(> .task-check, > p > .task-check) { list-style: none; }
+.markdown-body .task-check { display: inline-block; width: 1.25rem; margin-left: -1.25rem; color: var(--text-secondary); }
 .markdown-body li::marker { color: var(--text-muted); }
 .markdown-body code:not(pre code), .markdown-chunk code:not(pre code) {
   padding: 0.05em 0.4em; border-radius: 5px; background: var(--bg-card-secondary);

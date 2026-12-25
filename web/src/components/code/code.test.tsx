@@ -264,3 +264,9 @@ it("names a picture it has no address for", () => {
   expect(screen.getByText("Logo").tagName).toBe("EM");
   expect([...container.querySelectorAll("img")].map((image) => image.alt)).toEqual(["Web"]);
 });
+
+it("keeps the marks of a task list", () => {
+  render(<MarkdownContent content={"- [x] Read the folders\n- [ ] Add tests\n- plain"} />);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent?.replace(/\s+/g, " ").trim()))
+    .toEqual(["☑ Read the folders", "☐ Add tests", "plain"]);
+});
