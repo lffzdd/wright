@@ -33,6 +33,8 @@ import {
 
 /** Longer changes start folded: the answers should stay in view. */
 const CHANGE_ROWS = 40;
+/** Whether a change needs its own scrolling; a few lines simply show. */
+const isLong = (diff: string) => diff.split("\n").length > 8;
 
 export { DIGIT_ARM_MS, describeChoice, displayPath, quickChoice } from "./approvalChoices";
 
@@ -222,7 +224,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
-        {interaction.change?.diff && <div className="approval-change tool-card-body">
+        {interaction.change?.diff && <div className={`approval-change tool-card-body${isLong(interaction.change.diff) ? " long" : ""}`}>
           <DiffBody text={interaction.change.diff} path={shownTarget} limit={CHANGE_ROWS} />
         </div>}
         {interaction.change?.diff_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}

@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { applyEvent } from "../../reducer";
 import type { UiEvent, ViewState } from "../../types";
 import { Timeline } from "./Timeline";
+import { DiffBody } from "../cards/ToolBodies";
 import { toolCardFromTimeline, toolCardFromState } from "../cards/ToolCard";
 
 beforeAll(() => { Element.prototype.scrollTo = vi.fn(); });
@@ -505,10 +506,20 @@ describe("real timeline projection", () => {
     const diff = ["@@ -1,30 +1,30 @@", ...Array.from({ length: 30 }, (_, index) => `+line ${index}`)].join("\n");
     const { container } = render(toolCardFromState({ call_id: "e", name: "edit", phase: "succeeded", arguments: { file: "a.py" }, data: { diff, additions: 30, deletions: 0 } }));
     fireEvent.click(container.querySelector(".tool-card-head")!);
-    expect(container.querySelectorAll(".diff-add")).toHaveLength(15);
-    fireEvent.click(screen.getByRole("button", { name: "Show 15 more lines" }));
+    expect(container.querySelectorAll(".diff-add")).toHaveLength(16);
+    fireEvent.click(screen.getByRole("button", { name: "Show 14 more lines" }));
     expect(container.querySelectorAll(".diff-add")).toHaveLength(30);
     expect(screen.queryByRole("button", { name: /more lines/ })).toBeNull();
+  });
+
+  it("names a place in a diff only between its parts, and leaves out the empty column of a new file", () => {
+    const show = (diff: string) => {
+      const { container } = render(<DiffBody text={diff} />);
+      return [container.querySelector(".diff-body")!.className, [...container.querySelectorAll(".diff-meta")].map((row) => row.textContent)];
+    };
+    expect(show("@@ -0,0 +1 @@\n+new")).toEqual(["diff-body no-old", []]);
+    expect(show("@@ -1 +0,0 @@\n-gone")).toEqual(["diff-body no-new", []]);
+    expect(show("@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n-c\n+d")).toEqual(["diff-body", ["@@ -9 +9 @@"]]);
   });
 
   it("does not cap a diff that is only a few rows over", () => {

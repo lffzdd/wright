@@ -445,6 +445,7 @@ html[data-mono="system"] { --font-mono: ui-monospace, SFMono-Regular, Menlo, Con
 .app-viewport[data-code-wrap] .search-hit > * { min-width: 0; }
 .app-viewport[data-code-wrap] .tool-card-body .diff-body { width: auto; }
 .app-viewport[data-code-wrap] .tool-card-body .diff-body > div:not(.diff-meta) { grid-template-columns: 40px 40px 18px minmax(0, 1fr); }
+.app-viewport[data-code-wrap] .tool-card-body .diff-body:is(.no-old, .no-new) > div:not(.diff-meta) { grid-template-columns: 40px 18px minmax(0, 1fr); }
 .app-viewport[data-code-wrap] .tool-card-body .diff-text {
   white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
 }
