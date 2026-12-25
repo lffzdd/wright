@@ -111,25 +111,6 @@
 - 什么时候做：Windows 沙箱支持交互进程后；sourcekit-lsp 提供进程内开关，或有人用 Wright 写 Swift 时
 - 相关：`src/wright/infrastructure/language/catalog.py` 的 `cannot_run`、`src/wright/infrastructure/runtime/windows_sandbox.py`
 
-### `/init` 写 AGENTS.md 时会被出口检查拦一次
-- 现状：出口检查的 `rules_file_requested` 只看用户原话，认不出 `/init` 就是要求写规则文件。交互界面里多一次确认，`-p` 脚本模式里直接被拒
-- 为什么没做：出口检查属于记忆系统，由负责记忆的一方改
-- 什么时候做：下次改出口检查时，把以 `/init` 开头的消息算作用户要求
-- 相关：`src/wright/domain/policy/memory/egress.py`、`src/wright/resources/skills/init/SKILL.md`
-
-### 出口检查会拦下本机的 `git commit` 和测试命令
-
-- 现状：另一个项目的记忆里提到过“价格乘数量、折扣”，在当前项目里写同类代码时，`python3 -c` 测试和 `git commit` 都被当成“泄露其他项目的信息”。脚本模式里直接被拒，合并冲突解决完了却无法提交。这些命令只在本机生效，内容也来自当前项目自己的文件
-- 为什么没做：出口检查属于记忆系统，由负责记忆的一方改
-- 什么时候做：最优先。只应检查真的会把内容发出去的操作（推送、联网、发消息）；当前项目文件里已有的内容不算泄露
-- 相关：`src/wright/domain/policy/memory/egress.py`
-
-### 出口检查会把写 `/tmp` 的普通命令当成泄露隐私
-
-- 现状：`printf … > /tmp/x.txt && cargo run -- /tmp/x.txt` 被拦下，理由是某条记忆里出现过 `/tmp`。脚本模式里直接被拒，模型只能绕开。两个问题：`/tmp` 这样的常见路径不该算个人信息；只写本机文件的命令也没有把内容发到外面
-- 为什么没做：出口检查属于记忆系统，由负责记忆的一方改
-- 什么时候做：下次改出口检查时优先处理，它会拦住日常命令
-
 ## 插件
 
 ### Claude Code 钩子还有几种不支持

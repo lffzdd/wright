@@ -493,10 +493,15 @@ def normalize_markers(values: Iterable[object]) -> list[str]:
 
 
 _PLAIN_WORD = re.compile(r"[a-z]+")
+# Folders that every computer has, and the computer itself.
+_COMMON_PLACE = re.compile(
+    r"(?:/private)?/(?:tmp|var|var/tmp|etc|opt|dev|dev/null|bin|sbin|home|Users|root|usr(?:/local)?(?:/(?:bin|lib|share))?)/?"
+    r"|(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?/?"
+)
 
 
 def marker_is_distinctive(text: str) -> bool:
-    """Long enough, and not a plain lowercase word.
+    """Long enough, and neither a plain lowercase word nor a place every computer has.
 
     Words like ``write`` or ``shell`` turn up in any code, so as markers they
     would hold every edit. Names (capitals), handles, hosts, paths and numbers
@@ -506,7 +511,7 @@ def marker_is_distinctive(text: str) -> bool:
     if not norm:
         return False
     has_cjk = any("㐀" <= ch <= "鿿" for ch in norm)
-    if not has_cjk and _PLAIN_WORD.fullmatch(text.strip()):
+    if not has_cjk and (_PLAIN_WORD.fullmatch(text.strip()) or _COMMON_PLACE.fullmatch(text.strip())):
         return False
     return len(norm) >= (2 if has_cjk else 3)
 

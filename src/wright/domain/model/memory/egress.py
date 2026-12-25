@@ -8,8 +8,8 @@ Information levels (docs/architecture/memory.md):
 
 Sink levels:
 - ``E0`` local and private: replies, private memory, files outside any project.
-- ``E1`` the project working tree: likely to be committed.
-- ``E2`` visible to other people: commits, pushes, PRs, issues, shared rules.
+- ``E1`` the project working tree and its commits: still on this machine.
+- ``E2`` visible to other people: pushes, PRs, issues, shared rules.
 - ``E3`` third-party services: messages, form posts, search queries, URLs.
 """
 
@@ -44,6 +44,8 @@ class EgressHit:
     fact_id: str = ""
     space_id: str = ""
     summary: str = ""
+    # "commits" when it is in the commits a push would send, not in the call itself.
+    where: str = ""
 
     def to_dict(self) -> dict[str, str]:
         return {
@@ -53,7 +55,27 @@ class EgressHit:
             "fact_id": self.fact_id,
             "space_id": self.space_id,
             "summary": self.summary,
+            "where": self.where,
         }
+
+
+@dataclass(frozen=True)
+class Push:
+    """What one ``git push`` sends, as far as its text says."""
+
+    # As written, relative to where the command runs; empty for that folder.
+    folder: str = ""
+    # Revisions, or options of ``git log`` that name several.
+    revisions: tuple[str, ...] = ("HEAD",)
+    # The same command commits first, so files not committed yet may go along.
+    uncommitted: bool = False
+
+
+@dataclass(frozen=True)
+class UnpushedCommits:
+    messages: str
+    # Names of the changed files and the lines added to them.
+    files: str
 
 
 @dataclass(frozen=True)
@@ -77,5 +99,7 @@ __all__ = [
     "EgressRequest",
     "EgressVerdict",
     "InfoLevel",
+    "Push",
     "SinkLevel",
+    "UnpushedCommits",
 ]

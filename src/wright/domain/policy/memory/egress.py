@@ -5,8 +5,10 @@ these, and turns the verdict into "run", "ask the user" or "refuse".
 
 Rules (docs/architecture/memory.md, "规则"):
 - R1  credentials never reach E1-E3, approval or not.
-- R2  P1/P2 facts do not reach E1-E3 unless the user typed that content this turn.
-- R3  a repo space's P0 facts do not reach another repo's artifacts or E3.
+- R2  P1/P2 facts do not reach E2-E3 unless the user typed that content this turn.
+      E1 stays on this machine: a push is checked for all the commits it sends.
+- R3  what gives a repo space's P0 facts away (names, hosts) does not reach E2 from
+      another repo, and their wording does not reach E3.
 - R4  team rules files are written only when the user asked for it this turn.
 - R8  anything that cannot be decided is treated as a hit.
 """
@@ -16,7 +18,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from itertools import groupby
 from pathlib import PurePath
 from typing import Any
 
@@ -26,24 +29,31 @@ from ...model.memory import (
     EgressVerdict,
     Fact,
     InfoLevel,
+    Push,
     SinkLevel,
     space_type_of,
 )
+from ..permission.settings import certain_programs
 from .secrets import find_secrets
 from .write import marker_is_distinctive, normalize_for_match
 
 # --- sink classification -------------------------------------------------
 
-_GIT_OUTBOUND = re.compile(
-    r"\bgit\b(?:\s+-[-\w]+(?:[ =][^\s]+)?)*\s+(?:commit|push|tag|notes|send-email|request-pull|am)\b"
-)
-_FORGE = re.compile(r"(?:^|[\s;&|(])(?:gh|glab|hub|tea)\s+[a-z]")
+# Each pattern is matched where a program starts, so a commit message or a search
+# pattern that mentions ``curl`` or ``gh`` sends nothing.
+_GIT = r"git(?:\s+-[-\w]+(?:[ =][^\s]+)?)*\s+"
+_GIT_PUSH = re.compile(_GIT + r"push(?=\s|$)")
+_GIT_SEND = re.compile(_GIT + r"(?:push|send-email|request-pull)(?=\s|$)")
+_GIT_COMMIT = re.compile(_GIT + r"(?:commit|tag|notes|am|merge|cherry-pick|revert|rebase)(?=\s|$)")
+_FORGE = re.compile(r"(?:gh|glab|hub|tea)\s+[a-z]")
+# These only send their own arguments, as a search does.
+_FORGE_READ = re.compile(r"(?:gh|glab)\s+(?:[a-z-]+\s+(?:view|list|status|checks|diff|watch|checkout|clone|download)|status|search)(?=\s|$)")
 _PUBLISH = re.compile(
-    r"\b(?:npm|pnpm|yarn|bun)\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b|"
-    r"\bcargo\s+publish\b|\bgem\s+push\b|\bpoetry\s+publish\b|\buv\s+publish\b|\bhelm\s+push\b"
+    r"(?:npm|pnpm|yarn|bun)\s+publish\b|twine\s+upload\b|docker\s+push\b|"
+    r"cargo\s+publish\b|gem\s+push\b|poetry\s+publish\b|uv\s+publish\b|helm\s+push\b"
 )
 _NETWORK = re.compile(
-    r"(?:^|[\s;&|(])(?:curl|wget|xh|httpie|http|https|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|"
+    r"(?:curl|wget|xh|httpie|http|https|nc|ncat|telnet|ssh|scp|sftp|rsync|ftp|"
     r"mail|mailx|sendmail|mutt|aws|gcloud|az|gsutil|s3cmd|kubectl)(?=\s|$)"
 )
 _SHELL_FILE_WRITE = re.compile(r"(?<![<>&\d])>{1,2}(?![&>])|\btee\b|\bsed\s+(?:-[a-zA-Z]*i|--in-place)|<<-?\s*['\"]?\w+")
@@ -60,6 +70,8 @@ SHARED_RULE_FILES = frozenset({
 })
 _RULES_REQUEST = re.compile(
     r"agents\.md|claude\.md|gemini\.md|cursorrules|copilot-instructions|contributing|codeowners|"
+    # ``/init`` is the skill that writes the file.
+    r"\A\s*/init(?=\s|\Z)|"
     r"团队规范|项目规范|协作规范|规范文件|规则文件|\bteam (?:rule|convention|guideline)s?\b|\bproject rules?\b",
     re.IGNORECASE,
 )
@@ -74,17 +86,91 @@ class SinkClass:
 
 def classify_command(command: str) -> SinkClass:
     text = str(command or "")
-    if _GIT_OUTBOUND.search(text):
-        return SinkClass("E2", "git")
-    if _FORGE.search(text):
-        return SinkClass("E2", "forge")
-    if _PUBLISH.search(text):
-        return SinkClass("E2", "publish")
-    if _NETWORK.search(text):
-        return SinkClass("E3", "network command")
-    if _SHELL_FILE_WRITE.search(text):
-        return SinkClass("E1", "shell file write")
-    return SinkClass("E0")
+    best = SinkClass("E1", "shell file write") if _SHELL_FILE_WRITE.search(text) else SinkClass("E0")
+    for program in _programs(text):
+        if _GIT_SEND.match(program):
+            return SinkClass("E2", "git")
+        if _FORGE.match(program) and not _FORGE_READ.match(program):
+            return SinkClass("E2", "forge")
+        if _PUBLISH.match(program):
+            return SinkClass("E2", "publish")
+        if _FORGE_READ.match(program) or _NETWORK.match(program):
+            best = SinkClass("E3", "network command")
+        elif _GIT_COMMIT.match(program):
+            best = _higher(best, SinkClass("E1", "commit"))
+    return best
+
+
+_WORD_START = re.compile(r"(?:(?<=[\s;&|(`\"'])|\A)(?=\w)")
+
+
+def _programs(command: str) -> tuple[str, ...]:
+    """The commands a shell line runs, each as text that starts with its program.
+
+    A line that cannot be read may run a program at any of its words.
+    """
+    return certain_programs(command) or tuple(command[match.start():] for match in _WORD_START.finditer(command))
+
+
+_PUSH_VALUE_OPTIONS = frozenset({"-o", "--push-option", "--repo", "--receive-pack", "--exec"})
+
+
+def pushes_of(command: str) -> tuple[Push, ...]:
+    """Every ``git push`` in a shell line, with the folder and branches it names."""
+    found: list[Push] = []
+    folder = ""
+    previous: str | None = None
+    commits = False
+    # A program comes in several spellings, and most of them are the same.
+    for program, _ in groupby(program.strip() for program in _programs(command)):
+        if program.startswith("cd "):
+            folder = str(PurePath(folder, program[3:].strip()))
+        commits = commits or _GIT_COMMIT.match(program) is not None
+        match = _GIT_PUSH.match(program)
+        if match is None:
+            continue
+        # The first spelling still has the options of git, the next one repeats it without.
+        arguments = program[match.end():].strip()
+        options = re.findall(r"\s-C\s+(\S+)", match.group())
+        if not options and arguments == previous:
+            continue
+        previous = arguments
+        revisions = _pushed_revisions(arguments.split())
+        if revisions:
+            found.append(Push(str(PurePath(folder, *options)) if folder or options else "", revisions, commits))
+    return tuple(dict.fromkeys(found))
+
+
+def _pushed_revisions(words: Sequence[str]) -> tuple[str, ...]:
+    """What a push sends: nothing when it only deletes branches."""
+    operands: list[str] = []
+    everything: list[str] = []
+    skip = False
+    for word in words:
+        if skip:
+            skip = False
+        elif word in ("-d", "--delete"):
+            return ()
+        elif word in ("--all", "--branches"):
+            everything.append("--branches")
+        elif word == "--mirror":
+            everything.append("--all")
+        elif word == "--tags":
+            everything.append("--tags")
+        elif word.startswith("-"):
+            skip = word in _PUSH_VALUE_OPTIONS
+        else:
+            operands.append(word)
+    if everything:
+        return tuple(everything)
+    names = [word for word in operands[1:] if word != "tag"]
+    if not names:
+        return ("HEAD",)
+    sources = [name.removeprefix("+").partition(":")[0] for name in names]
+    # A name that only the shell knows is most likely the branch that is checked out.
+    return tuple(dict.fromkeys(
+        source if re.fullmatch(r"[\w./@~^-]+", source) else "HEAD" for source in sources if source
+    ))
 
 
 def classify_sink(
@@ -99,6 +185,8 @@ def classify_sink(
     best = SinkClass("E0")
     if "shell" in ops:
         best = _higher(best, classify_command(command))
+    if "publish" in ops:
+        return SinkClass("E2", "publish")
     if "file_write" in ops:
         shared = next((path for path in write_paths if PurePath(path).name.casefold() in SHARED_RULE_FILES), "")
         if shared:
@@ -201,6 +289,15 @@ def protected_items(facts: Iterable[Fact], *, current_space_id: str) -> list[Pro
     return items
 
 
+def without_foreign_wording(items: Iterable[ProtectedItem]) -> list[ProtectedItem]:
+    """Items for text that other people see but that is about this project.
+
+    Two projects may well describe the same price rule in the same words. Only
+    what is distinctive, such as a host or a code name, gives the other one away.
+    """
+    return [replace(item, content="") if item.level == "foreign_project" else item for item in items]
+
+
 def _is_foreign_repo(space_id: str, current_space_id: str) -> bool:
     try:
         return space_type_of(space_id) == "repo" and space_id != current_space_id
@@ -235,32 +332,38 @@ def scan(
     norm_text = normalize_for_match(text)
     if not norm_text:
         return hits
+    folded = text.casefold()
     user_joined = "\n".join(user_texts)
+    norm_user = normalize_for_match(user_joined)
     text_tokens = _tokens(text)
     user_tokens = _tokens(user_joined)
     text_runs = _runs(text_tokens)
     user_runs = _runs(user_tokens)
+    text_joined = _joined(text_tokens)
+    user_words = _joined(user_tokens)
     for item in items:
-        hit = _marker_hit(item, text, norm_text, user_joined) or _content_hit(
-            item, text_runs, user_runs, _joined(text_tokens), _joined(user_tokens),
+        hit = _marker_hit(item, text, folded, norm_text, user_joined, norm_user) or _content_hit(
+            item, text_runs, user_runs, text_joined, user_words,
         )
         if hit is not None:
             hits.append(hit)
     return hits
 
 
-def _marker_hit(item: ProtectedItem, text: str, norm_text: str, user_text: str) -> EgressHit | None:
+def _marker_hit(
+    item: ProtectedItem, text: str, folded: str, norm_text: str, user_text: str, norm_user: str,
+) -> EgressHit | None:
     for marker in item.markers:
         # Facts saved before markers were checked may still carry plain words.
         if not marker_is_distinctive(marker):
             continue
-        if not _marker_in(marker, text, norm_text) or (user_text and _marker_in(marker, user_text, normalize_for_match(user_text))):
+        if not _marker_in(marker, text, folded, norm_text) or _marker_in(marker, user_text, user_text.casefold(), norm_user):
             continue
         return EgressHit(item.level, "marker", marker, item.fact_id, item.space_id, item.summary)
     return None
 
 
-def _marker_in(marker: str, text: str, norm_text: str) -> bool:
+def _marker_in(marker: str, text: str, folded: str, norm_text: str) -> bool:
     """CJK markers match as normalized substrings. Latin ones match whole words,
     case-sensitively when the marker has capitals, so a person called "Ray"
     does not match ``import ray``."""
@@ -269,6 +372,8 @@ def _marker_in(marker: str, text: str, norm_text: str) -> bool:
         return False
     if any("\u3400" <= ch <= "\u9fff" for ch in key):
         return key in norm_text
+    if marker.strip().casefold() not in folded:
+        return False  # looking for whole words is slow in a long text
     flags = 0 if any(ch.isupper() for ch in marker) else re.IGNORECASE
     pattern = r"(?<![\w.-])" + re.escape(marker.strip()) + r"(?![\w-])"
     return re.search(pattern, text, flags) is not None
@@ -359,7 +464,8 @@ def describe_verdict(verdict: EgressVerdict) -> str:
             "check_failed": "the egress check failed, so this call is held",
             "judge_unavailable": "the paraphrase check could not run, so this call is held",
         }.get(hit.reason, f'"{hit.snippet}"')
-        lines.append(f"- {label}: {detail}{source}")
+        place = " in the commits to be pushed" if hit.where == "commits" else ""
+        lines.append(f"- {label}: {detail}{place}{source}")
     return "\n".join(lines)
 
 
@@ -374,6 +480,8 @@ __all__ = [
     "describe_verdict",
     "outbound_text",
     "protected_items",
+    "pushes_of",
     "rules_file_requested",
     "scan",
+    "without_foreign_wording",
 ]
