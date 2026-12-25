@@ -106,7 +106,7 @@ def test_an_approval_or_answer_given_in_one_tab_settles_the_other(stack, console
     console.new_task()
     stack.script([
         {"content": "Asking.", "tool_calls": [tool_call("k1", "ask_user", {"question": "Which colour?", "options": ["red", "blue"]})]},
-        {"content": "Reading.", "tool_calls": [tool_call("k2", "read", {"file": "/etc/hosts"})]},
+        {"content": "Writing.", "tool_calls": [tool_call("k2", "write", {"file": "settled.txt", "content": "blue\n"})]},
         {"content": "Both settled", "hold": "answers"},
     ])
     console.send("ask me things", wait_ms=0)
@@ -115,9 +115,9 @@ def test_an_approval_or_answer_given_in_one_tab_settles_the_other(stack, console
     _assert_same(console.page, other)
     other.get_by_role("button", name="blue").click()
 
-    _wait_text(console.page, "Outside this project")
+    _wait_text(console.page, "settled.txt")
     assert console.page.locator(".ask-card").count() == 0
-    _open(stack, other, "Outside this project")
+    _open(stack, other, "settled.txt")
     _assert_same(console.page, other)
     other.get_by_role("button", name="Allow Once").first.click()
 
@@ -136,7 +136,7 @@ def test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done(stack, conso
         {"when": "delegate this", "content": "Delegating.", "tool_calls": [
             tool_call("s1", "spawn_agent", {"task": "CHILD looks around", "title": "Child"})]},
         {"when": "CHILD", "content": "Two at once.", "tool_calls": [
-            tool_call("c1", "read", {"file": "hello.txt"}), tool_call("c2", "shell", {"command": "sleep 1"})]},
+            tool_call("c1", "read", {"file": "hello.txt"}), tool_call("c2", "shell", {"command": "python3 -c 'import time; time.sleep(1)'"})]},
         {"when": "CHILD", "content": "Child result"},
         {"when": "delegate this", "content": "All done"},
     ])
