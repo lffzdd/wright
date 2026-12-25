@@ -1,9 +1,10 @@
-import { ArrowBendDownLeft, ArrowUUpLeft, At, GitDiff, X } from "@phosphor-icons/react";
+import { ArrowBendDownLeft, ArrowUUpLeft, At, Code, GitDiff, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { CodeView } from "../code/CodeView";
 import { useCodeWrap } from "../code/codeWrap";
 import { languageForPath } from "../code/highlight";
+import { isMarkdown, MarkdownFile } from "./MarkdownFile";
 import { toolSummary, treeLetter, usageCallId, type AccessedFile } from "./filesModel";
 
 /** Lines past this are cut from the preview to keep the panel responsive. */
@@ -11,26 +12,33 @@ const PREVIEW_LINES = 4000;
 
 type Preview = { text?: string; binary?: boolean; error?: string };
 
-/** The file view's own wrap switch, remembered; until it is used the view follows the setting. */
+/** The file view's own switches, remembered; until the wrap one is used the view follows the setting. */
 const WRAP_KEY = "wright.files.wrap";
-const readWrap = () => {
-  try {
-    const value = localStorage.getItem(WRAP_KEY);
-    return value === null ? undefined : value === "1";
-  } catch { return undefined; }
-};
-const writeWrap = (value: boolean) => {
-  try { localStorage.setItem(WRAP_KEY, value ? "1" : "0"); } catch { /* storage unavailable */ }
-};
+const SOURCE_KEY = "wright.files.markdown_source";
 
-function PreviewBody({ path, preview, focusLine, wrap }: {
-  path: string; preview: Preview; focusLine?: number; wrap: boolean;
+function useStoredSwitch(key: string) {
+  const [value, setValue] = useState<boolean | undefined>(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      return stored === null ? undefined : stored === "1";
+    } catch { return undefined; }
+  });
+  const set = (next: boolean) => {
+    setValue(next);
+    try { localStorage.setItem(key, next ? "1" : "0"); } catch { /* storage unavailable */ }
+  };
+  return [value, set] as const;
+}
+
+function PreviewBody({ path, preview, focusLine, wrap, asDocument }: {
+  path: string; preview: Preview; focusLine?: number; wrap: boolean; asDocument: boolean;
 }) {
   const tr = useT();
   if (preview.error) return <p className="form-error" role="alert">{preview.error}</p>;
   if (preview.text === undefined) return <p className="hint" role="status">{tr("web.inspector_loading")}</p>;
   if (preview.binary) return <p className="hint">{tr("web.binary_file")}</p>;
   if (!preview.text) return <p className="empty-small">{tr("web.empty_file")}</p>;
+  if (asDocument) return <MarkdownFile text={preview.text} label={path} />;
   const lines = preview.text.replace(/\n$/, "").split("\n");
   const shown = lines.slice(0, PREVIEW_LINES);
   return <>
@@ -63,9 +71,12 @@ export function FilePreview({
   const [preview, setPreview] = useState<Preview & { path: string }>({ path });
   const ref = useRef<HTMLElement>(null);
   const setting = useCodeWrap();
-  const [ownWrap, setOwnWrap] = useState(readWrap);
+  const [ownWrap, setWrap] = useStoredSwitch(WRAP_KEY);
   const wrap = ownWrap ?? setting;
-  const toggleWrap = () => { setOwnWrap(!wrap); writeWrap(!wrap); };
+  const [source = false, setSource] = useStoredSwitch(SOURCE_KEY);
+  const markdown = isMarkdown(path);
+  // A line to go to only exists in the source.
+  const asDocument = markdown && !source && focusLine === undefined;
   useEffect(() => {
     let current = true;
     setPreview({ path });
@@ -94,11 +105,16 @@ export function FilePreview({
         aria-label={tr("web.files.view_diff")} title={tr("web.files.view_diff")}><GitDiff size={14} /></button>}
       {onReference && <button type="button" className="icon-button" onClick={() => onReference(path)}
         aria-label={tr("web.cite")} title={tr("web.cite")}><At size={14} aria-hidden="true" /></button>}
-      <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={toggleWrap} aria-pressed={wrap}
-        aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}><ArrowBendDownLeft size={14} aria-hidden="true" /></button>
+      {markdown && focusLine === undefined && <button type="button" className={`icon-button sm${source ? " on" : ""}`}
+        onClick={() => setSource(!source)} aria-pressed={source} aria-label={tr("web.files.source")}
+        title={tr("web.files.source")}><Code size={14} aria-hidden="true" /></button>}
+      {!asDocument && <button type="button" className={`icon-button sm${wrap ? " on" : ""}`} onClick={() => setWrap(!wrap)}
+        aria-pressed={wrap} aria-label={tr("web.code.wrap")} title={tr("web.code.wrap")}>
+        <ArrowBendDownLeft size={14} aria-hidden="true" /></button>}
       <button type="button" className="icon-button sm" onClick={onClose} aria-label={tr("web.files.close_file")}
         title={tr("web.files.close_file")}><X size={14} aria-hidden="true" /></button>
     </div>
-    <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} wrap={wrap} />
+    <PreviewBody path={path} preview={preview.path === path ? preview : {}} focusLine={focusLine} wrap={wrap}
+      asDocument={asDocument} />
   </section>;
 }

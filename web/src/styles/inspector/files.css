@@ -124,6 +124,9 @@
 #inspector-panel-files.inspector-body:has(.files-preview),
 .inspector .inspector-body.in-body:has(.files-preview) { display: flex; flex-direction: column; overflow: hidden; }
 .files-preview .file-view-code { flex: 1; min-height: 0; overflow: auto; }
+.files-preview .file-document {
+  flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 24px; font-size: var(--text-sm); line-height: var(--leading-body);
+}
 .files-preview .cv-body { padding: 10px 0 20px; }
 .files-preview .cv-src { padding: 0 14px; }
 

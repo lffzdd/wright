@@ -258,3 +258,9 @@ it("opens web links beside the console, while other links stay in it", () => {
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   expect(screen.getByRole("link", { name: "part" }).getAttribute("target")).toBeNull();
 });
+
+it("names a picture it has no address for", () => {
+  const { container } = render(<MarkdownContent content={"![Logo](img/a.png) ![](b.png) ![Web](https://example.com/a.png)"} />);
+  expect(screen.getByText("Logo").tagName).toBe("EM");
+  expect([...container.querySelectorAll("img")].map((image) => image.alt)).toEqual(["Web"]);
+});

@@ -4,6 +4,7 @@ import { api } from "../../api";
 import { setLocale } from "../../i18n";
 import type { ViewState } from "../../types";
 import { Inspector } from "./Inspector";
+import { documentText } from "./MarkdownFile";
 
 // Each test gets its own session id: expanded folders are remembered per session.
 let sid = "a";
@@ -380,5 +381,29 @@ describe("Files panel readability", () => {
     await waitFor(() => expect(head.textContent).toMatch(/1 changed/));
     // Tree rows already color M and A; the legend only took header room.
     expect(head.querySelector(".c-amber, .c-green")).toBeNull();
+  });
+});
+
+describe("Markdown files", () => {
+  const openReadme = async () => {
+    vi.spyOn(api, "file").mockResolvedValue({ content: "# Shop\n\nOne line\nand the next." } as never);
+    await openFiles();
+    fireEvent.click(screen.getByRole("treeitem", { name: /README.md/ }));
+  };
+
+  it("read as documents, with the source one click away and remembered", async () => {
+    await openReadme();
+    expect(await screen.findByRole("heading", { name: "Shop" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show source" }));
+    expect(screen.queryByRole("heading", { name: "Shop" })).toBeNull();
+    expect(document.querySelector(".file-view-code")?.textContent).toContain("# Shop");
+    cleanup();
+    await openReadme();
+    expect((await screen.findByRole("button", { name: "Show source" })).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keep their front matter apart", () => {
+    expect(documentText("---\nname: pr\n---\nBody")).toBe("```yaml\nname: pr\n```\n\nBody");
+    expect(documentText("Body\n\n---\n\nMore")).toBe("Body\n\n---\n\nMore");
   });
 });

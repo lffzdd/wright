@@ -33,6 +33,12 @@ markdownRenderer.codespan = function (token) {
   );
 };
 
+/** A picture beside the file has no address here, so its name stands for it. */
+markdownRenderer.image = function (token) {
+  if (/^(?:https?:|data:|\/api\/)/i.test(token.href)) return baseRenderer.image.call(this, token);
+  return token.text ? `<em>${escapeAttr(token.text)}</em>` : "";
+};
+
 /** A web address opens beside the console: following it here would leave the conversation. */
 markdownRenderer.link = function (token) {
   const html = baseRenderer.link.call(this, token);
@@ -51,25 +57,27 @@ function sanitizeHtml(html: string): string {
   });
 }
 
-function parseBlockHtml(raw: string): string {
-  const cached = htmlCache.get(raw);
+function parseBlockHtml(raw: string, breaks: boolean): string {
+  const key = breaks ? raw : `document\n${raw}`;
+  const cached = htmlCache.get(key);
   if (cached !== undefined) {
-    htmlCache.delete(raw);
-    htmlCache.set(raw, cached);
+    htmlCache.delete(key);
+    htmlCache.set(key, cached);
     return cached;
   }
   const html = sanitizeHtml(
-    marked.parse(raw, { async: false, gfm: true, breaks: true, renderer: markdownRenderer }) as string,
+    marked.parse(raw, { async: false, gfm: true, breaks, renderer: markdownRenderer }) as string,
   );
   if (htmlCache.size >= HTML_CACHE_LIMIT) {
     const oldest = htmlCache.keys().next().value;
     if (oldest !== undefined) htmlCache.delete(oldest);
   }
-  htmlCache.set(raw, html);
+  htmlCache.set(key, html);
   return html;
 }
 
-export function markdownChunks(content: string): MarkdownChunk[] {
+/** `breaks` keeps the line ends of a chat message; a file wraps its own lines at some width instead. */
+export function markdownChunks(content: string, breaks = true): MarkdownChunk[] {
   if (!content) return [];
   try {
     const tokens = marked.lexer(content);
@@ -80,7 +88,7 @@ export function markdownChunks(content: string): MarkdownChunk[] {
       let buffer = "";
       const flush = () => {
         if (!buffer) return;
-        const html = parseBlockHtml(buffer);
+        const html = parseBlockHtml(buffer, breaks);
         if (html) result.push({ type: "html", html });
         buffer = "";
       };
@@ -100,7 +108,7 @@ export function markdownChunks(content: string): MarkdownChunk[] {
       if (token.type === "code") {
         result.push({ type: "code", lang: token.lang, text: token.text });
       } else if (token.type !== "space") {
-        const html = parseBlockHtml(token.raw);
+        const html = parseBlockHtml(token.raw, breaks);
         if (html) result.push({ type: "html", html });
       }
     }
@@ -235,8 +243,10 @@ const HtmlChunk = memo(function HtmlChunk({ html }: { html: string }) {
   );
 });
 
-export const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
-  const chunks = useMemo(() => markdownChunks(content), [content]);
+export const MarkdownContent = memo(function MarkdownContent({ content, breaks = true }: {
+  content: string; breaks?: boolean;
+}) {
+  const chunks = useMemo(() => markdownChunks(content, breaks), [content, breaks]);
   const openFile = useOpenFile();
 
   if (!content) return null;
