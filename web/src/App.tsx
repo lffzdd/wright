@@ -4,11 +4,12 @@ import { CodeWrapContext } from "./components/code/codeWrap";
 import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
-import { consoleSettings } from "./app/consoleSettings";
+import { consoleSettings, useDocumentStyle } from "./app/consoleSettings";
 import {
   Inspector, MemoryPage, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
 } from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
+import { useDefaultModel } from "./app/useDefaultModel";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
@@ -94,12 +95,9 @@ export default function App() {
   const { sessions, selected, browsing, refreshSessions } = list;
   usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
+  const defaultModel = useDefaultModel(project, settingsView);
   const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
-  useEffect(() => {
-    document.documentElement.dataset.accent = ui.accent;
-    document.documentElement.dataset.mono = ui.monoFont;
-    document.documentElement.toggleAttribute("data-calm", ui.reducedMotion);
-  }, [ui.accent, ui.monoFont, ui.reducedMotion]);
+  useDocumentStyle(ui);
   useConsoleNotifications(sessions, ui.notifications, ui.approvalSound);
   const serverLatency = useServerLatency(booted);
   const selectedProjectId = String(workspaceId.current || project?.project_id || "");
@@ -220,7 +218,7 @@ export default function App() {
     workLabel={selectedWorkspace?.root ?? (typeof project?.project_root === "string" ? project.project_root : "")}
     composer={{
       sendWithModifier: ui.sendWithModifier, projectId: projectKey() || null, models,
-      currentModel: drafts.draftPolicy.model || String(project?.default_model ?? ""),
+      currentModel: drafts.draftPolicy.model || defaultModel,
       modelOverview: settingsView?.models, onManageModels: () => openSettings("models"),
       onModel: (model) => drafts.chooseDraftPolicy({ model }),
       interactionMode: drafts.draftPolicy.interaction_mode, permissionMode: drafts.draftPolicy.permission_mode,

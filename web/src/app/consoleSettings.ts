@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { readShortcuts } from "./shortcuts";
 import type { RuntimeSettingsView } from "../types";
 
@@ -16,4 +17,13 @@ export function consoleSettings(view: RuntimeSettingsView | null) {
     shortcuts: readShortcuts(values.get("ui.shortcuts")),
     codeWrap: values.get("ui.code_wrap") === true,
   };
+}
+
+/** The accent, code font and reduced motion reach the stylesheets as attributes of the document. */
+export function useDocumentStyle({ accent, monoFont, reducedMotion }: ReturnType<typeof consoleSettings>) {
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    document.documentElement.dataset.mono = monoFont;
+    document.documentElement.toggleAttribute("data-calm", reducedMotion);
+  }, [accent, monoFont, reducedMotion]);
 }
