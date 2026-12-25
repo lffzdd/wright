@@ -1422,6 +1422,13 @@ class SessionService:
         """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
         return self._is_idle() and not self.unfinished_commands()
 
+    def may_be_woken(self) -> bool:
+        """Whether something besides messages can start a turn, just after the session looks finished."""
+        state = self.runtime.session_state
+        tree = getattr(getattr(state, "control_plane", None), "tree", None)
+        lifecycle = getattr(self.runtime, "lifecycle", None)
+        return bool(state.list_commands() or (callable(tree) and tree()) or getattr(lifecycle, "loaded_hooks", ()))
+
     def waits_only_for_commands(self) -> bool:
         """Nothing but commands in the background can still bring this session a turn."""
         return self._is_idle() and bool(self.unfinished_commands())

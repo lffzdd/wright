@@ -612,3 +612,12 @@ def test_a_plan_comes_with_the_command_that_carries_it_out(once):
         assert re.search(r"wright --resume \w+ --permission-mode acceptEdits -p 'Go ahead'", err)
     _code, _out, err, _model = once("-p", "hello", replies=[response(content="hi")])
     assert "--resume" not in err
+
+
+@pytest.mark.parametrize("woken", [False, True])
+def test_a_run_waits_for_a_follow_up_only_when_one_can_come(monkeypatch, woken):
+    now = [0.0]
+    monkeypatch.setattr(oneshot, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)))
+    service = SimpleNamespace(is_finished=lambda: now[0] >= 1, waits_only_for_commands=lambda: False, may_be_woken=lambda: woken)
+    assert oneshot._wait(service, 5) == []
+    assert now[0] >= 1 + oneshot._SETTLE_SECONDS if woken else now[0] < 1.1

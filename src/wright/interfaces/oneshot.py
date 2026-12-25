@@ -43,7 +43,7 @@ from .session_operations import session_operations
 from .start_permissions import start_permissions
 
 EXIT_OK, EXIT_FAILED, EXIT_INTERRUPTED = 0, 1, 130
-_POLL_SECONDS = 0.05
+_POLL_SECONDS = 0.02
 # What becomes of a message. "unknown" is a turn whose process stopped.
 _ENDED = frozenset({"completed", "failed", "cancelled", "unknown"})
 # A finished background task queues its follow-up turn just after it ends.
@@ -449,7 +449,7 @@ def _wait(service: Any, background_seconds: float) -> list[str]:
     with every turn, so work the agent follows up on is not cut off.
     """
     idle_since = commands_since = None
-    while idle_since is None or time.monotonic() - idle_since < _SETTLE_SECONDS:
+    while idle_since is None or (time.monotonic() - idle_since < _SETTLE_SECONDS and service.may_be_woken()):
         time.sleep(_POLL_SECONDS)
         if not service.is_finished():
             idle_since = None
