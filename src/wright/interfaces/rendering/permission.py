@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from typing import Any
 
@@ -18,9 +19,22 @@ def choice_text(choice: dict[str, Any]) -> tuple[str, str, str]:
     choice_id = str(choice.get("id") or "")
     label = present(f"permission.choice.{choice_id}", fallback=str(choice.get("label") or choice_id))
     scope_code = {"allow_once": "permission.scope.once", "deny": "permission.scope.none"}.get(choice_id, "")
-    scope = present(scope_code, fallback=str(choice.get("scope") or ""))
+    scope = _program_scope(choice) or present(scope_code, fallback=str(choice.get("scope") or ""))
     lifetime = present(f"permission.lifetime.{choice.get('lifetime', 'once')}", fallback=str(choice.get("persistence") or ""))
     return label, scope, lifetime
+
+
+def _program_scope(choice: dict[str, Any]) -> str:
+    """The exact program a rule is bound to, and what it covers besides."""
+    resource = choice.get("resource") or {}
+    if choice.get("resource_kind") != "command" or not resource.get("argv") or resource.get("programs"):
+        return ""
+    match = "prefix" if resource.get("command_match") == "argv_prefix" else "program"
+    place = "host" if resource.get("execution_mode") == "host" else "sandbox"
+    return t(
+        "permission.scope.command", command=shlex.join(str(part) for part in resource["argv"]),
+        match=t(f"permission.scope.command.{match}"), place=t(f"permission.scope.command.{place}"),
+    )
 
 
 def answer_text(choice: dict[str, Any], cwd: str = "") -> str:
