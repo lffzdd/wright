@@ -113,7 +113,7 @@ html.light .code-block pre code {
   border-radius: var(--radius-sm);
   font: 0.88em var(--font-mono);
 }
-.markdown-body { color: var(--text); }
+.markdown-body { color: var(--text); overflow-wrap: anywhere; }
 .markdown-body ul, .markdown-body ol { margin: 0 0 8px; padding-left: 1.25rem; }
 .markdown-body blockquote {
   margin: 0 0 8px;
