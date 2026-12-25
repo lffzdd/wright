@@ -125,7 +125,7 @@
 
 /* ── Top bar ──────────────────────────────────────────────────────────────── */
 .topbar { border-bottom-color: var(--border-subtle); }
-.conversation-head.topbar { height: 52px; flex-basis: 52px; padding: 0 10px; gap: 8px; background: var(--bg); justify-content: flex-start; }
+.conversation-head.topbar { height: var(--head-height); flex-basis: var(--head-height); padding: 0 10px; gap: 8px; background: var(--bg); justify-content: flex-start; }
 
 /* ── .branch-pill ── */
 .branch-pill { background: var(--hover); border-color: transparent; font-family: var(--font-mono); }

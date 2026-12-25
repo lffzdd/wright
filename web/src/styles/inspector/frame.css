@@ -14,7 +14,7 @@ html.light .diff-viewer {
   position: relative; overflow: hidden; container-type: inline-size; container-name: inspector; transition: width .28s var(--ease), flex-basis .28s var(--ease), transform .28s var(--ease), opacity .28s var(--ease);
 }
 @media (max-width: 1024px) {
-  .inspector { position: fixed; top: 38px; bottom: 0; z-index: 25; }
+  .inspector { position: fixed; top: var(--head-height); bottom: 0; z-index: 25; }
   .inspector, .inspector.is-closed { right: 0; width: min(max(var(--inspector-width, 440px), 420px), 92vw); flex-basis: auto; transform: translateX(105%); opacity: 1; }
 
 }
@@ -134,7 +134,7 @@ body.inspector-resizing * {
 
 .inspector-backdrop { display: none; }
 @media (max-width: 1024px) {
-  .inspector-backdrop { display: block; position: fixed; inset: 38px 0 0; background: var(--backdrop-soft); border: 0; z-index: 24; animation: fade-in 200ms var(--ease-out); }
+  .inspector-backdrop { display: block; position: fixed; inset: var(--head-height) 0 0; background: var(--backdrop-soft); border: 0; z-index: 24; animation: fade-in 200ms var(--ease-out); }
   .inspector.narrow-open { transition: transform 240ms var(--ease-out), visibility 0s; transform: none; }
 
 }
