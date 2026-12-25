@@ -83,13 +83,13 @@ export function PluginsCard({ plugins, onChanged }: { plugins: PluginsState; onC
   const changeSource = (value: string) => { setSource(value); setNames([]); setName(""); };
 
   return <div className="mcp-card">
-    <p className="hint">{tr("web.plugins.intro")}</p>
     <div className="mcp-toolbar">
-      <div className="mcp-copy-status" role="status">{notice}</div>
+      <p className="hint">{tr("web.plugins.intro")}</p>
       <button type="button" className="button sbtn" disabled={adding || Boolean(question)} onClick={() => { setNotice(""); setAdding(true); }}>
         <Icon name="plus" size={14} />{tr("web.plugins.add")}
       </button>
     </div>
+    <div className="mcp-copy-status" role="status">{notice}</div>
     {adding && !question && <form className="mcp-form" onSubmit={submit}>
       <Field label={tr("web.plugins.source")}>
         <input className="mono-input" value={source} spellCheck={false} autoFocus disabled={Boolean(busy)}

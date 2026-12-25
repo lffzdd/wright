@@ -45,18 +45,18 @@ export function McpCard({ mcp, hasProject, live }: {
     if (saved) setAutoCheck((prev) => ({ ...saved, nonce: (prev?.nonce ?? 0) + 1 }));
   };
   return <div className="mcp-card">
-    <p className="hint">{tr("web.mcp.intro")}</p>
+    <div className="mcp-toolbar">
+      <p className="hint">{tr("web.mcp.intro")}</p>
+      <button type="button" className="button sbtn" disabled={editing !== null} onClick={() => setEditing("new")}>
+        <Icon name="plus" size={14} />{tr("web.mcp.add")}
+      </button>
+    </div>
     {Object.values(view.files).map((file) => file?.error && <div key={file.path} className="settings-problem" role="alert">
       <code>{file.path}</code>
       <div>{file.error}</div>
     </div>)}
-    <div className="mcp-toolbar">
-      <div className="mcp-copy-status" role="status">
-        {copyNotice && tr(copyNotice === "ok" ? "web.copied" : "web.mcp.copy_failed")}
-      </div>
-      <button type="button" className="button sbtn" disabled={editing !== null} onClick={() => setEditing("new")}>
-        <Icon name="plus" size={14} />{tr("web.mcp.add")}
-      </button>
+    <div className="mcp-copy-status" role="status">
+      {copyNotice && tr(copyNotice === "ok" ? "web.copied" : "web.mcp.copy_failed")}
     </div>
     {editing && <McpForm key={editing === "new" ? "new" : `${editing.scope}-${editing.name}`}
       server={editing === "new" ? null : editing} hasProject={hasProject} mcp={mcp} onDone={doneEditing} />}
