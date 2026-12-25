@@ -170,6 +170,25 @@ describe("context categories", () => {
     await waitFor(() => expect(document.querySelector('[data-anchor="m2:call:c1"] .ctx-content pre')?.textContent).toBe("3 passed"));
   });
 
+  it("tells apart the parts of the system prompt that others stand between, and opens them one by one", async () => {
+    const items = [
+      { id: "system:role", key: "system_role", label: "role", tokens: 15, seq: 0, category: "system_prompt", content: "You code." },
+      { id: "skills", label: "skills", tokens: 8, seq: 1, category: "skills", content: "review" },
+      { id: "system:rules", key: "system_rules", label: "rules", tokens: 9, seq: 2, category: "system_prompt", content: "Be brief." },
+    ];
+    const loadRequest = vi.fn().mockResolvedValue({ source: "next", has_last: false, items, tokens: 32, limit: 128000, turns: [] });
+    render(<ContextPanel breakdown={{ ...grouped, preview: true }} usage={usage()} historyOnly={false}
+      loadDetail={vi.fn()} loadRequest={loadRequest} />);
+    fireEvent.click(screen.getByRole("button", { name: /View full request/ }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog.querySelectorAll(".ctx-request-toc-label")).toHaveLength(3));
+    expect([...dialog.querySelectorAll(".ctx-request-toc-label")].map((item) => item.textContent))
+      .toEqual(["System prompt", "Skills", "System prompt · General rules"]);
+    fireEvent.click(dialog.querySelectorAll(".ctx-group-head")[2]);
+    expect([...dialog.querySelectorAll(".ctx-group-head")].map((head) => head.getAttribute("aria-expanded")))
+      .toEqual(["false", "false", "true"]);
+  });
+
   it("keeps what every request carries folded until asked", () => {
     render(<ContextPanel breakdown={grouped} usage={usage()} historyOnly={false} />);
     expect(screen.queryByRole("button", { name: /^Tools/ })).toBeNull();

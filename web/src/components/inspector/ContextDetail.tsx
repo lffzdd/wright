@@ -184,6 +184,12 @@ function itemDetail(item: ContextItem, count: number, tr: ReturnType<typeof useT
   return item.detail ?? "";
 }
 
+/** The item's name in the interface language, where it has one. */
+export function itemName(item: ContextItem, tr: ReturnType<typeof useT>): string {
+  const keyed = item.key ? tr(`web.context_item.${item.key}`) : "";
+  return keyed && keyed !== `web.context_item.${item.key}` ? keyed : item.label;
+}
+
 export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, onLocate, anchor, highlight }: {
   item: ContextItem;
   open: boolean;
@@ -200,8 +206,7 @@ export function ItemRow({ item, open, onToggle, categoryLabel, onConversation, o
   highlight?: string;
 }) {
   const tr = useT();
-  const keyed = item.key ? tr(`web.context_item.${item.key}`) : "";
-  const name = keyed && keyed !== `web.context_item.${item.key}` ? keyed : item.label;
+  const name = itemName(item, tr);
   const count = item.count ?? 0;
   const detail = itemDetail(item, count, tr);
   const inRow = highlight ? [name, detail].some((value) => value.toLowerCase().includes(highlight)) : true;

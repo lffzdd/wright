@@ -5,9 +5,12 @@ import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
 import { markRevealed } from "../ui/revealMark";
-import { type ConversationJump, exact, ItemRow, Shade } from "./ContextDetail";
+import { type ConversationJump, exact, itemName, ItemRow, Shade } from "./ContextDetail";
 
-type Section = { key: string; title: string; category?: string; turn?: number; items: ContextItem[]; tokens: number };
+type Section = {
+  key: string; base: string; title: string;
+  category?: string; turn?: number; items: ContextItem[]; tokens: number
+};
 
 /** Consecutive items of one category, or of one turn, form a section, in request order. */
 type CopyState = "" | "ok" | "failed";
@@ -22,18 +25,22 @@ function CopyGlyph({ state }: { state: CopyState }) {
 
 function sectionsOf(
   items: ContextItem[], label: (id: string) => string, turnTitle: (index: number) => string,
-  turnLabels: Map<number, string>,
+  turnLabels: Map<number, string>, again: (title: string, first: ContextItem) => string,
 ): Section[] {
   const sections: Section[] = [];
+  const seen = new Map<string, number>();
   for (const item of items) {
-    const key = item.turn != null ? `turn:${item.turn}` : `cat:${item.category ?? ""}`;
+    const base = item.turn != null ? `turn:${item.turn}` : `cat:${item.category ?? ""}`;
     let last = sections[sections.length - 1];
-    if (!last || last.key !== key) {
+    if (!last || last.base !== base) {
+      // A category that comes back later in the request is a section of its own.
+      const part = (seen.get(base) ?? 0) + 1;
+      seen.set(base, part);
       const title = item.turn != null
         ? [turnTitle(item.turn), turnLabels.get(item.turn)].filter(Boolean).join(" · ")
         : label(item.category ?? "");
       const category = item.turn != null ? undefined : item.category;
-      last = { key, title, category, turn: item.turn, items: [], tokens: 0 };
+      last = { key: part > 1 ? `${base}#${part}` : base, base, title: part > 1 ? again(title, item) : title, category, turn: item.turn, items: [], tokens: 0 };
       sections.push(last);
     }
     last.items.push(item);
@@ -126,7 +133,8 @@ export function ContextRequestDialog({
   }, [data, focus, focusSection]);
 
   const turnLabels = useMemo(() => new Map((data?.turns ?? []).map((turn) => [turn.index, turn.label])), [data]);
-  const sections = useMemo(() => sectionsOf(data?.items ?? [], label, (index) => tr("web.context.turn", { n: index + 1 }), turnLabels), [data, label, tr, turnLabels]);
+  const sections = useMemo(() => sectionsOf(data?.items ?? [], label, (index) => tr("web.context.turn", { n: index + 1 }), turnLabels,
+    (name, first) => `${name} · ${itemName(first, tr)}`), [data, label, tr, turnLabels]);
   const needle = filter.trim().toLowerCase();
   const shown = useMemo(() => needle
     ? sections
