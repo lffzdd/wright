@@ -236,8 +236,15 @@ class CommandExecution:
                 record.cancel_reason = "shell cancelled"
                 process.terminate()
                 live.done.wait(timeout=2)
+                page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
                 self._drop_unpublished(command_id, live)
-                return CommandOutcome(False, cancelled=True)
+                # What it printed and changed until then is as real as if it had ended by itself.
+                return CommandOutcome(
+                    False,
+                    "The command was cancelled before it ended. The output is what it had printed until then.",
+                    {**self._output_fields(page), **self._cwd_payload(execution), "returncode": process.returncode},
+                    cancelled=True,
+                )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break

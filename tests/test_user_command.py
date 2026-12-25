@@ -115,6 +115,18 @@ def test_a_running_command_can_be_stopped_and_the_next_one_runs(service):
     assert service.runtime.publisher.display.view()["user_command"] is None
 
 
+@posix_only
+def test_a_stopped_command_that_printed_a_lot_is_recorded(service):
+    send_typed(service, "!seq 1 20000; echo begun >&2; sleep 60", "long")
+    deadline = time.monotonic() + 20
+    while "begun" not in (service.runtime.publisher.display.view()["user_command"] or {}).get("output", ""):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    service.stop_current()
+    stopped, = _wait(service, "user_command.finished", 1)
+    assert stopped["status"] == "stopped" and stopped["output"].endswith("begun")
+
+
 def test_a_command_takes_no_files(service):
     with pytest.raises(SessionServiceError) as refused:
         send_typed(service, "!ls", "files", document_ids=["doc"])

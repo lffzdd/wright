@@ -10,11 +10,12 @@ from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.session.dispatch import process_session_event
 from wright.application.session.history_projection import project_history, seed_ids
-from wright.application.session.notices import ended_meanwhile
+from wright.application.session.notices import EndedMeanwhile
 from wright.application.session_runtime.events import SessionEvents
 from wright.application.session_runtime.loops import SessionLoopRegistry
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.timeline import project_timeline
+from wright.domain.model.command import STOPPED_BY_USER
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolResult
 from wright.domain.model.tool_definition import Tool
@@ -69,7 +70,7 @@ class Host:
             event_renderer=SimpleNamespace(on_system_notice=lambda text, **_: self.notices.append(text)),
         )
 
-        self.agent.ended_meanwhile = ended_meanwhile(self.rt)
+        self.agent.ended_meanwhile = EndedMeanwhile(self.rt)
 
     def say(self, text):
         process_session_event(self.rt, "USER_INPUT", {"prompt": text, "command_id": "typed"})
@@ -233,3 +234,37 @@ def test_an_ending_too_long_to_tell_whole_is_still_told_once(host):
     last = [message["content"] for message in host.requests[-1] if '"runtime_event"' in str(message["content"])]
     assert len(last) == 2 and "build" in last[0] and "tests" in last[1]
     assert len(host.asked) == 3
+
+
+@pytest.mark.parametrize("how", ["earlier request", "stopped by the person", "turn was stopped"])
+def test_what_did_not_wake_the_agent_is_told_with_the_next_message(host, how):
+    host = host(*(["Started.", "Something else."] if how == "earlier request" else ["Started."]), "I know.", "Still.")
+    run_id = host.say("run it")
+    if how == "earlier request":
+        host.say("now this")
+    host.put("build", run_id)
+    if how == "stopped by the person":
+        host.done["build"]["task"].update(status="cancelled", cancel_reason=STOPPED_BY_USER)
+    if how == "turn was stopped":
+        host.session.current_run().status = "cancelled"
+    host.catch_up()
+    assert "run build" not in str(host.requests[-1])
+
+    host.say("how did it go?")
+    assert "run build" in host.requests[-1][-1]["content"]
+    host.say("sure?")
+    assert str(host.requests[-1]).count("run build") == 1  # once
+
+
+def test_a_turn_that_did_its_work_may_end_without_a_word(host):
+    host = host({"name": "work", "arguments": {"ends": "x"}}, "", "")
+    host.say("work on it, say nothing")
+    assert host.turns()[-1].type == "turn.completed"
+    # Asked once, in case the reply got lost, and not to do it all again.
+    assert "do not repeat" in host.requests[-1][-1]["content"].lower()
+
+
+def test_an_empty_reply_without_any_work_is_still_a_failure(host):
+    host = host("", "", "")
+    host.say("work on it")
+    assert host.turns()[-1].type == "turn.failed"

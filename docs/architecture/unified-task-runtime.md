@@ -49,7 +49,7 @@ Model
 
 用户在终端用 `/tasks`、在 Web 的概览页查看和停止后台任务（`SessionService.background_tasks` / `stop_background`，
 `POST /sessions/{id}/background/{task_id}/stop`）。
-用户停止的命令不唤醒 Agent：他已经知道结果，再跑一轮只是多花一次请求。
+用户停止的命令不唤醒 Agent：他已经知道结果，再跑一轮只是多花一次请求。Agent 随下一条消息得知是用户停的。
 
 持久化调度见 [`long-running-autonomy.md`](long-running-autonomy.md)。
 
@@ -68,14 +68,14 @@ Agent worker 和 Shell reader 仍向 REPL 投递内部 `TASK_DONE`。REPL 读取
 不要绕过它直接调用 `run_runtime_event`：界面只在一轮之内显示实时进展。
 
 只有属于当前请求的任务才唤醒。每次唤醒都会新建一个接续的 Run，所以按 `root_run_id` 判断，不比较 `run_id`。
-以下情况只给用户一条通知，用户下一条消息时 Agent 可以用任务工具查结果：
+以下情况只给用户一条通知，下一轮（不管由什么开始）的第一次模型请求再把结果告诉 Agent（`EndedMeanwhile.keep`），否则它会以为任务还在跑：
 
 - 任务属于更早的请求。
 - 当前请求已经失败（例如额度用完、Key 无效）：唤醒只会把同样会失败的请求再发一次。
 - 用户停止了当前请求：停下之后不该自己又开始。
 
 任务在一轮进行中结束时，不等这一轮做完：下一次模型请求之前，Agent 从队列里取出还没读过的完成事件，
-作为来源为 `background_notice` 的消息加进对话（`session/notices.py` 的 `ended_meanwhile`）。它不开始新的一轮，界面也不显示。
+作为来源为 `background_notice` 的消息加进对话（`session/notices.py` 的 `EndedMeanwhile`）。它不开始新的一轮，界面也不显示。
 队列里的事件不删除，轮到它时对话历史已说明模型读过，就不再唤醒。
 
 通知带上命令的输出（太长时保留开头和结尾）或子 Agent 的结果，并说明是否完整。只有不完整时才提示用哪个工具读其余部分，

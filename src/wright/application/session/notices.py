@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
@@ -51,20 +50,29 @@ def end_already_read(session: Session, identifier: str) -> bool:
     return False
 
 
-def ended_meanwhile(rt: WrightRuntime) -> Callable[[], list[dict[str, Any]]]:
+class EndedMeanwhile:
     """For the running turn: what ended in the background and the model does not know yet.
 
     The events stay in the queue. When their turn comes, the history shows that
     the model was told, so they start no turn of their own.
     """
-    def collect() -> list[dict[str, Any]]:
-        events = rt.event_queue
+
+    def __init__(self, rt: WrightRuntime) -> None:
+        self._rt = rt
+        self._kept: dict[str, None] = {}
+
+    def keep(self, identifier: str) -> None:
+        """This end starts no turn. The next one, whatever starts it, tells the model."""
+        self._kept[identifier] = None
+
+    def __call__(self) -> list[dict[str, Any]]:
+        events = self._rt.event_queue
         with events.mutex:
-            identifiers = [str(payload) for kind, payload in events.queue if kind == TASK_ENDED]
-        unread = (identifier for identifier in dict.fromkeys(identifiers) if not end_already_read(rt.session_state, identifier))
-        return [notice for identifier in unread if (notice := completion_notice(rt, identifier)) is not None]
+            queued = [str(payload) for kind, payload in events.queue if kind == TASK_ENDED]
+        # What was told stays kept: a rewind can take the message with it away again.
+        unread = [identifier for identifier in dict.fromkeys([*self._kept, *queued])
+                  if not end_already_read(self._rt.session_state, identifier)]
+        return [notice for identifier in unread if (notice := completion_notice(self._rt, identifier)) is not None]
 
-    return collect
 
-
-__all__ = ["completion_notice", "end_already_read", "ended_meanwhile"]
+__all__ = ["EndedMeanwhile", "completion_notice", "end_already_read"]

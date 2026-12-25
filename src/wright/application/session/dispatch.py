@@ -444,8 +444,16 @@ def _wake(rt: WrightRuntime, event: dict) -> None:
     _run_turn(rt, lambda: rt.agent.run_runtime_event(event), {"prompt": "", "wake": wake_fields(event)})
 
 
+def _tell_later(rt: WrightRuntime, identifier: str) -> None:
+    """The agent hears of it with the next message, or it would still count on the task."""
+    keep = getattr(getattr(rt.agent, "ended_meanwhile", None), "keep", None)
+    if callable(keep):
+        keep(identifier)
+
+
 def _tell_ended(rt: WrightRuntime, task: dict, identifier: str) -> None:
     """Say that background work ended when the agent is not woken for it."""
+    _tell_later(rt, identifier)
     ended = {"completed": "ended", "failed": "failed", "cancelled": "stopped"}.get(str(task.get("status")), "ended")
     name = wake_fields({"type": "task_notification", "task": task})["text"] or identifier
     _notice(rt, f"background task {identifier} {ended}: {name}", code=f"notice.background_{ended}", task=name)
@@ -563,6 +571,7 @@ def process_session_event(
                     _tell_ended(rt, task, str(identifier))
                 elif task.get("cancel_reason") == STOPPED_BY_USER:
                     # The person knows; a turn about it would only cost.
+                    _tell_later(rt, str(identifier))
                     # Views only read again when something is published.
                     _publish_execution(rt, "idle")
                 elif rt.session_state.current_run_status() in {"failed", "cancelled"}:
