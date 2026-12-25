@@ -45,6 +45,7 @@ export function McpCard({ mcp, hasProject, live }: {
     if (saved) setAutoCheck((prev) => ({ ...saved, nonce: (prev?.nonce ?? 0) + 1 }));
   };
   return <div className="mcp-card">
+    <p className="hint">{tr("web.mcp.intro")}</p>
     {Object.values(view.files).map((file) => file?.error && <div key={file.path} className="settings-problem" role="alert">
       <code>{file.path}</code>
       <div>{file.error}</div>
