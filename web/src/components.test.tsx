@@ -62,6 +62,17 @@ describe("message copy buttons", () => {
     expect(screen.queryByText(/secret/)).toBeNull();
   });
 
+  it("shows the pictures sent with a message, each opening in full size", () => {
+    const image = { id: "att_1", filename: "shot.png", media_type: "image/png", size: 9, width: 300, height: 200 };
+    render(<UserMessage text="like this" images={[image]} sessionId="s1" />);
+    const picture = screen.getByRole("img", { name: "shot.png" });
+    expect(picture.getAttribute("src")).toBe("/api/v1/sessions/s1/attachments/att_1/thumbnail");
+    expect(picture.closest("a")?.getAttribute("href")).toBe("/api/v1/sessions/s1/attachments/att_1");
+    fireEvent.error(picture);
+    expect(screen.queryByRole("img", { name: "shot.png" })).toBeNull();
+    expect(screen.getByText(/shot\.png/)).toBeDefined();
+  });
+
   it("keeps the copy label when the clipboard refuses the write", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

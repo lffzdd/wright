@@ -2,16 +2,20 @@ import { Lightbulb, Paperclip } from "@phosphor-icons/react";
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { MarkdownContent } from "../code/Markdown";
 import { useT } from "../../i18n";
+import type { Attachment } from "../../types";
 import { CheckIcon, CopyIcon, EditIcon, ForkIcon, RegenerateIcon, RequestsIcon } from "../ui/chromeIcons";
 import { splitSentText } from "../session/sentText";
 import { RevealCallContext } from "../timeline/revealCall";
+import { MessageImages } from "./MessageImages";
 import { SentText } from "./SentText";
 import { formatDuration } from "./values";
 
 export const UserMessage = memo(function UserMessage({
-  text, userLabel, timestamp, tocId, enter, interjection, onEdit,
+  text, userLabel, timestamp, tocId, enter, interjection, images, sessionId, onEdit,
 }: {
   text: string; userLabel?: string; timestamp?: string; tocId?: string; enter?: boolean; interjection?: boolean;
+  /** Pictures sent with it, of the session they are stored in. */
+  images?: Attachment[]; sessionId?: string;
   onEdit?: () => void;
 }) {
   const tr = useT();
@@ -26,6 +30,7 @@ export const UserMessage = memo(function UserMessage({
         <span><strong>{userLabel || tr("web.you")}</strong> <span className="muted">{tr(interjection ? "web.user_interjection" : "web.user_instruction")}</span></span>
         {timestamp && <span className="mono muted u-meta">{timestamp}</span>}
       </div>
+      {images && images.length > 0 && sessionId && <MessageImages images={images} sessionId={sessionId} />}
       {typed && <SentText text={typed} />}
       {files.length > 0 && <div className="msg-files">
         {files.map((name) => <span key={name} title={name}><Paperclip size={12} /><span>{name}</span></span>)}
