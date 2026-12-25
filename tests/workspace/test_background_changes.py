@@ -36,9 +36,9 @@ def test_a_file_written_later_is_recorded_before_anyone_hears_of_the_end(runtime
 def test_a_command_that_ended_before_it_was_watched_is_recorded_too(runtime, monkeypatch):
     hold = runtime.file_journal.hold
 
-    def slow_hold(*args, **kwargs):
-        hold(*args, **kwargs)
-        time.sleep(2)
+    def slow_hold(command_id, *args, **kwargs):
+        hold(command_id, *args, **kwargs)
+        assert runtime.capabilities.commands.wait(command_id, timeout=20)["terminal"]
 
     monkeypatch.setattr(runtime.file_journal, "hold", slow_hold)
     execute_command(LATE, runtime=runtime, run_in_background=True)
