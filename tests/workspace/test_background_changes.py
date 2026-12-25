@@ -62,3 +62,8 @@ def test_a_failing_record_does_not_keep_the_command_from_ending(runtime, monkeyp
     monkeypatch.setattr(runtime.file_journal, "finish_held", broken)
     result = execute_command(LATE, runtime=runtime, timeout=0.2)
     assert runtime.capabilities.commands.wait(result.data["command_id"], timeout=20)["terminal"]
+
+
+def test_a_file_a_command_leaves_behind_is_named_in_its_result(runtime):
+    result = execute_command("echo x > uv.lock", runtime=runtime)
+    assert result.to_model_dict()["data"]["created_files"] == ["uv.lock"]

@@ -153,10 +153,13 @@ class SessionChangeJournal:
         return {path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()}
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
-                       tool_name: str, uncertain: bool = False) -> None:
-        """Record what changed since ``before``; ``uncertain`` when the person may have made some of it."""
+                       tool_name: str, uncertain: bool = False) -> list[str]:
+        """Record what changed since ``before``; ``uncertain`` when the person may have made some of it.
+
+        Returns the files that are new.
+        """
         with self._lock:
-            self._apply_delta(before, self._snapshot(before), call_id=call_id, tool_name=tool_name, uncertain=uncertain)
+            return self._apply_delta(before, self._snapshot(before), call_id=call_id, tool_name=tool_name, uncertain=uncertain)
 
     def hold(self, command_id: str, before: dict[str, dict[str, Any]], *, call_id: str) -> None:
         """A command goes on in the background: record its changes so far, and watch for more."""
@@ -601,12 +604,13 @@ class SessionChangeJournal:
             }
 
     def _apply_delta(self, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
-                     *, call_id: str, tool_name: str, uncertain: bool = False) -> None:
+                     *, call_id: str, tool_name: str, uncertain: bool = False) -> list[str]:
         recorded = getattr(before, "recorded", {})
         state = self._load()
         heads = state.get("heads") or {}
         git_head = self._git_head()
         changed = False
+        added: list[str] = []
         try:
             for path in sorted(set(before) | set(after)):
                 old = before.get(path) or {"exists": False, "sha256": None}
@@ -623,6 +627,8 @@ class SessionChangeJournal:
                         continue
                     old = {"exists": last.get("after_exists"), "sha256": last.get("after_sha256"), "mode": last.get("after_mode"),
                            "bytes": self._recorded_bytes(last.get("after_sha256"))}
+                if not old.get("exists"):
+                    added.append(path)
                 self._record_in(state, path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
                                 before=old.get("bytes"), after=new.get("bytes"),
                                 before_info=old, after_info=new, call_id=call_id, tool_name=tool_name, git_head=git_head,
@@ -632,6 +638,7 @@ class SessionChangeJournal:
             # One write for the command, which may have changed thousands of files.
             if changed:
                 self._save(state)
+        return added
 
     def _recorded_bytes(self, sha: str | None) -> bytes | None:
         try:

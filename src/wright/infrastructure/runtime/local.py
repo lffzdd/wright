@@ -557,9 +557,12 @@ class LocalExecutionBackend:
             # rg sums up after it has searched, also when some of the files could
             # not be read. It does not get there with a pattern it rejects.
             if returncode not in (0, 1) and not finished:
-                raise RuntimeError(
-                    f"ripgrep search failed: {os.fsdecode(bytes(stderr)).strip()}"
+                problem = os.fsdecode(bytes(stderr)).strip()
+                hint = (
+                    "\nTo find this text as it is, set fixed_string=true; in a regex, put \\ before ( [ { and the like."
+                    if "regex parse error" in problem else ""
                 )
+                raise RuntimeError(f"ripgrep search failed: {problem}{hint}")
             _count_unreadable(stderr, skips)
         finally:
             _close_rg_process(process)

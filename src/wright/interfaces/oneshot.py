@@ -60,10 +60,15 @@ class RefusingHub(InteractionHub):
     def request(self, kind, payload, *, validator=None, cancelled=None) -> Any:
         del validator, cancelled
         if kind == "permission":
-            self.refused.append({"tool": str(payload.get("tool_name", "")), "subject": str(payload.get("subject", ""))})
+            self._refuse(tool=str(payload.get("tool_name", "")), subject=str(payload.get("subject", "")))
             return "deny"
-        self.refused.append({"tool": "ask_user", "subject": str(payload.get("question", ""))})
+        self._refuse(tool="ask_user", subject=str(payload.get("question", "")))
         return None
+
+    def _refuse(self, **item: str) -> None:
+        """Once each: a program may try its telemetry host again and again."""
+        if item not in self.refused:
+            self.refused.append(item)
 
     def on_event(self, event: Any) -> None:
         """List what the reviewer of ``auto`` stopped, too: nobody was asked about it."""
@@ -77,7 +82,7 @@ class RefusingHub(InteractionHub):
             audit = payload.get("permission_audit") or {}
             if audit.get("source") == "auto_review" and audit.get("decision") == "deny":
                 reason = str((audit.get("review") or {}).get("reason") or payload.get("err") or "")
-                self.refused.append({"tool": str(payload["name"]), "subject": subject, "reason": reason})
+                self._refuse(tool=str(payload["name"]), subject=subject, reason=reason)
 
 
 # What went wrong on the way and may explain a wait or lost work.
