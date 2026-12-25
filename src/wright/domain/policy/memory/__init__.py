@@ -20,6 +20,8 @@ from .episode import (
     EpisodePolicy,
     has_result_or_verification,
     is_delivered_answer,
+    tool_failure_text,
+    tool_target,
 )
 from .extract import (
     ExtractDecision,
@@ -39,14 +41,19 @@ from .lifecycle import (
     is_due_soon,
     parse_time,
 )
-from .secrets import bounded_safe_text, find_secrets, is_safe_memory
+from .secrets import (
+    bounded_masked_text,
+    bounded_safe_text,
+    find_secrets,
+    is_safe_memory,
+    mask_secrets,
+)
 from .user_text import (
     is_substantive_user_text,
     is_trivial_user_text,
     normalize_user_text,
 )
 from .write import (
-    DUPLICATE_SIMILARITY,
     RELATED_SIMILARITY,
     classify_sensitivity,
     coverage,
@@ -61,7 +68,6 @@ from .write import (
 )
 
 __all__ = [
-    "DUPLICATE_SIMILARITY",
     "RELATED_SIMILARITY",
     "SHARED_RULE_FILES",
     "EpisodeAdmission",
@@ -74,6 +80,7 @@ __all__ = [
     "ProvenanceReview",
     "SinkClass",
     "bm25_scores",
+    "bounded_masked_text",
     "bounded_safe_text",
     "classify_command",
     "classify_sensitivity",
@@ -98,6 +105,7 @@ __all__ = [
     "is_substantive_user_text",
     "is_trivial_user_text",
     "looks_sensitive",
+    "mask_secrets",
     "normalize_for_match",
     "normalize_markers",
     "normalize_user_text",
@@ -109,4 +117,6 @@ __all__ = [
     "scan",
     "similarity",
     "tokenize",
+    "tool_failure_text",
+    "tool_target",
 ]

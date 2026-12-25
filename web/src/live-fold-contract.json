@@ -1,0 +1,59 @@
+{
+  "events": [
+    {"at": "2026-12-06T10:00:00.000000+00:00", "type": "system.notice", "payload": {"text": "From before this turn."}},
+    {"at": "2026-12-06T10:00:00.000000+00:00", "type": "system.notice", "payload": {"text": "From the opening.", "kind": "opening"}},
+    {"at": "2026-12-06T10:00:00.000000+00:00", "type": "turn.started", "payload": {"prompt": "go", "message_index": 0}},
+    {"at": "2026-12-06T10:00:01.000000+00:00", "type": "reasoning.delta", "payload": {"piece": "Look first."}},
+    {"at": "2026-12-06T10:00:02.250900+00:00", "type": "content.delta", "payload": {"piece": "Checking."}},
+    {"at": "2026-12-06T10:00:03.000000+00:00", "type": "tool.planned", "payload": {"call_id": "c1", "name": "shell", "arguments": {"command": "ls"}}},
+    {"at": "2026-12-06T10:00:03.100000+00:00", "type": "interaction.requested", "payload": {"request_id": "r1", "kind": "permission", "call_id": "c1", "tool_name": "shell"}},
+    {"at": "2026-12-06T10:00:04.000000+00:00", "type": "interaction.resolved", "payload": {"request_id": "r1", "kind": "permission", "status": "approved", "choice": "allow_once"}},
+    {"at": "2026-12-06T10:00:05.000000+00:00", "type": "tool.running", "payload": {"call_id": "c1", "name": "shell"}},
+    {"at": "2026-12-06T10:00:05.100000+00:00", "type": "tool.output", "payload": {"call_id": "c1", "output": "a\n"}},
+    {"at": "2026-12-06T10:00:05.750000+00:00", "type": "tool.finished", "payload": {"call_id": "c1", "name": "shell", "ok": true, "summary": "done"}},
+    {"at": "2026-12-06T10:00:06.000000+00:00", "type": "interaction.requested", "payload": {"request_id": "r2", "kind": "permission", "call_id": "c1-host", "tool_name": "shell"}},
+    {"at": "2026-12-06T10:00:06.500000+00:00", "type": "interaction.resolved", "payload": {"request_id": "r2", "kind": "permission", "status": "approved", "choice": "allow_session"}},
+    {"at": "2026-12-06T10:00:07.000000+00:00", "type": "turn.interjected", "payload": {"command_id": "cmd-2", "prompt": "also this", "message_index": 3}},
+    {"at": "2026-12-06T10:00:08.000000+00:00", "type": "content.delta", "payload": {"piece": "Will do."}},
+    {"at": "2026-12-06T10:00:09.000000+00:00", "type": "tool.planned", "payload": {"call_id": "spawn", "name": "spawn_agent", "arguments": {"task": "look"}}},
+    {"at": "2026-12-06T10:00:09.100000+00:00", "type": "tool.running", "payload": {"call_id": "spawn", "name": "spawn_agent"}},
+    {"at": "2026-12-06T10:00:10.000000+00:00", "type": "content.delta", "payload": {"piece": "Two at once.", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.100000+00:00", "type": "tool.planned", "payload": {"call_id": "k1", "name": "read", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.200000+00:00", "type": "tool.planned", "payload": {"call_id": "k2", "name": "shell", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.300000+00:00", "type": "tool.running", "payload": {"call_id": "k1", "name": "read", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.350000+00:00", "type": "interaction.requested", "payload": {"request_id": "r3", "kind": "permission", "call_id": "k2", "tool_name": "shell", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.400000+00:00", "type": "interaction.resolved", "payload": {"request_id": "r3", "kind": "permission", "status": "approved", "choice": "allow_once"}},
+    {"at": "2026-12-06T10:00:10.500000+00:00", "type": "tool.running", "payload": {"call_id": "k2", "name": "shell", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.600000+00:00", "type": "tool.finished", "payload": {"call_id": "k1", "name": "read", "ok": true, "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:10.700000+00:00", "type": "system.notice", "payload": {"text": "Only the child's business.", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:11.000000+00:00", "type": "content.delta", "payload": {"piece": "Writing", "agent_depth": 1, "agent_task_id": "task-1"}},
+    {"at": "2026-12-06T10:00:12.000000+00:00", "type": "system.notice", "payload": {"text": "From this turn."}}
+  ],
+  "expected": {
+    "started_at": "2026-12-06T10:00:00.000000+00:00",
+    "timeline": [
+      {"id": "turn-1:user", "kind": "text", "role": "user", "text": "go"},
+      {"id": "turn-1:reasoning:0", "kind": "reasoning", "text": "Look first.", "duration_ms": 1250},
+      {"id": "turn-1:assistant:0", "kind": "text", "role": "assistant", "text": "Checking."},
+      {"id": "c1", "kind": "tool", "phase": "succeeded", "output": "a\n", "duration_ms": 750, "approval": "allow"},
+      {"id": "r2", "kind": "approval", "phase": "approved", "decision": "always"},
+      {"id": "cmd-2:interjection", "kind": "text", "role": "user", "text": "also this", "interjection": true},
+      {"id": "turn-1:assistant:1", "kind": "text", "role": "assistant", "text": "Will do."},
+      {"id": "spawn", "kind": "tool", "phase": "running", "running_since": "2026-12-06T10:00:09.100000+00:00"},
+      {"id": "r3", "kind": "approval", "phase": "approved", "decision": "allow"}
+    ],
+    "tools": [
+      {"call_id": "c1", "phase": "succeeded", "approval": "allow"},
+      {"call_id": "spawn", "phase": "running"}
+    ],
+    "agent": {"task_id": "task-1", "content": "Writing", "notes": [{"before": "k1", "text": "Two at once."}]},
+    "agent_tools": [
+      {"call_id": "k1", "phase": "succeeded"},
+      {"call_id": "k2", "phase": "running", "approval": "allow"}
+    ],
+    "notices": [
+      "From the opening.",
+      "From this turn."
+    ]
+  }
+}

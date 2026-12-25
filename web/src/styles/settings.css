@@ -435,6 +435,7 @@
 .permission-rule-scroll { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 .permission-rule:hover { border-color: var(--border-strong); }
 .permission-rule code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-primary); overflow-wrap: anywhere; }
+.permission-rule-problem { display: block; margin-top: 2px; font-family: var(--font-sans); color: var(--text-muted); }
 
 /* ── MCP servers ── */
 /* Loom's .mcps, .mcp, .mcp-ic and .mcp-act use the shared settings controls. */
@@ -457,15 +458,32 @@
 .mcp-server-target { display: block; margin-top: 1px; font: 11.5px/1.45 var(--font-mono); color: var(--text-3); }
 .mcp-server-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .settings .mcp-server-actions .sbtn { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12px; }
+.mcp-form > .hint { margin: 0; }
+.plugin-programs { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; font-size: 12px; }
+.plugin-details { font-size: 12px; color: var(--text-3); }
+.plugin-details summary { cursor: pointer; width: fit-content; }
+.plugin-details dl { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 2px; }
+.plugin-details dt { margin-bottom: 2px; }
+.plugin-details dd { margin: 0; color: var(--text-2); }
 .mcp-server-details { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0 46px; overflow-wrap: anywhere; }
 .mcp-card > .settings-problem { overflow-wrap: anywhere; }
 .mcp-pairs { display: flex; flex-direction: column; gap: 6px; }
 .mcp-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px; gap: 6px; align-items: center; }
 
 /* ── Skills and hooks ── */
-.hook-list { list-style: none; margin: 0; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border-subtle); }
-.hook-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hook-list code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
+.hook-list { list-style: none; margin: 0; padding: 12px 0; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-subtle); }
+.hook-list li { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.hooks-note { margin: 0; padding: 12px 0; }
+.hooks-file { align-items: flex-start; }
+.hooks-file .settings-problem { overflow-wrap: anywhere; }
+.hook-runs { padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.hook-runs h4 { margin: 0 0 8px; font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary); }
+.hook-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hook-runs li { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.hook-runs li .hint { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.hook-run-when { margin-left: auto; color: var(--text-secondary); font-size: var(--text-xs); }
+.hook-runs .text-button { margin: 8px 0 0 -7px; }
+.hook-list code { flex-basis: 100%; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
 
 /* ── Model picker ── */
 /* Loom .mpick uses the shared portaled menu. */

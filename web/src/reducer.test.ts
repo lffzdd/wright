@@ -141,6 +141,11 @@ describe("UI event reducer", () => {
     expect(next.timeline?.find((item) => item.call_id === "c")?.result).toEqual(result);
   });
 
+  it("applies the reasoning effort from session.status_changed", () => {
+    const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", reasoning_effort: "high" }));
+    expect(next.session.reasoning_effort).toBe("high");
+  });
+
   it("applies model from session.status_changed", () => {
     const next = applyEvent(state, event(1, "session.status_changed", { session_id: "abc", model: "gpt-4o-mini" }));
     expect(next.session.model).toBe("gpt-4o-mini");
@@ -193,6 +198,14 @@ describe("UI event reducer", () => {
     next = applyEvent(next, event(3, "usage.task", { prompt_tokens: 50 }));
     expect(next.usage.cache_read_tokens).toBe(25);
     expect(next.usage.cost_usd).toBe(0.12);
+  });
+
+  it("keeps a notice about the opening for the first turn only", () => {
+    let next = applyEvent(state, event(1, "system.notice", { text: "a rule does nothing", kind: "opening" }));
+    next = applyEvent(next, event(2, "turn.started", { prompt: "go" }));
+    expect(next.notices.map((item) => item.text)).toEqual(["a rule does nothing"]);
+    next = applyEvent(next, event(3, "turn.started", { prompt: "more" }, "abc:2"));
+    expect(next.notices).toEqual([]);
   });
 
   it("surfaces notices, checkpoint errors, and rejected commands", () => {
@@ -255,7 +268,9 @@ describe("UI event reducer", () => {
     expect(next.active_turn?.content).toBe("root answer");
     expect(next.active_turn?.tools).toEqual([]);
     expect(next.usage.request_total_tokens).toBe(0);
-    expect(next.agents?.[0].content).toBe("child answer");
+    // What it said before the call keeps its place above that call.
+    expect(next.agents?.[0].notes).toEqual([{ before: "child-call", text: "child answer" }]);
+    expect(next.agents?.[0].content).toBe("");
     expect(next.agents?.[0].tools[0].call_id).toBe("child-call");
     expect(next.agents?.[0].request_usage?.total_tokens).toBe(10);
     expect(next.pending_interactions[0].request_id).toBe("perm-1");
@@ -396,6 +411,16 @@ describe("UI event reducer", () => {
   });
 });
 
+it("keeps the stable code of a failure with the turn it ended", () => {
+  let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "one", run_id: "r1" }));
+  next = applyEvent(next, event(2, "turn.failed", {
+    run_id: "r1", error: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
+  }));
+  expect(next.timeline?.at(-1)).toMatchObject({
+    kind: "status", text: "HTTP 401", code: "error.key_refused", params: { model: "openai/m" },
+  });
+});
+
 it("projects explicit execution mode changes and ignores unknown modes", () => {
   const host = applyEvent(state, event(1, "session.policy_updated", { execution_mode: "host" }));
   expect(host.session.execution_mode).toBe("host");
@@ -403,4 +428,17 @@ it("projects explicit execution mode changes and ignores unknown modes", () => {
   const unknown = applyEvent(host, event(2, "session.policy_updated", { execution_mode: "unknown" }));
   expect(unknown.session.execution_mode).toBe("host");
   expect(applyEvent(unknown, event(3, "session.policy_updated", { execution_mode: "sandbox" })).session.execution_mode).toBe("sandbox");
+});
+
+it("calls a turn interrupted, not failed, when the Wright that ran it went away", () => {
+  let next = applyEvent({ ...state, timeline: [] }, event(1, "turn.started", { prompt: "one", run_id: "r1" }));
+  next = applyEvent(next, event(2, "turn.failed", {
+    run_id: "r1", status: "interrupted", error: "stopped", code: "error.session_owner_stopped",
+  }));
+  expect(next.timeline?.at(-1)).toMatchObject({ kind: "status", status: "interrupted", code: "error.session_owner_stopped" });
+});
+
+it("follows a switch to auto review", () => {
+  const next = applyEvent(state, event(1, "session.policy_updated", { permission_mode: "auto" }));
+  expect(next.session.permission_mode).toBe("auto");
 });

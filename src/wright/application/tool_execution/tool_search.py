@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -159,8 +159,8 @@ def _description(tools: Sequence[Tool]) -> str:
     hidden = call_tool_only(tools)
     unlisted = [name for name in deferred if name in hidden]
     parts = [
-        "Return the full schemas of specialized tools listed with one sentence and no parameters.",
-        "Do not search for tools already in this turn's schema.",
+        "Return the full descriptions and schemas of specialized tools, which are listed in short.",
+        "Do not search for a tool listed with parameters unless they are unclear.",
     ]
     if unlisted:
         parts.append("These are not listed at all; find them here, then run them with call_tool: "
@@ -371,14 +371,22 @@ def make_call_tool() -> Tool:
     )
 
 
+def reachable_by_call_tool(name: str, registry: Mapping[str, Tool]) -> bool:
+    tool = registry.get(name)
+    return (
+        tool is not None and tool.expose_to_model and tool.defer_to_model
+        and name not in DISCOVERY_TOOL_NAMES
+    )
+
+
 def unwrap_call_tool(
-    call: ToolCall, registry: Mapping[str, Tool]
+    call: ToolCall, registry: Mapping[str, Tool], offered: Collection[str] | None = None
 ) -> tuple[ToolCall, ToolResult | None]:
     """Turn ``call_tool(name, arguments)`` into the call it stands for.
 
-    Only exposed, deferred tools can be reached this way (a stubbed one too,
-    which is harmless). Every other name is an ordinary failed result for
-    this one call.
+    Exposed, deferred tools can be reached this way, and so can a tool the
+    model could have called directly (``offered``). Every other name is an
+    ordinary failed result for this one call.
     """
     arguments = call.arguments if isinstance(call.arguments, dict) else {}
     name = arguments.get("name")
@@ -388,17 +396,13 @@ def unwrap_call_tool(
     if not isinstance(inner, dict):
         return call, ToolResult.fail("call_tool arguments must be an object")
     name = canonical_tool_name(name.strip())
-    target = registry.get(name)
     unwrapped = ToolCall(name, dict(inner), call.id)
-    if target is None or not target.expose_to_model or name in DISCOVERY_TOOL_NAMES:
-        return unwrapped, ToolResult.fail(
-            f"Unknown tool: {name}. Use tool_search to find specialized tools."
-        )
-    if not target.defer_to_model:
-        return unwrapped, ToolResult.fail(
-            f"{name} is a baseline tool; call it directly instead of through call_tool."
-        )
-    return unwrapped, None
+    direct = offered is not None and name in offered and name != CALL_TOOL_NAME
+    if direct or reachable_by_call_tool(name, registry):
+        return unwrapped, None
+    return unwrapped, ToolResult.fail(
+        f"Unknown tool: {name}. Use tool_search to find specialized tools."
+    )
 
 
 def with_schema_hint(tool: Tool, result: ToolResult) -> ToolResult:
@@ -419,13 +423,8 @@ def with_schema_hint(tool: Tool, result: ToolResult) -> ToolResult:
     )
 
 
-def unavailable_tool_result(name: str, registry: Mapping[str, Tool]) -> ToolResult:
-    """Failure for a call to a name that is not in this request's schema."""
-    tool = registry.get(name)
-    if tool is not None and tool.expose_to_model and tool.defer_to_model:
-        return ToolResult.fail(
-            f"{name} is a specialized tool; call it with call_tool(name, arguments)."
-        )
+def unavailable_tool_result(name: str) -> ToolResult:
+    """Failure for a call to a name the model was not offered in any way."""
     return ToolResult.fail(
         f"Tool is not available this turn: {name}. Use tool_search to find "
         "specialized tools."

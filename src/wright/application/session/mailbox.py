@@ -33,7 +33,7 @@ def decision_record(kind: InteractionKind, answer: Any, payload: dict[str, Any])
 
 
 def audit_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    hidden = {"preview", "headers", "body", "authorization"}
+    hidden = {"preview", "change", "headers", "body", "authorization"}
     return {key: value for key, value in payload.items() if key not in hidden}
 
 
@@ -45,6 +45,8 @@ class InteractionRequest:
     done: threading.Event = field(default_factory=threading.Event)
     answer: Any = None
     state: str = "pending"
+    # Asked in the process that runs the session. Its mailbox decides; here it is only shown.
+    mirrored: bool = False
 
 
 class InteractionMailbox:
@@ -100,6 +102,30 @@ class InteractionMailbox:
                 raise
         return item
 
+    def mirror(self, request_id: str, kind: InteractionKind, payload: dict[str, Any]) -> bool:
+        """Show a request that waits in another process. False if it is shown already."""
+        with self._lock:
+            if self._closed or request_id in self._requests:
+                return False
+            item = InteractionRequest(kind=kind, payload=dict(payload), request_id=request_id, mirrored=True)
+            self._pending.append(item)
+            self._requests[request_id] = item
+            return True
+
+    def withdraw(self, request_id: str | None = None) -> None:
+        """Stop showing this mirrored request, or all of them. This answers nothing."""
+        with self._lock:
+            gone = [
+                item for item in self._requests.values()
+                if item.mirrored and request_id in {None, item.request_id}
+            ]
+            for item in gone:
+                self._requests.pop(item.request_id, None)
+                item.state = "cancelled"
+            self._pending = deque(item for item in self._pending if item.state == "pending")
+        for item in gone:
+            item.done.set()
+
     def wait(self, item: InteractionRequest, *, validator=None, resolve=None, cancelled=None, cancel=None) -> Any:
         """Block until answered. ``cancelled`` says the asker stopped wanting an answer
         (a stopped subagent); the request is then cancelled, which denies a permission."""
@@ -135,7 +161,7 @@ class InteractionMailbox:
     def resolve(self, request_id: str, answer: Any) -> bool:
         with self._lock:
             item = self._requests.get(request_id)
-            if item is None or item.state != "pending":
+            if item is None or item.state != "pending" or item.mirrored:
                 return False
             item.state = "committing"
             callback = self._on_resolved
@@ -179,7 +205,7 @@ class InteractionMailbox:
         """Cancel one pending request; False if it was already answered or cancelled."""
         with self._lock:
             item = self._requests.get(request_id)
-            if item is None or item.state != "pending":
+            if item is None or item.state != "pending" or item.mirrored:
                 return False
             self._pending = deque(pending for pending in self._pending if pending.request_id != request_id)
             cancelled = self._take_cancelled_unlocked([item])
@@ -192,8 +218,8 @@ class InteractionMailbox:
         before_wake: Callable[[InteractionRequest], None] | None = None,
     ) -> list[InteractionRequest]:
         with self._lock:
-            pending = [item for item in self._requests.values() if item.state == "pending"]
-            self._pending.clear()
+            pending = [item for item in self._requests.values() if item.state == "pending" and not item.mirrored]
+            self._pending = deque(item for item in self._pending if item.mirrored)
             cancelled = self._take_cancelled_unlocked(pending)
         self._wake_cancelled(cancelled, before_wake)
         return pending

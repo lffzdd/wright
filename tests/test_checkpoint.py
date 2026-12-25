@@ -8,6 +8,7 @@ from wright.application.composition.agent_factory import create_agent
 from wright.domain.model.llm import UsageRecord
 from wright.domain.model.session import Session
 from wright.domain.model.session.errors import CheckpointError
+from wright.domain.model.session.session import DEFAULT_MAX_STEPS
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from wright.domain.policy.permission.settings import PermissionRule
 from wright.domain.protocol import build_tool_results_messages
@@ -71,6 +72,7 @@ def _populated_session(tmp_path):
 def test_checkpoint_round_trips_complete_session_state(tmp_path):
     original = _populated_session(tmp_path)
     original.model_name = "selected-model"
+    original.reasoning_effort = "high"
     assert original.active_run() is not None
     original.active_run().model_config = {
         "model": "run-selected-model", "transport": "responses"
@@ -98,6 +100,7 @@ def test_checkpoint_round_trips_complete_session_state(tmp_path):
     )
     assert restored.total_usage == original.total_usage
     assert restored.model_name == "selected-model"
+    assert restored.reasoning_effort == "high"
     assert restored.current_run() is not None
     assert restored.current_run().model_config == {
         "model": "run-selected-model", "transport": "responses"
@@ -230,8 +233,11 @@ def test_latest_checkpoint_uses_most_recent_file(tmp_path):
     store = FileSessionRepository(tmp_path / "checkpoints")
     first = _populated_session(tmp_path / "first")
     second = _populated_session(tmp_path / "second")
-    store.save(first)
     store.save(second)
+    store.save(first)
+    # Set, not left to the clock: Windows gives two files saved within some 15 ms the same time.
+    os.utime(store.path_for(first.session_id), (1_000, 1_000))
+    os.utime(store.path_for(second.session_id), (1_001, 1_001))
 
     assert store.load_latest().session_id == second.session_id
 
@@ -389,3 +395,11 @@ def test_checkpoint_with_legacy_active_deferred_tools_still_loads(tmp_path):
 
     assert restored.session_id == original.session_id
     assert not hasattr(restored, "active_deferred_tools")
+
+
+@pytest.mark.parametrize("saved, restored", [(50, DEFAULT_MAX_STEPS), (9, 9)])
+def test_only_the_old_default_step_limit_is_raised_on_restore(tmp_path, saved, restored):
+    session = Session.create("goal", tmp_path, max_steps=saved)
+    repository = FileSessionRepository(tmp_path / "sessions")
+    repository.save(session)
+    assert repository.load(session.session_id).max_steps == restored

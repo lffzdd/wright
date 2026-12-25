@@ -65,6 +65,15 @@ class AccessScope:
     # Directories granted for writing. Every other additional root is readable
     # only: a read grant adds reading and never takes writing away from another.
     writable: tuple[Path, ...] = ()
+    # Temporary folders every command and file tool may write to. The session's
+    # own folder comes first, a shared one after it.
+    temporary: tuple[Path, ...] = ()
+    # Files the user authorized by name for every tool. They open a credential
+    # or ``.env`` file that sandboxed commands may not read otherwise.
+    files: tuple[Path, ...] = ()
+    # Folders of installed skills and plugins. Their files may be read and run
+    # like the project's, also below a protected folder, but never changed.
+    extensions: tuple[Path, ...] = ()
 
     def __post_init__(self) -> None:
         origin = _absolute(self.origin)
@@ -92,6 +101,13 @@ class AccessScope:
             writable = [existing for existing in writable if not _is_under(str(existing), str(root))]
             writable.append(root)
         object.__setattr__(self, "writable", tuple(writable))
+        object.__setattr__(self, "temporary", tuple(_absolute(path) for path in self.temporary))
+        object.__setattr__(self, "files", tuple(dict.fromkeys(_absolute(path) for path in self.files)))
+        # Someone who works on a skill opens its folder as the project.
+        object.__setattr__(self, "extensions", tuple(
+            root for root in dict.fromkeys(_absolute(path) for path in self.extensions)
+            if not _is_under(str(root), str(origin)) and not _is_under(str(origin), str(root))
+        ))
         if self.project_root is not None:
             object.__setattr__(self, "project_root", _absolute(self.project_root))
         object.__setattr__(self, "origin", origin)
@@ -99,11 +115,16 @@ class AccessScope:
 
     @property
     def roots(self) -> tuple[Path, ...]:
-        return (self.origin, *self.additional)
+        return tuple(dict.fromkeys((self.origin, *self.additional, *self.temporary, *self.extensions)))
+
+    @property
+    def blocked(self) -> tuple[Path, ...]:
+        """The protected paths that stay closed for reading, too."""
+        return tuple(path for path in self.protected if not self._in_extension(str(path)))
 
     @property
     def writable_roots(self) -> tuple[Path, ...]:
-        return (self.origin, *self.writable)
+        return tuple(dict.fromkeys((self.origin, *self.writable, *self.temporary)))
 
     @property
     def read_only(self) -> tuple[Path, ...]:
@@ -111,11 +132,17 @@ class AccessScope:
         return tuple(root for root in self.additional if not self.can_write(root))
 
     def shell_fingerprint(self, execution_mode: str) -> str:
-        parts = [execution_mode, *map(str, self.roots), "writable", *map(str, self.writable_roots), *map(str, self.protected)]
+        # Temporary folders are left out: they differ per session, and a
+        # remembered command would never match again.
+        parts = [execution_mode, str(self.origin), *map(str, self.additional), "writable", str(self.origin),
+                 *map(str, self.writable), *map(str, self.protected)]
+        if self.files:
+            parts += ["files", *map(str, self.files)]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     def with_additional(self, directories: tuple[Path, ...] | list[Path]) -> AccessScope:
-        return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable)
+        return AccessScope(self.origin, (*self.additional, *directories), self.protected, self.project_root, self.writable,
+                           self.temporary, self.files, self.extensions)
 
     def contains(self, path: Path | str) -> bool:
         value = str(path)
@@ -123,15 +150,20 @@ class AccessScope:
 
     def can_write(self, path: Path | str) -> bool:
         value = str(path)
-        return any(_is_under(value, str(root)) for root in self.writable_roots)
+        return not self._in_extension(value) and any(_is_under(value, str(root)) for root in self.writable_roots)
 
-    def classify(self, path: Path | str) -> PathClass:
+    def _in_extension(self, value: str) -> bool:
+        return any(_is_under(value, str(root)) for root in self.extensions)
+
+    def classify(self, path: Path | str, *, write: bool = False) -> PathClass:
         value = str(path)
+        if self._in_extension(value):
+            return PathClass.FORBIDDEN if write else PathClass.IN_GRANTED
         if any(_is_under(value, str(forbidden)) for forbidden in self.protected):
             return PathClass.FORBIDDEN
         if _is_under(value, str(self.origin)):
             return PathClass.IN_ORIGIN
-        if any(_is_under(value, str(root)) for root in self.additional):
+        if any(_is_under(value, str(root)) for root in (*self.additional, *self.temporary)):
             return PathClass.IN_GRANTED
         return PathClass.OUTSIDE
 
@@ -148,7 +180,8 @@ def directory_grant_candidates(directories: tuple[str, ...], scope: AccessScope,
     also stops before a top-level directory or one that contains a protected
     path, so one click never reaches across the whole account. A chain inside
     an approved root stops at that root: above it the grant would leave the
-    root the target belongs to.
+    root the target belongs to. The project itself is always offered for
+    targets inside it, however deep they are: protected files stay denied there.
     """
     if not directories:
         return ()
@@ -171,6 +204,13 @@ def directory_grant_candidates(directories: tuple[str, ...], scope: AccessScope,
         if parent == current:
             break
         current = parent
+    project = module.normpath(str(scope.origin))
+    if (
+        _is_under(nearest, project)
+        and module.normcase(project) not in map(module.normcase, candidates)
+        and _offerable(project, scope, home, module, nearest=True)
+    ):
+        candidates.append(project)
     return tuple(candidates)
 
 

@@ -124,9 +124,9 @@ class PlanManager:
         matches nothing is added: it keeps a free ``step_N`` id it was given and
         is numbered after the others otherwise, and it needs a title. Existing steps left out of the list keep their
         status and their place relative to the submitted steps; dropping a step
-        takes an explicit ``skipped``. Completed steps are final, skipped ones
-        may reopen. Steps may start and finish in any order, but at most one is
-        in progress across the whole plan. A list
+        takes an explicit ``skipped``. Steps may start and finish in any order,
+        several may be in progress at once (subagents, background commands), and
+        a finished step may reopen, as when a later check fails. A list
         starts a new plan when there is none, or when it brings a different
         objective and none of its steps match the current plan; a different
         objective with matching steps only renames the goal.
@@ -149,7 +149,6 @@ class PlanManager:
                 raise PlanError("objective is required to start a plan", code="plan.field_required", field="objective")
             existing = [] if fresh else [PlanStep(**step.to_dict()) for step in self.steps]
             position = {id(step): index for index, step in enumerate(existing)}
-            was_active = {step.id for step in existing if step.status == "in_progress"}
             counter = 0 if fresh else self._step_counter
             now = time.time()
             unmatched = list(existing)
@@ -187,11 +186,6 @@ class PlanManager:
                     taken.add(new_id)
                     step = PlanStep(id=new_id, title=title)
                 else:
-                    if step.status == "completed" and status != "completed":
-                        raise PlanError(
-                            f"{step.id} is already terminal ({step.status}) and cannot become {status}.",
-                            code="plan.terminal_step", step_id=step.id, status=step.status, next_status=status,
-                        )
                     unmatched.remove(step)
                     step.title = title or step.title
                 self._transition(step, status, now)
@@ -220,16 +214,6 @@ class PlanManager:
                 raise PlanError(
                     f"Plan history plus new steps cannot exceed {MAX_TOTAL_PLAN_STEPS}. Finish or skip the open steps, then start a new plan with a new objective.",
                     code="plan.too_long", limit=MAX_TOTAL_PLAN_STEPS,
-                )
-            # Steps may start and finish in any order, but only one runs at a
-            # time across the whole plan, including steps the caller left out.
-            active = [step for step in final if step.status == "in_progress"]
-            if len(active) > 1:
-                running = next((step for step in active if step.id in was_active), active[0])
-                starting = next(step for step in active if step is not running)
-                raise PlanError(
-                    f"{running.id} is in progress. Finish, block, or skip it before starting {starting.id}.",
-                    code="plan.step_busy", active_id=running.id, step_id=starting.id,
                 )
             before = self._snapshot_unlocked()
             if cleaned_objective is not None:
@@ -286,12 +270,6 @@ class PlanManager:
                 )
             note = cls._clean_note(value["note"]) if value.get("note") is not None else None
             items.append((step_id, title, status, note))
-        active = [title or step_id for step_id, title, status, _note in items if status == "in_progress"]
-        if len(active) > 1:
-            raise PlanError(
-                f"{active[0]} is in progress. Finish, block, or skip it before starting {active[1]}.",
-                code="plan.step_busy", active_id=active[0], step_id=active[1],
-            )
         return items
 
     def snapshot(self) -> dict:
@@ -379,9 +357,6 @@ class PlanManager:
                 raise PlanError("only terminal steps can have ended_at", code="plan.snapshot")
             restored_steps.append(PlanStep(step_id, title, status, note, started, ended))
 
-        if sum(step.status == "in_progress" for step in restored_steps) > 1:
-            raise PlanError("plan snapshot has more than one in_progress step", code="plan.snapshot")
-
         statuses = {step.status for step in restored_steps}
         if not restored_steps:
             derived_status: PlanStatus = "empty"
@@ -462,10 +437,5 @@ class PlanManager:
         if not isinstance(value, str):
             raise PlanError("note must be a string", code="plan.note_type")
         cleaned = value.strip()
-        if len(cleaned) > MAX_NOTE_LENGTH:
-            raise PlanError(
-                f"note cannot exceed {MAX_NOTE_LENGTH} characters",
-                code="plan.note_too_long",
-                limit=MAX_NOTE_LENGTH,
-            )
-        return cleaned
+        # A remark is not worth losing the whole update over.
+        return cleaned if len(cleaned) <= MAX_NOTE_LENGTH else cleaned[:MAX_NOTE_LENGTH - 1].rstrip() + "…"

@@ -111,10 +111,6 @@
 .files-row:active:not(:disabled) { background: var(--files-press); }
 @media (prefers-reduced-motion: reduce) {
   .files-row { transition: none; } }
-.files-row.files-reveal { animation: files-reveal 1.8s var(--ease-out); }
-@media (prefers-reduced-motion: reduce) {
-  .files-row.files-reveal { animation: none; box-shadow: inset 2px 0 0 var(--accent); }
-}
 /* Icons stay neutral: their shape tells the kind, and color is saved for status. */
 /* Session access tags: one width so names line up; weight drops from MOD to READ to folder listings. */
 /* A leading "." in an RTL run would jump to the end; an LRM anchors it on the left. */

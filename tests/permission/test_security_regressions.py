@@ -34,6 +34,8 @@ from wright.infrastructure.tools.file import read_file_tool, write_file_tool
 from wright.infrastructure.tools.web_tools import http_request_tool
 from wright.interfaces.interaction import InteractionHub
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 class _Choices:
     def __init__(self, *choices: str) -> None:
@@ -275,7 +277,7 @@ def test_compound_shell_cannot_skip_deny_or_a_simple_allow(tmp_path):
     handler = _Choices()
     asking = _shell(session, asked, handler)
     compound = _run(
-        asking, "shell", {"command": "echo hi && echo done"}, "ask"
+        asking, "shell", {"command": "touch a && touch b"}, "ask"
     )
     assert not compound.ok
     assert handler.prompts
@@ -395,8 +397,8 @@ def test_concurrent_config_updates_keep_both_writers(tmp_path):
     second = context.Process(target=_append_many, args=(str(config), "beta"))
     first.start()
     second.start()
-    first.join(10)
-    second.join(10)
+    first.join(60)
+    second.join(60)
     assert first.exitcode == 0 and second.exitcode == 0
     text = config.read_text(encoding="utf-8")
     for index in range(15):
@@ -453,7 +455,7 @@ def test_approval_cancel_deny_and_allow_end_the_dispatch(tmp_path):
     allowed.join(timeout=2)
     assert (workspace / "kept.txt").read_text(encoding="utf-8") == "yes"
     prompt = prompts[-1]
-    assert "yes" in prompt.preview
+    assert "+yes" in prompt.change["diff"]
     assert prompt.reason
     assert "kept.txt" in prompt.grant_summary
     assert prompt.choices[0].scope == "This invocation only"

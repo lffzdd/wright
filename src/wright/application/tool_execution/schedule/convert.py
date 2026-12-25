@@ -6,7 +6,9 @@ model already sees them. Scheduling code itself uses job definitions and runs.
 
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from ....domain.gateway.scheduling import SchedulingError
@@ -29,6 +31,10 @@ def scheduling(runtime: ToolRuntime):
 def schedule_view(record: JobDefinition, *, summary: bool = False) -> dict[str, Any]:
     row = record.to_dict()
     row["schedule_id"] = row.pop("id")
+    # The model has no clock: it needs these to tell when that is, and whether it meant that.
+    row["local_time_now"] = local_time(time.time())
+    if record.next_run_at is not None:
+        row["next_run_local"] = local_time(record.next_run_at)
     if summary:
         row["prompt"] = record.prompt[:500]
         row.pop("trigger_state", None)
@@ -97,13 +103,28 @@ TOOL_FAILURES = (
 )
 
 
+def _local_epoch(value: float | str) -> float:
+    if not isinstance(value, str):
+        return float(value)
+    try:
+        # Python 3.10 does not read the Z of UTC.
+        return datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", value.strip())).timestamp()
+    except ValueError as exc:
+        raise ValueError(f"run_at {value!r} is not a time like 2026-05-01T09:00") from exc
+
+
+def local_time(epoch: float) -> str:
+    # By way of UTC: Windows cannot tell the offset of a plain local time near 1970.
+    return datetime.fromtimestamp(epoch, timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
 def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
     value = arguments["trigger"]
     trigger_type = value["type"]
     now = time.time()
     if trigger_type == "once":
         if "run_at" in value:
-            run_at = float(value["run_at"])
+            run_at = _local_epoch(value["run_at"])
         else:
             run_at = now + float(value.get("delay_seconds", 0))
         return TriggerSpec(type="once", run_at=run_at)
@@ -115,6 +136,10 @@ def parse_trigger(arguments: dict[str, Any]) -> TriggerSpec:
             every_seconds=float(value["every_seconds"]),
             start_at=now + float(value.get("start_in_seconds", value["every_seconds"])),
         )
+    if trigger_type == "cron":
+        if "cron" not in value:
+            raise ValueError("cron trigger requires cron")
+        return TriggerSpec.from_dict({"type": "cron", "cron": value["cron"]})
     if trigger_type == "file_change":
         if "path" not in value:
             raise ValueError("file_change trigger requires path")
@@ -140,13 +165,21 @@ TRIGGER_SCHEMA = {
         "type": {
             "type": "string",
             "enum": [
-                "once", "interval", "file_change", "web_change", "event"
+                "once", "interval", "cron", "file_change", "web_change", "event"
             ],
         },
         "delay_seconds": {"type": "number", "minimum": 0},
-        "run_at": {"type": "number", "minimum": 0},
+        "run_at": {
+            "type": ["string", "number"], "minimum": 0,
+            "description": "local time such as 2026-05-01T09:00, or epoch seconds",
+        },
         "every_seconds": {"type": "number", "minimum": 1},
         "start_in_seconds": {"type": "number", "minimum": 0},
+        "cron": {
+            "type": "string", "minLength": 9, "maxLength": 200,
+            "description": "minute hour day-of-month month day-of-week, in the local time of this computer; "
+            "'0 9 * * 1-5' is 09:00 on weekdays",
+        },
         "path": {"type": "string", "minLength": 1, "maxLength": 2_000},
         "url": {"type": "string", "minLength": 1, "maxLength": 2_000},
         "event_name": {"type": "string", "minLength": 1, "maxLength": 200},
@@ -157,6 +190,10 @@ TRIGGER_SCHEMA = {
         {
             "if": {"properties": {"type": {"const": "interval"}}},
             "then": {"required": ["every_seconds"]},
+        },
+        {
+            "if": {"properties": {"type": {"const": "cron"}}},
+            "then": {"required": ["cron"]},
         },
         {
             "if": {"properties": {"type": {"const": "file_change"}}},

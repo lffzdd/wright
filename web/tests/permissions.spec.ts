@@ -53,8 +53,9 @@ for (const [locale, width] of [["en", 1440], ["zh-CN", 1440], ["zh-CN", 390]] as
     await permissionPage(page, "file", locale, width);
     const card = page.locator(".approval-card");
     await expect(card.locator(".perm-target")).toHaveText("/external/result.txt");
-    await expect(card.locator(".permission-preview pre")).toContainText("A new file");
-    await expect(card.getByRole("status")).toContainText(locale === "en" ? "Preview shortened" : "预览已缩短");
+    await expect(card.locator(".approval-change .diff-add").first()).toContainText("A new file");
+    await card.getByRole("button", { name: locale === "en" ? /Show.*more/ : /显示/ }).click();
+    await expect(card.locator(".approval-change .diff-add")).toHaveCount(101);
     await expect(card.locator(".approval-prompt")).toHaveCount(0);
     await card.getByRole("button", { name: locale === "en" ? "More options" : "更多选项" }).click();
     const project = card.getByRole("radio", { name: locale === "en" ? /Edits to \/external\/result.txt in this project/ : /在本项目中（保存）修改 \/external\/result.txt/ });

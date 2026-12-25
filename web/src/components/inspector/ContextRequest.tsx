@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../../i18n";
 import type { ContextItem, ContextRequest } from "../../types";
+import { markRevealed } from "../ui/revealMark";
 import { compact, type ConversationJump, exact, ItemRow, Shade } from "./ContextDetail";
 
 type Section = { key: string; title: string; category?: string; turn?: number; items: ContextItem[]; tokens: number };
@@ -38,15 +39,6 @@ function sectionsOf(
     last.tokens += item.tokens;
   }
   return sections;
-}
-
-/** Same flash as a jump in the conversation, replayed on every call. */
-function flash(element: HTMLElement | null | undefined) {
-  if (!element) return;
-  element.classList.remove("reveal-flash");
-  void element.offsetWidth;
-  element.classList.add("reveal-flash");
-  window.setTimeout(() => element.classList.remove("reveal-flash"), 2000);
 }
 
 /** What was folded and opened, and where it was scrolled, per session; kept until reload. */
@@ -149,7 +141,7 @@ export function ContextRequestDialog({
     if (!head) return;
     focused.current = true;
     head.scrollIntoView?.({ block: "start" });
-    flash(head.querySelector<HTMLElement>(":scope > .ctx-group-head"));
+    markRevealed(head.querySelector<HTMLElement>(":scope > .ctx-group-head") ?? head);
   }, [data, focus, focusSection]);
 
   useEffect(() => {
@@ -164,15 +156,16 @@ export function ContextRequestDialog({
     if (!row) return;
     focused.current = true;
     row.scrollIntoView?.({ block: "center" });
-    flash(row);
+    markRevealed(row);
   }, [data, focus, sections, expanded]);
 
   const jump = (key: string) => {
     setExpanded((previous) => new Set(previous).add(key));
     requestAnimationFrame(() => {
       const section = main.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
-      section?.scrollIntoView?.({ block: "start" });
-      flash(section?.querySelector<HTMLElement>(":scope > .ctx-group-head"));
+      if (!section) return;
+      section.scrollIntoView?.({ block: "start" });
+      markRevealed(section.querySelector<HTMLElement>(":scope > .ctx-group-head") ?? section);
     });
   };
   const toggleSection = (key: string) => setExpanded((previous) => {

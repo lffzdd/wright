@@ -36,6 +36,29 @@ it("offers the narrowest useful session rule as a one-click choice", async () =>
   await waitFor(() => expect(respond).toHaveBeenCalledWith("r", "allow_session_directory_write"));
 });
 
+it("suggests all edits in the project, and shows that folder as the picked one", async () => {
+  const respond = vi.fn().mockResolvedValue(true);
+  const folder = (id: string, scope: string, more = {}) => ({
+    id, label: "", scope, persistence: "", lifetime: "session", resource_kind: "directory", operations: ["file_read", "file_write"], ...more,
+  });
+  render(<InteractionCard sessionId="s" root="/project" interaction={{
+    request_id: "r", kind: "permission", tool_name: "edit", operation: "file_write", targets: ["/project/src/a.ts"],
+    choices: [
+      { id: "allow_once", label: "Once", scope: "", persistence: "", lifetime: "once" },
+      folder("allow_session_directory_write", "/project/src"),
+      folder("allow_session_directory_write_1", "/project", { whole_project: true }),
+      { id: "deny", label: "Deny", scope: "", persistence: "" },
+    ],
+  }} respond={respond} />);
+  const quick = screen.getByRole("button", { name: /Allow all edits in this project for this session/ });
+  fireEvent.click(screen.getByText("More options"));
+  const [radio] = screen.getAllByRole("radio") as HTMLInputElement[];
+  expect(radio.checked).toBe(true);
+  expect(radio.closest("label")?.textContent).toContain("All edits in this project for this session");
+  fireEvent.click(quick);
+  await waitFor(() => expect(respond).toHaveBeenCalledWith("r", "allow_session_directory_write_1"));
+});
+
 it("keeps outside-project access narrow: the quick rule is the single file", async () => {
   const respond = vi.fn().mockResolvedValue(true);
   render(<InteractionCard sessionId="s" root="/project" interaction={{
@@ -189,6 +212,21 @@ const shellInteraction: Interaction = {
 };
 const readyGrants: Grants = { ...grants, sandbox: { available: true, state: "ready", provider: "Windows", platform: "win32" } };
 
+it("shows what a file edit changes as a diff, folding a long one", () => {
+  const rows = Array.from({ length: 80 }, (_, index) => `+added ${index}`).join("\n");
+  const diff = `--- a/a.py\n+++ b/a.py\n@@ -3,1 +3,80 @@\n-old line\n${rows}\n`;
+  const { container } = render(<InteractionCard sessionId="s" interaction={{
+    request_id: "edit", kind: "permission", tool_name: "edit", operation: "file_write", subject: "a.py", choices,
+    change: { diff, additions: 80, deletions: 1, diff_truncated: false },
+  }} respond={vi.fn()} />);
+  expect(container.querySelector(".diff-del .diff-text")?.textContent).toBe("old line");
+  expect(container.querySelector(".diff-del .diff-line-old")?.textContent).toBe("3");
+  expect(container.textContent).not.toContain("added 79");
+  fireEvent.click(container.querySelector(".diff-more")!);
+  expect(container.textContent).toContain("added 79");
+  expect(container.querySelector(".permission-preview")).toBeNull();
+});
+
 it("keeps file target and content separate, including long paths and a shortened preview", () => {
   const path = "/external/" + "long-directory/".repeat(20) + "result.txt";
   const { container } = render(<InteractionCard sessionId="s" interaction={{ request_id: "file", kind: "permission", tool_name: "write", operation: "file_write", subject: path, targets: [path, path], preview: "new file content", preview_truncated: true, choices }} respond={vi.fn()} />);
@@ -276,6 +314,15 @@ it("shows only the facts that change the decision, localized", async () => {
   rerender(<InteractionCard sessionId="s" interaction={{ ...shellInteraction, risk_level: "elevated", risk_flags: ["executes_shell", "deletes_files"] }} respond={vi.fn()} />);
   expect(screen.getByText("删除文件")).toBeTruthy();
   expect(container.querySelector(".approval-card.elevated")).toBeTruthy();
+});
+
+it("names the folders a sandboxed command may change in words", () => {
+  render(<InteractionCard sessionId="s" root="/project" respond={vi.fn()} interaction={{
+    request_id: "r", kind: "permission", tool_name: "shell", operation: "shell", command: "ls", targets: ["ls"],
+    execution_mode: "sandbox", sandbox_reads_openly: true, choices,
+    sandbox_writable: ["/project", "/private/var/folders/x/T/wright-501/sessions/c8eec81068ac", "/data"],
+  }} />);
+  expect(screen.getByText(/can write to this project, its temporary folder, \/data$/)).toBeTruthy();
 });
 
 it("does not approve while the user is using a scope selector", () => {
@@ -578,7 +625,7 @@ it("names the subagent that asks, falling back to its id", () => {
   const ask = { request_id: "r", kind: "permission" as const, tool_name: "shell", agent_task_id: "task-1", agent_depth: 1,
     choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
   const index = new Map([["task-1", { task_id: "task-1", parent_id: "", tool_call_id: "c", depth: 1, status: "running",
-    task: "Run the backend tests", title: "", steps: 0, step_budget: 20, total_tokens: 0, cost_usd: null,
+    task: "Run the backend tests", title: "", steps: 0, step_budget: 20, started_at: null, ended_at: null, total_tokens: 0, cost_usd: null,
     prompt_tokens: null, cache_read_tokens: null, error: "", result: "", content: "", tools: [], live: true }]]);
   const { unmount } = render(<SubagentContext.Provider value={{ index, scope: null }}>
     <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
@@ -590,4 +637,40 @@ it("names the subagent that asks, falling back to its id", () => {
   cleanup();
   render(<InteractionCard sessionId="s" interaction={{ ...ask, agent_task_id: undefined }} respond={vi.fn()} />);
   expect(document.querySelector(".approval-origin")).toBeNull();
+});
+
+it("names the subagent an approval would start, keeping the full task to read", () => {
+  const ask = { request_id: "uuid", kind: "permission" as const, tool_name: "spawn_agent", subject: "Long task text.",
+    risk_flags: ["starts_agent_execution"], choices: [{ id: "allow_once", label: "Once", scope: "", persistence: "" }] };
+  render(<SubagentContext.Provider value={{ index: new Map(), scope: null, taskTitles: new Map([["Long task text.", "Map routes"]]) }}>
+    <InteractionCard sessionId="s" interaction={ask} respond={vi.fn()} />
+  </SubagentContext.Provider>);
+  expect(screen.getByRole("heading", { name: "Wright wants to start a subagent" })).toBeTruthy();
+  expect(screen.getByText("Map routes")).toBeTruthy();
+  expect(document.querySelector(".perm-target")?.textContent).toBe("Long task text.");
+});
+
+it("lists every subagent of a batch and answers for all of them at once", async () => {
+  const respond = vi.fn().mockResolvedValue(true);
+  const tasks = ["Map the routes", "Read the tests"];
+  const ask = { request_id: "uuid", kind: "permission" as const, tool_name: "spawn_agent", subject: tasks[0],
+    risk_flags: ["starts_agent_execution"], choices: [
+      { id: "allow_once", label: "Once", scope: "", persistence: "" },
+      { id: "allow_once_batch", label: "Allow all 2", scope: "", persistence: "", resource: { tasks } },
+      { id: "deny", label: "Deny", scope: "", persistence: "" }] };
+  render(<InteractionCard sessionId="s" interaction={ask} respond={respond} />);
+  expect(screen.getByRole("heading", { name: "Wright wants to start 2 subagents" })).toBeTruthy();
+  expect([...document.querySelectorAll(".approval-tasks li")].map((item) => item.textContent)).toEqual(tasks);
+  expect(screen.queryByText("More options")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Allow all 2/ }));
+  await waitFor(() => expect(respond).toHaveBeenCalledWith("uuid", "allow_once_batch"));
+});
+
+it("lists what the command line allows without offering to revoke it", () => {
+  const added = { ...grants.grants[0], id: "added", source: "run", lifetime: "run", resource_kind: "directory", target: "/library" };
+  render(<PermissionGrants sessionId="s" grants={{ ...grants, grants: [added, ...grants.grants] }} update={() => undefined}
+    onOpenGlobalRules={() => undefined} />);
+  expect(screen.getByText(/Until Wright exits/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Revoke.*\/library/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Revoke.*\/project\/a/ })).toBeTruthy();
 });

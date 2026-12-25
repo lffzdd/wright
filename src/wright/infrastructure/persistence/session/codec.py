@@ -15,6 +15,7 @@ from typing import Any, TypeVar, cast
 from ....core.git import head_branch
 from ....domain.model.agent.control import AgentControlError, AgentControlPlane
 from ....domain.model.llm import UsageRecord
+from ....domain.model.memory import EpisodeRecord, EpisodeStoreError
 from ....domain.model.planning import PlanManager
 from ....domain.model.session import (
     DelegatedTranscript,
@@ -30,6 +31,7 @@ from ....domain.model.session import (
 )
 from ....domain.model.session.errors import CheckpointError
 from ....domain.model.session.run import RunRecord
+from ....domain.model.session.session import DEFAULT_MAX_STEPS
 from ....domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from ....domain.model.tool_names import canonical_tool_name
 from ...storage.attachments import AttachmentError, AttachmentRecord
@@ -37,6 +39,8 @@ from .links import validate_session_links
 from .recovery import recover_interrupted_tool_calls
 
 CHECKPOINT_VERSION = 8
+# The default saved with every session before it was raised.
+_OLD_DEFAULT_MAX_STEPS = 50
 _SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _T = TypeVar("_T", bound=str)
 _TURN_ROUTES: frozenset[TurnRoute] = frozenset({"tool_calls", "final", "invalid"})
@@ -47,6 +51,20 @@ _MESSAGE_ROLES = frozenset({"system", "user", "assistant", "tool", "developer"})
 
 
 def _serialize_session(session: Session) -> dict[str, Any]:
+    """The whole checkpoint. ``CheckpointEncoder`` writes the same document without rebuilding old records."""
+    payload = _serialize_frame(session)
+    payload["session"].update(
+        message_records=[_serialize_message(record) for record in session.message_records],
+        turns=[_serialize_turn(turn) for turn in session.turns],
+        tool_executions={
+            call_id: _serialize_execution(execution) for call_id, execution in session.tool_executions.items()
+        },
+    )
+    return payload
+
+
+def _serialize_frame(session: Session) -> dict[str, Any]:
+    """Everything but the session's own messages, turns and tool executions."""
     authorization = session.authorization.snapshot()
     return {
         "version": CHECKPOINT_VERSION,
@@ -69,20 +87,18 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "branch_name": session.branch_name,
             # Display only: the branch checked out when the session was saved.
             "git_branch": head_branch(session.workspace_dir),
-            "message_records": _serialize_messages(session.message_records),
-            "turns": [_serialize_turn(turn) for turn in session.turns],
             "runs": {
                 run_id: {
                     "source": run.source, "goal": run.goal, "parent_run_id": run.parent_run_id,
                     "root_run_id": run.root_run_id, "status": run.status,
                     "started_at": run.started_at, "ended_at": run.ended_at, "result": run.result,
-                    "error": run.error, "model_config": _json_safe(run.model_config),
+                    "error": run.error, "error_code": run.error_code,
+                    "error_params": dict(run.error_params), "model_config": _json_safe(run.model_config),
                     "plan": _json_safe(run.plan), "usage": _json_safe(run.usage),
                     "step_ids": list(run.step_ids), "tool_execution_ids": list(run.tool_execution_ids),
                 } for run_id, run in session.runs.items()
             },
             "active_run_id": session.active_run_id,
-            "tool_executions": _serialize_executions(session.tool_executions),
             "plan": session.plan_manager.snapshot(),
             "disabled_mcp_servers": list(session.disabled_mcp_servers),
             "agent_control": session.control_plane.snapshot(),
@@ -101,6 +117,7 @@ def _serialize_session(session: Session) -> dict[str, Any]:
             "total_usage": _serialize_usage(session.total_usage),
             "task_usage_start": _serialize_usage(session.task_usage_start),
             "model_name": session.model_name,
+            "reasoning_effort": session.reasoning_effort,
             "llm_transport": session.llm_transport,
             "request_context_breakdown": _json_safe(
                 getattr(session, "request_context_breakdown", {}) or {}
@@ -122,30 +139,24 @@ def _serialize_session(session: Session) -> dict[str, Any]:
     }
 
 
-def _serialize_messages(records: list[MessageRecord]) -> list[dict[str, Any]]:
-    return [
-        {"id": record.id, "message": _json_safe(record.message), "source": record.source}
-        for record in records
-    ]
+def _serialize_message(record: MessageRecord) -> dict[str, Any]:
+    return {"id": record.id, "message": _json_safe(record.message), "source": record.source}
 
 
-def _serialize_executions(executions: dict[str, ToolExecutionRecord]) -> dict[str, Any]:
+def _serialize_execution(execution: ToolExecutionRecord) -> dict[str, Any]:
     return {
-        call_id: {
-            "call": {
-                "id": execution.call.id,
-                "name": execution.call.name,
-                "arguments": _json_safe(execution.call.arguments),
-            },
-            "result": _json_safe(execution.result.to_dict()) if execution.result is not None else None,
-            "step": execution.step,
-            "status": execution.status,
-            "started_at": execution.started_at,
-            "ended_at": execution.ended_at,
-            "run_id": execution.run_id,
-            "step_id": execution.step_id,
-        }
-        for call_id, execution in executions.items()
+        "call": {
+            "id": execution.call.id,
+            "name": execution.call.name,
+            "arguments": _json_safe(execution.call.arguments),
+        },
+        "result": _json_safe(execution.result.to_dict()) if execution.result is not None else None,
+        "step": execution.step,
+        "status": execution.status,
+        "started_at": execution.started_at,
+        "ended_at": execution.ended_at,
+        "run_id": execution.run_id,
+        "step_id": execution.step_id,
     }
 
 
@@ -153,8 +164,10 @@ def _serialize_transcript(source: Any) -> dict[str, Any]:
     """A delegation's records; a child still running is copied first so it cannot change mid-write."""
     copy = source if isinstance(source, DelegatedTranscript) else DelegatedTranscript.of(source)
     return {
-        "message_records": _serialize_messages(copy.message_records),
-        "tool_executions": _serialize_executions(copy.tool_executions),
+        "message_records": [_serialize_message(record) for record in copy.message_records],
+        "tool_executions": {
+            call_id: _serialize_execution(execution) for call_id, execution in copy.tool_executions.items()
+        },
         "turns": [_serialize_turn(turn) for turn in copy.turns],
     }
 
@@ -314,6 +327,8 @@ def _deserialize_session(payload: Any) -> Session:
         "active_turn_start_message_index",
     )
     max_steps = _positive_int(data.get("max_steps"), "max_steps")
+    if max_steps == _OLD_DEFAULT_MAX_STEPS:
+        max_steps = DEFAULT_MAX_STEPS
     message_id_counter = _nonnegative_int(
         data.get("message_id_counter"), "message_id_counter"
     )
@@ -380,6 +395,7 @@ def _deserialize_session(payload: Any) -> Session:
         task_usage_start=_deserialize_usage(data["task_usage_start"], "task_usage_start", baseline=True)
         or UsageRecord(),
         model_name=_optional_string(data.get("model_name"), "model_name"),
+        reasoning_effort=_optional_string(data.get("reasoning_effort"), "reasoning_effort"),
         llm_transport=_optional_string(data.get("llm_transport"), "llm_transport"),
         request_context_breakdown=_object(
             data.get("request_context_breakdown", {}), "request_context_breakdown"
@@ -404,7 +420,7 @@ def _restore_runs(session: Session, value: Any, active_run_id: Any) -> None:
         if not isinstance(run_id, str) or not isinstance(row, dict):
             raise CheckpointError("Invalid run record")
         run = RunRecord(run_id, session.session_id, _string(row.get("source"), "run source"), _string(row.get("goal"), "run goal", allow_empty=True))
-        for key in ("parent_run_id", "root_run_id", "status", "started_at", "ended_at", "result", "error", "model_config", "plan", "usage", "step_ids", "tool_execution_ids"):
+        for key in ("parent_run_id", "root_run_id", "status", "started_at", "ended_at", "result", "error", "error_code", "error_params", "model_config", "plan", "usage", "step_ids", "tool_execution_ids"):
             if key in row:
                 setattr(run, key, row[key])
         session.runs[run_id] = run
@@ -429,7 +445,12 @@ def _deserialize_extract_receipts(value: Any) -> dict[str, dict[str, Any]]:
     if not isinstance(value, dict):
         return {}
     receipts: dict[str, dict[str, Any]] = {}
-    for key, item in list(value.items())[:200]:
+    # Keep outstanding work in conversation order even in long sessions.
+    ordered = sorted(
+        value.items(),
+        key=lambda pair: isinstance(pair[1], dict) and pair[1].get("status") in ("queued", "deferred"),
+    )
+    for key, item in ordered[-200:]:
         if not isinstance(key, str) or not key or not isinstance(item, dict):
             continue
         status = item.get("status")
@@ -439,12 +460,25 @@ def _deserialize_extract_receipts(value: Any) -> dict[str, dict[str, Any]]:
             continue
         if isinstance(written, bool) or not isinstance(written, int):
             written = 0
-        receipts[key[:200]] = {
+        receipt: dict[str, Any] = {
             "status": status[:40],
             "reason_codes": [str(reason)[:80] for reason in reasons[:20]],
             "written": max(0, written),
             "root_run_id": str(item.get("root_run_id") or key)[:200],
         }
+        if status == "queued":
+            # Restore needs the facts the agent already saved, and the text of a
+            # conversation turn that was never stored as an episode.
+            handled = item.get("handled_facts")
+            if isinstance(handled, list) and all(isinstance(fact, str) for fact in handled):
+                receipt["handled_facts"] = [fact[:200] for fact in handled[:50]]
+            episode = item.get("episode")
+            if isinstance(episode, dict):
+                try:
+                    receipt["episode"] = EpisodeRecord.from_dict(episode).to_dict()
+                except EpisodeStoreError:
+                    pass
+        receipts[key[:200]] = receipt
     return receipts
 
 

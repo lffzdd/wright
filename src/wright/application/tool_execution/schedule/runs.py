@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....domain.model.execution import ExecutionWaitCancelled
+from ....domain.model.execution import WAIT_ENDED_BY_MESSAGE, ExecutionWaitCancelled
 from ....domain.model.tool import ToolAccess, ToolResult
 from ....domain.model.tool_definition import Tool
 from ....domain.model.tool_runtime import ToolRuntime
@@ -43,12 +43,16 @@ def wait_schedule_run(arguments: dict[str, Any], runtime: ToolRuntime) -> ToolRe
             run_id,
             timeout=timeout,
             cancellation_check=runtime.is_cancelled,
+            message_waiting=runtime.user_message_waiting,
         )
     except (*TOOL_FAILURES, ExecutionWaitCancelled) as exc:
         return run_failure(exc, run_id=run_id)
     data = run_view(run)
     data["wait_completed"] = run.terminal
-    data["wait_timed_out"] = not run.terminal
+    ended_early = not run.terminal and runtime.user_message_waiting()
+    data["wait_timed_out"] = not run.terminal and not ended_early
+    if ended_early:
+        data["message"] = WAIT_ENDED_BY_MESSAGE
     return ToolResult.success(data)
 
 

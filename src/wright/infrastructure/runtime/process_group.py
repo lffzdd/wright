@@ -11,7 +11,6 @@ import ctypes
 import ctypes.util
 import os
 import signal
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -19,6 +18,7 @@ from functools import lru_cache
 
 _PROC_PIDTBSDINFO = 3
 _MAXCOMLEN = 16
+_EXIT_WAIT = 2.0
 
 
 class _ProcBsdInfo(ctypes.Structure):
@@ -95,53 +95,48 @@ def process_start(pid: int) -> tuple[int, int] | None:
     return int(info.pbi_start_tvsec), int(info.pbi_start_tvusec)
 
 
-def _group_members(pgid: int) -> list[int]:
-    completed = subprocess.run(
-        ["ps", "-ax", "-o", "pid=,pgid="],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if completed.returncode != 0:
-        return []
-    members: list[int] = []
-    for line in completed.stdout.splitlines():
-        parts = line.split()
-        if len(parts) != 2:
-            continue
-        try:
-            pid, group = int(parts[0]), int(parts[1])
-        except ValueError:
-            continue
-        if group == pgid:
-            members.append(pid)
-    return members
-
-
 class OwnedProcessGroup:
     """A process group created by one ``start_new_session`` spawn."""
 
     def __init__(self, leader_pid: int, *, reap: Callable[[], object] | None = None) -> None:
         self._reap = reap
         self.leader_pid = leader_pid
-        self.pgid = os.getpgid(leader_pid)
-        started = process_start(leader_pid)
-        if started is None:
-            raise RuntimeError("spawned process exited before ownership was recorded")
-        self._start = started
+        # A new session's leader leads its own group. Asking the kernel instead
+        # fails on macOS when a short command has already ended.
+        self.pgid = leader_pid
+        self._start = process_start(leader_pid)
+        # A short command may be on its way out: its start time is gone, but it
+        # cannot be reaped yet. On a busy machine that takes a moment.
+        deadline = time.monotonic() + _EXIT_WAIT
+        while self._start is None and (reap is None or reap() is None):
+            if reap is None or time.monotonic() >= deadline:
+                raise RuntimeError("the start time of the spawned process could not be read")
+            time.sleep(0.005)
+            self._start = process_start(leader_pid)
 
     def leader_reused(self) -> bool:
-        """True when ``leader_pid`` now names a different process."""
+        """True when ``leader_pid`` now names a different process.
+
+        A leader that ended before its start time was read has none, so any
+        process found under its pid later is a different one.
+        """
         current = process_start(self.leader_pid)
         return current is not None and current != self._start
 
-    def members(self) -> list[int]:
-        if self.leader_reused():
-            return []
-        return _group_members(self.pgid)
-
     def alive(self) -> bool:
-        return bool(self.members())
+        """Whether a process of the group is left, one that ended but was not waited for included.
+
+        Asked several times a second while a command runs, so it must not start a program such as ``ps``.
+        """
+        if self.leader_reused():
+            return False
+        try:
+            os.killpg(self.pgid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:  # one of another user; on macOS also when all have ended and none was waited for
+            return True
+        return True
 
     def terminate(self, grace_seconds: float = 2.0) -> bool:
         """Signal this group. Return True only when no owned member remains.
@@ -151,16 +146,17 @@ class OwnedProcessGroup:
         """
         if self.leader_reused():
             return False
-        if not self.members():
+        if not self.alive():
             return True
         self._signal(signal.SIGTERM)
         if self._wait_until_clear(grace_seconds):
             return True
         if self.leader_reused():
             return False
-        if self.members():
+        if self.alive():
             self._signal(signal.SIGKILL)
-        return self._wait_until_clear(grace_seconds)
+        # No process can refuse this, but the system still takes a moment.
+        return self._wait_until_clear(max(grace_seconds, _EXIT_WAIT))
 
     def _signal(self, sig: signal.Signals) -> None:
         if self.leader_reused():
@@ -178,11 +174,11 @@ class OwnedProcessGroup:
             # caller waits, which used to happen only after this method.
             if self._reap is not None:
                 self._reap()
-            if self.leader_reused() or not self.members():
+            if self.leader_reused() or not self.alive():
                 return not self.leader_reused()
             if time.monotonic() >= deadline:
                 return False
-            time.sleep(0.05)
+            time.sleep(0.01)
 
 
 __all__ = ["OwnedProcessGroup", "process_start"]

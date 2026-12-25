@@ -75,6 +75,14 @@ Screen {
     padding: 0 2 1 2;
 }
 
+#activity {
+    height: 1;
+    padding: 0 2;
+    color: #d7bb82;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
 #attachments {
     display: none;
     height: auto;
@@ -113,6 +121,8 @@ Screen {
     background: #202a35;
     border: round #52718f;
     color: #b9c8d8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
 }
 
 .msg {
@@ -186,16 +196,7 @@ Screen {
     color: #8999ad;
 }
 
-.usage.total {
-    color: #a1bbd8;
-    width: auto;
-    padding: 0 1;
-    background: #202c39;
-    margin: 0 0 1 2;
-}
-
-.usage.total:hover {
-    background: #2b3c4e;
+.usage:hover {
     color: #dce3eb;
 }
 
@@ -233,7 +234,7 @@ ModalScreen {
     width: 72;
     max-width: 95%;
     height: auto;
-    max-height: 80%;
+    max-height: 90%;
     background: #191f27;
     border: round #83a9d4;
     padding: 1 2;
@@ -264,14 +265,88 @@ ModalScreen {
     margin: 1 0;
 }
 
-.dialog-actions {
+/* PermissionModal sizes the details and the answers to the window. */
+#dialog.permission {
+    padding: 0 2;
+    max-height: 100%;
+}
+
+.permission .dialog-title {
+    margin: 0 0 1 0;
+}
+
+.dialog-details {
+    height: auto;
+    color: #c8c8c8;
+}
+
+/* Leaves room for the title and the three answers in a small window. */
+.rewind-files {
+    max-height: 40vh;
+}
+
+.dialog-choices {
     height: auto;
     margin-top: 1;
 }
 
+.dialog-choice-detail {
+    height: auto;
+    max-height: 3;
+    padding: 0 1;
+    color: #9a9a9a;
+}
+
+.dialog-hint {
+    color: #8091a5;
+}
+
+ChoiceButton {
+    width: 100%;
+    height: 1;
+    background: #191f27;
+    color: #b9c8d8;
+    text-align: left;
+    content-align: left middle;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+ChoiceButton:focus {
+    background: #2b4059;
+    color: #f0f0f0;
+}
+
+ChoiceButton.deny {
+    color: #e49b9b;
+}
+
 .dialog-options {
     height: auto;
+    max-height: 60%;
     margin: 1 0;
+}
+
+#history-list {
+    height: auto;
+    max-height: 12;
+    margin: 1 0;
+    padding: 0;
+    border: none;
+    background: #191f27;
+    color: #b9c8d8;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#history-list > .option-list--option-highlighted {
+    background: #2b4059;
+    color: #f0f0f0;
+}
+
+#history-preview {
+    max-height: 8;
+    color: #8fa3b8;
 }
 
 Tooltip {

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...domain.model.memory import EpisodeRecord, Fact
+from ...domain.policy.memory.write import PendingCorrection
 
 
 @dataclass(frozen=True)
@@ -22,23 +23,35 @@ class WriteRequest:
     # The model may raise the sensitivity it would otherwise get, never lower it.
     sensitivity_hint: str = ""
     supersedes: str = ""
+    # A global user preference that this narrower one replaces wherever it applies.
+    overrides: str = ""
+    # The main agent's answer when related facts exist: the same fact, or a separate one.
+    duplicate_of: str = ""
+    separate: bool = False
     sources: tuple[str, ...] = ()
     actor: str = "agent"
     # Real user text and tool results of the current turn, for origin inference.
     user_texts: tuple[str, ...] = ()
     external_texts: tuple[str, ...] = ()
     force_new: bool = False
+    # One-off saves to a closed topic may neither replace nor return prior records.
+    create_only: bool = False
+    # Session scope for resolving ambiguous corrections. Never supplied by the model.
+    readable_space_ids: tuple[str, ...] = ()
+    confirmation: PendingCorrection | None = None
 
 
 @dataclass(frozen=True)
 class WriteOutcome:
-    # created | duplicate | quarantined | rejected | needs_user
+    # created | duplicate | quarantined | rejected | needs_user | needs_decision
     status: str
     fact: Fact | None = None
     message: str = ""
     related: tuple[Fact, ...] = ()
     superseded: str = ""
     moved_to: str = ""
+    merged_markers: bool = False
+    pending: PendingCorrection | None = None
 
     @property
     def ok(self) -> bool:
@@ -113,6 +126,7 @@ class MemoryContextDTO:
     selector_attempted: bool = False
     selector_failed: bool = False
     selector_failure_type: str = ""
+    selector_skip_reason: str = ""
     generation: int = 0
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -136,6 +150,7 @@ class MemoryContextDTO:
             "selector_attempted": self.selector_attempted,
             "selector_failed": self.selector_failed,
             "selector_failure_type": self.selector_failure_type,
+            "selector_skip_reason": self.selector_skip_reason,
             "generation": self.generation,
         }
 

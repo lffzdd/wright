@@ -2,6 +2,7 @@ import subprocess
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.model.workspace.project import ProjectContext
 from wright.interfaces.web.diff import DiffError, change_patch, list_changes
 
@@ -114,6 +115,7 @@ def test_listing_git_calls_do_not_grow_with_tracked_file_count(tmp_path, monkeyp
     assert _count_git_calls(monkeypatch, many, scope) == _count_git_calls(monkeypatch, few, scope)
 
 
+@posix_only
 def test_batched_listing_keeps_per_file_stats_for_tricky_paths(tmp_path):
     root = _repo(tmp_path)
     names = ["space name.txt", "naïve.txt", 'quote".txt', "mode.sh", "old.txt", "gone.txt"]

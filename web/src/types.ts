@@ -18,10 +18,19 @@ export type SessionSummary = {
   status: string;
   lifecycle?: SessionLifecycle;
   execution?: SessionExecution;
+  /** The process that runs this session, when it is not the console's own. */
+  running_in?: { interface: string; pid: number };
   queue_reason?: string;
+  /** Names the reason, for a translation with `queue_name` and `queue_pid`. */
+  queue_code?: string;
+  queue_name?: string;
+  queue_pid?: string;
   agent_status?: string;
   user_goal?: string;
   model?: string;
+  reasoning_effort?: ReasoningEffort;
+  /** Whether the current model has a reasoning effort to set. */
+  takes_effort?: boolean;
   interaction_mode?: "agent" | "plan" | "ask";
   permission_mode?: string | null;
   environment?: "local" | "worktree";
@@ -38,6 +47,22 @@ export type SessionSummary = {
   saved_at?: string;
 };
 
+export const REASONING_EFFORTS = ["default", "low", "medium", "high", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export type ApprovalDecision = "allow" | "always" | "deny" | "abort";
+
+export type PermissionAudit = {
+  reason_code?: string; source?: string; decision?: string; decided_at?: number; read_only?: boolean;
+  /** The answer also saved a rule. */
+  remembered?: boolean;
+  /** What the reviewer model of auto mode said, when it was asked. */
+  review?: {
+    decision: "allow" | "block" | "ask"; code: string; params?: Record<string, string>;
+    category?: string; reason?: string; risk?: string; authorization?: string; model?: string; seconds?: number;
+  };
+};
+
 export type ToolState = {
   call_id: string;
   name: string;
@@ -51,7 +76,9 @@ export type ToolState = {
   phase?: "planned" | "awaiting_approval" | "running" | "succeeded" | "failed";
   artifacts?: ArtifactRef[];
   /** How the permission check decided this call, from ToolResult.permission_audit. */
-  permission_audit?: { reason_code?: string; source?: string; decision?: string };
+  permission_audit?: PermissionAudit;
+  /** Client-only: how the person answered its approval, until the audit arrives with the result. */
+  approval?: ApprovalDecision;
 };
 
 export type ArtifactRef = {
@@ -75,6 +102,7 @@ export type Attachment = {
 export type ActiveTurn = {
   turn_id?: string;
   run_id?: string;
+  started_at?: string;
   prompt: string;
   attachments: Attachment[];
   reasoning: string;
@@ -99,6 +127,8 @@ export type AgentView = {
   depth: number;
   content: string;
   tools: ToolState[];
+  /** What it said before a call, in order; `content` holds only what it is writing now. */
+  notes?: Array<{ before: string; text: string }>;
   status: string;
   /** From the parent's lifecycle updates (task.updated `agent_task`). */
   task?: string;
@@ -107,10 +137,16 @@ export type AgentView = {
   tool_call_id?: string;
   steps?: number | null;
   step_budget?: number | null;
+  /** Unix seconds. */
+  started_at?: number | null;
+  ended_at?: number | null;
   total_tokens?: number | null;
   prompt_tokens?: number | null;
   cache_read_tokens?: number | null;
   error?: string;
+  /** The stable code of a common failure, to explain it in the interface language. */
+  error_code?: string;
+  error_params?: Record<string, string>;
   /** The child's final answer, once it has one. */
   result?: string;
   parent_id?: string;
@@ -122,8 +158,29 @@ export type AgentView = {
   };
 };
 
+/** What a push or pull request sends, resolved by the server before it asks. */
+export type Publication = {
+  kind: "push" | "pull_request";
+  remote: string;
+  url: string;
+  configured_url?: string;
+  branch: string;
+  new_branch?: boolean;
+  commit: string;
+  commit_count: number;
+  commits: Array<{ sha: string; subject: string }>;
+  repository?: string;
+  base?: string;
+  head?: string;
+  title?: string;
+  body?: string;
+  draft?: boolean;
+};
+
 export type Interaction = {
   request_id: string;
+  /** The tool call it asks about. */
+  call_id?: string;
   kind: "permission" | "ask_user";
   agent_task_id?: string;
   agent_depth?: number;
@@ -144,6 +201,8 @@ export type Interaction = {
   grant_summary?: string;
   preview?: string;
   preview_truncated?: boolean;
+  /** What a file edit is going to change. */
+  change?: { diff?: string; additions?: number; deletions?: number; diff_truncated?: boolean };
   risk_level?: "review" | "elevated";
   cwd?: string;
   command?: string;
@@ -153,12 +212,16 @@ export type Interaction = {
   execution_mode?: ExecutionMode;
   sandbox_readable?: string[];
   sandbox_writable?: string[];
+  /** Everything but credentials can be read, not only `sandbox_readable`. */
+  sandbox_reads_openly?: boolean;
+  publication?: Publication;
   choices?: Array<{
     id: string;
     label: string;
     scope: string;
     persistence: string;
     lifetime?: string; resource_kind?: string; operations?: string[]; resource?: PermissionResource;
+    whole_project?: boolean;
   }>;
 };
 
@@ -184,13 +247,22 @@ export type TimelineItem = {
   interjection?: boolean;
   attachments?: Attachment[];
   output?: string;
-  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction";
+  kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command";
   status?: string;
+  /** A shell command the person ran with `!`; `note` says what else there is to know about its end. */
+  command?: string;
+  exit_code?: number | null;
+  note?: string;
   /** Set on a resolved approval record in the transcript. */
-  decision?: "allow" | "always" | "deny" | "abort";
+  decision?: ApprovalDecision;
+  /** Client-only, on a call: see ToolState.approval. */
+  approval?: ApprovalDecision;
   run_id?: string;
   role?: string;
   text?: string;
+  /** On a failed turn: which common failure `text` is, to explain it in the interface language. */
+  code?: string;
+  params?: Record<string, string>;
   name?: string;
   phase?: string;
   call_id?: string;
@@ -369,6 +441,8 @@ export type ChangesSummary = {
   revision?: string;
   changes: GitChange[];
 };
+/** One directory's branch and how many of its files are not committed; null when Git did not answer. */
+export type GitStatus = { git: boolean; branch: string | null; uncommitted_count: number | null };
 export type ChangePatch = {
   path: string;
   patch: string;
@@ -419,6 +493,8 @@ export type PermissionResource = Record<string, unknown> & {
   dialect?: string; path?: string; path_match?: string; scheme?: string; host?: string;
   port?: number; methods?: string[]; tool_name?: string; operations?: string[];
   host_match?: string; allow_private?: boolean;
+  /** The tasks one answer covers, for a batch of subagents. */
+  tasks?: string[];
 };
 export type Grants = {
   version: string;
@@ -437,6 +513,9 @@ export type Grants = {
   effective_policy: EffectivePolicy[];
 };
 
+/** A snapshot without the conversation, for a page that already follows the event stream. */
+export type SessionPanels = Omit<Snapshot, "history" | "timeline" | "active_turn">;
+
 export type Snapshot = {
   stream_id: string;
   last_seq: number;
@@ -453,9 +532,11 @@ export type Snapshot = {
   subagents?: Array<{
     task_id?: string; parent_id?: string | null; tool_call_id?: string; depth?: number; status?: string;
     task?: string; title?: string;
-    ended_at?: string | number | null; steps_used?: number; step_budget?: number; total_tokens?: number | null;
+    started_at?: number | null; ended_at?: string | number | null;
+    steps_used?: number; step_budget?: number; total_tokens?: number | null;
     prompt_tokens?: number | null; cache_read_tokens?: number | null;
-    error?: string; result?: string; cost_usd?: number | null;
+    error?: string; error_code?: string; error_params?: Record<string, string>;
+    result?: string; cost_usd?: number | null;
   }>;
   accessed_files?: Array<{
     path: string; access?: string; tool?: string; call_id?: string; count?: number; tools?: Record<string, number>;
@@ -487,11 +568,19 @@ export type Snapshot = {
  */
 export type McpServerView = {
   name: string;
-  status: "connected" | "failed" | "auth_required" | "disabled";
+  status: "connected" | "connecting" | "disconnected" | "failed" | "auth_required" | "disabled" | "untrusted";
   tool_count: number;
   tokens?: number | null;
   error?: string | null;
+  /** Why it is not usable, as a short code the console has advice for. */
+  reason?: string;
+  /** Tools of a connected server that were left out, and why. */
+  notes?: string[];
+  /** Commands a person can type. */
+  prompts?: { command: string; description: string; arguments: { name: string; required: boolean }[] }[];
   toggleable?: boolean;
+  /** What a server that waits for approval would run or contact. */
+  summary?: string;
 };
 
 export type UiEvent = {
@@ -509,6 +598,8 @@ export type UiEvent = {
 
 export type ViewState = Snapshot & {
   permissions_revision?: number;
+  /** The last event after which files in the session's directory may differ. */
+  files_revision?: number;
   seen: string[];
   connection: "connecting" | "connected" | "reconnecting" | "disconnected" | "closed";
   resync?: boolean;
@@ -623,7 +714,7 @@ export type ChatGPTView = {
 export type RuntimeSettingsView = {
   /** Installed version and host platform metadata. */
   app?: { version: string; platform: string };
-  paths: { user: string; project: string | null; home?: string; project_root?: string | null };
+  paths: { user: string; project: string | null; instructions?: string; home?: string; project_root?: string | null };
   settings: RuntimeSetting[];
   warnings: string[];
   /** Absent from servers older than the provider overview. */
@@ -648,6 +739,10 @@ export type PermissionRuleRow = {
   text: string;
   description: string;
   locked: boolean;
+  /** No tool has the name the rule gives, so it never applies. */
+  no_effect?: boolean;
+  /** What such a rule probably meant; empty when that is not clear. */
+  suggestion?: string;
   /** A built-in sandbox read-only allow; listed only while the switch is on. */
   read_only_command?: boolean;
 };
@@ -699,6 +794,19 @@ export type MemorySummaryView = {
   scope: "project" | "global";
 };
 
+export type SkillScope = "project" | "shared" | "user" | "plugin" | "builtin";
+export type SkillFileRow = {
+  id: string; scope: SkillScope; description: string; enabled: boolean;
+  /** Another skill of the same name is used in its place. */
+  shadowed: boolean;
+  /** Why it does not load, or "". */
+  error: string;
+};
+export type SkillFileView = {
+  id: string; scope: SkillScope; text: string; revision: string; path: string;
+  /** The other files it brings along; `file_count` counts them all. */
+  files: string[]; file_count: number;
+};
 export type SkillSwitchesView = {
   skills: Array<{ id: string; name: string; description: string; enabled: boolean }>;
   errors: string[];
@@ -721,7 +829,25 @@ export type McpServerRow = {
   problem: string | null;
   shadowed: boolean;
   active: boolean;
+  /** The file the entry is in. */
+  file?: string;
+  /** What it runs or contacts, without credentials. */
+  summary?: string;
+  /** The user's answer to a server the repository brings along. */
+  approval?: "approved" | "rejected" | "unasked";
 };
+export type PluginRow = {
+  name: string; version: string; description: string; enabled: boolean;
+  source: string; commit: string; ref: string;
+  skills: string[]; agents: string[]; mcp_servers: string[]; language_servers: string[];
+  programs: string[]; unsupported_hooks: string[]; problems: string[];
+};
+/** What came of installing or updating: done, or a question to answer first. */
+export type PluginOutcome =
+  | { status: "installed" | "updated"; plugin: PluginRow; plugins: PluginRow[] }
+  | { status: "confirm"; plugin: PluginRow; programs: string[] }
+  | { status: "choose"; names: string[] }
+  | { status: "current" };
 export type McpConfigView = {
   project_trusted: boolean;
   files: Partial<Record<SettingScope, { path: string; error: string | null }>>;
@@ -739,9 +865,25 @@ export type McpServerForm = {
   previous?: string;
 };
 
+export type HookRun = {
+  id: string; time: number; event: string; hook: string;
+  result: "allowed" | "denied" | "changed" | "failed" | "failed_blocked";
+  /** Null for runs recorded before durations were. */
+  duration_ms: number | null;
+  /** Why it was denied, or the error; empty otherwise. */
+  detail: string;
+};
 export type HooksView = {
+  /** The file sessions opened from now on will read; empty for none. */
   path: string;
+  /** Named by --hooks-config rather than by the setting. */
+  from_option?: boolean;
   error: string | null;
+  code?: string;
+  params?: Record<string, string>;
+  /** Sessions open in this console, and those whose loaded hooks differ from the file. */
+  open_sessions?: number;
+  outdated_sessions?: number;
   hooks: Array<{ event: string; name: string; matcher: string; command: string[]; timeout: number }>;
 };
 
@@ -833,4 +975,10 @@ export type UserTerminalsView = { available: boolean; reason: string | null; ter
 /** A configuration file as GET /settings/files/{key} shows it: read-only, API key values masked. */
 export type ConfigFileView = {
   key: string; path: string; exists: boolean; masked: boolean; text: string; truncated: boolean;
+};
+
+/** Files changed since a message, and what a rewind to it can do with each. */
+export type RewindFiles = {
+  files: { path: string; action: "restore" | "delete" | "unchanged" | "blocked"; reason: string }[];
+  revision: string;
 };

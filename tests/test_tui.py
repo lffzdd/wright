@@ -1,3 +1,5 @@
+import io
+import json
 import queue
 import sys
 import threading
@@ -5,8 +7,8 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from rich.console import Console
 
-from wright.application.composition.runtime import _trusted_mcp_config_paths
 from wright.application.session.directory import SessionDirectory
 from wright.application.session.dispatch import (
     dispatch_slash,
@@ -15,7 +17,6 @@ from wright.application.session.dispatch import (
 )
 from wright.application.session_runtime.interaction import RoutedPrompter
 from wright.domain.model.session import SessionAuthorization
-from wright.domain.model.settings import McpSettings, WrightSettings
 from wright.domain.model.tool import ToolCall, ToolResult
 from wright.domain.policy import PermissionChoice, PermissionPrompt
 from wright.interfaces.cli.args import parse_cli_args
@@ -202,32 +203,6 @@ def test_project_mcp_is_not_trusted_by_default(monkeypatch):
     assert parse_cli_args().trust_project_mcp is True
 
 
-def test_trusted_mcp_paths_exclude_project_config_until_opted_in(tmp_path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("WRIGHT_TRUST_PROJECT_MCP", raising=False)
-    workspace = tmp_path / "workspace"
-    project_config = workspace / ".wright" / "mcp.json"
-    project_config.parent.mkdir(parents=True)
-    project_config.write_text("{}", encoding="utf-8")
-
-    settings = WrightSettings()
-    paths, ignored = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=False), settings
-    )
-    trusted_paths, trusted_ignored = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=True), settings
-    )
-    by_setting, _ = _trusted_mcp_config_paths(
-        workspace, SimpleNamespace(trust_project_mcp=False), WrightSettings(mcp=McpSettings(trust_project=True))
-    )
-    assert by_setting[-1] == project_config
-
-    assert paths == [tmp_path / "home" / "mcp.json"]
-    assert ignored == project_config
-    assert trusted_paths[-1] == project_config
-    assert trusted_ignored is None
-
-
 def test_tui_requires_tty(monkeypatch):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
@@ -360,11 +335,10 @@ def test_tui_renderer_completion_rejected_is_a_notice():
     assert any("计划未完成" in item for item in renderer.notices)
 
 
-def test_tui_usage_separates_request_task_and_context():
+def test_tui_usage_separates_task_and_context():
     renderer = TUIRenderer()
     renderer.on_usage(12_000, 800, 12_800, 128_000)
     renderer.on_usage_summary(20_000, 2_000, 22_000)
-    assert renderer.request_usage == "12,000 in  ·  800 out"
     assert renderer.task_usage == "task total  ·  20,000 in  ·  2,000 out  ·  22,000 total"
     assert (renderer.context_tokens, renderer.context_limit) == (12_000, 128_000)
 
@@ -427,6 +401,32 @@ def test_slash_command_matches_and_completion_selection():
     completion.update("/history ")
     assert completion.matches == ()
     assert "/model" in tui_help_text()
+
+
+def test_skills_in_use_complete_as_slash_commands():
+    from wright.interfaces.tui.slash import SlashCompletion
+
+    skills = [
+        {"id": "review", "description": "Review changes", "enabled": True},
+        {"id": "rewrite", "description": "Turned off", "enabled": False},
+        {"id": "resume", "description": "Hidden by the command", "enabled": True},
+    ]
+    completion = SlashCompletion()
+    completion.update("/re", skills)
+    assert [command.name for command in completion.matches] == ["/resume", "/rewind", "/ref", "/rename", "/review"]
+    assert completion.matches[0].description != "Hidden by the command"
+
+
+def test_the_selected_slash_command_stays_in_the_visible_rows():
+    from wright.interfaces.tui.slash import SlashCompletion
+
+    completion = SlashCompletion()
+    completion.update("/")
+    for _ in completion.matches:
+        rows = completion.window()
+        assert len(rows) == 5
+        assert [command for selected, command in rows if selected] == [completion.selected]
+        completion.move(1)
 
 
 def test_session_control_preserves_model_choices():
@@ -765,3 +765,56 @@ def test_finished_background_task_does_not_wake_a_failed_turn(tmp_path):
     notice["task"]["run_id"] = session.active_run_id
     process_session_event(rt, "TASK_DONE", "cmd_1")
     assert woken == [notice]
+
+
+@pytest.mark.parametrize("key", ["command_id", "agent_task_id"])
+def test_a_result_the_agent_already_read_does_not_wake_it(tmp_path, key):
+    from wright.domain.model.session import Session
+
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("go")
+    woken = []
+    notice = {"task": {"run_id": session.active_run_id, key: "job_1", "status": "completed"}}
+    rt = SimpleNamespace(
+        session_state=session,
+        services=SimpleNamespace(loop_registry=None, job_scheduler=None, agent_background=None),
+        agent_idle=threading.Event(),
+        runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=lambda _id: notice)),
+        agent=SimpleNamespace(run_runtime_event=woken.append),
+        event_renderer=SimpleNamespace(on_system_notice=lambda *_a, **_kw: None),
+    )
+
+    def read(identifier, terminal):
+        session.append_message({"role": "tool", "tool_call_id": "call_1", "content": json.dumps(
+            {"ok": True, "err": "", "data": {key: identifier, "terminal": terminal}})}, source="tool_result")
+
+    read("job_1", False)
+    read("job_2", True)
+    process_session_event(rt, "TASK_DONE", "job_1")
+    assert woken == [notice]
+
+    read("job_1", True)
+    process_session_event(rt, "TASK_DONE", "job_1")
+    assert woken == [notice]
+    assert rt.agent_idle.is_set()
+
+
+def test_a_shell_result_shows_its_output_and_the_persons_own_command_is_open():
+    from wright.interfaces.tui.blocks import ToolBlock
+    from wright.interfaces.tui.format import _tool_body
+    from wright.interfaces.tui.view_models import ToolView
+
+    def text(tool):
+        console = Console(width=100, file=io.StringIO())
+        console.print(_tool_body(tool))
+        return console.file.getvalue()
+
+    data = {"output": "line one", "returncode": 0, "cwd": "."}
+    restored = ToolView(key="call_1", name="shell", arguments={"command": "ls"}, status="done", result=data)
+    assert "line one" in text(restored) and "returncode" not in text(restored)
+    failed = ToolView(
+        key="own_1", name="shell", arguments={"command": "ls"}, status="error", error="Command exited with code 2",
+        failure={"ok": False, "err": "Command exited with code 2", "data": {**data, "returncode": 2}},
+    )
+    assert "line one" in text(failed) and "code 2" in text(failed)
+    assert ToolBlock(restored).collapsed and not ToolBlock(failed).collapsed

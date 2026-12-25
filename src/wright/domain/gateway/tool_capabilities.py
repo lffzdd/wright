@@ -31,6 +31,9 @@ class CommandOperations:
     terminate: Callable[..., dict]
     list: Callable[..., dict]
     notice: Callable[[str], dict | None]
+    # Run something when a command has ended, before anyone waiting for it goes on.
+    at_end: Callable[[str, Callable[[], None]], None]
+    served_ports: Callable[[], frozenset[int]] = frozenset
 
 
 @dataclass(frozen=True)
@@ -78,7 +81,7 @@ class DelegationOperations:
     request_cancel: Callable[..., None]
     is_cancelled: Callable[[str], bool]
     cancellation_reason: Callable[[str], str]
-    share_control_plane: Callable[[Any], None]
+    share_control_plane: Callable[..., None]
     limits: Callable[[], dict]
     tree: Callable[..., list]
     current_execution_mode: Callable[[], str] | None = None
@@ -86,6 +89,8 @@ class DelegationOperations:
     execution_journal_factory: Callable[[str, str], Any] | None = None
     inherit_permissions: Callable[[Any], None] | None = None
     assemble_child: Callable[..., Any] | None = None
+    # What the instruction files that apply in a directory say.
+    read_instructions: Callable[[Any], str] | None = None
     # Display only: what a delegation did (its live session, then a copy of its records).
     attach_transcript: Callable[[str, Any], None] | None = None
 

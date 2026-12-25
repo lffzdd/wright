@@ -4,6 +4,10 @@ Interactive turns, durable automations, background commands, and subagents
 use one queue per resolved execution root. A child of work that already holds
 the directory inherits that occupancy immediately. Waiting releases this
 module's lock, so another session can still be queried or cancelled.
+
+With ``DirectoryTurns`` the same first-come order spans every Wright process:
+each piece of top-level work also takes a ticket there, and starts once it is
+first in line both here and there.
 """
 
 from __future__ import annotations
@@ -15,6 +19,17 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
+
+from ...core.logger import get_logger
+from ...domain.gateway.directory_turns import (
+    DirectoryTicket,
+    DirectoryTurns,
+)
+
+logger = get_logger(__name__)
+
+# How often work that waits for another process looks again.
+_TURN_POLL_SECONDS = 0.1
 
 
 class DirectoryWaitCancelled(RuntimeError):
@@ -66,6 +81,43 @@ def reset_directory_work(token: Token) -> None:
     _binding.reset(token)
 
 
+class WaitReason(str):
+    """Why work waits for its directory, in English, with the code interfaces translate it by."""
+
+    code: str
+    name: str
+    pid: str
+
+    def __new__(cls, text: str, code: str, *, name: str = "", pid: int | None = None) -> WaitReason:
+        reason = super().__new__(cls, text)
+        reason.code, reason.name, reason.pid = code, name, "" if pid is None else str(pid)
+        return reason
+
+    @classmethod
+    def for_user(cls, label: str, pid: int | None = None) -> WaitReason:
+        """``label`` names a session or a scheduled run; ``pid`` is given when another process has it."""
+        kind, _, name = label.rpartition(" ")
+        code = "queue.automation" if kind == "automation run" else "queue.session"
+        if pid is None:
+            return cls(f"waiting for {label} to finish in this directory", code, name=name)
+        return cls(
+            f"waiting for {label} in another Wright (process {pid}) to finish in this directory",
+            f"{code}_elsewhere", name=name, pid=pid,
+        )
+
+
+def wait_fields(reason: str | None) -> dict[str, str]:
+    """A reason as the fields of a status event or a session summary."""
+    if not isinstance(reason, WaitReason):
+        return {"queue_reason": reason or ""}
+    return {
+        "queue_reason": str(reason), "queue_code": reason.code, "queue_name": reason.name, "queue_pid": reason.pid,
+    }
+
+
+_ANY_DIRECTORY_WORK = WaitReason("waiting for the execution directory", "queue.directory")
+
+
 @dataclass
 class _Waiter:
     holder_id: str
@@ -75,13 +127,17 @@ class _Waiter:
     ready: threading.Event
     lease: DirectoryLease | None = None
     cancelled: bool = False
-    reason: str = ""
+    reason: WaitReason = _ANY_DIRECTORY_WORK
+    ticket: DirectoryTicket | None = None
 
 
 class DirectoryExecutionCoordinator:
     """FIFO directory leases. The lock is never held while a waiter sleeps."""
 
-    def __init__(self) -> None:
+    def __init__(self, turns: DirectoryTurns | None = None) -> None:
+        self._turns = turns
+        # The ticket of the work that holds each directory, until its last lease is released.
+        self._tickets: dict[str, DirectoryTicket] = {}
         self._lock = threading.RLock()
         self._holders: dict[str, dict[str, DirectoryLease]] = {}
         self._queues: dict[str, deque[_Waiter]] = {}
@@ -103,23 +159,78 @@ class DirectoryExecutionCoordinator:
         root = _normalize(execution_root)
         with self._lock:
             inherited = self._inherited_locked(root, parent_lease_id)
-            if inherited is not None or self._can_grant_locked(root):
+            if inherited is not None:
                 return self._grant_locked(
                     root, kind=kind, holder_id=holder_id, session_id=session_id,
-                    parent_lease_id=parent_lease_id if inherited is not None else None,
-                    label=label,
+                    parent_lease_id=parent_lease_id, label=label,
                 )
-            if cancel is not None and cancel.is_set():
+            free = self._can_grant_locked(root)
+            if not free and cancel is not None and cancel.is_set():
                 raise DirectoryWaitCancelled(holder_id)
-            waiter = _Waiter(
-                holder_id=holder_id, session_id=session_id, kind=kind, label=label,
-                ready=threading.Event(), reason=self._reason_locked(root),
-            )
-            self._queues.setdefault(root, deque()).append(waiter)
-            self._waiters[(session_id, holder_id)] = waiter
-            reason = waiter.reason
-        if on_queued is not None:
-            on_queued(reason)
+            # Under this lock, so that the order here is also the order of the tickets.
+            ticket = self._turns.enter(root, label) if self._turns is not None else None
+            if free:
+                lease = self._grant_locked(
+                    root, kind=kind, holder_id=holder_id, session_id=session_id,
+                    parent_lease_id=None, label=label,
+                )
+                if ticket is None:
+                    return lease
+                self._tickets[root] = ticket
+            else:
+                waiter = _Waiter(
+                    holder_id=holder_id, session_id=session_id, kind=kind, label=label,
+                    ready=threading.Event(), reason=self._reason_locked(root), ticket=ticket,
+                )
+                self._queues.setdefault(root, deque()).append(waiter)
+                self._waiters[(session_id, holder_id)] = waiter
+                reason = waiter.reason
+        if not free:
+            if on_queued is not None:
+                on_queued(reason)
+            lease = self._wait_here(root, waiter, cancel)
+        return self._wait_elsewhere(root, lease, ticket, cancel, on_queued)
+
+    def _wait_elsewhere(
+        self,
+        root: str,
+        lease: DirectoryLease,
+        ticket: DirectoryTicket | None,
+        cancel: threading.Event | None,
+        on_queued: Callable[[str], None] | None,
+    ) -> DirectoryLease:
+        """This process's turn has come here; wait until it has among all processes too."""
+        if ticket is None:
+            return lease
+        waiter: _Waiter | None = None
+        try:
+            while (user := ticket.blocked_by()) is not None:
+                if cancel is not None and cancel.is_set():
+                    raise DirectoryWaitCancelled(lease.holder_id)
+                reason = WaitReason.for_user(user.label, user.pid)
+                if waiter is None or waiter.reason != reason:
+                    with self._lock:
+                        waiter = waiter or _Waiter(
+                            holder_id=lease.holder_id, session_id=lease.session_id, kind=lease.kind,
+                            label=lease.label, ready=threading.Event(),
+                        )
+                        waiter.reason = reason
+                        self._waiters[(lease.session_id, lease.holder_id)] = waiter
+                    if on_queued is not None:
+                        on_queued(reason)
+                if waiter.ready.wait(_TURN_POLL_SECONDS):  # only cancel_waiters sets it
+                    raise DirectoryWaitCancelled(lease.holder_id)
+            return lease
+        except BaseException:
+            self.release(lease.lease_id)
+            raise
+        finally:
+            if waiter is not None:
+                with self._lock:
+                    self._waiters.pop((lease.session_id, lease.holder_id), None)
+
+    def _wait_here(self, root: str, waiter: _Waiter, cancel: threading.Event | None) -> DirectoryLease:
+        holder_id, session_id = waiter.holder_id, waiter.session_id
         while not waiter.ready.wait(timeout=0.05):
             if cancel is not None and cancel.is_set():
                 self._drop_waiter(root, waiter)
@@ -173,6 +284,7 @@ class DirectoryExecutionCoordinator:
                     self._holders.pop(lease.execution_root, None)
             if self._holders.get(lease.execution_root):
                 return
+            _leave(self._tickets.pop(lease.execution_root, None))
             queue = self._queues.get(lease.execution_root)
             if not queue:
                 self._queues.pop(lease.execution_root, None)
@@ -190,6 +302,8 @@ class DirectoryExecutionCoordinator:
                 session_id=waiter.session_id, parent_lease_id=None, label=waiter.label,
             )
             waiter.lease = granted
+            if waiter.ticket is not None:
+                self._tickets[lease.execution_root] = waiter.ticket
             grant = (waiter, granted)
         if grant is not None:
             grant[0].ready.set()
@@ -211,6 +325,7 @@ class DirectoryExecutionCoordinator:
                     if matched:
                         waiter.cancelled = True
                         waiter.ready.set()
+                        _leave(waiter.ticket)
                         self._waiters.pop((waiter.session_id, waiter.holder_id), None)
                         cancelled += 1
                     else:
@@ -219,18 +334,30 @@ class DirectoryExecutionCoordinator:
                     self._queues[root] = kept
                 else:
                     self._queues.pop(root, None)
+            # Work that is first here but waits for another process.
+            for key, waiter in list(self._waiters.items()):
+                if (session_id is None or waiter.session_id == session_id) and (
+                    holder_id is None or waiter.holder_id == holder_id
+                ):
+                    waiter.cancelled = True
+                    waiter.ready.set()
+                    self._waiters.pop(key, None)
+                    cancelled += 1
         return cancelled
 
     def occupied(self, execution_root: Path | str) -> bool:
+        """Whether anything works in the directory, in this process or another."""
         root = _normalize(execution_root)
         with self._lock:
-            return bool(self._holders.get(root))
+            if self._holders.get(root):
+                return True
+        return self._turns is not None and self._turns.used_elsewhere(root) is not None
 
-    def waiting_reason(self, session_id: str) -> str | None:
+    def waiting_reason(self, session_id: str) -> WaitReason | None:
         with self._lock:
             for waiter in self._waiters.values():
                 if waiter.session_id == session_id and not waiter.cancelled:
-                    return waiter.reason or "waiting for the execution directory"
+                    return waiter.reason
         return None
 
     def describe(self, execution_root: Path | str) -> dict[str, object]:
@@ -260,6 +387,7 @@ class DirectoryExecutionCoordinator:
         return {"execution_root": root, "holders": holders, "queue": queue}
 
     def _drop_waiter(self, root: str, waiter: _Waiter) -> None:
+        granted: DirectoryLease | None = None
         with self._lock:
             queue = self._queues.get(root)
             if queue is not None:
@@ -268,8 +396,13 @@ class DirectoryExecutionCoordinator:
                     self._queues[root] = kept
                 else:
                     self._queues.pop(root, None)
+            granted, waiter.lease = waiter.lease, None
+            if granted is None:
+                _leave(waiter.ticket)
             waiter.cancelled = True
             self._waiters.pop((waiter.session_id, waiter.holder_id), None)
+        if granted is not None:  # its turn came at the same moment
+            self.release(granted.lease_id)
 
     def _inherited_locked(self, root: str, parent_lease_id: str | None) -> DirectoryLease | None:
         if not parent_lease_id:
@@ -282,14 +415,14 @@ class DirectoryExecutionCoordinator:
     def _can_grant_locked(self, root: str) -> bool:
         return not self._holders.get(root) and not self._queues.get(root)
 
-    def _reason_locked(self, root: str) -> str:
+    def _reason_locked(self, root: str) -> WaitReason:
         holders = list(self._holders.get(root, {}).values())
         if not holders:
             waiting = self._queues.get(root)
             if waiting:
-                return f"waiting for {waiting[0].label} to finish in this directory"
-            return "waiting for the execution directory"
-        return f"waiting for {holders[0].label} to finish in this directory"
+                return WaitReason.for_user(waiting[0].label)
+            return _ANY_DIRECTORY_WORK
+        return WaitReason.for_user(holders[0].label)
 
     def _grant_locked(
         self,
@@ -316,6 +449,16 @@ class DirectoryExecutionCoordinator:
         return lease
 
 
+def _leave(ticket: DirectoryTicket | None) -> None:
+    if ticket is None:
+        return
+    try:
+        ticket.leave()
+    except OSError:
+        # The place is given up when this process exits; the work itself is done.
+        logger.warning("could not leave the queue of an execution directory", exc_info=True)
+
+
 def _normalize(execution_root: Path | str) -> str:
     return str(Path(execution_root).expanduser().resolve())
 
@@ -325,7 +468,9 @@ __all__ = [
     "DirectoryExecutionCoordinator",
     "DirectoryLease",
     "DirectoryWaitCancelled",
+    "WaitReason",
     "bind_directory_work",
     "current_directory_binding",
     "reset_directory_work",
+    "wait_fields",
 ]

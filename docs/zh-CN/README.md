@@ -13,6 +13,7 @@
 ## 在项目中工作
 
 - [Web 控制台与会话](web-console.md)
+- [用浏览器查看和操作页面](browser.md)
 - [工作树与变更](worktrees.md)
 - [管理记忆](memory.md)
 - [记忆如何工作](how-memory-works.md)
@@ -22,6 +23,11 @@
 
 - [连接 MCP 服务器](mcp.md)
 - [技能与文档检索](skills.md)
+- [插件](plugins.md)
+- [自定义子 Agent](subagents.md)
+- [在编辑器中使用](editors.md)
+- [在脚本中运行](scripting.md)
+- [在 GitHub Actions 中运行](github-action.md)
 - [定时任务](schedules.md)
 
 ## 帮助

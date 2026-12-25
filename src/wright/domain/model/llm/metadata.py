@@ -123,6 +123,11 @@ class MetadataCatalog:
     def empty(self) -> bool:
         return self._snapshot is None or (not self._snapshot.providers and not self._snapshot.models)
 
+    def served_by(self, provider: str, model: str) -> ModelMetadata | None:
+        """What is known of the model at this provider itself."""
+        table = self._snapshot.providers.get(provider.strip().lower()) if self._snapshot is not None else None
+        return _match_table(table, name_and_bare(normalize_model_name(model))) if table else None
+
     def lookup(self, model: str, *, provider: str | None = None) -> ModelMetadata | None:
         if self._snapshot is None:
             return None
@@ -131,11 +136,9 @@ class MetadataCatalog:
             return None
         candidates = name_and_bare(key)
         if provider:
-            table = self._snapshot.providers.get(provider.strip().lower())
-            if table:
-                found = _match_table(table, candidates)
-                if found is not None:
-                    return found
+            found = self.served_by(provider, model)
+            if found is not None:
+                return found
         # A gateway-qualified name like "openai/gpt-6.3-astra" can match its vendor table.
         head, sep, rest = key.partition("/")
         if sep and rest:

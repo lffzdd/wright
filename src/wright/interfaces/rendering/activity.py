@@ -1,0 +1,44 @@
+"""What the terminal interfaces say while Wright works and when a turn ends."""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+
+from ..i18n import t
+
+FRAME_SECONDS = 0.1
+_FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+def duration_text(seconds: float) -> str:
+    minutes, rest = divmod(int(max(0.0, seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    return f"{minutes}m {rest:02d}s" if minutes else f"{rest}s"
+
+
+def usage_line(tokens: int, seconds: float | None = None) -> str:
+    """What stands at the end of a turn."""
+    used = t("turn.usage", tokens=f"{tokens / 1_000:.1f}k" if tokens >= 1_000 else str(tokens))
+    return used if seconds is None else f"{duration_text(seconds)}  ·  {used}"
+
+
+def activity_line(doing: str, started: float | None, now: float) -> str:
+    return f"{doing}  ·  {duration_text(now - started)}" if started is not None else doing
+
+
+def spinner(now: float) -> str:
+    return _FRAMES[int(now / FRAME_SECONDS) % len(_FRAMES)]
+
+
+def started_at(value: str) -> float | None:
+    """The monotonic time of a wall-clock one, which may come from another process."""
+    try:
+        started = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return time.monotonic() - max(0.0, (datetime.now(timezone.utc) - started).total_seconds())

@@ -17,8 +17,8 @@ export function actionOf(interaction: Interaction): Action {
   if (operation === "network_connect") return "network";
   if (tool === "shell" || tool === "execute_command") return "shell";
   if (interaction.http_target || tool === "http_request") return "http";
-  if (operation.includes("file_write") || ["write", "edit", "write_file", "edit_file"].includes(tool)) return "file_write";
-  if (operation.includes("file_read") || ["read", "grep", "glob", "ls", "read_file", "list_directory"].includes(tool)) return "file_read";
+  if (operation.includes("file_write") || ["write", "edit", "notebook_edit", "write_file", "edit_file"].includes(tool)) return "file_write";
+  if (operation.includes("file_read") || ["read", "grep", "code_lookup", "glob", "ls", "read_file", "list_directory"].includes(tool)) return "file_read";
   return "tool";
 }
 
@@ -52,10 +52,18 @@ function hostAuthority(host: string, port: number) {
   return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
+/** Edits anywhere in the project. */
+function isAllEdits(choice: Choice): boolean {
+  return Boolean(choice.whole_project && choice.operations?.includes("file_write"));
+}
+
 /** One readable line for a remembered rule: what, where, and for how long. */
 export function describeChoice(choice: Choice, root?: string): string {
   const kind = choice.resource_kind;
   const lifetime = t(`web.approval.lifetime.${choice.lifetime || "session"}`);
+  if (isAllEdits(choice) && (choice.lifetime === "session" || choice.lifetime === "project")) {
+    return t(`web.approval.rule_all_edits.${choice.lifetime}`);
+  }
   if (kind === "directory") {
     return t("web.approval.rule_directory", { ops: operationsLabel(choice), path: `${displayPath(choice.scope, root)}/`, lifetime });
   }
@@ -88,13 +96,18 @@ export function describeChoice(choice: Choice, root?: string): string {
     const target = choice.scope.replace(/^[A-Z]+(?:, [A-Z]+)* /, "");
     return `${networkRuleLabel(choice.resource ?? {}, target)} · ${lifetime}`;
   }
+  if (kind === "publication") {
+    return t(choice.resource?.tool_name === "git_push" ? "web.approval.rule_push" : "web.approval.rule_pull_request", { lifetime });
+  }
+  const server = kind === "tool" ? /^mcp__(.+)__\*$/.exec(choice.resource?.tool_name || "") : null;
+  if (server) return t("web.approval.rule_mcp_server", { server: server[1], lifetime });
   if (kind === "tool") return t("web.approval.rule_tool", { tool: choice.resource?.tool_name || choice.scope, lifetime });
   return `${choice.label} · ${lifetime}`;
 }
 
 /**
- * The one remembered rule worth a button of its own: session-scoped, and the
- * folder rather than the single file when the file is inside the project.
+ * The one remembered rule worth a button of its own: session-scoped, and for a
+ * file inside the project all edits there, so the next folder does not ask again.
  */
 export function quickChoice(choices: Choice[], outsideScope: boolean, network = false): Choice | undefined {
   const session = choices.filter((choice) => choice.lifetime === "session");
@@ -110,7 +123,8 @@ export function quickChoice(choices: Choice[], outsideScope: boolean, network = 
   const origin = session.find((choice) => choice.resource_kind === "network" && choice.resource?.path_match !== "exact");
   if (origin) return origin;
   if (!outsideScope) {
-    const folder = session.find((choice) => choice.resource_kind === "directory" && choice.operations?.includes("file_write"))
+    const folder = session.find(isAllEdits)
+      ?? session.find((choice) => choice.resource_kind === "directory" && choice.operations?.includes("file_write"))
       ?? session.find((choice) => choice.resource_kind === "directory");
     if (folder) return folder;
   }
@@ -176,13 +190,15 @@ export function quickRuleDetails(quick: Choice | undefined, host: boolean): stri
     const boundary = t(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary");
     return [commandRuleDetails(quick.resource ?? {}), boundary].filter(Boolean).join(" ");
   }
-  return quick?.resource_kind === "directory" ? t("web.approval.directory_recursive") : "";
+  return quick?.resource_kind === "directory" && !isAllEdits(quick) ? t("web.approval.directory_recursive") : "";
 }
 
 /** The answer a failed send kept, named the way its button was. */
 export function keptChoiceLabel(choiceId: string, choices: Choice[], root?: string): string {
   if (choiceId === "deny") return t("permission.choice.deny");
   if (choiceId === "allow_once") return t("web.allow_once");
+  const tasks = choices.find((item) => item.id === choiceId)?.resource?.tasks;
+  if (tasks) return t("web.approval.allow_batch", { count: tasks.length });
   const choice = choices.find((item) => item.id === choiceId) ?? { id: choiceId, label: choiceId, scope: "", persistence: "" };
   return describeChoice(choice, root);
 }

@@ -198,12 +198,12 @@ def test_scheduler_dispatches_web_change_with_injected_probe(tmp_path):
         store,
         events,
         poll_interval=0.01,
-        web_probe=lambda url: next(fingerprints),
+        web_probe=lambda url: next(fingerprints, {"sha256": "second"}),  # a slow machine asks again first
     )
     scheduler.start()
 
     event_type, run_id = events.get(timeout=1)
-    assert event_type == "DURABLE_RUN_DUE"
+    assert event_type == "DURABLE_RUN_DUE", run_id
     assert store.get_run(str(run_id)).trigger_type == "web_change"
     store.start_run(str(run_id))
     scheduler.finish_run(str(run_id), status="completed")
@@ -580,3 +580,58 @@ def test_hanging_web_probe_does_not_block_other_dispatch(tmp_path):
         released.set()
         scheduler.close()
         store.close()
+
+
+def test_a_definition_belongs_to_the_project(tmp_path):
+    one, two = _store(tmp_path, "one"), _store(tmp_path, "two")
+    job = one.create_job(name="nightly", prompt="work", trigger=TriggerSpec(type="interval", every_seconds=60), now=0)
+    waits = one.create_job(name="deploy", prompt="work", trigger=TriggerSpec(type="event", event_name="deployed"), now=0)
+
+    assert {found.id for found in two.list_jobs().records} == {job.id, waits.id}
+    assert two.update_job(job.id, prompt="other work").changed
+    assert two.pause_job(job.id).changed and two.resume_job(job.id, now=0).changed
+    assert one.get_job(job.id).prompt == "other work"
+
+    # Each run still has one scheduler, that of the session it was defined in.
+    two.emit_event("deployed", now=1)
+    assert two.materialize_due(now=60) == []
+    runs = one.materialize_due(now=60)
+    assert {two.get_run(run).job_id for run in runs} == {job.id, waits.id}
+    assert two.claim_next_run(now=60) is None
+    assert len(two.list_runs().records) == 2
+    assert two.cancel_run(runs[0], "not now").changed
+    assert two.cancel_job(job.id, "done").changed and two.cancel_job(waits.id, "done").changed
+    assert one.sources_with_work() == ()
+    one.close()
+    two.close()
+
+
+def test_a_file_trigger_stays_in_the_directory_of_its_definition(tmp_path):
+    here = _store(tmp_path, "here")
+    (tmp_path / "elsewhere").mkdir()
+    there = AutonomyStore(here.path, session_id="there", workspace_dir=tmp_path / "elsewhere")
+    job = here.create_job(name="watch", prompt="work", trigger=TriggerSpec(type="file_change", path="a.txt"), now=0)
+    (tmp_path / "workspace/a.txt").write_text("changed", encoding="utf-8")
+    there.pause_job(job.id)
+    there.update_job(job.id, trigger=TriggerSpec(type="file_change", path="a.txt"))
+    there.resume_job(job.id)
+    assert here.get_job(job.id).workspace_dir == str(here.workspace_dir)
+    assert here.materialize_due(now=1) == []  # resuming took the file as it is now
+    assert (here.sources_with_work(), there.sources_with_work()) == (("here",), ())
+    assert there.directories_with_work() == (here.workspace_dir,)
+    here.close()
+    there.close()
+
+
+def test_a_definition_of_an_older_version_runs_once_its_session_opens(tmp_path):
+    store = _store(tmp_path)
+    store.create_job(name="old", prompt="work", trigger=TriggerSpec(type="interval", every_seconds=60), now=0)
+    store._conn.execute("ALTER TABLE automations DROP COLUMN workspace_dir")
+    store._conn.execute("PRAGMA user_version = 6")
+    store.close()
+
+    store = _store(tmp_path)
+    assert store.sources_with_work() == store.directories_with_work() == ()
+    store.claim_jobs()
+    assert store.sources_with_work() == ("session",)
+    store.close()

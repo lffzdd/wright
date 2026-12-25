@@ -56,7 +56,6 @@ class AgentUsageTracker:
         self,
         turn_record: TurnRecord,
         usage_record: UsageRecord,
-        transient_plan_tokens: int = 0,
     ) -> None:
         self.session_state.record_usage_for_turn(turn_record, usage_record)
         self.notify_usage(usage_record)

@@ -20,6 +20,7 @@ from .settings import PermissionMode, PermissionRule, PermissionSettings
 from .types import (
     AccessTarget,
     AuthorizationChange,
+    CallWouldFail,
     GrantTarget,
     InvocationGrant,
     InvocationIdentity,
@@ -36,6 +37,7 @@ __all__ = [
     "AccessScope",
     "AccessTarget",
     "AuthorizationChange",
+    "CallWouldFail",
     "FallbackApprovalHandler",
     "GrantTarget",
     "InvocationGrant",

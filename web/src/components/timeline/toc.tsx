@@ -37,8 +37,16 @@ function tocIdSelector(id: string): string {
   return `[data-toc-id="${escaped}"]`;
 }
 
+/** Prompts are direct children of the transcript, so the thousands of nodes inside replies are not searched. */
+function headingRows(scroller: HTMLElement): HTMLElement[] {
+  const transcript = scroller.querySelector(".timeline") ?? scroller;
+  return [...transcript.children].filter((row): row is HTMLElement => (
+    row instanceof HTMLElement && row.dataset.tocId !== undefined
+  ));
+}
+
 function extractTocItems(scroller: HTMLElement): TocItem[] {
-  const rows = scroller.querySelectorAll<HTMLElement>(".msg-row[data-toc-id]");
+  const rows = headingRows(scroller);
   const extracted: TocItem[] = [];
   rows.forEach((row) => {
     const id = row.getAttribute("data-toc-id");
@@ -56,6 +64,33 @@ function sameItems(a: TocItem[], b: TocItem[]): boolean {
         item.id === b[i].id && item.text === b[i].text
     )
   );
+}
+
+function sameTops(a: Record<string, number>, b: Record<string, number>): boolean {
+  const ids = Object.keys(b);
+  return ids.length === Object.keys(a).length && ids.every((id) => a[id] === b[id]);
+}
+
+/** Where each heading's tick sits on the rail, in percent; read in one pass over the headings. */
+function readTickTops(scroller: HTMLElement, items: TocItem[], scrollHeight: number): Record<string, number> {
+  const rows = new Map<string, HTMLElement>();
+  headingRows(scroller).forEach((row) => {
+    const id = row.getAttribute("data-toc-id") ?? "";
+    if (!rows.has(id)) rows.set(id, row);
+  });
+  const origin = scroller.scrollTop - scroller.getBoundingClientRect().top;
+  const tops: Record<string, number> = {};
+  items.forEach((item, index) => {
+    const row = rows.get(item.id);
+    if (!row) {
+      tops[item.id] = 4 + (index / (items.length - 1)) * 92;
+      return;
+    }
+    const anchor = row.getBoundingClientRect().top + origin + Math.min(row.offsetHeight, 56) * 0.35;
+    // A tenth of a percent is under a pixel; finer changes would redraw the rail for nothing.
+    tops[item.id] = Math.round(Math.min(96, Math.max(4, (anchor / scrollHeight) * 100)) * 10) / 10;
+  });
+  return tops;
 }
 
 export function useTimelineTOC(
@@ -85,7 +120,6 @@ export function useTimelineTOC(
     scrollerRef,
     revision.sessionId,
     revision.historyLength,
-    revision.activeContent,
     revision.activeTurnId,
     revision.timelineLength,
   ]);
@@ -93,27 +127,13 @@ export function useTimelineTOC(
   const measureTickTops = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller || items.length < 2) {
-      setTickTops({});
+      setTickTops((previous) => sameTops(previous, {}) ? previous : {});
       return;
     }
     const scrollHeight = scroller.scrollHeight;
     if (scrollHeight <= 0) return;
-    const next: Record<string, number> = {};
-    items.forEach((item, index) => {
-      const el = scroller.querySelector<HTMLElement>(tocIdSelector(item.id));
-      if (el) {
-        const scrollerTop = scroller.getBoundingClientRect().top;
-        const anchor =
-          el.getBoundingClientRect().top -
-          scrollerTop +
-          scroller.scrollTop +
-          Math.min(el.offsetHeight, 56) * 0.35;
-        next[item.id] = Math.min(96, Math.max(4, (anchor / scrollHeight) * 100));
-      } else {
-        next[item.id] = items.length === 1 ? 50 : 4 + (index / (items.length - 1)) * 92;
-      }
-    });
-    setTickTops(next);
+    const next = readTickTops(scroller, items, scrollHeight);
+    setTickTops((previous) => sameTops(previous, next) ? previous : next);
   }, [items, scrollerRef]);
 
   useLayoutEffect(() => {
@@ -138,7 +158,7 @@ export function useTimelineTOC(
 
     const updateActive = () => {
       if (isManualScrollingRef.current) return;
-      const headings = scroller.querySelectorAll<HTMLElement>("[data-toc-id]");
+      const headings = headingRows(scroller);
       if (!headings.length) return;
 
       const scrollerRect = scroller.getBoundingClientRect();
@@ -290,7 +310,6 @@ export function TimelineTOC({
         onClick={() => setIsOpen((prev) => !prev)}
       >
         <ListBullets size={13} weight="bold" />
-        <span className="timeline-toc-trigger-label">{tr("web.toc")}</span>
         <span className="timeline-toc-trigger-count">{items.length}</span>
       </button>
 

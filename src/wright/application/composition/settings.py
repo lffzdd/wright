@@ -5,18 +5,22 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ...core.logger import set_configured_terminal_level
+from ...core.logger import get_logger, set_configured_terminal_level
 from ...core.paths import (
+    builtin_skills_dir,
     memory_dir,
     project_id,
     project_permission_settings_path,
     skill_directories,
+    user_instructions_path,
     user_skills_dir,
     wright_home,
 )
+from ...core.temp_files import prune_session_temps, session_temp, shared_temp
 from ...domain.model.llm.catalog import ModelRouter
 from ...domain.model.llm.providers import ProviderConfigError, ProviderRegistry
 from ...domain.model.memory import GLOBAL_SPACE_ID, repo_space_id
@@ -24,6 +28,7 @@ from ...domain.model.settings import KnowledgeSettings, SettingsError, WrightSet
 from ...infrastructure.chatgpt import LocalChatGPTAuth
 from ...infrastructure.config.bundle import ConfigBundle
 from ...infrastructure.config.mcp_config_store import JsonMcpConfigStore
+from ...infrastructure.config.mcp_trust import JsonMcpTrust
 from ...infrastructure.config.permission_store import (
     FilePermissionRepository,
     default_settings_path,
@@ -39,6 +44,8 @@ from ...infrastructure.persistence.model_list_cache import JsonModelListCache
 from ...infrastructure.persistence.model_metadata_cache import JsonModelMetadataCache
 from ...infrastructure.runtime import LocalExecutionBackend
 from ...infrastructure.runtime.file_opener import SystemFileOpener
+from ...infrastructure.storage.plugins import PluginLibrary
+from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools.mcp_client import McpManager, load_mcp_config
 from ..memory.service import MemoryService
@@ -58,6 +65,7 @@ from ..workspace.mcp_config import McpConfigService
 from .knowledge import knowledge_status as inspect_knowledge
 from .knowledge import rebuild_knowledge, try_knowledge_search
 
+logger = get_logger(__name__)
 _chatgpt_lock = threading.Lock()
 _chatgpt: ChatGPTService | None = None
 
@@ -121,6 +129,7 @@ def config_files(project_root: Path | None) -> ConfigFiles:
     mcp = JsonMcpConfigStore(project_root)
     return ConfigFiles({
         "settings": settings.path("user"),
+        "instructions": user_instructions_path(),
         "project_settings": settings.path("project"),
         "permissions": default_settings_path(),
         "project_permissions": project_permission_settings_path(project_root) if project_root is not None else None,
@@ -131,23 +140,31 @@ def config_files(project_root: Path | None) -> ConfigFiles:
 
 
 def mcp_config_service(project_root: Path | None) -> McpConfigService:
-    """Project servers count as trusted only through the user-only mcp.trust_project."""
-    trusted = settings_service(None).load().mcp.trust_project
-    return McpConfigService(JsonMcpConfigStore(project_root), project_trusted=trusted)
+    """A project's servers need the user's approval: one by one, or all with the user-only mcp.trust_project."""
+    return McpConfigService(
+        JsonMcpConfigStore(project_root),
+        project_trusted=settings_service(None).load().mcp.trust_project,
+        trust=JsonMcpTrust(project_root) if project_root is not None else None,
+    )
 
 
 def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, authenticate: bool) -> dict:
-    store = JsonMcpConfigStore(project_root)
-    if scope == "project" and not settings_service(None).load().mcp.trust_project:
-        raise ValueError("Trust this project's MCP configuration first")
-    path = store.path(scope)
+    service = mcp_config_service(project_root)
+    path = service.store.path(scope)
     if path is None:
         raise ValueError("No project is open")
-    config = next((value for value in load_mcp_config(path, include_disabled=True) if value.name == name), None)
+    if scope == "project":
+        entry = service.store.servers(scope).get(name)
+        if entry is not None and service.approval(name, entry) != "approved":
+            raise ValueError(f"Approve the project's MCP server {name} first")
+        path = service.store.file_of(scope, name) or path
+    known = load_mcp_config(path, include_disabled=True, include_invalid=True)
+    config = next((value for value in known if value.name == name), None)
     if config is None:
         raise ValueError("This MCP service is missing or invalid")
     manager = McpManager([config])
-    timeout = 125 if authenticate else 15
+    # The same patience a session has; a first start may download the server.
+    timeout = 125 if authenticate else config.startup_timeout or manager.startup_timeout
     try:
         return asyncio.run(asyncio.wait_for(manager.check_connection(config, authenticate=authenticate),
                                            timeout=timeout))
@@ -156,7 +173,8 @@ def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, au
             "status": "failed",
             "tool_count": 0,
             "log": ["failed"],
-            "error": f"Connection timed out ({timeout}s)",
+            "error": f"no answer within {timeout:g}s",
+            "reason": "timeout",
         }
     finally:
         manager.shutdown()
@@ -164,8 +182,9 @@ def check_mcp_connection(project_root: Path | None, scope: str, name: str, *, au
 
 def skill_switches(project_root: Path | None) -> EnabledSkills:
     """The skill catalog with its on/off switches, without a session."""
-    directories = skill_directories(project_root) if project_root is not None else [user_skills_dir()]
-    return EnabledSkills(SkillRegistry(directories), disabled_skills(project_root), write_disabled_skills(project_root))
+    directories = skill_directories(project_root) if project_root is not None else [user_skills_dir(), builtin_skills_dir()]
+    shared = SharedFolders(project_root) if project_root is not None else None
+    return EnabledSkills(SkillRegistry(directories, PluginLibrary(), shared), disabled_skills(project_root), write_disabled_skills(project_root))
 
 
 def load_settings(project_root: Path | None) -> WrightSettings:
@@ -266,6 +285,84 @@ def sandbox_network_policy() -> str:
         return "deny"
 
 
+def sandbox_package_registries() -> bool:
+    try:
+        return settings_service(None).load().sandbox.package_registries
+    except (SettingsError, OSError):
+        return False
+
+
+def sandbox_local_servers() -> bool:
+    """``sandbox.local_servers`` from the user layer; off when the file cannot be read.
+
+    ``sandbox.network_policy`` is about other computers and has no say here: tests that
+    start a server have to run without a network too.
+    """
+    try:
+        return settings_service(None).load().sandbox.local_servers
+    except (SettingsError, OSError):
+        return False
+
+
+def sandbox_cache_limit() -> int:
+    """``sandbox.cache_limit_gb`` from the user layer; nothing is removed for size when the file cannot be read."""
+    try:
+        return settings_service(None).load().sandbox.cache_limit_gb
+    except (SettingsError, OSError):
+        return 0
+
+
+def check_edits() -> bool:
+    """``tools.check_edits`` from the user layer; off when the file cannot be read."""
+    try:
+        return settings_service(None).load().tools.check_edits
+    except (SettingsError, OSError):
+        return False
+
+
+def sandbox_shared_tmp() -> bool:
+    """``sandbox.shared_tmp`` from the user layer; off when the file cannot be read."""
+    try:
+        return settings_service(None).load().sandbox.shared_tmp
+    except (SettingsError, OSError):
+        return False
+
+
+class TemporaryRoots:
+    """The folders for temporary files: the session's own, then ``/tmp`` when it is open."""
+
+    _SETTING_SECONDS = 1.0
+
+    def __init__(self) -> None:
+        self._shared = (float("-inf"), False)
+        self._pruned = False
+
+    def __call__(self, session_id: str, apart: tuple[Path, ...]) -> tuple[Path, ...]:
+        try:
+            own = session_temp(session_id)
+        except OSError:
+            logger.exception("no temporary folder for session %s", session_id)
+            return ()
+        if not self._pruned:
+            self._pruned = True
+            threading.Thread(target=prune_session_temps, kwargs={"keep": session_id}, daemon=True).start()
+        shared = shared_temp() if self._shared_allowed() else None
+        # A project in /tmp keeps its neighbours out of reach, and nothing Wright
+        # itself relies on may sit in a folder that commands can change.
+        if shared is None or any(path.resolve().is_relative_to(shared) for path in (own, *apart)):
+            return (own,)
+        return own, shared
+
+    def _shared_allowed(self) -> bool:
+        # Permissions are read many times a second while a command runs.
+        read_at, allowed = self._shared
+        now = time.monotonic()
+        if now - read_at >= self._SETTING_SECONDS:
+            allowed = sandbox_shared_tmp()
+            self._shared = (now, allowed)
+        return allowed
+
+
 def disabled_skills(project_root: Path | None, initial: tuple[str, ...] = ()) -> Callable[[], tuple[str, ...]]:
     """Read ``skills.disabled`` afresh on each call.
 
@@ -297,6 +394,7 @@ def write_disabled_skills(project_root: Path | None) -> Callable[[tuple[str, ...
 
 
 __all__ = [
+    "TemporaryRoots",
     "chatgpt_service",
     "disabled_skills",
     "knowledge_status",
@@ -306,7 +404,11 @@ __all__ = [
     "model_directory",
     "permission_defaults",
     "provider_config_service",
+    "sandbox_cache_limit",
     "sandbox_egress",
+    "sandbox_local_servers",
+    "sandbox_package_registries",
+    "sandbox_shared_tmp",
     "secrets_service",
     "settings_service",
     "skill_switches",

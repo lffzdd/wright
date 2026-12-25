@@ -53,5 +53,32 @@ class ToolView:
     error: str = ""
     output: str = ""
     display: Any = None
-    display_code: str = ""
-    display_params: dict[str, str] | None = None
+    # The failed result, which may carry the code of a known failure.
+    failure: dict[str, Any] | None = None
+
+    def settle(self, result: Any) -> None:
+        """Take over a ``ToolResult`` in its dict form."""
+        result = result if isinstance(result, dict) else {}
+        self.status = "done" if result.get("ok") else "error"
+        self.display = result.get("display")
+        if result.get("ok"):
+            self.result = result.get("data")
+            self.error = ""
+            return
+        self.failure = result
+        self.error = str(result.get("err") or "Unknown error")
+        self.result = None
+
+
+def tool_view(item: dict[str, Any]) -> ToolView:
+    """A tool of the turn in progress, as the event fold keeps it."""
+    view = ToolView(
+        key=str(item.get("call_id") or ""),
+        name=str(item.get("name") or "tool"),
+        arguments=item.get("arguments"),
+        status=str(item.get("phase") or "planned"),
+        output=str(item.get("output") or ""),
+    )
+    if item.get("result") is not None:
+        view.settle(item["result"])
+    return view

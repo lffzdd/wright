@@ -6,9 +6,10 @@ import { buildComposerModelMenu, modelTriggerLeading } from "./buildModelMenu";
 import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
-import type { Attachment, ExecutionMode, FileReference, ViewState } from "../../types";
+import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
+import { nextMode } from "./nextMode";
 import { type MentionItem, useMentionMenu } from "./useMentionMenu";
 import { useFloatingAnchor } from "./useFloatingAnchor";
 import { MenuButton } from "../ui/Menu";
@@ -49,7 +50,7 @@ export function EnvironmentChoice({
 }
 
 /** Image types the attachment endpoint accepts; anything else is uploaded as a document. */
-const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const IMAGE_TYPES = new Set(["png", "jpeg", "webp", "gif", "bmp", "tiff", "avif"].map((kind) => `image/${kind}`));
 const isImage = (file: File) => IMAGE_TYPES.has(file.type);
 
 export { visibleModels } from "./visibleModels";
@@ -63,6 +64,7 @@ const MODE_ICONS = {
 const PERM_ICONS = {
   default: <Shield size={15} />,
   acceptEdits: <Lightning size={15} />,
+  auto: <ShieldCheck size={15} />,
   bypass: <Warning size={15} />,
   plan: <Compass size={15} />,
 } as const;
@@ -75,14 +77,15 @@ export function ComposerHints() {
     <span><kbd>⇧↵</kbd>{tr("web.hint.newline")}</span>
     <span><kbd>/</kbd>{tr("web.hint.commands")}</span>
     <span><kbd>@</kbd>{tr("web.hint.files")}</span>
+    <span><kbd>!</kbd>{tr("web.hint.own_command")}</span>
     <span><kbd>⇧Tab</kbd>{tr("web.hint.mode")}</span>
     <span><kbd>{tr("web.shortcut_key", { key: "K" })}</kbd>{tr("web.hint.search")}</span>
   </div>;
 }
 
 export function Composer({
-  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, onManageModels, onPolicy,
-  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context,
+  sessionId, connection, draft, updateDraft, submit, cancel, cancelAll, sendWithModifier = false, running, models = [], currentModel = "", modelOverview, interactionMode = "agent", permissionMode = "default", executionMode = "sandbox", onModel, effort, onEffort, onManageModels, onPolicy,
+  projectId = null, chooseEnvironment = false, deferUploads = chooseEnvironment, git = false, workLabel = "", context, mcpServers,
 }: {
   sessionId: string;
   connection: ViewState["connection"];
@@ -101,6 +104,9 @@ export function Composer({
   sendWithModifier?: boolean;
   onManageModels?: () => void;
   onModel?: (model: string) => void;
+  /** Left out when the model has no reasoning effort to set. */
+  effort?: ReasoningEffort;
+  onEffort?: (effort: ReasoningEffort) => void;
   onPolicy?: (body: { interaction_mode?: string; permission_mode?: string }) => Promise<void>;
   projectId?: string | null;
   chooseEnvironment?: boolean;
@@ -109,12 +115,14 @@ export function Composer({
   workLabel?: string;
   /** Context usage meter, shown beside the mode and model it depends on. */
   context?: ReactNode;
+  /** Their prompts are offered as commands. */
+  mcpServers?: McpServerView[];
 }) {
   const tr = useT();
   const [uploading, setUploading] = useState(false);
   const {
     menu, results, menuError, menuLoading, listRef, open, close, refresh, openFile, step,
-  } = useMentionMenu(sessionId, projectId);
+  } = useMentionMenu(sessionId, projectId, mcpServers);
   const composing = useRef(false);
   const composerRef = useRef<HTMLFormElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -213,8 +221,9 @@ export function Composer({
   const offline = connection === "disconnected" || connection === "reconnecting" || connection === "closed";
   const composerMode = interactionMode === "agent" ? "auto" : interactionMode;
   const modelMenuItems = useMemo(
-    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels) : []),
-    [models, currentModel, modelOverview, tr, onModel, onManageModels],
+    () => (onModel ? buildComposerModelMenu(models, currentModel, modelOverview, tr, onModel, onManageModels,
+      effort && onEffort ? { current: effort, pick: onEffort } : undefined) : []),
+    [models, currentModel, modelOverview, tr, onModel, onManageModels, effort, onEffort],
   );
   const modelRow = resolveCatalogModel(modelOverview, currentModel);
   const modelTitle = modelRow ? `${modelRow.providerName} · ${modelRow.ref}` : currentModel;
@@ -266,11 +275,9 @@ export function Composer({
         if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); applyMenu(results[menu.index]); return; }
       }
       if (menu && (menuLoading || menuError) && event.key === "Enter") { event.preventDefault(); return; }
-      // Shift+Tab steps through the interaction modes, as in a terminal agent.
       if (event.key === "Tab" && event.shiftKey && !menu && onPolicy) {
         event.preventDefault();
-        const next = MODES[(MODES.indexOf(interactionMode as typeof MODES[number]) + 1) % MODES.length];
-        onPolicy({ interaction_mode: next }).catch(
+        onPolicy(nextMode(interactionMode, permissionMode, running)).catch(
           (error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })),
         );
         return;
@@ -292,7 +299,7 @@ export function Composer({
         title={tr(permissionMode === "bypass" && executionMode === "host" ? "web.execution.host_bypass" : `web.perm_help.${permissionMode || "default"}`)}
         value={permissionMode || "default"} onChange={(next) => onPolicy({ permission_mode: next }).catch((error) => updateDraft(sessionId, (item) => ({ ...item, reason: String(error) })))}
         options={[
-          ...(["default", "acceptEdits", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
+          ...(["default", "acceptEdits", "auto", "bypass"] as const).map((mode) => ({ value: mode, label: tr(`web.perm_short.${mode}`), hint: tr(`web.perm_menu.${mode}`), icon: PERM_ICONS[mode] })),
           ...(permissionMode === "plan" ? [{ value: "plan", label: tr("web.perm.plan"), hint: tr("web.perm_menu.plan"), icon: PERM_ICONS.plan }] : []),
         ]} />}
       {executionMode === "host" && <span className="composer-host pill" title={tr("web.execution.host_help")}><ShieldWarning size={13} weight="fill" aria-hidden="true" /><span className="composer-host-label">{tr("web.execution.host")}</span></span>}

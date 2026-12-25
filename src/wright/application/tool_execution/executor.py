@@ -44,13 +44,11 @@ class ConcurrentToolExecutor(IToolExecutor):
         arguments: dict[str, Any],
         runtime: Any,
         permission: Any,
-        effective_timeout: float,
         on_call_start: Callable[[], None] | None,
         timings: dict[str, float] | None,
     ) -> ToolResult:
+        # A ``timeout`` among them is the tool's own business: its unit and its limit differ per tool.
         arguments = dict(arguments)
-        if isinstance(arguments.get("timeout"), (int, float)):
-            arguments["timeout"] = min(arguments["timeout"], effective_timeout)
 
         journal = self.journal
         if journal is not None:
@@ -82,7 +80,7 @@ class ConcurrentToolExecutor(IToolExecutor):
             runtime.raise_if_cancelled()
             if on_call_start is not None:
                 on_call_start()
-            execution_started = time.monotonic()
+            execution_started = time.perf_counter()  # monotonic() steps by 16 ms on Windows
             if timings is not None:
                 timings["started_at"] = time.time()
             tool_result = tool.call(arguments, runtime)
@@ -95,7 +93,7 @@ class ConcurrentToolExecutor(IToolExecutor):
                 timings["ended_at"] = time.time()
             if timings is not None:
                 timings["execution_ms"] = (
-                    (time.monotonic() - execution_started) * 1_000
+                    (time.perf_counter() - execution_started) * 1_000
                     if execution_started is not None
                     else 0.0
                 )
@@ -126,7 +124,7 @@ class ConcurrentToolExecutor(IToolExecutor):
         local_cancel = prepared.local_cancel
         timer: threading.Timer | None = None
         effective_timeout = prepared.effective_timeout
-        started = time.monotonic()
+        started = time.perf_counter()
         timings: dict[str, float] = {
             "approval_wait_ms": getattr(prepared, "approval_wait_ms", 0.0),
         }
@@ -155,7 +153,6 @@ class ConcurrentToolExecutor(IToolExecutor):
                 prepared.final_arguments,
                 prepared.runtime,
                 prepared.resolution,
-                effective_timeout,
                 start_execution,
                 timings,
             )
@@ -190,7 +187,7 @@ class ConcurrentToolExecutor(IToolExecutor):
 
         if on_outcome is not None:
             metrics = {
-                "total_duration_ms": round((time.monotonic() - started) * 1_000, 3),
+                "total_duration_ms": round((time.perf_counter() - started) * 1_000, 3),
                 "approval_wait_ms": round(timings.get("approval_wait_ms", 0.0), 3),
                 "execution_ms": round(timings.get("execution_ms", 0.0), 3),
             }

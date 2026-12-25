@@ -1,0 +1,110 @@
+name: Wright
+description: Run the Wright coding agent on a pull request, an issue or any task of a workflow.
+author: Liu Feifan
+branding:
+  icon: terminal
+  color: blue
+
+# The provider's key comes from `env` of the step, under the name Wright uses, such as OPENAI_API_KEY.
+inputs:
+  prompt:
+    description: What to do. Left out, the comment or issue that started the workflow is the task.
+    default: ""
+  model:
+    description: The model, as PROVIDER/MODEL. Left out, the default model is used.
+    default: ""
+  permission-mode:
+    description: default (read only), acceptEdits (edits and offline commands in the sandbox), auto or bypass.
+    default: default
+  allow:
+    description: Rules to allow, one per line, such as shell(npm test *).
+    default: ""
+  deny:
+    description: Rules to deny, one per line. They win over everything that allows.
+    default: ""
+  max-steps:
+    description: The most steps the agent may take.
+    default: ""
+  json-schema:
+    description: A JSON Schema, or a file with one, that the result has to fit. See the structured-output output.
+    default: ""
+  working-directory:
+    description: The project to work on.
+    default: .
+  comment:
+    description: "true: post the answer on the pull request or issue. A pull request keeps one comment that later runs update."
+    default: "false"
+  allow-users:
+    description: Users who may start a run without write access, separated by commas or lines. "*" allows everybody.
+    default: ""
+  github-token:
+    description: Reads the thread, checks who started the run and posts the comment. The agent does not get it.
+    default: ${{ github.token }}
+
+outputs:
+  answer:
+    description: The answer of the agent.
+    value: ${{ steps.run.outputs.answer }}
+  status:
+    description: completed, failed or cancelled.
+    value: ${{ steps.run.outputs.status }}
+  structured-output:
+    description: The result as JSON, when json-schema is set.
+    value: ${{ steps.run.outputs.structured-output }}
+  changed-files:
+    description: The files the run changed, as a JSON array.
+    value: ${{ steps.run.outputs.changed-files }}
+  result-file:
+    description: A JSON file with the whole result, as --output json prints it.
+    value: ${{ steps.run.outputs.result-file }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+
+    - name: Install Wright
+      shell: bash
+      env:
+        UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/wright-venv
+      run: uv sync --quiet --frozen --no-dev --python 3.12 --project "$GITHUB_ACTION_PATH"
+
+    - name: Prepare the sandbox
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+          if ! command -v bwrap >/dev/null || ! command -v rg >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap ripgrep >/dev/null
+          fi
+          # Ubuntu 24.04 keeps programs from making the namespaces a sandbox is made of.
+          if [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+            sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+        elif ! command -v bwrap >/dev/null; then
+          echo "::warning::Bubblewrap is not installed on this runner, so Wright cannot run commands."
+        fi
+
+    - name: Run Wright
+      id: run
+      shell: bash
+      env:
+        WRIGHT_ACTION_PROMPT: ${{ inputs.prompt }}
+        WRIGHT_ACTION_MODEL: ${{ inputs.model }}
+        WRIGHT_ACTION_PERMISSION_MODE: ${{ inputs.permission-mode }}
+        WRIGHT_ACTION_ALLOW: ${{ inputs.allow }}
+        WRIGHT_ACTION_DENY: ${{ inputs.deny }}
+        WRIGHT_ACTION_MAX_STEPS: ${{ inputs.max-steps }}
+        WRIGHT_ACTION_JSON_SCHEMA: ${{ inputs.json-schema }}
+        WRIGHT_ACTION_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        WRIGHT_ACTION_COMMENT: ${{ inputs.comment }}
+        WRIGHT_ACTION_ALLOW_USERS: ${{ inputs.allow-users }}
+        WRIGHT_ACTION_TOKEN: ${{ inputs.github-token }}
+        WRIGHT_ACTION_VENV: ${{ runner.temp }}/wright-venv
+      run: |
+        bin="$WRIGHT_ACTION_VENV/bin"
+        [[ -d "$bin" ]] || bin="$WRIGHT_ACTION_VENV/Scripts"
+        # -I: nothing in the checked-out project can stand in for a module.
+        exec "$bin/python" -I "$GITHUB_ACTION_PATH/action/run.py"

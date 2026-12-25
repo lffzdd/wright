@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import json
 import posixpath
+from functools import partial
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 
+from wright.application.permission import workflow
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.domain.gateway.execution import ExecutionPath
+from wright.domain.gateway.runtime_types import FileMetadata
 from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool_runtime import ToolRuntime
 from wright.domain.policy.permission.resolver import (
     PermissionPolicy,
 )
 from wright.domain.policy.permission.scope import AccessScope
 from wright.domain.policy.permission.settings import PermissionRule, PermissionSettings
-from wright.domain.policy.permission.types import InvocationIdentity
+from wright.domain.policy.permission.types import InvocationIdentity, PermissionSubject
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import write_file_tool
 from wright.infrastructure.tools.web_search import optional_web_search_tools
@@ -50,6 +55,11 @@ class FixturePaths:
         )
 
 
+def _proposed(tool, arguments, path):
+    return tool.proposed_change(arguments, path, FileMetadata("missing"), ToolRuntime())
+
+
+@patch.object(workflow, "SHELL_READS_OPENLY", True)  # as on macOS and Linux, wherever this runs
 def permission_fixtures() -> dict:
     prompts = {}
     for name, tool, arguments in (
@@ -61,14 +71,17 @@ def permission_fixtures() -> dict:
                 "content": "A new file\n" + "preview line\n" * 100,
             },
         ),
-        ("shell", execute_command_tool, {"command": "echo hello"}),
+        ("shell", execute_command_tool, {"command": "python3 hello.py"}),
         ("python", execute_command_tool, {"command": "python3 -c 'print(1)'"}),
         ("http", http_request_tool, {"url": "https://example.com/api/item?token=redacted", "method": "GET"}),
         ("search", optional_web_search_tools({"TAVILY_API_KEY": "fixture"})[0], {"query": "example"}),
     ):
         result = AuthorizationWorkflow().resolve(
             ToolCall(tool.name, arguments, f"approval-{name}"),
-            tool,
+            PermissionSubject(
+                tool.name, tool.requires_user_interaction, tool.describe_access, lambda _: None, tool.approval_details,
+                proposed_change=partial(_proposed, tool) if tool.proposed_change else None,
+            ),
             backend=FixturePaths(),
             scope=AccessScope(PurePosixPath("/project")),
             identity=InvocationIdentity("session-permission"),
@@ -91,7 +104,7 @@ def permission_fixtures() -> dict:
     return {
         "prompts": prompts,
         "effective_policy": summarize_policy(PermissionPolicy(settings),
-            roots=["/project"], session_rules=records[:1]
+            roots=["/project"], session_rules=records[:1], commands_read=True,
         ),
     }
 

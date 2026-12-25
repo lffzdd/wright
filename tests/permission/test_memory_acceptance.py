@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.application.permission.service import PermissionConflict, PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.workspace.grants import list_grants
@@ -17,6 +18,8 @@ from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBac
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.knowledge import build_knowledge_tools
 from wright.infrastructure.tools.web_search import optional_web_search_tools
+
+pytestmark = pytest.mark.usefixtures("asks_first")
 
 [web_search_tool] = optional_web_search_tools({"TAVILY_API_KEY": "test"})
 
@@ -32,6 +35,7 @@ def boundary(tmp_path, monkeypatch):
     return session, service, LocalExecutionBackend(root, session.get_cwd)
 
 
+@posix_only
 @pytest.mark.parametrize("lifetime", ["session", "project", "user"])
 def test_program_memory_survives_repository_reload_then_revocation(boundary, lifetime):
     session, service, backend = boundary
@@ -59,6 +63,7 @@ def test_program_memory_survives_repository_reload_then_revocation(boundary, lif
     assert invoke("python3 -V", target_service=reloaded).execution is None
 
 
+@posix_only
 def test_launch_keeps_symlink_entry_and_rejects_retargeting(boundary, tmp_path, monkeypatch):
     session, service, backend = boundary
     target = tmp_path / "target"
@@ -112,6 +117,7 @@ def test_named_search_memory_cannot_authorize_persistent_writes(boundary):
     assert [choice.id for choice in blocked.resolution.prompt.choices] == ["allow_once", "deny"]
 
 
+@posix_only
 @pytest.mark.parametrize("permission_mode", ["default", "acceptEdits", "bypass", "plan"])
 @pytest.mark.parametrize("interaction_mode", ["agent", "ask", "plan"])
 def test_remembered_program_respects_existing_mode_ceilings(boundary, permission_mode, interaction_mode):

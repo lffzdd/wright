@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "../../i18n";
-import { conversationMarkdown, dateGroup, markdownFileName, rewindImpact, rowTime, shortPath } from "./session";
+import { conversationMarkdown, dateGroup, markdownFileName, rewindImpact, rewindNotes, rowTime, shortPath } from "./session";
 
 describe("shortPath", () => {
   it("keeps short paths and trims long ones to the last segments", () => {
@@ -42,6 +42,28 @@ describe("rewindImpact", () => {
     ];
     expect(rewindImpact(timeline, "msg_3")).toEqual({ files: ["a.ts"], shell: true });
     expect(rewindImpact(timeline, "missing")).toEqual({ files: [], shell: false });
+  });
+});
+
+describe("rewindNotes", () => {
+  const impact = { files: ["/work/a.ts", "forked.ts"], shell: false };
+
+  it("names what goes back, what is deleted and what stays, with the reason", () => {
+    const { message, restorable } = rewindNotes(impact, { revision: "r", files: [
+      { path: "a.ts", action: "restore", reason: "" },
+      { path: "new.ts", action: "delete", reason: "" },
+      { path: "same.ts", action: "unchanged", reason: "" },
+      { path: "b.ts", action: "blocked", reason: "Already committed." },
+    ] });
+    expect(restorable).toBe(true);
+    expect(message).toContain("restored:\na.ts\nnew.ts (created since, will be deleted)");
+    expect(message).toContain("b.ts (Already committed.)\nforked.ts (not recorded for this conversation)");
+    expect(message).not.toContain("same.ts");
+  });
+
+  it("offers nothing to restore when every file is blocked", () => {
+    const files = [{ path: "a.ts", action: "blocked" as const, reason: "Already committed." }];
+    expect(rewindNotes(impact, { revision: "r", files }).restorable).toBe(false);
   });
 });
 

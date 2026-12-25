@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from threading import Thread
 
 import pytest
 
-from .conftest import tool_call
+from wright.core.loopback import ThreadingLoopbackHTTPServer
 
+from .conftest import ENABLED, tool_call
+
+pytestmark = pytest.mark.skipif(not ENABLED, reason="set WRIGHT_E2E_WEB=1 to run browser end-to-end tests")
 expect = pytest.importorskip("playwright.sync_api").expect
 
 
@@ -79,7 +82,7 @@ def test_host_network_and_http_approval_stay_independent(stack, console):
     settings.get_by_role("button", name="Close settings").click()
     expect(host).to_be_checked()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), LocalEndpoint)
+    server = ThreadingLoopbackHTTPServer(("127.0.0.1", 0), LocalEndpoint)
     runner = Thread(target=server.serve_forever, daemon=True)
     runner.start()
     try:

@@ -51,7 +51,8 @@ jobs:
                   web/*.json|src/wright/interfaces/web/static/*) web=true python=true ;;
                   web/*) web=true ;;
                   tests/runtime/*|tests/conftest.py|tests/*helpers.py|src/*) python=true native=true ;;
-                  tests/*|scripts/smoke_*.py) python=true ;;
+                  tests/*) python=true native=true ;;
+                  scripts/smoke_*.py) python=true ;;
                   *) python=true web=true native=true ;;
                 esac
               done < "$RUNNER_TEMP/paths"
@@ -72,7 +73,7 @@ jobs:
       - name: Install
         run: uv sync
       - name: Lint
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests action
       - name: Architecture boundaries
         run: PYTHONPATH=src uv run lint-imports --no-cache
       - name: Install Bubblewrap
@@ -80,11 +81,59 @@ jobs:
           sudo apt-get update && sudo apt-get install -y bubblewrap ripgrep
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Pytest
-        run: uv run pytest -q
+        timeout-minutes: 15
+        run: uv run pytest -q -o faulthandler_timeout=90
       - name: Offline runtime tests
         run: |
           uv run python scripts/smoke_agent.py
           uv run python scripts/smoke_subagent.py
+
+  action:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: A project and a scripted model
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/project" "$RUNNER_TEMP/home"
+          echo '[{"tool_calls": [{"id": "c1", "name": "shell", "arguments": "{\"command\": \"echo made in the sandbox > made.txt\"}"}]}, {"content": "All done."}]' > "$RUNNER_TEMP/queue.json"
+          echo '{"providers": {"fake": {"name": "Fake", "base_url": "http://127.0.0.1:8123/v1"}}}' > "$RUNNER_TEMP/home/providers.json"
+          export FAKE_LLM_QUEUE="$RUNNER_TEMP/queue.json" FAKE_LLM_LOG="$RUNNER_TEMP/requests.jsonl"
+          PYTHONPATH=src nohup python3 tests/e2e_web/fake_llm.py 8123 > "$RUNNER_TEMP/model.log" 2>&1 &
+      - id: wright
+        uses: ./
+        env:
+          WRIGHT_HOME: ${{ runner.temp }}/home
+          FAKE_API_KEY: not-a-real-key
+        with:
+          prompt: Make the file.
+          model: fake/fake-model
+          permission-mode: bypass
+          working-directory: ${{ runner.temp }}/project
+          allow-users: "*"
+      - name: Check the result
+        shell: bash
+        env:
+          ANSWER: ${{ steps.wright.outputs.answer }}
+          STATUS: ${{ steps.wright.outputs.status }}
+          RESULT: ${{ steps.wright.outputs.result-file }}
+        run: |
+          cat "$RESULT"
+          [[ "$STATUS" == completed && "$ANSWER" == "All done." ]]
+          grep "made in the sandbox" "$RUNNER_TEMP/project/made.txt"
+          git diff --exit-code
+      - name: Model log
+        if: failure()
+        run: cat "$RUNNER_TEMP/model.log" "$RUNNER_TEMP/requests.jsonl"
 
   web:
     needs: changes
@@ -187,7 +236,25 @@ jobs:
         shell: pwsh
         run: uv run python -c "from wright.infrastructure.runtime.windows_sandbox import initialize; result=initialize(); assert result['available'], result"
       - name: Real native isolation tests
-        run: uv run pytest -q tests/runtime/test_native_sandbox.py
+        run: uv run pytest -q tests/runtime/test_native_sandbox.py tests/runtime/test_credential_reads.py tests/runtime/test_command_cache.py tests/language
+      # The runners come with Chrome.
+      - name: The agent's browser against misbehaving pages
+        if: runner.os != 'Windows'
+        env:
+          WRIGHT_BROWSER_INTEGRATION: "1"
+        run: uv run --group e2e pytest -q -n 0 tests/runtime/test_browser.py
+      - name: ripgrep
+        if: runner.os == 'macOS'
+        run: brew install ripgrep
+      # The test job covers Linux.
+      - name: Full test suite
+        if: runner.os != 'Linux'
+        timeout-minutes: 20
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+          WRIGHT_SANDBOX_INTEGRATION: "0"
+        run: WRIGHT_TEST_SANDBOX_HOME="$WRIGHT_HOME" uv run pytest -q -o faulthandler_timeout=120 --tb=short
       - name: Clean up Microsoft MXC
         if: always() && runner.os == 'Windows' && steps.windows_setup.outcome != 'skipped'
         shell: pwsh

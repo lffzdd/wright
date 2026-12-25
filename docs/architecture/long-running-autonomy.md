@@ -36,12 +36,16 @@ queued → dispatched → running → completed
    └──────────┘ process stopped before Agent started: safe requeue
 ```
 
+页面上的“立即运行”直接插入一条 `queued` 运行，归定义的来源会话，不改触发器、`next_run_at` 和暂停状态；
+已有未结束的运行时拒绝。
+
 定义和运行必须分开：周期定义可以产生很多次运行；暂停定义不应篡改已经完成的历史。
 
 ## Scheduler 与单写者边界
 
-Scheduler 线程只做四件事：检查触发条件、写 durable run、原子 claim、投递已领取的
-`run_id`。它从不调用 `Agent.run`，也不修改 root transcript。
+Scheduler 线程检查触发条件、写 durable run、原子 claim、投递已领取的 `run_id`。它从不调用 `Agent.run`，也不修改 root transcript。
+
+订阅[承诺提醒](memory.md#承诺)的来源会话还复用 Scheduler 的轮询。每 5 秒最多排入一次 `SCHEDULE_NOTICES_DUE`，等待中的通知检查合并。宿主事件线程执行检查并向在线界面发布通知，调度线程不等待界面。会话关闭时解除订阅，即使 Web 继续保留宿主也不会继续占用该会话。提醒不创建 job 或 run，不使用运行名额，不把个人内容复制到任务库。Headless 宿主没有界面，不消费提醒。
 
 `ApplicationHost` 是一个执行目录的应用级 owner：拥有 `JobScheduler`、后台 worker、SQLite 连接、
 独立 MCP 连接和控制面。CLI、TUI、Web runtime 在装配时创建或复用它，不借用来源聊天的
@@ -51,28 +55,47 @@ CLI/TUI 退出时关闭当前进程的宿主。Web 的 `RuntimeManager` 按执�
 关闭后新建会话、恢复旧会话都复用它。每个已打开的来源 Session 保留自己的 `AutonomyStore`
 视图和 `JobScheduler`，记录不会混入另一个会话。关闭会话不删除 job 定义，也不停止已接收的后台任务。
 
-同一执行目录通过 OS 自动释放的 advisory file lock 保证只有一个 Host；另一进程不能把
-仍在运行的 owner 当作崩溃现场恢复。各来源 Scheduler 共享宿主的原子领取容量检查，合计
+每个进程都可以有自己的 Host，但同一执行目录只有拿到 OS 文件锁的那个执行和恢复任务，其余待命，
+等它退出后接手。待命的进程不会把仍在运行的 owner 当作崩溃现场恢复，见
+[multi-process-sessions.md](multi-process-sessions.md#定时任务的持有者)。各来源 Scheduler 共享宿主的原子领取容量检查，合计
 最多运行一个 durable run，不能靠新建会话绕过同目录并发限制。不同 worktree 使用不同 Host。
 
 宿主接收领取结果后构造独立 Session 并提交给后台 worker。Durable session 不继承 root 的
 transcript、cwd、plan、status 或 memory。完成事件由宿主线程消费并转交可选回调，不注入 root 上下文。
 
 关闭 Host 时先停止所有来源 Scheduler，等待 worker 退出后再释放 MCP、数据库和目录锁。
-归档 worktree 前也必须确认无活跃任务或定义，并停止其宿主。进程重启只恢复显式打开的来源 scope；
+归档 worktree 前也必须确认无活跃任务或定义，并停止其宿主。进程重启后，持锁的宿主接管目录里的全部定义；
 数据库中存在定义本身不等于有一个存活的执行宿主。
+
+## 任务属于项目
+
+定义记下自己的工作目录 `workspace_dir`，`session_id` 只说明由哪个会话创建。查看、修改、暂停、取消定义和
+查看、取消运行都在项目范围内，任何会话都可以做；触发、领取和恢复仍按来源会话分给各自的 `JobScheduler`，
+所以同一次触发只有一个地方处理。`emit_event` 会通知项目里所有等待事件的来源。
+
+持有目录锁的宿主每秒查一次 `sources_with_work()`，为这个目录里有活动定义或未完成运行的每个来源会话建立
+`JobScheduler`，不管那个会话是否打开、是否还存在。Web 接口创建的定义没有来源会话，记为 `project`。
+
+Web 控制台可能一个会话都没开。启动时，以及创建或恢复定义后，`SessionDirectory.run_schedules()` 为有工作、
+还没有宿主的目录建立宿主：按新会话的方式装配一次，只留下宿主，不保存会话。之后在该目录打开的会话复用它。
+
+旧版本的定义没有 `workspace_dir`，因为无法确定它该在哪个目录运行。原会话再次打开时补上，或在恢复定义时
+记为所在项目的目录；在那之前不会自动执行。
 
 ## Headless 宿主
 
-使用 `wright --ui headless --workspace DIR --automation-session SESSION_ID` 显式启动本地常驻宿主。
-`SESSION_ID` 是创建 job 定义时记录的来源 session id；它只用于查找已持久化定义，并不恢复、
-启动或借用那个聊天 Session。它不会安装
+使用 `wright --ui headless --workspace DIR` 显式启动本地常驻宿主，它执行这个目录里的全部定义。
+`--automation-session SESSION_ID` 只用于旧版本留下的、没有工作目录的定义，不恢复、
+启动或借用那个聊天 Session。宿主不会安装
 LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台，Ctrl-C 即关闭。
+别的进程持有该目录的任务锁时，它待命并说明这一点。
 数据库中有 job 定义只表示任务已持久化，不表示没有一个存活宿主时它仍在执行。
 
 ## 触发器
 
 - `once`：epoch `run_at` 或相对 `delay_seconds`；
+- `cron`：五段 cron 表达式，按宿主所在电脑的本地时间计算；春季被跳过的时刻顺延，秋季重复的一小时只触发一次
+  （小时段为 `*` 时两次都触发）；错过的只补一次，合并规则同 `interval`；
 - `interval`：固定秒数；上次运行仍活跃时合并 tick，不无限堆积；
 - `file_change`：监控 workspace 内文件/目录的存在性、mtime 和大小；
 - `web_change`：在数据库事务外探测公共 HTTP(S) 页面，比较状态、ETag、
@@ -89,7 +112,11 @@ LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台
   处理：`manual`（默认）→ 标 `unknown` 不重放。只有没有任何已启动工具意图的
   `retry` 运行才会按 `max_retries` 和 delay 重排一次；已有 `started` 工具的运行
   无论策略如何都标为 `unknown`。
-  不再沿原 transcript 恢复；durable session 本身不写 checkpoint。这是有意的简化。
+  不再沿原 transcript 恢复，运行途中也不写 checkpoint。
+- 运行结束时，它的对话以 run id 为会话 id 存到项目状态目录的 `run-sessions/`（每个项目留最近 200 个），
+  不进会话列表。用户在历史里点“打开对话”时才移进 `sessions/`，成为可以继续的普通会话：
+  用任务名作标题，不带来源会话的授权，只带这次运行自己派出的子 Agent（`Session.as_conversation`）。
+  保存失败只记日志，不改变 Run 的结果；被打断的运行没有对话可打开。
 - 只有显式设置 `recovery_policy=retry`、且尚无工具执行过的失败运行才会按预算和 delay 重试。
   工具已执行但结果提交失败时，终态事务将工具日志和 Run 一并标为 `unknown`，清空成功结果，
   禁止外层调度器将其降级为普通失败再次执行。即使工具已有确认结果，也不能在缺少幂等契约时
@@ -134,7 +161,7 @@ LaunchAgent/systemd、不会 daemonize、不会开放端口；进程仍在前台
 `GET /api/v1/runs/<run_id>` 查询，宿主停止后也可从显式打开项目的数据库读取，查询不会
 重新启动任务或重新执行工具。
 
-当前 schema 版本为 6；从旧版本打开数据库会增量创建历史表、补齐工具执行归属列并保留
+当前 schema 版本为 7；从旧版本打开数据库会增量创建历史表、补齐工具执行归属列并保留
 provider 原始 call ID，不重写
 既有运行，也不会因为迁移重新执行已完成或未知的副作用。历史缺失只表示旧记录没有该事实，
 不会被推断成成功。

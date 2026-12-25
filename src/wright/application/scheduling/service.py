@@ -83,6 +83,12 @@ class SchedulingService:
         self._wake(result.changed)
         return result
 
+    def run_job_now(self, job_id: str) -> JobRun:
+        self._identity.require(job_id, "schedule")
+        run_id = self._catalog.run_job_now(job_id)
+        self._wake(True)
+        return self._runs.get_run(run_id)
+
     def cancel_job(self, job_id: str, reason: str) -> JobChange:
         self._identity.require(job_id, "schedule")
         result = self._catalog.cancel_job(job_id, reason)
@@ -161,6 +167,7 @@ class SchedulingService:
         *,
         timeout: float,
         cancellation_check: Callable[[], bool] | None = None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> JobRun:
         if timeout < 0:
             raise ValueError("timeout must be >= 0")
@@ -173,7 +180,7 @@ class SchedulingService:
             if cancellation_check is not None and cancellation_check():
                 raise ExecutionWaitCancelled(run_id)
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or (message_waiting is not None and message_waiting()):
                 return run
             time.sleep(min(0.05, remaining))
 

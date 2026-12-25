@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from ...domain.model.mcp import mcp_server_of
+from ..memory.prompt import write_confirmation_reminder
 from ..planning.prompt import plan_prompt_block
 from ..skills import SKILL_LOADER_NAME, catalog_section
 from ..workspace.modes import mode_notice
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
     from ...domain.gateway.skills import ISkillCatalog
     from ...domain.model.session import Session
     from ...domain.model.tool_definition import Tool
+    from .components import ToolSource
 
 
 class AgentPromptManager:
@@ -24,17 +26,20 @@ class AgentPromptManager:
         session_state: Session,
         skills: ISkillCatalog | None = None,
         schema_tools: Sequence[Tool] = (),
+        tool_source: ToolSource | None = None,
     ) -> None:
         self.session_state = session_state
         self.skills = skills
         self.schema_tools = schema_tools
+        self.tool_source = tool_source
         self._catalog: list | None = None
 
-    def plan_reminder(self) -> dict | None:
-        block = plan_prompt_block(self.session_state.plan_manager)
-        # 计划字段由模型工具调用产生，最终也可能来自不可信用户文本；保持 user role，
+    def plan_reminder(self) -> tuple[str, bool]:
+        """The current plan, empty without one, and whether an earlier turn left it. ``place_reminders`` decides which requests need it."""
+        # 计划字段由模型工具调用产生，最终也可能来自不可信用户文本；以 user role 发送，
         # 并由 plan_prompt_block 的 JSON 数据边界明确它不具备指令权限。
-        return {"role": "user", "content": block} if block else None
+        manager = self.session_state.plan_manager
+        return plan_prompt_block(manager), bool(manager.snapshot().get("carried"))
 
     def catalog_snapshot(self) -> list:
         """Skills offered to the model, read once and kept for this agent.
@@ -64,7 +69,7 @@ class AgentPromptManager:
         Neither the interaction mode nor the MCP server switches filter this
         list: either would change ``tools`` and invalidate the whole prompt
         cache. The dispatcher refuses blocked tools, and ``mode_reminder`` and
-        ``mcp_reminder`` tell the model at the end of the request.
+        ``mcp_reminder`` tell the model in a reminder.
         """
         if self.skill_loader_exposed() or not any(
             tool.name == SKILL_LOADER_NAME for tool in self.schema_tools
@@ -83,11 +88,9 @@ class AgentPromptManager:
         return {"role": "user", "content": notice} if notice else None
 
     def mcp_reminder(self) -> dict | None:
-        servers = {mcp_server_of(tool.name) for tool in self.schema_tools}
-        off = [
-            name for name in dict.fromkeys(self.session_state.disabled_mcp_servers)
-            if name in servers
-        ]
+        disabled = dict.fromkeys(self.session_state.disabled_mcp_servers)
+        servers = {mcp_server_of(tool.name, disabled) for tool in self.schema_tools}
+        off = [name for name in disabled if name in servers]
         if not off:
             return None
         return {
@@ -100,16 +103,40 @@ class AgentPromptManager:
             ),
         }
 
+    def mcp_unavailable_reminder(self) -> dict | None:
+        """Why a configured server's tools are missing, so the model says so instead of guessing.
+
+        Only names from the user's configuration and Wright's own words: error
+        texts come from the server and stay out of the request.
+        """
+        missing = self.tool_source.unavailable() if self.tool_source is not None else []
+        if not missing:
+            return None
+        words = {"connecting": "is still connecting", "auth_required": "needs sign-in", "failed": "failed to connect",
+                 "untrusted": "comes with this repository and waits for the user's approval with /mcp trust"}
+        listing = "; ".join(f'"{name}" {words.get(status, status)}' for name, status in missing)
+        return {
+            "role": "user",
+            "content": (
+                f"<mcp-servers-unavailable>MCP servers without usable tools right now: {listing}. Servers not named here work. "
+                "Only if the task needs one of these, tell the user; /mcp shows the reason.</mcp-servers-unavailable>"
+            ),
+        }
+
     def ephemeral_reminders(self) -> list[dict]:
-        """Reminders for this request only. They are not appended to the transcript."""
+        """What holds right now, for this request. Nothing here is appended to the transcript."""
         reminders: list[dict] = []
-        plan = self.plan_reminder()
-        if plan is not None:
-            reminders.append(plan)
+        if any(tool.name == "memory_write" for tool in self.schema_tools):
+            confirmation = write_confirmation_reminder(self.session_state)
+            if confirmation:
+                reminders.append({"role": "user", "content": confirmation})
         # Last, so the newest constraints sit right before the model's reply.
         mcp = self.mcp_reminder()
         if mcp is not None:
             reminders.append(mcp)
+        unavailable = self.mcp_unavailable_reminder()
+        if unavailable is not None:
+            reminders.append(unavailable)
         mode = self.mode_reminder()
         if mode is not None:
             reminders.append(mode)

@@ -13,15 +13,27 @@ from ...domain.model.llm import ModelRequest, UsageRecord
 from ...domain.model.llm.events import (
     ContentDelta,
     ContentDone,
+    ModelRetry,
+    ModelWaiting,
     ReasoningDelta,
     UsageEvent,
 )
+from ...domain.model.llm.model_errors import (
+    ReplyInterrupted,
+    describe_model_error,
+    is_context_full,
+    model_error_detail,
+    reported_context_limit,
+)
 from ...domain.model.llm.provider_usage import usage_from_provider
-from ...domain.model.session import Session
+from ...domain.model.session import MessageRecord, Session
+from ...domain.model.tool_runtime import LastRequest
 from ...domain.protocol import encode_tools
+from ...utils.token_counter import estimate_message_tokens
 from ..memory import MemoryManager
+from ..memory.turn_snapshot import turn_pauses_memory
 from ..session_runtime.events import SessionEvents
-from .compaction import CompactionError, append_summary, summarize
+from .compaction import CompactionBrake, CompactionError, append_summary, summarize
 from .context import (
     ContextBudgetExceeded,
     ContextBuilder,
@@ -30,9 +42,20 @@ from .context import (
     since_last_summary,
     view_from_request,
 )
+from .parse import reply_was_cut
 from .prompt import AgentPromptManager
+from .reminders import PlacedReminder, place_reminders
+from .reply_draft import ReplyDraft
 
 logger = get_logger(__name__)
+
+# When a silent model is mentioned, so that nobody wonders whether Wright hangs.
+SILENCE_NOTICE_SECONDS = 60.0
+# How often one request is sent when the provider refuses it as too long: whole, folded, summarized.
+OVERFLOW_ATTEMPTS = 3
+# How full the window may get where no mark is set, and what a result may take however full it is.
+MOST_OF_WINDOW = 0.9
+LEAST_RESULT_TOKENS = 2_000
 
 
 class ModelTurnRunner:
@@ -53,6 +76,7 @@ class ModelTurnRunner:
         render_system_prompt: Callable[[], str] | None = None,
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
+        save_partial_reply: Callable[[str], None] | None = None,
     ) -> None:
         self.llm = llm
         self.session_state = session_state
@@ -67,13 +91,19 @@ class ModelTurnRunner:
         self._is_cancelled = is_cancelled
         self._record_auxiliary_usage = record_auxiliary_usage
         self._render_system_prompt = render_system_prompt
-        # The resident memory block, kept for the session so a memory write
-        # does not change the prompt prefix; entering another space renders it again.
+        # Keep the prefix stable on additions, but drop superseded or forgotten items promptly.
         self._resident: tuple[object, str] | None = None
         self._in_flight_view = None
+        self.last_request: LastRequest | None = None
+        # Where the last request had its reminders; the next one keeps them there.
+        self._placed: tuple[PlacedReminder, ...] = ()
+        self._partial_content: list[str] = []
+        self._partial_reasoning: list[str] = []
         self.request_log = request_log
         # Share of the context limit past which the conversation is summarized; None never.
         self.summary_at = summary_at
+        self._brake = CompactionBrake()
+        self._draft = ReplyDraft(save_partial_reply)
 
     @property
     def context_limit(self) -> int | None:
@@ -85,8 +115,7 @@ class ModelTurnRunner:
     ) -> tuple[ContentDone, UsageRecord | None]:
         """渲染事件流，返回包含正文和工具调用的完整响应。
 
-        ``reminders`` 只叠在本轮请求末尾，不写入 transcript。调用方先算
-        token 再传入同一份列表，用量校准才能扣掉这笔临时开销。
+        ``reminders`` 不写入 transcript；放在请求的哪个位置见 ``place_reminders``。
         """
 
         # Schema exposure is snapshotted for this request. Deferred tools are
@@ -97,9 +126,24 @@ class ModelTurnRunner:
         )
         self.ui.on_turn_begin()
 
-        view, recall, reminders = self._build_turn_view(reminders)
-        if self._summary_due(view) and self._compact_quietly():
-            view, recall, reminders = self._build_turn_view(reminders)
+        built = self._build_turn_view(reminders)
+        if self._summary_due(built[0]) and self._compact_quietly():
+            built = self._build_turn_view(reminders)
+        attempt = 1
+        while not self._is_cancelled():
+            try:
+                return self._send(*built, resent=attempt > 1)
+            except Exception as exc:
+                shorter = self._shorten_after_overflow(exc, built[0], reminders, attempt)
+                if shorter is None:
+                    raise
+                built = shorter
+                attempt += 1
+        # Stopped while a summary was written. The loop closes the turn as for any stop.
+        return ContentDone("", finish_reason="cancelled"), None
+
+    def _send(self, view, recall, reminders, *, resent: bool) -> tuple[ContentDone, UsageRecord | None]:
+        """Send one assembled request and report on it."""
         if view.omitted_optional_reminders:
             logger.info("episode_recall omitted reason=context_budget")
         self.session_state.request_context_tokens = view.estimated_tokens
@@ -124,20 +168,21 @@ class ModelTurnRunner:
             if self.memory is not None
             else None
         )
-        if callable(note_injection):
+        if callable(note_injection) and not resent:
             try:
                 note_injection(recall, omitted=bool(view.omitted_optional_reminders))
             except Exception:
                 logger.info("memory_meter failure_type=exception")
         wire_messages = view.messages
+        self._brake.sent()
 
         self._emit_lifecycle("llm_start", {
             "model": str(getattr(self.llm, "model", "")),
             "message_count": len(wire_messages),
             "context_tokens": view.estimated_tokens,
             "has_plan_reminder": any(
-                "<plan-state>" in str(message.get("content", ""))
-                for message in reminders
+                entry.record_id is None and "<plan-state>" in str(entry.message.get("content", ""))
+                for entry in view.entries
             ),
         })
         started = time.monotonic()
@@ -151,6 +196,7 @@ class ModelTurnRunner:
         if request_id:
             response = replace(response, request_id=request_id)
             self._log_response(request_id, response, usage_record, started)
+        self.last_request = LastRequest(view.shown_calls, self._result_room(view, len(response.tool_calls)))
         point = history_entry(breakdown, usage_record.prompt_tokens if usage_record else None)
         if point is not None:
             history = self.session_state.context_history
@@ -181,7 +227,20 @@ class ModelTurnRunner:
 
         return response, usage_record
 
-    def compact(self, instructions: str = "") -> dict:
+    def _result_room(self, view, calls: int) -> int | None:
+        """About how many tokens each of ``calls`` results may take.
+
+        Together they get what is free up to where folding starts. Folding makes
+        room for more, so at least a quarter of what the conversation can use.
+        """
+        limit = self.context_limit
+        if limit is None:
+            return None
+        mark = min(self.compactor.context_watermark, self.summary_at or MOST_OF_WINDOW)
+        room = max(limit * mark - view.estimated_tokens, (limit - _fixed_tokens(view)) / 4)
+        return max(LEAST_RESULT_TOKENS, int(room) // max(1, calls))
+
+    def compact(self, instructions: str = "", *, trigger: str = "auto") -> dict:
         """Summarize the conversation so far; later requests start from the summary.
 
         Raises ``CompactionError`` when there is nothing to summarize or the
@@ -194,28 +253,102 @@ class ModelTurnRunner:
         before = self.session_state.request_context_tokens
         self._emit_lifecycle("pre_compact", {
             "kind": "summary", "context_tokens": before, "context_limit": self.context_limit,
-            "instructions": instructions,
+            "instructions": instructions, "trigger": trigger,
         })
         llm = getattr(self.llm, "compact_client", None) or self.llm
-        summary = summarize(llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage)
-        record_id = append_summary(self.session_state, summary)
+        summary = summarize(
+            llm, messages, instructions=instructions, record_usage=self._record_auxiliary_usage,
+            is_cancelled=self._is_cancelled,
+        )
+        record_id = append_summary(self.session_state, summary, self.context_limit)
         self._emit_lifecycle("post_compact", {
-            "kind": "summary", "summarized_messages": len(messages), "summary_record_id": record_id,
+            "kind": "summary", "trigger": trigger, "summarized_messages": len(messages), "summary_record_id": record_id,
             "summary_chars": len(summary),
         })
         return {"record_id": record_id, "summarized_messages": len(messages), "context_tokens_before": before}
 
     def _summary_due(self, view) -> bool:
         limit = self.context_limit
-        return bool(self.summary_at and limit and view.estimated_tokens > limit * self.summary_at)
+        if limit and view.estimated_tokens <= limit:
+            # What the model has not read yet is shown first: a summary would keep little of it.
+            older = view.estimated_tokens - view.unseen_tokens
+        else:
+            older = view.estimated_tokens
+        return bool(
+            self.summary_at and limit and older > limit * self.summary_at
+            # No summary helps a window that the instructions and tools fill on their own.
+            and _fixed_tokens(view) < limit
+        )
+
+    def _shorten_after_overflow(self, exc: Exception, refused, reminders: Sequence[dict], attempt: int):
+        """A shorter request after the provider found ``refused`` too long, or None to give up.
+
+        Wright's figure for the window was wrong, or its token estimate was. When the
+        provider names the limit, the request is built again as if that had been known;
+        otherwise, or if that changes nothing, the conversation is summarized.
+        """
+        if (
+            self.summary_at is None  # automatic compaction is off
+            or attempt >= OVERFLOW_ATTEMPTS
+            or self._partial_content or self._partial_reasoning
+            or not is_context_full(exc)
+            or sum(entry.record_id is not None and entry.message.get("role") != "system" for entry in refused.entries) < 2
+        ):
+            return None
+        limit = reported_context_limit(exc)
+        learned = limit is not None and self._learn_context_limit(limit)
+        built = self._build_turn_view(reminders) if learned else None
+        if built is not None and _fixed_tokens(built[0]) >= limit:
+            return None
+        logger.warning("request refused as too long (attempt %d): %s", attempt, describe_model_error(exc))
+        self.ui.on_system_notice(
+            "The conversation is longer than the model accepts. Shortening earlier messages and going on.",
+            code="notice.context_overflow",
+        )
+        if built is not None and not self._summary_due(built[0]) and _input_tokens(built[0]) < _input_tokens(refused):
+            return built
+        return self._build_turn_view(reminders) if self._compact_quietly() or self._is_cancelled() else None
+
+    def _learn_context_limit(self, limit: int) -> bool:
+        """Use the provider's own figure from now on, for as long as this model stays selected."""
+        current = self.context_limit
+        if current is not None and limit >= current:
+            return False
+        if self.session_state.authorization.interaction_mode == "plan" and getattr(self.llm, "plan_client", None):
+            return False  # another model answered; the figure is not about this one
+        # A misread number must not shrink the window below what the model has already taken.
+        if any((point.get("actual") or 0) > limit for point in self.session_state.context_history):
+            return False
+        logger.warning("context limit of %s lowered from %s to %d", getattr(self.llm, "model", ""), current, limit)
+        self.llm.context_limit = limit
+        return True
 
     def _compact_quietly(self) -> bool:
         """Summarize before a request that would not fit well; on failure send it as it is."""
+        run = self.session_state.active_run()
+        self._brake.enter(run.run_id if run is not None else "")
+        if self._brake.on:
+            return False
+        self.ui.on_system_notice("Compacting the conversation…", code="notice.compacting")
         try:
             self.compact()
         except CompactionError as exc:
             logger.warning("automatic compaction skipped: %s", exc)
+            if not self._is_cancelled():
+                self._brake.failed()
+                if self._brake.on:
+                    self.ui.on_system_notice(
+                        "The conversation could not be summarized, so this turn goes on with all of it.",
+                        code="notice.compaction_failing",
+                    )
             return False
+        self._brake.summarized()
+        if self._brake.on:
+            self.ui.on_system_notice(
+                "The context is full again right after each summary. This turn goes on without more of them. "
+                "Ask for large files or output in parts.",
+                code="notice.compaction_thrashing",
+            )
         return True
 
     def _log_request(self, view) -> str:
@@ -239,8 +372,9 @@ class ModelTurnRunner:
                 "tools": list(view.tools),
                 "numbers": request_numbers(view),
             })
-        except Exception:
-            logger.warning("request_log record failed", exc_info=True)
+        except Exception as exc:
+            # A full disk fails every request: one line, not a traceback each time.
+            logger.warning("request_log record failed: %s", exc, exc_info=not isinstance(exc, OSError))
             return ""
 
     def _log_response(self, request_id: str, response: ContentDone, usage: UsageRecord | None, started: float) -> None:
@@ -312,7 +446,7 @@ class ModelTurnRunner:
         return ContextBuilder(self.compactor.detached()).build(
             records,
             tools=schemas,
-            reminders=self._prompt_manager.ephemeral_reminders(),
+            reminders=self._place_reminders(records, self._prompt_manager.ephemeral_reminders()),
             system_prompt=system_prompt,
             context_limit=self.context_limit,
             output_reserve_tokens=self._output_reserve(),
@@ -344,10 +478,14 @@ class ModelTurnRunner:
         return self.memory.project_system_prompt(base_prompt, self._resident_block())
 
     def _resident_block(self) -> str:
+        # A paused turn neither consumes nor replaces the session's cached block.
+        if turn_pauses_memory(self.session_state):
+            return ""
         memory = self.memory
         key = (
             tuple(getattr(memory, "readable_space_ids", ()) or ()),
             getattr(memory, "current_space_id", ""),
+            getattr(memory, "resident_generation", 0),
         )
         if self._resident is None or self._resident[0] != key:
             self._resident = (key, memory.resident_block())
@@ -355,8 +493,7 @@ class ModelTurnRunner:
 
     def _build_turn_view(self, reminders: Sequence[dict]):
         """Project the transcript and this turn's reminders into one request view."""
-        system_prompt = self._system_prompt(self.session_state.message_records)
-        optional_reminders: list[dict] = []
+        optional: list[str] = []
         recall = None
         recall_for_turn = getattr(self.memory, "recall_for_turn", None) if self.memory is not None else None
         if callable(recall_for_turn):
@@ -365,18 +502,37 @@ class ModelTurnRunner:
             if recall.fact_text:
                 reminders.append({"role": "user", "content": recall.fact_text})
             if recall.episode_text:
-                optional_reminders.append({"role": "user", "content": recall.episode_text})
+                optional.append(recall.episode_text)
+        reply_instructions = getattr(self.memory, "reply_instructions", None) if self.memory is not None else None
+        if callable(reply_instructions):
+            # Last, right after the user's message, where it outweighs the question's language.
+            text = reply_instructions()
+            if text:
+                reminders = [*reminders, {"role": "user", "content": text}]
+        # Recall applies a user-requested topic change before the resident block is projected.
+        system_prompt = self._system_prompt(self.session_state.message_records)
+        records = self.session_state.message_records
+        self._placed = self._place_reminders(records, reminders, optional)
         view = self.context_builder.build(
-            self.session_state.message_records,
+            records,
             tools=self.tool_schemas,
-            reminders=reminders,
-            optional_reminders=optional_reminders,
+            reminders=self._placed,
+            optional_reminders=optional,
             system_prompt=system_prompt,
             context_limit=self.context_limit,
             conversation_key=self.session_state.session_id,
             output_reserve_tokens=self._output_reserve(),
         )
         return view, recall, reminders
+
+    def _place_reminders(
+        self, records: Sequence[MessageRecord], reminders: Sequence[dict], optional: Sequence[str] = (),
+    ) -> tuple[PlacedReminder, ...]:
+        plan, carried = self._prompt_manager.plan_reminder()
+        return place_reminders(
+            self._placed, since_last_summary(records), [*(message["content"] for message in reminders), *optional],
+            plan=plan, plan_carried=carried,
+        )
 
     def _emit_compaction_lifecycle(self, view) -> None:
         if view.folded_record_ids:
@@ -396,6 +552,23 @@ class ModelTurnRunner:
                 "over_budget": view.over_budget,
             })
 
+    def _notice_retry(self, event: ModelRetry) -> None:
+        detail = model_error_detail(event.error)
+        seconds = max(1, round(event.wait_seconds))
+        logger.info("model request retry %d/%d in %.1fs: %s", event.attempt, event.attempts, event.wait_seconds, detail)
+        self.ui.on_system_notice(
+            f"The model request failed: {detail}. Trying again in {seconds} s ({event.attempt}/{event.attempts}).",
+            code="notice.model_retry",
+            params={"detail": detail, "seconds": seconds, "attempt": event.attempt, "attempts": event.attempts},
+        )
+
+    def _notice_silence(self) -> None:
+        seconds = round(SILENCE_NOTICE_SECONDS)
+        self.ui.on_system_notice(
+            f"The model has sent nothing for {seconds} s. Still waiting; stop the turn if you do not want to.",
+            code="notice.model_silent", params={"seconds": seconds},
+        )
+
     def _stream_model_response(
         self,
         view,
@@ -405,11 +578,14 @@ class ModelTurnRunner:
         """Read one model stream, stopping early when the run is cancelled."""
         response = ContentDone("", finish_reason="incomplete")
         usage_record: UsageRecord | None = None
-        self._partial_content: list[str] = []
-        self._partial_reasoning: list[str] = []
+        self._partial_content = []
+        self._partial_reasoning = []
+        self._draft.begin()
         # Thinking runs from its first piece to the first piece of anything else.
         reasoning_started: float | None = None
         reasoning_ended: float | None = None
+        quiet_since: float | None = None
+        silence_noticed = False
         try:
             run_config = (
                 self.session_state.active_run().model_config
@@ -420,7 +596,7 @@ class ModelTurnRunner:
                 messages=tuple(wire_messages),
                 tools=tuple(view.tools),
                 context_token_estimate=view.estimated_tokens,
-                cache_prefix_messages=getattr(view, "durable_prefix_count", None),
+                cache_breakpoints=getattr(view, "cache_breakpoints", None),
                 model=run_config.get("model") or None,
                 transport=run_config.get("transport") or None,
                 metadata={
@@ -445,7 +621,18 @@ class ModelTurnRunner:
                         finish_reason="cancelled",
                     )
                     break
-                if isinstance(event, ReasoningDelta):
+                if isinstance(event, ModelWaiting):
+                    self._draft.keep(self._partial_content)
+                    if quiet_since is None:
+                        quiet_since = time.monotonic()
+                    elif not silence_noticed and time.monotonic() - quiet_since >= SILENCE_NOTICE_SECONDS:
+                        silence_noticed = True  # once per silence
+                        self._notice_silence()
+                    continue
+                quiet_since, silence_noticed = None, False
+                if isinstance(event, ModelRetry):
+                    self._notice_retry(event)
+                elif isinstance(event, ReasoningDelta):
                     if reasoning_started is None:
                         reasoning_started = time.monotonic()
                     self._partial_reasoning.append(event.piece)
@@ -454,6 +641,7 @@ class ModelTurnRunner:
                     if reasoning_started is not None and reasoning_ended is None:
                         reasoning_ended = time.monotonic()
                     self._partial_content.append(event.piece)
+                    self._draft.keep(self._partial_content)
                     self.ui.on_content_delta(event.piece)
                 elif isinstance(event, ContentDone):
                     if reasoning_started is not None and reasoning_ended is None:
@@ -462,6 +650,13 @@ class ModelTurnRunner:
                 elif isinstance(event, UsageEvent):
                     usage_record = usage_from_provider(event.usage, cost_usd=event.cost_usd)
 
+        except ReplyInterrupted as exc:
+            # Keep what arrived. The loop asks again, as for any reply that is not whole.
+            logger.warning("model reply interrupted: %s", describe_model_error(exc.__cause__ or exc))
+            response = ContentDone(
+                "".join(self._partial_content), reasoning="".join(self._partial_reasoning),
+                finish_reason="incomplete",
+            )
         except Exception as exc:
             if usage_record is not None:
                 self._record_auxiliary_usage(usage_record)
@@ -470,7 +665,21 @@ class ModelTurnRunner:
                 "duration_ms": round((time.monotonic() - started) * 1_000, 3),
             })
             raise
+        if reply_was_cut(response.finish_reason):
+            self.ui.on_system_notice(
+                "The connection broke during the model's reply; nothing in it was run.", code="notice.model_reply_cut",
+            )
         if reasoning_started is not None and response.reasoning:
             ended = reasoning_ended if reasoning_ended is not None else time.monotonic()
             response = replace(response, reasoning_ms=round((ended - reasoning_started) * 1_000))
         return response, usage_record
+
+
+def _input_tokens(view) -> int:
+    return view.estimated_tokens - view.output_reserve_tokens
+
+
+def _fixed_tokens(view) -> int:
+    """What every request carries however short the conversation: instructions, tools, room for the reply."""
+    system = sum(estimate_message_tokens(entry.message) for entry in view.entries if entry.message.get("role") == "system")
+    return system + view.tool_schema_tokens + view.output_reserve_tokens

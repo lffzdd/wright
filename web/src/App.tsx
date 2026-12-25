@@ -5,12 +5,16 @@ import { useT } from "./i18n";
 import { composerConnection, tabTitle } from "./app/browser";
 import { useConsoleNotifications } from "./app/useConsoleNotifications";
 import { consoleSettings } from "./app/consoleSettings";
+import {
+  Inspector, MemoryPage, SchedulesPage, SearchDialog, SettingsPage, SkillsPage, usePartsAhead,
+} from "./app/parts";
 import { useAppearance } from "./app/useAppearance";
 import { useConsoleBoot } from "./app/useConsoleBoot";
 import { useConsolePreferences } from "./app/useConsolePreferences";
 import { useCapabilityCounts } from "./app/useCapabilityCounts";
 import { useDrafts } from "./app/useDrafts";
-import { useFocusRequests } from "./app/useFocusRequests";
+import { useFocusRequests, useInspectorLinks } from "./app/useFocusRequests";
+import { useGitStatus } from "./app/useGitStatus";
 import { useGlobalShortcuts } from "./app/useGlobalShortcuts";
 import { useServerLatency } from "./app/useServerLatency";
 import { useSessionActions } from "./app/useSessionActions";
@@ -18,23 +22,19 @@ import { useSessionList } from "./app/useSessionList";
 import { useSessionStream } from "./app/useSessionStream";
 import { useSettingsDialog } from "./app/useSettingsDialog";
 import { useTurnCancel } from "./app/useTurnCancel";
-import { useWorkspaceLayout } from "./app/useWorkspaceLayout";
+import { focusComposer, useWorkspaceLayout } from "./app/useWorkspaceLayout";
 import { useWorkspaces } from "./app/useWorkspaces";
-import { RunStatus } from "./components/composer/RunStatus";
+import { withFileReference } from "./components/composer/draft";
+import { ComposerBars } from "./components/composer/ComposerBars";
 import { Composer, ComposerHints } from "./components/composer/Composer";
-import { Inspector } from "./components/inspector/Inspector";
 import { InspectorResizeHandle } from "./components/inspector/InspectorResizeHandle";
 import { ResizeHandle } from "./components/ui/ResizeHandle";
-import { MemoryPage } from "./components/panels/memory/MemoryPage";
-import { SkillsPage } from "./components/panels/SkillsPage";
-import { SchedulesPage } from "./components/panels/SchedulesPage";
-import { SearchDialog } from "./components/panels/SearchDialog";
-import { SettingsPage } from "./components/panels/SettingsPage";
 import type { SectionId } from "./components/panels/settings/entries";
 import { clampSidebarWidth, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "./components/session/sidebarWidth";
 import { BranchChip, ConversationHeader } from "./components/session/ConversationHeader";
 import { WelcomePane } from "./components/session/WelcomePane";
 import { SessionTerminal } from "./components/terminal/SessionTerminal";
+import { TerminalToggle } from "./components/terminal/TerminalToggle";
 import { useShellsBusy } from "./components/terminal/useShellsBusy";
 import { useTerminalPanel } from "./app/useTerminalPanel";
 import { ContextRing } from "./components/session/ContextRing";
@@ -45,8 +45,9 @@ import { AddWorkspaceDialog } from "./components/session/AddWorkspaceDialog";
 import { confirmDialog, DialogHost } from "./components/ui/dialogs";
 import { Icon } from "./components/ui/Icon";
 import { SidebarIcon } from "./components/ui/chromeIcons";
-import { InteractionDock, QueuedCommands, Timeline } from "./components/timeline/Timeline";
+import { InteractionDock, Timeline } from "./components/timeline/Timeline";
 import { OpenFileContext } from "./components/code/openFile";
+import { OpenSubagentContext } from "./components/timeline/subagentIndex";
 
 type Panel = null | "search";
 /** A capability screen that replaces the conversation in the main area. */
@@ -91,9 +92,9 @@ export default function App() {
   const { settingsView, runtimeSaved, savePreference } = preferences;
   const booted = useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal });
   const { sessions, selected, browsing, refreshSessions } = list;
+  usePartsAhead(booted, selected !== null);
   const ui = consoleSettings(settingsView);
-  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, openInspector);
-  const toggleTerminal = () => { if (!terminal.open && terminal.placement === "inspector") openInspector(); terminal.toggle(); };
+  const terminal = useTerminalPanel(ui.terminalDock, compactViewport, { open: openInspector, close: closeInspector });
   useEffect(() => {
     document.documentElement.dataset.accent = ui.accent;
     document.documentElement.dataset.mono = ui.monoFont;
@@ -110,19 +111,13 @@ export default function App() {
     draftsRef: drafts.draftsRef, updateDraft, setFatal,
   });
   const shellsBusy = useShellsBusy(selectedProjectId || null, Boolean(state) && !terminal.open);
+  const git = useGitStatus({ state, projectId: booted ? selectedProjectId || null : null, shellsBusy,
+    launchBranch: workspaceId.current === workspaces.launchId.current ? project?.branch : null });
   const actions = useSessionActions({ list, workspaces, state, setState, epoch, drafts, setFatal });
   const cancelTurn = useTurnCancel(sendCommand);
 
-  const openFileAt = (path: string, line?: number) => {
-    if (!selected) return;
-    focus.focusFile(selected, path, line);
-    openInspector();
-  };
-  const showInspectorTab = (tab: "changes" | "context") => {
-    focus.showTab(tab);
-    openInspector();
-  };
-  const startDraft = () => { setPage(null); list.showDraft(); setState(null); };
+  const { openFileAt, openSubagent, showInspectorTab } = useInspectorLinks(selected, focus, openInspector);
+  const startDraft = () => { setPage(null); list.showDraft(); setState(null); if (!compactViewport) focusComposer(); };
 
   useGlobalShortcuts({
     overrides: ui.shortcuts,
@@ -133,7 +128,7 @@ export default function App() {
     cancelTurn: () => { cancelTurn().catch(() => undefined); },
     toggleSidebar: toggleRail,
     toggleInspector,
-    toggleTerminal,
+    toggleTerminal: terminal.toggle,
     escapeSteps: [
       () => closeIf(panel !== null, () => setPanel(null)),
       () => closeIf(page !== null, () => setPage(null)),
@@ -154,6 +149,11 @@ export default function App() {
     setRailOpen(false);
     actions.selectSession(session);
   };
+  const openSession = async (sessionId: string) => {
+    const session = await actions.findSession(sessionId);
+    if (!session) { setFatal("This task is no longer available."); return; }
+    selectSession(session); setPanel(null);
+  };
   const renameSession = (session: { session_id: string; user_goal?: string }, title: string) => {
     setRenaming(null);
     actions.renameSession(session, title).catch(fail);
@@ -167,9 +167,6 @@ export default function App() {
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;
   const draft = drafts.draftFor(composerOwner);
   const selectedWorkspace = workspaces.workspaces.find((item) => item.project_id === workspaceId.current);
-  const atLaunch = workspaceId.current === workspaces.launchId.current;
-  const branch = String(state?.session.branch_name ?? (atLaunch ? project?.branch : "") ?? "");
-  const dirty = atLaunch ? Number(project?.uncommitted_count ?? 0) : 0;
   const projectName = String(selectedWorkspace?.name ?? project?.name ?? tr("web.local"));
   const launchProject = String(project?.project_id ?? "");
   // The same list Settings assigns roles from, so the two never disagree.
@@ -180,7 +177,7 @@ export default function App() {
     document.title = tabTitle(sessions, state);
   }, [sessions, state]);
 
-  if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr("web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
+  if (fatal && !project) return <main className="fatal"><Warning size={28} /><h1>{tr(fatal === tr("web.signed_out") ? "web.signed_out_title" : "web.fatal_title")}</h1><p>{fatal}</p><button className="button primary" onClick={() => location.reload()}>{tr("web.reload")}</button></main>;
   const breakdown = state?.context_breakdown;
   // The session list refreshes on its own, so a title named after the first turn shows up here too.
   const listed = state ? sessions.find((item) => item.session_id === state.session.session_id) : undefined;
@@ -190,7 +187,7 @@ export default function App() {
   const inspectorShown = compactViewport ? inspectorOpen && narrowInspector : inspectorOpen;
   const liveMcp = browsing === "live" && state?.mcp_servers && state.session.project_id === selectedProjectId
     ? { id: state.session.session_id, servers: state.mcp_servers } : undefined;
-  const branchChip = <BranchChip branch={branch} dirty={dirty} />;
+  const branchChip = <BranchChip branch={git.branch} uncommitted={git.uncommitted} />;
   const navRow = (target: Exclude<Page, null>, NavIcon: typeof Brain) => {
     const count = capabilityCounts[target];
     return <button type="button" className={`nav-row${page === target ? " selected" : ""}`} aria-current={page === target ? "page" : undefined} onClick={() => { setPage(target); setRailOpen(false); }}><NavIcon size={14} />{tr(`web.${target}`)}{count !== null && count > 0 && <span className="nav-count">{count}</span>}</button>;
@@ -200,7 +197,7 @@ export default function App() {
     if (!selected) return;
     updateDraft(selected, patch);
     if (compactViewport) closeInspector();
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus());
+    focusComposer();
   };
   const appendPrompt = (text: string) => toComposer((current) => ({
     ...current, prompt: `${current.prompt.trimEnd()}${current.prompt.trim() ? "\n\n" : ""}${text}`,
@@ -212,7 +209,10 @@ export default function App() {
     if (compactViewport) closeInspector();
   };
   const terminalNode = state && selected && terminal.open ? <SessionTerminal panel={terminal} state={state}
-    projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt} /> : null;
+    projectId={selectedProjectId || null} onShow={(callId) => showMessage({ callId })} onAsk={appendPrompt}
+    onCommandEnd={git.refresh} /> : null;
+  const terminalToggle = state && <TerminalToggle state={state} open={terminal.open} shellBusy={shellsBusy}
+    onToggle={terminal.toggle} />;
   const emptyPane = selected ? <p className="hint" role="status">{tr("web.loading_session")}</p> : <WelcomePane
     draftKey={draftKey} draft={draft} updateDraft={updateDraft} projectName={projectName}
     railToggle={railToggle} branchChip={branchChip} git={Boolean(project?.git)}
@@ -298,15 +298,15 @@ export default function App() {
         <div className="capability-rail">{railToggle}</div>
         {page === "memory" && <MemoryPage projectId={selectedProjectId || null} />}
         {page === "skills" && <SkillsPage projectId={selectedProjectId || null} />}
-        {page === "schedules" && <SchedulesPage sessionId={selected} projectId={selectedProjectId || null} />}
+        {page === "schedules" && <SchedulesPage projectId={selectedProjectId || null} openSession={openSession} />}
       </main> : <main className="conversation">
         {state ? <>
           <ConversationHeader state={state} title={headerTitle} projectName={projectName} railToggle={railToggle}
             branchChip={branchChip} onBeginRename={() => setRenaming(null)}
             onRename={(title) => renameSession(state.session, title)}
-            terminalOpen={terminal.open} toggleTerminal={toggleTerminal} shellBusy={shellsBusy}
+            terminalToggle={terminalToggle}
             inspector={selected ? { shown: inspectorShown, toggle: toggleInspector } : undefined} />
-          <OpenFileContext.Provider value={openFileAt}>
+          <OpenFileContext.Provider value={openFileAt}><OpenSubagentContext.Provider value={openSubagent}>
           <Timeline
             key={state.session.session_id}
             state={state}
@@ -314,10 +314,10 @@ export default function App() {
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
             messageActions={actions.messageActions}
             onViewChanges={() => showInspectorTab("changes")}
-            onSuggest={(text) => updateDraft(state.session.session_id, (current) => ({ ...current, prompt: text }))}
+            onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
           >
           {(jump) => <>
-          {browsing === "preview" && <p className="hint conversation-footnote">{state.session.recoverable === false ? tr("web.history_unavailable") : tr("web.history_view")}</p>}
+          {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
           {browsing === "live" && state.pending_interactions.length > 0 && (
             <InteractionDock
               sessionId={state.session.session_id}
@@ -329,26 +329,27 @@ export default function App() {
           <div className="composer-wrap">
             <div className="composer-inner">
             {jump}
-            {browsing === "live" && <RunStatus state={state} onStop={() => { cancelTurn().catch(() => undefined); }} />}
-            {browsing === "live" && <QueuedCommands items={state.queued_commands} onCancel={(targetCommandId) => {
-              sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: targetCommandId }).catch(() => undefined);
-            }} />}
+            <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
+              onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
+              onCancelQueued={(target) => {
+                sendCommand({ type: "turn.cancel_queued", command_id: crypto.randomUUID(), target_command_id: target }).catch(() => undefined);
+              }} onStartPlan={actions.startPlan} onError={fail} />
             <Composer
               key={state.session.session_id}
               sendWithModifier={ui.sendWithModifier}
               sessionId={state.session.session_id}
               context={typeof breakdown?.total === "number" && <ContextRing total={breakdown.used ?? breakdown.total} limit={breakdown.limit} onClick={() => showInspectorTab("context")} />}
-              projectId={projectKey() || null}
+              projectId={projectKey() || null} mcpServers={state.mcp_servers}
               deferUploads={browsing === "preview"}
               connection={composerConnection(state, browsing === "preview")}
-              draft={draft}
-              updateDraft={updateDraft}
-              running={Boolean(running || directoryQueued)}
-              models={models}
+              draft={draft} updateDraft={updateDraft}
+              running={Boolean(running || directoryQueued)} models={models}
               currentModel={state.session.model ?? ""}
               modelOverview={settingsView?.models}
               onManageModels={() => openSettings("models")}
               onModel={(model) => actions.changeModel(model).catch(fail)}
+              effort={state.session.takes_effort ? state.session.reasoning_effort : undefined}
+              onEffort={(effort) => { actions.changeEffort(effort).catch(fail); }}
               interactionMode={state.session.interaction_mode ?? "agent"}
               permissionMode={state.session.permission_mode ?? "default"}
               executionMode={state.session.execution_mode ?? "sandbox"}
@@ -359,14 +360,16 @@ export default function App() {
                   composerOwner, commandId, prompt, attachmentIds, documentIds ?? [], references ?? [],
                 )}
               cancel={async () => { await cancelTurn(); }}
-              cancelAll={async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }}
+              cancelAll={state.queued_commands?.length
+                ? async () => { await sendCommand({ type: "turn.cancel_all", command_id: crypto.randomUUID() }); }
+                : undefined}
             />
             <ComposerHints />
             </div>
           </div>
           </>}
           </Timeline>
-          </OpenFileContext.Provider>
+          </OpenSubagentContext.Provider></OpenFileContext.Provider>
           {terminal.placement === "bottom" && terminalNode}
         </> : emptyPane}
       </main>}
@@ -374,15 +377,16 @@ export default function App() {
         <InspectorResizeHandle width={inspectorWidth}
           onWidthChange={setInspectorWidth} onCommit={commitInspectorWidth} />
       ) : null}
-      {!page && state && selected ? <Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
-        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected} open={inspectorShown} narrow={compactViewport && narrowInspector} focusPath={focus.fileFocus?.sessionId === selected ? focus.fileFocus.path : null} focusLine={focus.fileFocus?.sessionId === selected ? focus.fileFocus.line : undefined} focusRequest={focus.fileFocus?.request} tabRequest={focus.tabRequest} close={closeInspector} showCall={(callId) => showMessage({ callId })}
-        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null}
-        onResume={actions.resumeSelected} onFeedback={appendPrompt} onReference={(path) => toComposer((current) => {
-        const references = current.references ?? [];
-        if (references.some((item) => item.path === path)) return current;
-        const name = path.split("/").pop() || path;
-        return { ...current, references: [...references, { kind: "file", path, name, project_id: selectedProjectId }] };
-      })} /> : null}
+      {!page && state && selected ? <OpenFileContext.Provider value={openFileAt}><Inspector key={selected} state={state} onPermissionSettings={() => openSettings("permissions")}
+        respondToApproval={browsing === "live" ? respondToInteraction : undefined} sessionId={selected}
+        open={inspectorShown} narrow={compactViewport && narrowInspector} close={closeInspector}
+        focusPath={focus.fileFocus?.path} focusLine={focus.fileFocus?.line} focusRequest={focus.fileFocus?.request}
+        uncommitted={git.uncommitted} onFilesChanged={git.refreshNow} tabRequest={focus.tabRequest}
+        subagentRequest={focus.subagentFocus} showCall={(callId) => showMessage({ callId })}
+        showMessage={showMessage} terminal={terminal.placement === "inspector" ? terminalNode : null} terminalToggle={terminalToggle}
+        onResume={actions.resumeSelected} onFeedback={appendPrompt}
+        onReference={(path) => toComposer((current) => withFileReference(current, path, selectedProjectId))}
+      /></OpenFileContext.Provider> : null}
     </div>
     {railOpen && <button className="sidebar-backdrop" aria-label={tr("web.close_sessions")} onClick={() => setRailOpen(false)} />}
     {state && selected && inspectorOpen && narrowInspector && compactViewport && <button className="inspector-backdrop" aria-label={tr("web.close_inspector")} onClick={closeInspector} tabIndex={-1} />}
@@ -391,11 +395,7 @@ export default function App() {
       if (!selected) return;
       focus.focusFile(selected, path);
       setPanel(null); openInspector();
-    }} openSession={async (sessionId) => {
-      const session = await actions.findSession(sessionId);
-      if (!session) { setFatal("This task is no longer available."); return; }
-      selectSession(session); setPanel(null);
-    }} openSettings={openSettings} />}
+    }} openSession={openSession} openSettings={openSettings} />}
     {settings.mounted && <SettingsPage key={settings.generation} theme={appearance.themeChoice}
       onRuntimeSaved={runtimeSaved}
       onConfigurationApplied={() => preferences.refreshConfiguration(selectedProjectId || null)}

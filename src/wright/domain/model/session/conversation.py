@@ -85,9 +85,17 @@ _SUMMARY_OPEN = "<conversation-summary>\n"
 _SUMMARY_CLOSE = "\n</conversation-summary>"
 
 
-def compact_summary_message(summary: str) -> str:
-    """The content of the record that stands in for everything before it."""
-    return f"{COMPACT_SUMMARY_HEADER}\n\n{_SUMMARY_OPEN}{summary}{_SUMMARY_CLOSE}"
+def compact_summary_message(summary: str, carried_over: str = "") -> str:
+    """The content of the record that stands in for everything before it.
+
+    ``carried_over`` comes first, word for word, so that the summary has the last word on
+    what is done. It is not part of ``compact_summary_text``.
+    """
+    # The first opening tag starts the summary, so the text before it must not hold one.
+    for tag in (_SUMMARY_OPEN.strip(), _SUMMARY_CLOSE.strip()):
+        carried_over = carried_over.replace(tag, "")
+    before = f"{carried_over}\n\n" if carried_over else ""
+    return f"{COMPACT_SUMMARY_HEADER}\n\n{before}{_SUMMARY_OPEN}{summary}{_SUMMARY_CLOSE}"
 
 
 def compact_summary_text(content: str) -> str:

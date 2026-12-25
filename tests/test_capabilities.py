@@ -5,10 +5,11 @@ import pytest
 
 from tests.paths import PACKAGE_ROOT
 from tests.responses import response
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from tests.test_attachments import _png_bytes
 from wright.application.composition.agent_factory import create_agent
 from wright.application.composition.capabilities import assemble_tool_capabilities
+from wright.application.execution.roles import tools_for_role
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.agent import AgentProfile, CapabilityCatalog, CapabilityError
 from wright.domain.model.session import Session
@@ -20,7 +21,7 @@ from wright.infrastructure.runtime import LocalExecutionBackend
 from wright.infrastructure.storage.artifacts import ArtifactStore
 from wright.infrastructure.tools.command import execute_command
 from wright.infrastructure.tools.file import read_file_tool
-from wright.infrastructure.tools.mcp_client import _to_tool_result
+from wright.infrastructure.tools.mcp_result import to_tool_result
 
 
 def _png_base64():
@@ -40,8 +41,8 @@ def _tool(name: str) -> Tool:
 def test_catalog_is_the_single_snapshot_for_schema_and_execution():
     read = _tool("read")
     write = _tool("write")
-    catalog = CapabilityCatalog([read, write])
-    snapshot = catalog.snapshot(AgentProfile("read-only", frozenset({"read"})))
+    catalog = CapabilityCatalog(tools_for_role([read, write], "root", {"read"}))
+    snapshot = catalog.snapshot(AgentProfile("read-only"))
     executor = ToolDispatchService(
         {"read": read, "write": write},
         assemble_tool_capabilities(None, None, None),
@@ -54,13 +55,11 @@ def test_catalog_is_the_single_snapshot_for_schema_and_execution():
     assert "not authorized" in denied[0].result.err
 
 
-def test_catalog_rejects_colliding_names_and_unknown_profile_capability():
+def test_colliding_names_and_unknown_tools_are_rejected():
     with pytest.raises(CapabilityError, match="duplicate"):
         CapabilityCatalog([_tool("same"), _tool("same")])
-    with pytest.raises(CapabilityError, match="unknown"):
-        CapabilityCatalog([_tool("known")]).snapshot(
-            AgentProfile("bad", frozenset({"missing"}))
-        )
+    with pytest.raises(CapabilityError, match=r"missing.*known"):
+        tools_for_role([_tool("known")], "root", {"missing"})
 
 
 def test_mcp_result_preserves_structured_content_images_and_errors():
@@ -69,12 +68,13 @@ def test_mcp_result_preserves_structured_content_images_and_errors():
         content=[SimpleNamespace(type="text", text="hello"), image],
         structuredContent={"count": 2}, isError=False,
     )
-    converted = _to_tool_result(result)
+    converted = to_tool_result(result)
     assert converted.ok
     assert converted.data["structured_content"] == {"count": 2}
-    assert converted.content[1]["type"] == "image"
+    assert converted.data["content"].startswith("hello")  # the text is sent once, not in ``content`` as well
+    assert [item["type"] for item in converted.content] == ["image"]
 
-    failed = _to_tool_result(SimpleNamespace(content=[SimpleNamespace(type="text", text="bad")], structuredContent={"code": "x"}, isError=True))
+    failed = to_tool_result(SimpleNamespace(content=[SimpleNamespace(type="text", text="bad")], structuredContent={"code": "x"}, isError=True))
     assert not failed.ok
     assert failed.data["structured_content"] == {"code": "x"}
 
@@ -86,7 +86,7 @@ def test_mcp_image_is_managed_as_an_artifact_not_kept_as_base64(tmp_path):
         structuredContent=None,
         isError=False,
     )
-    converted = _to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
+    converted = to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
     assert converted.ok
     assert len(converted.artifacts) == 1
     assert "data" not in converted.content[0]
@@ -103,7 +103,7 @@ def test_mcp_error_keeps_registered_artifacts_as_diagnostics(tmp_path):
         structuredContent={"code": "partial"},
         isError=True,
     )
-    converted = _to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
+    converted = to_tool_result(result, artifact_store=store, run_id="run", call_id="call")
     assert not converted.ok
     assert converted.data["structured_content"] == {"code": "partial"}
     assert len(converted.artifacts) == 1
@@ -111,7 +111,7 @@ def test_mcp_error_keeps_registered_artifacts_as_diagnostics(tmp_path):
 
 def test_mcp_unsupported_image_type_is_explicit_and_not_stored(tmp_path):
     store = ArtifactStore(tmp_path / "managed")
-    converted = _to_tool_result(
+    converted = to_tool_result(
         SimpleNamespace(
             content=[SimpleNamespace(type="image", data="aGVsbG8=", mimeType="image/svg+xml")],
             structuredContent=None, isError=False,
@@ -128,7 +128,7 @@ def test_agent_mcp_artifact_survives_checkpoint_and_is_readable(tmp_path):
 
     def fake_mcp(_args, runtime):
         scope = runtime.capabilities.scope if runtime.capabilities else None
-        return _to_tool_result(
+        return to_tool_result(
             SimpleNamespace(
                 content=[
                     SimpleNamespace(type="text", text="count: 2"),
@@ -265,6 +265,7 @@ def test_executor_only_injects_the_capabilities_declared_by_each_tool(tmp_path):
     assert observed["file"].capabilities.plan_manager is None
 
 
+@posix_only
 def test_command_tool_starts_and_waits_through_execution_backend(tmp_path):
     class RecordingBackend(LocalExecutionBackend):
         def __init__(self):
@@ -316,7 +317,7 @@ def test_command_tool_starts_and_waits_through_execution_backend(tmp_path):
 
 def test_profile_limits_are_enforced_by_agent_not_only_descriptive(tmp_path):
     profile = AgentProfile(
-        "restricted", frozenset({"ask"}), max_steps=1,
+        "restricted", max_steps=1,
         allow_interaction=False, allow_delegation=False, allow_background_tasks=False,
     )
     ask = Tool(
@@ -338,8 +339,7 @@ def test_profile_filters_the_system_catalog_as_well_as_execution(tmp_path):
         requires_user_interaction=True,
     )
     profile = AgentProfile(
-        "headless", frozenset({"public", "private_interaction"}),
-        allow_interaction=False,
+        "headless", allow_interaction=False,
     )
     session = Session.create("goal", tmp_path)
     create_agent(_tool_llm("done"), [public, private], session, profile=profile)

@@ -43,6 +43,24 @@ def git_command(root: Path | str, *args: str, flags: tuple[str, ...] = ()) -> li
     return ["git", *flags, "-C", str(root), *(item for value in overrides for item in ("-c", value)), *args]
 
 
+def remote_addresses(root: Path | str) -> dict[str, str]:
+    """Every remote's address (its push address when it has one), without any sign-in it contains."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "config", "--local", "--no-includes", "-z", "--get-regexp", r"^remote\..*\.(url|pushurl)$"],
+            capture_output=True, check=False, timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    found: dict[str, dict[str, str]] = {}
+    for entry in result.stdout.decode("utf-8", errors="replace").split("\0"):
+        key, _, address = entry.partition("\n")
+        name, _, kind = key.removeprefix("remote.").rpartition(".")
+        if name and address:
+            found.setdefault(name, {})[kind] = re.sub(r"//[^/@]*@", "//", address)
+    return {name: item.get("pushurl") or item["url"] for name, item in found.items() if item.get("pushurl") or item.get("url")}
+
+
 def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
     # Listing config parses it without running any of it. On failure the real
     # command meets the same broken or missing repository and stops there.
@@ -66,7 +84,7 @@ def _untrusted_local_keys(root: Path | str) -> tuple[str, ...]:
 
 
 
-def _git_dir(root: Path | str) -> Path | None:
+def git_dir(root: Path | str) -> Path | None:
     """The ``.git`` directory for ``root`` (a linked worktree's own one), or ``None``."""
     try:
         current = Path(root).expanduser().resolve()
@@ -88,17 +106,55 @@ def _git_dir(root: Path | str) -> Path | None:
     return None
 
 
+def outside_git_folder(root: Path) -> Path | None:
+    """The Git folder of the checkout at ``root`` when it lies elsewhere, for commands that commit.
+
+    That is the main repository of a linked worktree, the folder a submodule keeps in its
+    parent, and the repository around a project that is one of its folders. A ``.git`` file
+    is only believed when the folder it names points back: anyone who can write to the
+    project can write that file.
+    """
+    home = Path.home()
+    for folder in (root, *root.parents):
+        # A home folder under version control says nothing about the projects in it.
+        if folder != root and (folder == home or home.is_relative_to(folder)):
+            return None
+        marker = folder / ".git"
+        try:
+            if marker.is_symlink():
+                return None
+            if marker.is_dir():
+                return marker if folder != root and (marker / "HEAD").is_file() else None
+            if marker.is_file():
+                return _pointing_back(marker)
+        except (OSError, UnicodeDecodeError):
+            return None
+    return None
+
+
+def _pointing_back(marker: Path) -> Path | None:
+    own = git_dir(marker.parent)
+    if own is None or not (own / "HEAD").is_file():
+        return None
+    if (own / "commondir").is_file():
+        common = (own / (own / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        back = own / (own / "gitdir").read_text(encoding="utf-8").strip()
+        return common if own.parent == common / "worktrees" and back.resolve() == marker.resolve() else None
+    found = re.search(r"^\s*worktree\s*=\s*(.+?)\s*$", (own / "config").read_text(encoding="utf-8"), re.MULTILINE)
+    return own if found is not None and (own / found[1].strip('"')).resolve() == marker.parent.resolve() else None
+
+
 def head_branch(root: Path | str) -> str | None:
     """The branch checked out at ``root``, read from ``HEAD`` without running Git.
 
     ``None`` outside a checkout and on a detached ``HEAD``. Cheap enough for
     session lists, and runs nothing from the repository's config.
     """
-    git_dir = _git_dir(root)
-    if git_dir is None:
+    found = git_dir(root)
+    if found is None:
         return None
     try:
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        head = (found / "HEAD").read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
         return None
     prefix = "ref: refs/heads/"
@@ -150,10 +206,10 @@ def branch_at(root: Path | str, when: float) -> str | None:
     running Git. ``None`` when that branch was a detached commit or cannot be
     known; the current branch when the record shows no switches at all.
     """
-    git_dir = _git_dir(root)
-    if git_dir is None:
+    found = git_dir(root)
+    if found is None:
         return None
-    switches = _branch_switches(git_dir / "logs" / "HEAD")
+    switches = _branch_switches(found / "logs" / "HEAD")
     if not switches:
         return head_branch(root)
     before = [to for at, _, to in switches if at <= when]

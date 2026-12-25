@@ -13,7 +13,8 @@ import pytest
 from wright.application.session.controls import apply_control, interpret_control
 from wright.application.session.directory import SessionDirectory, SessionDirectoryError
 from wright.application.session.opening import (
-    load_resume_checkpoint,
+    choose_resume_id,
+    load_checkpoint,
     resolve_new_environment,
 )
 from wright.application.session.service import SessionService
@@ -29,6 +30,7 @@ from wright.application.workspace.references import (
 from wright.core.paths import project_id
 from wright.domain.model.session import SessionAuthorization
 from wright.interfaces.cli.args import parse_cli_args
+from wright.interfaces.i18n import effort_notice
 
 
 def test_new_sessions_default_local_and_worktree_is_explicit(tmp_path):
@@ -68,16 +70,13 @@ def test_resume_intent_survives_blank_and_continue(monkeypatch):
             return SimpleNamespace(session_id=session_id, environment="worktree")
 
     store = Checkpoints()
-    assert load_resume_checkpoint(store, resume=None, continue_latest=False, resume_chooser=None) is None
-    latest = load_resume_checkpoint(store, resume=None, continue_latest=True, resume_chooser=None)
-    assert latest.environment == "worktree"
-    chosen_saved = load_resume_checkpoint(
+    assert choose_resume_id(store, resume=None, continue_latest=False, resume_chooser=None) is None
+    assert choose_resume_id(store, resume=None, continue_latest=True, resume_chooser=None) == "latest"
+    assert choose_resume_id(
         store, resume="", continue_latest=False, resume_chooser=lambda rows: rows[0]["session_id"],
-    )
-    assert chosen_saved.session_id == "picked"
-    assert chosen_saved.environment == "worktree"
-    explicit = load_resume_checkpoint(store, resume="saved-id", continue_latest=False, resume_chooser=None)
-    assert explicit.session_id == "saved-id"
+    ) == "picked"
+    assert choose_resume_id(store, resume="saved-id", continue_latest=False, resume_chooser=None) == "saved-id"
+    assert load_checkpoint(store, "picked").environment == "worktree"
 
 
 def test_stop_controls_share_one_scope(tmp_path):
@@ -115,6 +114,24 @@ def test_stop_controls_share_one_scope(tmp_path):
     finally:
         release.set()
         service.close(wait_timeout=1)
+
+
+def test_effort_is_shown_or_set_the_same_way_everywhere():
+    class Service:
+        effort = "default"
+
+        def set_effort(self, effort):
+            self.effort = effort
+            return self.summary()
+
+        def summary(self):
+            return {"reasoning_effort": self.effort, "takes_effort": True, "model": "gpt-6"}
+
+    service = Service()
+    assert apply_control(service, interpret_control("/effort"))["reasoning_effort"] == "default"
+    result = apply_control(service, interpret_control("/effort high"))
+    assert result == {"reasoning_effort": "high", "takes_effort": True}
+    assert "high" in effort_notice(result)
 
 
 def test_file_references_are_identity_until_execution(tmp_path):
@@ -237,7 +254,7 @@ def test_cli_session_switch_moves_the_renderer_listener():
             self.removed: list[str] = []
             self.listeners: dict[str, object] = {}
 
-        def add_listener(self, listener: object) -> str:
+        def add_listener(self, listener: object, **_kwargs: object) -> str:
             self.listeners["next"] = listener
             return "next"
 
@@ -260,6 +277,9 @@ def test_cli_session_switch_moves_the_renderer_listener():
         def on_system_notice(self, text: str, **_kwargs) -> None:
             notices.append(text)
 
+        def leave_session(self) -> None:
+            pass
+
         def render_session_history(self, _state) -> None:
             notices.append("history")
 
@@ -278,6 +298,9 @@ def test_cli_session_switch_moves_the_renderer_listener():
     )
 
     class Directory:
+        def active(self, _session_id):
+            return None
+
         def open(self, **_kwargs):
             return opened
 

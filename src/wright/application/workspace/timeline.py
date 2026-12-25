@@ -6,6 +6,7 @@ does not by itself mark a sub-agent or a tool as finished.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from ...domain.model.agent.control import result_preview
@@ -17,19 +18,21 @@ from ...domain.model.session import (
     DelegatedTranscript,
     compact_summary_text,
 )
-from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
+from ...domain.model.session.user_command import USER_COMMAND_SOURCE, parse_user_command
+from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
 from ..session_runtime.tool_projection import public_tool_result, tool_phase
 
 _SHELL = frozenset({"shell"})
-_EDIT = frozenset({"edit", "write"})
 # Directory-level tools: their target is a folder, not a file to preview.
 _LIST = frozenset({"ls", "glob"})
 
 
 def project_timeline(
     session: Any, pending: list[dict[str, Any]] | None = None,
-    *, live_turn: dict[str, Any] | None = None,
+    *, live_turn: dict[str, Any] | None = None, live_command: dict[str, Any] | None = None, stopped: bool = False,
 ) -> list[dict[str, Any]]:
+    """``stopped`` says no process is working on the session, so a Run still marked
+    running was cut off when its process ended."""
     records = getattr(session, "message_records", None)
     if not isinstance(records, list):
         return []
@@ -54,6 +57,10 @@ def project_timeline(
                 "text": compact_summary_text(_text(message)),
                 "order": index,
             })
+        elif source == USER_COMMAND_SOURCE:
+            command = parse_user_command(message.get("content"))
+            if command is not None:
+                items.append({**command.item(), "order": index})
         elif role == "user" and source in USER_AUTHORED_SOURCES:
             item = {
                 "id": getattr(record, "id", f"user:{index}"),
@@ -107,7 +114,7 @@ def project_timeline(
         if call_id in seen_calls:
             continue
         items.append(_tool_item(execution, len(records) + offset))
-    items = _with_run_outcomes(session, items)
+    items = _with_run_outcomes(session, items, stopped=stopped)
     # The live fold owns this turn until its terminal event. Records may already
     # contain a completed model step, so replace the suffix rather than append
     # another copy of its reasoning and tools. The boundary is captured before
@@ -123,6 +130,8 @@ def project_timeline(
                 start = session_start
             items = [item for item in items if item.get("order", 0) < start]
             items.extend(timeline)
+    if live_command is not None and all(item["id"] != live_command["id"] for item in items):
+        items.append({**live_command, "order": len(records)})
     for offset, interaction in enumerate(pending or []):
         items.append({
             "id": str(interaction.get("request_id") or f"approval:{offset}"),
@@ -137,8 +146,15 @@ def project_timeline(
 _UNSUCCESSFUL = frozenset({"failed", "cancelled", "interrupted"})
 
 
-def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
-    """Elapsed, usage and model-round count for a finished user run's result row."""
+def _rounds_by_run(session: Any) -> Counter[str]:
+    return Counter(str(getattr(turn, "run_id", "") or "") for turn in getattr(session, "turns", None) or [])
+
+
+def run_result_fields(run: Any, session: Any, rounds_by_run: Counter[str] | None = None) -> dict[str, Any]:
+    """Elapsed, usage and model-round count for a finished user run's result row.
+
+    Pass ``rounds_by_run`` when asking about many runs, so the steps are counted once.
+    """
     fields: dict[str, Any] = {}
     started = getattr(run, "started_at", None)
     ended = getattr(run, "ended_at", None)
@@ -162,10 +178,7 @@ def run_result_fields(run: Any, session: Any) -> dict[str, Any]:
                 turn_usage["cost_usd"] = float(cost)
             fields["turn_usage"] = turn_usage
     run_id = str(getattr(run, "run_id", "") or "")
-    rounds = sum(
-        1 for turn in getattr(session, "turns", None) or []
-        if str(getattr(turn, "run_id", "") or "") == run_id
-    )
+    rounds = (_rounds_by_run(session) if rounds_by_run is None else rounds_by_run)[run_id]
     if rounds:
         fields["model_turns"] = rounds
     return fields
@@ -179,13 +192,25 @@ def _user_positions(items: list[dict[str, Any]]) -> list[int]:
 
 
 def _turn_end(items: list[dict[str, Any]], end: int) -> int:
-    """A turn ends before any compaction marker that follows it; the marker belongs to no turn."""
-    while end > 0 and items[end - 1].get("kind") == "compaction":
+    """A turn ends before a compaction marker or a command of the person that follows it; those belong to no turn."""
+    while end > 0 and items[end - 1].get("kind") in {"compaction", "command"}:
         end -= 1
     return end
 
 
-def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _failure_code(run: Any) -> dict[str, Any]:
+    code = getattr(run, "error_code", "")
+    return {"code": code, "params": dict(run.error_params)} if code else {}
+
+
+def _run_status(run: Any, stopped: bool) -> str:
+    status = str(getattr(run, "status", ""))
+    return "interrupted" if stopped and status not in TERMINAL_RUN_STATUSES else status
+
+
+def _with_run_outcomes(
+    session: Any, items: list[dict[str, Any]], *, stopped: bool = False,
+) -> list[dict[str, Any]]:
     """Insert one status item where each failed or cancelled user turn ended.
 
     Runs are created in the order people sent messages, so the n-th user Run
@@ -207,7 +232,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
     boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
     end_of = dict(zip(user_positions, boundaries, strict=True))
     for position, run in pairs:
-        status = str(getattr(run, "status", ""))
+        status = _run_status(run, stopped)
         if status not in _UNSUCCESSFUL:
             continue
         inserts[end_of[position]] = {
@@ -216,6 +241,7 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
             "status": status,
             "run_id": run.run_id,
             "text": str(getattr(run, "error", "") or "") if status != "cancelled" else "",
+            **_failure_code(run),
             "order": items[end_of[position] - 1].get("order", 0) if end_of[position] else 0,
         }
     if inserts:
@@ -231,28 +257,23 @@ def _with_run_outcomes(session: Any, items: list[dict[str, Any]]) -> list[dict[s
         pairs = list(zip(reversed(user_positions), reversed(runs), strict=False))
         boundaries = [_turn_end(items, end) for end in (*user_positions[1:], len(items))]
         end_of = dict(zip(user_positions, boundaries, strict=True))
+    rounds = _rounds_by_run(session)
     for position, run in pairs:
         if str(getattr(run, "status", "")) not in TERMINAL_RUN_STATUSES:
             continue
         end = end_of[position]
         if end <= 0:
             continue
-        items[end - 1].update(run_result_fields(run, session))
+        items[end - 1].update(run_result_fields(run, session, rounds))
     return items
 
 
 def _tool_item(execution: Any, order: int) -> dict[str, Any]:
     call = execution.call
-    name = str(call.name)
-    arguments = dict(call.arguments)
-    # A tool past the stub limit is recorded as call_tool(name, arguments); show the tool it ran.
-    if name == CALL_TOOL and isinstance(arguments.get("name"), str) and arguments["name"].strip():
-        inner = arguments.get("arguments")
-        name = canonical_tool_name(arguments["name"].strip())
-        arguments = dict(inner) if isinstance(inner, dict) else {}
+    name, arguments = called_tool(str(call.name), call.arguments)
     if name in _SHELL:
         kind = "shell"
-    elif name in _EDIT:
+    elif name in FILE_CHANGE_TOOLS:
         kind = "edit"
     else:
         kind = "tool"
@@ -296,6 +317,7 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "status": item.get("status"),
             "task": item.get("task"),
             "title": item.get("title") or "",
+            "started_at": item.get("started_at"),
             "ended_at": item.get("ended_at"),
             "steps_used": item.get("steps_used") or 0,
             "step_budget": item.get("step_budget") or 0,
@@ -304,6 +326,8 @@ def project_subagents(session: Any) -> list[dict[str, Any]]:
             "cache_read_tokens": usage.get("cache_read_tokens"),
             "cost_usd": usage.get("cost_usd"),
             "error": str(item.get("error") or "")[:500],
+            # Only for a common failure, which interfaces explain in their language.
+            **({"error_code": item["error_code"], "error_params": item["error_params"]} if item.get("error_code") else {}),
             "result": result_preview(str(item.get("result") or "")),
         })
     return projected
@@ -347,14 +371,14 @@ def project_accessed_files(session: Any) -> list[dict[str, Any]]:
         call = getattr(execution, "call", None)
         if call is None:
             continue
-        paths = _paths(dict(getattr(call, "arguments", {}) or {}))
-        name = str(call.name)
+        name, arguments = called_tool(str(call.name), getattr(call, "arguments", None) or {})
+        paths = _paths(arguments)
         # Incomplete or failed tools have not successfully touched workspace files.
         if tool_phase(getattr(execution, "status", "")) != "succeeded":
             continue
         access = (
-            "write" if name in _EDIT
-            else "read" if name in {"read", "grep"}
+            "write" if name in FILE_CHANGE_TOOLS
+            else "read" if name in {"read", "grep", "code_lookup"}
             else "list" if name in _LIST
             else "touch"
         )

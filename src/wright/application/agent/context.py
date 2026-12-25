@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from ...domain.model.session import COMPACT_SUMMARY_SOURCE, MessageRecord
 from ...utils import estimate_message_tokens, estimate_tools_tokens
+from .reminders import PlacedReminder
 
 
 def _is_persisted_memory_recall(message: dict[str, Any]) -> bool:
@@ -93,6 +94,17 @@ class ContextView:
     over_budget: bool = False
     budget_reason: str = ""
     omitted_optional_reminders: bool = False
+    # Results that came in since the model's last reply, as far as they are in this request.
+    unseen_tokens: int = 0
+
+    @property
+    def shown_calls(self) -> frozenset[str]:
+        """The calls whose results this request holds in full."""
+        folded = set(self.folded_record_ids)
+        return frozenset(
+            str(entry.message.get("tool_call_id") or "") for entry in self.entries
+            if entry.message.get("role") == "tool" and entry.record_id not in folded
+        )
 
     @property
     def messages(self) -> list[dict[str, Any]]:
@@ -100,16 +112,17 @@ class ContextView:
         return [deepcopy(entry.message) for entry in self.entries]
 
     @property
-    def durable_prefix_count(self) -> int:
-        """Leading messages up to the last durable record; reminders come after."""
-        return next(
-            (
-                index + 1
-                for index in range(len(self.entries) - 1, -1, -1)
-                if self.entries[index].record_id is not None
-            ),
-            0,
-        )
+    def cache_breakpoints(self) -> tuple[int, ...]:
+        """Message counts after which a provider should keep a cached prefix.
+
+        The end, for the next step of this turn. Also what comes before the latest
+        two groups of reminders: the next user turn may take those out again.
+        """
+        groups = [
+            index for index, entry in enumerate(self.entries)
+            if index and entry.record_id is None and self.entries[index - 1].record_id is not None
+        ]
+        return (*groups[-2:], len(self.entries))
 
 
 # Room kept for the reply: an eighth of the window, but no more than a long
@@ -169,7 +182,13 @@ def default_output_reserve(context_limit: int | None, output_limit: int | None =
     return min(max(256, context_limit // 8), MAX_OUTPUT_RESERVE)
 
 
-def _folded_content(message: dict[str, Any], content: Any) -> str | None:
+_UNREAD_NOTE = (
+    "you have not seen this result: the results of this reply were too large to show together; "
+    "if you need it, call again on its own or for a smaller part"
+)
+
+
+def _folded_content(message: dict[str, Any], content: Any, *, unread: bool = False) -> str | None:
     """The placeholder for one tool result, or None when it cannot or need not shrink."""
     if not isinstance(content, str):
         return None
@@ -191,14 +210,21 @@ def _folded_content(message: dict[str, Any], content: Any) -> str | None:
             "retention_key": instruction,
         }
     else:
+        data = raw.get("data")
+        files = data.get("saved_files") if isinstance(data, dict) else None
+        note = _UNREAD_NOTE if unread else "older tool result folded for this request"
         body = {
             "ok": raw.get("ok", True),
             "err": raw.get("err", ""),
-            "data": "[older tool result folded for this request]",
+            "data": f"[{note}" + (f"; saved in {', '.join(files)}]" if files else "]"),
             "folded": True,
         }
     replacement = json.dumps(body, ensure_ascii=False)
     return replacement if len(replacement) < len(content) else None
+
+
+def _reminder_entry(note: PlacedReminder) -> ContextEntry:
+    return ContextEntry(None, {"role": "user", "content": note.text}, "transient")
 
 
 class ContextCompactor:
@@ -210,6 +236,8 @@ class ContextCompactor:
     folded request crosses the watermark again is another batch added. Each
     batch changes earlier messages and so costs the provider's prompt cache
     once; a boundary that moved on every request would cost it every time.
+    Results the model has not seen yet are folded only when the request would
+    not fit at all with them, the largest first, and then their placeholder says so.
     """
 
     def __init__(
@@ -225,6 +253,8 @@ class ContextCompactor:
         self._conversation_key: str | None = None
         # Record ids folded by the batches so far, for this conversation.
         self._folded: set[str] = set()
+        # Those among them that the model never saw.
+        self._unread: set[str] = set()
         self.context_watermark = context_watermark
         self.keep_recent_tool_results = keep_recent_tool_results
 
@@ -239,6 +269,7 @@ class ContextCompactor:
         with self._compact_lock:
             copy._conversation_key = self._conversation_key
             copy._folded = set(self._folded)
+            copy._unread = set(self._unread)
         return copy
 
     def project(
@@ -263,12 +294,15 @@ class ContextCompactor:
                 self._conversation_key = conversation_key
                 self._compact_announced = False
                 self._folded = set()
+                self._unread = set()
             if context_limit is None or estimated_tokens <= context_limit * self.context_watermark:
                 # Nothing needs folding, as after a rewind or a larger window.
                 self._compact_announced = False
                 self._folded = set()
+                self._unread = set()
                 return tuple(copied), ()
-            replacements = self._replacements(copied)
+            waiting = self.waiting(copied)
+            replacements = self._replacements(copied, waiting)
             savings = {
                 index: estimate_message_tokens(copied[index].message)
                 - estimate_message_tokens({**copied[index].message, "content": text})
@@ -279,8 +313,10 @@ class ContextCompactor:
             grew = False
             if projected > context_limit * self.context_watermark:
                 target = context_limit * self.fold_target
-                for index in sorted(replacements):
-                    if projected <= target:
+                for index in sorted(
+                    replacements, key=lambda index: (index in waiting, -savings[index] if index in waiting else index),
+                ):
+                    if projected <= (context_limit if index in waiting else target):
                         break
                     if index in chosen:
                         continue
@@ -294,6 +330,10 @@ class ContextCompactor:
                 if entry.record_id is not None:
                     folded.append(entry.record_id)
             self._folded = set(folded)
+            self._unread = {
+                record_id for index in chosen
+                if (record_id := copied[index].record_id) in self._unread or (record_id and index in waiting)
+            }
             if grew:
                 self._compact_announced = False
             # Say so once per batch. The flag and the callback share one
@@ -304,11 +344,18 @@ class ContextCompactor:
                 self.on_compact(len(folded), estimated_tokens, context_limit, self.context_watermark)
         return tuple(copied), tuple(folded)
 
-    def _replacements(self, copied: Sequence[ContextEntry]) -> dict[int, str]:
+    def waiting(self, copied: Sequence[ContextEntry]) -> set[int]:
+        """Positions of the results that came in since the model's last reply."""
+        replies = [index for index, entry in enumerate(copied) if entry.message.get("role") == "assistant"]
+        return {
+            index for index in range(replies[-1] + 1, len(copied)) if self._is_tool_result_message(copied[index].message)
+        } if replies else set()
+
+    def _replacements(self, copied: Sequence[ContextEntry], waiting: set[int]) -> dict[int, str]:
         """Placeholder content for every tool result that may be folded, by position.
 
-        The newest ``keep_recent_tool_results`` stay whole, and so does the
-        latest copy of each standing instruction.
+        The newest ``keep_recent_tool_results`` stay whole once the model has
+        read them, and so does the latest copy of each standing instruction.
         """
         candidates = [
             index for index, entry in enumerate(copied) if self._is_tool_result_message(entry.message)
@@ -323,11 +370,13 @@ class ContextCompactor:
         protected = set(latest_instruction.values())
         keep_recent = max(0, self.keep_recent_tool_results)
         result: dict[int, str] = {}
-        for index in candidates[:-keep_recent] if keep_recent else candidates:
-            if index in protected:
+        recent = set(candidates[-keep_recent:]) - waiting if keep_recent else set()
+        for index in candidates:
+            if index in protected or index in recent:
                 continue
             content = copied[index].message.get("content")
-            replacement = _folded_content(copied[index].message, content)
+            unread = index in waiting or copied[index].record_id in self._unread
+            replacement = _folded_content(copied[index].message, content, unread=unread)
             if replacement is not None:
                 result[index] = replacement
         return result
@@ -353,8 +402,8 @@ class ContextBuilder:
         records: Sequence[MessageRecord],
         *,
         tools: Sequence[dict[str, Any]],
-        reminders: Sequence[dict[str, Any]] = (),
-        optional_reminders: Sequence[dict[str, Any]] = (),
+        reminders: Sequence[PlacedReminder] = (),
+        optional_reminders: Collection[str] = (),
         system_prompt: str | None = None,
         context_limit: int | None = None,
         output_reserve_tokens: int | None = None,
@@ -364,7 +413,6 @@ class ContextBuilder:
             records,
             tools=tools,
             reminders=reminders,
-            optional_reminders=optional_reminders,
             system_prompt=system_prompt,
             context_limit=context_limit,
             output_reserve_tokens=output_reserve_tokens,
@@ -376,8 +424,7 @@ class ContextBuilder:
             view = self._assemble(
                 records,
                 tools=tools,
-                reminders=reminders,
-                optional_reminders=(),
+                reminders=[note for note in reminders if note.text not in optional_reminders],
                 system_prompt=system_prompt,
                 context_limit=context_limit,
                 output_reserve_tokens=output_reserve_tokens,
@@ -391,20 +438,19 @@ class ContextBuilder:
         records: Sequence[MessageRecord],
         *,
         tools: Sequence[dict[str, Any]],
-        reminders: Sequence[dict[str, Any]],
-        optional_reminders: Sequence[dict[str, Any]],
+        reminders: Sequence[PlacedReminder],
         system_prompt: str | None,
         context_limit: int | None,
         output_reserve_tokens: int | None,
         omitted_optional_reminders: bool,
         conversation_key: str | None,
     ) -> ContextView:
-        history = [
-            ContextEntry(record.id, deepcopy(record.message), record.source)
-            for record in since_last_summary(records)
-            if not _is_persisted_memory_recall(record.message)
-            and not _is_persisted_skill_catalog(record.message)
-        ]
+        history: list[ContextEntry] = []
+        for record in since_last_summary(records):
+            if not _is_persisted_memory_recall(record.message) and not _is_persisted_skill_catalog(record.message):
+                history.append(ContextEntry(record.id, deepcopy(record.message), record.source))
+            history.extend(_reminder_entry(note) for note in reminders if note.after == record.id)
+        history.extend(_reminder_entry(note) for note in reminders if not note.after)
         # Apply the current system context before budgeting and compaction.
         # Only this request's copies change; durable records retain history.
         if system_prompt is not None:
@@ -420,10 +466,7 @@ class ContextBuilder:
                 history.insert(0, ContextEntry(
                     None, {"role": "system", "content": system_prompt}, "transient",
                 ))
-        entries = tuple(history) + tuple(
-            ContextEntry(None, deepcopy(message), "transient")
-            for message in [*reminders, *optional_reminders]
-        )
+        entries = tuple(history)
         tool_copies = tuple(deepcopy(tool) for tool in tools)
         history_tokens = sum(
             estimate_message_tokens(entry.message)
@@ -481,4 +524,7 @@ class ContextBuilder:
             over_budget=over_budget,
             budget_reason=budget_reason,
             omitted_optional_reminders=omitted_optional_reminders,
+            unseen_tokens=sum(
+                estimate_message_tokens(projected[index].message) for index in self.compactor.waiting(projected)
+            ),
         )

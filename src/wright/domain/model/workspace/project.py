@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from ....core.true_paths import resolved
 from ..session.environment import ExecutionEnvironment
 
 
@@ -21,12 +22,8 @@ class ProjectContext:
     branch_name: str | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "project_root", self.project_root.expanduser().resolve())
-        object.__setattr__(
-            self,
-            "execution_root",
-            self.execution_root.expanduser().resolve(),
-        )
+        object.__setattr__(self, "project_root", resolved(self.project_root))
+        object.__setattr__(self, "execution_root", resolved(self.execution_root))
         if self.environment not in {"local", "worktree"}:
             raise ValueError(f"unknown execution environment: {self.environment}")
         if self.environment == "worktree" and not self.base_commit:
@@ -34,5 +31,4 @@ class ProjectContext:
 
     @classmethod
     def local(cls, root: Path) -> ProjectContext:
-        resolved = root.expanduser().resolve()
-        return cls(project_root=resolved, execution_root=resolved)
+        return cls(project_root=root, execution_root=root)

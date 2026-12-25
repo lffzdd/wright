@@ -36,6 +36,7 @@ from ...domain.model.llm.catalog import (
 )
 from ...domain.model.llm.metadata import (
     MetadataCatalog,
+    ModelCapability,
     ModelMetadata,
     SortableModel,
     is_dated_snapshot,
@@ -166,6 +167,7 @@ class ModelDirectory:
             disabled=llm.disabled_models,
             listed_context=self._listed_context(registry),
             metadata=metadata if metadata is not None else self._metadata_catalog(),
+            listed_capabilities=self._listed_capabilities(registry),
         )
 
     def price_book(self, llm: LlmSettings, registry: ProviderRegistry | None = None) -> PriceBook:
@@ -626,6 +628,16 @@ class ModelDirectory:
                     windows[name] = item.context_window
             if windows:
                 found[provider.id] = windows
+        return found
+
+    def _listed_capabilities(self, registry: ProviderRegistry) -> dict[str, dict[str, tuple[ModelCapability, ...]]]:
+        found = {}
+        for provider in registry.providers:
+            listed = self.cache.load(provider.id)
+            if listed is not None:
+                found[provider.id] = {
+                    name: item.capabilities for name, item in listed.metadata.items() if item.capabilities is not None
+                }
         return found
 
     def _listed(self, registry: ProviderRegistry) -> dict[str, tuple[str, ...]]:

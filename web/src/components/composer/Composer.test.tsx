@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
@@ -127,10 +127,22 @@ describe("composer input", () => {
       currentModel="model-a" permissionMode="bypass" onPolicy={async () => undefined}
       context={<span>meter</span>} />);
     const permission = screen.getByRole("button", { name: /permission mode|权限模式/i });
-    expect(permission.textContent).toContain("Project auto");
+    expect(permission.textContent).toContain("Full auto");
     expect(permission.getAttribute("title")).toMatch(/authorized directories|已授权目录/);
     expect(screen.getByText("model-a")).toBeTruthy();
     expect(screen.getByText("meter")).toBeTruthy();
+  });
+
+  it("offers auto review and says that it can be wrong", async () => {
+    const onPolicy = vi.fn(async () => undefined);
+    render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={() => undefined}
+      submit={async () => "accepted"} cancel={async () => undefined} running={false}
+      currentModel="model-a" permissionMode="default" onPolicy={onPolicy} />);
+    fireEvent.click(screen.getByRole("button", { name: /permission mode|权限模式/i }));
+    const row = screen.getByText("Auto review").closest("button")!;
+    expect(row.textContent).toMatch(/can be wrong/i);
+    fireEvent.click(row);
+    await waitFor(() => expect(onPolicy).toHaveBeenCalledWith(expect.objectContaining({ permission_mode: "auto" })));
   });
 
   it("puts a mode icon on each Agent / Plan / Ask row", () => {
@@ -152,5 +164,36 @@ describe("composer input", () => {
     expect(screen.getByRole("button", { name: /interaction mode|交互/i }).textContent).toContain("Plan");
     expect(screen.queryByRole("button", { name: /permission mode|权限模式/i })).toBeNull();
     expect(screen.getByText("model-a")).toBeTruthy();
+  });
+
+  it("offers the skills in use after the commands", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([
+      { name: "/status", description: "Show usage", usage: "/status" },
+    ]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ errors: [], locked: false, skills: [
+      { id: "review", name: "review", description: "Review changes", enabled: true },
+      { id: "hidden", name: "hidden", description: "Turned off", enabled: false },
+      { id: "status", name: "status", description: "Same name as a command", enabled: true },
+    ] });
+    const { box } = mount("");
+    fireEvent.change(box, { target: { value: "/", selectionStart: 1 } });
+    await screen.findByRole("listbox");
+    const names = screen.getAllByRole("option").map((option) => option.getAttribute("aria-label"));
+    expect(names).toEqual(["/status", "/review"]);
+  });
+
+  it("offers the prompts of the session's MCP servers", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([]);
+    vi.spyOn(api, "skillSwitches").mockResolvedValue({ errors: [], locked: false, skills: [] });
+    render(<Composer sessionId="session-a" connection="connected" draft={emptyDraft()} updateDraft={() => undefined}
+      submit={async () => "accepted"} cancel={async () => undefined} running={false}
+      mcpServers={[{ name: "github", status: "connected", tool_count: 1, prompts: [
+        { command: "/mcp__github__review", description: "Review a change", arguments: [{ name: "change", required: true }, { name: "focus", required: false }] },
+      ] }]} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "/mcp", selectionStart: 4 } });
+    await screen.findByRole("listbox");
+    const option = screen.getByRole("option");
+    expect(option.getAttribute("aria-label")).toBe("/mcp__github__review");
+    expect(option.textContent).toContain("change [focus] · Review a change");
   });
 });

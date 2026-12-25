@@ -1,12 +1,12 @@
 import { useT } from "../../../i18n";
 import { toolLabel } from "../../cards/toolKinds";
-import { confirmDialog } from "../../ui/dialogs";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Switch, Tag } from "../capability";
+import { Switch } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
 import { TextSetting } from "./fields";
+import { HooksCard } from "./HooksCard";
 import { McpCard } from "./McpCard";
-import type { HooksState, SkillSwitchesState } from "./resources";
+import type { SkillSwitchesState } from "./resources";
 import { SecretRow } from "./SecretField";
 
 const TOOL_ICONS = {
@@ -17,6 +17,7 @@ const TOOL_ICONS = {
   write: "filePlus",
   shell: "terminal",
   web_fetch: "globe",
+  browser_open: "globe",
   spawn_agent: "sparkle",
 } as const satisfies Record<string, IconName>;
 
@@ -52,6 +53,7 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
       control: (props) => <TextSetting item={timeoutItem} {...props} suffix={tr("web.settings.unit_seconds")} />,
     }, "shell"),
     ctx.row("tools.shell_output", {}, "shell"),
+    ctx.row("tools.check_edits", {}, "edit"),
     ctx.row("tools.web_search", {}, "search"),
     ...searchKeys.map((name): Entry => ({
       id: name, group: "search", terms: `${name} ${tr("web.tools.search_key")}`,
@@ -59,26 +61,17 @@ export function toolsEntries(ctx: SectionContext): Entry[] {
     })),
     { id: "skills", group: "skills", terms: skillTerms, node: <SkillsCard skills={ctx.skills} onOpenSkills={ctx.onOpenSkills} /> },
     ctx.row("hooks.config", {}, "hooks"),
-    { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksList hooks={ctx.hooks} /> },
+    { id: "hooks-list", group: "hooks", terms: `${tr("web.hooks.title")} hooks`, node: <HooksCard hooks={ctx.hooks} /> },
   ]);
 }
 
 export function mcpEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
   const terms = [tr("web.mcp.title"), "MCP mcp.json", ...(ctx.mcp.data?.servers ?? []).map((server) => server.name)];
-  const trustItem = ctx.runtime.item("mcp.trust_project");
-  const onTrustProject = trustItem && !trustItem.env_override ? async () => {
-    const ok = await confirmDialog({
-      title: tr("web.permissions.confirm.mcp.trust_project"),
-      message: tr("web.permissions.confirm.mcp.trust_project.hint"),
-      danger: true,
-    });
-    if (ok) await ctx.runtime.save("mcp.trust_project", true, "user");
-  } : undefined;
   return [{
     id: "mcp", terms: terms.join(" "),
     node: <McpCard key={ctx.projectId ?? ""} mcp={ctx.mcp} hasProject={Boolean(ctx.projectId)}
-      live={ctx.liveMcp} onTrustProject={onTrustProject} />,
+      live={ctx.liveMcp} />,
   }];
 }
 
@@ -102,20 +95,4 @@ function SkillsCard({ skills, onOpenSkills }: { skills: SkillSwitchesState; onOp
       {tr("web.skills.manage_open")}<Icon name="chevron" size={12} />
     </button>}
   </div>;
-}
-
-function HooksList({ hooks }: { hooks: HooksState }) {
-  const tr = useT();
-  const view = hooks.data;
-  if (!view) return null;
-  if (view.error) return <p className="settings-problem settings-gated" role="alert">{view.error}</p>;
-  if (!view.hooks.length) return <p className="hint settings-gated">{tr(view.path ? "web.hooks.empty" : "web.hooks.none")}</p>;
-  return <ul className="hook-list">
-    {view.hooks.map((hook, index) => <li key={`${hook.event}-${index}`}>
-      <Tag>{hook.event}</Tag>
-      <span className="settings-label row-t">{hook.name}</span>
-      {hook.matcher !== "*" && <span className="hint">{tr("web.hooks.matcher", { matcher: hook.matcher })}</span>}
-      <code>{hook.command.join(" ")}</code>
-    </li>)}
-  </ul>;
 }

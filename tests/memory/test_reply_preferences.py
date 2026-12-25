@@ -1,0 +1,509 @@
+"""Reply defaults use the current conversation scope, independently of pinning."""
+
+from dataclasses import replace
+
+import pytest
+
+from tests.memory.helpers import Clock, ScriptedSelector, episode, write
+from tests.memory.test_tools_and_manager import _session, _setup, _snapshot
+from wright.application.memory.extract import extract_from_snapshot
+from wright.application.memory.llm_util import SideQueryResult
+
+
+def preference(manager, space, text, *, pin=False):
+    return write(
+        manager.service,
+        text,
+        kind="preference",
+        subject="user",
+        space=space,
+        pin=pin,
+    ).fact
+
+
+def test_topic_suspends_project_preferences_but_keeps_project_facts_readable(tmp_path):
+    manager, tools = _setup(tmp_path)
+    repo = manager.repo_space_id
+    global_pref = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    project_pref = preference(manager, repo, "只在本项目用英文回答。", pin=True)
+    project_fact = write(manager.service, "This project uses uv.", space=repo).fact
+    topic = manager.enter_space("旅行")
+    local_pref = preference(manager, topic, "在旅行话题里，请用日语回答。")
+
+    resident, instructions = manager.resident_block(), manager.reply_instructions()
+    assert project_pref.content not in resident + instructions
+    assert project_fact.id in resident
+    assert global_pref.content in instructions and local_pref.content in instructions
+    assert "personal:旅行" in resident and "personal:旅行" in instructions
+    assert tools["memory_read"].call({"id": project_pref.id}).ok
+    manager.leave_space()
+    instructions = manager.reply_instructions()
+    assert project_pref.content in instructions and global_pref.content in instructions
+    assert local_pref.content not in instructions
+
+
+def test_selector_cannot_reintroduce_project_default_during_personal_conversation(
+    tmp_path,
+):
+    manager, _ = _setup(tmp_path)
+    repo = manager.repo_space_id
+    project = preference(manager, repo, "本仓库默认用英语回答。")
+    topic = manager.enter_space("旅行")
+    local = preference(manager, topic, "旅行话题用日语回答。")
+    common = preference(manager, "global", "用公制单位。")
+    manager.service.selector = selector = ScriptedSelector(
+        facts=[project.id, common.id, local.id]
+    )
+    session = _session("旅行时如何把距离换算成公制单位？")
+    session.project_root = tmp_path / "proj"
+    session.agent_root_turn_id = "turn"
+    session.current_goal = lambda: "旅行时如何把距离换算成公制单位？"
+    result = manager.recall_for_turn(session)
+    # Defaults in scope are standing instructions; none of them goes through the selector.
+    for call in selector.calls:
+        assert not {project.id, local.id, common.id} & set(call["facts"])
+    assert not result.fact_text
+    instructions = manager.reply_instructions()
+    assert project.content not in instructions
+    assert local.content in instructions and common.content in instructions
+
+
+def test_unverified_project_preference_cannot_bypass_the_user_wording_check(tmp_path):
+    manager, tools = _setup(tmp_path)
+    said = "只在这个仓库里，今后请用英文回答，其他项目继续保持原来的习惯。"
+    manager.observe_session(_session(said))
+    args = {
+        "kind": "preference",
+        "subject": "project",
+        "space": "repo",
+        "content": "Reply in English in this repository.",
+    }
+    failed = tools["memory_write"].call(args)
+    assert not failed.ok and "original language" in failed.err
+    assert not manager.service.list_facts()
+    saved = tools["memory_write"].call({**args, "subject": "user", "content": said})
+    assert saved.ok
+    assert saved.data["fact"]["space_id"] == manager.repo_space_id
+    assert manager.service.get_fact(saved.data["fact"]["id"]).is_user_preference
+
+
+@pytest.mark.parametrize(
+    "user,content",
+    [
+        ("这次用英文回答，解释一下什么是单元测试。", "用英文回答"),
+        ("仅这轮请用日语回复。", "请用日语回复"),
+        ("For this reply only, please respond in French.", "Please respond in French."),
+        ("Answer in Spanish just this once.", "Answer in Spanish"),
+    ],
+)
+def test_temporary_reply_cannot_create_or_replace_a_saved_default(
+    tmp_path, user, content
+):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    manager.observe_session(_session(user))
+    for target in ("", old.id):
+        result = tools["memory_write"].call(
+            {
+                "kind": "preference",
+                "subject": "user",
+                "space": "global",
+                "content": content,
+                "supersedes": target,
+            }
+        )
+        assert not result.ok and "temporary" in result.err.lower()
+    assert manager.service.list_facts(statuses=None) == [old]
+
+
+def test_independent_lasting_preference_survives_a_temporary_instruction(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.observe_session(_session("这次用英文回答。以后默认用中文交流。"))
+    saved = tools["memory_write"].call(
+        {
+            "subject": "user",
+            "kind": "preference",
+            "space": "global",
+            "content": "以后默认用中文交流。",
+        }
+    )
+    assert saved.ok and saved.data["fact"]["origin"] == "user_stated"
+
+
+def test_temporary_request_cannot_be_cited_by_extractor_on_a_mixed_turn(tmp_path):
+    manager, _ = _setup(tmp_path)
+    record = episode("ep-one", project=manager.current_project_id)
+    snapshot = _snapshot(record)
+    ref = snapshot["episode"]["evidence"][0]
+    snapshot["episode"]["evidence"].append(
+        {**ref, "id": "ev-u-2", "message_id": "m3", "summary": "这次用英文回答。"}
+    )
+
+    def query(_system, packet):
+        assert "ev-u-1" in packet
+        reply = '{"declined":[],"facts":[{"action":"create","scope":"project","content":"用英文回答","kind":"preference","source_refs":["ev-u-2"]}]}'
+        return SideQueryResult(reply, False, "", None, 1, "mock")
+
+    outcome = extract_from_snapshot(
+        snapshot, query=query, directory=None, service=manager.service
+    )
+    assert outcome.attempted and not outcome.written
+    assert "unknown_source_ref" in outcome.reason_codes
+
+
+def test_temporary_suffix_cannot_override_a_separate_standing_default(tmp_path):
+    manager, tools = _setup(tmp_path)
+    manager.observe_session(_session("以后默认用中文回答。这次用英文回答。"))
+    args = {"kind": "preference", "space": "global", "subject": "user"}
+    assert not tools["memory_write"].call({**args, "content": "用英文回答"}).ok
+    assert tools["memory_write"].call({**args, "content": "以后默认用中文回答。"}).ok
+
+
+def test_topic_selector_skips_linked_project_preference_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    fact = preference(
+        manager, manager.repo_space_id, "旅行时差相关问题统一用英语回答。"
+    )
+    linked = replace(
+        episode("ep-project", project=manager.current_project_id, goal=fact.content),
+        memory_fact_id=fact.id,
+    )
+    manager.service.save_episode(linked)
+    work = episode(
+        "ep-work",
+        project=manager.current_project_id,
+        goal="旅行时差相关功能做过哪些测试？",
+    )
+    manager.service.save_episode(work)
+    manager.enter_space("旅行")
+    manager.service.selector = selector = ScriptedSelector(
+        episodes=[linked.id, work.id]
+    )
+    session = _session("旅行时差相关问题")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "旅行时差相关问题"
+    result = manager.recall_for_turn(session)
+    assert linked.id not in selector.calls[0]["episodes"]
+    assert result.selected_episode_ids == (work.id,)
+
+
+@pytest.mark.parametrize("space", ["repo", "personal"])
+def test_local_default_does_not_freeze_the_current_global_fallback(tmp_path, space):
+    manager, tools = _setup(tmp_path)
+    common = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    if space == "personal":
+        target = manager.enter_space("旅行")
+        said = "只在旅行这个话题里，以后请用英文回答。"
+    else:
+        target = manager.repo_space_id
+        said = "只在这个仓库里，今后请用英文回答。"
+    manager.observe_session(_session(said))
+    args = {
+        "kind": "preference",
+        "subject": "user",
+        "space": target,
+        "why": "The global default stays Chinese in other contexts.",
+    }
+    extra = tools["memory_write"].call({**args, "content": said + "其他地方仍用中文。"})
+    assert not extra.ok and manager.service.list_facts() == [common]
+    saved = tools["memory_write"].call({**args, "content": said})
+    assert saved.ok
+    local = manager.service.get_fact(saved.data["fact"]["id"])
+    assert local.content == said and not local.why and local.is_user_preference
+    write(
+        manager.service,
+        "默认用日语回答。",
+        space="global",
+        kind="preference",
+        subject="user",
+        supersedes=common.id,
+    )
+    block = manager.reply_instructions()
+    assert "中文" not in block and "日语" in block and "英文" in block
+
+
+def _save_reply(tools, content, *, space="global", **options):
+    return tools["memory_write"].call({
+        "kind": "preference", "subject": "user", "space": space,
+        "content": content, **options,
+    })
+
+
+@pytest.mark.parametrize(("target", "said", "shortened"), [
+    ("repo", "只在这个仓库里，今后请用英文回答。", "今后请用英文回答。"),
+    ("repo", "Only in this project, reply in English by default.", "reply in English by default."),
+    ("personal:旅行", "只在旅行这个话题里，以后请用英文回答。", "以后请用英文回答。"),
+])
+def test_local_exception_cannot_be_saved_over_global_even_if_model_drops_scope(
+    tmp_path, target, said, shortened
+):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    if target.startswith("personal:"):
+        manager.enter_space("旅行")
+    manager.observe_session(_session(said))
+    for content in (said, shortened):
+        for replace_id in ("", old.id):
+            result = _save_reply(tools, content, supersedes=replace_id)
+            assert not result.ok and "scope" in result.err
+    assert manager.service.list_facts(statuses=None) == [old]
+    saved = _save_reply(tools, said, space=target)
+    assert saved.ok and not saved.data.get("superseded")
+    assert manager.service.get_fact(old.id) == old
+
+
+def _related(result):
+    return [item["id"] for item in result.data["related"]]
+
+
+def test_changed_default_shows_the_model_the_defaults_in_that_space(tmp_path):
+    manager, tools = _setup(tmp_path)
+    prior = preference(manager, "global", "用户默认希望用中文交流。", pin=True)
+    local = preference(manager, manager.repo_space_id, "默认用日语回答。")
+    manager.resident_block()
+    said = "以后默认用英文回答。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said)
+    assert not result.ok and result.data["status"] == "needs_decision"
+    assert prior.id in _related(result) and local.id not in _related(result)
+    assert len(manager.service.list_facts(statuses=None)) == 2
+    saved = _save_reply(tools, said, supersedes=prior.id)
+    assert saved.ok and saved.data["superseded"] == prior.id
+    # Replacing a pinned default keeps the pin without the model asking for it.
+    assert saved.data["fact"]["tier"] == "pinned"
+    assert manager.service.get_fact(local.id) == local
+    assert prior.id not in manager.resident_block()
+
+
+def test_several_defaults_are_all_shown_and_none_changed(tmp_path):
+    manager, tools = _setup(tmp_path)
+    a = preference(manager, "global", "默认用中文回复。")
+    b = preference(manager, "global", "默认用英文回复。")
+    said = "默认用日语回复。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said)
+    assert result.data["status"] == "needs_decision" and set(_related(result)) == {a.id, b.id}
+    assert {f.id for f in manager.service.list_facts(statuses=None)} == {a.id, b.id}
+
+
+def test_changing_project_language_leaves_global_and_conditional_records_alone(tmp_path):
+    manager, tools = _setup(tmp_path)
+    common = preference(manager, "global", "默认用中文回复。")
+    repo = manager.repo_space_id
+    prior = preference(manager, repo, "只在这个仓库里，今后请用英文回答。")
+    conditional = preference(manager, repo, "只在写文档时默认用英文回答。")
+    said = "只在这个仓库里，以后默认用日语回答。"
+    manager.observe_session(_session(said))
+    missing = _save_reply(tools, said, space="repo")
+    assert not missing.ok and prior.id in _related(missing) and common.id not in _related(missing)
+    saved = _save_reply(tools, said, space="repo", supersedes=prior.id)
+    assert saved.ok and saved.data["superseded"] == prior.id
+    assert manager.service.get_fact(common.id) == common
+    assert manager.service.get_fact(conditional.id) == conditional
+
+
+def test_scope_check_does_not_mix_independent_statements(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回答。")
+    manager.observe_session(_session("只在这个仓库里，请简短回答。以后默认用英文回答。"))
+    saved = _save_reply(tools, "以后默认用英文回答。", supersedes=old.id)
+    assert saved.ok and saved.data["superseded"] == old.id
+
+
+def test_conditional_exception_saved_separately_keeps_the_default(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回复。")
+    said = "只在练习英语时，默认用英文回复。"
+    manager.observe_session(_session(said))
+    asked = _save_reply(tools, said)
+    assert asked.data["status"] == "needs_decision" and old.id in _related(asked)
+    saved = _save_reply(tools, said, separate=True)
+    assert saved.ok and not saved.data.get("superseded")
+    assert manager.service.get_fact(old.id) == old and len(manager.service.list_facts()) == 2
+
+
+@pytest.mark.parametrize("wrong", [{"subject": "project"}, {"kind": "fact"}])
+def test_misclassified_exception_cannot_displace_a_user_default(tmp_path, wrong):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回复。")
+    said = "只在这个项目里，以后默认用英文回答。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, supersedes=old.id, **wrong)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_global_language_change_cannot_overwrite_a_project_exception(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, manager.repo_space_id, "默认用中文回复。")
+    manager.observe_session(_session("全局默认改用英文回答。"))
+    result = _save_reply(tools, "默认改用英文回答。", space="repo", supersedes=old.id)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_wrong_language_cannot_use_word_overlap_to_replace_the_original(tmp_path):
+    manager, tools = _setup(tmp_path)
+    old = preference(manager, "global", "默认用中文回答。")
+    manager.observe_session(_session("以后默认用日语回答。"))
+    result = _save_reply(tools, "以后默认用英文回答。", supersedes=old.id)
+    assert not result.ok and manager.service.list_facts() == [old]
+
+
+def test_closed_topic_never_returns_an_id_in_a_related_hint(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.service.ensure_personal_space("旅行")
+    prior = preference(manager, topic.id, "默认用中文回答。")
+    manager.observe_session(_session("记到旅行话题，默认用英文回答。"))
+    result = _save_reply(tools, "默认用英文回答。", space=topic.id)
+    # A direct one-off save is kept beside the closed topic's records without showing them.
+    assert prior.id not in str(result) and prior.content not in str(result)
+    assert result.ok and manager.service.get_fact(prior.id) == prior
+
+
+def test_current_topic_scope_is_not_a_literal_topic_name(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("旅行")
+    prior = preference(manager, "global", "默认用中文回答。")
+    said = "只在这个话题里，以后默认用日语回答。"
+    manager.observe_session(_session(said))
+    result = _save_reply(tools, said, space=topic)
+    assert result.ok and result.data["fact"]["space_id"] == topic
+    assert manager.service.get_fact(prior.id) == prior
+
+
+def test_named_topic_must_match_the_actual_destination(tmp_path):
+    manager, tools = _setup(tmp_path)
+    topic = manager.enter_space("装修")
+    manager.observe_session(_session("只在旅行这个话题里，以后默认用日语回答。"))
+    result = _save_reply(tools, "以后默认用日语回答。", space=topic)
+    assert not result.ok and not manager.service.list_facts()
+    assert manager.service.get_space("personal:旅行") is None
+
+
+def test_override_must_link_the_users_narrower_preference_to_a_global_one(tmp_path):
+    manager, tools = _setup(tmp_path)
+    repo = manager.repo_space_id
+    common = preference(manager, "global", "默认用中文回答。")
+    fact = write(manager.service, "This project uses uv.", space=repo).fact
+    said = "只在这个仓库里，回答用英文。"
+    manager.observe_session(_session(said))
+    args = {"kind": "preference", "subject": "user", "content": said}
+    # Only a global user preference can be overridden, and only from a narrower space.
+    for bad in ({"space": repo, "overrides": fact.id}, {"space": "global", "overrides": common.id}):
+        result = tools["memory_write"].call({**args, **bad})
+        assert not result.ok
+    inferred = write(manager.service, "Probably likes English.", space=repo, kind="preference",
+                     subject="user", actor="agent", overrides=common.id)
+    assert inferred.status == "rejected"
+    saved = tools["memory_write"].call({**args, "space": repo, "overrides": common.id})
+    assert saved.ok, saved.err
+    local = manager.service.get_fact(saved.data["fact"]["id"])
+    assert local.overrides == (common.id,)
+    instructions = manager.reply_instructions()
+    assert said in instructions and common.content not in instructions
+    # Rewording the local preference keeps the override.
+    manager.observe_session(_session("只在这个仓库里，回答用英文，代码注释也用英文。"))
+    reworded = tools["memory_write"].call({**args, "space": repo, "supersedes": local.id,
+                                            "content": "只在这个仓库里，回答用英文，代码注释也用英文。"})
+    assert reworded.ok, reworded.err
+    assert manager.service.get_fact(reworded.data["fact"]["id"]).overrides == (common.id,)
+
+
+@pytest.mark.parametrize("scope", ["repo", "topic"])
+def test_archiving_an_override_restores_the_current_global_default(tmp_path, scope):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    space = manager.repo_space_id if scope == "repo" else manager.enter_space("旅行")
+    original = preference(manager, "global", "默认用中文回答。")
+    local = write(service, "只在这里用英文回答。", space=space, kind="preference",
+                  subject="user", overrides=original.id).fact
+    updated = write(service, "默认用日语回答。", space="global", kind="preference",
+                    subject="user", supersedes=original.id).fact
+    assert local.id in manager.reply_instructions() and updated.id not in manager.reply_instructions()
+    service.update_fact(local.id, actor="user", tier="archived")
+    instructions = manager.reply_instructions()
+    assert updated.id in instructions and original.id not in instructions
+    assert local.id not in instructions + manager.resident_block()
+    assert manager.tool_item(local.id, write=False).tier == "archived"
+    service.update_fact(local.id, actor="user", tier="indexed")
+    assert local.id in manager.reply_instructions() and updated.id not in manager.reply_instructions()
+
+
+def test_selector_cannot_reintroduce_archived_override_or_its_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    common = preference(manager, "global", "默认用中文回答。")
+    local = write(manager.service, "项目发布说明一律用英语回答。", space=manager.repo_space_id,
+                  kind="preference", subject="user", overrides=common.id).fact
+    service.update_fact(local.id, actor="user", tier="archived")
+    linked = replace(episode("ep-old", project=manager.current_project_id, goal=local.content),
+                     memory_fact_id=local.id)
+    service.save_episode(linked)
+    other = write(service, "项目发布说明放在 changelog。", space=manager.repo_space_id).fact
+    service.update_fact(other.id, actor="user", tier="archived")
+    service.selector = selector = ScriptedSelector(facts=[local.id, other.id], episodes=[linked.id])
+    session = _session("项目发布说明用英语回答吗？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "项目发布说明用英语回答吗？"
+    result = manager.recall_for_turn(session)
+    assert result.selected_fact_ids == (other.id,)
+    assert not result.selected_episode_ids
+    assert all(local.id not in call["facts"] and linked.id not in call["episodes"] for call in selector.calls)
+
+
+def test_archiving_an_override_drops_its_already_selected_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    common = preference(manager, "global", "默认用中文回答。")
+    local = write(manager.service, "测试说明用法语回答。", space=manager.repo_space_id,
+                  kind="preference", subject="user", overrides=common.id).fact
+    linked = replace(episode("ep-linked", project=manager.current_project_id, goal=local.content),
+                     memory_fact_id=local.id)
+    manager.service.save_episode(linked)
+    manager.service.selector = ScriptedSelector(episodes=[linked.id])
+    session = _session("测试说明用什么语言？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "测试说明用什么语言？"
+    assert linked.id in manager.recall_for_turn(session).selected_episode_ids
+    manager.service.update_fact(local.id, actor="user", tier="archived")
+    assert not manager.recall_for_turn(session).selected_episode_ids
+
+
+def test_idle_override_releases_pinned_default_during_consolidation(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    service.clock = clock = Clock()
+    common = preference(manager, "global", "全局默认用中文回答。", pin=True)
+    local = write(service, "本仓库用英文回答。", space=manager.repo_space_id, kind="preference",
+                  subject="user", overrides=common.id).fact
+    assert common.id not in manager.resident_block() and local.id in manager.reply_instructions()
+    generation = service.resident_generation
+    clock.advance(days=91)
+    service.consolidate()
+    assert service.get_fact(local.id).tier == "archived"
+    assert service.resident_generation > generation
+    assert common.id in manager.reply_instructions() and common.id not in manager.resident_block()
+    assert local.id not in manager.reply_instructions()
+
+
+def test_superseded_fact_cannot_return_via_its_write_episode(tmp_path):
+    manager, _ = _setup(tmp_path)
+    service = manager.service
+    old = write(service, "仓库的服务端口是 8021", space=manager.repo_space_id).fact
+    linked = replace(episode("ep-port", project=manager.current_project_id, goal=old.content),
+                     memory_fact_id=old.id)
+    service.save_episode(linked)
+    service.selector = selector = ScriptedSelector(episodes=[linked.id])
+    session = _session("服务端口是多少？")
+    session.agent_root_turn_id = "turn"
+    session.project_root = tmp_path / "proj"
+    session.current_goal = lambda: "服务端口是多少？"
+    assert linked.id in manager.recall_for_turn(session).selected_episode_ids
+    write(service, "仓库的服务端口是 8022", space=manager.repo_space_id, supersedes=old.id)
+    cached = manager.recall_for_turn(session)
+    session.agent_root_turn_id = "next"
+    fresh = manager.recall_for_turn(session)
+    assert not cached.selected_episode_ids and not fresh.selected_episode_ids
+    assert linked.id not in selector.calls[-1]["episodes"]
+    assert service.get_episode(linked.id) == linked

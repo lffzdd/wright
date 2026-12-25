@@ -83,13 +83,15 @@ class EgressLease:
     """One command's proxy listener; closing it ends every tunnel it carries."""
 
     def __init__(self, decider: EgressDecider, listener: socket.socket, *, port: int = 0, socket_path: Path | None = None,
-                 resolver: Callable[[str, int], list[str]] | None = None, connector: Connector = _connect):
+                 resolver: Callable[[str, int], list[str]] | None = None, connector: Connector = _connect,
+                 max_connections: int = _MAX_CONNECTIONS):
         self._decider = decider
         self._listener = listener
         self.port = port
         self.socket_path = socket_path
         self._resolver = resolver
         self._connector = connector
+        self._max_connections = max_connections
         self._lock = threading.Lock()
         self._open: set[socket.socket] = set()
         self._denials: list[dict[str, object]] = []
@@ -134,7 +136,7 @@ class EgressLease:
             except OSError:
                 return
             with self._lock:
-                if self._closed.is_set() or len(self._open) >= _MAX_CONNECTIONS:
+                if self._closed.is_set() or len(self._open) >= self._max_connections:
                     _close(client)
                     continue
                 self._open.add(client)
@@ -165,7 +167,6 @@ class EgressLease:
 
     def _serve(self, client: socket.socket) -> None:
         upstream = None
-        target = None
         try:
             client.settimeout(_HANDSHAKE_TIMEOUT)
             first = client.recv(1, socket.MSG_PEEK)
@@ -176,10 +177,11 @@ class EgressLease:
             else:
                 target, upstream, pending = self._http(client)
             client.settimeout(None)
-            self._relay(client, upstream, target, pending)
-        except EgressRefused as refusal:
-            self._deny(refusal.target or target, refusal.reason)
-        except (OSError, ValueError):
+            try:
+                self._relay(client, upstream, target, pending)
+            except EgressRefused as refusal:
+                self._deny(target, refusal.reason)
+        except (EgressRefused, OSError, ValueError):
             pass
         finally:
             self._release(client, upstream)

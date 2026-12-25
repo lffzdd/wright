@@ -88,6 +88,13 @@ def is_private_literal(host: str) -> bool:
     return ip is not None and not is_public_address(ip)
 
 
+def is_loopback(host: str) -> bool:
+    """Hosts that name this computer without any lookup."""
+
+    ip = ip_literal(host)
+    return ip.is_loopback if ip is not None else host in _PRIVATE_NAMES or host.endswith(".localhost")
+
+
 def host_matches(pattern: str, host_match: str, host: str) -> bool:
     """``exact`` compares names; ``subdomains`` matches strict subdomains only."""
 

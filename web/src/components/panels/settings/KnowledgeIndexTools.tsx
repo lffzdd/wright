@@ -9,8 +9,9 @@ export function KnowledgeFiles({ files }: { files: KnowledgeFile[] }) {
   const tr = useT();
   if (!files.length) return null;
   const skipped = files.filter((file) => file.status === "skipped").length;
+  const indexed = files.length - skipped;
   return <details className="kfiles">
-    <summary>{tr("web.knowledge.files", { count: files.length - skipped, skipped })}</summary>
+    <summary>{tr(indexed === 1 ? "web.knowledge.files_one" : "web.knowledge.files", { count: indexed, skipped })}</summary>
     <ul className="kfiles-list">
       {files.map((file) => <li key={file.path} className={`kfile ${file.status}`}>
         <code title={file.path}>{file.path}</code>

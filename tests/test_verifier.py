@@ -2,7 +2,8 @@ from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.lifecycle import HookRegistration, LifecycleManager
 from wright.domain.model.session import Session
-from wright.domain.model.tool import ToolCall, ToolResult
+from wright.domain.model.tool import ToolAccess, ToolResult
+from wright.domain.model.tool_definition import Tool
 from wright.domain.policy.verifier import Verifier
 from wright.infrastructure.tools.plan_tools import update_plan_tool
 
@@ -66,24 +67,23 @@ def test_structural_verifier_does_not_add_llm_turns_on_chat(tmp_path):
     assert session.turns[0].verification.approved is True
 
 
-def test_verifier_restats_successful_file_artifacts(tmp_path):
+def test_a_scratch_file_the_agent_removed_again_does_not_hold_back_the_answer(tmp_path):
+    scratch = tmp_path / "repro.py"
+
+    def tool(name, call):
+        return Tool(
+            name=name, description="d", parameters={"type": "object", "properties": {"file": {"type": "string"}}},
+            call=lambda _args, _runtime: ToolResult.success(str(call())),
+            access_descriptor=lambda _args: ToolAccess(frozenset({"plan_update"}), subject="", reason="test"),
+        )
+
+    llm = ScriptLLM([_tool("write", {"file": "repro.py"}), _tool("remove", {}), _final("found it")])
+    tools = [tool("write", lambda: scratch.write_text("print(1)")), tool("remove", scratch.unlink)]
     session = Session.create("goal", tmp_path)
-    session.begin_user_turn("write artifact")
-    call = ToolCall(
-        "write", {"file": "missing.txt", "content": "data"}, "c1"
-    )
-    session.record_assistant_turn(
-        "tool call",
-        {"tool_calls": []},
-        "tool_calls",
-        [call],
-    )
-    session.record_tool_execution("c1", ToolResult.success({"file": "missing.txt"}))
+    agent = create_agent(llm, tools, session, verifier=Verifier())
 
-    result = Verifier().verify(session, "created missing.txt")
-
-    assert result.approved is False
-    assert result.issues[0].code == "artifact_missing"
+    assert agent.run("find the bug", max_steps=6) == "found it"
+    assert [item.status for item in session.tool_executions.values()] == ["succeeded", "succeeded"]
 
 
 def test_verifier_and_stop_hook_retries_are_independent(tmp_path):

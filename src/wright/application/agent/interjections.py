@@ -12,12 +12,14 @@ from typing import Any, Protocol
 
 from ...core.logger import get_logger
 from ...domain.model.session import USER_INTERJECTION_SOURCE, Session
-from .run_events import AgentRunEvents
+from .run_events import AgentRunEvents, append_hook_context
 
 logger = get_logger(__name__)
 
 
 class InterjectionInbox(Protocol):
+    def interjection_waiting(self) -> bool: ...
+
     def take_interjections(self) -> list[dict[str, Any]]: ...
 
     def interjection_delivered(self, command_id: str, message_index: int) -> None: ...
@@ -60,14 +62,7 @@ def deliver_interjections(
             event_key=f"user:{run_id}:{command_id}" if run_id else "",
         )
         if decision is not None and decision.additional_context:
-            session.append_message({
-                "role": "user",
-                "content": (
-                    "<hook-additional-context>\n"
-                    f"{decision.additional_context}\n"
-                    "</hook-additional-context>"
-                ),
-            }, source="system_feedback")
+            append_hook_context(session, decision.additional_context)
         inbox.interjection_delivered(command_id, message_index)
         delivered += 1
     if items:

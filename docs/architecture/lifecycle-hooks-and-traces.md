@@ -4,11 +4,22 @@
 
 - `TraceRecorder` 是只追加的事实日志，失败也不改变 Agent 决策；
 - `LifecycleManager` 把事实分发给可选 Hook；
-- `pre_tool_use` hook 出错时拒绝这次工具调用；其余事件的 hook 只有返回合法的 `decision: deny` 才能阻断，异常会写入 `hook_error` 后 fail-open；
+- `pre_tool_use` hook 出错时拒绝这次工具调用（Claude Code 格式的 Hook 例外，只有写了 `onFailure: block` 才拒绝，和原产品一致）；其余事件的 hook 只有返回合法的 `decision: deny` 才能阻断，异常会写入 `hook_error` 后 fail-open；
 - `pre_tool_use` 改写的参数必须重新通过 JSON Schema 与 PermissionResolver，Hook 不是后门。
 
-这个边界借鉴了 Claude Code 的 Session / Tool / Stop / Subagent / Compact 事件划分，但没有
-照搬它的大型插件系统。当前实现只有一个小型同步协议，便于逐层读懂。
+事件划分借鉴了 Claude Code。Hook 有两种格式：Wright 自己的命令 Hook，和插件带来的 Claude Code Hook（见下文）。
+两种都注册到同一个 `LifecycleManager`，判定、记录和投递走同一条路。
+
+## 上下文、提示和运行方式
+
+- **给模型的话**（`additional_context`）：`user_prompt_submit` 的跟在用户消息后面；其他事件的按 Agent 存放，
+  在这个 Agent 下一次模型请求前作为 `<hook-additional-context>` 消息加入。每个 Hook 各自限长，互不挤占。
+- **给用户的话**（`notice`）：显示为会话提示，不进入上下文。
+- **结束本轮**（`stop`）：下一次请求前以 `error.hook_stopped` 结束。
+- **运行方式**（`HookRegistration.run`）：`inline` 同步等待；`wait` 不阻塞会话打开，但第一次模型请求会等它，用户可以停止等待；
+  `background` 没人等；`wake` 同 `background`，但它拒绝时会把 `HOOK_FEEDBACK` 放进会话队列，空闲的 Agent 因此继续。
+  Hook 返回 `HookLater` 表示转入后台。
+- 会话关闭时 `LifecycleManager.close()` 停止仍在运行的 Hook。
 
 ## 事件
 
@@ -22,11 +33,11 @@
 | `pre_tool_use` | Schema 初检后、权限检查前 | 是，可改写参数 |
 | `permission_decision` | 改写后参数的权限判定结果 | 否 |
 | `post_tool_use` / `tool_failure` | 工具进入成功 / 失败终态 | 否 |
-| `subagent_start` / `subagent_stop` | 隔离子 Session 开始 / 结束 | 否 |
+| `subagent_start` / `subagent_stop` | 隔离子 Session 开始 / 候选完成或终止 | `subagent_stop` 可拒绝候选完成 |
 | `pre_compact` / `post_compact` | 上下文折叠前 / 后 | 否 |
 | `hook_result` / `hook_error` | Hook 自身结果 / 异常的审计记录 | 内部事件，不再触发 Hook |
 
-`agent_stop` 被拒绝后，原因会作为反馈回到正常 ReAct 循环，仍受完成验证重试上限约束。
+`agent_stop` 被拒绝后，原因会作为反馈回到正常 ReAct 循环，连续拒绝 8 次（中间没有工具调用）后这一轮失败。
 后台通知使用独立 `runtime_event` 路径，不触发 `user_prompt_submit` Hook，也不被当成新的
 用户目标或新的 Episodic Memory 回合。
 
@@ -66,7 +77,7 @@ Trace 里的 `llm_start` 只记计数，不记内容。要看某一次模型调�
 用户显式指定：启动时传 `--hooks-config`，或在用户设置里写 `hooks.config`（环境变量
 `WRIGHT_HOOKS_CONFIG`，Web 设置页 Tools → Lifecycle hooks）。命令行参数优先。`hooks.config`
 只能写在用户设置文件里，项目文件不能设置；它是 fail closed 的路径，文件不存在或解析失败时
-会话直接报错，不会在没有 Hook 的情况下继续运行。设置页只读列出解析出的 Hook，修改请直接编辑文件。
+会话直接报错，不会在没有 Hook 的情况下继续运行。
 
 ```bash
 python -m wright.main --hooks-config path/to/hooks.json
@@ -91,8 +102,36 @@ Hook 可不输出内容，或在 stdout 输出一个 JSON 对象：
 - 退出码 `2`：明确 deny，stderr 作为原因。
 - 其他退出码、超时、非法 JSON：记入 `hook_error`，当前执行继续。
 - `matcher` 使用大小写敏感 glob，匹配工具名；省略时匹配全部。
-- `updated_input` 目前只在 `pre_tool_use` 生效；`additional_context` 目前在
-  `user_prompt_submit` 生效。
+- `updated_input` 目前只在 `pre_tool_use` 生效；`additional_context` 对
+  所有事件生效。
+
+### 在设置页查看
+
+网页能写 Hook 就等于网页能在本机执行命令，所以设置页只能查看，修改仍然编辑文件。
+
+- **什么时候生效**：会话打开时读一次文件，之后一直用那一份（`LifecycleManager.loaded_hooks`）。
+  改文件或点“重新加载并校验”都不会改变已打开的会话，页面会说明有几个会话还在用之前加载的 Hook。
+  文件里只写命令行，命令指向的脚本每次运行都读磁盘上的当前内容。
+- **校验**：和打开会话用同一个 `read_hook_config`，只解析，不执行。错误带 `error.hooks_*` 代码，写明位置。
+  文件无效时，新会话无法打开。
+- **在编辑器中打开**：路径只来自 `--hooks-config` 或 `hooks.config`，请求里不带路径。
+  有些系统的“打开”会直接运行文件，所以只打开已存在的 `.json` 文件，链接指向的文件也要是 `.json`。
+- **最近执行记录**：从本项目最新的 20 个 trace 的末尾 512 KB 里读 `hook_result` 和 `hook_error`，最多 30 条。
+  只取时间、事件、名称、结果、耗时（`duration_ms`）和原因，遮盖凭据后截断；不返回改写后的参数和附加上下文。
+
+## Claude Code 格式的 Hook
+
+插件的 `hooks/hooks.json` 和 `plugin.json` 的 `hooks` 用这种格式时由下面几部分处理：
+
+- `domain/model/claude_hooks.py`：解析、matcher 和 `if` 规则。不支持的事件和类型记入 `unsupported_hooks`，在插件列表里显示，不静默忽略。
+- `infrastructure/lifecycle/claude_protocol.py`：双向翻译。工具名和参数译成对方的词汇，回答译成 `HookDecision`。
+  `git_push` 和 `create_pull_request` 显示为 `Bash` 命令，这样拦截推送的 Hook 不会漏掉。
+  Hook 改写了无法对应回来的参数时，按出错处理，不会当成同意。`if` 规则看不懂时照常运行 Hook。
+- `infrastructure/lifecycle/hook_process.py`：运行程序。第一行输出 `{"async": true}` 时转入后台。
+- `infrastructure/lifecycle/claude_transcript.py`：`transcript_path` 指向的 JSONL 副本，写在
+  `~/.wright/cache/hook-transcripts/`，会话关闭时删除。
+
+`permissionDecision` 只影响询问这一步：`ask` 先于允许规则和模式，`allow` 排在限制、推送、Git 控制文件和沙箱联网之后，且只在会话范围内有效。
 
 ## 与 Verifier 的区别
 

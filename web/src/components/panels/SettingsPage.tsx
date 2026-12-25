@@ -9,7 +9,8 @@ import { SettingRow, useSettingText } from "./settings/fields";
 import { contextEntries, modelsEntries } from "./settings/ModelsSection";
 import { advancedEntries, appearanceEntries, generalEntries, knowledgeEntries, memoryEntries } from "./settings/OtherSections";
 import { permissionsEntries } from "./settings/PermissionsSection";
-import { useHooks, useMcpConfig, usePermissionDefaults, useSecrets, useSkillSwitches } from "./settings/resources";
+import { useHooks, useMcpConfig, usePermissionDefaults, usePlugins, useSecrets, useSkillSwitches } from "./settings/resources";
+import { pluginEntries } from "./settings/PluginsCard";
 import { mcpEntries, toolsEntries } from "./settings/ToolsSection";
 import { useRuntimeSettings, useSaveStatus } from "./settings/useRuntimeSettings";
 import { usageEntries, aboutEntries } from "./settings/ManagementSections";
@@ -24,6 +25,7 @@ const BUILDERS: Record<SectionId, (ctx: SectionContext) => Entry[]> = {
   permissions: permissionsEntries,
   tools: toolsEntries,
   mcp: mcpEntries,
+  plugins: pluginEntries,
   shortcuts: shortcutEntries,
   usage: usageEntries,
   about: aboutEntries,
@@ -72,7 +74,8 @@ export function SettingsPage({
   const permissions = usePermissionDefaults(projectId, status.run, onPermissionDefault);
   const skills = useSkillSwitches(projectId, status.run);
   const mcp = useMcpConfig(projectId, status.run);
-  const hooks = useHooks(status.run);
+  const plugins = usePlugins(status.run);
+  const hooks = useHooks(projectId, String(runtime.item("hooks.config")?.value ?? ""), status.run);
   const trustProject = runtime.item("mcp.trust_project")?.value;
   const prevTrustProject = useRef<unknown>(undefined);
   const reloadMcp = mcp.reload;
@@ -94,7 +97,7 @@ export function SettingsPage({
   const field = { save: runtime.save, showKeys, hasProject: Boolean(projectId) };
   const ctx: SectionContext = {
     tr, projectId, searching: Boolean(needle), runtime, run: status.run, field,
-    secrets, permissions, skills, mcp, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
+    secrets, permissions, skills, mcp, plugins, hooks, showKeys, liveMcp, onOpenMemory, onOpenSkills,
     configurationApplied: () => {
       runtime.reload();
       permissions.reload();
@@ -171,7 +174,7 @@ export function SettingsPage({
   >
     <div ref={body} className="settings-content set-body">
       <StatusBar loadError={runtime.error} warnings={runtime.view?.warnings ?? []}
-        locked={lockedSettings(runtime.view?.settings)} />
+        locked={lockedSettings(runtime.view?.settings, visible.flatMap((group) => group.items))} />
       {visible.length === 0 && <div className="settings-no-match set-empty">
         <Icon name="search" size={28} strokeWidth={1.4} />
         <b>{query ? tr("web.settings.no_match", { query }) : tr("web.settings.empty_title")}</b>
@@ -210,8 +213,10 @@ function SettingsCard({ group, items }: { group: string; items: Entry[] }) {
   </div>;
 }
 
-function lockedSettings(settings: RuntimeSetting[] | undefined): RuntimeSetting[] {
-  return (settings ?? []).filter((item) => item.env_override);
+/** The locked ones among the rows on screen. */
+function lockedSettings(settings: RuntimeSetting[] | undefined, shown: Entry[]): RuntimeSetting[] {
+  const ids = new Set(shown.map((entry) => entry.id));
+  return (settings ?? []).filter((item) => item.env_override && ids.has(item.key));
 }
 
 /** Save state, load errors, and which keys the environment decides. */

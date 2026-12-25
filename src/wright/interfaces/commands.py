@@ -1,0 +1,288 @@
+"""Slash commands and session controls as the terminal interfaces describe them."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from typing import Any
+
+from rich.text import Text
+
+from ..application.session.controls import ControlAction, restorable_files
+from ..application.session.dispatch import SlashCommand, slash_command_matches
+from .command_names import mcp_prompt_commands
+from .i18n import effort_notice, queue_text, t
+from .rendering.diff import diff_text
+
+
+def help_text(commands: Iterable[SlashCommand]) -> str:
+    lines = [t("tui.help.header") + ":"]
+    lines.extend(f"  {command.usage:<28} {command.description}" for command in slash_command_matches("/", tuple(commands)))
+    lines.append(f"  {t('tui.command.own_usage'):<28} {t('tui.command.own')}")
+    return "\n".join(lines)
+
+
+def control_text(action: ControlAction, result: dict[str, Any], summary: dict[str, Any]) -> str | Text:
+    """What a control did, or shows. Empty when the interface has its own way to show it."""
+    if action.name == "status":
+        return _status_text(summary, result.get("subagents") or [])
+    if action.name == "context":
+        return _context_text(result["context"], result["usage"])
+    if action.name == "diff":
+        return _diff_text(result)
+    if action.name in {"permission", "mode"}:
+        mode = str(result.get(f"{'permission' if action.name == 'permission' else 'interaction'}_mode") or "")
+        text = t(f"control.{action.name}", mode=mode, meaning=t(f"control.{action.name}.{mode}"))
+        # Plan and Ask hold back whatever the permission mode would allow.
+        blocking = str(result.get("interaction_mode") or "agent")
+        if action.name == "permission" and blocking != "agent":
+            text += " " + t("control.permission.limited", mode=blocking)
+        return text if action.argument else f"{text}\n{t(f'control.{action.name}.usage')}"
+    if action.name == "cancel_queued":
+        return _queue_text(action.argument, result)
+    if action.name == "rewind":
+        return _rewind_text(result)
+    if action.name == "effort":
+        return effort_notice(result)
+    if action.name == "mcp":
+        return mcp_text(result["mcp_servers"])
+    if action.name == "allow":
+        return _allow_text(result)
+    if action.name == "rename":
+        return t("control.rename.done" if result.get("renamed") else "control.rename", title=result.get("title"))
+    if action.name == "environment":
+        return t(
+            "control.environment", environment=result.get("environment"),
+            execution_root=result.get("execution_root"), project_root=result.get("project_root"),
+        )
+    if action.name == "reference":
+        paths = [result] if action.argument else result.get("references") or []
+        listing = "  ".join(f"@{item.get('path')}" for item in paths)
+        return t("control.reference", listing=listing) if listing else t("control.reference.none")
+    return ""
+
+
+_BAR_CELLS = 30
+
+
+def _context_text(context: dict[str, Any], usage: dict[str, Any]) -> str:
+    used = context.get("calibrated_used", context["used"])
+    limit = context.get("limit")
+    if limit:
+        share = min(1.0, used / limit)
+        filled = round(share * _BAR_CELLS)
+        lines = [
+            t("control.context.used", used=_tokens(used), limit=_tokens(limit), share=f"{share:.0%}"),
+            f"  {'█' * filled}{'░' * (_BAR_CELLS - filled)}",
+        ]
+    else:
+        lines = [t("control.context.used_only", used=_tokens(used))]
+    if context.get("fold_at"):
+        lines.append(t("control.context.fold_at", tokens=_tokens(context["fold_at"])))
+    # Room kept free for the reply is not part of what is used.
+    reserve = sum(item["tokens"] for item in context["categories"] if item["group"] == "reserve")
+    parts = sorted(
+        (item for item in context["categories"] if item["tokens"] and item["group"] != "reserve"),
+        key=lambda item: -item["tokens"],
+    )
+    if parts:
+        lines.append(t("control.context.parts"))
+        lines.extend(f"  {_tokens(item['tokens']):>7}  {t('context_category.' + item['id'])}" for item in parts)
+    if reserve:
+        lines.append(t("control.context.reserve", tokens=_tokens(reserve)))
+    if not usage["total_tokens"]:
+        return "\n".join(lines)
+    lines.append(t(
+        "control.context.usage", read=_tokens(usage["prompt_tokens"]), cached=_tokens(usage["cache_read_tokens"]),
+        written=_tokens(usage["completion_tokens"]),
+    ))
+    cost = usage["cost_usd"]
+    if cost is None:
+        lines.append(t("control.context.cost_unknown"))
+    elif cost:
+        lines.append(t("control.context.cost", cost=f"{cost:.4f}"))
+    else:
+        lines.append(t("control.context.cost_none"))
+    return "\n".join(lines)
+
+
+def _tokens(count: int) -> str:
+    if count < 1_000:
+        return str(count)
+    return f"{count / 1_000:.1f}k" if count < 999_950 else f"{count / 1_000_000:.2f}M"
+
+
+# A terminal is no place for a whole rewrite; the files are on disk.
+_DIFF_LINES = 1_000
+
+
+def _diff_text(result: dict[str, Any]) -> str | Text:
+    rows = result["changes"]
+    if not rows:
+        return t("control.diff.none")
+    if "patches" in result:
+        shown = [
+            line for item in result["patches"]
+            for line in (item["patch"].splitlines() or [f"{item['path']}: {item['reason'] or t('control.diff.same')}"])
+        ]
+        text = diff_text("\n".join(shown[:_DIFF_LINES]))
+        if len(shown) > _DIFF_LINES:
+            text.append(t("control.diff.cut", count=len(shown) - _DIFF_LINES))
+        return text
+    lines = [t("control.diff.unknown", wanted=_start(result["unknown"], 60))] if result.get("unknown") else []
+    lines.append(t("control.diff", count=len(rows)))
+    for row in rows:
+        note = f"  {t('control.diff.committed')}" if row["committed"] else ""
+        lines.append(f"  {row['number']}  {row['path']}  +{row['additions']} -{row['deletions']}{note}")
+    lines.append(t("control.diff.usage"))
+    return "\n".join(lines)
+
+
+_MCP_ADVICE = frozenset({
+    "config", "command_not_found", "exited", "timeout", "unreachable", "auth_required", "protocol", "lost",
+})
+
+
+def mcp_text(servers: list[dict[str, Any]]) -> str:
+    """Every configured server: its state, why it is not usable, and what to do about it."""
+    if not servers:
+        return t("control.mcp.none")
+    lines = [t("control.mcp")]
+    for server in servers:
+        state = t(f"control.mcp.{server['status']}", count=server["tool_count"])
+        lines.append(f"  {server['name']}  {state}")
+        if server.get("error") and server["status"] != "connected":
+            lines.extend(f"    {line}" for line in str(server["error"]).splitlines())
+        if server["status"] == "untrusted":
+            lines += [f"    {server['summary']}", "    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"])]
+        if server.get("reason") in _MCP_ADVICE and server["status"] in {"failed", "auth_required"}:
+            lines.append("    " + t(f"control.mcp.advice.{server['reason']}", name=server["name"]))
+        lines.extend(f"    {note}" for note in server.get("notes") or ())
+        lines.extend(f"    {command.usage}  {command.description}" for command in mcp_prompt_commands([server]))
+    lines.append(t("control.mcp.usage"))
+    return "\n".join(lines)
+
+
+def mcp_waiting_text(service: Any) -> str:
+    """What to say when a session opens and its repository has servers nobody answered for; empty without one."""
+    waiting = [server for server in getattr(service, "mcp_servers", list)() if server.get("reason") == "unasked"]
+    if not waiting:
+        return ""
+    listed = "\n".join(f"  {server['name']}: {server['summary']}" for server in waiting)
+    return t("control.mcp.waiting", servers=listed, name=waiting[0]["name"] if len(waiting) == 1 else "all")
+
+
+def _allow_text(result: dict[str, Any]) -> str:
+    if result.get("closed"):
+        return t("control.allow.closed", path=result["closed"]["path"])
+    if result.get("allowed"):
+        allowed = result["allowed"]
+        return t("control.allow.write" if allowed["write"] else "control.allow.read", path=allowed["path"])
+    lines = [t("control.allow") if result["opened"] else t("control.allow.none")]
+    for item in result["opened"]:
+        access = t("control.allow.access.write" if item["write"] else "control.allow.access.read")
+        lines.append(f"  {item['path']}  {access}, {t('permission.lifetime.' + item['lifetime'])}")
+    lines.append(t("control.allow.usage"))
+    return "\n".join(lines)
+
+
+def _queue_text(wanted: str, result: dict[str, Any]) -> str:
+    if result.get("cancelled"):
+        return t("control.queue.cancelled", message=_queued_line(result["cancelled"]))
+    lines = [t("control.queue.gone", number=_start(wanted, 20))] if wanted else []
+    if result["queued"]:
+        lines.append(t("control.queue"))
+        lines.extend(f"  {_queued_line(item)}" for item in result["queued"])
+        lines.append(t("control.queue.usage"))
+    else:
+        lines.append(t("control.queue.none"))
+    return "\n".join(lines)
+
+
+def _queued_line(item: dict[str, Any]) -> str:
+    files = ", ".join(str(record.get("filename") or "") for record in item.get("attachments") or ())
+    return f"{item['number']}  {_start(str(item.get('prompt') or '') or files, 60)}"
+
+
+# A long session lists only its newest messages; the numbers of the others still work.
+_POINTS_SHOWN = 20
+
+
+def _rewind_text(result: dict[str, Any]) -> str:
+    if result.get("taken"):
+        return _rewound_text(result)
+    if result.get("plan"):
+        number = result["point"]["number"]
+        return "\n".join([rewind_point_line(result["point"]), rewind_plan_text(result["plan"]),
+                          t("control.rewind.choose", number=number)])
+    if result.get("unknown"):
+        return t("control.rewind.unknown", number=_start(result["unknown"], 20))
+    points = result["points"]
+    if not points:
+        return t("control.rewind.none")
+    earlier = len(points) - _POINTS_SHOWN
+    return "\n".join([
+        t("control.rewind"),
+        *([f"  {t('control.rewind.more', count=earlier)}"] if earlier > 0 else ()),
+        *(f"  {rewind_point_line(item)}" for item in points[-_POINTS_SHOWN:]),
+        t("control.rewind.usage"),
+    ])
+
+
+def rewind_point_line(point: dict[str, Any]) -> str:
+    text = _start(point["prompt"], 60) or t("control.rewind.images_only", count=point["images"])
+    return f"{point['number']}  {text}"
+
+
+def rewind_plan_text(plan: dict[str, Any]) -> str:
+    """Which files would go back, and which would not and why."""
+    back = [
+        t("control.rewind.deleted", path=item["path"]) if item["action"] == "delete" else item["path"]
+        for item in restorable_files(plan)
+    ]
+    lines = [t("control.rewind.restorable"), *(f"  {line}" for line in back)] if back else []
+    lines.extend(_left_lines(plan))
+    if back:
+        lines.append(t("control.rewind.shell"))
+    return "\n".join(lines)
+
+
+def _left_lines(plan: dict[str, Any]) -> list[str]:
+    left = [f"  {item['path']} ({item['reason']})" for item in plan["files"] if item["action"] == "blocked"]
+    return [t("control.rewind.left"), *left] if left else []
+
+
+def _rewound_text(result: dict[str, Any]) -> str:
+    taken = result["taken"]
+    lines = [t("control.rewind.done" if taken["prompt"] else "control.rewind.done_empty", number=result["point"]["number"])]
+    if taken["restored"]:
+        lines.append(t("control.rewind.restored", listing=", ".join(taken["restored"])))
+    elif restorable_files(result["plan"]):
+        lines.append(t("control.rewind.kept"))
+    lines.extend(_left_lines(result["plan"]))
+    if taken["images"]:
+        lines.append(t("control.rewind.images", listing=", ".join(taken["images"])))
+    if taken["files"]:
+        lines.append(t("control.rewind.files", listing=", ".join(taken["files"])))
+    return "\n".join(lines)
+
+
+def _start(text: str, limit: int) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
+
+def _status_text(summary: dict[str, Any], subagents: list[Any]) -> str:
+    execution = str(summary.get("execution") or "")
+    rows = [
+        ("control.status.state", " ".join(part for part in (execution, queue_text(summary)) if part)),
+        ("control.status.session", summary.get("session_id")),
+        ("control.status.directory", f"{summary.get('execution_root')} ({summary.get('environment')})"),
+        ("control.status.model", summary.get("model")),
+        ("control.status.permission", summary.get("permission_mode")),
+        ("control.status.mode", summary.get("interaction_mode")),
+        ("control.status.subagents", len(subagents) or None),
+    ]
+    return "\n".join(f"{t(name)}: {value}" for name, value in rows if value)
+
+
+__all__ = ["control_text", "help_text", "mcp_text", "rewind_plan_text", "rewind_point_line"]

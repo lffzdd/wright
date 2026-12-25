@@ -11,6 +11,22 @@ Run `wright` in your project. Wright opens a browser on `127.0.0.1` using a free
 3. Review [approval prompts](permissions.md) during the task. After a reply, use **View model requests** to step through calls and search for a file name or saved rule. Context estimates can differ from provider usage.
 4. Open **Changes** to review files. Closing a session keeps its directory and saved progress. A history preview shows files as they exist now.
 
+To run a command yourself, start the message with `!`, for example `!git status`. It runs in your own shell without approval or sandbox. The agent sees the output with your next message.
+
+## Plan first
+
+For a large or risky change, switch the mode menu under the message box from **Agent** to **Plan**. Wright then reads the project and writes a plan, and changes nothing. To adjust the plan, reply with what should be different.
+
+When you agree, choose **Start** above the message box. Wright leaves Plan mode and carries the plan out, asking for approval as usual. **Start, accept edits** also stops the questions about file edits in the project. In a terminal or an editor, type `/start` or `/start acceptEdits`; `/mode plan` turns Plan mode on.
+
+## Take a turn back
+
+Under a message choose **Edit and resend**, or **Regenerate reply** under an answer. That turn and everything after it leave the conversation. The dialog lists the files those turns changed. Keep **Restore files to before this message** checked to put them back; files created since are deleted.
+
+Some files stay as they are, and the dialog says why: files that you or another program changed since, committed files, and binary or large files. Files that Git ignores and files outside the project are not restored. Saved memory stays.
+
 ## Switch interfaces
 
 Use `wright --ui tui --resume` for a terminal session picker or `wright --ui cli --resume SESSION_ID` for a known checkpoint. To get an ID, open the session's menu in the sidebar and choose **Copy session ID**. In the TUI, `/language zh-CN` and `/language en` change the saved interface language. Ask for replies in your preferred language separately.
+
+You do not have to close a session first. The sidebar marks sessions that run in another Wright as **Open elsewhere**, and opening one joins it. See [Continue in a terminal](getting-started.md#continue-in-a-terminal). Close a session there before you archive or delete it here.

@@ -7,15 +7,22 @@ Recall, persistence, and episode tools are delegated to MemoryService.
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ...core.logger import get_logger
 from ...core.paths import project_id
+from ...domain.model.llm import UsageRecord
 from ...domain.model.memory import (
     GLOBAL_SPACE_ID,
+    Commitment,
     EpisodeRecord,
     EpisodeStoreError,
+    Fact,
+    Space,
+    personal_space_id,
     repo_space_id,
 )
 from ...domain.policy.memory import (
@@ -23,29 +30,42 @@ from ...domain.policy.memory import (
     ExtractPolicy,
     is_delivered_answer,
 )
-from .dto import MemoryContextDTO
-from .episode import snapshot_from_session
-from .extract import extract_from_snapshot
+from ...domain.policy.memory.project_scope import requested_repo_spaces
+from ...domain.policy.memory.write import (
+    PendingCorrection,
+    correction_values,
+    named_targets,
+    states_value,
+)
+from .dto import MemoryContextDTO, WriteOutcome, WriteRequest
+from .episode import episode_id_for_root_run, snapshot_from_session
+from .extract import ExtractionTurn, ExtractOutcome, extract_batch, prepare_extraction
 from .llm_util import metered_events, run_side_query
 from .meter import MemoryMeter
-from .prompt import build_memory_instructions
+from .prompt import PAUSED_NOTICE, build_memory_instructions
 from .recall import (
     build_resident,
     prepare_turn_context,
     project_resident,
+    render_reply_instructions,
     reproject_facts,
 )
-from .service import MemoryService
+from .service import MemoryService, MemoryServiceError
 from .turn_snapshot import (
     apply_task_update,
     live_agent_tasks,
     real_user_texts,
     sync_snapshot_agents,
+    turn_asked_user,
+    turn_forgot_memory,
+    turn_pauses_memory,
     turn_tool_texts,
+    turn_topic_request,
 )
 
 if TYPE_CHECKING:
     from ...domain.gateway.llm_gateway import ILLMProvider
+    from ..session_runtime.publisher import EventPublisher
 
 logger = get_logger(__name__)
 
@@ -83,8 +103,13 @@ class MemoryManager:
         self._project_root: Path | None = None
         self._personal_space = ""
         self._session_state: Any = None
+        self._observed_turn: str | int | None = None
+        self._pending_edit: PendingCorrection | None = None
+        self._confirmation: PendingCorrection | None = None
         self._recall_by_turn: dict[str, MemoryContextDTO] = {}
         self._consolidated = False
+        self._batch: dict[str, ExtractionTurn] = {}
+        self._extract_at: float | None = None
 
     @property
     def current_project_id(self) -> str:
@@ -103,6 +128,10 @@ class MemoryManager:
         return self._personal_space or self.repo_space_id or GLOBAL_SPACE_ID
 
     @property
+    def resident_generation(self) -> int:
+        return self._service.resident_generation
+
+    @property
     def readable_space_ids(self) -> tuple[str, ...]:
         spaces = [GLOBAL_SPACE_ID]
         if self.repo_space_id:
@@ -116,6 +145,7 @@ class MemoryManager:
 
         A new project cannot keep the previous project's recall cache.
         """
+        self._clear_correction()
         self._project_root = Path(project_root).expanduser().resolve()
         self._recall_by_turn.clear()
         try:
@@ -131,15 +161,116 @@ class MemoryManager:
 
     def enter_space(self, name: str) -> str:
         space = self._service.ensure_personal_space(name)
+        self._clear_correction()
         self._personal_space = space.id
         self._recall_by_turn.clear()
         return space.id
 
     def leave_space(self) -> str:
+        self._clear_correction()
         left = self._personal_space
         self._personal_space = ""
         self._recall_by_turn.clear()
         return left
+
+    def poll_reminders(self, publisher: EventPublisher) -> None:
+        """Notify an attached UI without appending anything to model history."""
+        if not publisher.has_notice_viewer:
+            return
+
+        def notify(item: Commitment) -> bool:
+            if item.space_id not in self.readable_space_ids or not publisher.has_notice_viewer:
+                return False
+            content = "".join(c for c in item.content if c.isprintable())
+            publisher.publish("system.notice", {
+                "kind": "commitment_due",
+                "text": f"⏰ {item.due.replace('T', ' ')} · {content}",
+            }, require_viewer=True)
+            return True
+
+        self.service.deliver_reminders(self.readable_space_ids, notify)
+
+    def tool_spaces(self) -> list[Space]:
+        """Do not reveal the names or paths of unrelated spaces."""
+        spaces = self.service.list_spaces()
+        texts = real_user_texts(self._session_state)
+        allowed = set(self.readable_space_ids)
+        if texts:
+            allowed.update(requested_repo_spaces(texts[-1], spaces))
+        request = turn_topic_request(self._session_state)
+        if request and request.action == "lookup":
+            allowed.add(request.space_id)
+        return [s for s in spaces if s.id in allowed]
+
+    def require_space_access(self, space_id: str, *, write: bool) -> None:
+        if space_id in self.readable_space_ids:
+            return
+        if not write and any(space.id == space_id for space in self.tool_spaces()):
+            return
+        raise self._unavailable()
+
+    def _unavailable(self) -> MemoryServiceError:
+        """Missing and hidden records give the same guidance about visible spaces."""
+        topics = [space.removeprefix("personal:") for space in self.readable_space_ids if space.startswith("personal:")]
+        named = "".join(f', "{topic}"' for topic in topics)
+        return MemoryServiceError(
+            f'Memory unavailable in this scope. Spaces you can use: "current", "repo", "global"{named}.'
+        )
+
+    def search_spaces(self, value: Any) -> list[str]:
+        request = turn_topic_request(self._session_state)
+        if value in (None, "", "current", "all"):
+            if request and request.action == "lookup" and self.service.get_space(request.space_id):
+                return [request.space_id]
+            if value == "all":
+                return [s.id for s in self.tool_spaces()]
+            return list(self.readable_space_ids)
+        current = self.repo_space_id or self.current_space_id
+        items = value if isinstance(value, list) else [value]
+        spaces = [self.service.space_target(str(item), current=current, repo=self.repo_space_id) for item in items]
+        for space_id in spaces:
+            self.require_space_access(space_id, write=False)
+        return spaces
+
+    def tool_write_space(self, value: str) -> str:
+        request = turn_topic_request(self._session_state)
+        current = self.current_space_id
+        if request and request.action == "save":
+            target = self.service.space_target(value, current=request.space_id)
+            if target != request.space_id:
+                raise MemoryServiceError(
+                    "Nothing saved. Retry once and omit space to use the topic the user named without opening it."
+                )
+            return self.service.ensure_personal_space(request.name).id
+        target = self.service.space_target(value, current=current, repo=self.repo_space_id)
+        self.require_space_access(target, write=True)
+        return target
+
+    def tool_switch(self, action: str, name: str) -> str:
+        """A model can confirm a direct switch, never initiate one by guessing a name."""
+        request = turn_topic_request(self._session_state)
+        if request and action == "leave" and request.allows_leave(self._personal_space):
+            return self.leave_space()
+        if request and action == "enter" and request.action in ("enter", "resume"):
+            if personal_space_id(name.removeprefix("personal:")) == self._personal_space == request.space_id:
+                return self._personal_space
+        raise MemoryServiceError("Only switch topics on a direct user request. Ask the user to name the topic.")
+
+    def tool_item(self, item_id: str, *, write: bool) -> Fact | EpisodeRecord | Commitment:
+        """Check the owning space before exposing content, loading evidence or touching usage."""
+        item: Fact | EpisodeRecord | Commitment | None
+        if item_id.startswith("f-"):
+            item = self.service.get_fact(item_id)
+        elif item_id.startswith("ep-"):
+            item = self.service.get_episode(item_id)
+        elif item_id.startswith("c-"):
+            item = self.service.get_commitment(item_id)
+        else:
+            raise MemoryServiceError("id must start with f-, ep- or c-")
+        if item is None:
+            raise self._unavailable()
+        self.require_space_access(item.space_id, write=write)
+        return item
 
     def turn_sources(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """(user texts, tool output texts) of the current turn, for origin checks."""
@@ -151,8 +282,58 @@ class MemoryManager:
         except Exception:
             return (), ()
 
+    @property
+    def memory_paused(self) -> bool:
+        return turn_pauses_memory(self._session_state)
+
+    def _clear_correction(self) -> None:
+        self._pending_edit = self._confirmation = None
+
+    def write_agent_fact(self, request: WriteRequest) -> WriteOutcome:
+        outcome = self.service.write_fact(replace(request, confirmation=self._confirmation))
+        if outcome.pending:
+            self._pending_edit = outcome.pending
+        elif outcome.superseded:
+            self._clear_correction()
+        return outcome
+
+    def _remember_question(self, answer: str) -> None:
+        # The agent can ask before ever calling memory_write. Its question
+        # identifies alternatives, but only user text supplies the values.
+        if self._pending_edit or self.memory_paused:
+            return
+        if not ("?" in answer or "？" in answer or turn_asked_user(self._session_state)):
+            return
+        pair = correction_values(real_user_texts(self._session_state))
+        if not pair:
+            return
+        matches = [
+            fact for fact in self.service.list_facts(space_ids=self.readable_space_ids)
+            if states_value(fact.content, [pair[0]])
+        ]
+        labels = answer.replace("?", "").replace("？", "")
+        if len(named_targets(matches, [labels])) >= 2:
+            self._pending_edit = PendingCorrection.capture(pair, matches)
+
     def observe_session(self, session_state: Any) -> None:
+        turn = getattr(session_state, "agent_root_turn_id", "") or getattr(session_state, "active_turn_start_message_index", 0)
+        if session_state is not self._session_state:
+            self._clear_correction()
+        elif turn != self._observed_turn:
+            self._confirmation, self._pending_edit = self._pending_edit, None
+        self._observed_turn = turn
         self._session_state = session_state
+        if self.memory_paused:
+            self._clear_correction()
+            return
+        request = turn_topic_request(session_state)
+        if not request:
+            return
+        if self._personal_space and request.allows_leave(self._personal_space):
+            self.leave_space()
+        elif request.action in ("enter", "resume") and request.space_id != self._personal_space:
+            if request.action == "enter" or self.service.get_space(request.space_id):
+                self.enter_space(request.name)
 
     @property
     def service(self) -> MemoryService:
@@ -160,20 +341,29 @@ class MemoryManager:
 
     def _query(self, messages, **kwargs):
         started = time.monotonic()
-        box: dict[str, Any] = {
-            "usage": None,
+        box = self._side_call or {
+            "attempts": 0,
+            "duration_ms": 0.0,
+            "usage": UsageRecord(),
             "model": str(getattr(self.selector_llm, "model", "") or ""),
         }
         self._side_call = box
+        box["attempts"] += 1
+        seen = False
 
         def observe(usage):
-            box["usage"] = usage
+            nonlocal seen
+            seen = True
+            if box["usage"] is not None:
+                box["usage"].add(usage)
             self._forward_usage(usage)
 
         try:
             yield from metered_events(self.selector_llm(messages, **kwargs), observe)
         finally:
-            box["duration_ms"] = (time.monotonic() - started) * 1000
+            box["duration_ms"] += (time.monotonic() - started) * 1000
+            if not seen:
+                box["usage"] = None
 
     def _forward_usage(self, usage) -> None:
         observer = self.usage_observer
@@ -194,10 +384,12 @@ class MemoryManager:
         )
 
     def instructions(self) -> str:
-        """Static memory instructions for the system prompt."""
-        return build_memory_instructions()
+        """Omit the usual read/write guidance and preference rules during a pause."""
+        return "" if self.memory_paused else build_memory_instructions()
 
     def resident_block(self) -> str:
+        if self.memory_paused:
+            return ""
         try:
             return build_resident(
                 self.service,
@@ -209,26 +401,49 @@ class MemoryManager:
             logger.info("memory_resident failure_type=%s", type(exc).__name__)
             return ""
 
+    def reply_instructions(self) -> str:
+        """The user's reply defaults as a reminder for after their message; empty during a pause."""
+        if self.memory_paused:
+            return ""
+        try:
+            return render_reply_instructions(
+                self.service, space_ids=self.readable_space_ids, current_space=self.current_space_id,
+            )
+        except Exception as exc:
+            logger.info("memory_instructions failure_type=%s", type(exc).__name__)
+            return ""
+
     def project_system_prompt(self, system_prompt: str, block: str | None = None) -> str:
         """Append the resident memory block to a request copy; history is not changed.
 
         ``block`` is a block the caller kept from earlier; None renders the current one.
         """
+        if self.memory_paused:
+            return project_resident(system_prompt, PAUSED_NOTICE)
         return project_resident(system_prompt, self.resident_block() if block is None else block)
 
     def recall_for_turn(self, session_state: Any) -> MemoryContextDTO:
         """Recall once per user turn. A memory write refreshes the chosen facts without a new selector call."""
-        self._session_state = session_state
+        self.observe_session(session_state)
         key = self._recall_key(session_state)
         current = project_id(_project_root_of(session_state))
         cached = self._recall_by_turn.get(key) if key else None
+        if self.memory_paused:
+            if cached is not None and cached.selector_skip_reason == "user_opt_out":
+                return cached
+            context = MemoryContextDTO(project_id=current, selector_skip_reason="user_opt_out")
+            self._record_selection(context)
+            if key:
+                self._recall_by_turn[key] = context
+            return context
+        self.service.refresh_forgets()
         if cached is not None and (cached.project_id != current or cached.space_ids != self.readable_space_ids):
             cached = None
             self._recall_by_turn.pop(key, None)
         if cached is not None and cached.generation == self.service.generation:
             return cached
         if cached is not None:
-            context = reproject_facts(self.service, cached)
+            context = reproject_facts(self.service, cached, policy=self.episode_policy)
             self._recall_by_turn[key] = context
             return context
         context = self._prepare_context(
@@ -257,11 +472,13 @@ class MemoryManager:
     def extract(self, session_state: Any) -> int:
         """Extract from the active turn snapshot. Does not read a later turn."""
         try:
-            snapshot = snapshot_from_session(session_state, None)
+            snapshot = snapshot_from_session(session_state, None, in_personal_space=bool(self._personal_space))
+            if snapshot is None:
+                return 0
         except Exception as exc:
             logger.info("memory_extract failure_type=%s", type(exc).__name__)
             return 0
-        return self._extract_snapshot(session_state, snapshot)
+        return self._extract_snapshot(session_state, snapshot, immediate=True)
 
     def record_episode(
         self, session_state: Any, final_answer: str | None
@@ -289,10 +506,14 @@ class MemoryManager:
         """Persist or defer the episode, then optionally extract semantics."""
         if getattr(session_state, "agent_task_id", None):
             return {"episode_id": None, "semantic_memories_written": 0, "pending": False}
+        if self._session_state is session_state and final_answer:
+            self._remember_question(final_answer)
         snapshot, pending, kept = self._capture(
             session_state, final_answer, termination_reason
         )
         episode_id = None
+        if snapshot is None and turn_forgot_memory(session_state):
+            self._cancel_extraction(session_state)
         if snapshot is None or not kept:
             pending = False
         elif pending:
@@ -317,13 +538,33 @@ class MemoryManager:
         if extract_semantic and snapshot is not None:
             if pending:
                 self._defer_extract(session_state, snapshot)
-            else:
+            elif episode_id or snapshot.get("unsaved"):
                 extracted = self._extract_snapshot(session_state, snapshot)
         return {
             "episode_id": episode_id,
             "semantic_memories_written": extracted,
             "pending": pending,
         }
+
+    def discard_turns(self, session_state: Any, root_run_ids: Sequence[str]) -> list[str]:
+        """The user rewound these turns: drop their episodes and any queued extraction."""
+        self._clear_correction()
+        roots = {root for root in root_run_ids if root}
+        if not roots:
+            return []
+        for root in roots:
+            self._batch.pop(root, None)
+            self._drop_pending(session_state, root)
+        if not self._batch:
+            self._extract_at = None
+        try:
+            return self.service.discard_episodes(
+                [episode_id_for_root_run(root) for root in sorted(roots)],
+                session_id=str(session_state.session_id),
+            )
+        except Exception as exc:
+            logger.info("episode_discard_failed type=%s", type(exc).__name__)
+            return []
 
     def settle_previous_turn(
         self,
@@ -354,6 +595,8 @@ class MemoryManager:
 
     def recover_pending(self, session_state: Any) -> None:
         """Finish snapshots whose agents are already terminal. Keep the rest."""
+        if self.auto_extract and not self._batch:
+            self._restore_batch(session_state)
         for snapshot in list(getattr(session_state, "pending_episode_finalizes", [])):
             root_turn_id = str(snapshot.get("root_turn_id") or "")
             sync_snapshot_agents(snapshot, session_state)
@@ -372,28 +615,26 @@ class MemoryManager:
             self.meter.record_model_call("selection", status="skipped", reason_codes=("disabled",), attempts=0)
             return MemoryContextDTO(
                 space_ids=self.readable_space_ids, project_id=project_id, generation=self.service.generation,
+                selector_skip_reason="disabled",
             )
         try:
-            resident = build_resident(
-                self.service, space_ids=self.readable_space_ids,
-                current_space=self.current_space_id, now=self.service.clock(),
-            )
             context = prepare_turn_context(
                 self.service, task, space_ids=self.readable_space_ids, project_id=project_id,
-                exclude_fact_ids=resident.pinned_ids, include_recent=include_recent,
-                session_id=session_id, policy=self.episode_policy,
+                current_space=self.current_space_id,
+                include_recent=include_recent, session_id=session_id, policy=self.episode_policy,
+                project_name=self._project_root.name if self._project_root else "",
             )
         except Exception as exc:
             logger.info("episode_recall failure_type=%s", type(exc).__name__)
-            usage = (self._side_call or {}).get("usage")
+            call = self._side_call or {}
             self.meter.record_model_call(
                 "selection",
                 status="failed",
                 reason_codes=(type(exc).__name__,),
-                attempts=1,
-                duration_ms=(self._side_call or {}).get("duration_ms"),
-                model=(self._side_call or {}).get("model", ""),
-                usage=usage,
+                attempts=call.get("attempts", 1),
+                duration_ms=call.get("duration_ms"),
+                model=call.get("model", ""),
+                usage=call.get("usage"),
             )
             return MemoryContextDTO()
         self._record_selection(context)
@@ -404,17 +645,17 @@ class MemoryManager:
             self.meter.record_model_call(
                 "selection",
                 status="skipped",
-                reason_codes=("no_selector_call",),
+                reason_codes=(context.selector_skip_reason or "no_selector_call",),
                 attempts=0,
             )
             return
         call = self._side_call or {}
-        reason = context.selector_failure_type if context.selector_failed else ""
+        reason = context.selector_failure_type
         self.meter.record_model_call(
             "selection",
             status="failed" if context.selector_failed else "succeeded",
             reason_codes=(reason,) if reason else (),
-            attempts=1,
+            attempts=call.get("attempts", 1),
             duration_ms=call.get("duration_ms"),
             model=str(call.get("model") or ""),
             usage=call.get("usage"),
@@ -438,34 +679,132 @@ class MemoryManager:
             attempts=0,
         )
 
-    def _extract_snapshot(self, session_state: Any, snapshot: dict[str, Any]) -> int:
+    def _cancel_extraction(self, session_state: Any) -> None:
+        # An unlinked earlier turn could reintroduce the forgotten detail.
+        for snapshot in getattr(session_state, "pending_episode_finalizes", ()):
+            snapshot.pop("extract_requested", None)
+        roots = [
+            root for root, receipt in getattr(session_state, "semantic_extract_receipts", {}).items()
+            if receipt.get("status") in {"queued", "deferred"}
+        ]
+        if roots:
+            self._record_extraction(session_state, roots, ExtractOutcome("skipped", ("forgotten",)))
+        self._batch.clear()
+        self._extract_at = None
+
+    def _prepare_turn(self, snapshot: dict[str, Any]) -> ExtractionTurn | ExtractOutcome:
+        try:
+            return prepare_extraction(snapshot, self.service, self.extract_policy)
+        except Exception as exc:
+            return ExtractOutcome("failed", (type(exc).__name__,))
+
+    def _extract_snapshot(self, session_state: Any, snapshot: dict[str, Any], *, immediate: bool = False) -> int:
         if not self.auto_extract:
             self.meter.record_model_call("extraction", status="skipped", reason_codes=("disabled",), attempts=0)
             return 0
-        root_run_id = str(snapshot.get("episode", {}).get("root_run_id") or "")
-        existing = self._receipt(session_state, root_run_id)
-        if existing is not None and existing.get("status") != "deferred":
-            self.meter.record_model_call(
-                "extraction",
-                status="skipped",
-                reason_codes=("already_recorded",),
-                attempts=0,
-            )
-            written = existing.get("written") or 0
-            return written if isinstance(written, int) else 0
-        outcome = extract_from_snapshot(
-            snapshot,
-            query=self._side_query,
-            directory=self.directory,
-            service=self.service,
-            policy=self.extract_policy,
-        )
-        self._store_receipt(session_state, root_run_id, {
-            "status": outcome.status,
-            "reason_codes": list(outcome.reason_codes),
-            "written": outcome.written,
-            "root_run_id": root_run_id,
-        })
+        root = str(snapshot.get("episode", {}).get("root_run_id") or "")
+        existing = self._receipt(session_state, root)
+        if existing and existing.get("status") != "deferred":
+            if immediate and existing["status"] == "queued":
+                return self.flush_extraction(session_state)
+            return existing.get("written", 0)
+        turn = self._prepare_turn(snapshot)
+        if isinstance(turn, ExtractOutcome):
+            self._record_extraction(session_state, [root], turn)
+            return 0
+        if turn.project_id != self.current_project_id or turn.session_id != session_state.session_id:
+            self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("invalid_batch_scope",)))
+            return 0
+        self._batch[root] = turn
+        receipt: dict[str, Any] = {"status": "queued", "root_run_id": root, "reason_codes": [], "written": 0}
+        if snapshot.get("unsaved"):
+            # No stored episode to restore from; the checkpoint already holds this text.
+            receipt["episode"] = snapshot["episode"]
+        if turn.handled_facts:
+            # Checkpoints keep only receipts; restore needs to know what the agent already saved.
+            receipt["handled_facts"] = list(turn.handled_facts)
+        self._store_receipt(session_state, root, receipt)
+        self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
+        if immediate or self.extract_policy.full(len(self._batch), sum(t.tokens for t in self._batch.values())):
+            return self.flush_extraction(session_state)
+        return 0
+
+    def _restore_batch(self, session_state: Any) -> None:
+        """Checkpoints contain only receipts. Recover evidence from its original episode."""
+        receipts = getattr(session_state, "semantic_extract_receipts", {})
+        for root, receipt in receipts.items():
+            if receipt.get("status") != "queued":
+                continue
+            try:
+                carried = receipt.get("episode")
+                episode = (EpisodeRecord.from_dict(carried) if isinstance(carried, dict)
+                           else self.service.get_episode(episode_id_for_root_run(root)))
+            except Exception as exc:
+                self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
+                continue
+            if (not episode or episode.session_id != session_state.session_id
+                    or episode.project_id != self.current_project_id or episode.root_run_id != root):
+                self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
+                continue
+            snapshot: dict[str, Any] = {"episode": episode.to_dict()}
+            if receipt.get("handled_facts"):
+                snapshot.update(memory_activity="fact_already_handled", handled_facts=receipt["handled_facts"])
+            turn = self._prepare_turn(snapshot)
+            if isinstance(turn, ExtractOutcome):
+                self._record_extraction(session_state, [root], turn)
+                continue
+            self._batch[root] = turn
+        if self._batch:
+            self._extract_at = time.monotonic() + self.extract_policy.idle_seconds
+
+    def extraction_delay(self) -> float | None:
+        """The session worker owns model calls and receipt updates, including on idle."""
+        if self._extract_at is None:
+            return None
+        return max(0.0, self._extract_at - time.monotonic())
+
+    def flush_extraction(self, session_state: Any) -> int:
+        """Drain an incremental window once. A forgotten source cannot be sent again."""
+        pending, self._batch = self._batch, {}
+        self._extract_at = None
+        turns = []
+        if not pending:
+            return 0
+        # Receipts follow user turns even when agents finish out of order.
+        # Rewinding drops the receipts for discarded runs.
+        for root, receipt in session_state.semantic_extract_receipts.items():
+            if root not in pending or receipt.get("status") != "queued":
+                continue
+            turn = pending[root]
+            try:
+                available = (
+                    self.auto_extract
+                    and turn.session_id == session_state.session_id
+                    and turn.project_id == self.current_project_id
+                    and not self.service.was_forgotten(turn.episode_id)
+                )
+            except Exception as exc:
+                self._record_extraction(session_state, [root], ExtractOutcome("failed", (type(exc).__name__,)))
+                continue
+            if not available:
+                self._record_extraction(session_state, [root], ExtractOutcome("skipped", ("source_unavailable",)))
+            else:
+                turns.append(turn)
+        if not turns:
+            return 0
+        outcome = extract_batch(turns, query=self._side_query, service=self.service)
+        self._record_extraction(session_state, [t.root_run_id for t in turns], outcome)
+        return outcome.written
+
+    def _record_extraction(self, session_state: Any, roots: list[str], outcome: ExtractOutcome) -> None:
+        # Charge the batch once, on its closing turn.
+        for root in roots:
+            self._store_receipt(session_state, root, {
+                "status": outcome.status,
+                "reason_codes": list(outcome.reason_codes),
+                "written": outcome.written if root == roots[-1] else 0,
+                "root_run_id": root,
+            })
         self.meter.record_model_call(
             "extraction",
             status=outcome.status,
@@ -476,7 +815,6 @@ class MemoryManager:
             usage=outcome.usage,
             written=outcome.written,
         )
-        return outcome.written
 
     def _receipt(self, session_state: Any, root_run_id: str) -> dict[str, Any] | None:
         if not root_run_id:
@@ -504,7 +842,8 @@ class MemoryManager:
         termination_reason: str | None,
     ) -> tuple[dict[str, Any] | None, bool, bool]:
         try:
-            prior = self._pending_for_root(session_state, _root_run_id(session_state))
+            root_run_id = _root_run_id(session_state)
+            prior = self._pending_for_root(session_state, root_run_id)
             prior_outcome = ""
             if prior is not None:
                 prior_outcome = str(prior.get("episode", {}).get("outcome") or "")
@@ -513,7 +852,15 @@ class MemoryManager:
                 final_answer,
                 termination_reason=termination_reason,
                 prior_outcome=prior_outcome,
+                in_personal_space=bool(self._personal_space),
             )
+            if snapshot is None:
+                self._drop_pending(session_state, root_run_id)
+                return None, False, False
+            if prior and prior.get("memory_activity"):
+                snapshot["memory_activity"] = prior["memory_activity"]
+                handled = [*prior.get("handled_facts", ()), *snapshot.get("handled_facts", ())]
+                snapshot["handled_facts"] = list(dict.fromkeys(handled))
         except Exception as exc:
             logger.info("episode_capture failure_type=%s", type(exc).__name__)
             return None, False, False
@@ -527,6 +874,9 @@ class MemoryManager:
         if not decision.keep:
             self._drop_pending(session_state, episode.root_run_id)
             logger.info("episode_skip reason=%s", decision.skip_reason or "skipped")
+            if decision.extract:
+                # Not stored; the extractor still reads it, from the receipt if restored.
+                snapshot["unsaved"] = True
             return snapshot, False, False
         root_turn_id = str(snapshot.get("root_turn_id") or "")
         return snapshot, live_agent_tasks(session_state, root_turn_id), True
@@ -552,6 +902,9 @@ class MemoryManager:
             return None
         try:
             saved = self.service.save_episode(episode)
+        except MemoryServiceError:
+            self._drop_pending(session_state, episode.root_run_id)
+            return None
         except Exception as exc:
             logger.info("episode_persist_failed type=%s", type(exc).__name__)
             self._upsert_pending(session_state, snapshot)

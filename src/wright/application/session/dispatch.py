@@ -12,9 +12,11 @@ import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.scheduling import JobRunLedger, SchedulingError
-from ...domain.model.attachment import AttachmentError
+from ...domain.model.attachment import MAX_ATTACHMENTS_PER_TURN, AttachmentError
+from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
@@ -23,6 +25,7 @@ from ..execution.directory import (
     DirectoryWaitCancelled,
     bind_directory_work,
     reset_directory_work,
+    wait_fields,
 )
 from ..session_runtime.events import session_status
 from ..session_runtime.loops import (
@@ -31,12 +34,14 @@ from ..session_runtime.loops import (
 )
 from ..settings.command import USAGE as SETTINGS_USAGE
 from ..settings.command import run_settings_command
+from ..workspace.modes import plan_ready
 from ..workspace.timeline import run_result_fields, turn_message_ids
 from .history_projection import (
     current_run_id,
     latest_turn_history_id,
     public_attachment,
 )
+from .user_command import run_user_command
 
 logger = get_logger(__name__)
 
@@ -63,6 +68,29 @@ def _completion_notice(rt: WrightRuntime, identifier: str) -> dict | None:
     return agent_completion_notice(rt.session_state.control_plane, identifier)
 
 
+def _end_already_read(session, identifier: str) -> bool:
+    """Whether a tool result in the conversation already told the model that this task ended.
+
+    Read from the history, not from a flag: a wait that was cancelled, or a
+    result that a rewind removed, never reached the model.
+    """
+    for record in reversed(session.message_records):
+        content = record.message.get("content")
+        if record.message.get("role") != "tool" or not isinstance(content, str) or identifier not in content:
+            continue
+        try:
+            data = json.loads(content).get("data")
+        except (ValueError, AttributeError):
+            continue
+        if (
+            isinstance(data, dict)
+            and data.get("terminal") is True
+            and identifier in (data.get("command_id"), data.get("agent_task_id"))
+        ):
+            return True
+    return False
+
+
 def _notice(rt: WrightRuntime, text: str, *, code: str = "", **params: object) -> None:
     rt.event_renderer.on_system_notice(
         text,
@@ -76,7 +104,7 @@ def _publish_execution(rt: WrightRuntime, execution: str, reason: str = "") -> N
         "session.status_changed",
         session_status(
             rt.session_state.session_id, lifecycle="open", execution=execution,
-            queue_reason=reason,
+            **wait_fields(reason),
         ),
     )
 
@@ -239,8 +267,9 @@ def slash_command_matches(
     if not text.startswith("/") or any(char.isspace() for char in text):
         return ()
     prefix = text.lower()
-    commands = (*SLASH_COMMANDS.values(), *extra_commands)
-    return tuple(command for command in commands if command.name.startswith(prefix))
+    # An interface may describe a shared command in its own words; list it once.
+    commands = {**SLASH_COMMANDS, **{command.name: command for command in extra_commands}}
+    return tuple(command for command in commands.values() if command.name.startswith(prefix))
 
 
 def dispatch_slash(text: str, rt: WrightRuntime) -> bool:
@@ -313,11 +342,20 @@ def _dispatch_attachment_command(text: str, rt: WrightRuntime) -> tuple[bool, st
     return False, None
 
 
+def _failure_text(failure: Exception) -> str:
+    return f"{type(failure).__name__}: {failure}"
+
+
+def _failure_code(code: str, params: dict[str, str]) -> dict[str, object]:
+    """The stable code of a common failure, as every other notice carries it."""
+    return {"code": code, "params": dict(params)} if code else {}
+
+
 def _publish_turn_terminal(
     rt: WrightRuntime,
     command_id: str,
     started_turn_id: str,
-    error: str | None = None,
+    failure: Exception | None = None,
 ) -> None:
     """Publish the terminal event after the session record exists.
 
@@ -333,13 +371,22 @@ def _publish_turn_terminal(
     if run is not None:
         payload.update(run_result_fields(run, session))
     payload["message_ids"] = turn_message_ids(session)
-    if error is not None:
-        payload["error"] = error
+    if failure is not None:
+        payload["error"] = _failure_text(failure)
+        payload.update(_failure_code(*error_display(failure)))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
         return
-    if rt.cancellation_event.is_set():
+    if session.current_run_status() == "interrupted":
+        # Wright is closing. Whoever goes on with the session elsewhere should not read that someone stopped it.
+        payload.update(
+            status="interrupted", error="Wright stopped before this run finished",
+            code="error.session_owner_stopped", params={},
+        )
+        rt.publisher.publish("turn.failed", payload, turn_id=identity)
+    elif rt.cancellation_event.is_set():
         rt.publisher.publish("turn.cancelled", payload, turn_id=identity)
     elif session.current_run_status() == "completed":
+        payload["plan_ready"] = plan_ready(session)
         rt.publisher.publish("turn.completed", payload, turn_id=identity)
     else:
         payload["status"] = session.current_run_status()
@@ -347,6 +394,7 @@ def _publish_turn_terminal(
         detail = getattr(run, "error", "") if run is not None else ""
         if detail:
             payload["error"] = detail
+            payload.update(_failure_code(run.error_code, run.error_params))
         rt.publisher.publish("turn.failed", payload, turn_id=identity)
 
 
@@ -372,6 +420,14 @@ def process_session_event(
     if event_type == "USER_INPUT":
         agent_idle.clear()
         rt.cancellation_event.clear()
+        if isinstance(payload, dict) and payload.get("shell"):
+            _publish_execution(rt, "running")
+            try:
+                run_user_command(rt, typed_command(str(payload["prompt"])), str(payload.get("command_id", "")))
+            finally:
+                agent_idle.set()
+                _publish_execution(rt, "idle")
+            return False
         if isinstance(payload, dict):
             user_input = str(payload.get("prompt", ""))
             command_id = str(payload.get("command_id", ""))
@@ -397,10 +453,9 @@ def process_session_event(
         if dispatch_slash(user_input, rt):
             agent_idle.set()
             return False
-        if not attachment_ids:
-            drafts = getattr(rt, "draft_attachments", None)
-            if drafts is not None:
-                attachment_ids = drafts.consume()
+        drafts = getattr(rt, "draft_attachments", None)
+        if drafts is not None and len({*drafts.ids, *attachment_ids}) <= MAX_ATTACHMENTS_PER_TURN:
+            attachment_ids = list(dict.fromkeys([*drafts.consume(), *attachment_ids]))
         if not user_input.strip() and not attachment_ids and not references:
             _notice(
                 rt,
@@ -430,8 +485,8 @@ def process_session_event(
                     on_queued=lambda reason: _publish_execution(rt, "queued", reason),
                 )
             except DirectoryWaitCancelled:
-                _publish_execution(rt, "idle")
                 agent_idle.set()
+                _publish_execution(rt, "idle")
                 return False
             token = bind_directory_work(coordinator, lease)
             _publish_execution(rt, "running")
@@ -461,21 +516,22 @@ def process_session_event(
             # while preparing the Run). Record and report it, but keep the
             # session alive: one bad turn must not close the conversation.
             logger.warning("turn failed outside the agent loop", exc_info=True)
-            detail = f"{type(exc).__name__}: {exc}"
             if session_state.current_run_status() not in {"completed", "failed", "cancelled", "interrupted", "idle"}:
-                session_state.mark_failed(error=detail)
+                session_state.mark_failed(_failure_text(exc), *error_display(exc))
                 checkpoint = getattr(rt.agent, "checkpoint", None)
                 if callable(checkpoint):
                     checkpoint()
-            _publish_turn_terminal(rt, command_id, turn_id, error=detail)
+            _publish_turn_terminal(rt, command_id, turn_id, failure=exc)
         finally:
             if token is not None:
                 reset_directory_work(token)
             if lease is not None:
                 lease.release()
+            # Before the event: a client that reads the session on seeing "idle"
+            # would otherwise be told "running", and no later event corrects it.
+            agent_idle.set()
             if coordinator is not None:
                 _publish_execution(rt, "idle")
-            agent_idle.set()
         return False
 
     if event_type == "TASK_DONE":
@@ -498,10 +554,23 @@ def process_session_event(
                     # The turn already failed (a usage limit, a bad key); waking it
                     # would send the same request again. The next message picks it up.
                     _notice(rt, f"background task {identifier} finished: {task.get('status')}")
+                elif _end_already_read(rt.session_state, str(identifier)):
+                    logger.debug("background task %s was already read by the agent", identifier)
                 else:
                     rt.agent.run_runtime_event(notice)
         finally:
             agent_idle.set()
+        return False
+
+    if event_type == "HOOK_FEEDBACK":
+        # Heard already when a request went out since; otherwise it starts a turn of its own.
+        state = rt.session_state
+        if rt.lifecycle.has_context() and state.active_run_id and state.current_run_status() not in {"failed", "cancelled"}:
+            agent_idle.clear()
+            try:
+                rt.agent.run_runtime_event({"type": "hook_feedback"})
+            finally:
+                agent_idle.set()
         return False
 
     if event_type == "DURABLE_RUN_DUE":

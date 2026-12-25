@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { markRevealed, onReaderInput } from "../ui/revealMark";
 import type { RevealCall } from "./StepGroup";
 
 const ENTER_MS = 400;
@@ -14,19 +15,26 @@ export function useEntrance(sessionId: string) {
   if (ref.current.session !== sessionId) ref.current = { session: sessionId, ready: false, born: new Map() };
   const tracker = ref.current;
   useEffect(() => { tracker.ready = true; });
-  const now = Date.now();
-  return (key: string) => {
+  return useCallback((key: string) => {
+    const now = Date.now();
     let born = tracker.born.get(key);
     if (born === undefined) {
       born = tracker.ready ? now : 0;
       tracker.born.set(key, born);
     }
     return born > 0 && now - born < ENTER_MS;
-  };
+  }, [tracker]);
 }
 
 /** Values that grow the conversation: history and timeline lengths, the live reply, reasoning and tools. */
 type Growth = { history: number; content?: string; reasoning?: string; tools?: number; timeline?: number };
+
+/** How far from the end the button back to it appears. */
+const JUMP_FROM = 160;
+/** Close to the end the way back is short, and the button would cover the answers of a card there. */
+const nearEnd = (node: HTMLElement) => node.scrollHeight - node.scrollTop - node.clientHeight < JUMP_FROM;
+
+const sizeOf = (node: HTMLElement) => `${node.clientWidth}x${node.clientHeight}`;
 
 /**
  * Keeps the conversation pinned to the bottom while new output arrives, until
@@ -40,6 +48,16 @@ export function useStickyScroll(
   const stick = useRef(true);
   const [stuck, setStuck] = useState(true);
   const lastTop = useRef(0);
+  const lastSize = useRef("");
+  // Content that gets shorter moves the view up as well. Noting where it ended
+  // up keeps the scroll event of that from counting as the reader's.
+  const pin = useCallback(() => {
+    const node = scroller.current;
+    if (!node) return;
+    node.scrollTo?.({ top: node.scrollHeight });
+    lastTop.current = node.scrollTop;
+    lastSize.current = sizeOf(node);
+  }, [scroller]);
   useLayoutEffect(() => {
     if (!restore || !scroller.current) return;
     try {
@@ -55,6 +73,13 @@ export function useStickyScroll(
   const onScroll = () => {
     const node = scroller.current;
     if (!node) return;
+    // A resized window lays the text out anew and the browser moves the view, which is not the reader either.
+    const relaid = lastSize.current !== "" && lastSize.current !== sizeOf(node);
+    lastSize.current = sizeOf(node);
+    if (relaid && stick.current) {
+      pin();
+      return;
+    }
     const near = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     // Content can grow between a programmatic scroll and its event; only an
     // upward move means the reader left the bottom.
@@ -62,7 +87,7 @@ export function useStickyScroll(
     lastTop.current = node.scrollTop;
     if (near) stick.current = true;
     else if (movedUp) stick.current = false;
-    setStuck(stick.current);
+    setStuck(stick.current || nearEnd(node));
     if (restore) {
       try { sessionStorage.setItem(scrollKey, near ? "bottom" : String(node.scrollTop)); } catch { /* Optional. */ }
     }
@@ -84,28 +109,31 @@ export function useStickyScroll(
     const content = node?.firstElementChild;
     if (!node || !content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (stick.current) node.scrollTo?.({ top: node.scrollHeight });
+      if (stick.current) pin();
+      else setStuck(nearEnd(node));
     });
     observer.observe(content);
     // The approval dock takes height from the scroller, not from its content.
     observer.observe(node);
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, pin]);
   const { history, content, reasoning, tools, timeline } = growth;
   useLayoutEffect(() => {
-    if (stick.current) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
-  }, [scroller, history, content, reasoning, tools, timeline]);
+    if (stick.current) pin();
+  }, [pin, history, content, reasoning, tools, timeline]);
   const toBottom = () => {
     stick.current = true;
     setStuck(true);
-    scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight });
+    pin();
   };
   return { stuck, onScroll, toBottom };
 }
 
-/** How long a revealed tool card stays highlighted, and how long a miss notice stays up. */
-const REVEAL_FLASH_MS = 2000;
+/** How long a miss notice stays up. */
 const REVEAL_MISS_MS = 3000;
+/** Frames the target must stand still to count as settled, and the most a reveal spends getting there. */
+const STILL_FRAMES = 5;
+const REVEAL_FRAMES = 300;
 
 const escapeAttr = (value: string) => value.replace(/["\\]/g, "\\$&");
 
@@ -119,25 +147,49 @@ function revealSelectors(reveal: RevealCall) {
   return { exact, fallback };
 }
 
-/** Scrolls to, and flashes, the element a reveal asks for; says when it could not be found. */
+/** The card inside a row; the row itself is wider than what it shows. */
+function revealedCard(row: HTMLElement): HTMLElement {
+  const card = row.querySelector<HTMLElement>(":scope > .msg-card") ?? row.firstElementChild;
+  return card instanceof HTMLElement ? card : row;
+}
+
+/**
+ * Scrolls to the element a reveal asks for and highlights it once it is in view, until the reader
+ * scrolls, clicks or types. Says when it could not be found.
+ */
 export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal: RevealCall | null) {
   const [missed, setMissed] = useState(false);
   useEffect(() => {
     if (!reveal) return;
-    let flashTimer: number | undefined;
     let missTimer: number | undefined;
     let frame = 0;
+    let unmark: (() => void) | undefined;
     const { exact, fallback } = revealSelectors(reveal);
+    const later = (run: () => void) => { frame = window.requestAnimationFrame(run); };
+    const land = (target: HTMLElement) => { unmark = markRevealed(revealedCard(target)); };
+    // What is around the target may still unfold or load, before and during the scroll. So go once it
+    // stands still, and when the scroll has stopped, look again whether it is where it should be.
+    const settle = (
+      node: HTMLElement, target: HTMLElement, last: { offset: number; still: number }, frames: number,
+    ) => {
+      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      const still = Math.abs(offset - last.offset) < 0.5 ? last.still + 1 : 0;
+      const next = (count: number) => later(() => settle(node, target, { offset, still: count }, frames - 1));
+      if (still < STILL_FRAMES && frames > 0) return next(still);
+      const furthest = Math.max(0, node.scrollHeight - node.clientHeight);
+      const top = Math.min(furthest, Math.max(0, offset + node.scrollTop - node.clientHeight / 3));
+      if (Math.abs(top - node.scrollTop) < 2 || frames <= 0) return land(target);
+      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: "smooth" });
+      else node.scrollTop = top;
+      next(0);
+    };
     // A step group opened for this reveal renders its cards a frame or two later.
     const attempt = (tries: number) => {
       const node = scroller.current;
       // The exact element first; once the retries run out, the turn's prompt.
       const find = (selector: string) => selector ? node?.querySelector<HTMLElement>(selector) ?? null : null;
       const target = find(exact) ?? (tries === 0 || !exact ? find(fallback) : null);
-      if (!target && tries > 0) {
-        frame = window.requestAnimationFrame(() => attempt(tries - 1));
-        return;
-      }
+      if (!target && tries > 0) return later(() => attempt(tries - 1));
       if (!node || !target) {
         setMissed(true);
         missTimer = window.setTimeout(() => setMissed(false), REVEAL_MISS_MS);
@@ -146,20 +198,16 @@ export function useRevealCall(scroller: RefObject<HTMLDivElement | null>, reveal
       setMissed(false);
       // Same as an outline jump: leave the bottom so new output does not pull the view away.
       node.dispatchEvent(new Event("tocjump"));
-      const offset = target.getBoundingClientRect().top - node.getBoundingClientRect().top;
-      const top = Math.max(0, offset + node.scrollTop - node.clientHeight / 3);
-      if (typeof node.scrollTo === "function") node.scrollTo({ top, behavior: "smooth" });
-      else node.scrollTop = top;
-      target.classList.remove("reveal-flash");
-      void target.offsetWidth;
-      target.classList.add("reveal-flash");
-      flashTimer = window.setTimeout(() => target.classList.remove("reveal-flash"), REVEAL_FLASH_MS);
+      settle(node, target, { offset: Infinity, still: 0 }, REVEAL_FRAMES);
     };
-    frame = window.requestAnimationFrame(() => attempt(3));
+    // The reader took over: stop scrolling for them.
+    const stopWaiting = onReaderInput(() => window.cancelAnimationFrame(frame));
+    later(() => attempt(3));
     return () => {
+      stopWaiting();
       window.cancelAnimationFrame(frame);
-      window.clearTimeout(flashTimer);
       window.clearTimeout(missTimer);
+      unmark?.();
     };
   }, [reveal, scroller]);
   return missed;

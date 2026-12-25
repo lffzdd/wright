@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Switch, Tag } from "../capability";
 import { present, type Entry, type SectionContext } from "./entries";
+import { EntryTable, type EntryFormat } from "./EntryTable";
 import { PermissionRuleForm } from "./PermissionRuleForm";
 import type { PermissionDefaultsState } from "./resources";
 
@@ -13,7 +14,15 @@ import type { PermissionDefaultsState } from "./resources";
 const RISKY: Record<string, string> = {
   "sandbox.default_execution": "host",
   "sandbox.network_policy": "allow",
+  "sandbox.local_servers": "true",
 };
+
+/** What the reviewer of auto mode goes by, besides its built-in lists. */
+const AUTO_LISTS = ["auto_mode.environment", "auto_mode.allow", "auto_mode.block", "auto_mode.never"];
+
+const sentenceFormat = (placeholder: string): EntryFormat => ({
+  columns: [{ label: placeholder, placeholder }], parse: (entry) => [entry], format: ([entry]) => ({ entry }),
+});
 
 export function permissionsEntries(ctx: SectionContext): Entry[] {
   const { tr } = ctx;
@@ -21,7 +30,7 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
     if (String(value) !== RISKY[key]) return true;
     return confirmDialog({ title: tr(`web.permissions.confirm.${key}`), message: tr(`web.permissions.confirm.${key}.hint`), danger: true });
   };
-  const modeTerms = [tr("web.permissions.mode"), tr("web.permissions.mode_hint"), ...["default", "acceptEdits", "plan", "bypass"]
+  const modeTerms = [tr("web.permissions.mode"), tr("web.permissions.mode_hint"), ...["default", "acceptEdits", "auto", "plan", "bypass"]
     .map((mode) => tr(`web.permissions.mode.${mode}`))].join(" ");
   const ruleTerms = [tr("web.permissions.rules"), tr("web.permissions.rules_hint"), "deny ask allow",
     ...(ctx.permissions.data?.rules ?? []).map((rule) => rule.text)].join(" ");
@@ -32,6 +41,13 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
     { id: "read_only", group: "defaults", terms: [tr("web.permissions.read_only"), tr("web.permissions.read_only_hint")].join(" "),
       node: <ReadOnlyCommandsRow permissions={ctx.permissions} /> },
     { id: "rules", group: "rules", terms: ruleTerms, node: <RulesCard key={ctx.projectId ?? ""} permissions={ctx.permissions} hasProject={Boolean(ctx.projectId)} /> },
+    ...AUTO_LISTS.map((key) => ctx.row(key, {
+      stacked: true,
+      control: ({ label, stored, disabled, apply }) => <EntryTable label={label} disabled={disabled} apply={apply}
+        format={sentenceFormat(tr(`web.setting.${key}.example`))}
+        stored={Array.isArray(stored) ? stored.map(String) : []} addLabel={tr("web.permissions.add")} />,
+    }, "auto_mode")),
+    ctx.row("auto_mode.timeout", {}, "auto_mode"),
     ctx.row("sandbox.default_execution", {
       confirm: confirmRisky("sandbox.default_execution"),
       control: ({ label, stored, disabled, apply }) => {
@@ -55,6 +71,10 @@ export function permissionsEntries(ctx: SectionContext): Entry[] {
           onChange={apply} />;
       },
     }, "sandbox"),
+    ctx.row("sandbox.package_registries", { dim: inHost || legacyEgress }, "sandbox"),
+    ctx.row("sandbox.local_servers", { dim: inHost, confirm: confirmRisky("sandbox.local_servers") }, "sandbox"),
+    ctx.row("sandbox.shared_tmp", {}, "sandbox"),
+    ctx.row("sandbox.cache_limit_gb", {}, "sandbox"),
   ]);
 }
 
@@ -102,7 +122,7 @@ function ReadOnlyCommandsRow({ permissions }: { permissions: PermissionDefaultsS
 }
 
 const MODE_ICONS: Record<string, IconName> = {
-  default: "shield", acceptEdits: "zap", plan: "compass", bypass: "shieldCheck",
+  default: "shield", acceptEdits: "zap", auto: "eye", plan: "compass", bypass: "shieldCheck",
 };
 
 const effectIcon = (effect: string): IconName => {
@@ -172,10 +192,12 @@ function RulesCard({ permissions, hasProject }: { permissions: PermissionDefault
 
 function RuleItem({ rule, onRemove }: { rule: PermissionRuleRow; onRemove: () => void }) {
   const tr = useT();
+  const noEffect = rule.suggestion ? tr("web.permissions.no_effect_meant", { rule: rule.suggestion }) : tr("web.permissions.no_effect_hint");
   const scopeTag = rule.locked ? tr("web.permissions.builtin") : tr(`web.permissions.scope.${rule.scope}`);
   return <li className={`permission-rule rule ${rule.effect}`} title={rule.description}>
     <Icon name={effectIcon(rule.effect)} size={13} />
-    <code>{rule.text}</code>
+    <code>{rule.text}{rule.no_effect && <small className="permission-rule-problem">{noEffect}</small>}</code>
+    {rule.no_effect && <Tag tone="warning">{tr("web.permissions.no_effect")}</Tag>}
     <Tag tone={rule.scope === "project" ? "accent" : "neutral"}>{scopeTag}</Tag>
     {rule.read_only_command && <Tag tone="neutral">{tr("web.permissions.sandbox_only")}</Tag>}
     {rule.locked

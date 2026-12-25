@@ -15,6 +15,7 @@ function argText(args: Record<string, unknown> | undefined, keys: string[]): str
 }
 
 function toolActivity(tool: ToolState): RunActivity {
+  if (tool.name === "spawn_agent") return { key: "web.run.delegating" };
   const args = tool.arguments;
   const path = argText(args, ["path", "file", "file_path", "target", "directory"]);
   switch (toolCategory(tool.name)) {
@@ -22,7 +23,7 @@ function toolActivity(tool: ToolState): RunActivity {
     case "commands": return { key: "web.run.running_command", target: argText(args, ["command", "cmd"]) };
     case "reads": return { key: "web.run.reading", target: path };
     case "directories": return { key: "web.run.listing", target: path };
-    case "searches": return { key: "web.run.searching", target: argText(args, ["pattern", "query", "regex"]) };
+    case "searches": return { key: "web.run.searching", target: argText(args, ["pattern", "query", "regex", "symbol"]) };
     case "web": return { key: "web.run.browsing", target: argText(args, ["url", "query"]) };
     case "memory": return { key: "web.run.recalling" };
     case "plans": return { key: "web.run.planning" };
@@ -62,15 +63,16 @@ export function formatTokens(count: number): string {
 
 /**
  * One line above the composer while a turn runs: what the agent is doing and
- * for how long. The clock starts when this view first sees the turn, since the
- * stream carries no start time; switching sessions starts it again.
+ * for how long, also when the page was opened in the middle of the turn.
  */
 export function RunStatus({ state, onStop }: { state: ViewState; onStop?: () => void }) {
   const tr = useT();
   const turn = state.active_turn;
   const turnKey = turn ? turn.turn_id || turn.run_id || "active" : "";
   const started = useRef<{ key: string; at: number }>({ key: "", at: 0 });
-  if (turnKey && started.current.key !== turnKey) started.current = { key: turnKey, at: Date.now() };
+  if (turnKey && started.current.key !== turnKey) {
+    started.current = { key: turnKey, at: Date.parse(turn?.started_at ?? "") || Date.now() };
+  }
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!turnKey) return;

@@ -10,6 +10,8 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -25,18 +27,22 @@ from ...domain.gateway.tool_executor import IToolExecutor
 from ...domain.model.agent import CapabilitySnapshot
 from ...domain.model.mcp import mcp_server_of, mcp_tool_enabled
 from ...domain.model.memory import EgressHit, EgressVerdict
+from ...domain.model.publication import PublicationError
 from ...domain.model.tool import (
     ToolCall,
     ToolExecutionOutcome,
     ToolResult,
 )
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import SPAWN_AGENT
 from ...domain.model.tool_runtime import (
+    LastRequest,
     ToolCancelledError,
     ToolRuntime,
 )
 from ...domain.policy import (
     AccessScope,
+    CallWouldFail,
     InvocationIdentity,
     PermissionApprovalHandler,
     PermissionChoice,
@@ -51,13 +57,20 @@ from ...domain.policy.permission import normalize_response
 from ..workspace.modes import mode_blocked_message, tool_visible
 from .capabilities import CapabilityAssembly
 from .executor import ConcurrentToolExecutor
+from .publication import publication_subject
 from .tool_search import (
     CALL_TOOL_NAME,
+    reachable_by_call_tool,
     unavailable_tool_result,
     unwrap_call_tool,
     with_schema_hint,
 )
-from .validation import validate_tool_arguments
+from .validation import (
+    intended_tool,
+    validate_model_call,
+    validate_tool_arguments,
+    with_intended_tool,
+)
 
 logger = get_logger(__name__)
 
@@ -100,7 +113,6 @@ class ToolDispatchService:
         on_command_output: Callable[[str], None] | None = None,
         on_tool_output: Callable[[str, str], None] | None = None,
         on_progress: Callable[[dict], None] | None = None,
-        on_shell_task_done: Callable[[str], None] | None = None,
         permission_policy: PermissionPolicy | None = None,
         permission_approval_handler: PermissionApprovalHandler | None = None,
         permission_workflow: AuthorizationWorkflow | None = None,
@@ -129,23 +141,16 @@ class ToolDispatchService:
         )
         self._apply_assembly(assembly)
         self.cancellation_check = cancellation_check
+        # The runner sets it for an agent that takes messages during a turn.
+        self.message_check: Callable[[], bool] | None = None
+        # The runner sets it: the request the model answered with the calls being run.
+        self.last_request: Callable[[], LastRequest | None] | None = None
         self.on_tool_output = on_tool_output
         self.lifecycle = lifecycle
-        def _shell_finished(command_id: str) -> None:
-            journal = getattr(self.runtime, "file_journal", None)
-            if journal is not None:
-                try:
-                    journal.finish_held(command_id)
-                except Exception:
-                    logger.exception("change journal could not close %s", command_id)
-            if on_shell_task_done is not None:
-                on_shell_task_done(command_id)
-
         self.runtime = ToolRuntime(
             capabilities=self.capabilities,
             emit_output=on_command_output,
             emit_progress=on_progress,
-            notify_background_done=_shell_finished,
             allow_background_tasks=allow_background_tasks,
             lifecycle=lifecycle,
         )
@@ -156,7 +161,14 @@ class ToolDispatchService:
                 self.runtime,
                 file_journal=SessionChangeJournal(session),
             )
+        # What hooks answered to the question of approval, by call.
+        self._hook_answers: dict[str, tuple[str, str]] = {}
         self.executor = executor or ConcurrentToolExecutor(journal=execution_journal)
+
+    def replace_tools(self, tools: list[Tool], snapshot: CapabilitySnapshot) -> None:
+        """Serve another tool list from the next batch on. Call it between batches only."""
+        self.tool_registry = {tool.name: tool for tool in tools}
+        self.capability_snapshot = snapshot
 
     def bind_run(
         self,
@@ -198,6 +210,17 @@ class ToolDispatchService:
             root_turn_id=self.capabilities.scope.root_turn_id,
         )
 
+    def intended_name(self, call: ToolCall) -> str:
+        """The tool a call is for: its own name, or another when only that one can be meant."""
+        named, offered = self.tool_registry.get(call.name), self.model_callable_names
+        if named is None or (offered is not None and call.name not in offered):
+            return call.name
+        found = intended_tool(named, call.arguments, (
+            tool for tool in self.tool_registry.values()
+            if (offered is None or tool.name in offered) and tool_visible(tool.name, self.session)
+        ))
+        return found.name if found is not None else call.name
+
     def _prepare_tool_call(
         self, tool_call: ToolCall
     ) -> tuple[ToolCall, ToolResult | None]:
@@ -210,13 +233,16 @@ class ToolDispatchService:
         offered = self.model_callable_names
         if offered is not None and tool_call.name not in offered:
             disabled = self._mcp_disabled_result(tool_call.name)
-            return tool_call, disabled or unavailable_tool_result(
-                tool_call.name, self.tool_registry
-            )
+            if disabled is not None:
+                return tool_call, disabled
+            # A model may call by name what it can reach through call_tool.
+            # It means the same call, and the same checks follow.
+            if CALL_TOOL_NAME not in offered or not reachable_by_call_tool(tool_call.name, self.tool_registry):
+                return tool_call, unavailable_tool_result(tool_call.name)
         if tool_call.name == CALL_TOOL_NAME:
             # Everything below (mode, MCP state, capability, schema, hooks,
             # permission) applies to the tool call_tool stands for.
-            tool_call, unwrap_error = unwrap_call_tool(tool_call, self.tool_registry)
+            tool_call, unwrap_error = unwrap_call_tool(tool_call, self.tool_registry, offered)
             if unwrap_error is not None:
                 return tool_call, unwrap_error
         tool = self.tool_registry.get(tool_call.name)
@@ -234,10 +260,15 @@ class ToolDispatchService:
             return tool_call, ToolResult.fail(
                 f"Capability is not authorized for this Run: {tool_call.name}"
             )
-        validation_error = validate_tool_arguments(tool, tool_call.arguments)
+        validation_error = validate_model_call(tool, tool_call.arguments)
         if validation_error is not None:
             # Validation uses the real schema, never the stub the model saw.
-            return tool_call, with_schema_hint(tool, validation_error)
+            offered_tools = [
+                other for other in self.tool_registry.values()
+                if other is not tool and (offered is None or other.name in offered)
+            ]
+            hinted = with_intended_tool(validation_error, tool_call.arguments, offered_tools)
+            return tool_call, with_schema_hint(tool, hinted)
 
         arguments = dict(tool_call.arguments)
         hook_decision = self._emit_lifecycle(
@@ -260,6 +291,8 @@ class ToolDispatchService:
                         }
                     },
                 )
+            if hook_decision.permission:
+                self._hook_answers[tool_call.id] = (hook_decision.permission, hook_decision.reason)
             if hook_decision.updated_input is not None:
                 arguments = dict(hook_decision.updated_input)
                 updated_validation_error = validate_tool_arguments(tool, arguments)
@@ -274,7 +307,7 @@ class ToolDispatchService:
         if mcp_tool_enabled(name, getattr(self.session, "disabled_mcp_servers", ())):
             return None
         return ToolResult.fail(
-            f"MCP server {mcp_server_of(name)!r} is turned off for this conversation",
+            f"MCP server {mcp_server_of(name, self.session.disabled_mcp_servers)!r} is turned off for this conversation",
             data={"reason_code": "mcp.server_disabled"},
         )
 
@@ -301,6 +334,8 @@ class ToolDispatchService:
             access_scope=scope,
             cancellation_check=lambda: local_cancel.is_set()
             or bool(self.cancellation_check and self.cancellation_check()),
+            message_check=self.message_check,
+            last_request=self.last_request() if self.last_request is not None else None,
             cancellation_reason=lambda: (
                 "timeout"
                 if local_cancel.is_set()
@@ -427,6 +462,7 @@ class ToolDispatchService:
         original_call: ToolCall,
         effective_call: ToolCall,
         tool: Tool,
+        workflow: AuthorizationWorkflow | None = None,
     ) -> PreparedInvocation | ToolResult:
         """Resolve, approve and commit one call before any worker is started."""
         local_cancel = threading.Event()
@@ -443,7 +479,7 @@ class ToolDispatchService:
         except ToolCancelledError as exc:
             return ToolResult.fail(str(exc))
 
-        permission_started = time.monotonic()
+        permission_started = time.perf_counter()
         fixed_cwd = backend.cwd()
         identity = InvocationIdentity(
             self.capabilities.scope.session_id,
@@ -451,17 +487,36 @@ class ToolDispatchService:
             effective_call.id,
             self.capabilities.scope.agent_task_id,
         )
+        subject = PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
+            lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details,
+            proposed_change=None if tool.proposed_change is None else (
+                lambda arguments, path: tool.proposed_change(arguments, path, backend.metadata(path), runtime)))
         try:
-            invocation = self.permissions.authorize(self.session, effective_call,
-                PermissionSubject(tool.name, tool.requires_user_interaction, tool.describe_access,
-                    lambda arguments: validate_tool_arguments(tool, arguments), tool.approval_details), backend=backend,
-                workflow=self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
+            if tool.publication_request is not None:
+                publication = self.permissions.plan_publication(
+                    tool.publication_request(dict(effective_call.arguments)), cwd=Path(fixed_cwd.value), scope=scope)
+                subject = publication_subject(tool, effective_call.arguments, publication)
+        except PublicationError as exc:
+            return ToolResult.fail(str(exc))
+        except Exception as exc:
+            logger.exception("could not prepare %s", tool.name)
+            return ToolResult.fail(f"Could not read the repository: {type(exc).__name__}")
+        commands = self.capabilities.commands
+        subject = replace(subject, hook_answer=self._hook_answers.pop(effective_call.id, ("", "")),
+                          user_links=self.session.authorization.user_links if self.session is not None else tuple,
+                          commands_reach_local_servers=self.permissions.sandbox_local_servers,
+                          **({} if commands is None else {"served_ports": commands.served_ports}))
+        try:
+            invocation = self.permissions.authorize(self.session, effective_call, subject, backend=backend,
+                workflow=workflow or self.permission_workflow, cwd=fixed_cwd, scope=scope, identity=identity,
                 requires_execution="execution" in tool.required_capabilities,
-                requires_network="network" in tool.required_capabilities)
+                requires_network="network" in tool.required_capabilities, cancelled=runtime.is_cancelled)
             permission = invocation.resolution
+        except CallWouldFail as exc:
+            return exc.result
         except Exception as exc:
             return ToolResult.fail(f"Could not authorize invocation: {exc}", data={"display_code": "permission.auth_save_failed", "display_params": {"error": str(exc)}})
-        approval_wait_ms = (time.monotonic() - permission_started) * 1_000
+        approval_wait_ms = (time.perf_counter() - permission_started) * 1_000
         self._emit_lifecycle("permission_decision", {
             "tool_name": effective_call.name,
             "tool_call_id": effective_call.id,
@@ -469,6 +524,7 @@ class ToolDispatchService:
             "reason": permission.reason,
             "risk_flags": list(permission.risk_flags),
             "source": permission.source,
+            **({"review": dict(permission.review)} if permission.review is not None else {}),
             "approval_wait_ms": round(approval_wait_ms, 3),
         })
         audit = {
@@ -482,6 +538,14 @@ class ToolDispatchService:
             audit["read_only"] = bool(operations) and set(operations) <= {"file_read", "network_read", "internal_read"}
         if permission.prompt is not None:
             audit["request_id"] = permission.prompt.request_id
+        if permission.review is not None:
+            audit["review"] = dict(permission.review)
+        changes = permission.changes
+        if permission.source == "approval" and (
+            changes.session_rules or changes.project_rules or changes.persistent_rules
+        ):
+            # The person's answer also saved a rule; the interface says so on the call.
+            audit["remembered"] = True
         if permission.decision != "allow" and permission.prompt is not None and runtime.is_cancelled():
             # The question was withdrawn because this agent was stopped; nobody refused it.
             stopped = ToolResult.fail(f"{effective_call.name} cancelled before it was approved")
@@ -511,7 +575,8 @@ class ToolDispatchService:
             )
         authorized = invocation.execution
         validate_permission = invocation.validator
-        runtime = replace(runtime, access_scope=invocation.scope, execution=authorized, network=invocation.network)
+        runtime = replace(runtime, access_scope=invocation.scope, execution=authorized, network=invocation.network,
+                          publication=invocation.publication)
         final_arguments = dict(permission.final_arguments)
         try:
             concurrency_safe = bool(tool.is_concurrency_safe(final_arguments))
@@ -581,6 +646,14 @@ class ToolDispatchService:
             previous_safe = safe
         return batches
 
+    def _batch_workflow(self, calls: list[ToolCall]) -> AuthorizationWorkflow | None:
+        """Let one answer allow every subagent the model starts together."""
+        spawns = tuple(
+            (call, str(call.arguments.get("task") or "")) for call in calls
+            if call.name == SPAWN_AGENT and call.name in self.tool_registry
+        )
+        return self.permission_workflow.for_batch(spawns) if len(spawns) > 1 else None
+
     @staticmethod
     def _partition_prepared_calls(
         invocations: list[tuple[int, PreparedInvocation]],
@@ -633,6 +706,7 @@ class ToolDispatchService:
                 {
                     "tool_name": call.name,
                     "tool_call_id": call.id,
+                    "arguments": dict(call.arguments),
                     "status": "failed",
                     "duration_ms": 0,
                     "result": result.to_dict(),
@@ -647,6 +721,7 @@ class ToolDispatchService:
                 {
                     "tool_name": outcome.call.name,
                     "tool_call_id": outcome.call.id,
+                    "arguments": dict(outcome.call.arguments),
                     "status": outcome.status,
                     "total_duration_ms": metrics.get("total_duration_ms", 0.0),
                     "approval_wait_ms": metrics.get("approval_wait_ms", 0.0),
@@ -656,37 +731,7 @@ class ToolDispatchService:
             )
 
         for batch in self._partition_original_calls(prepared):
-            prepared_batch: list[
-                tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]
-            ] = []
-            for idx, original_call, effective_call, error in batch:
-                if error is not None:
-                    prepared_batch.append((idx, None, effective_call, error))
-                    continue
-                tool = self.tool_registry.get(effective_call.name)
-                if tool is None:
-                    prepared_batch.append(
-                        (
-                            idx,
-                            None,
-                            effective_call,
-                            ToolResult.fail(err=f"Unknown tool: {effective_call.name}"),
-                        )
-                    )
-                    continue
-                egress_error = self._egress_check(effective_call, tool)
-                if egress_error is not None:
-                    prepared_batch.append((idx, None, effective_call, egress_error))
-                    continue
-                prepared_invocation = self._prepare_invocation(
-                    original_call, effective_call, tool
-                )
-                if isinstance(prepared_invocation, ToolResult):
-                    prepared_batch.append(
-                        (idx, None, effective_call, prepared_invocation)
-                    )
-                else:
-                    prepared_batch.append((idx, prepared_invocation, effective_call, None))
+            prepared_batch = self._prepare_batch(batch, max_workers)
 
             final_invocations: list[tuple[int, PreparedInvocation]] = []
 
@@ -713,6 +758,44 @@ class ToolDispatchService:
             run_final_segment()
 
         return [slot for slot in slots if slot is not None]
+
+    def _prepare_batch(
+        self, batch: list[tuple[int, ToolCall, ToolCall, ToolResult | None]], max_workers: int,
+    ) -> list[tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]]:
+        """Decide every call of one concurrent batch; the result keeps their order.
+
+        Questions to the user come one after another. In ``auto`` a model
+        answers them, so calls that may run together are also reviewed together.
+        """
+
+        def prepare(item, workflow=None) -> tuple[int, PreparedInvocation | None, ToolCall, ToolResult | None]:
+            idx, original_call, effective_call, error = item
+            if error is not None:
+                return idx, None, effective_call, error
+            tool = self.tool_registry.get(effective_call.name)
+            if tool is None:
+                return idx, None, effective_call, ToolResult.fail(err=f"Unknown tool: {effective_call.name}")
+            egress_error = self._egress_check(effective_call, tool)
+            if egress_error is not None:
+                return idx, None, effective_call, egress_error
+            prepared = self._prepare_invocation(original_call, effective_call, tool, workflow)
+            if isinstance(prepared, ToolResult):
+                return idx, None, effective_call, prepared
+            return idx, prepared, effective_call, None
+
+        if len(batch) > 1 and self._reviewed_by_model():
+            with ThreadPoolExecutor(min(max_workers, len(batch)), thread_name_prefix="wright-review") as pool:
+                return [future.result() for future in [pool.submit(copy_context().run, prepare, item) for item in batch]]
+        workflow = self._batch_workflow([call for _, _, call, error in batch if error is None])
+        return [prepare(item, workflow) for item in batch]
+
+    def _reviewed_by_model(self) -> bool:
+        if not self._managed_permissions() or self.permission_workflow.reviewer is None:
+            return False
+        try:
+            return self.permissions.reviews(self.session)
+        except Exception:
+            return False  # each call meets the same error on its own and fails
 
 
 __all__ = ["PreparedInvocation", "ToolDispatchService", "ToolExecutionOutcome"]

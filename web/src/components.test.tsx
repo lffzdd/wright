@@ -41,6 +41,27 @@ describe("message copy buttons", () => {
     expect(writeText).toHaveBeenCalledWith("fix @src/a.ts please");
   });
 
+  it("shows both ends of a long message and the rest on request", () => {
+    const lines = Array.from({ length: 40 }, (_, index) => `line ${index};`);
+    const { container } = render(<UserMessage text={[...lines, "why @src/a.ts?"].join("\n")} />);
+    const shown = () => container.querySelector(".msg-body")!.textContent!;
+    expect(shown()).toContain("line 4;");
+    expect(shown()).not.toContain("line 5;");
+    expect(shown()).toContain("why @src/a.ts?");
+    fireEvent.click(screen.getByRole("button", { name: t("web.message_more") }));
+    expect(shown()).toContain("line 20;");
+    fireEvent.click(screen.getByRole("button", { name: t("web.message_less") }));
+    expect(shown()).not.toContain("line 20;");
+  });
+
+  it("names attached files instead of showing what is in them", () => {
+    render(<UserMessage text={"sum up\n\n[attached file a.pdf size=3 at /tmp/s/attachments/a.pdf]\n\n[attached file b.md size=4]\nsecret"} />);
+    expect(screen.getByText("sum up")).toBeDefined();
+    expect(screen.getByText("a.pdf")).toBeDefined();
+    expect(screen.getByText("b.md")).toBeDefined();
+    expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
   it("keeps the copy label when the clipboard refuses the write", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -237,6 +258,15 @@ describe("ToolCard", () => {
 });
 
 describe("ToolCard states", () => {
+  it("shows the errors an edit caused below its diff", () => {
+    const data = { file: "a.py", new_errors: ["b.py:1:15 \"add\" is unknown (rule)"], more_new_errors: 2 };
+    render(<ToolCard name="edit" phase="succeeded" args={{ file: "a.py" }} data={data} callId="edit1"
+      display={{ diff: "@@ -1 +1 @@\n-a\n+b", additions: 1, deletions: 1 }} />);
+    fireEvent.click(screen.getByRole("button", { name: /a\.py/ }));
+    expect(screen.getByRole("status").textContent).toContain("Errors this edit caused (3)");
+    expect(screen.getByRole("status").textContent).toContain("b.py:1:15");
+  });
+
   it("labels a denied call without expanding it", () => {
     render(<ToolCard name="shell" phase="failed" args={{ command: "rm a" }} data={{ permission: { decision: "deny" } }} output="Permission denied" />);
     expect(screen.getByText(/Denied/)).toBeTruthy();
@@ -267,7 +297,20 @@ describe("ToolCard states", () => {
     expect(document.querySelector(".term-body")).toBeNull();
   });
 
-    it("lists search hits with their file and marks the pattern", () => {
+    it("shows what a language server says about a symbol", () => {
+    const data = { matches: [{ path: "a.py", line: 3, column: 1, text: "save(x)" }] };
+    const { unmount } = render(<ToolCard name="code_lookup" phase="succeeded" args={{ action: "references", file: "b.py", symbol: "save" }} data={data} />);
+    expect(screen.getByText("Lookup")).toBeTruthy();
+    expect(screen.getByText("save")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.querySelector(".search-results mark")?.textContent).toBe("save");
+    unmount();
+    render(<ToolCard name="code_lookup" phase="succeeded" args={{ action: "outline", file: "b.py" }} data={{ symbols: ["1: class A", "2: method A.run"] }} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(document.body.textContent).toContain("2: method A.run");
+  });
+
+  it("lists search hits with their file and marks the pattern", () => {
     const data = { matches: [
       { path: "a.py", line: 3, column: 1, text: "raise HostBusy()" },
       { path: "a.py", line: 9, column: 5, text: "except HostBusy:" },
@@ -347,6 +390,15 @@ describe("SessionRail", () => {
     expect(screen.getAllByRole("button", { name: /Other project task/ })).toHaveLength(1);
   });
 
+  it("calls a session whose turn Wright's exit cut off interrupted, not failed", () => {
+    const { container } = render(<SessionRail
+      sessions={[{ session_id: "cut", user_goal: "Cut off", active: false, status: "closed", agent_status: "interrupted" }]}
+      selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open
+    />);
+    expect(screen.getByRole("button", { name: /Cut off/ }).textContent).toContain("Interrupted");
+    expect(container.querySelector(".error, .fail")).toBeNull();
+  });
+
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
   it("orders open and closed sessions together by recency and marks only live or failed ones", () => {
@@ -398,6 +450,18 @@ describe("SessionRail", () => {
     ]} />);
     expect(screen.getByRole("button", { name: /Local task/ }).textContent).toContain("fix/token · 5 min ago");
     expect(screen.getByRole("button", { name: /Worktree task/ }).textContent).toContain("wright/w · ");
+  });
+
+  it("says which sessions run in another Wright", () => {
+    render(<SessionRail selected={null} onSelect={vi.fn()} onCreate={vi.fn()} open sessions={[
+      { session_id: "t", user_goal: "Terminal task", status: "idle", active: true, execution: "idle", saved_at: ago(5),
+        running_in: { interface: "tui", pid: 12 } },
+      { session_id: "o", user_goal: "Own task", status: "idle", active: true, execution: "idle", saved_at: ago(5) },
+    ]} />);
+    const row = screen.getByRole("button", { name: /Terminal task/ });
+    expect(row.textContent).toContain("Open elsewhere · 5 min ago");
+    expect(row.title).toContain("another Wright (tui, process 12)");
+    expect(screen.getByRole("button", { name: /Own task/ }).textContent).not.toContain("elsewhere");
   });
 
   it("lists only the current project and switches projects from the menu at the top", () => {

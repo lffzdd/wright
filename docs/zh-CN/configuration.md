@@ -8,10 +8,12 @@
 |---|---|
 | `~/.wright/settings.json` | 新会话使用的个人默认值 |
 | 项目下的 `.wright/settings.json` | 允许由项目指定的选项，例如文档检索路径 |
+| `~/.wright/AGENTS.md` | 对所有项目生效的[个人说明](#写下长期有效的说明) |
 | `~/.wright/.env` | 厂商凭据 |
 | `~/.wright/providers.json` | [厂商地址](models.md)和模型 ID |
 | `~/.wright/mcp.json` | [MCP 服务器](mcp.md) |
 | `~/.wright/skills/` | 各项目共用的[技能](skills.md) |
+| `~/.wright/agents/` | 各项目共用的[子 Agent](subagents.md) |
 | `~/.wright/projects/<id>/` | 会话、追踪记录和定时任务 |
 | `~/.wright/worktrees/<id>/<session>/` | [会话工作树](worktrees.md) |
 
@@ -32,6 +34,37 @@
 新建会话验证效果。将 `logging.request_days` 设为 `0` 可停止记录新请求。将 `memory.enabled` 设为 `false` 可关闭常规记忆召回和采集，仍可查看[已有记忆](memory.md)。
 
 字段类型和环境变量见[技术配置表（英文）](../architecture/settings.md#keys)。
+
+## 语言服务器：检查修改、查找符号
+
+装有对应语言的语言服务器时，Wright 会用它检查每次修改。模型能看到这次修改引入的错误，包括它改过的其他文件里的，可以马上修复。原来就有的错误不会报告。这些错误也会显示在修改卡片上。
+
+模型还能用 `code_lookup` 工具问它：函数定义在哪、谁在用、类型是什么。和搜索文字不同，它分得清同名的不同东西。项目用到的语言装有语言服务器时，新会话就有这个工具。
+
+| 语言 | 语言服务器 |
+|---|---|
+| Python | `basedpyright` 或 `pyright` |
+| TypeScript、JavaScript | `typescript` 7 或更新版本；更早的版本用 `typescript-language-server` |
+| Go | `gopls` |
+| Rust | `rust-analyzer` |
+| C、C++ | `clangd`，并且有 `compile_commands.json` |
+
+其他语言可以用[插件](plugins.md)添加。语言服务器可以装在项目里（`.venv` 或 `node_modules`），也可以装在 `PATH` 中的任何位置。`wright --doctor` 会列出找到的语言服务器。它在沙箱里运行，不能联网，也不能改动你的项目。Windows 上暂时不能用。把 `tools.check_edits` 设为 `false` 可以关闭检查；把 `code_lookup` 加进 `tools.disabled` 可以去掉这个工具。
+
+## 写下长期有效的说明
+
+把 Agent 应该始终知道的事写进 `AGENTS.md`：怎么跑测试、遵循什么风格、哪些内容不要动。Wright 在每个回合开始时读取这些文件，改动从你的下一条消息起生效。子 Agent 和定时任务也会收到。顺序从通用到具体：
+
+1. `~/.wright/AGENTS.md`，对你的所有项目生效。
+2. 项目里的 `AGENTS.md`。如果打开的是 Git 仓库里的某个目录，从它往上直到仓库顶层的 `AGENTS.md` 也算在内。
+3. 同一目录下的 `AGENTS.local.md`，写只和你自己有关的内容。请把它加进 `.gitignore`。
+4. 子目录里的 `AGENTS.md`。Agent 知道它们在哪里，改动对应目录的文件前会先读。
+
+目录里没有 `AGENTS.md` 时，改读 `CLAUDE.md` 或 `.claude/CLAUDE.md`，所以为 Claude Code 配置过的项目可以直接使用。两者都有时，只看 `AGENTS.md`。`CLAUDE.local.md` 的作用和 `AGENTS.local.md` 相同。`.claude/rules/` 里的规则也会读取；文件开头用 `paths` 限定了范围的，Agent 在改动匹配的文件之前才读。
+
+要引入另一个文件，在代码以外的任意位置写 `@` 加路径，例如 `见 @docs/style.md`，`@` 前面要有空格或位于行首。路径相对于当前这个说明文件，被引入的文件还可以再引入别的，最多四层。项目里的文件只能引入仓库以内的文件，`.env` 等存放凭据的文件一律不读。你的个人说明可以引入任何位置的文件，例如 `@~/notes/style.md`。HTML 注释不会发给模型，可以用来给其他人留言。
+
+内容冲突时，以更具体的为准。每个文件最多读取 20,000 个字符，引入的文件和规则合计最多 40,000 个；超出时会告诉 Agent 缺了哪个文件，由它按需去读。Agent 不能修改你的个人说明，请自己编辑，或者从 Web 控制台设置里的文件列表打开。
 
 ## 启用钩子
 

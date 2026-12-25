@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+from ....core.text_encoding import SAMPLE_BYTES, text_encoding
+from ....domain.gateway.runtime_types import FileMetadata
 from ....domain.model.tool import AccessTarget, ToolAccess, ToolResult
 from ....domain.model.tool_runtime import ToolRuntime
 from ...runtime import AuthorizedExecution, ExecutionPath
 
 MAX_READ_CHARS = 1_000_000
+MAX_PAGES = 50
 FILE_UNCHANGED = "File unchanged since last read."
 _EDIT_OCCURRENCE_LIMIT = 5
 _EDIT_PREVIEW_RADIUS = 2
@@ -20,8 +25,11 @@ _EDIT_PREVIEW_LINE_CHARS = 200
 _FILE_VIEWS_KEY = "file_views"
 _MAX_FILE_VIEWS = 100
 _MAX_FILE_VIEW_CHARS = 8_000_000
-FileViewOrigin = Literal["read", "write"]
+# "edit": the content is the whole file as an edit left it, of which the model has not seen every part.
+FileViewOrigin = Literal["read", "write", "edit"]
 
+_MAX_ERRORS = 10
+_ERROR_CHARS = 400
 _path_locks_guard = threading.Lock()
 _path_locks: dict[Path, threading.RLock] = {}
 
@@ -46,12 +54,7 @@ def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:
 
 
 def _detect_encoding(path: ExecutionPath, runtime: ToolRuntime) -> str:
-    head = _backend(runtime).read_bytes(path, 4)
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return "utf-16"
-    if head.startswith(b"\xef\xbb\xbf"):
-        return "utf-8-sig"
-    return "utf-8"
+    return text_encoding(_backend(runtime).read_bytes(path, SAMPLE_BYTES))
 
 
 def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = False) -> tuple[str, str]:
@@ -60,7 +63,26 @@ def _read_text(path: ExecutionPath, runtime: ToolRuntime, *, replace: bool = Fal
     return _backend(runtime).read_text(path, encoding=encoding, errors=errors), encoding
 
 
+def _with_line_ends_of(existing: str, text: str) -> str:
+    """``text`` with the line ends of the file it goes into, when all of that file's are Windows ones.
+
+    Models write ``\\n`` whatever a file has; taken as it is, their text would not be found
+    there, or leave the file with both kinds.
+    """
+    windows = existing.count("\r\n")
+    if not windows or windows != existing.count("\n"):
+        return text
+    return re.sub(r"\r?\n", "\r\n", text)
+
+
 def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolRuntime) -> None:
+    try:
+        content.encode(encoding)
+    except UnicodeEncodeError as exc:
+        raise ValueError(
+            f"the file is in {encoding}, which has no {exc.object[exc.start]!r}. "
+            "Leave that character out, or convert the file to UTF-8 with a command first if that is wanted"
+        ) from exc
     journal = getattr(runtime, "file_journal", None)
     before = None
     existed = False
@@ -83,9 +105,26 @@ def _write_text(path: ExecutionPath, content: str, encoding: str, runtime: ToolR
             call_id=getattr(runtime, "tool_call_id", ""),
             tool_name=getattr(runtime, "tool_name", ""),
         )
-    except Exception:
-        import logging
-        logging.getLogger(__name__).exception("change journal missed a file write")
+    except Exception as exc:
+        logging.getLogger(__name__).warning("change_journal_missed_a_file_write reason=%s", exc)
+
+
+def _caused_errors(path: ExecutionPath, before: str | None, after: str, runtime: ToolRuntime) -> dict[str, Any]:
+    """What an edit broke, for its result. Empty when nothing did or nobody can tell."""
+    if before == after:
+        return {}
+    try:
+        found = _backend(runtime).check_edit(path, before, after, cancelled=runtime.is_cancelled)
+        lines = [
+            f"{_relative_file(place, runtime)}:{problem.line}:{problem.column} {' '.join(problem.message.split())[:_ERROR_CHARS]}"
+            + (f" ({problem.code})" if problem.code else "")
+            for place, problem in found[:_MAX_ERRORS]
+        ]
+    except Exception as exc:  # the edit itself is done
+        logging.getLogger(__name__).warning("edit not checked: %s", exc)
+        return {}
+    more = {"more_new_errors": len(found) - _MAX_ERRORS} if len(found) > _MAX_ERRORS else {}
+    return {"new_errors": lines, **more} if lines else {}
 
 
 @dataclass(frozen=True)
@@ -105,10 +144,13 @@ class FileView:
     last_line: int | None = None
     next_start_line: int | None = None
     next_start_column: int | None = None
+    # The calls that showed ``content`` to the model; several when it read on part by part.
+    calls: tuple[str, ...] = ()
 
     @property
     def is_complete(self) -> bool:
-        if self.origin == "write":
+        """``content`` is all of the file."""
+        if self.origin != "read":
             return True
         return (
             self.start_line == 1
@@ -116,6 +158,26 @@ class FileView:
             and self.end_line is None
             and not self.truncated
         )
+
+    @property
+    def seen_whole(self) -> bool:
+        return self.is_complete and self.origin != "edit"
+
+    def leads_to(self, digest: str, start_line: int, start_column: int) -> bool:
+        """A read from there goes on where this one, which began at the top, ended."""
+        if self.origin != "read" or self.digest != digest or self.start_line != 1 or (self.start_column or 1) != 1:
+            return False
+        if self.next_start_line is not None:
+            return (self.next_start_line, self.next_start_column) == (start_line, start_column)
+        return self.last_line is not None and (self.last_line + 1, 1) == (start_line, start_column)
+
+    def still_shown(self, runtime: ToolRuntime) -> bool:
+        """The model can still see it: no part was folded away or summarized since."""
+        return runtime.last_request is None or runtime.last_request.shown_calls.issuperset(self.calls)
+
+    def untouched(self, now: FileMetadata) -> bool:
+        """Nobody seems to have written to the file since."""
+        return now.modified_ns == self.mtime_ns and now.size == self.size
 
 
 def _file_views(runtime: ToolRuntime) -> dict[str, FileView]:
@@ -167,6 +229,15 @@ def _stamp_read_view(
     next_start_column: int | None,
 ) -> None:
     stat = _backend(runtime).metadata(path)
+    digest = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
+    calls = (runtime.tool_call_id,)
+    before = _remembered_file_view(runtime, path)
+    if before is not None and before.leads_to(digest, start_line, start_column):
+        # Reading on where the last part ended: together they are one view from the first line.
+        content, calls = before.content + content, before.calls + calls
+        start_line = start_column = 1
+    if not truncated and start_line == 1 and start_column == 1 and content == source_content:
+        end_line = None
     _remember_file_view(
         runtime,
         path,
@@ -175,7 +246,8 @@ def _stamp_read_view(
             size=stat.size,
             content=content,
             origin="read",
-            digest=hashlib.sha256(source_content.encode("utf-8")).hexdigest(),
+            digest=digest,
+            calls=calls,
             start_line=start_line,
             start_column=start_column,
             end_line=end_line,
@@ -188,7 +260,9 @@ def _stamp_read_view(
     )
 
 
-def _stamp_write_view(path: ExecutionPath, runtime: ToolRuntime, content: str) -> None:
+def _stamp_write_view(
+    path: ExecutionPath, runtime: ToolRuntime, content: str, *, origin: FileViewOrigin = "write",
+) -> None:
     stat = _backend(runtime).metadata(path)
     _remember_file_view(
         runtime,
@@ -197,10 +271,23 @@ def _stamp_write_view(path: ExecutionPath, runtime: ToolRuntime, content: str) -
             mtime_ns=stat.modified_ns,
             size=stat.size,
             content=content,
-            origin="write",
+            origin=origin,
             digest=hashlib.sha256(content.encode("utf-8")).hexdigest(),
         ),
     )
+
+
+def _stale(file: str) -> ToolResult:
+    return ToolResult.fail("file changed since it was last read; read it again", data={"reason": "stale", "file": file})
+
+
+def _must_read(view: FileView | None, now: FileMetadata, file: str, *, require_complete: bool = False) -> ToolResult | None:
+    """Why the file has to be read before it is changed, as far as that shows without opening it."""
+    if view is None:
+        return ToolResult.fail("read this path first", data={"reason": "not_read", "file": file})
+    if require_complete and not view.seen_whole:
+        return ToolResult.fail("read the whole file before overwriting it", data={"reason": "incomplete", "file": file})
+    return None if view.is_complete or view.untouched(now) else _stale(file)
 
 
 def _unread_or_stale(
@@ -211,26 +298,15 @@ def _unread_or_stale(
 ) -> ToolResult | None:
     relative = _relative_file(path, runtime)
     viewed = _remembered_file_view(runtime, path)
-    if viewed is None:
-        return ToolResult.fail(
-            "read this path first",
-            data={"reason": "not_read", "file": relative},
-        )
-    if require_complete and not viewed.is_complete:
-        return ToolResult.fail(
-            "read the whole file before overwriting it",
-            data={"reason": "incomplete", "file": relative},
-        )
     stat = _backend(runtime).metadata(path)
+    blocked = _must_read(viewed, stat, relative, require_complete=require_complete)
+    if blocked is not None:
+        return blocked
+    assert viewed is not None
     current, _ = _read_text(path, runtime, replace=True)
-    if hashlib.sha256(current.encode("utf-8")).hexdigest() == viewed.digest and (
-        viewed.is_complete or (stat.modified_ns == viewed.mtime_ns and stat.size == viewed.size)
-    ):
+    if hashlib.sha256(current.encode("utf-8")).hexdigest() == viewed.digest:
         return None
-    return ToolResult.fail(
-        "file changed since it was last read; read it again",
-        data={"reason": "stale", "file": relative},
-    )
+    return _stale(relative)
 
 
 def _numbered_content(content: str, start_line: int) -> str:
@@ -321,3 +397,18 @@ def _describe_file_write(args: dict) -> ToolAccess:
 
 def _describe_file_edit(args: dict) -> ToolAccess:
     return _describe_file_write(args)
+
+
+def page_range(pages: str | None, count: int, limit: int = MAX_PAGES) -> range:
+    if not pages:
+        return range(min(count, limit))
+    match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", str(pages))
+    if match is None:
+        raise ValueError('pages must look like "3" or "1-5"')
+    first = int(match.group(1))
+    last = int(match.group(2) or first)
+    if first < 1 or last < first:
+        raise ValueError("pages must be a valid 1-based range")
+    if last - first + 1 > limit:
+        raise ValueError(f"read at most {limit} pages at a time")
+    return range(first - 1, min(last, count))

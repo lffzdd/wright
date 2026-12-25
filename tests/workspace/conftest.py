@@ -18,6 +18,7 @@ def _seed(root: Path, files: dict[str, bytes]) -> Path:
     _git(root, "config", "user.email", "tests@example.test")
     _git(root, "config", "user.name", "Tests")
     _git(root, "config", "commit.gpgsign", "false")
+    _git(root, "config", "core.autocrlf", "false")
     _git(root, "config", "gc.auto", "0")
     _git(root, "config", "maintenance.auto", "false")
     for name, content in files.items():
@@ -36,6 +37,7 @@ def _clone(seed: Path, dest: Path) -> Path:
             "-c", "user.email=tests@example.test",
             "-c", "user.name=Tests",
             "-c", "commit.gpgsign=false",
+            "-c", "core.autocrlf=false",
             "-c", "gc.auto=0",
             str(seed), str(dest),
         ],

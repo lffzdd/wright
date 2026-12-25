@@ -1,6 +1,6 @@
 import type { CatalogModelInfo, ModelOverview } from "../../../types";
 
-export const MODEL_ROLES = ["llm.model", "llm.fast_model", "llm.plan_model", "llm.fallback_model", "llm.memory_model"];
+export const MODEL_ROLES = ["llm.model", "llm.fast_model", "llm.plan_model", "llm.fallback_model", "llm.memory_model", "llm.review_model"];
 
 export type CatalogOption = CatalogModelInfo & {
   reachable: boolean;

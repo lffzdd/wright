@@ -56,6 +56,7 @@ def assemble_tool_capabilities(
     execution_journal_factory: Callable[[str, str], Any] | None = None,
     expose_scheduling: bool = False,
     permissions: PermissionService,
+    read_instructions: Callable[[Path], str] | None = None,
 ) -> CapabilityAssembly:
     """Build explicit capabilities at the application boundary."""
 
@@ -138,6 +139,7 @@ def assemble_tool_capabilities(
                 services,
                 execution_journal_factory,
                 permissions,
+                read_instructions or (services.read_instructions if services is not None else None),
             ),
             loop_registry=services.loop_registry if services is not None else None,
             artifacts=(
@@ -166,10 +168,12 @@ def _command_operations(resources: RuntimeResources | None) -> CommandOperations
         terminate=execution.terminate,
         list=execution.list,
         notice=execution.notice,
+        at_end=execution.at_end,
+        served_ports=execution.served_ports,
     )
 
 
-def _delegation(session, services, journal_factory, permission_service) -> DelegationOperations:
+def _delegation(session, services, journal_factory, permission_service, read_instructions) -> DelegationOperations:
     control = session.control_plane
     background = services.agent_background if services is not None else None
 
@@ -188,9 +192,12 @@ def _delegation(session, services, journal_factory, permission_service) -> Deleg
     def request_cancel(task_id: str, reason: str) -> None:
         control.request_cancel(task_id, reason)
 
-    def share_control_plane(child) -> None:
+    def share_control_plane(child, call_id: str = "") -> None:
         child.control_plane = control
         child.execution_mode = session.execution_mode
+        # The same list, so a server the user turns off is off for running children too.
+        child.disabled_mcp_servers = session.disabled_mcp_servers
+        child.changes_owner = session.changes_owner or (session.session_id, call_id)
 
     def submit_background(task_id: str, run) -> None:
         if background is None:
@@ -207,7 +214,8 @@ def _delegation(session, services, journal_factory, permission_service) -> Deleg
         cancellation_reason=lambda task_id: control.cancellation_reason(task_id),
         inherit_permissions=lambda child: child.authorization.bind_parent(session.authorization),
         assemble_child=lambda child, resources, journal: assemble_tool_capabilities(child, None, resources,
-            execution_journal_factory=journal, permissions=permission_service),
+            execution_journal_factory=journal, permissions=permission_service, read_instructions=read_instructions),
+        read_instructions=read_instructions,
         share_control_plane=share_control_plane,
         attach_transcript=lambda task_id, source: control.attach_transcript(task_id, source),
         limits=lambda: control.config.to_dict(),

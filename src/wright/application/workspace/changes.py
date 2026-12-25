@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ...core.git import git_command
+from ...core.temp_files import temp_base
 from ...domain.model.workspace.project import ProjectContext
 from .change_lock import change_operation, workspace_change_lock
 
@@ -811,7 +812,31 @@ def _source_state(root: Path, scope: str, path: str) -> tuple[bytes, int] | None
         raise DiffError(f"{path}: restoring this file type is unsupported")
     if int(_run(root, "cat-file", "-s", oid.decode())) > MAX_PATCH_BYTES:
         raise DiffError(f"{path}: stored file is too large to discard safely")
-    return (_run(root, "cat-file", "blob", oid.decode()), stat.S_IFREG | int(mode, 8))
+    # As a checkout would write it: Git may store other line endings than it puts on disk.
+    # This path is read from the top of the repository, wherever ``root`` is in it.
+    prefix = _run(root, "rev-parse", "--show-prefix").decode("utf-8", "surrogateescape").rstrip("\n")
+    data = _run(root, "cat-file", "--filters", f"--path={prefix}{path}", oid.decode())
+    return (data, stat.S_IFREG | int(mode, 8))
+
+
+def _reverse_hunk(scratch: Path, target: Path, patch: bytes) -> bytes:
+    """Take ``patch`` back from ``target`` and keep the line endings the file has.
+
+    ``scratch`` is no repository, so Git would convert by the user's settings
+    instead of the project's. The patch has LF where the project converts.
+    """
+    def apply() -> bytes:
+        _run(scratch, "-c", "core.autocrlf=false", "apply", "--reverse", "--whitespace=nowarn", data=patch)
+        return target.read_bytes()
+
+    original = target.read_bytes()
+    try:
+        return apply()
+    except DiffError:
+        if b"\r\n" not in original or b"\n" in original.replace(b"\r\n", b""):
+            raise
+    target.write_bytes(original.replace(b"\r\n", b"\n"))
+    return apply().replace(b"\n", b"\r\n")
 
 
 def _discard_selected(root, scope, rows, run, backups, written, hunk):
@@ -827,14 +852,13 @@ def _discard_selected(root, scope, rows, run, backups, written, hunk):
             raise DiffError("a deleted file requires a whole-file action")
         # Apply the server hunk to a private copy first. Git never partially
         # modifies the real working tree during hunk validation.
-        with tempfile.TemporaryDirectory(prefix="wright-discard-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="wright-discard-", dir=temp_base()) as temporary:
             scratch = Path(temporary)
             target = scratch / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(original[0])
             data = _hunk_patch(_patch_data(root, rows[0], scope)["patch"], hunk)
-            _run(scratch, "apply", "--reverse", "--whitespace=nowarn", data=data)
-            desired[path] = (target.read_bytes(), original[1])
+            desired[path] = (_reverse_hunk(scratch, target, data), original[1])
     if scope == "working":
         tracked = list(
             dict.fromkeys(

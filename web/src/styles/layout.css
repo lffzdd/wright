@@ -44,6 +44,10 @@
   padding-inline: var(--conversation-pad-x);
   box-sizing: border-box;
 }
+/* On a phone or beside the panel the gutters give way to the text. */
+@container conversation (max-width: 600px) {
+  .conversation-body { --conversation-pad-x: 4px; --timeline-gutter: 12px; }
+}
 .conversation-scroll-pane {
   position: relative;
   flex: 1 1 auto;
@@ -133,6 +137,8 @@
 /* Header: project / title, quiet status, branch chip. */
 .head-crumb { flex: 0 20 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 13.5px; }
 .head-sep { color: var(--text-muted); opacity: .6; }
+/* No room for the project's name on a phone: the title keeps the space, without a stray slash. */
+@media (max-width: 600px) { .head-crumb, .head-sep { display: none; } }
 
 /* ── .crumbs ── */
 .conversation-head.topbar .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }
@@ -164,11 +170,6 @@
 .conversation-head.topbar .icon-button .ic { display: block; }
 .conversation-head.topbar .icon-button:hover { background: var(--hover); color: var(--text); }
 .conversation-head.topbar .icon-button.on { color: var(--accent); }
-.conversation-head .terminal-toggle { position: relative; }
-.conversation-head .terminal-toggle.busy::before {
-  content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
-}
 .conversation-head .title:hover { background: var(--hover); }
 
 

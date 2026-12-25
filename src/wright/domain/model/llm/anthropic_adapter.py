@@ -5,10 +5,10 @@ session's fixed list, and history is replayed append-only.  An assistant turn
 that came from this API is replayed from ``provider_state["anthropic_content"]``
 exactly as received, so thinking blocks keep their signatures.
 
-Two ``cache_control`` breakpoints are placed: one on the last system block
-(the tools render before it, so tools and system are cached together) and one
-on the last block of the durable history, before this request's transient
-reminders.  Earlier breakpoints from previous requests stay readable.
+``cache_control`` breakpoints go on the last system block (the tools render
+before it, so tools and system are cached together) and after the messages the
+request names: its end, and the places before reminders that may be taken out
+later.  Earlier breakpoints from previous requests stay readable.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ CACHE_CONTROL = {"type": "ephemeral"}
 _CACHEABLE = {"text", "image", "document", "tool_use", "tool_result"}
 _DATA_URL = re.compile(r"^data:(?P<media>[^;,]+);base64,(?P<data>.*)$", re.DOTALL)
 _MODEL_VERSION = re.compile(r"^claude-(?P<family>[a-z]+)-(?P<major>\d+)(?:-(?P<minor>\d{1,2}))?(?:-|$)")
+
+# The API takes four marks in all; the system prompt or the tools have one.
+MAX_MESSAGE_BREAKPOINTS = 3
 
 _STOP_REASONS = {
     "end_turn": "stop",
@@ -105,13 +108,13 @@ class MessagesAdapter:
         self,
         messages: Sequence[dict[str, Any]],
         *,
-        cache_prefix_messages: int | None = None,
+        cache_breakpoints: tuple[int, ...] | None = None,
         tools: list[dict[str, Any]] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return ``(system, messages)`` with cache breakpoints placed.
 
-        ``cache_prefix_messages`` counts the leading internal messages that
-        are durable history; ``None`` treats every message as durable.  When
+        ``cache_breakpoints`` are counts of leading internal messages to mark;
+        ``None`` marks the end.  When
         ``tools`` is given and there is no system prompt, the last tool
         definition carries the first breakpoint instead.
         """
@@ -145,9 +148,9 @@ class MessagesAdapter:
             system[-1]["cache_control"] = dict(CACHE_CONTROL)
         elif tools:
             tools[-1]["cache_control"] = dict(CACHE_CONTROL)
-        durable = len(ends) if cache_prefix_messages is None else min(cache_prefix_messages, len(ends))
-        if durable > 0:
-            _mark_last_cacheable(turns, *ends[durable - 1])
+        for count in (len(ends),) if cache_breakpoints is None else cache_breakpoints[-MAX_MESSAGE_BREAKPOINTS:]:
+            if 0 < count <= len(ends):
+                _mark_last_cacheable(turns, *ends[count - 1])
         return system, turns
 
     def _assistant_blocks(self, raw: dict[str, Any]) -> list[dict[str, Any]]:

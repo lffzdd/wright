@@ -16,6 +16,7 @@ from dataclasses import replace
 
 from ...domain.model.tool import ToolAccess, ToolCall
 from ...domain.policy.permission.approval import PermissionRequest
+from ...domain.policy.permission.auto_review import reviewable_question
 from ...domain.policy.permission.egress import EgressDecision, decide_egress
 from ...domain.policy.permission.hosts import format_authority
 from ...domain.policy.permission.settings import PermissionConfiguration, PermissionRule
@@ -26,8 +27,47 @@ from ...domain.policy.permission.types import (
     PermissionPrompt,
     PermissionResponse,
 )
+from ...domain.policy.permission.user_links import code_hosts_of
+from .review import Review
+
+Approve = Callable[[PermissionRequest], PermissionResponse]
 
 _LIFETIMES = (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects"))
+
+
+def reviewed_hosts(
+    review: Callable[..., Review], ask: Approve | None, *, in_force: Callable[[], bool], attended: bool,
+    user_allowed: Callable[[], None],
+) -> Approve:
+    """In ``auto`` the reviewer answers for a new host; ``ask`` gets what is left, and everything in other modes.
+
+    One command gets one answer per host, so a program that keeps trying is not reviewed again.
+    """
+    blocked: set[str] = set()
+
+    def approve(request: PermissionRequest) -> PermissionResponse:
+        prompt = request.prompt
+        if not in_force() or not reviewable_question(prompt.reason_code):
+            return ask(request) if ask is not None else PermissionResponse("deny")
+        if prompt.subject in blocked:
+            return PermissionResponse("deny")
+        found = review(request, attended=attended, connection=prompt.subject)
+        if found.decision == "block":
+            blocked.add(prompt.subject)
+        if found.decision != "ask":
+            return PermissionResponse("allow_once" if found.decision == "allow" else "deny")
+        if ask is None:
+            return PermissionResponse("deny")
+        explained = replace(prompt, reason=found.text, reason_code=found.code, reason_params=found.params)
+        response = ask(PermissionRequest(
+            request.tool_call, request.arguments, request.access, request.targets, request.cwd, request.scope,
+            request.identity, explained,
+        ))
+        if response.choice.startswith("allow"):
+            user_allowed()
+        return response
+
+    return approve
 
 
 class ShellEgressPolicy:
@@ -40,10 +80,14 @@ class ShellEgressPolicy:
         commit: Callable[[AuthorizationChange], None] | None = None,
         tool_call: ToolCall | None = None,
         network_policy: Callable[[], str] = lambda: "ask",
+        package_registries: Callable[[], bool] = lambda: False,
+        user_links: Callable[[], tuple[str, ...]] = tuple,
     ):
         """``rules`` returns (settings, session rules, access scope) as of now."""
         self._grant = grant
         self._network_policy = network_policy
+        self._package_registries = package_registries
+        self._user_links = user_links
         self._rules = rules
         self._approve = approve
         self._commit = commit
@@ -80,7 +124,9 @@ class ShellEgressPolicy:
             return EgressDecision("deny", "permission.network_host_denied")
         settings, session_rules, _ = self._rules()
         decision = decide_egress(host, port, private=private, settings=settings, session_rules=session_rules,
-                                 all_public=self._grant.network_enabled or policy == "allow")
+                                 all_public=self._grant.network_enabled or policy == "allow",
+                                 package_registries=self._package_registries(),
+                                 code_hosts=code_hosts_of(self._user_links()))
         if decision.verdict != "deny" and (host, port, private) in self._once:
             return EgressDecision("allow", "permission.network_host_once")
         return decision

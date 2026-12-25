@@ -52,8 +52,10 @@ export function Tag({ tone = "neutral", children }: { tone?: "neutral" | "ok" | 
 }
 
 /** One list entry: a title, an optional preview, tags, and a "more" menu. */
-export function Row({ title, preview, meta, side, menu, children }: {
+export function Row({ title, preview, meta, side, menu, onOpen, children }: {
   title: string;
+  /** Makes the title a button that opens the entry. */
+  onOpen?: () => void;
   preview?: string;
   meta?: ReactNode;
   side?: ReactNode;
@@ -64,7 +66,8 @@ export function Row({ title, preview, meta, side, menu, children }: {
   return <li className="cap-row">
     <div className="cap-row-head">
       <div className="cap-row-main">
-        <span className="cap-row-title">{title}</span>
+        {onOpen ? <button type="button" className="cap-row-title cap-row-open" onClick={onOpen}>{title}</button>
+          : <span className="cap-row-title">{title}</span>}
         {preview && <p className="cap-row-preview">{preview}</p>}
         {meta && <div className="cap-row-meta">{meta}</div>}
       </div>

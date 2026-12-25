@@ -16,6 +16,8 @@ SettingScope = Literal["user", "project"]
 SettingSource = Literal["default", "user", "project", "env"]
 SettingKind = Literal["str", "int", "bool", "choice", "path", "list"]
 
+REASONING_EFFORTS = ("default", "low", "medium", "high", "max")
+
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})
 
@@ -192,11 +194,15 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("auto", "tavily", "brave", "off"),
         description="Search provider for web_search; auto uses the first one with a key, off removes the tool.",
     ),
+    SettingSpec(
+        "tools.check_edits", "bool", True, env=("WRIGHT_CHECK_EDITS",),
+        description="After an edit, tell the model which errors it caused. Needs a language server for the file, such as pyright.",
+    ),
     # Trust and sandbox keys stay user-only. Their invalid values fall back to
     # the default, which is the strictest choice, so they need not fail closed.
     SettingSpec(
         "mcp.trust_project", "bool", False, env=("WRIGHT_TRUST_PROJECT_MCP",),
-        description="Also start the MCP servers in the project's .wright/mcp.json; they run commands from the repository.",
+        description="Start the MCP servers that any project brings along without asking; they run commands from the repository.",
     ),
     SettingSpec(
         "sandbox.default_execution", "choice", "sandbox", env=("WRIGHT_DEFAULT_EXECUTION",),
@@ -213,10 +219,28 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("deny", "ask", "allow"), fail_closed=True,
         description="Sandbox Shell network: deny, ask under existing permission rules, or allow public proxy destinations.",
     ),
+    SettingSpec(
+        "sandbox.package_registries", "bool", True, env=("WRIGHT_SANDBOX_PACKAGE_REGISTRIES",),
+        description="Sandboxed commands may download from well-known package registries such as PyPI and npm without asking (macOS and Linux). Off asks about them like any other host.",
+    ),
+    SettingSpec(
+        "sandbox.local_servers", "bool", True, env=("WRIGHT_SANDBOX_LOCAL_SERVERS",),
+        description="macOS: sandboxed commands may listen on localhost and reach every service on this computer. Off leaves the ports a command declares and the servers this session started.",
+    ),
+    SettingSpec(
+        "sandbox.shared_tmp", "bool", True, env=("WRIGHT_SANDBOX_SHARED_TMP",),
+        description="Commands and file tools may write to /tmp, where other programs keep files too. Off leaves each session its own temporary folder.",
+    ),
+    SettingSpec(
+        "sandbox.cache_limit_gb", "int", 10, env=("WRIGHT_SANDBOX_CACHE_LIMIT_GB",), minimum=0,
+        description="Gigabytes that the downloads kept for sandboxed commands may take, all projects together. Zero sets no limit.",
+    ),
     SettingSpec("ui.send_key", "choice", "enter", env=("WRIGHT_UI_SEND_KEY",), choices=("enter", "mod"), description="Key that sends a message in Web."),
     SettingSpec("ui.restore_session", "bool", True, env=("WRIGHT_UI_RESTORE_SESSION",), description="Restore the last Web conversation and scroll position."),
     SettingSpec("ui.notifications", "bool", False, env=("WRIGHT_UI_NOTIFICATIONS",), description="Browser notifications for completion and approval."),
     SettingSpec("ui.approval_sound", "bool", False, env=("WRIGHT_UI_APPROVAL_SOUND",), description="Play a sound when an approval is requested."),
+    SettingSpec("ui.terminal_notifications", "choice", "auto", env=("WRIGHT_UI_TERMINAL_NOTIFICATIONS",), choices=("auto", "bell", "off"),
+                description="How a terminal session calls you when a turn ends or needs you."),
     SettingSpec("ui.accent", "choice", "indigo", env=("WRIGHT_UI_ACCENT",), choices=("indigo", "blue", "teal", "orange", "rose", "graphite"),
                 description="Web accent color."),
     SettingSpec("ui.message_size", "choice", "14", env=("WRIGHT_UI_MESSAGE_SIZE",), choices=("12", "13", "14", "15", "16", "17", "18"),
@@ -234,12 +258,14 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
     SettingSpec("llm.budget_alert", "bool", True, env=("WRIGHT_LLM_BUDGET_ALERT",), description="Show a reminder at 80 percent of the configured budget."),
     SettingSpec("llm.output_limit", "int", 0, env=("WRIGHT_LLM_OUTPUT_LIMIT",), minimum=0,
                 description="Maximum output tokens per model request. Zero uses the provider default."),
+    SettingSpec("llm.idle_timeout", "int", 300, env=("WRIGHT_LLM_IDLE_TIMEOUT",), minimum=10,
+                description="Seconds a model may send nothing before the request is given up."),
     SettingSpec("llm.fast_model", "str", "", env=("WRIGHT_FAST_MODEL",), description="Model for titles and light tasks."),
     SettingSpec("llm.plan_model", "str", "", env=("WRIGHT_PLAN_MODEL",), description="Model for Plan mode."),
     SettingSpec("llm.fallback_model", "str", "", env=("WRIGHT_FALLBACK_MODEL",),
                 description="Fallback when a provider returns a retriable failure before sending output."),
     SettingSpec("llm.reasoning_effort", "choice", "default", env=("WRIGHT_REASONING_EFFORT",),
-                choices=("default", "low", "medium", "high", "max"), description="Reasoning effort for supported models."),
+                choices=REASONING_EFFORTS, description="Reasoning effort for supported models."),
     SettingSpec("llm.auto_compact", "bool", True, env=("WRIGHT_AUTO_COMPACT",), description="Fold older tool results."),
     SettingSpec("llm.compact_threshold", "choice", "75", env=("WRIGHT_COMPACT_THRESHOLD",),
                 choices=("50", "55", "60", "65", "70", "75", "80", "85", "90", "95"),
@@ -249,6 +275,20 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
                 "summary: summarize at the threshold."),
     SettingSpec("llm.compact_model", "str", "", env=("WRIGHT_COMPACT_MODEL",),
                 description="Model that writes conversation summaries. Empty uses the session's model."),
+    SettingSpec("llm.review_model", "str", "", env=("WRIGHT_REVIEW_MODEL",),
+                description="Model that reviews actions in auto mode. Empty uses the small model of the session's provider."),
+    # What auto mode's reviewer goes by. Never project_safe: a repository must
+    # not decide what is allowed to run.
+    SettingSpec("auto_mode.environment", "list", (), env=("WRIGHT_AUTO_MODE_ENVIRONMENT",),
+                description="Auto mode: places you trust with your work, such as your GitHub organization or internal hosts."),
+    SettingSpec("auto_mode.allow", "list", (), env=("WRIGHT_AUTO_MODE_ALLOW",),
+                description="Auto mode: actions to allow although they are blocked by default."),
+    SettingSpec("auto_mode.block", "list", (), env=("WRIGHT_AUTO_MODE_BLOCK",), fail_closed=True,
+                description="Auto mode: more actions to block unless you ask for them explicitly."),
+    SettingSpec("auto_mode.never", "list", (), env=("WRIGHT_AUTO_MODE_NEVER",), fail_closed=True,
+                description="Auto mode: actions to block even when a message asks for them."),
+    SettingSpec("auto_mode.timeout", "int", 45, env=("WRIGHT_AUTO_MODE_TIMEOUT",), minimum=5,
+                description="Auto mode: seconds the reviewer may take before the action is put to you, or refused when nobody can answer."),
     SettingSpec("tools.disabled", "list", (), env=("WRIGHT_DISABLED_TOOLS",), description="Disabled built-in tools."),
     SettingSpec("tools.shell_timeout", "int", 0, env=("WRIGHT_SHELL_TIMEOUT",), minimum=0,
                 description="Hard Shell timeout in seconds (zero keeps current behavior)."),
@@ -279,6 +319,7 @@ class LlmSettings:
     monthly_budget: int = 0
     budget_alert: bool = True
     output_limit: int = 0
+    idle_timeout: int = 300
     fast_model: str = ""
     plan_model: str = ""
     fallback_model: str = ""
@@ -288,6 +329,7 @@ class LlmSettings:
     compact_threshold: str = "75"
     compact_strategy: str = "fold"
     compact_model: str = ""
+    review_model: str = ""
 
 
 @dataclass(frozen=True)
@@ -325,6 +367,7 @@ class KnowledgeSettings:
 @dataclass(frozen=True)
 class ToolsSettings:
     web_search: str = "auto"
+    check_edits: bool = True
     disabled: tuple[str, ...] = ()
     shell_timeout: int = 0
     shell_output: str = "default"
@@ -340,6 +383,19 @@ class SandboxSettings:
     default_execution: str = "sandbox"
     egress: str = "proxy"
     network_policy: str = "ask"
+    package_registries: bool = True
+    local_servers: bool = True
+    shared_tmp: bool = True
+    cache_limit_gb: int = 10
+
+
+@dataclass(frozen=True)
+class AutoModeSettings:
+    environment: tuple[str, ...] = ()
+    allow: tuple[str, ...] = ()
+    block: tuple[str, ...] = ()
+    never: tuple[str, ...] = ()
+    timeout: int = 45
 
 
 @dataclass(frozen=True)
@@ -353,6 +409,7 @@ class UiSettings:
     restore_session: bool = True
     notifications: bool = False
     approval_sound: bool = False
+    terminal_notifications: str = "auto"
     accent: str = "indigo"
     message_size: str = "14"
     mono_font: str = "jetbrains"
@@ -372,6 +429,7 @@ _SECTIONS: Mapping[str, type] = {
     "tools": ToolsSettings,
     "mcp": McpSettings,
     "sandbox": SandboxSettings,
+    "auto_mode": AutoModeSettings,
     "hooks": HooksSettings,
     "ui": UiSettings,
 }
@@ -393,6 +451,7 @@ class WrightSettings:
     tools: ToolsSettings = field(default_factory=ToolsSettings)
     mcp: McpSettings = field(default_factory=McpSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    auto_mode: AutoModeSettings = field(default_factory=AutoModeSettings)
     hooks: HooksSettings = field(default_factory=HooksSettings)
     ui: UiSettings = field(default_factory=UiSettings)
     sources: Mapping[str, SettingSource] = field(default_factory=dict, compare=False)

@@ -93,6 +93,18 @@ class IMemoryStore(ABC):
     @abstractmethod
     def delete_commitment(self, commitment_id: str) -> bool: ...
 
+    @abstractmethod
+    def pending_reminders(self, space_ids: Sequence[str], now: float) -> list[Commitment]:
+        """Open, dated commitments without a delivery or an unexpired claim."""
+
+    @abstractmethod
+    def claim_reminder(self, item: Commitment, token: str, now: float, until: float) -> bool:
+        """Atomically claim the same still-open occurrence, across processes."""
+
+    @abstractmethod
+    def finish_reminder(self, token: str, *, delivered: bool) -> None:
+        """Acknowledge a delivery or release a failed attempt."""
+
     # change log
     @abstractmethod
     def append_change(
@@ -115,7 +127,7 @@ class IMemoryStore(ABC):
 
     @abstractmethod
     def scrub_changes(self, target_id: str) -> None:
-        """Drop the before/after snapshots of every change to ``target_id``; keep the rows."""
+        """Clear the snapshots and notes for ``target_id``, preserving audit rows and scope."""
 
     @abstractmethod
     def get_change(self, change_id: int) -> ChangeRecord | None: ...
@@ -129,6 +141,14 @@ class IMemoryStore(ABC):
 
     @abstractmethod
     def set_meta(self, key: str, value: str) -> None: ...
+
+    @abstractmethod
+    def erase_residue(self) -> bool:
+        """Overwrite what deleted records left in the files, after the transaction commits.
+
+        Returns False when a transaction is open or another connection kept
+        some of it for now; the next call finishes the job.
+        """
 
 
 __all__ = ["IMemoryStore"]

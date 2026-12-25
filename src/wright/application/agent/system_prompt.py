@@ -9,6 +9,8 @@ deterministic, so the provider's prompt cache still matches between requests.
 from __future__ import annotations
 
 import platform
+import shutil
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -42,13 +44,30 @@ def render_system_prompt(
         memory_section=memory.instructions() if memory else "",
         role_instruction=role_instruction or getattr(prepared.profile, "role_instruction", ""),
         project_instructions=project_instructions,
+        agent_instructions=prepared.profile.agent_instructions,
         call_tool=any(tool.name == CALL_TOOL for tool in prepared.tools),
         environment=environment,
         skill_catalog=skill_catalog,
     )
 
 
-def describe_environment(workspace: Path, *, today: date | None = None) -> str:
+# What a project is built and tested with. Which of these exist decides the first command, and a wrong guess costs a reply.
+_PROGRAMS = (
+    "python", "python3", "uv", "node", "npm", "pnpm", "yarn", "bun", "deno", "go", "cargo", "java", "mvn", "gradle",
+    "ruby", "php", "dotnet", "swift", "cmake", "make", "docker", "gh",
+)
+
+
+def _programs() -> str:
+    found = [name for name in _PROGRAMS if shutil.which(name)]
+    if "python3" in found and "python" not in found:
+        found[found.index("python3")] = "python3 (there is no python)"
+    return ", ".join(found)
+
+
+def describe_environment(
+    workspace: Path, *, temporary: Path | None = None, folders: Iterable[tuple[Path, bool]] = (), today: date | None = None,
+) -> str:
     """Where and when the session runs, as it was when the session started.
 
     Captured once so the prompt prefix stays the same for the whole session;
@@ -59,12 +78,18 @@ def describe_environment(workspace: Path, *, today: date | None = None) -> str:
     else:
         system = f"{platform.system() or 'unknown'} {platform.release()}".strip()
     branch = current_branch(workspace)
+    programs = _programs()
     lines = [
         "# Environment",
         "",
         "As of when this session started:",
         f"- Working directory: {workspace}",
+        *([f"- Temporary folder: {temporary} (kept for this session; write there without asking, instead of in the project)"]
+          if temporary is not None else []),
+        *(f"- Also open to you: {folder} ({'read and write' if writable else 'read only'}; belongs to the task, but is not the project)"
+          for folder, writable in folders),
         f"- Platform: {system}",
+        *([f"- Installed: {programs}"] if programs else []),
         f"- Date: {(today or date.today()).isoformat()}",
         f"- Git branch: {branch}" if branch else "- Not a git checkout",
     ]

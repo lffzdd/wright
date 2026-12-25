@@ -7,7 +7,8 @@ import queue
 import sys
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,54 +16,78 @@ from dotenv import dotenv_values, load_dotenv
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import coded
 from ...core.logger import get_logger
 from ...core.paths import (
+    agent_directories,
     artifact_dir,
     attachment_dir,
     ensure_project_state,
     project_id,
-    project_mcp_config_path,
     request_log_dir,
     session_dir,
     skill_directories,
     task_db_path,
     trace_dir,
-    user_mcp_config_path,
     wright_home,
 )
+from ...core.temp_files import session_temp
+from ...core.true_paths import resolved
 from ...domain.model.llm.catalog import ModelRouteError, ModelRouter
 from ...domain.model.llm.model_adapters import has_responses_state
 from ...domain.model.llm.pricing import PriceBook, PriceError, parse_price_entry
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.session import INTERACTIVE_SESSION_LABEL, Session
 from ...domain.model.session.errors import CheckpointError
-from ...domain.model.settings import LlmSettings, SettingsError, WrightSettings
+from ...domain.model.settings import (
+    REASONING_EFFORTS,
+    LlmSettings,
+    SettingsError,
+    WrightSettings,
+)
 from ...domain.model.tool_definition import Tool
+from ...domain.model.tool_names import (
+    BROWSER_OPEN,
+    FILE_CHANGE_TOOLS,
+    SHELL,
+    names_tool,
+)
 from ...domain.model.workspace.project import ProjectContext
 from ...domain.policy import (
     PermissionRequest,
     PermissionResponse,
 )
-from ...domain.policy.verifier import Verifier
-from ...domain.prompt import get_role_instruction
+from ...domain.policy.verifier import ResultVerifier, Verifier
+from ...domain.prompt import SINGLE_RUN_INSTRUCTION, get_role_instruction
+from ...infrastructure.browser import PlaywrightEngine, browser_available
+from ...infrastructure.config.plugin_list import plugin_list_path
 from ...infrastructure.llm.llm import LLMClient
 from ...infrastructure.persistence.autonomy_store import AutonomyStore
+from ...infrastructure.persistence.directory_turns import FileDirectoryTurns
 from ...infrastructure.persistence.request_log import FileRequestLog, prune_request_logs
 from ...infrastructure.persistence.session.repository import FileSessionRepository
+from ...infrastructure.storage.agent_definitions import FileAgentDefinitions
 from ...infrastructure.storage.artifacts import ArtifactStore
 from ...infrastructure.storage.attachments import (
     AttachmentStore,
     DraftAttachments,
 )
-from ...infrastructure.storage.project_instructions import read_project_instructions
+from ...infrastructure.storage.plugins import PluginLibrary
+from ...infrastructure.storage.project_instructions import ProjectInstructions
+from ...infrastructure.storage.saved_results import discard_saved_results
+from ...infrastructure.storage.shared_folders import SharedFolders
 from ...infrastructure.storage.skill_registry import SkillRegistry
 from ...infrastructure.tools import tools as base_tools
+from ...infrastructure.tools.browser_tools import browser_tools
 from ...infrastructure.tools.human_input import ask_user_tool
 from ...infrastructure.tools.loop_tools import manage_loop_tool
 from ...infrastructure.tools.mcp_client import (
+    START_WAIT,
     McpManager,
-    load_mcp_configs,
+    parse_mcp_servers,
 )
+from ...infrastructure.tools.publish_tools import publish_tools
+from ...infrastructure.tools.result_tool import result_tool
 from ...infrastructure.tools.skill_tools import resident_skill_tools
 from ...infrastructure.tools.web_search import optional_web_search_tools
 from ..agent import (
@@ -74,10 +99,12 @@ from ..agent import (
     ensure_system_prompt,
     prepare_model_tools,
 )
+from ..browser.session import BrowserSession
 from ..execution.directory import DirectoryExecutionCoordinator
 from ..execution.services import RuntimeServices
 from ..lifecycle import LifecycleConfigError
 from ..permission.service import PermissionService
+from ..permission.start import StartPermissions
 from ..session_runtime.events import SessionEvents, session_status
 from ..session_runtime.interaction import RoutedPrompter, UserPrompter
 from ..session_runtime.live_resources import RuntimeResources
@@ -86,15 +113,19 @@ from ..session_runtime.publisher import EventPublisher
 from ..skills import EnabledSkills
 from ..tool_execution.approval import InteractiveApprovalHandler
 from ..tool_execution.capabilities import assemble_tool_capabilities
-from .capabilities import local_permission_service
+from .auto_review import auto_reviewer
+from .capabilities import local_permission_service, optional_code_lookup
 from .host import ApplicationHost
 from .knowledge import optional_knowledge_tools
 from .lifecycle_loader import load_lifecycle_manager
+from .mcp_tools import SessionMcpTools
 from .memory_assembly import (
     assemble_memory_manager,
     egress_guard,
     memory_tools,
 )
+from .project_mcp import ProjectMcp
+from .runtime_config import RuntimeConfig
 from .settings import (
     disabled_skills,
     load_settings,
@@ -124,6 +155,7 @@ class WrightRuntime:
     agent_idle: threading.Event
     lifecycle: Any
     mcp_manager: McpManager
+    project_mcp: ProjectMcp
     checkpoint_store: FileSessionRepository
     autonomy_store: AutonomyStore
     permissions: PermissionService
@@ -150,6 +182,9 @@ class WrightRuntime:
     application_host: ApplicationHost | None = None
     directory_coordinator: DirectoryExecutionCoordinator | None = None
     owns_application_host: bool = True
+    # Reply text of a turn that ended with the process that ran it, as far as it was seen here.
+    unsaved_reply: str = ""
+    unsubscribe_reminders: Callable[[], None] | None = None
     shutdown_lock: threading.Lock = field(default_factory=threading.Lock)
     shutdown_complete: threading.Event = field(default_factory=threading.Event)
 
@@ -157,22 +192,13 @@ class WrightRuntime:
 class RuntimeAssemblyError(RuntimeError):
     """A runtime could not be opened; CLI exits, Web returns the message."""
 
+    kind = "config"
 
-@dataclass(frozen=True)
-class RuntimeConfig:
-    """Explicit runtime inputs shared by CLI, TUI and Web assembly."""
 
-    workspace: Path | None = None
-    resume: str | None = None
-    continue_latest: bool = False
-    no_session_persistence: bool = False
-    hooks_config: Path | None = None
-    model: str | None = None
-    transport: str | None = None
-    trust_project_mcp: bool = False
-    with_rag: bool = False
-    mode: str = "coding"
-    execution_mode: str | None = None
+class ModelNotChosenError(RuntimeAssemblyError):
+    """Nothing says which model to use, as on a new installation."""
+
+    kind = "no_model"
 
 
 def _make_interaction_handler(prompter: UserPrompter):
@@ -213,6 +239,7 @@ class _OpenedRuntime:
         self.autonomy_store: AutonomyStore | None = None
         self.created_host: ApplicationHost | None = None
         self.mcp_manager: McpManager | None = None
+        self.lifecycle: Any = None
         self.publisher: EventPublisher | None = None
         self.owns_publisher = False
         self._aborted = False
@@ -222,6 +249,8 @@ class _OpenedRuntime:
             return
         self._aborted = True
         self.cancellation_event.set()
+        if self.lifecycle is not None:
+            self.lifecycle.close()
         session_state = self.session_state
         resources = self.runtime_resources
         if resources is not None and session_state is not None:
@@ -312,21 +341,7 @@ def load_env() -> None:
             os.environ[key] = value
 
 
-def _trusted_mcp_config_paths(
-    workspace: Path, config: RuntimeConfig, settings: WrightSettings
-) -> tuple[list[Path], Path | None]:
-    """Return executable MCP configs and any ignored project config."""
-    paths = [user_mcp_config_path()]
-    project = project_mcp_config_path(workspace)
-    # mcp.trust_project is user-only, so a project file cannot trust itself.
-    trusted = config.trust_project_mcp or settings.mcp.trust_project
-    if trusted:
-        paths.append(project)
-        return paths, None
-    return paths, project if project.is_file() else None
-
-
-def _restore_permissions(project_root: Path, session_state: Session) -> PermissionService:
+def _restore_permissions(project_root: Path, session_state: Session, start: StartPermissions | None) -> PermissionService:
     permissions = local_permission_service(project_root)
     try:
         permissions.restore(session_state, permissions.backend_factory(session_state.workspace_dir, session_state.get_cwd))
@@ -334,6 +349,9 @@ def _restore_permissions(project_root: Path, session_state: Session) -> Permissi
             permissions.set_modes(session_state, permission_mode=permissions.snapshot(session_state).mode)
     except (OSError, ValueError, TypeError) as exc:
         raise RuntimeAssemblyError(f"Could not restore current permissions: {exc}") from exc
+    if start is not None:
+        # Last, so that the mode the session keeps is its own.
+        start.lay_over(session_state)
     return permissions
 
 
@@ -436,16 +454,19 @@ def _open_request_log(
 
 
 def _select_base_tools(
-    config: RuntimeConfig, settings: WrightSettings, project_root: Path, router: ModelRouter,
+    config: RuntimeConfig, settings: WrightSettings, project_root: Path, workspace_dir: Path, router: ModelRouter,
 ) -> tuple[list, list]:
     knowledge_tools = optional_knowledge_tools(
         settings.knowledge, project_root, enabled=True if config.with_rag else None, router=router,
     )
     active_base_tools = [*base_tools, *optional_web_search_tools(provider=settings.tools.web_search)]
     if config.mode == "general":
-        coding_only = {"edit", "write", "shell"}
+        coding_only = FILE_CHANGE_TOOLS | {SHELL}
         active_base_tools = [t for t in active_base_tools if t.name not in coding_only]
-    return [tool for tool in active_base_tools if tool.name not in settings.tools.disabled], knowledge_tools
+    else:
+        active_base_tools += optional_code_lookup(workspace_dir)
+    disabled = settings.tools.disabled
+    return [tool for tool in active_base_tools if not any(names_tool(off, tool.name) for off in disabled)], knowledge_tools
 
 
 def _create_llm_clients(
@@ -499,8 +520,12 @@ def _create_llm_clients(
         client.session_id = session_state.session_id
         client.monthly_budget = monthly_model_budget
         client.max_output_tokens = llm.output_limit
+        client.idle_timeout = float(llm.idle_timeout)
         client.reasoning_effort = llm.reasoning_effort
         client.session_attachments = session_state.attachments
+    if session_state.reasoning_effort in REASONING_EFFORTS:
+        for client in {llm_client, plan_llm, fallback_llm} - {None}:
+            client.reasoning_effort = session_state.reasoning_effort
     llm_client.fast_client = fast_llm if llm.fast_model else None
     llm_client.plan_client = plan_llm
     llm_client.compact_client = compact_llm
@@ -604,17 +629,29 @@ def assemble_runtime(
     application_host: ApplicationHost | None = None,
     directory_coordinator: DirectoryExecutionCoordinator | None = None,
     resume_chooser: Callable[[list[dict]], str] | None = None,
+    single_run: bool = False,
+    result_schema: dict[str, Any] | None = None,
 ) -> WrightRuntime:
+    """Build one session's runtime.
+
+    ``single_run``: Wright answers one prompt and exits. It waits for slow MCP servers,
+    while a session a person opened starts and takes their tools up when they arrive,
+    and the agent is told that nobody can answer it.
+    ``result_schema``: the run has to hand in its result as data of this shape.
+    """
     load_env()
 
     requested_model = config.model
 
-    requested_workspace = (config.workspace or Path.cwd()).expanduser().resolve()
+    requested_workspace = resolved(config.workspace or Path.cwd())
     project_context = project_context or ProjectContext.local(requested_workspace)
     workspace_dir = project_context.execution_root
     project_root = project_context.project_root
     if not workspace_dir.is_dir():
-        raise RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}")
+        raise coded(
+            RuntimeAssemblyError(f"Workspace does not exist: {workspace_dir}"),
+            "error.directory_missing", path=workspace_dir,
+        )
     try:
         settings = load_settings(project_root)
     except SettingsError as exc:
@@ -641,13 +678,13 @@ def assemble_runtime(
     except CheckpointError as exc:
         raise RuntimeAssemblyError(f"Could not resume the session: {exc}") from exc
 
-    permissions = _restore_permissions(project_root, session_state)
+    permissions = _restore_permissions(project_root, session_state, config.start)
 
     # An explicit --model wins. Otherwise resuming retains the model selected
     # in that session, falling back to llm.model for new/legacy sessions.
     model = requested_model or session_state.model_name or configured_model
     if not model:
-        raise ValueError("Set llm.model in settings (or OPENAI_MODEL), or pass --model")
+        raise ModelNotChosenError("No model is set: choose one in Settings > Models, or pass --model")
     session_state.model_name = model
     attachment_store = AttachmentStore(attachment_dir(project_root), session_state.session_id)
     artifact_store = ArtifactStore(artifact_dir(project_root))
@@ -682,6 +719,7 @@ def assemble_runtime(
     opened.background_runtime = background_runtime
     opened.autonomy_store = autonomy_store
     from ..command.execution import CommandExecution
+    from ..command.output_log import DEFAULT_MAX_BYTES
     from ..execution.identity import bind_identity
 
     identity = bind_identity(session_state, autonomy_store)
@@ -690,12 +728,16 @@ def assemble_runtime(
         identity,
         notify=lambda command_id: event_queue.put(("TASK_DONE", command_id)),
         hard_timeout=settings.tools.shell_timeout,
-        max_output_bytes=int(settings.tools.shell_output) if settings.tools.shell_output != "default" else 1_048_576,
+        max_output_bytes=int(settings.tools.shell_output) if settings.tools.shell_output != "default" else DEFAULT_MAX_BYTES,
     )
     runtime_resources = RuntimeResources(
         session_state.session_id,
         commands=command_execution,
         identity=identity,
+        browser=(
+            BrowserSession(PlaywrightEngine, command_execution.served_ports, partial(permissions.host_rule, session_state))
+            if config.mode != "general" and sys.platform != "win32" else None
+        ),
     )
     opened.runtime_resources = runtime_resources
     loop_registry = SessionLoopRegistry(event_queue, agent_idle)
@@ -705,6 +747,7 @@ def assemble_runtime(
         durable_store=autonomy_store,
         loop_registry=loop_registry,
         artifact_store=artifact_store,
+        read_instructions=ProjectInstructions(),
     )
     interaction_target = interaction_broker
     if interaction_target is not None:
@@ -721,6 +764,7 @@ def assemble_runtime(
         opened.mcp_manager = mcp_manager
         opened.publisher = publisher
         opened.abort()
+    plugins = PluginLibrary()
     try:
         lifecycle = load_lifecycle_manager(
             workspace_dir,
@@ -731,7 +775,12 @@ def assemble_runtime(
                 else Path(settings.hooks.config).expanduser() if settings.hooks.config else None
             ),
             trace_dir=trace_dir(project_root),
+            plugins=plugins,
+            session=session_state,
+            permission_mode=lambda: permissions.snapshot(session_state).mode,
+            cancelled=cancellation_event.is_set,
         )
+        opened.lifecycle = lifecycle
     except LifecycleConfigError as exc:
         abort_assembly()
         raise RuntimeAssemblyError(f"Could not load lifecycle hooks: {exc}") from exc
@@ -741,20 +790,33 @@ def assemble_runtime(
         root_turn_id=session_state.agent_root_turn_id,
     )
 
-    # User MCP config is an explicit local preference. Project config is code
-    # from the workspace and may start arbitrary stdio processes, so it is
-    # opt-in instead of being trusted merely because the repository was opened.
-    mcp_paths, ignored_project_mcp = _trusted_mcp_config_paths(workspace_dir, config, settings)
-    if ignored_project_mcp is not None:
+    # A project's servers may start any program, so opening it does not start them.
+    # mcp.trust_project is user-only, so a project file cannot trust itself.
+    project_mcp = ProjectMcp(
+        workspace_dir, project_root, trust_all=config.trust_project_mcp or settings.mcp.trust_project,
+    )
+    if single_run and (names := project_mcp.unanswered()):
+        # Nobody can answer here.
         logger.warning(
-            "Ignored untrusted project MCP config %s; turn on mcp.trust_project or pass --trust-project-mcp to load it",
-            ignored_project_mcp,
+            "This project's MCP servers were not approved and do not start: %s. "
+            "Approve them with wright mcp trust, or pass --trust-project-mcp",
+            ", ".join(names),
         )
     try:
-        mcp_configs = load_mcp_configs(mcp_paths)
-        mcp_manager = McpManager(mcp_configs, artifact_store=artifact_store)
-        opened.mcp_manager = mcp_manager
-        mcp_tools = mcp_manager.start()
+        # Entries that cannot be used are included, so the interfaces list them with what to fix.
+        mcp_configs = project_mcp.usable
+        supplied = parse_mcp_servers(config.mcp_servers, include_invalid=True)
+        names = {server.name for server in supplied}
+        # The person's own entry of a name wins over a plugin's, and what the client brings over both.
+        servers = [*(server for server in (*mcp_configs, *project_mcp.waiting) if server.name not in names), *supplied]
+        names |= {server.name for server in servers}
+        of_plugins = parse_mcp_servers(plugins.mcp_servers(), plugin_list_path(), include_invalid=True)
+        mcp_manager = McpManager(
+            [*(server for server in of_plugins if server.name not in names), *servers],
+            artifact_store=artifact_store,
+        )
+        opened.mcp_manager = project_mcp.manager = mcp_manager
+        mcp_tools = mcp_manager.start(wait=None if single_run else START_WAIT)
     except Exception:
         abort_assembly()
         raise
@@ -772,8 +834,10 @@ def assemble_runtime(
         publisher,
         runtime_resources=runtime_resources,
     )
+    lifecycle.on_notice = event_renderer.on_system_notice
+    lifecycle.on_wake = lambda: event_queue.put(("HOOK_FEEDBACK", ""))
     user_prompter = RoutedPrompter(interaction_target, fallback=prompter)
-    coordinator = directory_coordinator or DirectoryExecutionCoordinator()
+    coordinator = directory_coordinator or DirectoryExecutionCoordinator(FileDirectoryTurns())
 
     from ..permission.checkpoint import SessionCheckpoint
     if not config.no_session_persistence:
@@ -783,19 +847,27 @@ def assemble_runtime(
     permission_workflow = _approval_workflow(
         _is_interactive(interaction_broker, prompter), user_prompter, event_renderer
     )
+    permission_workflow.reviewer = auto_reviewer(
+        lambda: session_state, llm_client, project_root=project_root, notify=event_renderer.on_system_notice,
+    )
 
     # 给主 Agent 装上"基础工具 + spawn_agent"的分层工具集:depth=0 是主 Agent,
     # 默认只委派叶子子 Agent（max_depth=1）。嵌套 spawn 仍由控制面支持，
     # 无人值守 durable run 会显式打开第二层。
     # knowledge_search 是只读检索：启用后放进 base，让子 Agent 也能查知识库。
-    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, router)
+    active_base_tools, knowledge_tools = _select_base_tools(config, settings, project_root, workspace_dir, router)
 
-    # defer_to_model 只推迟 MCP 工具的 schema 暴露。McpManager.start() 已经
-    # 在启动时连接服务器并发现工具，这里不是延迟初始化。
+    # defer_to_model 只推迟 MCP 工具的 schema 暴露，连接在 McpManager.start() 里已经开始。
+    # 连得慢的服务器和之后的工具变化由 SessionMcpTools 在两次模型请求之间补进来。
+    # 设置里关掉的工具在这里就去掉，子 Agent 不会拿到主 Agent 没有的工具。
     assembled_base = [
-        *active_base_tools,
-        *(replace(tool, defer_to_model=True) for tool in mcp_tools),
-        *knowledge_tools,
+        tool
+        for tool in (
+            *active_base_tools,
+            *SessionMcpTools.deferred(mcp_tools),
+            *knowledge_tools,
+        )
+        if tool.name not in settings.tools.disabled
     ]
     # ask_user、manage_loop、记忆与 load_skill 只给主 Agent:都在 build_agent_tools 之后
     # 【单独追加】，不进 base_tools。子 Agent 不能绕过父 Agent 直接打断人；
@@ -815,8 +887,9 @@ def assemble_runtime(
     # stays: facts may already be in a resumed transcript.
     services.egress_guard = egress_guard(store_manager)
     memory_manager = store_manager if settings.memory.enabled else None
+    shared_folders = SharedFolders(workspace_dir)
     skill_registry = EnabledSkills(
-        SkillRegistry(skill_directories(workspace_dir)),
+        SkillRegistry(skill_directories(workspace_dir), plugins, shared_folders),
         disabled_skills(project_root, settings.skills.disabled),
         write_disabled_skills(project_root),
     )
@@ -834,9 +907,20 @@ def assemble_runtime(
             publisher=publisher,
             permission_service=permissions,
             request_log=request_log,
+            definitions=FileAgentDefinitions(agent_directories(workspace_dir), plugins, shared_folders),
         ),
         ask_user_tool,
         manage_loop_tool,
+        # 推送和拉取请求每次都要问人，所以也只给主 Agent。
+        *(tool for tool in publish_tools if config.mode != "general" and tool.name not in settings.tools.disabled),
+        *(
+            tool for tool in (
+                browser_tools(runtime_resources.browser, installed=browser_available())
+                if runtime_resources.browser is not None else ()
+            )
+            # Without the one that opens a page the others have nothing to work on.
+            if not {tool.name, BROWSER_OPEN} & set(settings.tools.disabled)
+        ),
         *(memory_tools(memory_manager) if memory_manager is not None else ()),
         *skill_tools,
     ]
@@ -872,15 +956,27 @@ def assemble_runtime(
         permissions=permissions,
     )
 
-    prepared = prepare_model_tools(session_state, [tool for tool in tools if tool.name not in settings.tools.disabled])
+    tools = [tool for tool in tools if tool.name not in settings.tools.disabled]
+    if result_schema is not None:
+        tools.append(result_tool(result_schema))
+    prepared = prepare_model_tools(session_state, tools)
+    # The general tools come first in both lists; build_agent_tools starts from assembled_base.
+    session_mcp = SessionMcpTools(
+        mcp_manager, session_state, base=assembled_base, tools=tools,
+        slot=sum(tool.name not in settings.tools.disabled for tool in active_base_tools),
+        disabled=settings.tools.disabled,
+    )
     role_instruction = get_role_instruction(config.mode)
     reply_language = {"en": "English", "zh-CN": "Simplified Chinese"}.get(settings.session.reply_language)
     if reply_language:
         role_instruction = f"{role_instruction}\nReply to the user in {reply_language} unless they request another language."
-    project_instructions = read_project_instructions(workspace_dir)
+    if single_run:
+        role_instruction = f"{role_instruction}\n{SINGLE_RUN_INSTRUCTION}"
+    project_instructions = services.read_instructions(workspace_dir)
     ensure_system_prompt(
         session_state, prepared, memory_manager,
         role_instruction=role_instruction, project_instructions=project_instructions,
+        permissions=assembly.permissions,
     )
     components = assemble_agent_components(
         session_state=session_state,
@@ -892,7 +988,6 @@ def assemble_runtime(
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_event.is_set,
         allow_background_tasks=True,
-        on_shell_task_done=lambda task_id: event_queue.put(("TASK_DONE", task_id)),
         lifecycle=lifecycle,
         execution_journal=None,
     )
@@ -904,7 +999,7 @@ def assemble_runtime(
         assembly,
         components=components,
         memory=memory_manager,
-        verifier=Verifier(),
+        verifier=Verifier() if result_schema is None else ResultVerifier(session_state),
         checkpoint_store=(
             None
             if config.no_session_persistence
@@ -917,8 +1012,10 @@ def assemble_runtime(
         expose_scheduling=True,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        read_instructions=services.read_instructions,
         request_log=request_log,
         summary_at=_summary_watermark(settings.llm),
+        tool_source=session_mcp,
     )
     bind_root_checkpoint(agent)
 
@@ -932,7 +1029,7 @@ def assemble_runtime(
 
     from ...infrastructure.runtime.sandbox import LocalSandboxControl
 
-    return WrightRuntime(
+    runtime = WrightRuntime(
         agent=agent,
         session_state=session_state,
         event_renderer=event_renderer,
@@ -943,6 +1040,7 @@ def assemble_runtime(
         agent_idle=agent_idle,
         lifecycle=lifecycle,
         mcp_manager=mcp_manager,
+        project_mcp=project_mcp,
         checkpoint_store=checkpoint_store,
         autonomy_store=autonomy_store,
         permissions=agent.executor.permissions,
@@ -963,6 +1061,11 @@ def assemble_runtime(
         settings=settings,
         model_choices=lambda: live_model_choices(project_root, settings.llm),
     )
+    if memory_manager is not None:
+        runtime.unsubscribe_reminders = services.job_scheduler.subscribe_notices(
+            lambda: memory_manager.poll_reminders(publisher)
+        )
+    return runtime
 
 
 def shutdown_runtime(rt: WrightRuntime) -> None:
@@ -972,7 +1075,18 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
         if rt.shutdown_complete.is_set():
             return
         rt.shutdown_complete.set()
+    memory = getattr(rt.agent, "memory", None)
+    if memory is not None:
+        try:
+            memory.flush_extraction(rt.session_state)
+        except Exception as exc:
+            logger.info("memory_shutdown_flush failure_type=%s", type(exc).__name__)
+    if rt.unsubscribe_reminders is not None:
+        rt.unsubscribe_reminders()
+        rt.unsubscribe_reminders = None
     rt.cancellation_event.set()
+    if rt.lifecycle is not None:
+        rt.lifecycle.close()
     if rt.interaction_broker is not None:
         rt.interaction_broker.close()
     cancelled_tasks = rt.runtime_resources.close()
@@ -993,16 +1107,17 @@ def shutdown_runtime(rt: WrightRuntime) -> None:
             rt.attachment_store.remove(record)
             del rt.session_state.attachments[attachment_id]
     if rt.agent.checkpoint_store is not None:
-        try:
-            rt.agent.checkpoint_store.save(rt.session_state)
-        except Exception as exc:
-            rt.event_renderer.on_checkpoint_error(str(exc))
+        rt.agent.last_checkpoint_error = None  # the last chance to save: tell again if it fails
+        rt.agent.checkpoint()
     if rt.services.loop_registry is not None:
         rt.services.loop_registry.close()
     if rt.owns_application_host and rt.application_host is not None:
         rt.application_host.close()
     if rt.services.agent_background is not None:
         rt.services.agent_background.shutdown(rt.session_state.control_plane)
+    if rt.agent.checkpoint_store is None and not rt.resumed:
+        # The session is not kept, so nobody can ask for these again.
+        discard_saved_results(session_temp(rt.session_state.session_id))
     # The durable store is owned by ApplicationHost.  A Web RuntimeManager can
     # deliberately retain that owner after this individual Session closes.
     if rt.application_host is None and rt.services.durable_store is not None:

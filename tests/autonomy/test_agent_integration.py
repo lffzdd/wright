@@ -17,6 +17,7 @@ from wright.application.execution.services import RuntimeServices
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.scheduling.scheduler import JobScheduler
 from wright.application.tool_execution.schedule import schedule_tools
+from wright.common.errors import coded
 from wright.domain.model.agent import AgentProfile
 from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session
@@ -117,6 +118,7 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
         if record.message.get("role") == "user"
     ]
 
+    (workspace / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
     run_id = _claim_run(store)
     launch = launch_job_run(
         run_id=run_id,
@@ -144,11 +146,35 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
     ]
     for content in root_user_contents:
         assert content not in durable_contents
+    assert "Use tabs." in durable_contents[0]
 
     run = store.get_run(run_id)
     assert run.status == "completed"
     assert run.result == "autonomous result"
     assert run.root_turn_id == f"durable:{run_id}"
+    background.shutdown(session.control_plane)
+    store.close()
+
+
+def test_a_durable_run_that_fails_for_a_common_reason_keeps_its_code(tmp_path):
+    class Unready(ScriptLLM):
+        model = "local/m"
+
+        def __call__(self, messages, **kwargs):
+            raise coded(RuntimeError("Set X"), "error.key_missing", model="local/m")
+            yield
+
+    workspace, store, session, scheduler, events, background, services = _runtime(tmp_path)
+    launch = launch_job_run(
+        run_id=_claim_run(store), execution=store, root_session=session, scheduler=scheduler, llm=Unready([]),
+        base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
+        background_runtime=background, services=services,
+    )
+    events.get(timeout=2)
+    record = session.control_plane.get(launch.task_id)
+    assert (record.status, record.error_code, record.error_params) == (
+        "failed", "error.key_missing", {"model": "local/m"},
+    )
     background.shutdown(session.control_plane)
     store.close()
 
@@ -162,14 +188,14 @@ def test_durable_run_does_not_block_root_user_input(tmp_path):
         execution=store,
         root_session=session,
         scheduler=scheduler,
-        llm=SlowLLM("autonomous result"),
+        llm=SlowLLM("autonomous result", delay=1.0),
         base_tools=[],
         permission_service=memory_permissions(PermissionSettings(), workspace),
         background_runtime=background,
         services=services,
     )
     assert launch is not None
-    assert time.monotonic() - started < 0.08
+    assert time.monotonic() - started < 1.0  # waiting for the reply would take at least its delay
 
     root_agent = create_agent(
         ScriptLLM(["user heard"]),
@@ -324,7 +350,7 @@ def test_durable_run_persists_history_and_child_side_effect_identity(tmp_path):
         execution_journal=root_journal,
         execution_journal_factory=lambda task_id, parent_id: root_journal.child(task_id, parent_id),
         profile=AgentProfile(
-            "durable", frozenset(tool.name for tool in tools), max_steps=6,
+            "durable", max_steps=6,
             allow_delegation=True,
         ),
     )

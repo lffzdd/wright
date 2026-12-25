@@ -107,6 +107,14 @@ when the provider is ready. The `llm.models` override still takes precedence.
 A session stores what was picked. The API only ever sees the name without
 the provider prefix.
 
+The reviewer of the `auto` permission mode uses `llm.review_model`. Without one it
+uses `ModelRouter.small_model` of the provider the session is on (the table
+`_SMALL_MODELS` in `catalog.py`), so the conversation goes to no new company and a
+ChatGPT sign-in is enough. A provider without an entry, or whose fetched list lacks
+the model, is reviewed by the session's own model, which is also tried when the
+small one fails. `composition/auto_review.py` makes both clients as copies of the
+session's client: usage ledger, prices and the monthly budget apply to them.
+
 ## Model lists
 
 A list is fetched:
@@ -147,6 +155,21 @@ provider reports one in a list row's `context_length`, `context_window`,
 list has none, so for Google the lister also reads `inputTokenLimit` from its
 own `/v1beta/models`. Reported windows are cached with the list and refreshed
 with it.
+
+Whether a model sees images (`ModelRoute.sees_images`) comes from the serving
+provider's list, then that provider's own table in the `models.dev` catalog,
+then the built-in table. A model of the same name at another provider says
+nothing, so the answer can be unknown. A model known to take text only gets a
+line of text where each picture was (`domain/model/llm/images.py`); the history
+keeps the picture for a later model. When the answer is unknown the pictures
+are sent, and if the provider refuses them because the model has no image
+input, the request goes out once more without them and the client remembers.
+
+Pictures go out through `infrastructure/storage/images.py`: upright, at most
+2576 pixels on the long side and 3.75 MB. Claude refuses a request with more
+than 20 images when one has a side above 3000, so a single large screenshot
+could otherwise block a long session for good. The stored original keeps its
+size.
 
 Pricing follows the same precedence: `llm.prices`, then prices reported by the
 serving provider (such as OpenRouter), then cached `models.dev` metadata, then
@@ -197,6 +220,30 @@ run, and a scheduled task's `transport` for that run; ChatGPT sign-in
 refuses anything but `responses`. A resumed conversation whose history holds
 Responses state stays on `responses`, and switching such a conversation to a
 model on a Chat endpoint is refused.
+
+## When a request fails
+
+`infrastructure/llm/attempts.py` is the only place that retries, for all three
+protocols; the SDKs' own retries are off. Each attempt runs on its own thread,
+so stopping works while the model is silent and while Wright waits to try
+again. A turn that is stopped leaves that thread to end with the next piece of
+data or at the idle timeout.
+
+| What happened | What Wright does |
+|---|---|
+| Connection, HTTP 408, 409, 429, 5xx, or the same errors inside a stream, before any output | up to 5 attempts, 1, 2, 4 and 8 seconds apart plus a little, or as long as `Retry-After` asks (up to 120 seconds) |
+| OpenAI or the ChatGPT sign-in does not confirm the first attempt (`response.created`) within 45 seconds; it normally takes 1 to 3 | asked again, then with the full `llm.idle_timeout` |
+| Silence for `llm.idle_timeout`, or an answer that is no model reply | one more attempt |
+| Used-up quota, refused key, bad certificate, any other 4xx, a longer `Retry-After` | fails at once |
+| The connection breaks after output started | the part is kept and the agent loop asks again, up to 3 unusable replies in a row |
+| The reply hits the output limit | the model is told to be shorter or to work in smaller steps, same limit of 3 |
+| The model or a content filter refuses | the turn ends |
+
+Every retry shows a notice with the cause and the wait. Tools run only from a
+complete reply, so no retry can run one twice. With `llm.monthly_budget` set, a
+request gets one attempt, because its cost is reserved once. The final error
+has a stable `error.*` code (`domain/model/llm/model_errors.py`), which every
+interface turns into its own language with the next step.
 
 ## HTTP API
 

@@ -1,6 +1,6 @@
 """Plainly read-only sandbox commands run without a prompt; anything else still asks."""
 
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -20,6 +20,20 @@ from wright.infrastructure.tools.command import execute_command_tool
     "grep -rn foo src 2>/dev/null | wc -l",
     "head -18 a.ts; tail -n 5 b.py",
     "cd web && ls src",
+    "git branch; git branch -a --sort=-committerdate; git branch --show-current; git remote -v",
+    "git diff --text -- a.py | sort -u -k2,3",
+    "echo hi",
+    "(cd src && ls -la); pwd",
+    "LC_ALL=C sort a.txt | time head -3",
+    "timeout 5 cat a.txt",
+    "for f in *.py; do printf '%s ' \"$f\"; wc -l < \"$f\"; done",
+    "node -v; git reflog -5; git reflog show main",
+    "which python3 && python3 --version; command -v node",
+    "for i in 1 2 3; do echo $i; sleep 1; done",
+    "for f in *.py; do head -3 \"$f\"; done",
+    "if [ -f a ]; then cat a; else ls; fi  # which",
+    "ls -la | awk '{print $1}' | sort | uniq -c",
+    "git stash list; git tag; git config --get user.name; git worktree list",
 ])
 def test_read_only_commands_run_without_asking(command):
     result = resolve(execute_command_tool, {"command": command})
@@ -39,6 +53,29 @@ def test_read_only_commands_run_without_asking(command):
     "git log --output=out",
     "git checkout main",
     "sort -o out f",
+    "git branch new",
+    "git branch -a new",
+    "git branch -D main",
+    "git branch --edit-description",
+    "git remote add evil https://example.com/x.git",
+    "echo hi > b",
+    "cat < a > b",
+    "git reflog expire --all", "git reflog delete HEAD@{1}",
+    "python3 -v",
+    "timeout 5 python3 a.py",
+    "GIT_EXTERNAL_DIFF=./x git diff",
+    "for PATH in ./bin; do cat a; done",
+    "uniq a b",
+    "xxd -r a b",
+    "awk '{print > \"out\"}' a",
+    "awk 'BEGIN{system(\"rm a\")}'",
+    "awk -f script a",
+    "cargo --version",                         # may run a toolchain the project names
+    "python3 -V a.py",
+    "git stash", "git stash drop", "git tag v1", "git tag -d v1", "git config user.name x", "git worktree add x",
+    "for x in -delete; do find . $x; done",    # the variable may be any option
+    "for x in a b; do rm $x; done",
+    "if true; then rm a; fi",
     "cat a > b",                               # redirection
     "cat $(evil)",
     "rg foo | xargs rm",
@@ -85,7 +122,7 @@ def test_host_mode_still_asks():
 
     result = AuthorizationWorkflow(PermissionPolicy(), execution_mode="host").resolve(
         ToolCall("shell", {"command": "ls"}, "call"), execute_command_tool, backend=Paths(),
-        scope=AccessScope(Path("/project")), identity=InvocationIdentity("session"),
+        scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"),
     )
 
     assert result.decision != "allow"
@@ -98,11 +135,23 @@ def test_host_mode_still_asks():
     ("sed", ("--in-place", "s/a/b/", "f"), False),
     ("find", ("-fprint", "out"), False),
     ("git", ("diff", "--ext-diff"), False),
-    ("python3", ("-V",), False),
+    # The same options in the other spellings the programs accept.
+    ("sort", ("-oout", "f"), False),
+    ("sort", ("-uo", "out", "f"), False),
+    ("sort", ("--outp=out", "f"), False),
+    ("sort", ("--compress-prog=./run", "f"), False),
+    ("tree", ("-ao", "out"), False),
+    ("tree", ("-R", "-H", ".", "-L", "1"), False),
+    ("file", ("-bC", "-m", "magic"), False),
+    ("git", ("log", "-p", "--ext-d"), False),
+    ("git", ("grep", "-nO./run", "x"), False),
+    ("git", ("grep", "--open=./run", "x"), False),
+    ("python3", ("-V",), True),
+    ("python3", ("a.py",), False),
     ("bash", ("-c", "ls"), False),
 ])
 def test_read_only_program_table(name, args, expected):
-    assert read_only_program(str(Path("/usr/bin") / name), args) is expected
+    assert read_only_program(str(PurePosixPath("/usr/bin") / name), args) is expected
 
 
 def test_turned_off_in_settings_every_command_asks_again():
@@ -116,3 +165,10 @@ def test_the_switch_must_be_a_boolean_and_defaults_on():
     with pytest.raises(TypeError):
         PermissionSettings.from_dict(data)
     assert PermissionSettings.from_dict({"version": 2}).read_only_commands is True
+
+
+def test_a_rule_does_not_answer_for_the_variable_of_a_loop():
+    settings = PermissionSettings(allow=[PermissionRule.parse("shell(git status*)")])
+    result = resolve(execute_command_tool, {"command": "for x in push; do git $x; done"}, settings=settings)
+
+    assert result.decision != "allow"

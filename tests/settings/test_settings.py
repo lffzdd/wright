@@ -39,15 +39,21 @@ _LEGACY = {
         "knowledge.rerank_model", "siliconflow/BAAI/bge-reranker-v2-m3", "siliconflow/BAAI/bge-reranker-v2-m3",
     ),
     "WRIGHT_SEARCH_PROVIDER": ("tools.web_search", "Brave", "brave"),
+    "WRIGHT_CHECK_EDITS": ("tools.check_edits", "0", False),
     "WRIGHT_TRUST_PROJECT_MCP": ("mcp.trust_project", "1", True),
     "WRIGHT_DEFAULT_EXECUTION": ("sandbox.default_execution", "host", "host"),
     "WRIGHT_SANDBOX_EGRESS": ("sandbox.egress", "legacy", "legacy"),
     "WRIGHT_HOOKS_CONFIG": ("hooks.config", "/opt/hooks.json", "/opt/hooks.json"),
     "WRIGHT_SANDBOX_NETWORK_POLICY": ("sandbox.network_policy", "deny", "deny"),
+    "WRIGHT_SANDBOX_PACKAGE_REGISTRIES": ("sandbox.package_registries", "false", False),
+    "WRIGHT_SANDBOX_LOCAL_SERVERS": ("sandbox.local_servers", "true", True),
+    "WRIGHT_SANDBOX_SHARED_TMP": ("sandbox.shared_tmp", "0", False),
+    "WRIGHT_SANDBOX_CACHE_LIMIT_GB": ("sandbox.cache_limit_gb", "5", 5),
     "WRIGHT_UI_SEND_KEY": ("ui.send_key", "mod", "mod"),
     "WRIGHT_UI_RESTORE_SESSION": ("ui.restore_session", "false", False),
     "WRIGHT_UI_NOTIFICATIONS": ("ui.notifications", "on", True),
     "WRIGHT_UI_APPROVAL_SOUND": ("ui.approval_sound", "on", True),
+    "WRIGHT_UI_TERMINAL_NOTIFICATIONS": ("ui.terminal_notifications", "bell", "bell"),
     "WRIGHT_UI_ACCENT": ("ui.accent", "teal", "teal"),
     "WRIGHT_UI_MESSAGE_SIZE": ("ui.message_size", "16", "16"),
     "WRIGHT_UI_MONO_FONT": ("ui.mono_font", "system", "system"),
@@ -59,6 +65,7 @@ _LEGACY = {
     "WRIGHT_LLM_MONTHLY_BUDGET": ("llm.monthly_budget", "50", 50),
     "WRIGHT_LLM_BUDGET_ALERT": ("llm.budget_alert", "0", False),
     "WRIGHT_LLM_OUTPUT_LIMIT": ("llm.output_limit", "4096", 4096),
+    "WRIGHT_LLM_IDLE_TIMEOUT": ("llm.idle_timeout", "600", 600),
     "WRIGHT_FAST_MODEL": ("llm.fast_model", "fast", "fast"),
     "WRIGHT_PLAN_MODEL": ("llm.plan_model", "plan", "plan"),
     "WRIGHT_FALLBACK_MODEL": ("llm.fallback_model", "backup", "backup"),
@@ -68,6 +75,12 @@ _LEGACY = {
     "WRIGHT_COMPACT_STRATEGY": ("llm.compact_strategy", "summary", "summary"),
     "WRIGHT_COMPACT_MODEL": ("llm.compact_model", "siliconflow/GLM-5.3", "siliconflow/GLM-5.3"),
     "WRIGHT_DISABLED_MODELS": ("llm.disabled_models", "openai/gpt-5", ("openai/gpt-5",)),
+    "WRIGHT_REVIEW_MODEL": ("llm.review_model", "small", "small"),
+    "WRIGHT_AUTO_MODE_ENVIRONMENT": ("auto_mode.environment", "github.com/acme", ("github.com/acme",)),
+    "WRIGHT_AUTO_MODE_ALLOW": ("auto_mode.allow", "deploy to staging", ("deploy to staging",)),
+    "WRIGHT_AUTO_MODE_BLOCK": ("auto_mode.block", "touch the billing service", ("touch the billing service",)),
+    "WRIGHT_AUTO_MODE_NEVER": ("auto_mode.never", "a, b", ("a", "b")),
+    "WRIGHT_AUTO_MODE_TIMEOUT": ("auto_mode.timeout", "20", 20),
     "WRIGHT_DISABLED_TOOLS": ("tools.disabled", "read,write", ("read", "write")),
     "WRIGHT_SHELL_TIMEOUT": ("tools.shell_timeout", "60", 60),
     "WRIGHT_SHELL_OUTPUT": ("tools.shell_output", "10000", "10000"),
@@ -222,7 +235,7 @@ def test_write_sets_and_removes_keys_atomically(tmp_path, clean_env):
     assert json.loads(user_settings_path().read_text()) == {
         "llm": {"models": ["a", "b"]}, "session": {"auto_title": False},
     }
-    assert stat.S_IMODE(os.stat(user_settings_path()).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(user_settings_path()).st_mode) == 0o600
     assert json.loads(project_settings_path(project).read_text()) == {"llm": {"model": "p"}}
 
     service.update("user", "session.auto_title", None)
@@ -421,3 +434,18 @@ def test_describe_hides_unset_internal_test_env_hook(tmp_path):
     ).describe()
     active_names = {row["name"] for row in active["environment"]}
     assert "WRIGHT_PERMISSION_INTERACTIVE" in active_names
+
+
+@pytest.mark.parametrize(("env", "open_"), [
+    ({}, True),
+    ({"WRIGHT_SANDBOX_NETWORK_POLICY": "deny"}, True),
+    ({"WRIGHT_SANDBOX_NETWORK_POLICY": "deny", "WRIGHT_SANDBOX_LOCAL_SERVERS": "0"}, False),
+    ({"WRIGHT_SANDBOX_LOCAL_SERVERS": "0"}, False),
+])
+def test_localhost_has_a_switch_of_its_own(tmp_path, clean_env, env, open_):
+    from wright.application.composition.settings import sandbox_local_servers
+
+    clean_env.setenv("WRIGHT_HOME", str(tmp_path))
+    for name, value in env.items():
+        clean_env.setenv(name, value)
+    assert sandbox_local_servers() is open_

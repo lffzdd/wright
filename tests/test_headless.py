@@ -15,6 +15,9 @@ def test_headless_entry_starts_and_stops_the_application_host(monkeypatch, tmp_p
         def start(self):
             calls.append("start")
 
+        def snapshot(self):
+            return SimpleNamespace(runs_jobs=True)
+
     runtime = SimpleNamespace(
         application_host=Host(),
         project_context=SimpleNamespace(execution_root=Path(tmp_path)),

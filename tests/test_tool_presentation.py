@@ -1,0 +1,147 @@
+"""How tool calls and their results read in the terminal."""
+
+from __future__ import annotations
+
+import io
+
+import pytest
+from rich.console import Console
+
+from wright.domain.model.tool import ToolCall, ToolResult
+from wright.infrastructure.tools.file.diff import edit_diff
+from wright.interfaces.cli.console_renderer import ConsoleRenderer
+from wright.interfaces.i18n import set_locale
+from wright.interfaces.rendering.tool import call_subject, outcome, shorten, shown_call
+from wright.interfaces.tui.format import _tool_body, _tool_title
+from wright.interfaces.tui.view_models import ToolView
+
+
+@pytest.fixture(autouse=True)
+def _english():
+    set_locale("en")
+
+
+def _console(name, arguments, result, *, call_id="c1", width=100) -> str:
+    renderer = ConsoleRenderer()
+    renderer._console = Console(file=io.StringIO(), width=width, color_system=None)
+    renderer.on_tool_result(ToolCall(name, arguments, call_id), result)
+    return renderer._console.file.getvalue().strip("\n")
+
+
+def _tui(name, arguments, result: ToolResult) -> tuple[str, str]:
+    view = ToolView(key="c1", name=name, arguments=arguments)
+    view.settle(result.to_dict())
+    console = Console(file=io.StringIO(), width=100, color_system=None)
+    console.print(_tool_body(view))
+    return _tool_title(view), console.file.getvalue()
+
+
+FILE = {"content": "     1\timport os\n     2\tprint(1)\n", "start_line": 1, "start_column": 1, "end_line": 2,
+        "next_start_line": None, "next_start_column": None, "truncated": False}
+
+
+def test_reading_a_file_says_how_much_and_keeps_the_text_out_of_the_console():
+    assert _console("read", {"file": "src/a.py"}, ToolResult.success(FILE)) == "✓ read · src/a.py · 2 lines"
+    title, body = _tui("read", {"file": "src/a.py"}, ToolResult.success(FILE))
+    assert title == "✓ read · src/a.py · 2 lines"
+    assert "import os" in body and "next_start_line" not in body
+
+
+@pytest.mark.parametrize(("name", "data", "summary", "detail"), [
+    ("read", {**FILE, "start_line": 40, "end_line": 60}, "lines 40–60", "import os"),
+    ("read", {**FILE, "unchanged": True}, "unchanged since last read", ""),
+    ("read", {"type": "image", "width": 40, "height": 30, "size": 1}, "40×30", ""),
+    ("grep", {"matches": [{"path": "a.py", "line": 3, "column": 1, "text": "  x = 1"}]}, "1 match", "a.py:3: x = 1"),
+    ("grep", {"matches": [], "note": "Nothing was found"}, "0 matches", "Nothing was found"),
+    ("glob", {"matches": [{"path": "a.py", "type": "file"}] * 2, "truncated": True}, "2+ paths", "a.py"),
+    ("ls", {"directory": ".", "entries": [{"name": "src", "type": "directory"}, {"name": "a.py", "type": "file"}]}, "2 entries", "src/"),
+    ("web_search", {"results": [{"title": "Docs", "url": "https://a.example", "snippet": "s"}]}, "1 result", "Docs  https://a.example"),
+    ("web_fetch", {"url": "https://a.example", "content": "page", "total_chars": 1200, "title": "Home"}, "Home", "page"),
+    ("code_lookup", {"symbols": ["1: class A"]}, "1 symbol", "1: class A"),
+    ("load_skill", {"skill_id": "review", "name": "Review", "body": "steps"}, "Review", "steps"),
+])
+def test_what_was_found_is_said_in_a_few_words(name, data, summary, detail):
+    shown = outcome(name, data)
+    assert shown.summary == summary and shown.quiet
+    assert detail in shown.detail.plain
+
+
+def test_a_command_shows_the_end_of_its_output():
+    output = "\n".join(f"line {number}" for number in range(40))
+    said = _console("shell", {"command": "make all"}, ToolResult.success({"returncode": 0, "output": output, "offset": 0, "cwd": "."}))
+    lines = said.split("\n")
+    assert lines[0] == "✓ shell · $ make all"
+    assert lines[1] == "    … 25 more lines" and lines[-1] == "    line 39"
+    assert "returncode" not in said and "line 24" not in said
+
+
+def test_a_failed_command_shows_its_output_and_the_reason():
+    said = _console("shell", {"command": "make"}, ToolResult.fail("Command exited with code 2", data={"returncode": 2, "output": "no rule\n"}))
+    assert said.split("\n")[0] == "✗ shell · $ make"
+    assert "no rule" in said and "code 2" in said
+
+
+def test_a_refused_call_shows_the_reason_and_no_internal_data():
+    refused = ToolResult.fail("Approval denied: deny", data={"permission": {"decision": "deny"}, "display_code": "permission.approval_denied"})
+    said = _console("shell", {"command": "make"}, refused)
+    assert said.split("\n")[0] == "✗ shell · $ make" and len(said.split("\n")) == 2
+    assert "permission" not in _tui("shell", {"command": "make"}, refused)[1]
+
+
+def test_the_persons_own_command_shows_everything():
+    output = "\n".join(f"line {number}" for number in range(40))
+    said = _console("shell", {"command": "ls"}, ToolResult.success({"returncode": 0, "output": output}), call_id="own_1")
+    assert "line 0\n" in said and "more lines" not in said
+
+
+def test_a_change_shows_its_size_and_names_the_file_once():
+    change = ToolResult.success({"message": "File updated", "new_errors": ["a.py:1: bad"]}, display=edit_diff("a\n", "b\n", "/tmp/a.py"))
+    said = _console("edit", {"file": "/tmp/a.py"}, change)
+    assert said.split("\n")[0] == "✓ edit · /tmp/a.py · +1 −1"
+    assert "-a" in said and "+b" in said and "a.py:1: bad" in said
+    assert "--- a" not in said and "+++" not in said
+
+
+def test_removed_and_added_lines_that_look_like_headers_stay():
+    change = outcome("edit", {}, edit_diff("-- old\n", "++ new\n", "a.sql"))
+    assert "--- old" in change.detail.plain and "+++ new" in change.detail.plain
+
+
+def test_a_plan_is_a_list():
+    steps = [{"title": "Look", "status": "completed", "note": ""}, {"title": "Fix", "status": "in_progress", "note": "now"}]
+    said = _console("update_plan", {}, ToolResult.success("Plan updated", display={"objective": "", "steps": steps}))
+    assert said.split("\n") == ["✓ update_plan · 1 of 2 done", "    ✓ Look", "    ▸ Fix (now)"]
+
+
+def test_unknown_results_are_named_values_without_the_empty_ones():
+    said = _console("mcp__x__status", {"id": "7"}, ToolResult.success({"state": "open", "owner": None, "tags": ["a", "b"], "nested": {"k": 1}}))
+    assert said.split("\n") == ["✓ mcp__x__status · 7", "    state: open", "    tags: a, b", '    nested: {"k": 1}']
+
+
+def test_text_from_a_tool_is_shown_as_it_is():
+    said = _console("mcp__x__read", {"id": "[/bold]"}, ToolResult.success({"content": "why [/x] [bold]it[/bold]"}))
+    assert "why [/x] [bold]it[/bold]" in said and "· [/bold]" in said
+
+
+def test_a_wrapped_call_shows_the_tool_it_runs():
+    assert shown_call("call_tool", {"name": "grep", "arguments": {"pattern": "x"}}) == ("grep", {"pattern": "x"})
+    said = _console("call_tool", {"name": "grep", "arguments": {"pattern": "x"}}, ToolResult.success({"matches": []}))
+    assert said == '✓ grep · "x" · 0 matches'
+
+
+@pytest.mark.parametrize(("arguments", "subject"), [
+    ({"file": "src/deep/down/a.py"}, "src/deep/down/a.py"),
+    ({"file": "/Users/me/project/src/a.py"}, "…/src/a.py"),
+    ({"file": "C:\\work\\project\\a.py"}, "…/project/a.py"),
+    ({"pattern": "TODO", "path": "src"}, '"TODO"'),
+    ({"command": "echo a\necho b"}, "$ echo a echo b"),
+    ({"depth": 3}, ""),
+])
+def test_the_subject_of_a_call(arguments, subject):
+    assert call_subject("tool", arguments) == subject
+
+
+def test_shortening_leaves_short_text_alone():
+    text = outcome("tool", "one\ntwo").detail
+    assert shorten(text, 2).plain == "one\ntwo"
+    assert shorten(text, 1).plain == "one\n… 1 more line"

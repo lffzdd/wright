@@ -38,6 +38,12 @@ sessions.
 | `llm.context_limits` | list of `model=tokens` | empty | `WRIGHT_CONTEXT_LIMITS` (comma-separated) | yes |
 | `llm.memory_model` | string | empty (uses `llm.model`) | `OPENAI_MEMORY_MODEL` | yes |
 | `llm.models` | list of strings | empty (presets of ready providers) | `WRIGHT_MODELS` (comma-separated) | no |
+| `llm.review_model` | string | empty (small model of the session's provider) | `WRIGHT_REVIEW_MODEL` | no |
+| `auto_mode.environment` | list of sentences | empty | `WRIGHT_AUTO_MODE_ENVIRONMENT` (comma-separated) | no |
+| `auto_mode.allow` | list of sentences | empty | `WRIGHT_AUTO_MODE_ALLOW` (comma-separated) | no |
+| `auto_mode.block` | list of sentences | empty | `WRIGHT_AUTO_MODE_BLOCK` (comma-separated) | no |
+| `auto_mode.never` | list of sentences | empty | `WRIGHT_AUTO_MODE_NEVER` (comma-separated) | no |
+| `auto_mode.timeout` | integer ≥ 5 (seconds) | 45 | `WRIGHT_AUTO_MODE_TIMEOUT` | no |
 | `llm.prices` | list of `model=input/output[/cache_read]` | empty | `WRIGHT_MODEL_PRICES` (comma-separated) | no |
 | `llm.model_list_refresh_hours` | integer ≥ 0 | 24 (0: only on Refresh) | `WRIGHT_MODEL_LIST_REFRESH_HOURS` | no |
 | `session.auto_title` | boolean | true | `WRIGHT_AUTO_TITLE` | no |
@@ -52,10 +58,15 @@ sessions.
 | `knowledge.embedding_model` | `provider/model` | empty (keyword search only) | `WRIGHT_KNOWLEDGE_EMBEDDING_MODEL` | no |
 | `knowledge.rerank_model` | `provider/model` | empty (keep the merged ranking) | `WRIGHT_KNOWLEDGE_RERANK_MODEL` | no |
 | `tools.web_search` | `auto` \| `tavily` \| `brave` \| `off` | `auto` (first provider with a key) | `WRIGHT_SEARCH_PROVIDER` | no |
+| `tools.check_edits` | boolean | true | `WRIGHT_CHECK_EDITS` | no |
 | `mcp.trust_project` | boolean | false | `WRIGHT_TRUST_PROJECT_MCP` | no |
 | `sandbox.default_execution` | `sandbox` \| `host` | `sandbox` | `WRIGHT_DEFAULT_EXECUTION` | no |
 | `sandbox.egress` | `proxy` \| `legacy` | `proxy` | `WRIGHT_SANDBOX_EGRESS` | no |
 | `sandbox.network_policy` | `deny\|ask\|allow` | `ask` | `WRIGHT_SANDBOX_NETWORK_POLICY` | no |
+| `sandbox.package_registries` | bool | `true` | `WRIGHT_SANDBOX_PACKAGE_REGISTRIES` | no |
+| `sandbox.local_servers` | bool | `true` | `WRIGHT_SANDBOX_LOCAL_SERVERS` | no |
+| `sandbox.shared_tmp` | bool | `true` | `WRIGHT_SANDBOX_SHARED_TMP` | no |
+| `sandbox.cache_limit_gb` | integer | `10` | `WRIGHT_SANDBOX_CACHE_LIMIT_GB` | no |
 | `hooks.config` | path | empty (no hooks) | `WRIGHT_HOOKS_CONFIG` | no |
 
 The schema lives in `domain/model/settings.py` (`SETTING_SPECS`); this table
@@ -73,7 +84,9 @@ environment accept `1/true/yes/on` and `0/false/no/off`.
 Web preferences in `settings.json` use the `ui` section. The user layer holds
 `send_key`, `restore_session`, `notifications`, `approval_sound`, `accent`,
 `message_size`, `mono_font`, `code_wrap`, `terminal_dock`, `reduce_motion` and `shortcuts`.
-See `.env.example` for their environment overrides. User-only
+See `.env.example` for their environment overrides. `ui.terminal_notifications`
+(`auto`, `bell` or `off`) is for the CLI and TUI: how they call you when a turn ends or waits
+for you while the terminal is not in view. User-only
 `session.reply_language` selects automatic, English or Simplified Chinese.
 
 `llm.output_limit` sets a per-request output ceiling (zero uses the provider
@@ -84,9 +97,15 @@ estimates. When the cap is active, a request pauses if Wright cannot establish
 its maximum cost. This currently includes the Anthropic Messages transport,
 whose cache write prices are outside the available bound.
 
+`llm.idle_timeout` is how many seconds a model connection may stay silent
+(300 by default). It is not a limit on the whole reply: any data, a keep-alive
+included, starts it again.
+
 Model role settings `llm.fast_model`, `llm.plan_model` and `llm.fallback_model` are
 optional named models. Use `llm.disabled_models` for provider-qualified
-exclusions. `llm.reasoning_effort` applies to supported OpenAI model families.
+exclusions. `llm.reasoning_effort` applies to OpenAI's GPT-5 and later and to its o series;
+other models ignore it. A conversation can choose its own effort (`/effort`, or the Web model menu), which is
+saved in the session and wins over the setting.
 `llm.auto_compact` turns automatic compaction on or off; `llm.compact_strategy`
 picks how it works and `llm.compact_threshold` (a share of the context window) says
 when it starts.
@@ -101,7 +120,20 @@ when it starts.
 `llm.compact_model` names the model that writes summaries, for automatic
 compaction and for `/compact [instructions]`; empty uses the session's model. A
 summary that fails leaves the conversation as it was.
-`tools.disabled` excludes named built-ins from new sessions, `tools.shell_timeout`
+The user's messages, loaded skills and the names of changed files and running work are
+kept next to the summary word for word, up to fixed sizes (see
+[native-tool-calling.md](native-tool-calling.md)).
+
+With automatic compaction on, a request the provider refuses as too long is shortened
+and sent again, at most twice. If the refusal names the limit, Wright uses that figure
+until another model is selected. With it off, the turn fails and says so.
+
+`llm.review_model` and `auto_mode.*` steer the reviewer of the `auto` permission
+mode (see [permissions.md](permissions.md#自动审查模式auto)). They are read again for every review, so
+a change counts at once. All of them are user-only: a repository must not choose
+who reviews its commands or what is let through. A damaged `auto_mode.block` or
+`auto_mode.never` is an error instead of an empty list.
+`tools.disabled` excludes named built-ins from new sessions and their subagents, `tools.shell_timeout`
 caps command lifetime, and `tools.shell_output` caps retained output.
 
 The About section supports selected configuration categories. Bundles exclude
@@ -238,8 +270,9 @@ all of them.
   [permissions.md](permissions.md#在设置页修改默认值). Loosening values ask first.
 - Tools edits the search provider and its keys, the MCP servers in
   `~/.wright/mcp.json` and the project's `.wright/mcp.json`, the skill
-  switches (`skills.disabled`) and the hooks file, whose hooks are listed
-  read-only.
+  switches (`skills.disabled`) and the hooks file. The page lists its hooks
+  and their recent runs, checks the file and opens it in the editor, but never
+  writes it; see [lifecycle-hooks-and-traces.md](lifecycle-hooks-and-traces.md#在设置页查看).
 - API key fields are write-only: set, replace or remove.
 - Advanced lists the configuration files with a read-only view (API key
   values masked), a button that opens the file in the desktop's editor, and
@@ -279,18 +312,21 @@ only) and `/api/v1/workspaces/{id}` (with that project):
 | `POST /settings/permissions/rules` | `{"effect": "deny" \| "ask", "scope", "text"}` adds a rule |
 | `DELETE /settings/permissions/rules/{scope}/{id}` | removes a rule; built-in rules are refused |
 | `GET /settings/skills`, `PUT /settings/skills/{id}` | skill switches without a session |
-| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
+| `GET /settings/mcp`, `PUT /settings/mcp/{name}`, `PUT /settings/mcp/{scope}/{name}/enabled`, `PUT /settings/mcp/{name}/trust`, `DELETE /settings/mcp/{scope}/{name}` | MCP servers; `env` and `headers` values are write-only, a `null` value keeps the stored one, and `enabled: false` skips the server when new sessions start |
 | `GET /settings/usage` | monthly cost, input/output tokens, session count and average duration, 14-day daily totals, previous-month comparison, and month-end pace forecast |
 | `GET /settings/knowledge/status` | the `knowledge.paths` entries as resolved, how many documents and chunks the index holds, each file's state (indexed, or skipped and why), and whether search is hybrid |
 | `POST /settings/knowledge/rebuild` | drop the index and build it again; may call the embedding API |
 | `POST /settings/knowledge/search` | a trial search (`query`, `top_k` 1–10) returning the hits, the mode and any fallback note |
 | `GET /settings/memory/summary` | read-only counts of active/quarantined facts, episodes and open commitments, plus the memory storage directory |
 | `GET /settings/files/{key}` | one of Wright's configuration files, read-only and at most 256 KB; `key` is `settings`, `permissions`, `keys`, `mcp`, or with a project `project_settings`, `project_permissions`, `project_mcp`. The `.env` behind `keys` comes back with every value masked |
+| `GET /settings/hooks/runs` | the last 30 hook runs in this project, read from the end of its newest traces, with secrets masked; empty without a project |
 | `POST /settings/files/{key}/open` | opens that file in the desktop's default text editor (`open -t`, `xdg-open`, the Windows file association), or its nearest folder when the file does not exist yet. Only these names are accepted, never a path |
 
 User-only routes: `GET /api/v1/settings/secrets`, `PUT` or `DELETE
 /api/v1/settings/secrets/{name}` (`{"value": ...}`), `GET
-/api/v1/settings/hooks`, which parses the file `hooks.config` names,
+/api/v1/settings/hooks`, which parses the hooks file in effect (`--hooks-config`,
+else `hooks.config`), `POST /api/v1/settings/hooks/open`, which opens that file in
+the desktop's text editor and takes no path,
 `POST /api/v1/settings/chatgpt/login` (opens the system browser; the
 callback is `GET /auth/callback` on this process), and `DELETE
 /api/v1/settings/chatgpt`. Those ChatGPT routes never return tokens.

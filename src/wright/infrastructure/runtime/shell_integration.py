@@ -10,10 +10,11 @@ mark ignore it. Other shells start as plain login shells, without marks.
 from __future__ import annotations
 
 import os
-import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ...core.temp_files import private_directory
 
 # zsh reads every startup file from $ZDOTDIR. Ours point it at the person's own
 # directory while their file runs, note where it points afterwards (their
@@ -97,7 +98,7 @@ class ShellIntegration:
     def _files(self) -> Path:
         with self._lock:
             if self._root is None or not self._root.is_dir():
-                root = Path(tempfile.mkdtemp(prefix="wright-shell-"))
+                root = private_directory("wright-shell-")
                 for folder, files in (("zsh", _zsh_files()), ("bash", {"init.bash": _BASH_INIT})):
                     (root / folder).mkdir()
                     for file_name, text in files.items():

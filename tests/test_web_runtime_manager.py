@@ -2,17 +2,22 @@ import argparse
 import queue
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tests.model_helpers import use_local_provider
+from wright.application.lifecycle import LifecycleManager
 from wright.application.session_runtime.live_resources import RuntimeResources
 from wright.application.session_runtime.publisher import EventPublisher
+from wright.application.workspace import timeline as timeline_module
 from wright.domain.model.llm import UsageRecord
+from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.tool import ArtifactRef, ToolCall, ToolResult
 from wright.domain.model.workspace.project import ProjectContext
+from wright.interfaces import session_handle as handle_module
 from wright.interfaces.interaction import InteractionBroker
 from wright.interfaces.web import runtime_manager as runtime_module
 from wright.interfaces.web.runtime_manager import (
@@ -60,10 +65,63 @@ def _fake_runtime(session_id, root):
     )
 
 
+def test_a_snapshot_during_a_permission_change_does_not_deadlock(monkeypatch, tmp_path):
+    """Both need the session lock and the publisher lock, so the order must agree."""
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
+    runtime = _fake_runtime("lock-order", tmp_path)
+    session = Session.create("goal", tmp_path, session_id="lock-order")
+    runtime.session_state = session
+    runtime.agent_idle.set()
+    changing, snapshotting = threading.Event(), threading.Event()
+
+    def set_modes(state, **_modes):
+        # The snapshot starts while this thread holds the session lock.
+        changing.set()
+        assert snapshotting.wait(timeout=5)
+        time.sleep(0.3)
+        runtime.publisher.publish("session.policy_updated", {"session_id": state.session_id})
+
+    runtime.permissions = SimpleNamespace(set_modes=set_modes, policy_updated=None)
+    handle = SessionHandle(runtime)
+
+    def snapshot():
+        assert changing.wait(timeout=5)
+        snapshotting.set()
+        handle.snapshot()
+
+    workers = [
+        threading.Thread(target=handle.service.set_execution_policy, kwargs={"permission_mode": "acceptEdits"}, daemon=True),
+        threading.Thread(target=snapshot, daemon=True),
+    ]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=5)
+    assert not [worker for worker in workers if worker.is_alive()]
+    handle.service.close(wait_timeout=5)
+
+
+def test_a_snapshot_without_the_transcript_does_not_build_it(monkeypatch, tmp_path):
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
+    runtime = _fake_runtime("panels", tmp_path)
+    runtime.session_state = Session.create("goal", tmp_path, session_id="panels")
+    handle = SessionHandle(runtime)
+    whole = handle.snapshot()
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("the conversation was projected")
+
+    monkeypatch.setattr(handle_module, "project_history", unexpected)
+    monkeypatch.setattr(timeline_module, "project_timeline", unexpected)
+    panels = handle.snapshot(transcript=False)
+    assert whole.keys() - panels.keys() == {"history", "timeline", "active_turn"}
+    assert panels["last_seq"] == whole["last_seq"]
+
+
 def test_snapshot_uses_live_response_projection_after_event_ring_eviction(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("live-snapshot", tmp_path)
     session = Session.create("active goal", tmp_path, session_id="live-snapshot")
     session.begin_user_turn("active goal")
@@ -106,7 +164,7 @@ def test_snapshot_uses_live_response_projection_after_event_ring_eviction(
 def test_history_projects_run_owned_artifacts_after_event_cache_eviction(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("artifact-history", tmp_path)
     session = Session.create("goal", tmp_path, session_id="artifact-history")
     session.begin_user_turn("deliver a report")
@@ -161,8 +219,8 @@ def test_separate_session_workers_execute_in_parallel(monkeypatch, tmp_path):
         rt.agent_idle.set()
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     first = SessionHandle(_fake_runtime("first", tmp_path))
     second = SessionHandle(_fake_runtime("second", tmp_path))
 
@@ -187,8 +245,8 @@ def test_one_session_processes_submitted_turns_fifo(monkeypatch, tmp_path):
             done.set()
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("fifo", tmp_path))
 
     handle.submit("first", "command-one")
@@ -202,7 +260,7 @@ def test_one_session_processes_submitted_turns_fifo(monkeypatch, tmp_path):
 def test_manager_rejects_capacity_and_duplicate_resume_without_blocking_idle_local(tmp_path):
     args = argparse.Namespace()
     manager = RuntimeManager(tmp_path, capacity=1, base_args=args)
-    manager.directory._sessions["active"] = SimpleNamespace()
+    manager.directory._sessions["active"] = SimpleNamespace(session_id="active", attached=False, service=None)
 
     with pytest.raises(RuntimeManagerError, match="busy"):
         manager.create(environment="local")
@@ -212,7 +270,7 @@ def test_manager_rejects_capacity_and_duplicate_resume_without_blocking_idle_loc
 
 
 def test_duplicate_command_is_idempotent(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("dedupe", tmp_path))
 
     first = handle.submit("run", "same-command")
@@ -240,8 +298,8 @@ def test_cancel_rejects_queued_turn_before_it_starts(monkeypatch, tmp_path):
             release_first.wait(timeout=2)
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("cancel-queue", tmp_path))
     handle.submit("first", "command-one")
     assert first_started.wait(timeout=1)
@@ -277,8 +335,8 @@ def test_cancel_queued_removes_only_target_instruction(monkeypatch, tmp_path):
             release_first.wait(timeout=2)
         return False
 
-    monkeypatch.setattr(runtime_module, "process_session_event", process)
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "process_session_event", process)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     handle = SessionHandle(_fake_runtime("cancel-one", tmp_path))
     handle.submit("first", "command-one")
     assert first_started.wait(timeout=1)
@@ -300,7 +358,7 @@ def test_cancel_queued_removes_only_target_instruction(monkeypatch, tmp_path):
 
 
 def _handle_with_model(monkeypatch, tmp_path, *, model="first", idle=True, store=None):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("model-session", tmp_path)
     llm = SimpleNamespace(model=model)
     runtime.llm = llm
@@ -348,6 +406,40 @@ def test_set_model_rolls_back_on_checkpoint_failure(monkeypatch, tmp_path):
     assert llm.model == "first"
     assert handle.runtime.session_state.model_name == "first"
     handle.close()
+
+
+def test_effort_is_kept_with_the_session_and_used_by_its_models(monkeypatch, tmp_path):
+    saved = []
+    store = SimpleNamespace(save=lambda state: saved.append(state.reasoning_effort))
+    handle, llm = _handle_with_model(monkeypatch, tmp_path, model="openai/gpt-6-luna", store=store)
+    llm.plan_client = SimpleNamespace(reasoning_effort="default")
+    summary = handle.set_effort(" High ")
+    assert (summary["reasoning_effort"], summary["takes_effort"]) == ("high", True)
+    assert llm.reasoning_effort == llm.plan_client.reasoning_effort == "high"
+    assert saved == ["high"]
+    with pytest.raises(RuntimeManagerError, match="must be one of"):
+        handle.set_effort("extreme")
+    handle.set_model("deepseek-chat")
+    assert handle.summary()["takes_effort"] is False
+    changed = [event.payload for event in handle.publisher.retained_events() if event.type == "session.status_changed"]
+    assert {"session_id": handle.session_id, "reasoning_effort": "high"} in changed
+    handle.close()
+
+
+def test_a_refused_effort_changes_nothing(monkeypatch, tmp_path):
+    def boom(_state):
+        raise RuntimeError("disk full")
+
+    handle, llm = _handle_with_model(monkeypatch, tmp_path, store=SimpleNamespace(save=boom))
+    with pytest.raises(RuntimeManagerError, match="disk full"):
+        handle.set_effort("high")
+    assert handle.runtime.session_state.reasoning_effort is None
+    assert not hasattr(llm, "reasoning_effort")
+    handle.close()
+    running, _llm = _handle_with_model(monkeypatch, tmp_path, idle=False)
+    with pytest.raises(RuntimeManagerError, match="while turn is running"):
+        running.set_effort("high")
+    running.close()
 
 
 def test_manager_set_model_missing_session_is_404(tmp_path):
@@ -426,7 +518,6 @@ def test_project_offers_catalog_presets_of_providers_with_a_key(monkeypatch, tmp
 def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monkeypatch, tmp_path):
     from tests.responses import response
     from wright.application.composition import runtime as assembly
-    from wright.domain.model.scheduling import TriggerSpec
 
     class Model:
         model = "offline"
@@ -443,9 +534,9 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
-    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr("wright.application.composition.project_mcp.load_mcp_configs", lambda *_args, **_options: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
-    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None))
+    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"))
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     manager = RuntimeManager(workspace, base_args=argparse.Namespace())
@@ -462,7 +553,7 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
         second_id = second.runtime.session_state.session_id
         assert second.runtime.application_host is host
         assert second.runtime.autonomy_store.session_id == second_id
-        assert second.runtime.autonomy_store.list_jobs().records == ()
+        assert [job.id for job in second.runtime.autonomy_store.list_jobs().records] == [auto.id]
         assert first_store.get_job(auto.id).session_id == first_id
         second_store = second.runtime.autonomy_store
         manager.close(second_id)
@@ -477,7 +568,7 @@ def test_closed_local_session_can_be_replaced_without_losing_its_schedules(monke
 
 
 def test_reasoning_snapshot_preserves_order_without_duplicating_committed_steps(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime_module, "shutdown_runtime", lambda runtime: None)
+    monkeypatch.setattr(handle_module, "shutdown_runtime", lambda runtime: None)
     runtime = _fake_runtime("reasoning-order", tmp_path)
     session = Session.create("repeat", tmp_path, session_id="reasoning-order")
     session.begin_user_turn("repeat")
@@ -553,6 +644,10 @@ def offline_manager(monkeypatch, tmp_path):
         context_limit = 128_000
 
         def __call__(self, *_args, **_kwargs):
+            if _kwargs.get("response_format") == {"type": "json_object"}:
+                calls.append("extraction")
+                yield response(content='{"declined":[],"facts":[]}')
+                return
             calls.append("model")
             yield response(content="offline response")
 
@@ -563,9 +658,9 @@ def offline_manager(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
-    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr("wright.application.composition.project_mcp.load_mcp_configs", lambda *_args, **_options: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
-    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None))
+    monkeypatch.setattr(assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"))
     root = tmp_path / "project"
     root.mkdir()
     manager = RuntimeManager(root, capacity=1, base_args=argparse.Namespace())
@@ -593,7 +688,7 @@ def test_history_resumes_same_conversation_and_only_executes_after_send(offline_
     manager.close(session_id)
     preview = manager.preview(session_id)
     assert preview["session"]["active"] is False
-    assert calls == ["model"]
+    assert calls == ["model", "extraction"]  # Closing flushes the outstanding turn.
     # The saved request breakdown must reach the read-only preview, or the
     # Context panel reports the session as having no statistics.
     saved_breakdown = dict(preview["context_breakdown"])
@@ -609,12 +704,12 @@ def test_history_resumes_same_conversation_and_only_executes_after_send(offline_
     assert restored.runtime.session_state.authorization.permission_mode == original_state.authorization.permission_mode
     assert "remember this context" in str(restored.snapshot()["timeline"])
     assert "offline response" in str(restored.snapshot()["timeline"])
-    assert calls == ["model"]  # Opening is never an implicit model turn.
+    assert calls == ["model", "extraction"]  # Opening is never an implicit model turn.
 
     restored.submit("continue this conversation", "second-command")
     restored.submit("continue this conversation", "second-command")
     _wait_completed(restored, "second-command")
-    assert calls == ["model", "model"]
+    assert calls == ["model", "extraction", "model"]
     assert {row["session_id"] for row in manager.list_sessions()} == {session_id}
 
 
@@ -642,6 +737,37 @@ def test_repeated_and_concurrent_web_resume_reuses_one_live_session_at_capacity(
     assert len(manager.directory._sessions) == 1
     assert not first.closed
     assert calls == []
+
+
+def test_images_of_a_session_that_is_only_looked_at(offline_manager, tmp_path):
+    from tests.test_attachments import _png_bytes
+    from wright.core.paths import artifact_dir
+    from wright.domain.model.session import ToolExecutionRecord
+    from wright.infrastructure.storage.artifacts import ArtifactStore
+
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    session_id, session = handle.session_id, handle.runtime.session_state
+    pasted = handle.upload_attachment("mine.png", _png_bytes())["id"]
+    handle.submit("look at this", "look", [pasted])
+    _wait_completed(handle, "look")
+    ref = ArtifactStore(artifact_dir(manager.project_root)).register_bytes(
+        _png_bytes(), name="shot.png", media_type="image/png", run_id="r", call_id="c")
+    session.tool_executions["c"] = ToolExecutionRecord(
+        ToolCall("read", {}, "c"), ToolResult.success({}, artifacts=(ref,)), 1, "succeeded")
+    manager.directory.checkpoints.save(session)
+    manager.close(session_id)
+
+    shot = manager.session_file(session_id, "artifact_file", ref.id)
+    assert Path(shot["path"]).read_bytes() == _png_bytes() and shot["filename"] == "shot.png"
+    assert Path(manager.session_file(session_id, "attachment_file", pasted)["path"]).is_file()
+    assert manager.session_file(session_id, "attachment_thumbnail", pasted)["media_type"] == "image/webp"
+    # Looking opens nothing, and a file is only found in the session it belongs to.
+    assert manager.directory.active(session_id) is None
+    for wanted in ((session_id, "artifact_file", "artifact_other"), ("nobody", "artifact_file", ref.id)):
+        with pytest.raises(RuntimeManagerError) as error:
+            manager.session_file(*wanted)
+        assert error.value.status_code == 404
 
 
 def test_all_project_history_has_stable_owners_and_explicit_actions_ignore_ui_selection(offline_manager, tmp_path):
@@ -762,9 +888,27 @@ def test_rewind_resends_the_original_message_after_dropping_its_turn(offline_man
     assert calls == ["model"] * 3
     state = handle.runtime.session_state
     assert [run.goal for run in state.runs.values()] == ["first", "second"]
+    assert set(state.semantic_extract_receipts) == set(state.runs)
     # The rewound history is what a resumed session sees.
     manager.close(handle.session_id)
     assert _texts(manager.create(resume=handle.session_id)) == _texts(handle)
+
+
+def test_rewind_discards_the_memory_of_the_dropped_turns(offline_manager, monkeypatch):
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    for index, text in enumerate(["first", "second", "third"], 1):
+        handle.submit(text, f"c{index}")
+        _wait_completed(handle, f"c{index}")
+    state = handle.runtime.session_state
+    dropped = [run.root_run_id or run.run_id for run in list(state.runs.values())[1:]]
+    seen = []
+    monkeypatch.setattr(handle.runtime.agent.memory, "discard_turns", lambda _state, roots: seen.append(sorted(roots)))
+
+    handle.rewind(_user_ids(handle)[1], "c4")
+    _wait_completed(handle, "c4")
+
+    assert seen == [sorted(dropped)]
 
 
 def test_rewind_can_replace_the_message_text(offline_manager):
@@ -777,6 +921,57 @@ def test_rewind_can_replace_the_message_text(offline_manager):
     _wait_completed(handle, "c2")
 
     assert _texts(handle) == ["first, edited", "offline response"]
+
+
+def test_rewind_restores_files_only_when_asked_and_refuses_a_stale_list(offline_manager, monkeypatch):
+    from tests.responses import response
+    from wright.application.composition import runtime as assembly
+
+    class Writer:
+        """Writes a.txt once per turn, then answers."""
+
+        model, transport_name, context_limit, count = "offline", "chat", 128_000, 0
+
+        def __call__(self, messages, **kwargs):
+            if kwargs.get("response_format") == {"type": "json_object"}:
+                yield response(content='{"declined":[],"facts":[]}')
+            elif messages[-1]["role"] == "tool":
+                yield response(content="done")
+            else:
+                Writer.count += 1
+                yield response(calls=[{"id": f"call_{Writer.count}", "name": "write", "arguments": {
+                    "file": "a.txt", "content": f"turn {Writer.count}\n"}}])
+
+    monkeypatch.setattr(assembly, "LLMClient", lambda **_: Writer())
+    manager, _calls = offline_manager
+    handle = manager.create(environment="local")
+    handle.service.set_execution_policy(permission_mode="acceptEdits")
+    path = handle.runtime.project_context.execution_root / "a.txt"
+    for index in (1, 2):
+        handle.submit(f"go {index}", f"c{index}")
+        _wait_completed(handle, f"c{index}")
+    assert path.read_text() == "turn 2\n"
+
+    second = _user_ids(handle)[1]
+    plan = handle.rewind_files(second)
+    assert plan["files"] == [{"path": "a.txt", "action": "restore", "reason": ""}]
+    seen = []
+    submit = handle.service.submit
+    monkeypatch.setattr(handle.service, "submit", lambda *a, **k: (seen.append(path.read_text()), submit(*a, **k))[1])
+    path.write_text("by hand\n")
+    with pytest.raises(RuntimeManagerError, match="changed since"):
+        handle.rewind(second, "c3", files_revision=plan["revision"])
+    assert _user_ids(handle)[1] == second and path.read_text() == "by hand\n"
+    path.write_text("turn 2\n")
+
+    handle.rewind(second, "c4", files_revision=plan["revision"])
+    _wait_completed(handle, "c4")
+    path.write_text("later\n")
+    handle.rewind(_user_ids(handle)[1], "c5")
+    _wait_completed(handle, "c5")
+
+    # Before each resend: restored the first time, left alone the second.
+    assert seen == ["turn 1\n", "later\n"]
 
 
 def test_rewind_rejects_unknown_messages_and_empty_edits(offline_manager):
@@ -811,7 +1006,9 @@ def test_fork_opens_a_new_session_with_history_up_to_the_chosen_turn(offline_man
     fork.submit("branch", "c3")
     _wait_completed(fork, "c3")
     assert _texts(fork) == ["first", "offline response", "branch", "offline response"]
-    assert calls == ["model"] * 3
+    # Capacity eviction closes the source and extracts both turns once.
+    assert calls == ["model", "model", "extraction", "model"]
+    assert len(fork.runtime.session_state.semantic_extract_receipts) == 1
     original = manager.preview(source_id)
     assert [item["text"] for item in original["timeline"] if item["kind"] == "text"] == [
         "first", "offline response", "second", "offline response",
@@ -849,6 +1046,10 @@ def test_archived_session_leaves_the_list_and_can_be_restored(offline_manager):
     manager, _calls = offline_manager
     session = manager.create(environment="local")
     session_id = session.session_id
+    # A schedule of the project keeps its host busy, which is no reason to keep the session.
+    session.runtime.autonomy_store.create_job(
+        name="hourly", prompt="work", trigger=TriggerSpec(type="interval", every_seconds=3600),
+    )
     manager.close(session_id)
 
     manager.archive(session_id)
@@ -1018,3 +1219,35 @@ def test_new_session_without_a_choice_starts_on_the_cli_model(tmp_path):
 
     # The composer shows project()["default_model"]; an unpicked session must start on it.
     assert seen == [manager.project()["default_model"], "picked"]
+
+
+def test_the_console_lists_and_selects_the_project_it_starts_in(offline_manager, tmp_path):
+    """Only the very first console did so: a directory used with -p alone answered 404 for its files and skills."""
+    from wright.application.workspace.catalog import WorkspaceCatalog
+    from wright.core.paths import project_id
+
+    manager, _ = offline_manager
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    WorkspaceCatalog().open(earlier)
+    launched = project_id(manager.project_root)
+
+    listed = manager.workspaces()
+    assert listed["selected_project_id"] == launched
+    assert {item["project_id"] for item in listed["projects"]} == {launched, project_id(earlier)}
+
+    # What the person changes afterwards stays, and the running project keeps answering.
+    manager.select_workspace(project_id(earlier))
+    manager.unregister_workspace(launched)
+    assert [item["project_id"] for item in manager.workspaces()["projects"]] == [project_id(earlier)]
+    assert manager.project_root_for(launched) == manager.project_root
+
+
+def test_an_unlisted_project_is_explained_by_its_code(offline_manager):
+    from wright.interfaces.web.errors import error_detail
+
+    manager, _ = offline_manager
+    with pytest.raises(RuntimeManagerError) as error:
+        manager.project_root_for("nowhere")
+    assert error.value.status_code == 404
+    assert error_detail(error.value)["code"] == "error.project_unlisted"

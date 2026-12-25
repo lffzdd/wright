@@ -22,11 +22,13 @@ from .file import (
     glob_tool,
     grep_tool,
     list_directory_tool,
+    notebook_edit_tool,
     read_file_tool,
     write_file_tool,
 )
 from .human_input import ask_user, ask_user_tool
 from .plan_tools import plan_tools
+from .publish_tools import create_pull_request_tool, git_push_tool, publish_tools
 from .web_fetch import web_fetch_tool
 from .web_tools import http_request_tool
 
@@ -41,6 +43,7 @@ tools = [
     read_file_tool,
     write_file_tool,
     edit_file_tool,
+    notebook_edit_tool,
     execute_command_tool,
     *plan_tools,
     web_fetch_tool,
@@ -51,12 +54,14 @@ __all__ = [
     "ask_user",
     "ask_user_tool",
     "command",
+    "create_pull_request_tool",
     "describe_execute_command_access",
     "edit_file_tool",
     "execute_command",
     "execute_command_tool",
     "file",
     "file_tools",
+    "git_push_tool",
     "glob_tool",
     "grep_tool",
     "http_request_tool",
@@ -66,7 +71,9 @@ __all__ = [
     "list_directory_tool",
     "loop_tools",
     "mcp_client",
+    "notebook_edit_tool",
     "plan_tools",
+    "publish_tools",
     "read_file_tool",
     "skill_tools",
     "tools",

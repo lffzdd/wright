@@ -1,5 +1,6 @@
 import pytest
 
+from wright.application.agent import DEFAULT_CHILD_MAX_STEPS
 from wright.domain.model.agent.control import (
     AgentControlConfig,
     AgentControlError,
@@ -58,6 +59,26 @@ def test_step_budget_is_reserved_across_concurrent_siblings_and_unused_is_releas
     plane.finish_task(first.id, status="completed", steps_used=1)
     third = _begin(plane, task="released", steps=2)
     assert third.step_budget == 1
+
+
+def test_every_concurrent_child_gets_its_full_default_step_budget():
+    plane = AgentControlPlane()
+    for _ in range(plane.config.max_concurrent_tasks):
+        assert _begin(plane, steps=DEFAULT_CHILD_MAX_STEPS).step_budget == DEFAULT_CHILD_MAX_STEPS
+
+
+def test_a_session_saved_under_the_old_step_fuse_gets_the_current_one():
+    saved = AgentControlPlane(AgentControlConfig(max_steps_per_turn=120)).snapshot()
+    restored = AgentControlPlane.from_snapshot(saved)
+    assert restored.config.max_steps_per_turn == AgentControlConfig().max_steps_per_turn
+
+
+def test_steps_are_counted_while_a_child_runs_and_never_pass_its_budget():
+    plane = AgentControlPlane()
+    task = _begin(plane, steps=3)
+    for steps, shown in [(1, 1), (2, 2), (9, 3)]:
+        plane.add_usage(task.id, 1, 1, 2, steps_used=steps)
+        assert plane.get(task.id).steps_used == shown
 
 
 def test_token_budget_cancels_the_whole_turn_and_propagates_to_descendants():

@@ -11,19 +11,26 @@ import hashlib
 import os
 from pathlib import Path
 
+from .true_paths import resolved
+
 
 def wright_home() -> Path:
     override = os.environ.get("WRIGHT_HOME", "").strip()
     if override:
-        return Path(override).expanduser().resolve()
-    return (Path.home() / ".wright").expanduser().resolve()
+        return resolved(override)
+    return resolved(Path.home() / ".wright")
+
+
+def user_instructions_path() -> Path:
+    """The user's instructions for every project, like a project's AGENTS.md."""
+    return wright_home() / "AGENTS.md"
 
 
 def project_id(workspace: Path) -> str:
-    resolved = workspace.expanduser().resolve()
-    digest = hashlib.sha256(str(resolved).encode("utf-8")).hexdigest()[:16]
+    root = resolved(workspace)
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
     slug = "".join(
-        ch if ch.isalnum() else "-" for ch in resolved.name
+        ch if ch.isalnum() else "-" for ch in root.name
     ).strip("-") or "workspace"
     return f"{slug}-{digest}"
 
@@ -34,6 +41,16 @@ def project_state_dir(workspace: Path) -> Path:
 
 def session_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "sessions"
+
+
+def run_session_dir(workspace: Path) -> Path:
+    """What scheduled runs did, until someone opens one as a session."""
+    return project_state_dir(workspace) / "run-sessions"
+
+
+def live_session_dir(workspace: Path) -> Path:
+    """Locks and addresses of the sessions that are open right now."""
+    return project_state_dir(workspace) / "live"
 
 
 def attachment_dir(workspace: Path) -> Path:
@@ -48,6 +65,16 @@ def artifact_dir(workspace: Path) -> Path:
 
 def trace_dir(workspace: Path) -> Path:
     return project_state_dir(workspace) / "traces"
+
+
+def hook_transcript_path(session_id: str) -> Path:
+    """The copy of an open session's conversation that its plugins' hooks read."""
+    return wright_home() / "cache" / "hook-transcripts" / f"{session_id}.jsonl"
+
+
+def prompt_history_path(workspace: Path) -> Path:
+    """What was typed in the project's terminals, for recall and search."""
+    return project_state_dir(workspace) / "prompt_history.jsonl"
 
 
 def request_log_dir(workspace: Path) -> Path:
@@ -72,9 +99,28 @@ def project_skills_dir(workspace: Path) -> Path:
     return workspace.expanduser().resolve() / ".wright" / "skills"
 
 
+def builtin_skills_dir() -> Path:
+    """Skills that come with Wright, such as ``review`` and ``init``."""
+    return Path(__file__).resolve().parent.parent / "resources" / "skills"
+
+
 def skill_directories(workspace: Path) -> list[Path]:
-    """Project skills override user skills when ids collide."""
-    return [project_skills_dir(workspace), user_skills_dir()]
+    """Project skills override user skills when ids collide; both override Wright's own."""
+    return [project_skills_dir(workspace), user_skills_dir(), builtin_skills_dir()]
+
+
+def extension_directories() -> list[Path]:
+    """Where installed skills keep their files, as far as the folders exist."""
+    return [resolved(path) for path in (user_skills_dir(), builtin_skills_dir()) if path.is_dir()]
+
+
+def user_agents_dir() -> Path:
+    return wright_home() / "agents"
+
+
+def agent_directories(workspace: Path) -> list[Path]:
+    """Subagent definitions; the project's override the user's of the same name."""
+    return [workspace.expanduser().resolve() / ".wright" / "agents", user_agents_dir()]
 
 
 def user_permission_settings_path() -> Path:
@@ -113,9 +159,33 @@ def project_mcp_config_path(workspace: Path) -> Path:
     return workspace.expanduser().resolve() / ".wright" / "mcp.json"
 
 
+def shared_mcp_config_path(workspace: Path) -> Path:
+    """The file at the top of a repository that several coding agents read."""
+    return workspace.expanduser().resolve() / ".mcp.json"
+
+
+def mcp_trust_path() -> Path:
+    return wright_home() / "mcp_trust.json"
+
+
+def mcp_config_project(path: Path) -> Path | None:
+    """The project whose ``.wright/mcp.json`` or ``.mcp.json`` this is; None for the user's own file and any other."""
+    path = path.expanduser().resolve()
+    if path.name == ".mcp.json":
+        return path.parent
+    if path.parent.name != ".wright" or path == user_mcp_config_path().resolve():
+        return None
+    return path.parent.parent
+
+
 def mcp_config_paths(workspace: Path) -> list[Path]:
     """User config first; project `.wright/mcp.json` overrides the same server name."""
     return [user_mcp_config_path(), project_mcp_config_path(workspace)]
+
+
+def directory_turns_dir() -> Path:
+    """Who works in which directory right now, across every Wright process of this user."""
+    return wright_home() / "run" / "turns"
 
 
 def ensure_project_state(workspace: Path) -> Path:

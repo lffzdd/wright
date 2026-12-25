@@ -4,12 +4,56 @@ import { useT } from "../../i18n";
 import type { McpServerView, SkillView } from "../../types";
 import { compact } from "./ContextDetail";
 
-const MCP_PROBLEMS: Record<string, string> = { auth_required: "web.mcp.auth_required", failed: "web.mcp.failed" };
+const MCP_STATES: Record<string, string> = {
+  auth_required: "web.mcp.auth_required",
+  failed: "web.mcp.failed",
+  connecting: "web.mcp.connecting",
+  disconnected: "web.mcp.disconnected",
+  untrusted: "web.mcp.untrusted",
+};
+const MCP_ADVICE = new Set([
+  "config", "command_not_found", "exited", "timeout", "unreachable", "auth_required", "protocol", "lost",
+]);
+const MCP_BROKEN = new Set(["failed", "auth_required"]);
+
+function McpSummary({ server, onShow }: { server: McpServerView; onShow?: (name: string) => void }) {
+  const tr = useT();
+  const state = MCP_STATES[server.status];
+  const meta = [
+    // A server that never connected has no tools to count.
+    server.tool_count || !state ? tr(server.tool_count === 1 ? "web.mcp.tools_one" : "web.mcp.tools", { count: server.tool_count }) : "",
+    server.tokens ? `~${compact.format(server.tokens)}` : "",
+    state ? tr(state) : "",
+  ].filter(Boolean).join(" · ");
+  const text = <><span className="mono">{server.name}</span> <span className="muted">{meta}</span></>;
+  if (!onShow || server.status !== "connected" || !server.tokens) return <span className="mcp-row-body">{text}</span>;
+  return <button type="button" className="mcp-row-body mcp-row-show"
+    title={tr("web.mcp.show_tools", { name: server.name })} onClick={() => onShow(server.name)}>
+    {text}<ListMagnifyingGlass size={12} className="mcp-row-show-icon" aria-hidden="true" />
+  </button>;
+}
+
+/** Why a server is not usable and what to do about it; tools that were left out of a usable one. */
+function McpDetail({ server }: { server: McpServerView }) {
+  const tr = useT();
+  const broken = MCP_BROKEN.has(server.status);
+  const advice = broken && server.reason && MCP_ADVICE.has(server.reason) ? tr(`web.mcp.advice.${server.reason}`) : "";
+  const error = broken ? server.error : "";
+  const notes = server.notes ?? [];
+  if (!error && !advice && !notes.length) return null;
+  return <div className="mcp-row-detail">
+    {error && <p className="mcp-row-error">{error}</p>}
+    {advice && <p>{advice}</p>}
+    {notes.map((note) => <p key={note}>{note}</p>)}
+  </div>;
+}
 
 /** Configured MCP servers and what each one's tool definitions cost in context. */
-export function McpSection({ servers, onToggle, onShow }: {
+export function McpSection({ servers, onToggle, onReconnect, onTrust, onShow }: {
   servers: McpServerView[];
   onToggle?: (name: string, enabled: boolean) => Promise<unknown>;
+  onReconnect?: (name: string) => Promise<unknown>;
+  onTrust?: (name: string) => Promise<unknown>;
   /** Opens the full request at the server's tool definitions; read-only. */
   onShow?: (name: string) => void;
 }) {
@@ -18,36 +62,36 @@ export function McpSection({ servers, onToggle, onShow }: {
   const [error, setError] = useState("");
   // Servers in use: connected and not turned off for this conversation.
   const active = servers.filter((server) => server.status === "connected").length;
-  const toggle = async (server: McpServerView) => {
-    if (!onToggle || busy) return;
-    setBusy(server.name); setError("");
-    try { await onToggle(server.name, server.status === "disabled"); }
+  const change = async (name: string, work: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(name); setError("");
+    try { await work(); }
     catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setBusy(""); }
   };
+  // Correcting the file needs a new session, so a wrong entry gets advice but no button.
+  const canReconnect = (server: McpServerView) => Boolean(onReconnect) && server.reason !== "config"
+    && (MCP_BROKEN.has(server.status) || server.status === "disconnected");
   return <section className="ctx-section ctx-mcp">
     <div className="section-label"><span>{tr("web.mcp.title")}</span><span className="section-count">{active}/{servers.length}</span></div>
     {error && <p className="form-error" role="alert">{error}</p>}
     <ul className="mcp-list">
-      {servers.map((server) => {
-        const problem = MCP_PROBLEMS[server.status];
-        const meta = [
-          tr(server.tool_count === 1 ? "web.mcp.tools_one" : "web.mcp.tools", { count: server.tool_count }),
-          server.tokens ? `~${compact.format(server.tokens)}` : "",
-          problem ? tr(problem) : "",
-        ].filter(Boolean).join(" · ");
-        return <li key={server.name} className={`mcp-row ${server.status}`} title={server.error ?? undefined}>
+      {servers.map((server) => <li key={server.name} className="mcp-item">
+        <div className={`mcp-row ${server.status}`} title={server.error || server.summary || undefined}>
           <span className="status-dot" aria-hidden="true" />
-          {onShow && server.status === "connected" && server.tokens
-            ? <button type="button" className="mcp-row-body mcp-row-show" title={tr("web.mcp.show_tools", { name: server.name })} onClick={() => onShow(server.name)}>
-              <span className="mono">{server.name}</span> <span className="muted">{meta}</span><ListMagnifyingGlass size={12} className="mcp-row-show-icon" aria-hidden="true" />
-            </button>
-            : <span className="mcp-row-body"><span className="mono">{server.name}</span> <span className="muted">{meta}</span></span>}
+          <McpSummary server={server} onShow={onShow} />
+          {canReconnect(server) && <button type="button" className="text-button" disabled={Boolean(busy)}
+            aria-label={tr("web.mcp.reconnect_name", { name: server.name })}
+            onClick={() => void change(server.name, () => onReconnect!(server.name))}>{tr("web.mcp.reconnect")}</button>}
+          {server.status === "untrusted" && onTrust && <button type="button" className="text-button" disabled={Boolean(busy)}
+            aria-label={tr("web.mcp.approve_name", { name: server.name })}
+            onClick={() => void change(server.name, () => onTrust(server.name))}>{tr("web.mcp.approve")}</button>}
           {server.toggleable && onToggle ? <button type="button" role="switch" className="switch" aria-checked={server.status !== "disabled"}
             aria-label={tr("web.mcp.toggle", { name: server.name })} disabled={Boolean(busy)} title={tr("web.mcp.toggle_hint")}
-            onClick={() => void toggle(server)}><span /></button> : null}
-        </li>;
-      })}
+            onClick={() => void change(server.name, () => onToggle(server.name, server.status === "disabled"))}><span /></button> : null}
+        </div>
+        <McpDetail server={server} />
+      </li>)}
     </ul>
   </section>;
 }

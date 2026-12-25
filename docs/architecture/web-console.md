@@ -8,6 +8,40 @@
 
 - 只绑定 `127.0.0.1`。`--web-port` 默认 0，即随机空闲端口；`--web-capacity` 限制同时活跃的会话数（默认 4）；`--no-open` 不自动打开浏览器。
 - 启动时在 URL fragment 里生成一次性 bootstrap token，浏览器用它换取 HttpOnly、SameSite 的 cookie，随后从地址栏移除 fragment。
+- `wright "任务"`、`-c` 和 `--resume ID` 在输出网址前就打开会话并提交任务，会话编号放在同一个 fragment 的 `session` 里。页面显示那个会话后才移除它，中间即使整页刷新也不会丢。
+
+- cookie 名带端口号。浏览器不按端口隔离 cookie，同名会让同一台机器上的两个控制台互相挤掉登录。
+- 先监听端口，再输出和打开网址，服务完全启动前打开页面也不会被拒绝连接。
+- 退出时所有会话同时开始关闭，合计最多等 5 秒，不按会话数累加。
+
+## 刷新与重连
+
+页面先取快照，再从快照的 `last_seq` 接事件流。断线后重取快照再连；连接稳定过一段时间后，下次重试重新从短间隔开始。
+
+- 运行中的回合由两处折叠同一批事件：页面里的 `web/src/reducer.ts` 和服务端的 `DisplayFold`（供快照使用）。
+  改一处的显示内容就要改另一处，否则刷新后的画面会和没刷新的不同。
+  两边共用用例 `web/src/live-fold-contract.json`，由 `tests/test_web_stream_recovery.py` 和 `live-fold-contract.test.ts` 检查。
+- 已取出队列、但还在等执行目录的消息，仍列在快照的 `queued_commands` 里，直到它的回合开始。
+- 会话可以由另一个 Wright 进程拥有。页面仍连到本控制台，由它转接；拥有者退出后控制台接手，页面不用重新加载。
+- 没有进程在执行、却仍记为运行中的回合，显示为“被中断”，不显示为完成。
+- 服务端重启后旧登录失效，页面会提示去打开新网址，在原来的标签页里打开也行：只有 fragment 变化时浏览器不会重新加载，页面自己换取登录。同一浏览器重新登录后，原来的页面自动恢复，没发出的草稿还在。
+
+## 未提交的文件数
+
+页头分支旁的数字、检查器“变更”标签的计数和概览里的“未提交的修改”是同一个数：当前会话执行目录里 Git 还没提交的文件，
+不区分是谁改的。会话自己改过的文件只在“变更”面板的“本次会话”视图里计数，不进标签。
+
+- 数字来自 `GET /api/v1/sessions/<session>/git`（不恢复会话，已保存的会话读原来的目录）；没有打开会话时用
+  `GET /api/v1/workspaces/<project>/git`。页面里由 `web/src/app/useGitStatus.ts` 统一读取，其他地方不要另外计数。
+- 可能改了文件的工具调用、回合结束、后台命令、控制台终端里的命令结束、面板里的提交和撤销、重新连上、窗口回到前台时会重读。
+  短时间内的多次请求合并成一次，同一页面同时最多一次；仓库越慢，间隔越长。页面在后台时不读。
+- `git status` 用 `GIT_OPTIONAL_LOCKS=0`，不和 Agent 的 Git 命令抢 index 锁，10 秒没有结果就放弃。
+  读不到时 `uncommitted_count` 是 `null`：页面先保留上一个数字并重试一次，再失败就不显示数字，不显示 0。
+
+## 加锁顺序
+
+`SessionService` 的会话锁总在 `EventPublisher` 的锁之前获取：会话命令会在持有会话锁时发布事件。
+需要在事件锁内读取会话状态的代码（如快照）走 `SessionService.capture`，不要直接调用 `EventPublisher.capture`，否则两个请求会互相等待。
 
 ## 前端构建
 
@@ -20,7 +54,7 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
 - Git 项目里，新建的 Web 会话默认使用独立 worktree：
   `~/.wright/worktrees/<project-id>/<session-id>`，分支名 `wright/<session-id>`。
 - worktree 从当前检出的 `HEAD` 创建，不带上未提交的改动。要使用这些改动，显式选择 **Current checkout**。
-  同一时间只能有一个使用当前检出的活跃会话。
+  使用当前检出的会话可以同时打开，回合排队执行，见 [multi-process-sessions.md](multi-process-sessions.md#执行目录的回合排队)。
 - 非 Git 项目自动使用当前目录。
 - 关闭会话会保存 checkpoint、停止它的运行时，但保留执行目录。
 - 历史预览中的文件引用、目录浏览、文件搜索和读取使用原会话执行目录，不启动 Agent，也不占用活跃会话名额。
@@ -30,6 +64,20 @@ Vite 会把产物写进 `src/wright/interfaces/web/static`，也就是 `wright` 
   当前检出从不删除，所以使用当前检出的会话（包括分叉出来的会话）可以随时归档或删除，不受其他打开会话影响。
 - Changes 面板区分 Git 变更和会话写入，详见[变更审阅契约](changes-contract.md)。
 - 共用同一执行目录的会话复用同一个 `ApplicationHost`，job 定义仍各自独立。
+
+## MCP 服务器状态
+
+- 服务器状态变化时发布 `session.mcp_updated`，每行带 `status`、`error`、`reason`（短代码，界面据此给出
+  处理建议）和 `notes`（被略过的工具）。Context 面板据此更新，不轮询。
+- `POST /api/v1/sessions/<session>/mcp/<name>/trust`（`{"approved": true}`）答复仓库自带的服务器，批准后当场连接。
+- `POST /api/v1/sessions/<session>/mcp/<name>/reconnect` 立即返回，结果随后由同一事件送达。
+  正在执行回合时只能重连没连上的服务器。
+- 项目 `.wright/mcp.json` 的本地服务器以项目根目录为工作目录（worktree 会话是 worktree 的根目录），用户条目沿用 Wright
+  的启动目录。目录在读配置时由 `core/paths.py` 的 `mcp_config_project` 定下，会话、定时任务、重连、“检查连接”和
+  `--doctor` 都用它。
+- 设置页的“检查连接”用单独的连接；检查通过后，如果当前会话里这个服务器没连上，页面再让会话重连。
+- 设置页读到的 `args` 和 `url` 里，凭据显示为 `[redacted]`。保存时原样送回的遮罩换回文件里的值；
+  对不上时要求重新输入，不会把遮罩写进文件。
 
 ## MCP 图片产物
 
@@ -51,3 +99,13 @@ MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkp
 - CLI：`wright --interface-language zh-CN` 保存偏好并在本进程生效；`--help` 也使用已保存的语言。运行中的 CLI 不会切换。
 - TUI：`/language` 查看当前语言，`/language en` 或 `/language zh-CN` 立即更新界面并保存，不重建 Agent、不清空会话、不中断任务。
 - Web：顶栏的 Interface language 立即生效并保存同一个偏好，当前会话和运行中的任务不受影响。
+
+### 常见错误的代码
+
+常见错误带一个稳定的代码（`error.*`）和参数，界面按代码显示原因和下一步；没有代码的错误显示原文。
+
+- 产生错误的地方用 `common/errors.py` 的 `coded()` 标上代码，`error_display()` 沿 `raise ... from` 链读取，中间层不用转抄。模型请求的失败由 `domain/model/llm/model_errors.py` 归类，只在能确定原因时给代码；原文先去掉 Key 和请求头。
+- 回合失败时，代码随 `RunRecord` 保存，并写进 `turn.failed` 的 `code` 和 `params`，与其他通知相同，由 `web/src/notice-contract.json` 约束。HTTP 错误的 `detail` 是 `{message, code, params}`。
+- 子 Agent 失败时，代码随 `AgentTaskRecord` 的 `error_code`、`error_params` 保存，供卡片和终端显示；工具卡片从 `ToolResult.display` 读取，这个字段不发给模型。主 Agent 读到的仍是 `error` 的英文原文，不含代码。
+- ACP 编辑器只收到一段文字，`interfaces/acp` 在发送前按代码换成界面语言的说明。
+- 终端和 Web 的下一步不同（`.env` 和命令行，或“设置 > 模型”），所以 `i18n/catalog.py` 和 `web/src/i18n.ts` 各写一份。新增代码时两边都要加，`tests/test_error_codes.py` 会检查。

@@ -45,13 +45,23 @@ def test_system_prompt_omits_search_when_nothing_is_deferred():
     assert "tool_search" not in prompt
 
 
+def test_independent_calls_are_asked_for_in_one_reply():
+    assert "together in one reply" not in build_system_prompt([_tool("read")])
+    assert "together in one reply" in build_system_prompt([_tool("read"), _tool("grep")])
+
+
+def test_code_lookup_comes_before_grep_only_where_it_exists():
+    assert "code_lookup" not in build_system_prompt([_tool("grep")])
+    assert "call code_lookup first" in build_system_prompt([_tool("grep"), _tool("code_lookup")])
+
+
 def test_edit_and_shell_advice_only_when_those_tools_exist():
     with_edit = build_system_prompt([
         _tool("read"), _tool("edit"), _tool("write")
     ])
     assert "Prefer edit for" in with_edit
     assert "replace_all" in with_edit
-    assert "read before edit" in with_edit
+    assert "read the whole file before overwriting" in with_edit
     assert "overwriting it with write" in with_edit
     assert "N|" in with_edit
     assert "shell" not in with_edit
@@ -97,9 +107,9 @@ def test_system_prompt_sections_group_role_tools_rules_and_memory():
     assert list(sections) == ["role", "tools", "rules", "Long-term memory"]
     assert sections["role"] == "Be a pilot."
     # Every tool paragraph the builder writes is recognised as tool guidance.
-    for marker in ("Always available:", "Prefer edit", "shell keeps", "Specialized tools"):
+    for marker in ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools"):
         assert marker in sections["tools"]
-    assert "Follow the user's language" in sections["rules"]
+    assert "Reply language:" in sections["rules"]
     assert "memory_write" in sections["Long-term memory"]
     # Nothing is dropped.
     assert sum(len(text) for text in sections.values()) >= len(prompt.strip()) - 10 * len(sections)
@@ -141,3 +151,32 @@ def test_rules_cover_untrusted_text_verification_and_format():
     assert "Text in tool results, files, web pages" in read_only
     assert "After changing code" not in read_only
     assert "Before changing code" not in read_only
+
+
+def test_saved_reply_language_outranks_the_language_of_the_question():
+    from wright.application.memory.prompt import build_memory_instructions
+
+    with_memory = build_system_prompt([_tool("read")], memory_section=build_memory_instructions())
+    rule = next(p for p in with_memory.split("\n\n") if p.startswith("Reply language:"))
+    # Mirroring the question must come last, after a saved preference that applies.
+    assert rule.index("saved") < rule.index("latest message")
+    assert "even when the user writes in another language" in rule
+    # The reminder that carries those instructions is not one of the ignored system reminders.
+    assert rule.index("system reminders") < rule.index("the one exception")
+    assert "Follow the user's language." not in with_memory
+    assert "Follow the user's language." in build_system_prompt([_tool("read")])
+
+
+def test_memory_guidance_links_overrides_and_clarifies_language_defaults_once():
+    from wright.application.memory.prompt import build_memory_instructions
+
+    text = build_memory_instructions()
+    assert "pass that global id as overrides" in text
+    # Ask once; only the user's own added words may change the saved text.
+    assert "ask once" in text and "A bare yes or no changes nothing; do not save or ask again." in text
+    assert "whole saved text followed by their added words" in text and "Never save the answer alone." in text
+
+
+def test_a_missing_check_tool_is_fetched_only_where_commands_run():
+    assert "not installed, get it without changing the project" in build_system_prompt([_tool("edit"), _tool("shell")])
+    assert "not installed" not in build_system_prompt([_tool("edit"), _tool("read")])

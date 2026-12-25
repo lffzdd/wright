@@ -147,12 +147,15 @@ function Highlighted({ text, pattern }: { text: string; pattern: RegExp | null }
 }
 
 /** Search hits, one line each: file, line number, the line with the pattern marked. A hit opens its file there. */
-export function SearchResults({ matches, pattern, literal }: {
+export function SearchResults({ matches, pattern, literal, partial }: {
   matches: SearchMatch[]; pattern: string; literal: boolean;
+  /** Why there may be more: the search ran out of time, or it reached its limit of matches. */
+  partial?: "unfinished" | "limited";
 }) {
   const tr = useT();
   const openFile = useOpenFile();
-  if (!matches.length) return <p className="empty-small">{tr("web.steps.no_matches")}</p>;
+  const note = partial ? tr(partial === "unfinished" ? "web.steps.search_unfinished" : "web.steps.search_limited") : "";
+  if (!matches.length) return <p className="empty-small">{note || tr("web.steps.no_matches")}</p>;
   const regex = highlighter(pattern, literal);
   return <div className="search-results">
     {matches.map((hit, index) => {
@@ -170,6 +173,7 @@ export function SearchResults({ matches, pattern, literal }: {
         <span className="search-hit-text mono"><Highlighted text={textOf(hit.text).trim()} pattern={regex} /></span>
       </div>;
     })}
+    {note ? <p className="empty-small">{note}</p> : null}
   </div>;
 }
 
@@ -212,6 +216,14 @@ function directoryTree(text: string): string {
   return lines.map((line, index) => `${index === lines.length - 1 ? "└──" : "├──"} ${line}`).join("\n");
 }
 
+/** What a language server says about a file or a symbol; null for a list of places. */
+function lookupText(source: Record<string, unknown>): string | null {
+  const note = typeof source.note === "string" ? source.note : "";
+  if (Array.isArray(source.symbols)) return source.symbols.join("\n") || note;
+  if (typeof source.description === "string") return source.description.replace(/^```.*\n?/gm, "").trim() || note;
+  return null;
+}
+
 /** A one-line text for tool results that have no richer view. */
 export function compactToolBody(name: string, body: string, result?: Record<string, unknown> | null): string {
   const trimmed = body.trim();
@@ -221,6 +233,7 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
     })();
     return directoryListing(parsed) ?? directoryTree(trimmed);
   }
+  if (name === "code_lookup" && result) return lookupText(result) ?? body;
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return body;
   const source = result && typeof result === "object" ? result : (() => {
     try { return JSON.parse(trimmed) as Record<string, unknown>; } catch { return null; }
@@ -240,7 +253,7 @@ export function compactToolBody(name: string, body: string, result?: Record<stri
 
 type WebHit = { title: string; url: string; snippet: string };
 
-function httpUrl(value: string): string {
+export function httpUrl(value: string): string {
   try {
     const url = new URL(value);
     return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
@@ -294,38 +307,45 @@ export function PlainOutput({ body, failed, structured, live }: {
 
 export type SandboxDenial = {
   path: string; grant_directory: string; grant_write_directory?: string; readable: string[]; writable: string[];
+  /** A sign-in or key, kept from commands until the user opens this one place. */
+  credential?: boolean; grant_file?: string; reads_openly?: boolean;
 };
 
 export function SandboxDenialHint({ denial, sessionId }: { denial: SandboxDenial; sessionId?: string }) {
   const tr = useT();
   const [state, setState] = useState<"idle" | "busy" | "granted" | "failed">("idle");
   const [wrote, setWrote] = useState(false);
-  const readDirectory = denial.grant_directory;
+  const readPath = denial.grant_directory || denial.grant_file || "";
   const writeDirectory = denial.grant_write_directory ?? "";
   const grant = (write: boolean) => {
     if (!sessionId) return;
-    const path = write ? writeDirectory : readDirectory;
+    const path = write ? writeDirectory : readPath;
+    const kind = !write && denial.grant_file ? "file" : "directory";
     setState("busy");
     setWrote(write);
     api.grants(sessionId)
-      .then((grants) => api.addGrant(sessionId, { kind: "directory", path, operations: write ? ["file_read", "file_write"] : ["file_read"] }, "session", grants.version))
+      .then((grants) => api.addGrant(sessionId, { kind, path, operations: write ? ["file_read", "file_write"] : ["file_read"] }, "session", grants.version))
       .then(() => setState("granted"), () => setState("failed"));
   };
+  let why = denial.path ? "web.sandbox.denied_path" : "web.sandbox.denied";
+  if (denial.credential) why = "web.sandbox.denied_credential";
   const offer = sessionId && state !== "granted";
   return <div className="sandbox-denial" role="status">
-    <p>{tr(denial.path ? "web.sandbox.denied_path" : "web.sandbox.denied", { path: denial.path })}</p>
-    <p className="mono">{tr("web.sandbox.scope_read", { paths: denial.readable.join(", ") })}</p>
-    {offer && (readDirectory || writeDirectory) && <div className="sandbox-denial-actions">
-      {readDirectory && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(false)}>
-        {tr(state === "busy" && !wrote ? "web.submitting" : "web.sandbox.grant_read", { path: readDirectory })}
+    <p>{tr(why, { path: denial.path })}</p>
+    {!denial.credential && <p className="mono">{denial.reads_openly
+      ? tr("web.sandbox.scope_write", { paths: denial.writable.join(", ") })
+      : tr("web.sandbox.scope_read", { paths: denial.readable.join(", ") })}</p>}
+    {offer && (readPath || writeDirectory) && <div className="sandbox-denial-actions">
+      {readPath && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(false)}>
+        {tr(state === "busy" && !wrote ? "web.submitting" : "web.sandbox.grant_read", { path: readPath })}
       </button>}
       {writeDirectory && <button type="button" className="button" disabled={state === "busy"} onClick={() => grant(true)}>
         {tr(state === "busy" && wrote ? "web.submitting" : "web.sandbox.grant_write", { path: writeDirectory })}
       </button>}
     </div>}
-    {state === "granted" && <p>{tr(wrote ? "web.sandbox.granted_write" : "web.sandbox.granted", { path: wrote ? writeDirectory : readDirectory })}</p>}
+    {state === "granted" && <p>{tr(wrote ? "web.sandbox.granted_write" : "web.sandbox.granted", { path: wrote ? writeDirectory : readPath })}</p>}
     {state === "failed" && <p className="form-error" role="alert">{tr("web.sandbox.grant_failed")}</p>}
-    <p className="hint">{tr("web.sandbox.denied_host")}</p>
+    {!denial.credential && <p className="hint">{tr("web.sandbox.denied_host")}</p>}
   </div>;
 }
 

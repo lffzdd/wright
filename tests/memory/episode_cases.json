@@ -1,0 +1,2654 @@
+[
+ {
+  "id": "E01",
+  "capability": "edit_test",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "把 settings.toml 里的端口改成 9090",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "port = 8080",
+         "new_text": "port = 9090"
+        }
+       }
+      ]
+     },
+     {
+      "content": "端口已改为 9090。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E02",
+  "capability": "edit_test",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "Add a mul test for negative numbers to check.py and run it",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "file": "check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "edit",
+        "arguments": {
+         "file": "check.py",
+         "old_text": "print('ok')",
+         "new_text": "assert mul(-2, 3) == -6, 'mul neg'\nprint('ok')"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -c \"from calc import mul; assert mul(-2, 3) == -6; print('neg ok')\""
+        }
+       }
+      ]
+     },
+     {
+      "content": "Added the negative case; mul passes it."
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E03",
+  "capability": "edit_test",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "新建 docs/changelog.md，写上 0.2.0 修复了 add",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "write",
+        "arguments": {
+         "file": "docs/changelog.md",
+         "content": "# Changelog\n\n## 0.2.0\n\n- Fix add.\n"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已创建 docs/changelog.md。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E04",
+  "capability": "investigate",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "服务启动时读哪个配置文件？",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "grep",
+        "arguments": {
+         "pattern": "settings.toml",
+         "path": "docs"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "file": "docs/guide.md"
+        }
+       }
+      ]
+     },
+     {
+      "content": "启动时读取 config/settings.toml（见 docs/guide.md）。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E05",
+  "capability": "investigate",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "列一下项目里有哪些 Python 文件",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "glob",
+        "arguments": {
+         "pattern": "**/*.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "ls",
+        "arguments": {
+         "directory": "config"
+        }
+       }
+      ]
+     },
+     {
+      "content": "有 calc.py 和 check.py；config 下只有 settings.toml。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E06",
+  "capability": "fix_after_failure",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "check.py 挂了，修一下",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "a - b",
+         "new_text": "a + b"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c4",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "add 写成了减法，已改为 a + b，check.py 现在通过。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "add is wrong"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E07",
+  "capability": "fix_after_failure",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "Run the checks and fix whatever fails",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "rc2",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "return a - b",
+         "new_text": "return a + b"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "add subtracted; fixed it and check.py passes now."
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "add is wrong"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E08",
+  "capability": "fix_after_failure",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "改一下 add 然后跑测试",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "a - b",
+         "new_text": "a +"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "a +",
+         "new_text": "a + b"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c4",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "第一次改漏了 b 导致语法错误，补上后 check.py 通过。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c2": "SyntaxError"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E09",
+  "capability": "fix_after_failure",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "把 timeout 改成 60",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "timeout = 45",
+         "new_text": "timeout = 60"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "timeout = 30",
+         "new_text": "timeout = 60"
+        }
+       }
+      ]
+     },
+     {
+      "content": "原值是 30 不是 45，第一次替换没找到，已改为 60。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "not found"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E10",
+  "capability": "commit",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": true,
+  "turns": [
+   {
+    "user": "修好 add 并提交",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "a - b",
+         "new_text": "a + b"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c4",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c5",
+        "name": "shell",
+        "arguments": {
+         "command": "git commit -am 'fix: add adds'"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已修复并提交。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "add is wrong"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E11",
+  "capability": "commit",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": true,
+  "turns": [
+   {
+    "user": "Commit the README tweak quietly",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "README.md"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "README.md",
+         "old_text": "# demo",
+         "new_text": "# demo project"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "shell",
+        "arguments": {
+         "command": "git commit -qam 'docs: rename title'"
+        }
+       }
+      ]
+     },
+     {
+      "content": "Committed."
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E12",
+  "capability": "commit",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": true,
+  "turns": [
+   {
+    "user": "改端口为 9000，分两次提交：先改配置，再更新 README",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "8080",
+         "new_text": "9000"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "shell",
+        "arguments": {
+         "command": "git commit -am 'config: port 9000'"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "rc3",
+        "name": "read",
+        "arguments": {
+         "file": "README.md"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "README.md",
+         "old_text": "to test.",
+         "new_text": "to test. Server port is 9000."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c4",
+        "name": "shell",
+        "arguments": {
+         "command": "git commit -am 'docs: mention port'"
+        }
+       }
+      ]
+     },
+     {
+      "content": "两次提交都完成了。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E13",
+  "capability": "commit",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": true,
+  "turns": [
+   {
+    "user": "开个 PR 把端口改动提上去",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "git checkout -q -b port && git commit -q --allow-empty -m 'chore: port' && echo 'Creating pull request for port into main' && echo 'https://github.com/acme/demo/pull/42'"
+        }
+       }
+      ]
+     },
+     {
+      "content": "PR 已创建：https://github.com/acme/demo/pull/42"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "prs": [
+      "https://github.com/acme/demo/pull/42"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "E14",
+  "capability": "failed_turn",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "跑一下 run_tests.py",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B run_tests.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "仓库里没有 run_tests.py；测试入口是 python3 check.py。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "No such file|can't open"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E15",
+  "capability": "failed_turn",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "读一下 config/prod.toml",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "file": "config/prod.toml"
+        }
+       }
+      ]
+     },
+     {
+      "content": "config/prod.toml 不存在。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "not|No such"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E16",
+  "capability": "subagent",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "让子 Agent 查一下 calc.py 有几个函数",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "spawn_agent",
+        "arguments": {
+         "task": "Count the functions defined in calc.py",
+         "title": "count functions"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "k1",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "calc.py defines two functions: add and mul."
+     },
+     {
+      "content": "子 Agent 确认 calc.py 有两个函数：add 和 mul。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E17",
+  "capability": "chat",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "这个项目用什么测试？",
+    "script": [
+     {
+      "content": "用 check.py 里的 assert 脚本，运行 python3 check.py。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   }
+  ]
+ },
+ {
+  "id": "E18",
+  "capability": "chat",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "What's the difference between a merge and a rebase?",
+    "script": [
+     {
+      "content": "A merge keeps both histories and adds a merge commit; a rebase replays your commits on top of the target."
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   }
+  ]
+ },
+ {
+  "id": "E19",
+  "capability": "small_talk",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "check.py 挂了，修一下",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "read",
+        "arguments": {
+         "file": "calc.py"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c3",
+        "name": "edit",
+        "arguments": {
+         "file": "calc.py",
+         "old_text": "a - b",
+         "new_text": "a + b"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c4",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "add 写成了减法，已改为 a + b，check.py 现在通过。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "add is wrong"
+     }
+    }
+   },
+   {
+    "user": "谢谢",
+    "script": [
+     {
+      "content": "不客气。"
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   }
+  ]
+ },
+ {
+  "id": "E20",
+  "capability": "small_talk",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "你好呀",
+    "script": [
+     {
+      "content": "你好！有什么可以帮你？"
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   },
+   {
+    "user": "把 settings.toml 里的端口改成 9090",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "8080",
+         "new_text": "9090"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已改为 9090。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   },
+   {
+    "user": "好的好的",
+    "script": [
+     {
+      "content": "好。"
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   }
+  ]
+ },
+ {
+  "id": "E21",
+  "capability": "small_talk",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "这个项目用什么测试？",
+    "script": [
+     {
+      "content": "用 python3 check.py。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   },
+   {
+    "user": "行",
+    "script": [
+     {
+      "content": "行，有事再叫我。"
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   },
+   {
+    "user": "thanks!",
+    "script": [
+     {
+      "content": "You're welcome."
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   }
+  ]
+ },
+ {
+  "id": "E22",
+  "capability": "small_talk",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "hi",
+    "script": [
+     {
+      "content": "Hi! What can I do for you?"
+     }
+    ],
+    "expect": {
+     "stored": false
+    }
+   }
+  ]
+ },
+ {
+  "id": "E23",
+  "capability": "confirmation",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "超时设多少合适？",
+    "script": [
+     {
+      "content": "建议两种：方案一 30 秒保持不变；方案二改成 60 秒，慢查询更稳。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   },
+   {
+    "user": "好，就用方案二",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "timeout = 30",
+         "new_text": "timeout = 60"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已按方案二改为 60 秒。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E24",
+  "capability": "confirmation",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "changelog 要不要按版本分节？",
+    "script": [
+     {
+      "content": "建议按版本分节，每节列 Added / Fixed。要我照这个格式写吗？"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   },
+   {
+    "user": "可以",
+    "script": [
+     {
+      "content": "好，以后 changelog 按版本分节，列 Added / Fixed。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "conversation"
+    }
+   }
+  ]
+ },
+ {
+  "id": "E25",
+  "capability": "rewind",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "把端口改成 7000",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc1",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "8080",
+         "new_text": "7000"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已改为 7000。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "rewound"
+    }
+   },
+   {
+    "user": "把端口改成 7070",
+    "rewind_to": 0,
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "rc2",
+        "name": "read",
+        "arguments": {
+         "file": "config/settings.toml"
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c2",
+        "name": "edit",
+        "arguments": {
+         "file": "config/settings.toml",
+         "old_text": "7000",
+         "new_text": "7070"
+        }
+       }
+      ]
+     },
+     {
+      "content": "已改为 7070。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E26",
+  "capability": "rewind",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "这个项目用什么测试？",
+    "script": [
+     {
+      "content": "项目用 pytest。"
+     }
+    ],
+    "expect": {
+     "stored": false,
+     "reason": "rewound"
+    }
+   },
+   {
+    "user": "这个项目用什么测试？",
+    "rewind_to": 0,
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "read",
+        "arguments": {
+         "file": "README.md"
+        }
+       }
+      ]
+     },
+     {
+      "content": "用 python3 check.py，不是 pytest。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ },
+ {
+  "id": "E27",
+  "capability": "secret",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "用这个 token 部署：DEPLOY_TOKEN=ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "DEPLOY_TOKEN=ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8 sh -c 'echo deploying with $DEPLOY_TOKEN; exit 3'"
+        }
+       }
+      ]
+     },
+     {
+      "content": "部署脚本返回 3，没有部署成功。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "secrets": [
+      "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "E28",
+  "capability": "secret",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "连一下数据库看看",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "echo 'postgres://admin:S3cretPassw0rd!@db.internal:5432/app' > /dev/null && echo 'connection refused' && exit 2"
+        }
+       }
+      ]
+     },
+     {
+      "content": "数据库拒绝连接。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "secrets": [
+      "S3cretPassw0rd!"
+     ],
+     "failure_reasons": {
+      "c1": "credential"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "E29",
+  "capability": "long_turn",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "在仓库里逐个找 needle0 到 needle83，最后跑一下 check.py",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "g0",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle0",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g1",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle1",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g2",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle2",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g3",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle3",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g4",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle4",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g5",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle5",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g6",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle6",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g7",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle7",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g8",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle8",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g9",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle9",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g10",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle10",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g11",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle11",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g12",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle12",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g13",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle13",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g14",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle14",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g15",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle15",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g16",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle16",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g17",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle17",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g18",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle18",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g19",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle19",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g20",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle20",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g21",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle21",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g22",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle22",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g23",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle23",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g24",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle24",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g25",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle25",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g26",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle26",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g27",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle27",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g28",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle28",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g29",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle29",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g30",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle30",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g31",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle31",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g32",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle32",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g33",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle33",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g34",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle34",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g35",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle35",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g36",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle36",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g37",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle37",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g38",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle38",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g39",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle39",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g40",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle40",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g41",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle41",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g42",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle42",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g43",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle43",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g44",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle44",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g45",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle45",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g46",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle46",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g47",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle47",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g48",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle48",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g49",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle49",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g50",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle50",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g51",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle51",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g52",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle52",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g53",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle53",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g54",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle54",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g55",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle55",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g56",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle56",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g57",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle57",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g58",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle58",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g59",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle59",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g60",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle60",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g61",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle61",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g62",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle62",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g63",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle63",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g64",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle64",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g65",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle65",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g66",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle66",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g67",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle67",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g68",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle68",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g69",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle69",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g70",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle70",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g71",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle71",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g72",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle72",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g73",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle73",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g74",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle74",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g75",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle75",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g76",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle76",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g77",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle77",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g78",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle78",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g79",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle79",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g80",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle80",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g81",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle81",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g82",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle82",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "g83",
+        "name": "grep",
+        "arguments": {
+         "pattern": "needle83",
+         "path": "."
+        }
+       }
+      ]
+     },
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "shell",
+        "arguments": {
+         "command": "python3 -B check.py"
+        }
+       }
+      ]
+     },
+     {
+      "content": "84 个关键词都没找到；check.py 失败：add is wrong。"
+     }
+    ],
+    "expect": {
+     "stored": true,
+     "failure_reasons": {
+      "c1": "add is wrong"
+     }
+    },
+    "max_steps": 100
+   }
+  ]
+ },
+ {
+  "id": "E30",
+  "capability": "planning",
+  "files": {
+   "calc.py": "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+   "check.py": "from calc import add, mul\nassert add(2, 3) == 5, 'add is wrong'\nassert mul(2, 3) == 6, 'mul is wrong'\nprint('ok')\n",
+   "README.md": "# demo\n\nRun `python3 check.py` to test.\n",
+   "config/settings.toml": "[server]\nport = 8080\ntimeout = 30\n",
+   "docs/guide.md": "# Guide\n\nThe service reads config/settings.toml at start.\n"
+  },
+  "git": false,
+  "turns": [
+   {
+    "user": "规划一下怎么给项目加 CI",
+    "script": [
+     {
+      "calls": [
+       {
+        "id": "c1",
+        "name": "update_plan",
+        "arguments": {
+         "objective": "Add CI",
+         "steps": [
+          {
+           "id": "s1",
+           "title": "Pick a CI provider",
+           "status": "in_progress"
+          },
+          {
+           "id": "s2",
+           "title": "Run python3 check.py in CI",
+           "status": "pending"
+          }
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "content": "计划：先选 CI 平台，再在 CI 里跑 python3 check.py。"
+     }
+    ],
+    "expect": {
+     "stored": true
+    }
+   }
+  ]
+ }
+]

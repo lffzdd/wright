@@ -49,10 +49,10 @@ class _RunsMixin(_StoreBase):
             rows = self._conn.execute(
                 f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt
                     FROM durable_runs r JOIN automations a ON a.id = r.automation_id
-                    WHERE r.session_id = ? AND {predicate}
+                    WHERE {predicate}
                     ORDER BY r.created_at DESC, r.id DESC
                     LIMIT ?""",
-                (self.session_id, *parameters, limit + 1),
+                (*parameters, limit + 1),
             ).fetchall()
         extra = len(rows) > limit
         visible = rows[:limit]
@@ -172,9 +172,9 @@ class _RunsMixin(_StoreBase):
                 """UPDATE durable_runs
                    SET status = 'cancelled', ended_at = ?, cancel_requested = 1,
                        cancel_reason = ?
-                   WHERE id = ? AND session_id = ?
+                   WHERE id = ?
                      AND status IN ('queued', 'dispatched', 'waiting_retry')""",
-                (now, reason, run_id, self.session_id),
+                (now, reason, run_id),
             )
             if terminalized.rowcount == 1:
                 updated = self._run_from_row(
@@ -184,9 +184,9 @@ class _RunsMixin(_StoreBase):
             requested = self._conn.execute(
                 """UPDATE durable_runs
                    SET cancel_requested = 1, cancel_reason = ?
-                   WHERE id = ? AND session_id = ? AND status = 'running'
+                   WHERE id = ? AND status = 'running'
                      AND cancel_requested = 0""",
-                (reason, run_id, self.session_id),
+                (reason, run_id),
             )
             updated = self._run_from_row(
                 self._run_query("r.id = ?", (run_id,)).fetchone()
@@ -371,7 +371,7 @@ class _RunsMixin(_StoreBase):
             ) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING""",
             (
-                run_id, automation.id, self.session_id, automation.trigger.type,
+                run_id, automation.id, automation.session_id, automation.trigger.type,
                 _dump(trigger_payload), automation.max_retries,
                 scheduled_for, now, occurrence_key, _dump(automation.run_config),
             ),
@@ -389,9 +389,9 @@ class _RunsMixin(_StoreBase):
         return self._conn.execute(
             f"""SELECT r.*, a.name AS automation_name, a.prompt AS prompt
                 FROM durable_runs r JOIN automations a ON a.id = r.automation_id
-                WHERE r.session_id = ? AND {predicate}
+                WHERE {predicate}
                 ORDER BY r.created_at DESC""",
-            (self.session_id, *parameters),
+            parameters,
         )
 
     @staticmethod

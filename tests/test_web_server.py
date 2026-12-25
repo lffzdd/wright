@@ -1,17 +1,17 @@
-import argparse
+import socket
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
-from wright.application.composition.host import ProjectHostBusyError
-from wright.application.session.directory import SessionDirectory
 from wright.application.session_runtime.publisher import EventPublisher
-from wright.application.workspace.catalog import WorkspaceCatalogError
+from wright.core.paths import user_instructions_path
 from wright.domain.model.tool import ArtifactRef
+from wright.interfaces.session_operations import run_on_session
 from wright.interfaces.web.auth import COOKIE_NAME, BootstrapAuth
-from wright.interfaces.web.runtime_manager import RuntimeManager, RuntimeManagerError
-from wright.interfaces.web.server import create_app
+from wright.interfaces.web.runtime_manager import RuntimeManagerError
+from wright.interfaces.web.server import _listen, create_app
 
 
 class FakeManager:
@@ -50,6 +50,9 @@ class FakeManager:
         if session_id != "session":
             raise RuntimeError("missing")
         return self.handle
+
+    def session_file(self, session_id, kind, file_id):
+        return run_on_session(self.get(session_id), kind, file_id)
 
     def set_model(self, session_id, model):
         if session_id != "session":
@@ -426,34 +429,6 @@ def test_session_owner_queries_reach_the_manager_without_using_ui_selection(tmp_
     ]
 
 
-def test_project_owned_by_another_process_is_an_actionable_409(tmp_path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    project = tmp_path / "project"
-    project.mkdir()
-    static = tmp_path / "static"
-    static.mkdir()
-    (static / "index.html").write_text("<main>Wright</main>")
-
-    def assemble(*_args, **_kwargs):
-        raise ProjectHostBusyError(project)
-
-    manager = RuntimeManager(
-        project,
-        base_args=argparse.Namespace(),
-        directory=SessionDirectory(project, assemble=assemble),
-    )
-    client = TestClient(create_app(manager, BootstrapAuth("bootstrap-secret"), static_dir=static))
-    headers = {"origin": "http://testserver"}
-    client.post("/api/v1/auth/exchange", json={"token": "bootstrap-secret"}, headers=headers)
-
-    response = client.post("/api/v1/sessions", json={}, headers=headers)
-
-    assert response.status_code == 409
-    detail = response.json()["detail"]
-    assert str(project) in detail
-    assert "Close the other Wright" in detail
-
-
 def test_folders_route_lists_directories_and_requires_auth(tmp_path):
     client, _auth = _authenticated_client(tmp_path)
     (tmp_path / "project").mkdir()
@@ -473,16 +448,13 @@ class WorkspaceManager(FakeManager):
         super().__init__()
         self.root = root
 
-    def _catalog(self):
-        root = self.root
+    def session_hooks(self):
+        return []
 
-        class Catalog:
-            def get(self, registered_id):
-                if registered_id != "ws":
-                    raise WorkspaceCatalogError("unknown workspace")
-                return {"root": str(root)}
-
-        return Catalog()
+    def project_root_for(self, registered_id):
+        if registered_id != "ws":
+            raise RuntimeManagerError("unknown workspace", status_code=404)
+        return self.root
 
 
 def _workspace_client(tmp_path):
@@ -526,14 +498,25 @@ def test_workspace_memory_is_editable_without_a_running_session(tmp_path):
 def test_workspace_skills_are_managed_without_a_running_session(tmp_path):
     client = _workspace_client(tmp_path)
 
-    saved = client.put("/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv.", "confirm": True})
+    saved = client.put("/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "description": "Use uv", "body": "Always run Python through uv."})
     assert saved.status_code == 200, saved.text
-    skills = client.get("/api/v1/workspaces/ws/skills").json()["skills"]
-    assert [(rule["id"], rule["scope"]) for rule in skills] == [("use-uv", "project")]
+
+    def listed():
+        rows = client.get("/api/v1/workspaces/ws/skills").json()["skills"]
+        assert {"commit", "review"} <= {row["id"] for row in rows if row["scope"] == "builtin"}
+        return [(row["id"], row["scope"]) for row in rows if row["scope"] != "builtin"]
+
+    assert listed() == [("use-uv", "project")]
+    opened = client.get("/api/v1/workspaces/ws/skills/use-uv", params={"scope": "project"}).json()
+    edit = {"scope": "project", "text": opened["text"] + "Never pip.\n", "expected_revision": opened["revision"]}
+    assert client.put("/api/v1/workspaces/ws/skills/use-uv", json=edit).status_code == 200
+    # The same edit again starts from a file that is no longer there.
+    assert client.put("/api/v1/workspaces/ws/skills/use-uv", json=edit).status_code == 409
+    assert client.put("/api/v1/workspaces/ws/skills/commit", json={**edit, "scope": "builtin"}).status_code == 422
 
     removed = client.request("DELETE", "/api/v1/workspaces/ws/skills/use-uv", json={"scope": "project", "confirm": True})
     assert removed.status_code == 200, removed.text
-    assert client.get("/api/v1/workspaces/ws/skills").json()["skills"] == []
+    assert listed() == []
 
 
 
@@ -600,6 +583,7 @@ def test_settings_routes_read_and_write_layers(tmp_path, monkeypatch):
     user_view = client.get("/api/v1/settings").json()
     assert user_view["paths"] == {
         "user": str(user_settings_path()), "project": None, "home": str(Path.home()), "project_root": None,
+        "instructions": str(user_instructions_path()),
     }
     assert client.put(
         "/api/v1/settings", json={"scope": "project", "key": "llm.model", "value": "x"},
@@ -664,6 +648,8 @@ def test_settings_routes_require_auth(tmp_path):
         ("get", "/api/v1/settings/mcp"),
         ("get", "/api/v1/settings/skills"),
         ("get", "/api/v1/settings/hooks"),
+        ("post", "/api/v1/settings/hooks/open"),
+        ("get", "/api/v1/workspaces/ws/settings/hooks/runs"),
         ("post", "/api/v1/settings/chatgpt/login"),
         ("delete", "/api/v1/settings/chatgpt"),
         ("get", "/api/v1/workspaces/ws/settings/permissions"),
@@ -737,16 +723,23 @@ def test_settings_page_routes_edit_keys_permissions_tools(tmp_path, monkeypatch)
     project_server = client.put(
         "/api/v1/workspaces/ws/settings/mcp/repo", json={"scope": "project", "transport": "http", "url": "https://mcp.test/"},
     ).json()
-    assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is False
+    assert next(row for row in project_server["servers"] if row["name"] == "repo")["active"] is True
+    refused = client.put("/api/v1/workspaces/ws/settings/mcp/repo/trust", json={"approved": False}).json()
+    row = next(row for row in refused["servers"] if row["name"] == "repo")
+    assert (row["active"], row["approval"]) == (False, "rejected")
     assert client.delete("/api/v1/workspaces/ws/settings/mcp/project/repo").status_code == 200
 
     skill = tmp_path / "project" / ".wright" / "skills" / "lint"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: lint\ndescription: Run lint\n---\nRun ruff.\n", encoding="utf-8")
     skills = client.get("/api/v1/workspaces/ws/settings/skills").json()
-    assert [row["id"] for row in skills["skills"]] == ["lint"] and skills["skills"][0]["enabled"]
+    assert {row["id"]: row["enabled"] for row in skills["skills"]} == {
+        "commit": True, "init": True, "lint": True, "pr": True, "review": True,
+    }
     off = client.put("/api/v1/workspaces/ws/settings/skills/lint", json={"enabled": False}).json()
-    assert off["skills"][0]["enabled"] is False
+    assert {row["id"]: row["enabled"] for row in off["skills"]} == {
+        "commit": True, "init": True, "lint": False, "pr": True, "review": True,
+    }
     assert client.put("/api/v1/workspaces/ws/settings/skills/nope", json={"enabled": False}).status_code == 404
 
     hooks = tmp_path / "hooks.json"
@@ -812,3 +805,29 @@ def test_chatgpt_login_requires_auth_and_callback_is_local(tmp_path, monkeypatch
     assert "did not finish" in denied.text
     assert "access_token" not in denied.text
     assert client.delete("/api/v1/settings/chatgpt").json()["connected"] is False
+
+
+def test_the_printed_address_accepts_connections_before_the_server_starts():
+    listener = _listen(0)
+    try:
+        port = listener.getsockname()[1]
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        with pytest.raises(SystemExit, match=f"cannot listen on 127.0.0.1:{port}"):
+            _listen(port)
+    finally:
+        listener.close()
+
+
+def test_two_consoles_on_one_host_do_not_sign_each_other_out(tmp_path):
+    """Browsers send a host's cookies to every port, so each server names its own."""
+    jar: dict[str, str] = {}
+    clients = []
+    for port in (8001, 8002):
+        client = TestClient(create_app(FakeManager(), BootstrapAuth("secret", port=port), static_dir=tmp_path))
+        response = client.post("/api/v1/auth/exchange", json={"token": "secret"}, headers={"origin": "http://testserver"})
+        jar.update(response.cookies)
+        clients.append(client)
+    for client in clients:
+        client.cookies.clear()
+        client.cookies.update(jar)
+        assert client.get("/api/v1/project").status_code == 200

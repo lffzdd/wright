@@ -25,7 +25,7 @@ def resource_change(session, backend, snapshot, resource: dict, lifetime: str) -
     if operations not in (["file_read"], ["file_read", "file_write"]):
         raise GrantError("Choose read-only or read and write access")
     resolved = backend.resolve_path(path)
-    if snapshot.scope.classify(resolved.value).value == "forbidden":
+    if snapshot.scope.classify(resolved.value, write="file_write" in operations).value == "forbidden":
         raise GrantError("Protected permission resources cannot be authorized")
     root = resolved.value if kind == "directory" else resolved.parent.value
     pattern = "" if kind == "directory" else path_module(resolved.value).basename(resolved.value)

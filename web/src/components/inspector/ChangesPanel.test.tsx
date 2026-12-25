@@ -25,7 +25,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 const panel = (state = view(), feedback?: (text: string) => void) => <ChangesPanel
-  sessionId={state.session.session_id} state={state} onCount={() => undefined} onFeedback={feedback} />;
+  sessionId={state.session.session_id} state={state} onFeedback={feedback} />;
 const scopeLabels: Record<string, string> = { git: "Uncommitted changes", session: "This session" };
 const scope = (value: string) => fireEvent.click(screen.getByRole("radio", { name: scopeLabels[value] }));
 const openFile = async () => fireEvent.click(await screen.findByRole("button", { name: /M\s*src\/a.txt/ }));
@@ -58,10 +58,47 @@ describe("Changes user workflow", () => {
 
   it("opens the file from the row eye without expanding the diff", async () => {
     const onOpenFile = vi.fn();
-    render(<ChangesPanel sessionId="a" state={view()} onCount={() => undefined} onOpenFile={onOpenFile} />);
+    render(<ChangesPanel sessionId="a" state={view()} onOpenFile={onOpenFile} />);
     fireEvent.click(await screen.findByRole("button", { name: "View file" }));
     expect(onOpenFile).toHaveBeenCalledWith("src/a.txt");
     expect(screen.queryByRole("region", { name: "Selected file" })).toBeNull();
+  });
+
+  it("reads its list again when the header's count moves away from it, once per move", async () => {
+    const at = (uncommitted: number | null) => <ChangesPanel sessionId="a" state={view()} uncommitted={uncommitted} />;
+    const { rerender } = render(at(1));
+    expect(await screen.findByText("1 file")).toBeTruthy();
+    const calls = () => vi.mocked(api.changes).mock.calls.length;
+    const first = calls();
+    rerender(at(3)); // Git keeps listing one file: no loop
+    await waitFor(() => expect(calls()).toBe(first + 2));
+    await act(async () => { await Promise.resolve(); });
+    rerender(at(null));
+    rerender(at(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(calls()).toBe(first + 2);
+  });
+
+  it("reports a list that differs from the header's count, and an undo", async () => {
+    const changed = vi.fn();
+    vi.mocked(api.review).mockResolvedValue({ revision: "session-r1",
+      changes: [{ path: "src/a.txt", state: "task", origin: "task", can_revert: true }] });
+    const at = (uncommitted: number) => <ChangesPanel sessionId="a" state={view()} uncommitted={uncommitted}
+      onChanged={changed} />;
+    const { rerender } = render(at(1));
+    await screen.findByText("1 file");
+    expect(changed).not.toHaveBeenCalled();
+    rerender(at(2));
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    scope("session");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo session edits src/a.txt" }));
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+  });
+
+  it("counts a single changed file in the singular", async () => {
+    git([{ path: "a.txt", status: "??", untracked: true, unstaged: true, additions: 1, deletions: 0 }]);
+    render(panel());
+    expect(await screen.findByText("1 file")).toBeTruthy();
   });
 
   it("lists staged and unstaged changes as separate groups and marks a partially staged file in both", async () => {

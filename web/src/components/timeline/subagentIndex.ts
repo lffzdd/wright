@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
-import type { AgentView, ToolState, ViewState } from "../../types";
+import type { AgentView, ApprovalDecision, PermissionAudit, ToolState, ViewState } from "../../types";
+import { useStableList } from "./stable";
 
 /** One delegation as the transcript shows it: its summary plus what it did live. */
 export type SubagentInfo = {
@@ -14,12 +15,18 @@ export type SubagentInfo = {
   title: string;
   steps: number | null;
   step_budget: number | null;
+  /** Unix seconds; how long it ran is `subagentElapsed`. */
+  started_at: number | null;
+  ended_at: number | null;
   total_tokens: number | null;
   /** Input tokens, and how many of them the provider's cache served. */
   prompt_tokens: number | null;
   cache_read_tokens: number | null;
   cost_usd: number | null;
   error: string;
+  /** The stable code of a common failure; "" when only `error` says what happened. */
+  error_code?: string;
+  error_params?: Record<string, string>;
   /** The final answer: kept with the session, so saved sessions have it too. */
   result: string;
   /** Text the child streamed in this view. */
@@ -27,6 +34,10 @@ export type SubagentInfo = {
   tools: ToolState[];
   /** Tool calls were streamed in this view; a saved session keeps only the summary. */
   live: boolean;
+  /** Things it said before a streamed call, so they stay in order. */
+  notes?: AgentView["notes"];
+  /** One of its calls waits for the person's approval. */
+  waiting?: boolean;
 };
 
 const numberOr = (value: unknown, fallback: number | null) => (typeof value === "number" ? value : fallback);
@@ -37,6 +48,7 @@ const numberOr = (value: unknown, fallback: number | null) => (typeof value === 
  */
 export function subagentIndex(
   agents: ViewState["agents"], subagents: ViewState["subagents"],
+  pending: ViewState["pending_interactions"] = [],
 ): Map<string, SubagentInfo> {
   const index = new Map<string, SubagentInfo>();
   for (const item of subagents ?? []) {
@@ -45,13 +57,19 @@ export function subagentIndex(
       task_id: item.task_id, parent_id: item.parent_id ?? "", tool_call_id: item.tool_call_id ?? "",
       depth: item.depth ?? 1, cost_usd: numberOr(item.cost_usd, null),
       status: item.status ?? "running", task: item.task ?? "", title: item.title ?? "",
+      started_at: numberOr(item.started_at, null), ended_at: numberOr(item.ended_at, null),
       steps: numberOr(item.steps_used, null), step_budget: numberOr(item.step_budget, null),
       total_tokens: numberOr(item.total_tokens, null), error: item.error ?? "", result: item.result ?? "",
+      error_code: item.error_code ?? "", error_params: item.error_params ?? {},
       prompt_tokens: numberOr(item.prompt_tokens, null), cache_read_tokens: numberOr(item.cache_read_tokens, null),
       content: "", tools: [], live: false,
     });
   }
   for (const agent of agents ?? []) index.set(agent.task_id, mergeLive(index.get(agent.task_id), agent));
+  for (const interaction of pending) {
+    const agent = index.get(interaction.agent_task_id ?? "");
+    if (agent) agent.waiting = true;
+  }
   return index;
 }
 
@@ -66,14 +84,19 @@ function mergeLive(base: SubagentInfo | undefined, agent: AgentView): SubagentIn
     title: agent.title || base?.title || "",
     steps: numberOr(agent.steps, base?.steps ?? null),
     step_budget: numberOr(agent.step_budget, base?.step_budget ?? null),
+    started_at: numberOr(agent.started_at, base?.started_at ?? null),
+    ended_at: numberOr(agent.ended_at, base?.ended_at ?? null),
     total_tokens: numberOr(agent.total_tokens, base?.total_tokens ?? null),
     prompt_tokens: numberOr(agent.prompt_tokens, base?.prompt_tokens ?? null),
     cache_read_tokens: numberOr(agent.cache_read_tokens, base?.cache_read_tokens ?? null),
     cost_usd: numberOr(agent.cost_usd, base?.cost_usd ?? null),
     error: agent.error || base?.error || "",
+    error_code: agent.error_code || base?.error_code || "",
+    error_params: agent.error_code ? agent.error_params : base?.error_params,
     result: agent.result || base?.result || "",
     content: agent.content || "",
     tools: agent.tools ?? [],
+    notes: agent.notes,
     live: true,
   };
 }
@@ -102,18 +125,52 @@ export function subagentTitle(agent: Pick<SubagentInfo, "title" | "task" | "task
 /** Where the subagents live: their session, the saved session's project, and whether it is open. */
 export type SubagentScope = { sessionId: string; projectId?: string; open: boolean };
 
-type SubagentView = { index: Map<string, SubagentInfo>; scope: SubagentScope | null };
+/** The spawn_agent call behind a subagent, as it was made and as it came back. */
+export type SpawnCall = {
+  call_id?: string; name?: string; arguments?: Record<string, unknown>; output?: string;
+  result?: Record<string, unknown> | null;
+  permission_audit?: PermissionAudit; approval?: ApprovalDecision;
+};
+
+type SubagentView = {
+  /** Each spawn_agent call in the transcript, by its id. */
+  calls?: Map<string, SpawnCall>;
+  index: Map<string, SubagentInfo>; scope: SubagentScope | null;
+  /** The name the model gave each delegation, by its task: an approval carries the task but not the call. */
+  taskTitles?: Map<string, string>;
+};
+
+/** Opens a subagent's details in the side panel. Null where there is no side panel. */
+export const OpenSubagentContext = createContext<((taskId: string) => void) | null>(null);
+
+function spawnTitles(calls: SpawnCall[]) {
+  const titles = new Map<string, string>();
+  for (const call of calls) {
+    const { task, title } = call.arguments ?? {};
+    if (typeof task === "string" && typeof title === "string") titles.set(task.trim(), title);
+  }
+  return titles;
+}
 
 export const SubagentContext = createContext<SubagentView>({ index: new Map(), scope: null });
 
 /** The subagent index and its scope for a transcript, kept stable while neither changes. */
 export function useSubagentView(state: ViewState): SubagentView {
-  const { agents, subagents } = state;
+  const { agents, subagents, pending_interactions: pending, timeline } = state;
+  const tools = state.active_turn?.tools;
   const { session_id: sessionId, active: open, project_id: project } = state.session;
-  return useMemo(() => ({
-    index: subagentIndex(agents, subagents),
-    scope: { sessionId, projectId: open ? undefined : project, open: Boolean(open) },
-  }), [agents, subagents, sessionId, open, project]);
+  // The timeline is a new array on every streamed piece; readers of this view are in every turn.
+  const spawns = useStableList(useMemo(() => (
+    [...(timeline ?? []), ...(tools ?? [])].filter((call: SpawnCall) => call.name === "spawn_agent")
+  ), [timeline, tools]));
+  return useMemo(() => {
+    return {
+      index: subagentIndex(agents, subagents, pending),
+      calls: new Map(spawns.map((call: SpawnCall) => [call.call_id ?? "", call])),
+      taskTitles: spawnTitles(spawns),
+      scope: { sessionId, projectId: open ? undefined : project, open: Boolean(open) },
+    };
+  }, [agents, subagents, pending, spawns, sessionId, open, project]);
 }
 
 export function useSubagents() {
@@ -122,6 +179,12 @@ export function useSubagents() {
 
 export function useSubagentScope() {
   return useContext(SubagentContext).scope;
+}
+
+/** What to call the delegation an approval asks about. */
+export function useDelegationTitle(task: string): string {
+  const titles = useContext(SubagentContext).taskTitles;
+  return subagentTitle({ title: titles?.get(task.trim()) ?? "", task, task_id: "" });
 }
 
 /** The subagents above this one, nearest first. */
@@ -133,4 +196,12 @@ export function ancestorsOf(index: Map<string, SubagentInfo>, taskId: string): s
     parent = index.get(parent)?.parent_id;
   }
   return chain;
+}
+
+/** The card in the conversation that shows a subagent: the outermost one's, since the rest are inside it. */
+export function subagentCard(
+  index: Map<string, SubagentInfo>, agent: SubagentInfo,
+): { callId: string; agentTaskId: string } | undefined {
+  const top = index.get(ancestorsOf(index, agent.task_id).at(-1) ?? "") ?? agent;
+  return top.tool_call_id ? { callId: top.tool_call_id, agentTaskId: top.task_id } : undefined;
 }

@@ -28,6 +28,9 @@
   /* Keeps the reading column (and the user bubble hanging into its gutter) clear of the scrollbar. */
   --conversation-rail-inset: 28px;
 }
+@container conversation (max-width: 480px) {
+  .conversation-stream[data-outline="ticks"] { --conversation-rail-inset: 0px; }
+}
 .conversation-stream > .conversation-body { min-height: 0; width: 100%; }
 
 /* ── .timeline ── */
@@ -57,10 +60,9 @@
 .timeline .tl-indent,
 .timeline .turn-outcome,
 .timeline .compaction-divider,
-.timeline .working-indicator,
+.timeline .own-command,
 .timeline .turn,
 .timeline .system-notice,
-.timeline .subagent-card,
 .timeline .queue-item,
 .timeline .hint.queue-reason,
 .timeline .empty-small,
@@ -103,21 +105,11 @@
   .conversation-stream[data-outline="ticks"] .conversation-outline-host .outline-ticks { display: flex; }
 }
 .code-lang { color: var(--text-muted); font: var(--text-2xs, 11px) var(--font-mono); letter-spacing: .02em; text-transform: lowercase; font-size: 11.5px; }
-.working-indicator { margin: 0; }
 .timeline .enter, .timeline .msg-row.assistant-msg.enter > * {
   animation: tl-enter var(--dur-base) var(--ease-out) both;
 }
 .web-results { max-height: 340px; overflow: auto; }
 
-/* ── .reveal-flash ── */
-.tl-indent.reveal-flash > .tool-card,
-.tl-indent.reveal-flash > :first-child,
-.msg-row.reveal-flash > .msg-card { animation: reveal-flash 2s var(--ease-out); }
-@media (prefers-reduced-motion: reduce) {
-  .tl-indent.reveal-flash > .tool-card,
-  .tl-indent.reveal-flash > :first-child,
-  .msg-row.reveal-flash > .msg-card { animation: none; outline: 2px solid var(--accent); }
-}
 .diff-body > div + div, html.light .tool-card .diff-body > div + div { border-top: 0; }
 .diff-line-old, .diff-line-new { flex-basis: 40px; }
 .timeline .followups { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }
@@ -167,7 +159,7 @@
 
 .timeline .fu svg { color: var(--accent); }
 
-.timeline .perm-done svg, .timeline .auto-ok svg { color: var(--ok); flex: none; }
+:is(.timeline, .subagent-steps) .perm-done svg { color: var(--ok); flex: none; }
 
 .timeline .perm.approval-card { margin: 12px 0; border: 1px solid var(--warning-border); background: linear-gradient(var(--warning-soft), var(--warning-soft)), var(--bg-card); border-radius: 12px; padding: 12px 14px 14px; box-shadow: none; max-height: none; }
 
@@ -217,3 +209,13 @@
 .compaction-divider[open] .compaction-caret { transform: rotate(90deg); }
 .compaction-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--text-primary); }
 .compaction-body > .hint { margin: 0 0 6px; }
+
+/* ── .own-command ── */
+.own-command { margin: 10px 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
+.own-command > header { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 10px; }
+.own-command-mark { color: var(--accent); font: 600 var(--text-sm)/1 var(--font-mono); }
+.own-command code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: var(--text-sm)/1.5 var(--font-mono); color: var(--text-primary); }
+.own-command-outcome { flex: none; font-size: var(--text-xs); color: var(--muted); }
+.own-command.failed .own-command-outcome { color: var(--danger); }
+.own-command > pre { max-height: 320px; margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid var(--border-subtle); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-xs)/1.55 var(--font-mono); color: var(--text-secondary); }
+.own-command > .hint { margin: 0; padding: 0 12px 8px; font-size: var(--text-xs); }

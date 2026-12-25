@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 from ...domain.model.skills import (
     MAX_SKILL_BODY_CHARS,
@@ -27,6 +24,7 @@ from ...domain.model.skills import (
     SkillStoreError,
 )
 from ...domain.model.tool_names import canonical_tool_name
+from .frontmatter import FrontmatterError, parse_frontmatter
 
 # Frontmatter keys with behavior or a reserved metadata slot.
 # Suggestions come only from allowed-tools. They never grant permission.
@@ -38,31 +36,6 @@ _RESERVED_KEYS = frozenset({
     "metadata",
     "allowed-tools",
 })
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate mapping keys."""
-
-
-def _construct_unique_map(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict:
-    mapping: dict[Any, Any] = {}
-    for key_node, value_node in node.value:
-        key = loader.construct_object(key_node, deep=False)
-        if key in mapping:
-            raise SkillStoreError(f"duplicate frontmatter key: {key}")
-        mapping[key] = loader.construct_object(value_node, deep=False)
-    return mapping
-
-
-_UniqueKeyLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
-    _construct_unique_map,
-)
-
-_FRONTMATTER_RE = re.compile(
-    r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*\r?\n?(.*)\Z",
-    re.DOTALL,
-)
 
 
 def normalize_skill_id(skill_id: str) -> str:
@@ -167,21 +140,10 @@ def _extra_pairs(frontmatter: dict[str, Any]) -> tuple[tuple[str, str], ...]:
 
 
 def parse_skill_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    match = _FRONTMATTER_RE.match(text)
-    if not match:
-        raise SkillStoreError("SKILL.md must start with YAML frontmatter (enclosed in ---)")
-    raw_fm, body = match.group(1), match.group(2)
     try:
-        loaded = yaml.load(raw_fm, Loader=_UniqueKeyLoader)
-    except SkillStoreError:
-        raise
-    except yaml.YAMLError as exc:
-        raise SkillStoreError(f"cannot parse skill frontmatter: {exc}") from exc
-    if loaded is None:
-        raise SkillStoreError("skill frontmatter is empty")
-    if not isinstance(loaded, dict):
-        raise SkillStoreError("skill frontmatter must be a mapping")
-    return loaded, body
+        return parse_frontmatter(text)
+    except FrontmatterError as exc:
+        raise SkillStoreError(f"SKILL.md: {exc}") from exc
 
 
 def _allowed_tools(value: object, *, field: str) -> tuple[str, ...]:
@@ -257,7 +219,7 @@ def _reject_symlink(path: Path, label: str) -> None:
         raise SkillStoreError(f"refusing symlink: {label}")
 
 
-def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
+def read_skill_file(path: Path) -> str:
     path = path.resolve()
     _reject_symlink(path, str(path))
     if not path.is_file():
@@ -268,13 +230,18 @@ def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
             f"skill file is too large ({size} bytes, limit {MAX_SKILL_FILE_BYTES})"
         )
     try:
-        text = path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise SkillStoreError(
             f"SKILL.md is not valid UTF-8 ({path.name}): {exc.reason}"
         ) from exc
     except OSError as exc:
         raise SkillStoreError(f"cannot read {path.name}: {exc}") from exc
+
+
+def load_skill_file(path: Path, skill_id: str | None = None) -> SkillDefinition:
+    path = path.resolve()
+    text = read_skill_file(path)
     resolved_id = skill_id or path.parent.name
     return parse_skill_markdown(normalize_skill_id(resolved_id), text, path)
 
@@ -333,13 +300,35 @@ def write_skill(
     allowed_tools: list[str] | None = None,
 ) -> Path:
     """测试和人工维护用的写入入口；不暴露给模型。"""
+    return write_skill_text(directory, skill_id, dump_skill_markdown(name, description, body, allowed_tools))
+
+
+def write_skill_text(directory: Path, skill_id: str, text: str) -> Path:
+    """Write the whole SKILL.md, once it has proved to load."""
     path = skill_file_path(directory, skill_id)
-    text = dump_skill_markdown(name, description, body, allowed_tools)
     if len(text.encode("utf-8")) > MAX_SKILL_FILE_BYTES:
         raise SkillStoreError("skill file exceeds the size limit")
     parse_skill_markdown(normalize_skill_id(skill_id), text, path)
     _atomic_write(path, text)
     return path
+
+
+def broken_skills(directory: Path) -> dict[str, str]:
+    """The skills in the directory whose file does not load, with the reason."""
+    broken: dict[str, str] = {}
+    directory = directory.expanduser().resolve()
+    try:
+        children = sorted(directory.iterdir(), key=lambda path: path.name) if directory.is_dir() else []
+    except OSError:
+        return broken
+    for child in children:
+        if SAFE_SKILL_ID_RE.fullmatch(child.name) is None or child.is_symlink() or not (child / "SKILL.md").is_file():
+            continue
+        try:
+            load_skill_file(child / "SKILL.md", child.name)
+        except SkillStoreError as exc:
+            broken[child.name] = str(exc)
+    return broken
 
 
 def scan_skills(directory: Path) -> tuple[list[SkillDefinition], list[str]]:
@@ -393,14 +382,17 @@ def scan_skills(directory: Path) -> tuple[list[SkillDefinition], list[str]]:
 
 
 __all__ = [
+    "broken_skills",
     "dump_skill_markdown",
     "load_skill_file",
     "normalize_skill_id",
     "parse_skill_frontmatter",
     "parse_skill_markdown",
+    "read_skill_file",
     "scan_skills",
     "skill_file_path",
     "write_skill",
+    "write_skill_text",
 ]
 
 
@@ -411,4 +403,7 @@ class FileSkillStore:
     file_path = staticmethod(skill_file_path)
     load = staticmethod(load_skill_file)
     scan = staticmethod(scan_skills)
+    broken = staticmethod(broken_skills)
+    read = staticmethod(read_skill_file)
+    write_text = staticmethod(write_skill_text)
     write = staticmethod(write_skill)

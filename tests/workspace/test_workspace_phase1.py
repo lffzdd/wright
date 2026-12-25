@@ -23,7 +23,9 @@ from wright.application.agent.context import (
     default_output_reserve,
 )
 from wright.application.composition.agent_factory import create_agent
+from wright.application.composition.settings import skill_switches
 from wright.application.composition.stores import open_autonomy_store, skill_store
+from wright.application.lifecycle import LifecycleManager
 from wright.application.memory.service import MemoryService
 from wright.application.permission.resources import resource_change
 from wright.application.permission.service import PermissionService
@@ -35,7 +37,6 @@ from wright.application.workspace.context_usage import (
     context_detail,
     history_entry,
 )
-from wright.application.workspace.documents import render_documents, store_document
 from wright.application.workspace.files import (
     PathRejected,
     list_directory,
@@ -55,12 +56,11 @@ from wright.application.workspace.modes import (
     tool_visible,
 )
 from wright.application.workspace.schedule_api import (
+    ScheduleApiError,
     create_schedule,
-    delete_schedule,
     list_project_schedules,
-    pause_schedule,
+    list_runs,
     project_action,
-    resume_schedule,
 )
 from wright.application.workspace.search import (
     search_content,
@@ -78,7 +78,8 @@ from wright.application.workspace.timeline import (
     project_timeline,
 )
 from wright.core.paths import project_id, task_db_path
-from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS, AgentControlPlane
+from wright.domain.model.agent.control import RESULT_PREVIEW_CHARS
+from wright.domain.model.scheduling import TriggerSpec
 from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.session.conversation import MessageRecord
 from wright.domain.policy.permission.resolver import PermissionPolicy
@@ -114,6 +115,7 @@ def test_context_categories_are_exclusive_estimates():
             _Message("user", "<skill-catalog>\n- review: check\n</skill-catalog>", "transient"),
             _Message("user", "wright-fact-recall: note"),
             _Message("user", "fix the bug"),
+            _Message("user", "wright-user-instructions: reply in English"),
             _Message("assistant", "hello"),
             _Message("tool", "file contents"),
         ),
@@ -137,7 +139,7 @@ def test_context_categories_are_exclusive_estimates():
     # recall changes every turn, so it counts with the conversation.
     assert [item["key"] for item in by_id["memory"]["items"]] == ["resident_memory"]
     assert by_id["recalled_memory"]["group"] == "conversation"
-    assert [item["key"] for item in by_id["recalled_memory"]["items"]] == ["recalled_facts"]
+    assert [item["key"] for item in by_id["recalled_memory"]["items"]] == ["reply_defaults", "recalled_facts"]
     assert by_id["system_prompt"]["tokens"] > 0
     assert by_id["system_prompt"]["group"] == "fixed"
     assert by_id["system_prompt"]["items"][0]["label"] == "You are helpful."
@@ -555,81 +557,76 @@ def test_memory_and_rules_are_project_scoped(tmp_path: Path, monkeypatch):
 
     saved = save_skill(one, skill_store(), "review-notes", scope="project", description="Review notes", body="Be precise.")
     assert saved["id"] == "review-notes"
-    assert any(item.get("id") == "review-notes" for item in list_skills(one, skill_store())["skills"])
-    assert all(item.get("id") != "review-notes" for item in list_skills(two, skill_store())["skills"])
+    assert any(item.get("id") == "review-notes" for item in list_skills(one, skill_store(), skill_switches(one))["skills"])
+    assert all(item.get("id") != "review-notes" for item in list_skills(two, skill_store(), skill_switches(two))["skills"])
     with pytest.raises(Exception, match="confirmation"):
         delete_skill(one, skill_store(), "review-notes", scope="project", confirm=False)
     assert delete_skill(one, skill_store(), "review-notes", scope="project", confirm=True)["deleted"] is True
 
 
-def test_schedule_survives_reopen_and_delete_keeps_history(tmp_path: Path, monkeypatch):
+def test_project_schedules_need_no_session_and_delete_keeps_history(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
     project = tmp_path / "project"
     project.mkdir()
 
-    class Closed:
-        control_plane = AgentControlPlane()
+    def act(schedule_id: str, action: str, **fields):
+        return project_action(open_autonomy_store, project, schedule_id, action, **fields)
 
-        @staticmethod
-        def get_command(_identifier: str):
-            return None
-
-    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime = SimpleNamespace(
-        autonomy_store=store,
-        session_state=Closed(),
-        services=SimpleNamespace(job_scheduler=None),
-    )
     created = create_schedule(
-        runtime,
-        name="nightly",
-        prompt="summarize",
+        open_autonomy_store, project, name="nightly", prompt="summarize",
         trigger={"type": "interval", "every_seconds": 3600},
     )
+    assert [(row["id"], row["status"]) for row in list_project_schedules(open_autonomy_store, project)] == [
+        (created["id"], "active"),
+    ]
+    changed = act(created["id"], "update", prompt="summarize briefly", trigger={"type": "interval", "every_seconds": 60})
+    assert (changed["name"], changed["prompt"], changed["trigger"]["every_seconds"]) == ("nightly", "summarize briefly", 60)
+    assert act(created["id"], "pause")["status"] == "paused"
+    assert act(created["id"], "resume")["status"] == "active"
+    with pytest.raises(ScheduleApiError, match="confirmation"):
+        act(created["id"], "delete", confirm=False)
+    assert act(created["id"], "delete", confirm=True)["deleted"] is True
+    with pytest.raises(ScheduleApiError):
+        list_runs(open_autonomy_store, project, created["id"])
+
+    # One a session of the project defined, which has run.
+    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
+    kept = store.create_job(name="kept", prompt="run", trigger=TriggerSpec(type="once", run_at=10))
+    store.materialize_due(now=10)
+    retained = act(kept.id, "delete", confirm=True)
+    assert (retained["deleted"], retained["retained_for_history"]) == (False, True)
+    assert store.get_job(kept.id).status == "cancelled"
+    assert list_project_schedules(open_autonomy_store, project) == []
+    assert [run["status"] for run in list_runs(open_autonomy_store, project, kept.id)] == ["cancelled"]
     store.close()
-    listed = list_project_schedules(open_autonomy_store, project)
-    assert listed[0]["id"] == created["id"]
-    assert listed[0]["status"] == "active"
 
-    reopened = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = reopened
-    paused = pause_schedule(runtime, created["id"])
-    assert paused["status"] == "paused"
-    resumed = resume_schedule(runtime, created["id"])
-    assert resumed["status"] == "active"
-    with pytest.raises(Exception, match="confirmation"):
-        delete_schedule(runtime, created["id"], confirm=False)
-    removed = delete_schedule(runtime, created["id"], confirm=True)
-    assert removed["deleted"] is True
-    reopened.close()
 
-    history = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = history
-    again = create_schedule(
-        runtime,
-        name="kept",
-        prompt="run",
-        trigger={"type": "once", "run_at": 10},
-    )
-    history.materialize_due(now=10)
-    retained = delete_schedule(runtime, again["id"], confirm=True)
-    assert retained["deleted"] is False
-    assert retained["retained_for_history"] is True
-    assert history.get_job(again["id"]).status == "cancelled"
-    history.close()
-    parked = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
-    runtime.autonomy_store = parked
-    later = create_schedule(
-        runtime,
-        name="after-restart",
-        prompt="still there",
-        trigger={"type": "interval", "every_seconds": 3600},
-    )
-    parked.close()
-    paused_closed = project_action(open_autonomy_store, project, later["id"], "pause")
-    assert paused_closed["status"] == "paused"
-    rows = {item["id"]: item for item in list_project_schedules(open_autonomy_store, project)}
-    assert rows[later["id"]]["status"] == "paused"
+def test_a_schedule_runs_now_whoever_defined_it_and_keeps_its_trigger(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    project = tmp_path / "project"
+    project.mkdir()
+    # Defined by a session, paused, and asked to run from the page, which has no session.
+    store = AutonomyStore(task_db_path(project), session_id="session-a", workspace_dir=project)
+    job = store.create_job(name="nightly", prompt="run", trigger=TriggerSpec(type="interval", every_seconds=3600))
+    before = store.pause_job(job.id).job
+
+    run = project_action(open_autonomy_store, project, job.id, "run")
+    assert (run["status"], run["session_id"], run["trigger_payload"]) == ("queued", "session-a", {"started_by": "user"})
+    assert store.sources_with_work() == ("session-a",)
+    with pytest.raises(ScheduleApiError, match="already waiting or running"):
+        project_action(open_autonomy_store, project, job.id, "run")
+
+    claimed = store.claim_next_run()
+    assert claimed is not None and claimed.id == run["id"]
+    store.start_run(claimed.id)
+    store.finish_run(claimed.id, status="completed", result="ok")
+    after = store.get_job(job.id)
+    assert (after.status, after.next_run_at) == ("paused", before.next_run_at)
+    assert project_action(open_autonomy_store, project, job.id, "run")["id"] != run["id"]
+    project_action(open_autonomy_store, project, job.id, "delete", confirm=True)
+    with pytest.raises(ScheduleApiError, match="deleted"):
+        project_action(open_autonomy_store, project, job.id, "run")
+    store.close()
 
 
 def test_timeline_uses_records_not_prose(tmp_path: Path):
@@ -653,6 +650,7 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
             "depth": 1,
             "status": "cancelled",
             "task": "look around",
+            "started_at": 3.5,
             "ended_at": 12.5,
             "step_budget": 20,
             "steps_used": 17,
@@ -677,14 +675,14 @@ def test_timeline_uses_records_not_prose(tmp_path: Path):
     agents = project_subagents(session)
     assert agents == [{
         "task_id": "child", "parent_id": None, "tool_call_id": "call_spawn", "depth": 1,
-        "status": "cancelled", "task": "look around", "title": "", "ended_at": 12.5,
+        "status": "cancelled", "task": "look around", "title": "", "started_at": 3.5, "ended_at": 12.5,
         "steps_used": 17, "step_budget": 20, "total_tokens": 513207, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None,
         "error": "budget exhausted",
         "result": "Stopped before finishing. Work done so far:\n- called read_file",
     }, {
         "task_id": "grandchild", "parent_id": "child", "tool_call_id": "call_nested", "depth": 2,
-        "status": "running", "task": "dig deeper", "title": "", "ended_at": None,
+        "status": "running", "task": "dig deeper", "title": "", "started_at": None, "ended_at": None,
         "steps_used": 0, "step_budget": 0, "total_tokens": None, "prompt_tokens": None, "cache_read_tokens": None,
         "cost_usd": None, "error": "", "result": "",
     }]
@@ -753,21 +751,6 @@ def test_checkpoint_relabel_updates_the_display_name(tmp_path: Path):
     result = store.relabel("sess01ab", "Harden Redis rate limiter")
     assert result["user_goal"] == "Harden Redis rate limiter"
     assert '"session_label": "Harden Redis rate limiter"' in path.read_text(encoding="utf-8")
-
-
-def test_documents_inline_without_entering_the_workspace(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-    project = tmp_path / "project"
-    project.mkdir()
-    session = SimpleNamespace(
-        session_id="s1", project_root=project, workspace_dir=project, documents={},
-    )
-    record = store_document(session, "../escape.txt", b"hello file")
-    session.documents[record["id"]] = record
-    assert ".." not in record["storage_path"]
-    assert not (project / "escape.txt").exists()
-    rendered = render_documents(session, [record["id"]])
-    assert "hello file" in rendered
 
 
 def _client(tmp_path: Path, manager: RuntimeManager) -> TestClient:
@@ -940,15 +923,19 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
-    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr("wright.application.composition.project_mcp.load_mcp_configs", lambda *_args, **_options: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
     monkeypatch.setattr(
-        assembly, "load_lifecycle_manager", lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+        assembly, "load_lifecycle_manager", lambda *a, **k: LifecycleManager("test"),
     )
     launch = tmp_path / "launch"
     other = tmp_path / "other"
     launch.mkdir()
     other.mkdir()
+    for root, dirty in ((launch, 1), (other, 2)):
+        subprocess.run(["git", "init", "-q", "-b", root.name, str(root)], check=True)
+        for index in range(dirty):
+            (root / f"new{index}.txt").write_text("new\n")
     manager = RuntimeManager(launch, base_args=argparse.Namespace())
     client = _client(tmp_path, manager)
     try:
@@ -971,6 +958,11 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
             json={"project_id": project_id(launch)},
             headers={"origin": "http://testserver"},
         )
+        # The header asks per directory: the project in view, and the session's own one.
+        assert client.get(f"/api/v1/workspaces/{project_id(launch)}/git").json()["uncommitted_count"] == 1
+        own = client.get(f"/api/v1/sessions/{session_id}/git").json()
+        assert (own["git"], own["branch"], own["uncommitted_count"]) == (True, "other", 2)
+        assert client.get("/api/v1/sessions/missing/git").status_code == 404
         again = client.get(f"/api/v1/sessions/{session_id}/workspace")
         assert Path(again.json()["execution_root"]) == other.resolve()
         policy = client.post(
@@ -1006,7 +998,8 @@ def test_switching_workspace_does_not_retarget_a_running_root(tmp_path: Path, mo
         # No turn has run, so none of its requests were logged.
         assert client.get(f"/api/v1/sessions/{session_id}/turns/0/requests").json() == {"requests": []}
         assert client.get(f"/api/v1/sessions/{session_id}/requests/req_missing").status_code == 404
-        assert client.get(f"/api/v1/sessions/{session_id}/skills").json() == {"skills": []}
+        skills = client.get(f"/api/v1/sessions/{session_id}/skills").json()["skills"]
+        assert [row["id"] for row in skills] == ["commit", "init", "pr", "review"]
         assert "stream_id" in body
     finally:
         manager.shutdown()

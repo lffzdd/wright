@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.gateway.provider_config import ModelListError
 from ...domain.model.llm.metadata import ModelCapability, ModelMetadata, merge_metadata
 from ...domain.model.llm.pricing import ModelPrice
 from ...domain.model.llm.providers import ModelNames, ProviderSpec, model_kind
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 _TIMEOUT = 15.0
 _MAX_MODELS = 2_000
@@ -168,23 +170,16 @@ def _capabilities(item: dict[str, Any]) -> tuple[ModelCapability, ...] | None:
         else item.get("input_modalities")
     )
     params = item.get("supported_parameters")
-    # Only report capabilities when the provider exposes explicit capability fields.
-    if not isinstance(modalities, list) and not isinstance(params, list):
+    # Half an answer would hide what models.dev knows about the other half.
+    if not isinstance(modalities, list) or not isinstance(params, list):
         return None
     caps: list[ModelCapability] = []
-    if isinstance(modalities, list) and "image" in modalities:
+    if "image" in modalities:
         caps.append("vision")
-    if isinstance(params, list):
-        if "tools" in params:
-            caps.append("tools")
-        if "reasoning" in params or "include_reasoning" in params:
-            caps.append("reasoning")
-    elif item.get("supported_reasoning_levels") or item.get("default_reasoning_level"):
+    if "tools" in params:
+        caps.append("tools")
+    if "reasoning" in params or "include_reasoning" in params:
         caps.append("reasoning")
-    # Partial capability reporting (e.g. only input_modalities without tool info) should not
-    # hide tool/reasoning capabilities from models.dev; require explicit parameter support too.
-    if not isinstance(params, list):
-        return None
     return tuple(caps)
 
 

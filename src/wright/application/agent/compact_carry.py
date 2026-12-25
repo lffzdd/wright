@@ -1,0 +1,172 @@
+"""What goes into the next requests ahead of a summary, word for word.
+
+A summary retells. What must not be retold is copied by Wright: the user's own
+messages, the skills being followed, and pointers to files and work that exist
+outside the conversation. Project instructions, the plan and the tools need
+nothing here; every request states them anew.
+
+It is all fixed when the summary is written, so later requests share a prefix.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable
+from typing import Any
+
+from ...common.constants import BYTES_PER_TOKEN, DEFAULT_CONTEXT_LIMIT
+from ...domain.model.session import USER_AUTHORED_SOURCES, Session
+from ...domain.model.session.user_text import user_words
+from ...domain.model.tool_names import FILE_CHANGE_TOOLS, called_tool
+from ...utils.token_counter import estimate_tokens
+
+# Upper bounds in tokens. A small window gets a tenth of itself for each group.
+_USER_TOKENS = 20_000
+_SKILL_TOKENS = 5_000
+_ALL_SKILLS_TOKENS = 25_000
+_FILES = 5
+_RUNNING = 10
+_SKILL_KEY = "skill:"
+
+
+def carried_over(session: Session, context_limit: int | None) -> str:
+    """The text that comes before the summary; empty when there is nothing to carry."""
+    share = (context_limit or DEFAULT_CONTEXT_LIMIT) // 10
+    parts = [
+        _skills(session, min(_ALL_SKILLS_TOKENS, share)),
+        _user_messages(session, min(_USER_TOKENS, share)),
+        _changed_files(session),
+        _running_work(session),
+    ]
+    return "\n\n".join(part for part in parts if part)
+
+
+def _user_messages(session: Session, budget: int) -> str:
+    kept: list[str] = []
+    left_out = ""
+    messages = [record.message for record in session.message_records if record.source in USER_AUTHORED_SOURCES]
+    for message in reversed(messages):
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        words, attached = user_words(content)
+        words = words.strip()
+        if not words:
+            continue
+        if budget <= 0:
+            left_out = " Older ones were left out."
+            break
+        cost = estimate_tokens(words)
+        if cost > budget:
+            words = _shorten(words, budget)
+        if words:
+            kept.append(f"<message>\n{words}{' [attached content left out]' if attached else ''}\n</message>")
+        else:
+            left_out = " Older ones were left out."
+        budget -= cost
+    if not kept:
+        return ""
+    return (
+        "<user-messages>\nThe user's own messages so far, word for word, oldest first. The summary after them says "
+        f"what has been done since; do not do that again.{left_out}\n" + "\n".join(reversed(kept)) + "\n</user-messages>"
+    )
+
+
+def _skills(session: Session, budget: int) -> str:
+    """The newest copy of each loaded skill, the most recently loaded first in line for the room."""
+    kept: list[str] = []
+    seen: set[str] = set()
+    for record in reversed(session.message_records):
+        payload = _instruction(record.message)
+        key = str(payload.get("retention_key") or "") if payload else ""
+        if not key.startswith(_SKILL_KEY) or key in seen:
+            continue
+        seen.add(key)
+        data = payload.get("data")
+        body = str(data.get("body") or "") if isinstance(data, dict) else ""
+        room = min(_SKILL_TOKENS, budget)
+        if not body or room <= 0:
+            continue
+        cost = estimate_tokens(body)
+        name = key.removeprefix(_SKILL_KEY)
+        cut = cost > room
+        text = _head(body, room) if cut else body
+        note = "\n[… cut here; call load_skill for the rest]" if cut else ""
+        root = str(data.get("skill_root") or "")
+        kept.append(f"<skill id={json.dumps(name, ensure_ascii=False)} root={json.dumps(root, ensure_ascii=False)}>\n{text}{note}\n</skill>")
+        budget -= min(cost, room)
+    if not kept:
+        return ""
+    return "<loaded-skills>\nSkills loaded earlier; they still apply.\n" + "\n".join(reversed(kept)) + "\n</loaded-skills>"
+
+
+def _changed_files(session: Session) -> str:
+    paths: dict[str, None] = {}
+    for record in reversed(list(session.tool_executions.values())):
+        name, arguments = called_tool(record.call.name, record.call.arguments)
+        if name in FILE_CHANGE_TOOLS and record.result is not None and record.result.ok:
+            path = str(arguments.get("file") or "")
+            if path:
+                paths.setdefault(path)
+        if len(paths) == _FILES:
+            break
+    if not paths:
+        return ""
+    return (
+        "<changed-files>\nFiles you changed last. Their contents are no longer in this conversation; "
+        "read them again before editing.\n" + "\n".join(paths) + "\n</changed-files>"
+    )
+
+
+def _running_work(session: Session) -> str:
+    lines = [
+        f"command {record.command_id}: {_line(record.command)}"
+        for record in session.list_commands() if record.disposition == "running"
+    ]
+    lines += [f"agent {task['id']}: {_line(task.get('task') or '')}"
+              for task in _running_agents(session.control_plane.tree(None))]
+    if not lines:
+        return ""
+    return (
+        "<running-work>\nStill running when the conversation was compacted. Do not start these again; "
+        "check on them when you need them.\n" + "\n".join(lines[:_RUNNING]) + "\n</running-work>"
+    )
+
+
+def _running_agents(nodes: Iterable[dict[str, Any]]) -> Iterable[dict[str, Any]]:
+    for node in nodes:
+        if node.get("status") in {"pending", "running"}:
+            yield node
+        yield from _running_agents(node.get("children") or ())
+
+
+def _instruction(message: dict[str, Any]) -> dict[str, Any] | None:
+    content = message.get("content")
+    if message.get("role") != "tool" or not isinstance(content, str) or '"instruction"' not in content:
+        return None
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) and payload.get("retention") == "instruction" else None
+
+
+def _line(text: Any) -> str:
+    return " ".join(str(text).split())[:200]
+
+
+def _head(text: str, tokens: int) -> str:
+    # Tokens are estimated from bytes, so text is cut by bytes too.
+    return text.encode("utf-8")[: tokens * BYTES_PER_TOKEN].decode("utf-8", "ignore")
+
+
+def _shorten(text: str, tokens: int) -> str:
+    """Start and end of a message that does not fit; nothing when hardly any of it would."""
+    if tokens < 50:
+        return ""
+    half = tokens * BYTES_PER_TOKEN // 2
+    data = text.encode("utf-8")
+    return f"{data[:half].decode('utf-8', 'ignore')}\n[… cut …]\n{data[-half:].decode('utf-8', 'ignore')}"
+
+
+__all__ = ["carried_over"]

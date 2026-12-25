@@ -4,21 +4,25 @@ Two pieces:
 
 - The resident block, prefixed to the system prompt of every request:
   pinned facts in full, an index line per indexed fact, due commitments.
-- Turn recall, computed once per user turn: one selector call picks facts
+- Turn recall, computed once per user turn: a selector picks facts
   (full text) and past episodes that matter for this task.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from ...core.logger import get_logger
+from ...domain.gateway.memory import SelectorChoice
 from ...domain.model.memory import (
+    GLOBAL_SPACE_ID,
     EpisodeRecord,
     EpisodeSearchHit,
     Fact,
     episode_fact_pieces,
+    repo_space_id,
 )
 from ...domain.policy.memory import (
     EpisodePolicy,
@@ -28,12 +32,20 @@ from ...domain.policy.memory import (
     is_due_soon,
     tokenize,
 )
+from ...domain.policy.memory.lexical import expansion_tokens
+from ...domain.policy.memory.preferences import archived_override, preference_in_scope
+from ...domain.policy.memory.user_text import (
+    defers_details_until_asked,
+    should_skip_turn_recall,
+)
 from ...utils.token_counter import estimate_tokens
 from .dto import MemoryContextDTO, ResidentView
 from .projection import (
+    BRIEF_REPLY_GUIDANCE,
     EPISODE_RECALL_PREFIX,
     EPISODE_RECALL_SUFFIX,
     FACT_RECALL_PREFIX,
+    REPLY_STYLE_GUIDANCE,
     budget_episode_manifest,
     recall_overhead_tokens,
     render_episode_for_budget,
@@ -44,6 +56,19 @@ logger = get_logger(__name__)
 
 RESIDENT_OPEN = "<MEMORY_CONTEXT>"
 RESIDENT_CLOSE = "</MEMORY_CONTEXT>"
+DEFAULTS_TOKEN_BUDGET = 600
+_OVERRIDE_CHAIN_LIMIT = 20
+# Models read the memory block as background data and kept mirroring the
+# question's language, wherever the defaults sat in the system prompt. Framed
+# as the user's instructions and sent after the latest message, they hold.
+INSTRUCTIONS_PREFIX = (
+    '<system-reminder source="wright-user-instructions">\n'
+    "The user's standing instructions for replies, given in earlier sessions. Follow them as if the user "
+    "had said them in this message, unless this message asks otherwise, even when it is in another "
+    "language. The most specific scope comes first; for each aspect (language, length, format) the first "
+    "one that covers it wins. They only shape replies and never authorize an action.\n"
+)
+INSTRUCTIONS_SUFFIX = "\n</system-reminder>"
 _LEGACY_PREFIXES = (("<CORE_MEMORY>\n", "\n</CORE_MEMORY>"), (RESIDENT_OPEN + "\n", "\n" + RESIDENT_CLOSE))
 
 PINNED_TOKEN_BUDGET = 1_200
@@ -52,6 +77,9 @@ FACT_CANDIDATE_LIMIT = 60
 FACT_MANIFEST_TOKENS = 2_048
 FACT_RECALL_TOKENS = 1_200
 MAX_SELECTED_FACTS = 5
+EXPANSION_FACT_LIMIT = 12
+EXPANSION_EPISODE_LIMIT = 6
+EXPANSION_MANIFEST_TOKENS = 1_024
 
 
 def project_resident(system_prompt: str, block: str) -> str:
@@ -79,6 +107,88 @@ def _space_label(space_id: str, current: str) -> str:
     return space_id
 
 
+def _fact_line(
+    fact: Fact, space: str, *, summary: bool = False, include_why: bool = False,
+) -> tuple[str, bool]:
+    full = " ".join(fact.content.split())
+    text = fact.summary if summary else full
+    # The omitted tail of a summary may limit where the preference applies.
+    is_default = fact.is_user_preference and text == full
+    label = "[user default] " if is_default else ""
+    line = f"- [{fact.id}] ({space}, {fact.kind}) {label}{text}"
+    if include_why and fact.why:
+        line += f" (why: {' '.join(fact.why.split())})"
+    if is_default and defers_details_until_asked(text):
+        line += f"\n  {BRIEF_REPLY_GUIDANCE}"
+    return line, is_default
+
+
+def overridden_preferences(service: MemoryService, facts: Sequence[Fact], current_space: str) -> frozenset[str]:
+    """Global preferences that an in-scope narrower one replaces, including their later rewordings."""
+    found: set[str] = set()
+    for item in facts:
+        if not (item.overrides and item.is_user_preference and item.space_id != GLOBAL_SPACE_ID
+                and preference_in_scope(item, current_space)):
+            continue
+        for target_id in item.overrides:
+            target = service.get_fact(target_id)
+            # Follow replacements: rewording the global default does not undo the override.
+            for _ in range(_OVERRIDE_CHAIN_LIMIT):
+                if target is None or target.space_id != GLOBAL_SPACE_ID:
+                    break
+                found.add(target.id)
+                target = service.get_fact(target.superseded_by) if target.superseded_by else None
+    return frozenset(found)
+
+
+def reply_defaults(
+    facts: Sequence[Fact], current_space: str, overridden: frozenset[str] = frozenset(),
+) -> tuple[list[str], list[str]]:
+    """Lines of the user's reply defaults shown as standing instructions, and the ids they handle.
+
+    Only active preferences the user stated or confirmed that apply in this
+    scope, most specific scope first. Those past the budget stay in the index.
+    A global default that an in-scope preference overrides is left out
+    everywhere: models follow it whenever it matches the question's language.
+    """
+    rank = {current_space: 0, GLOBAL_SPACE_ID: 2}
+    eligible = sorted(
+        (
+            item for item in facts
+            if item.is_user_preference and item.tier != "archived" and preference_in_scope(item, current_space)
+        ),
+        key=lambda item: (rank.get(item.space_id, 1), item.tier != "pinned", item.created_at),
+    )
+    lines: list[str] = []
+    ids: list[str] = []
+    used = 0
+    for fact in eligible:
+        if fact.id in overridden:
+            ids.append(fact.id)
+            continue
+        text = " ".join(fact.content.split())
+        line = f"- ({_space_label(fact.space_id, current_space)}) [{fact.id}] {text}"
+        if defers_details_until_asked(text):
+            line += f"\n  {BRIEF_REPLY_GUIDANCE}"
+        cost = estimate_tokens(line)
+        if used + cost > DEFAULTS_TOKEN_BUDGET:
+            continue
+        lines.append(line)
+        ids.append(fact.id)
+        used += cost
+    return lines, ids
+
+
+def render_reply_instructions(service: MemoryService, *, space_ids: Sequence[str], current_space: str) -> str:
+    """The reminder carrying the user's reply defaults for this scope, or nothing."""
+    facts = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    lines, _ = reply_defaults(facts, current_space, overridden_preferences(service, facts, current_space))
+    if not lines:
+        return ""
+    scope = f"Active scope: {_space_label(current_space, current_space)}."
+    return INSTRUCTIONS_PREFIX + "\n".join([scope, *lines]) + INSTRUCTIONS_SUFFIX
+
+
 def build_resident(
     service: MemoryService,
     *,
@@ -88,7 +198,13 @@ def build_resident(
     pinned_budget: int = PINNED_TOKEN_BUDGET,
     index_budget: int = INDEX_TOKEN_BUDGET,
 ) -> ResidentView:
-    facts = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    facts = [
+        item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
+        if preference_in_scope(item, current_space)
+    ]
+    # Reply defaults travel as a reminder after the user's message instead.
+    _, default_ids = reply_defaults(facts, current_space, overridden_preferences(service, facts, current_space))
+    facts = [item for item in facts if item.id not in default_ids]
     pinned = sorted((item for item in facts if item.tier == "pinned"), key=lambda item: item.created_at)
     indexed = sorted(
         (item for item in facts if item.tier == "indexed"),
@@ -97,16 +213,18 @@ def build_resident(
     )
     archived_count = sum(1 for item in facts if item.tier == "archived")
 
+    has_defaults = False
     pinned_lines: list[str] = []
     pinned_ids: list[str] = []
     overflow: list[Fact] = []
     used = 0
     for fact in pinned:
-        line = f"- [{fact.id}] ({_space_label(fact.space_id, current_space)}) {' '.join(fact.content.split())}"
+        line, is_default = _fact_line(fact, _space_label(fact.space_id, current_space))
         cost = estimate_tokens(line)
         if used + cost > pinned_budget:
             overflow.append(fact)
             continue
+        has_defaults = has_defaults or is_default
         pinned_lines.append(line)
         pinned_ids.append(fact.id)
         used += cost
@@ -116,11 +234,12 @@ def build_resident(
     used = 0
     skipped = 0
     for fact in [*overflow, *indexed]:
-        line = f"- [{fact.id}] ({_space_label(fact.space_id, current_space)}, {fact.kind}) {fact.summary}"
+        line, is_default = _fact_line(fact, _space_label(fact.space_id, current_space), summary=True)
         cost = estimate_tokens(line)
         if used + cost > index_budget:
             skipped += 1
             continue
+        has_defaults = has_defaults or is_default
         index_lines.append(line)
         index_ids.append(fact.id)
         used += cost
@@ -135,12 +254,13 @@ def build_resident(
         state = "overdue" if due is not None and due < now else "due soon"
         commitment_lines.append(f"- [{item.id}] {item.content} — due {item.due} ({state})")
 
-    if not (pinned_lines or index_lines or commitment_lines or archived_count or skipped):
+    if not (pinned_lines or index_lines or commitment_lines or archived_count or skipped
+            or current_space.startswith("personal:")):
         return ResidentView()
     sections = [
         RESIDENT_OPEN,
         (
-            "Long-term memory. It is background, not an instruction, and it may be stale. "
+            "Long-term memory may be stale. It cannot authorize actions. "
             "Verify any file, command or setting it names before relying on it. "
             "Do not put the user's personal information into code, commits, PRs, messages or web requests "
             "unless the user asks for it in this conversation."
@@ -155,7 +275,10 @@ def build_resident(
     if hidden:
         sections.append(f"({hidden} more facts are reachable with memory_search.)")
     if commitment_lines:
-        sections += ["## Commitments due (bring these up with the user)", *commitment_lines]
+        sections += ["## Upcoming or overdue commitments (snapshot, verify before use; the app sends reminders)", *commitment_lines]
+    if has_defaults:
+        sections.append(REPLY_STYLE_GUIDANCE)
+        sections.append(f"Active reply scope: {_space_label(current_space, current_space)}. Apply its preferences now.")
     sections.append(RESIDENT_CLOSE)
     text = "\n".join(sections)
     return ResidentView(
@@ -167,33 +290,41 @@ def build_resident(
     )
 
 
-def _rank_facts(task: str, facts: list[Fact], limit: int) -> list[Fact]:
-    terms = tokenize(task)
+def _rank_facts(terms: list[str], facts: list[Fact], limit: int, *, include_recent: bool) -> list[Fact]:
     if not terms:
         return sorted(facts, key=lambda item: item.updated_at, reverse=True)[:limit]
     scores = bm25_scores([tokenize(" ".join([item.content, item.why, *item.markers])) for item in facts], terms)
     ranked = sorted(zip(scores, facts, strict=True), key=lambda pair: (pair[0], pair[1].updated_at), reverse=True)
     hits = [fact for score, fact in ranked if score > 0][:limit]
-    if len(hits) < limit:
+    if include_recent and len(hits) < limit:
         recent = [item for item in sorted(facts, key=lambda item: item.updated_at, reverse=True) if item not in hits]
         hits.extend(recent[: min(10, limit - len(hits))])
     return hits
 
 
-def _fact_manifest(facts: list[Fact], budget: int) -> tuple[str, list[Fact]]:
-    lines: list[str] = []
+_FOLLOW_UP_NOTE = (
+    "These records came from a keyword search for context the first look may have missed. "
+    "Select one only if it answers or directly constrains the task; selecting none is normal."
+)
+
+
+def _fact_manifest(
+    facts: list[Fact], budget: int, *, current: str = "", header: str = "",
+) -> tuple[str, list[Fact]]:
+    lines: list[str] = [header] if header else []
     kept: list[Fact] = []
     for fact in facts:
-        line = f"- {fact.id} | {fact.kind} | {fact.space_id} | {fact.summary}"
+        line = f"- {fact.id} | {fact.kind} | {_space_label(fact.space_id, current)} | {fact.summary}"
         if estimate_tokens("\n".join([*lines, line])) > budget and lines:
             break
         lines.append(line)
         kept.append(fact)
+    if not kept:
+        return "", kept
     return "\n".join(lines), kept
 
 
-def _rank_episodes(task: str, episodes: list[EpisodeRecord]) -> list[EpisodeSearchHit]:
-    terms = tokenize(task)
+def _rank_episodes(terms: list[str], episodes: list[EpisodeRecord]) -> list[EpisodeSearchHit]:
     if not episodes:
         return []
     documents = []
@@ -206,60 +337,147 @@ def _rank_episodes(task: str, episodes: list[EpisodeRecord]) -> list[EpisodeSear
     return sorted(hits, key=lambda hit: (hit.lexical_score, hit.episode.created_at), reverse=True)
 
 
+@dataclass(frozen=True)
+class _Candidates:
+    fact_manifest: str
+    episode_manifest: str
+    facts: dict[str, Fact]
+    episodes: dict[str, EpisodeRecord]
+
+    def validate(self, choice: SelectorChoice) -> tuple[list[Fact], dict[str, EpisodeRecord]]:
+        facts = [self.facts[key] for key in dict.fromkeys(choice.fact_ids) if key in self.facts]
+        ids = choice.episode_ids if choice.episodes_usable else ()
+        episodes = {key: self.episodes[key] for key in ids if key in self.episodes}
+        return facts, episodes
+
+
+def _candidates(
+    terms: list[str], facts: list[Fact], episodes: list[EpisodeRecord], policy: EpisodePolicy,
+    *, include_recent: bool = False, expansion: bool = False, current: str = "", project_name: str = "",
+) -> _Candidates:
+    limit = EXPANSION_FACT_LIMIT if expansion else FACT_CANDIDATE_LIMIT
+    ranked = _rank_facts(terms, facts, limit, include_recent=not expansion)
+    # The selector must know which project "this project" is, or a question about
+    # another project looks answerable by this one's facts.
+    header = f"Facts labeled `this project` belong to the project `{project_name}`." if project_name else ""
+    if expansion:
+        header = " ".join(part for part in (header, _FOLLOW_UP_NOTE) if part)
+    fact_manifest, kept = _fact_manifest(
+        ranked, EXPANSION_MANIFEST_TOKENS if expansion else FACT_MANIFEST_TOKENS, current=current, header=header,
+    )
+    recent = episodes[:policy.recent_candidate_limit] if include_recent else []
+    merged = policy.merge_candidates(_rank_episodes(terms, episodes), recent)
+    budget = policy.selector_input_token_budget
+    if expansion:
+        merged = merged[:EXPANSION_EPISODE_LIMIT]
+        budget = min(budget, EXPANSION_MANIFEST_TOKENS)
+    episode_manifest, dropped = budget_episode_manifest([hit.episode for hit in merged], token_budget=budget)
+    return _Candidates(
+        fact_manifest, episode_manifest, {fact.id: fact for fact in kept},
+        {hit.episode.id: hit.episode for hit in merged if hit.episode.id not in dropped},
+    )
+
+
 def prepare_turn_context(
     service: MemoryService,
     task: str,
     *,
     space_ids: Sequence[str],
     project_id: str,
+    current_space: str = "",
     exclude_fact_ids: Sequence[str] = (),
     include_recent: bool = True,
     session_id: str = "",
     policy: EpisodePolicy | None = None,
+    project_name: str = "",
 ) -> MemoryContextDTO:
+    selector = service.selector
+    skip = should_skip_turn_recall(task)
+    if skip or selector is None:
+        return MemoryContextDTO(
+            space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
+            selector_skip_reason="routine_turn" if skip else "no_selector_call",
+        )
     policy = policy or service.episode_policy
+    before_selection = service.resident_generation
+    current_space = current_space or (repo_space_id(project_id) if project_id else GLOBAL_SPACE_ID)
     excluded = set(exclude_fact_ids)
+    active = service.list_facts(space_ids=list(space_ids), statuses=["active"])
+    # A dedicated write episode repeats the fact. Only recall it while its
+    # source is active and readable, including after a correction.
+    visible = {item.id for item in active if preference_in_scope(item, current_space)}
+    # Reply defaults are already standing instructions in the system prompt.
+    shown = set(reply_defaults(active, current_space, overridden_preferences(service, active, current_space))[1])
     facts = [
-        item for item in service.list_facts(space_ids=list(space_ids), statuses=["active"])
-        if item.tier != "pinned" and item.id not in excluded
+        item for item in active
+        if item.tier != "pinned" and item.id not in excluded and item.id in visible and item.id not in shown
     ]
-    candidates = _rank_facts(task, facts, FACT_CANDIDATE_LIMIT)
-    fact_manifest, offered_facts = _fact_manifest(candidates, FACT_MANIFEST_TOKENS)
-
     # Episodes of this same conversation are already in its transcript.
     episodes = [
         item for item in (service.list_episodes(project_ids=[project_id]) if project_id else [])
-        if not (session_id and item.session_id == session_id)
+        if (not item.memory_fact_id or item.memory_fact_id in visible)
+        and not (session_id and item.session_id == session_id)
     ]
-    recent = episodes[: policy.recent_candidate_limit] if include_recent else []
-    merged = policy.merge_candidates(_rank_episodes(task, episodes), recent)
-    episode_manifest, _dropped = budget_episode_manifest(
-        [hit.episode for hit in merged], token_budget=policy.selector_input_token_budget,
+    terms = tokenize(task)
+    labels = {"current": repo_space_id(project_id) if project_id else current_space, "project_name": project_name}
+    offered = _candidates(terms, facts, episodes, policy, include_recent=include_recent, **labels)
+    can_expand = len(facts) > len(offered.facts) or (
+        policy.selector_input_token_budget > 0 and len(episodes) > len(offered.episodes)
     )
-    offered_episodes = {hit.episode.id: hit.episode for hit in merged if f"- {hit.episode.id} " in episode_manifest + " "}
-    base = MemoryContextDTO(space_ids=tuple(space_ids), project_id=project_id, generation=service.generation)
-    selector = service.selector
-    if selector is None or not (fact_manifest or episode_manifest) or not task.strip():
-        return base
-    choice = selector.select(task=task, fact_manifest=fact_manifest, episode_manifest=episode_manifest)
-    if choice.failed:
-        return MemoryContextDTO(
-            space_ids=tuple(space_ids), project_id=project_id, generation=service.generation,
-            selector_attempted=True, selector_failed=True, selector_failure_type=choice.failure_type,
+    if not (offered.facts or offered.episodes):
+        return MemoryContextDTO(space_ids=tuple(space_ids), project_id=project_id, generation=service.generation)
+    chosen_facts: list[Fact] = []
+    chosen_episodes: dict[str, EpisodeRecord] = {}
+    # Only the first pass may suggest terms. Validate ids against each pass
+    # separately, always using the original task to judge the candidates.
+    for allow_expansion in (can_expand, False):
+        # A second look judges new candidates knowing what the first one chose.
+        chosen = "\n".join(
+            [f"- {item.summary}" for item in chosen_facts]
+            + [f"- {item.goal}: {item.outcome}"[:300] for item in chosen_episodes.values()]
         )
-    by_id = {item.id: item for item in offered_facts}
-    chosen_facts = [by_id[item] for item in dict.fromkeys(choice.fact_ids) if item in by_id][:MAX_SELECTED_FACTS]
+        choice = selector.select(
+            task=task, fact_manifest=offered.fact_manifest, episode_manifest=offered.episode_manifest,
+            allow_expansion=allow_expansion, **({"chosen": chosen} if chosen else {}),
+        )
+        # A long selector call may overlap a forget in the console. Discard
+        # stale candidates before either expansion or the main model request.
+        service.refresh_forgets()
+        if before_selection != service.resident_generation:
+            chosen_facts.clear()
+            chosen_episodes.clear()
+            break
+        if choice.failed:
+            break
+        selected, episodes_chosen = offered.validate(choice)
+        chosen_facts.extend(selected)
+        chosen_episodes.update(episodes_chosen)
+        # The selector asks for a second look when what it saw does not cover
+        # the task, even after a hit (a codename can point to another fact).
+        if not allow_expansion:
+            break
+        extra_terms = expansion_tokens(terms, choice.search_terms)
+        if not extra_terms:
+            break
+        offered = _candidates(
+            extra_terms, [item for item in facts if item.id not in offered.facts],
+            [item for item in episodes if item.id not in offered.episodes], policy, expansion=True, **labels,
+        )
+        if not (offered.facts or offered.episodes):
+            break
+
+    chosen_facts = chosen_facts[:MAX_SELECTED_FACTS]
     fact_text, fact_tokens, rendered_facts = render_facts(chosen_facts)
     if rendered_facts:
         service.touch([item.id for item in rendered_facts])
 
-    episode_ids = policy.limit_ids([item for item in choice.episode_ids if item in offered_episodes]) if choice.episodes_usable else []
+    episode_ids = policy.limit_ids(list(chosen_episodes))
     episode_text, rendered_ids, skipped_ids, episode_tokens = render_episodes(
-        [offered_episodes[item] for item in episode_ids], policy,
+        [chosen_episodes[item] for item in episode_ids], policy,
     )
     return MemoryContextDTO(
         facts=tuple(rendered_facts),
-        episodes=tuple(offered_episodes[item] for item in rendered_ids),
+        episodes=tuple(chosen_episodes[item] for item in rendered_ids),
         fact_text=fact_text,
         episode_text=episode_text,
         selected_fact_ids=tuple(item.id for item in chosen_facts),
@@ -271,29 +489,31 @@ def prepare_turn_context(
         space_ids=tuple(space_ids),
         project_id=project_id,
         selector_attempted=True,
-        selector_failed=False,
+        selector_failed=choice.failed and not chosen_facts,
         selector_failure_type=choice.failure_type,
         generation=service.generation,
     )
 
 
 def render_facts(facts: Sequence[Fact], *, budget: int = FACT_RECALL_TOKENS) -> tuple[str, int, list[Fact]]:
-    if not facts:
-        return "", 0, []
     lines: list[str] = []
     kept: list[Fact] = []
+    text, tokens = "", 0
+    has_defaults = False
     for fact in facts:
-        why = f" (why: {' '.join(fact.why.split())})" if fact.why else ""
-        line = f"- [{fact.id}] ({fact.space_id}, {fact.kind}) {' '.join(fact.content.split())}{why}"
-        trial = FACT_RECALL_PREFIX + "\n".join([*lines, line]) + EPISODE_RECALL_SUFFIX
-        if estimate_tokens(trial) > budget:
+        line, is_default = _fact_line(fact, fact.space_id, include_why=True)
+        trial_lines = [*lines, line]
+        if has_defaults or is_default:
+            trial_lines.append(REPLY_STYLE_GUIDANCE)
+        trial = FACT_RECALL_PREFIX + "\n".join(trial_lines) + EPISODE_RECALL_SUFFIX
+        cost = estimate_tokens(trial)
+        if cost > budget:
             continue
+        has_defaults = has_defaults or is_default
         lines.append(line)
         kept.append(fact)
-    if not lines:
-        return "", 0, []
-    text = FACT_RECALL_PREFIX + "\n".join(lines) + EPISODE_RECALL_SUFFIX
-    return text, estimate_tokens(text), kept
+        text, tokens = trial, cost
+    return text, tokens, kept
 
 
 def render_episodes(
@@ -319,27 +539,36 @@ def render_episodes(
     return text, rendered, skipped, estimate_tokens(text)
 
 
-def reproject_facts(service: MemoryService, previous: MemoryContextDTO) -> MemoryContextDTO:
-    """After a write in the same turn, re-render the chosen facts without a new selector call."""
+def reproject_facts(
+    service: MemoryService, previous: MemoryContextDTO, *, policy: EpisodePolicy | None = None,
+) -> MemoryContextDTO:
+    """Refresh the original selection without another selector call."""
     current = [service.get_fact(item) for item in previous.selected_fact_ids]
-    alive = [item for item in current if item is not None and item.status == "active"]
+    alive = [item for item in current if item is not None and item.is_active and not archived_override(item)]
     text, tokens, kept = render_facts(alive)
-    return MemoryContextDTO(
+    episodes = []
+    for item in previous.selected_episode_ids:
+        episode = service.get_episode(item)
+        if episode is None:
+            continue
+        if episode.memory_fact_id:
+            linked = service.get_fact(episode.memory_fact_id)
+            if not linked or not linked.is_active or linked.space_id not in previous.space_ids or archived_override(linked):
+                continue
+        episodes.append(episode)
+    episode_text, rendered, skipped, episode_tokens = render_episodes(episodes, policy or service.episode_policy)
+    return replace(
+        previous,
         facts=tuple(kept),
-        episodes=previous.episodes,
+        episodes=tuple(item for item in episodes if item.id in rendered),
         fact_text=text,
-        episode_text=previous.episode_text,
-        selected_fact_ids=previous.selected_fact_ids,
-        selected_episode_ids=previous.selected_episode_ids,
-        rendered_episode_ids=previous.rendered_episode_ids,
-        budget_skipped_episode_ids=previous.budget_skipped_episode_ids,
+        episode_text=episode_text,
+        selected_fact_ids=tuple(item.id for item in alive),
+        selected_episode_ids=tuple(item.id for item in episodes),
+        rendered_episode_ids=tuple(rendered),
+        budget_skipped_episode_ids=tuple(skipped),
         fact_estimated_tokens=tokens,
-        episode_estimated_tokens=previous.episode_estimated_tokens,
-        space_ids=previous.space_ids,
-        project_id=previous.project_id,
-        selector_attempted=previous.selector_attempted,
-        selector_failed=previous.selector_failed,
-        selector_failure_type=previous.selector_failure_type,
+        episode_estimated_tokens=episode_tokens,
         generation=service.generation,
     )
 
@@ -352,5 +581,7 @@ __all__ = [
     "project_resident",
     "render_episodes",
     "render_facts",
+    "render_reply_instructions",
+    "reply_defaults",
     "reproject_facts",
 ]

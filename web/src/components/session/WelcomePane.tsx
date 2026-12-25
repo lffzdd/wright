@@ -2,6 +2,7 @@ import { BookOpen, Bug, Compass, Lightning } from "@phosphor-icons/react";
 import type { ComponentProps, ReactNode } from "react";
 import { useT } from "../../i18n";
 import { Composer, ComposerHints, EnvironmentChoice } from "../composer/Composer";
+import { ProjectMcpApproval } from "../composer/McpApproval";
 import type { Draft } from "../composer/draft";
 import { LogoMark } from "../ui/chromeIcons";
 
@@ -56,6 +57,7 @@ export function WelcomePane({
           </div>
           <div className="composer-wrap">
             <div className="composer-inner">
+              <ProjectMcpApproval projectId={composer.projectId ?? null} />
               <Composer
                 key={draftKey}
                 {...composer}

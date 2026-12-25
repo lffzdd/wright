@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from tests.permission_helpers import authorize_directory
-from tests.runtime_helpers import tool_runtime_for_session
+from tests.runtime_helpers import posix_only, tool_runtime_for_session
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.session import Session
@@ -160,28 +160,6 @@ class _MemoryExecutionBackend:
             value = parent
         self.directories.update(reversed(pending))
 
-    def _children(self, root):
-        root_value = self.revalidate_path(root).value.rstrip("/")
-        prefix = root_value + "/"
-        values = set(self.files) | self.directories
-        children = set()
-        for value in values:
-            if not value.startswith(prefix):
-                continue
-            tail = value[len(prefix):]
-            if "/" not in tail:
-                children.add(value)
-        return sorted(children)
-
-    def iter_directory(self, path):
-        from wright.infrastructure.runtime import DirectoryEntry
-
-        for value in self._children(path):
-            from wright.infrastructure.runtime import ExecutionPath
-
-            child = ExecutionPath(self.environment_id, value)
-            yield DirectoryEntry(child, self.metadata(child))
-
     def glob(self, path, pattern):
         from wright.infrastructure.runtime import DirectoryEntry, ExecutionPath
 
@@ -192,7 +170,10 @@ class _MemoryExecutionBackend:
                 child = ExecutionPath(self.environment_id, value)
                 yield DirectoryEntry(child, self.metadata(child))
 
-    def iter_search_candidates(self, path, *, glob=None, deadline=None, cancellation_check=None):
+    def find_paths(self, path, pattern, **_):
+        yield from (entry.path for entry in self.glob(path, pattern))
+
+    def iter_search_candidates(self, path, *, glob=None, deadline=None, cancellation_check=None, skips=None):
         from wright.infrastructure.runtime import ExecutionPath
 
         root = self.revalidate_path(path).value.rstrip("/")
@@ -208,7 +189,7 @@ class _MemoryExecutionBackend:
             yield ExecutionPath(self.environment_id, value)
 
     def search_files(self, paths, pattern, *, case_sensitive=False, fixed_string=False,
-                     deadline=None, cancellation_check=None):
+                     deadline=None, cancellation_check=None, skips=None):
         from wright.infrastructure.runtime import ExecutionPath, SearchMatch
 
         expression = re.compile(pattern, 0 if case_sensitive else re.IGNORECASE)
@@ -237,6 +218,7 @@ class _MemoryExecutionBackend:
         return process
 
 
+@posix_only
 def test_independent_backend_covers_files_search_shell_and_cancellation():
     backend = _MemoryExecutionBackend()
     root = Path(backend.root)
@@ -426,7 +408,7 @@ def test_access_scope_is_immutable_and_classifies_roots(tmp_path):
 
 def test_backend_resolves_paths_but_authorized_wrapper_enforces_scope(tmp_path):
     origin = tmp_path / "workspace"
-    outside = tmp_path / "outside.txt"
+    outside = tmp_path / ".env"
     origin.mkdir()
     backend = LocalExecutionBackend(origin, lambda: origin)
     resolved = backend.resolve_path(str(outside))
@@ -443,6 +425,16 @@ def test_backend_resolves_paths_but_authorized_wrapper_enforces_scope(tmp_path):
     ])[0].result
     assert not result.ok
     assert "path_outside_scope" in result.data["permission"]["risk_flags"]
+
+
+def test_sign_ins_and_session_sockets_stay_protected(tmp_path, monkeypatch):
+    """Also when the user gives a session the whole home directory."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("WRIGHT_HOME", str(home))
+    protected = protected_permission_paths(tmp_path / "project")
+    for name in ("run/a.sock", "projects/p/live/a.json", "chatgpt/auth.json", ".env"):
+        path = (home / name).resolve()
+        assert any(path.is_relative_to(item) for item in protected), name
 
 
 def test_forbidden_permission_settings_path_is_rejected(tmp_path, monkeypatch):

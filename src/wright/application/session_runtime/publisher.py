@@ -7,7 +7,7 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -20,26 +20,72 @@ from .events import (
     UiEventEnvelope,
     _json_value,
     model_turn_started,
+    notice_display,
+    notice_text,
     validate_session_status,
 )
 from .live_resources import RuntimeResources
 from .tool_projection import public_tool_result, tool_phase
+
+_NOTICE_EVENTS = frozenset({"system.notice", "system.checkpoint_error", "command.rejected"})
+_MAX_NOTICES = 50
+
+
+def _elapsed_ms(since: str, until: str) -> int | None:
+    """Milliseconds between two event timestamps, or None when they do not run forward."""
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    started, ended = (
+        (datetime.fromisoformat(value) - epoch) // timedelta(milliseconds=1) for value in (since, until)
+    )
+    return ended - started if ended >= started else None
+
+
+def _permission_decision(status: str, choice: str) -> str | None:
+    """What an answered permission request amounted to, or None while it says nothing."""
+    if status == "cancelled":
+        return "abort"
+    if status == "denied" or choice == "deny":
+        return "deny"
+    if status != "approved" and not choice.startswith("allow"):
+        return None
+    return "always" if choice.startswith("allow") and not choice.startswith("allow_once") else "allow"
+
+
+def _fold_tool(tools: dict[str, dict[str, Any]], event: UiEventEnvelope) -> None:
+    """Move one call on by one event; output keeps the phase the call had."""
+    payload = event.payload
+    call_id = str(payload.get("call_id") or "")
+    tool = tools.setdefault(call_id, {"call_id": call_id})
+    if event.type == "tool.output":
+        tool["output"] = str(tool.get("output") or "") + str(payload.get("output") or "")
+        return
+    tool.update(payload)
+    phase = event.type.removeprefix("tool.")
+    if event.type == "tool.finished":
+        phase = "succeeded" if payload.get("ok", True) else "failed"
+    tool["phase"] = tool_phase(phase)
 
 
 class DisplayFold:
     """Fold of UI events used only to rebuild the current view.
 
     Completed conversation history stays on the session. This object keeps
-    the active root turn, child-agent progress, and the latest usage sample.
+    the active root turn, child-agent progress, the current turn's notices and
+    the latest usage sample. ``web/src/reducer.ts`` folds the same events in an
+    open page; ``web/src/live-fold-contract.json`` keeps the two alike, so a
+    reload shows what the page showed.
     """
 
     def __init__(self) -> None:
         self.root: dict[str, Any] | None = None
+        self.user_command: dict[str, Any] | None = None
         self.agents: dict[str, dict[str, Any]] = {}
         self.request_usage: dict[str, Any] | None = None
         self.task_usage: dict[str, Any] | None = None
         self.context_tokens: int | None = None
         self.context_limit: int | None = None
+        self.notices: list[dict[str, Any]] = []
+        self._pending: dict[str, dict[str, Any]] = {}
         self.published_turns: set[str] = set()
         self.published_runs: set[str] = set()
         self._seeded = False
@@ -52,9 +98,18 @@ class DisplayFold:
             # A nested spawn arrives scoped to its parent child; it is still its own task.
             self._apply_agent_task(payload)
             return
-        if depth > 0 or task_id:
+        if event.type == "interaction.requested":
+            self._pending[str(payload.get("request_id") or "")] = payload
+        elif event.type == "interaction.resolved":
+            self._resolve_interaction(event)
+        elif depth > 0 or task_id:
             self._apply_agent(event, task_id or "child", depth)
             return
+        if event.type.startswith("user_command."):
+            self._fold_user_command(event.type, payload)
+            return
+        if event.type in _NOTICE_EVENTS:
+            self._add_notice(event)
         if event.type in {"turn.completed", "turn.failed", "turn.cancelled"}:
             if event.turn_id:
                 self.published_turns.add(event.turn_id)
@@ -64,9 +119,13 @@ class DisplayFold:
             self.root = None
             return
         if event.type == "turn.started":
+            # Notices belong to the turn that produced them; a new turn starts clean. One about the
+            # session's opening stays for its first turn: a message can start both at once.
+            self.notices = [{**item, "kind": "opened"} for item in self.notices if item.get("kind") == "opening"]
             self.root = {
                 "turn_id": event.turn_id,
                 "run_id": str(payload.get("run_id") or ""),
+                "started_at": event.emitted_at,
                 "prompt": str(payload.get("prompt") or ""),
                 "attachments": list(payload.get("attachments") or []),
                 "reasoning": "",
@@ -94,19 +153,7 @@ class DisplayFold:
         elif event.type == "content.final":
             self.root["content"] = payload.get("content")
         elif event.type.startswith("tool."):
-            call_id = str(payload.get("call_id") or "")
-            tool = self.root["tools"].setdefault(call_id, {"call_id": call_id})
-            if event.type == "tool.output":
-                tool["output"] = str(tool.get("output") or "") + str(payload.get("output") or "")
-            else:
-                tool.update(payload)
-                tool["phase"] = tool_phase(
-                    "succeeded"
-                    if event.type == "tool.finished" and payload.get("ok", True)
-                    else "failed"
-                    if event.type == "tool.finished"
-                    else event.type.removeprefix("tool.")
-                )
+            _fold_tool(self.root["tools"], event)
         elif event.type == "usage.request":
             self._usage_request(payload)
         elif event.type == "usage.task":
@@ -115,23 +162,43 @@ class DisplayFold:
         if self.root is not None:
             self._fold_timeline(event)
 
+    def _fold_user_command(self, event_type: str, payload: dict[str, Any]) -> None:
+        """The command the person is running. Once it ends, the session's records have it."""
+        if event_type == "user_command.started":
+            self.user_command = {
+                "id": payload.get("id"), "kind": "command", "command": payload.get("command"),
+                "status": "running", "output": "",
+            }
+        elif event_type == "user_command.finished":
+            self.user_command = None
+        elif self.user_command is not None:
+            self.user_command["output"] += str(payload.get("piece") or "")
+
     def _fold_timeline(self, event: UiEventEnvelope) -> None:
         """Keep active transcript order independently of the bounded replay ring."""
         root = self.root
         assert root is not None
         items = root["timeline"]
         payload = event.payload
+        if event.type != "reasoning.delta":
+            self._finish_thinking(items, event)
         prefix = root["turn_id"] or event.turn_id or event.event_id
         text_id = f"{prefix}:assistant:{root['segment']}"
         reasoning_id = f"{prefix}:reasoning:{root['segment']}"
-        boundary = event.type in {"tool.planned", "tool.awaiting_approval", "tool.running"} or (
+        boundary = event.type in {"tool.planned", "tool.awaiting_approval", "tool.running", "turn.interjected"} or (
             event.type == "session.status_changed" and model_turn_started(payload)
         )
         if boundary and any(item["id"] in {text_id, reasoning_id} for item in items):
             root["segment"] += 1
             root["content"] = ""
             root["reasoning"] = ""
-        if event.type in {"reasoning.delta", "content.delta", "content.final"}:
+        if event.type == "turn.interjected":
+            items.append({
+                "id": f"{payload.get('command_id') or event.event_id}:interjection",
+                "turn_id": event.turn_id, "kind": "text", "role": "user",
+                "text": str(payload.get("prompt") or ""), "interjection": True,
+            })
+        elif event.type in {"reasoning.delta", "content.delta", "content.final"}:
             reasoning = event.type == "reasoning.delta"
             item_id = reasoning_id if reasoning else text_id
             value = str(payload.get("content" if event.type == "content.final" else "piece") or "")
@@ -141,6 +208,8 @@ class DisplayFold:
                     return
                 item = {"id": item_id, "turn_id": root["turn_id"],
                         "kind": "reasoning" if reasoning else "text", "role": "assistant", "text": ""}
+                if reasoning:
+                    item["thinking_since"] = event.emitted_at
                 items.append(item)
             item["text"] = value if event.type == "content.final" else item["text"] + value
         elif event.type.startswith("tool."):
@@ -151,12 +220,69 @@ class DisplayFold:
             if item is None:
                 item = {"id": call_id, "kind": "tool", "call_id": call_id}
                 items.append(item)
+            if event.type == "tool.running":
+                item.setdefault("running_since", event.emitted_at)
+            elif event.type == "tool.finished" and "duration_ms" not in item and "running_since" in item:
+                elapsed = _elapsed_ms(item["running_since"], event.emitted_at)
+                if elapsed is not None:
+                    item["duration_ms"] = elapsed
             tool = root["tools"][call_id]
             for key in ("name", "phase", "arguments", "output"):
                 if key in tool:
                     item[key] = deepcopy(tool[key])
             if event.type == "tool.finished":
                 item["result"] = deepcopy(public_tool_result(payload))
+
+    @staticmethod
+    def _finish_thinking(items: list[dict[str, Any]], event: UiEventEnvelope) -> None:
+        """Stamp how long the open thought ran, now that something else arrived."""
+        for item in items:
+            if "thinking_since" in item and "duration_ms" not in item:
+                elapsed = _elapsed_ms(item["thinking_since"], event.emitted_at)
+                if elapsed is not None:
+                    item["duration_ms"] = elapsed
+
+    def _resolve_interaction(self, event: UiEventEnvelope) -> None:
+        """Note a permission answer on its call, or on a line of its own when no call shows it."""
+        payload = event.payload
+        request_id = str(payload.get("request_id") or "")
+        pending = self._pending.pop(request_id, None)
+        if pending is None or pending.get("kind") != "permission":
+            return
+        decision = _permission_decision(str(payload.get("status") or ""), str(payload.get("choice") or ""))
+        if decision is None:
+            return
+        call_id = pending.get("call_id")
+        child = pending.get("agent_task_id")
+        items = self.root["timeline"] if self.root is not None else []
+        if child:
+            tools = self.agents.get(str(child), {}).get("tools", {})
+            targets = [tools[call_id]] if call_id in tools else []
+        else:
+            tools = self.root["tools"] if self.root is not None else {}
+            targets = [item for item in items if call_id and item.get("call_id") == call_id]
+            if call_id in tools:
+                tools[call_id]["approval"] = decision
+        for target in targets:
+            target["approval"] = decision
+        if self.root is None or decision == "deny" or (targets and not child):
+            return
+        items.append({
+            "id": request_id, "kind": "approval", "turn_id": event.turn_id,
+            "phase": "cancelled" if decision == "abort" else "approved",
+            "decision": decision, "interaction": pending,
+        })
+
+    def _add_notice(self, event: UiEventEnvelope) -> None:
+        code, params = notice_display(event.type, event.payload)
+        notice: dict[str, Any] = {
+            "id": event.event_id, "type": event.type, "text": notice_text(event.type, event.payload),
+        }
+        if isinstance(event.payload.get("kind"), str):
+            notice["kind"] = event.payload["kind"]
+        if code:
+            notice.update(code=code, params=params)
+        self.notices = [*self.notices, notice][-_MAX_NOTICES:]
 
     def _usage_request(self, payload: dict[str, Any]) -> None:
         self.request_usage = {
@@ -180,9 +306,20 @@ class DisplayFold:
 
         if self._seeded:
             return
+        self.add_history(turn_ids, run_ids)
+
+    def add_history(self, turn_ids: set[str], run_ids: set[str]) -> None:
         self.published_turns.update(turn_ids)
         self.published_runs.update(run_ids)
         self._seeded = True
+
+    def restore(self, active_turn: dict[str, Any] | None, pending: list[dict[str, Any]]) -> None:
+        """Continue from the ``active_turn`` of another fold's ``view`` and its open questions."""
+        self.forget_history()
+        if active_turn is not None:
+            self.root = deepcopy(active_turn)
+            self.root["tools"] = {str(tool.get("call_id") or ""): tool for tool in self.root.get("tools") or []}
+        self._pending = {str(item.get("request_id") or ""): dict(item) for item in pending}
 
     def _agent(self, task_id: str, depth: int) -> dict[str, Any]:
         return self.agents.setdefault(task_id, {
@@ -207,6 +344,8 @@ class DisplayFold:
             "step_budget": payload.get("step_budget"),
             "total_tokens": payload.get("usage"),
             "error": str(payload.get("error") or ""),
+            "error_code": str(payload.get("error_code") or ""),
+            "error_params": dict(payload.get("error_params") or {}),
         })
 
     def _apply_agent(self, event: UiEventEnvelope, task_id: str, depth: int) -> None:
@@ -217,12 +356,13 @@ class DisplayFold:
         elif event.type == "content.final":
             agent["content"] = payload.get("content")
         elif event.type.startswith("tool."):
+            # What it said before a new call belongs above that call, not under everything after it.
             call_id = str(payload.get("call_id") or "")
-            tool = agent["tools"].setdefault(call_id, {"call_id": call_id})
-            if event.type != "tool.output":
-                tool.update(payload)
-            else:
-                tool["output"] = str(tool.get("output") or "") + str(payload.get("output") or "")
+            said = str(agent["content"] or "").strip()
+            if said and call_id not in agent["tools"]:
+                agent.setdefault("notes", []).append({"before": call_id, "text": said})
+                agent["content"] = ""
+            _fold_tool(agent["tools"], event)
         elif event.type == "usage.request":
             agent["request_usage"] = {
                 "prompt_tokens": payload.get("prompt_tokens"),
@@ -236,10 +376,12 @@ class DisplayFold:
             root = deepcopy({**self.root, "tools": list(self.root["tools"].values())})
         agents = []
         for agent in self.agents.values():
-            agents.append({**agent, "tools": list(agent["tools"].values())})
+            agents.append(deepcopy({**agent, "tools": list(agent["tools"].values())}))
         return {
             "active_turn": root,
+            "user_command": deepcopy(self.user_command),
             "agents": agents,
+            "notices": deepcopy(self.notices),
             "request_usage": self.request_usage,
             "task_usage": self.task_usage,
             "context_tokens": self.context_tokens,
@@ -286,7 +428,13 @@ class EventPublisher:
         self._events: deque[UiEventEnvelope] = deque(maxlen=max_events)
         self._subscribers: dict[str, queue.Queue[UiEventEnvelope]] = {}
         self._listeners: dict[str, Callable[[UiEventEnvelope], None]] = {}
+        # Told that what was drawn no longer matches the session, by listener id.
+        self._reloads: dict[str, Callable[[], None]] = {}
         self._stale: set[str] = set()
+        # Forward the stream to other processes. See ``add_sink``.
+        self._sinks: dict[str, Callable[[UiEventEnvelope | None], None]] = {}
+        # Whether the events come from another process, which numbers them.
+        self._following = False
         self.subscriber_queue_max = subscriber_queue_max
         self.display = DisplayFold()
         self._lock = threading.RLock()
@@ -297,12 +445,23 @@ class EventPublisher:
         with self._lock:
             return self._seq
 
+    @property
+    def has_notice_viewer(self) -> bool:
+        """Internal projections and headless hosts cannot receive a user reminder."""
+        with self._lock:
+            return not self._closed and (
+                any(key not in self._stale and not inbox.full() for key, inbox in self._subscribers.items())
+                or any(getattr(listener, "receives_notices", False) is True for listener in self._listeners.values())
+                or any(getattr(sink, "receives_notices", False) is True for sink in self._sinks.values())
+            )
+
     def publish(
         self,
         event_type: str,
         payload: dict[str, Any] | None = None,
         *,
         turn_id: str | None = None,
+        require_viewer: bool = False,
     ) -> UiEventEnvelope:
         if event_type not in UI_EVENT_TYPES:
             raise ValueError(f"unknown UI event type: {event_type}")
@@ -311,6 +470,10 @@ class EventPublisher:
         with self._lock:
             if self._closed:
                 raise RuntimeError("event publisher is closed")
+            if self._following:
+                raise RuntimeError("these events are published by another process")
+            if require_viewer and not self.has_notice_viewer:
+                raise RuntimeError("no connected notice viewer")
             self._seq += 1
             event = UiEventEnvelope(
                 version=UI_EVENT_VERSION,
@@ -324,23 +487,100 @@ class EventPublisher:
                 type=event_type,
                 payload=_json_value(payload or {}),
             )
-            self._events.append(event)
-            self.display.apply(event)
-            listeners = tuple(self._listeners.values())
-            overflow: list[str] = []
-            for subscriber_id, target in self._subscribers.items():
-                try:
-                    target.put_nowait(event)
-                except queue.Full:
-                    overflow.append(subscriber_id)
-            for subscriber_id in overflow:
-                self._stale.add(subscriber_id)
-                stale_queue = self._subscribers.get(subscriber_id)
-                if stale_queue is not None:
-                    _drain(stale_queue)
+            listeners = self._record(event)
         for listener in listeners:
             listener(event)
         return event
+
+    def _record(self, event: UiEventEnvelope) -> tuple[Callable[[UiEventEnvelope], None], ...]:
+        """Keep and fan out one numbered event; returns the listeners to call without the lock."""
+        self._events.append(event)
+        self.display.apply(event)
+        for sink in self._sinks.values():
+            sink(event)
+        overflow: list[str] = []
+        for subscriber_id, target in self._subscribers.items():
+            try:
+                target.put_nowait(event)
+            except queue.Full:
+                overflow.append(subscriber_id)
+        for subscriber_id in overflow:
+            self._stale.add(subscriber_id)
+            stale_queue = self._subscribers.get(subscriber_id)
+            if stale_queue is not None:
+                _drain(stale_queue)
+        return tuple(self._listeners.values())
+
+    def add_sink(self, sink: Callable[[UiEventEnvelope | None], None]) -> str:
+        """Forward every event from now on, in order, for a copy of this stream.
+
+        The sink runs while the stream is locked: it must only hand the event
+        on. It gets None when the history was rewritten and the copy has to
+        start over.
+        """
+        with self._lock:
+            sink_id = uuid4().hex
+            self._sinks[sink_id] = sink
+            return sink_id
+
+    def remove_sink(self, sink_id: str) -> None:
+        with self._lock:
+            self._sinks.pop(sink_id, None)
+
+    # A copy of a stream that another process publishes
+
+    def follow(
+        self, stream_id: str, last_seq: int, *,
+        active_turn: dict[str, Any] | None, pending: list[dict[str, Any]],
+    ) -> None:
+        """Become a copy of that stream from ``last_seq`` on. Whoever shows it loads it again."""
+        with self._lock:
+            self._following = True
+            self.stream_id = stream_id
+            self._seq = last_seq
+            self._events.clear()
+            self.display.restore(active_turn, pending)
+        self.reload_viewers()
+
+    def receive(self, event: UiEventEnvelope) -> None:
+        """Take one event of the followed stream, keeping its number."""
+        with self._lock:
+            if self._closed or not self._following:
+                return
+            self._seq = event.seq
+            listeners = self._record(event)
+        for listener in listeners:
+            listener(event)
+
+    def unfollow(self) -> None:
+        """The other process is gone and this one publishes from now on. The stream goes on as it is."""
+        with self._lock:
+            self._following = False
+
+    @property
+    def has_subscribers(self) -> bool:
+        with self._lock:
+            return bool(self._subscribers)
+
+    @property
+    def following(self) -> bool:
+        with self._lock:
+            return self._following
+
+    def reload_viewers(self, *, redraw: bool = True) -> None:
+        """Make everyone who shows this session load it again instead of patching its view.
+
+        Without ``redraw``, listeners, which draw one event after the other, just go on.
+        """
+        with self._lock:
+            for subscriber_id, target in self._subscribers.items():
+                self._stale.add(subscriber_id)
+                _drain(target)
+            for sink in self._sinks.values():
+                sink(None)
+            reloads = tuple(self._reloads.values()) if redraw else ()
+        for reload in reloads:
+            reload()
 
     def capture(self, build: Callable[[int, str], Any]) -> Any:
         """Build a snapshot at the current seq while publish cannot interleave.
@@ -361,9 +601,7 @@ class EventPublisher:
         """
         with self._lock:
             self.display.forget_history()
-            for subscriber_id, target in self._subscribers.items():
-                self._stale.add(subscriber_id)
-                _drain(target)
+        self.reload_viewers()
 
     def take_stale(self, subscriber_id: str) -> bool:
         """Report and clear a subscriber whose queue overflowed."""
@@ -410,21 +648,30 @@ class EventPublisher:
             self._subscribers.pop(subscriber_id, None)
             self._stale.discard(subscriber_id)
 
-    def add_listener(self, listener: Callable[[UiEventEnvelope], None]) -> str:
+    def add_listener(
+        self, listener: Callable[[UiEventEnvelope], None], *, reload: Callable[[], None] | None = None,
+    ) -> str:
+        """Call ``listener`` with every event, and ``reload`` when it has to start over from the session."""
         listener_id = uuid4().hex
         with self._lock:
             self._listeners[listener_id] = listener
+            if reload is not None:
+                self._reloads[listener_id] = reload
         return listener_id
 
-    def remove_listener(self, listener_id: str) -> None:
+    def remove_listener(self, listener_id: str) -> Callable[[UiEventEnvelope], None] | None:
+        """Take the listener off. An event being delivered right now may still reach it."""
         with self._lock:
-            self._listeners.pop(listener_id, None)
+            self._reloads.pop(listener_id, None)
+            return self._listeners.pop(listener_id, None)
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._sinks.clear()
             self._subscribers.clear()
             self._listeners.clear()
+            self._reloads.clear()
 
 
 def open_session_events(

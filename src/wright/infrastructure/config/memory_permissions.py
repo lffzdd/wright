@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from threading import RLock
 
+from ...core.paths import extension_directories
 from ...domain.policy.permission.settings import PermissionSettings
 from .permission_store import _configuration_id, protected_permission_paths
 
@@ -34,6 +35,9 @@ class MemoryPermissionRepository:
 
     def protected_paths(self):
         return tuple(str(path) for path in protected_permission_paths(self.project))
+
+    def extension_paths(self):
+        return tuple(str(path) for path in extension_directories())
 
     def revision_token(self, identities):
         return (self._revision, tuple((identity, self._session_revisions.get(identity, 0)) for identity in identities),

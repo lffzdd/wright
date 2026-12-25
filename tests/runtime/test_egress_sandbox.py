@@ -3,10 +3,14 @@
 import ast
 import socket
 import struct
+import sys
+from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime import sandbox
@@ -24,9 +28,24 @@ def test_macos_profile_reaches_only_the_proxy_port(monkeypatch, grant, tmp_path)
     profile = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd", egress_port=40123)[2]
     assert '(allow network-outbound (remote ip "localhost:40123"))' in profile
     assert "(allow network*)" not in profile and "mDNSResponder" not in profile
-    assert profile.count("network") == 1
+    assert profile.count("network") == 1 and "com.apple.trustd.agent" in profile
     legacy = sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2]
     assert "(allow network*)" in legacy
+
+
+def test_macos_profile_reaches_the_session_servers_only_when_there_is_a_network(monkeypatch, grant, tmp_path):
+    monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/sandbox-exec")
+    grant = replace(grant, network_enabled=False, reachable_ports=(5173,))
+    rule = '(allow network-outbound (remote ip "localhost:5173"))'
+    assert rule in sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd", egress_port=40123)[2]
+    assert "network" not in sandbox.macos_argv("true", grant, tmp_path, tmp_path / "cwd")[2]
+
+
+def test_linux_launcher_is_told_which_session_servers_to_offer(monkeypatch, grant, tmp_path):
+    monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/bwrap")
+    egress = (tmp_path / "proxy.sock", tmp_path / "filter.bpf", tmp_path / "launcher.py")
+    argv = sandbox.linux_argv("true", grant, tmp_path, tmp_path / "cwd", egress=egress, listeners=((8000, 7),), reachable=(5173,))
+    assert argv[argv.index(str(egress[1])) + 1:][:3] == ["8000=7", "5173", "--"]
 
 
 def test_linux_proxy_mode_keeps_the_network_namespace_and_runs_the_launcher(monkeypatch, grant, tmp_path):
@@ -48,15 +67,22 @@ def test_proxy_mode_never_opens_the_network_without_a_decider(monkeypatch, grant
     process, lease = sandbox.launch("true", grant, tmp_path, tmp_path / "cwd")
     argv, env = launched[0]
     assert process == "process" and lease is None
-    assert "network" not in argv[2] and "HTTPS_PROXY" not in env
+    assert "network" not in argv[2] and "trustd" not in argv[2] and "HTTPS_PROXY" not in env
 
 
 def test_egress_environment_names_the_proxy_for_common_clients():
     env = sandbox.egress_environment(3128)
     for name in ("HTTP_PROXY", "https_proxy", "npm_config_https_proxy"):
         assert env[name] == "http://127.0.0.1:3128"
-    assert env["ALL_PROXY"] == "socks5h://127.0.0.1:3128"
+    assert env["ALL_PROXY"] == "http://127.0.0.1:3128"
     assert env["NO_PROXY"] == "localhost,127.0.0.1,::1"
+
+
+def test_a_python_http_client_can_be_made_with_the_proxy_settings(monkeypatch):
+    for name, value in sandbox.egress_environment(3128).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setitem(sys.modules, "socksio", None)  # as in most projects
+    httpx.Client().close()
 
 
 def test_egress_mode_switch(monkeypatch):
@@ -101,6 +127,7 @@ def run_bpf(program: bytes, *, arch: int, nr: int, arg0: int = 0) -> int:
             raise AssertionError(f"unexpected BPF opcode {code:#x}")
 
 
+@posix_only
 @pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
 def test_egress_seccomp_program(monkeypatch, machine):
     monkeypatch.setattr(sandbox.platform, "machine", lambda: machine)
@@ -126,3 +153,55 @@ def test_launcher_is_self_contained():
     imports = {alias.name.split(".")[0] for node in ast.walk(ast.parse(source))
                if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
     assert imports <= {"ctypes", "os", "select", "signal", "socket", "sys", "threading"}
+
+
+def test_linux_launcher_gets_the_host_sockets_it_relays(monkeypatch, grant, tmp_path):
+    monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/bwrap")
+    egress = (tmp_path / "proxy.sock", tmp_path / "filter.bpf", tmp_path / "launcher.py")
+    argv = sandbox.linux_argv("true", grant, tmp_path, tmp_path / "cwd", egress=egress, listeners=((5173, 9),))
+    assert argv[argv.index(str(egress[1])) + 1:][:2] == ["5173=9", "--"]
+
+
+@pytest.mark.parametrize("options", [{}, {"egress": object(), "egress_setting": "legacy"}])
+def test_a_port_is_never_opened_where_the_proxy_does_not_confine_the_command(monkeypatch, grant, tmp_path, options):
+    from dataclasses import replace
+
+    monkeypatch.setattr(sandbox, "_spawn", lambda *_args, **_options: pytest.fail("started"))
+    with pytest.raises(sandbox.SandboxUnavailable, match="Listening on a port"):
+        sandbox.launch("true", replace(grant, listen_ports=(5173,)), tmp_path, tmp_path / "cwd", **options)
+
+
+@posix_only
+def test_the_launcher_tunnels_to_a_server_of_the_session_and_to_no_other_port(tmp_path):
+    """The Linux relay, end to end but for the namespace: launcher function, proxy and decider."""
+    import tempfile
+    import threading
+
+    from wright.infrastructure.runtime import sandbox_launcher
+    from wright.infrastructure.runtime.egress_proxy import open_unix_lease
+
+    class Nobody:
+        def decide(self, host, port, *, private):
+            return False
+
+        still_allowed = decide
+
+    def greet(server):
+        client, _ = server.accept()
+        client.sendall(b"hello")
+        client.close()
+
+    with socket.create_server(("127.0.0.1", 0)) as own, socket.create_server(("127.0.0.1", 0)) as other, \
+            tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        threading.Thread(target=greet, args=(own,), daemon=True).start()
+        ports = [server.getsockname()[1] for server in (own, other)]
+        lease = open_unix_lease(sandbox._OwnServers(Nobody(), frozenset(ports[:1])), Path(folder) / "proxy.sock")
+        try:
+            tunnel = sandbox_launcher._to_host((str(Path(folder) / "proxy.sock"), ports[0]))
+            tunnel.settimeout(5)
+            assert tunnel.recv(16) == b"hello"
+            tunnel.close()
+            with pytest.raises(OSError, match="refused"):
+                sandbox_launcher._to_host((str(Path(folder) / "proxy.sock"), ports[1]))
+        finally:
+            lease.close()

@@ -4,21 +4,23 @@
 
 ## Try a recurring review
 
-1. Open a session in the project. Go to **Schedules → New schedule**.
-2. Enter a name, an interval such as one hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
-3. Choose **Create schedule**. Keep the session running. Each run can use billable model calls.
-4. After the first interval, open **History** for the schedule in its original session. Check the result and any blocked actions. Turn off the schedule switch to pause the example.
+1. Choose the project in the sidebar. Go to **Schedules → New schedule**. No session has to be open.
+2. Enter a name, choose when it runs, such as every hour, and a prompt such as *“Read README.md and summarize any unresolved TODOs. Do not change files.”*
+3. Choose **Create schedule**. Keep Wright running. Each run is a new conversation and can use billable model calls.
+4. Choose **Run now** in the menu of the schedule to try it at once. **History** in the same menu shows what each run answered; **Open conversation** there opens a finished run as a session that you can read and continue (the latest 200 runs of a project are kept). Turn off the schedule switch to pause the example.
 
 ![New schedule form with a one-hour interval and a read-only review prompt](assets/guides/schedules.en.png)
 
-The interval counts elapsed time. A 24-hour interval does not select a particular local clock time. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
+An interval counts elapsed time. To run at 9:00 every morning, or on some weekdays only, choose **At a time of day**; it follows the clock of this computer. For anything else, ask Wright in a session, for example *“Every first of the month at 8:00, …”* or *“Whenever pyproject.toml changes, …”*. Test commands interactively before scheduling them. Unattended runs cannot answer approval prompts.
 
 ## Run without a browser
 
-Saving a schedule persists its definition. A running Wright process must host it. To use a dedicated foreground process, close the original host. Replace `DIR` with the project folder and `SESSION_ID` with the session that created the schedule. To get the ID, open the session's menu in the sidebar and choose **Copy session ID**.
+A schedule belongs to its project, whichever session created it. It runs while a Wright is open there: the terminal, or the Web console, which runs the schedules of every project in its list. When several Wrights are open in the same directory, one of them runs the schedules, and another takes over within seconds when it exits. A run that came due while no Wright was open starts once when one opens. Editors and `wright -p` do not run schedules.
+
+To use a dedicated foreground process, replace `DIR` with the project folder.
 
 ```bash
-wright --ui headless --workspace DIR --automation-session SESSION_ID
+wright --ui headless --workspace DIR
 ```
 
-Keep the process running. Ctrl-C stops the host. This command does not install a system service. If a run was interrupted, check its history and any changes on disk before retrying.
+Keep the process running. Ctrl-C stops the host. If another Wright already runs the schedules of this directory, it stands by until that one exits. To stop it from a service manager, send SIGTERM. This command does not install a system service. Schedules created by an older version keep waiting for their session: open it once, or turn the schedule off and on. If a run was interrupted, check its history and any changes on disk before retrying.

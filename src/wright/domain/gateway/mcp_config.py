@@ -1,4 +1,8 @@
-"""The MCP server files: ``~/.wright/mcp.json`` and ``{project}/.wright/mcp.json``."""
+"""The MCP server files, and which servers of a repository were approved.
+
+The user's are in ``~/.wright/mcp.json``. A project has ``.wright/mcp.json`` and
+the ``.mcp.json`` that other coding agents read too; the former wins.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +18,13 @@ class McpConfigUnreadable(ValueError):
 
 
 class McpConfigStore(Protocol):
-    def path(self, scope: McpScope) -> Path | None: ...
+    def path(self, scope: McpScope) -> Path | None:
+        """Where a new server of this scope goes."""
+        ...
+
+    def file_of(self, scope: McpScope, name: str) -> Path | None:
+        """The file whose entry of this name counts."""
+        ...
 
     def servers(self, scope: McpScope) -> Mapping[str, Any]:
         """The raw ``mcpServers`` object; raises McpConfigUnreadable when the file cannot be read."""
@@ -25,4 +35,14 @@ class McpConfigStore(Protocol):
         ...
 
 
-__all__ = ["McpConfigStore", "McpConfigUnreadable", "McpScope"]
+class McpTrust(Protocol):
+    def answer(self, name: str, entry: object) -> bool | None:
+        """Whether the user approved exactly this entry; None when they were not asked about it."""
+        ...
+
+    def decide(self, name: str, entry: object, approved: bool | None) -> None:
+        """Remember an answer; ``None`` forgets it."""
+        ...
+
+
+__all__ = ["McpConfigStore", "McpConfigUnreadable", "McpScope", "McpTrust"]

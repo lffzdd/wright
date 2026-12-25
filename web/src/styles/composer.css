@@ -17,7 +17,7 @@
 .interaction-dock {
   flex: 0 0 auto;
   gap: 8px; max-height: none; overflow: visible;
-  padding: 10px 0 0; border-top: 0;
+  padding: 10px 0 8px; border-top: 0;
 }
 
 /* ── .composer-wrap ── */
@@ -30,7 +30,7 @@
 .composer-wrap .composer {
   margin-left: 0;
 }
-.composer-wrap .run-status { grid-column: 2; }
+.composer-wrap .run-status, .composer-wrap .subagents-bar, .composer-wrap .plan-ready, .composer-wrap .mcp-approval { grid-column: 2; }
 
 /* ── Composer: one source. Toolbar does not wrap; model and host shrink first. ── */
 .composer-wrap {
@@ -41,6 +41,8 @@
   content: ""; position: absolute; grid-column: 1 / -1; left: 0; right: 12px; bottom: 100%;
   height: calc(30px + 14px); background: linear-gradient(to bottom, transparent, var(--bg-main)); pointer-events: none;
 }
+/* The fade is for text that scrolls under; a question above has to stay readable. */
+.interaction-dock + .composer-wrap::before { display: none; }
 .composer-wrap .runbar .spin {
   flex: none; width: 12px; height: 12px; border-radius: 50%;
   border: 1.6px solid var(--accent); border-right-color: transparent; animation: spin .7s linear infinite;
@@ -50,6 +52,16 @@
 }
 .composer-wrap .rb-act { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-wrap .rb-act b { font-weight: 500; color: var(--text-primary); }
+.composer-wrap .subagents-bar > svg { flex: none; color: var(--text-muted); }
+.composer-wrap .mcp-approval { flex-wrap: wrap; justify-content: flex-end; }
+.mcp-approval > svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--warning); }
+.mcp-approval-text { display: grid; flex: 1 1 300px; gap: 2px; min-width: 0; }
+/* What runs is what there is to decide on, so none of it is cut off. */
+.mcp-approval-text code { color: var(--text-muted); font: var(--text-xs) var(--font-mono); overflow-wrap: anywhere; }
+.plan-ready > svg { flex: none; color: var(--accent); }
+.plan-ready .plan-ready-text { flex: 1; min-width: 0; }
+.composer-wrap button.rb-act { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.composer-wrap button.rb-act:hover { color: var(--text-primary); }
 .composer-wrap .rb-stop:hover { background: var(--hover); color: var(--text); }
 .composer-wrap .queue:empty { display: none; }
 .environment-choice { display: grid; justify-items: center; gap: 8px; max-width: 640px; width: 100%; }
@@ -96,7 +108,7 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   box-shadow: 0 0 0 3px var(--mode-soft, var(--accent-subtle)), var(--shadow-composer);
 }
 .composer textarea {
-  display: block; width: 100%; min-height: 50px; max-height: 240px; padding: 14px 16px 4px;
+  display: block; width: 100%; field-sizing: content; min-height: 63px; max-height: min(40vh, 360px); padding: 14px 16px 4px;
   border: 0; outline: 0; resize: none; background: transparent; font-size: 14.5px; line-height: 1.55;
 }
 .composer textarea::placeholder { color: var(--text-3); }
@@ -217,18 +229,26 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 .send-button:disabled, .composer .send:disabled { background: var(--bg-active); color: var(--text-3); cursor: default; }
 .send-button.stop { background: var(--bg-card-secondary); color: var(--text-primary); border: 1px solid var(--border-subtle); }
 .composer-primary-actions { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; }
-.composer-status { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.composer-status { min-width: 0; padding-inline: 6px; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.composer-status[role="alert"] { color: var(--danger); }
 .composer-status:empty { display: none; }
 
 /* ── .composer-hints ── */
 .composer-hints {
-  grid-column: 2; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 8px;
+  grid-column: 2; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 8px;
   color: var(--text-muted); font-size: 11.5px;
 }
 .composer-hints span { display: inline-flex; align-items: center; gap: 5px; }
 .composer-hints kbd { font-size: 10px; line-height: 15px; }
 @container conversation (max-width: 640px) {
   .composer-hints { display: none; }
+}
+
+/* Too narrow for every label: the modes keep their icons, whose names the buttons still carry. */
+@container conversation (max-width: 480px) {
+  .composer .cbar > :is(.select-mode, .select-permissions) { flex: 0 0 30px; min-width: 30px; justify-content: center; }
+  .composer .cbar > :is(.select-mode, .select-permissions) :is(.select-value, .select-caret) { display: none; }
+  .composer .cbar > .select-model { min-width: 44px; }
 }
 
 /* ── .popup ── */
@@ -246,8 +266,11 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
 }
 .composer .popup .pop-i .m b, .mention-menu.popup .pop-i .m b { color: var(--accent); font-weight: 500; }
 .composer .popup .pop-i .d, .mention-menu.popup .pop-i .d {
-  flex: 0 0 auto; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--text-3); white-space: nowrap;
+  flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; font-size: 12px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A command name is never cut; its description gives way. */
+.mention-menu.popup .pop-i .m:not(:last-child) { flex: 1 0 auto; }
 .composer.drag::after {
   content: attr(data-drop); position: absolute; inset: -1px; z-index: 4; border-radius: inherit;
   border: 2px dashed var(--accent); background: color-mix(in srgb, var(--bg-elev) 85%, transparent);

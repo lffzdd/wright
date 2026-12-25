@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ...common.errors import coded
+from ...core.true_paths import resolved as resolved_path
 from ...core.workspace_registry import (
     identity_for,
     load_registry,
@@ -18,6 +20,10 @@ from ...core.workspace_registry import (
 
 class WorkspaceCatalogError(ValueError):
     pass
+
+
+def _not_registered() -> WorkspaceCatalogError:
+    return coded(WorkspaceCatalogError("workspace is not registered"), "error.project_unlisted")
 
 
 class WorkspaceCatalog:
@@ -38,9 +44,12 @@ class WorkspaceCatalog:
         return {"selected_project_id": selected, "projects": projects}
 
     def register(self, root: Path) -> dict[str, object]:
-        resolved = root.expanduser().resolve()
+        resolved = resolved_path(root)
         if not resolved.is_dir():
-            raise WorkspaceCatalogError("workspace directory does not exist")
+            raise coded(
+                WorkspaceCatalogError("workspace directory does not exist"),
+                "error.directory_missing", path=resolved,
+            )
         identifier = identity_for(resolved)
         data = load_registry(self.path)
         projects = data["projects"]
@@ -63,7 +72,7 @@ class WorkspaceCatalog:
         projects = data["projects"]
         remaining = [item for item in projects if item.get("project_id") != project_id]
         if len(remaining) == len(projects):
-            raise WorkspaceCatalogError("workspace is not registered")
+            raise _not_registered()
         data["projects"] = remaining
         if data.get("selected_project_id") == project_id:
             data["selected_project_id"] = remaining[0]["project_id"] if remaining else None
@@ -79,7 +88,7 @@ class WorkspaceCatalog:
         data = load_registry(self.path)
         match = next((item for item in data["projects"] if item.get("project_id") == project_id), None)
         if match is None:
-            raise WorkspaceCatalogError("workspace is not registered")
+            raise _not_registered()
         data["selected_project_id"] = project_id
         save_registry(data, self.path)
         return {"selected_project_id": project_id, "root": match.get("root")}
@@ -88,18 +97,12 @@ class WorkspaceCatalog:
         data = load_registry(self.path)
         match = next((item for item in data["projects"] if item.get("project_id") == project_id), None)
         if match is None:
-            raise WorkspaceCatalogError("workspace is not registered")
+            raise _not_registered()
         return dict(match)
 
-    def bootstrap(self, root: Path) -> dict[str, object]:
-        """Register the launch root when the registry file does not exist yet."""
-
-        from ...core.paths import workspace_registry_path
-
-        path = self.path or workspace_registry_path()
-        if not path.is_file():
-            self.register(root)
-        return self.list_projects()
+    def open(self, root: Path) -> None:
+        """Register the directory a console starts in and select it: that is the project the person means."""
+        self.select(str(self.register(root)["project_id"]))
 
 
 __all__ = ["WorkspaceCatalog", "WorkspaceCatalogError"]

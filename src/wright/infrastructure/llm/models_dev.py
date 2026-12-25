@@ -7,8 +7,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.model.llm.metadata import (
     MetadataFetchResult,
     MetadataSnapshot,
@@ -16,6 +15,9 @@ from ...domain.model.llm.metadata import (
     ModelMetadata,
 )
 from ...domain.model.llm.pricing import ModelPrice
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 MODELS_DEV_URL = "https://models.dev/api.json"
 _TIMEOUT = 15.0

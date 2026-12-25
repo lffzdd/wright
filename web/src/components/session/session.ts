@@ -1,5 +1,6 @@
 import { getLocale, t } from "../../i18n";
-import type { TimelineItem } from "../../types";
+import type { RewindFiles, TimelineItem } from "../../types";
+import { sentText } from "./sentText";
 
 export function formatAgo(iso?: string): string {
   if (!iso) return "";
@@ -67,10 +68,14 @@ export function isToday(iso?: string): boolean {
   return date.toDateString() === now.toDateString();
 }
 
+/** The session's goal, or nothing while it still has the label every session starts with. */
+export function givenGoal(session: { user_goal?: string }): string {
+  const goal = session.user_goal?.trim() ?? "";
+  return goal === "(interactive session)" ? "" : goal;
+}
+
 export function sessionTitle(session: { session_id: string; user_goal?: string }, tr: typeof t): string {
-  const goal = session.user_goal?.trim();
-  if (goal && goal !== "(interactive session)") return goal;
-  return tr("web.session_label", { id: session.session_id.slice(0, 6) });
+  return givenGoal(session) || tr("web.session_label", { id: session.session_id.slice(0, 6) });
 }
 
 /** Keep the last few segments of a long path: `/a/b/c/d/e` -> `…/c/d/e`. */
@@ -84,7 +89,7 @@ export function shortPath(path: string, keep = 3): string {
 export function conversationMarkdown(title: string, timeline: TimelineItem[], tr: typeof t): string {
   const blocks = [`# ${title}`];
   for (const item of timeline) {
-    const text = item.text?.trim();
+    const text = item.role === "user" ? sentText(item.text ?? "") : item.text?.trim();
     if (item.kind !== "text" || !text) continue;
     const speaker = item.role === "user" ? tr("web.you") : "Wright";
     blocks.push(`## ${speaker}`, text);
@@ -100,18 +105,41 @@ export function markdownFileName(title: string): string {
   return `${base || "conversation"}.md`;
 }
 
-/** What dropping a turn leaves behind: files its edits touched, and whether shell commands ran. */
-export function rewindImpact(timeline: TimelineItem[], messageId: string): { files: string[]; shell: boolean } {
+type RewindImpact = { files: string[]; shell: boolean };
+
+/** What the turns from a message on did: files their edits touched, and shell commands. */
+export function rewindImpact(timeline: TimelineItem[], messageId: string): RewindImpact {
   const start = timeline.findIndex((item) => item.id === messageId);
-  if (start < 0) return { files: [], shell: false };
   const files = new Set<string>();
-  let shell = false;
-  for (const item of timeline.slice(start)) {
-    if (item.kind === "shell") shell = true;
+  const dropped = start < 0 ? [] : timeline.slice(start);
+  for (const item of dropped) {
     if (item.kind !== "edit") continue;
     const args = item.arguments ?? {};
     const path = ["path", "file_path", "file"].map((key) => args[key]).find((value) => typeof value === "string" && value);
     if (typeof path === "string") files.add(path);
   }
-  return { files: [...files], shell };
+  return {
+    files: [...files],
+    shell: dropped.some((item) => item.kind === "shell"),
+  };
+}
+
+/** The text of the rewind dialog, and whether there is any file to restore. */
+export function rewindNotes(impact: RewindImpact, plan: RewindFiles): { message: string; restorable: boolean } {
+  const back = plan.files.filter((file) => file.action === "restore" || file.action === "delete");
+  const blocked = plan.files.filter((file) => file.action === "blocked");
+  const known = (path: string) => plan.files.some((file) => path === file.path || path.endsWith(`/${file.path}`));
+  const left = [
+    ...blocked.map((file) => `${file.path} (${file.reason})`),
+    ...impact.files.filter((path) => !known(path)).map((path) => `${path} (${t("web.rewind_unknown")})`),
+  ];
+  const created = (path: string) => t("web.rewind_deleted", { path });
+  const restored = back.map((file) => file.action === "delete" ? created(file.path) : file.path);
+  const message = [
+    t("web.rewind_help"),
+    restored.length ? [t("web.rewind_restored"), ...restored].join("\n") : "",
+    left.length ? [t("web.rewind_left"), ...left].join("\n") : "",
+    impact.shell ? t("web.rewind_shell") : "",
+  ].filter(Boolean).join("\n\n");
+  return { message, restorable: back.length > 0 };
 }

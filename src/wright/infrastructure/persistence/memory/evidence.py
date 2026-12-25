@@ -13,7 +13,13 @@ from typing import Any
 from ....domain.gateway.memory.evidence import EvidenceRead, IEpisodeEvidenceSource
 from ....domain.model.memory.episode import EvidenceRef
 from ....domain.model.session import USER_AUTHORED_SOURCES
-from ....domain.policy.memory import bounded_safe_text, is_safe_memory
+from ....domain.policy.memory import (
+    bounded_masked_text,
+    bounded_safe_text,
+    is_safe_memory,
+    tool_failure_text,
+    tool_target,
+)
 
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _MAX_READ_CHARS = 1_500
@@ -280,23 +286,18 @@ def _record_text(record: Any) -> str:
 def _tool_text(execution: Any) -> str:
     """Return status, command, and error. Do not copy raw stdout or arguments."""
     call = execution.call
-    arguments = call.arguments if isinstance(call.arguments, dict) else {}
-    command = ""
-    raw_command = arguments.get("command")
-    if isinstance(raw_command, str):
-        command = bounded_safe_text(raw_command, 300)
-    subject = ""
-    for key in ("path", "file_path", "directory"):
-        value = arguments.get(key)
-        if isinstance(value, str) and value.strip():
-            subject = bounded_safe_text(value, 300)
-            break
+    raw_command, raw_subject = tool_target(call.name, call.arguments)
+    command = bounded_masked_text(raw_command, 300)
+    subject = bounded_masked_text(raw_subject, 300)
     result = execution.result
     error = ""
     exit_code = None
     if result is not None:
-        error = bounded_safe_text(getattr(result, "err", "") or "", 400)
         data = getattr(result, "data", None)
+        raw_error = getattr(result, "err", "") or ""
+        if not getattr(result, "ok", True):
+            raw_error = tool_failure_text(raw_error, data)
+        error = bounded_masked_text(raw_error, 400)
         if isinstance(data, dict):
             for key in ("returncode", "exit_code"):
                 value = data.get(key)

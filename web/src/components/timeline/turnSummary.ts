@@ -4,7 +4,7 @@ import { toolCategory } from "../cards/toolKinds";
 export type TurnFileChange = { path: string; additions: number; deletions: number; isNew?: boolean };
 
 export type TurnSummary = {
-  toolCalls: number; files: number; additions: number; deletions: number; ended: "done" | "failed" | "cancelled";
+  toolCalls: number; files: number; additions: number; deletions: number; ended: "done" | "failed" | "cancelled" | "interrupted";
   fileChanges?: TurnFileChange[];
   /** Present only when the server reports turn totals. */
   elapsedMs?: number;
@@ -52,8 +52,8 @@ export function turnKeys(items: TimelineItem[]): string[] {
   let current = "";
   return items.map((item) => {
     if (item.kind === "text" && item.role === "user" && !item.interjection) current = item.turn_id || `after:${item.id}`;
-    // A compaction marker sits between turns and belongs to none.
-    if (item.kind === "compaction") return "";
+    // A compaction marker or a command of the person sits between turns and belongs to none.
+    if (item.kind === "compaction" || item.kind === "command") return "";
     return item.turn_id || current;
   });
 }
@@ -78,8 +78,9 @@ export function summarizeTurns(items: TimelineItem[], keys = turnKeys(items)): M
       if (typeof usage.cost_usd === "number") turn.costUsd = usage.cost_usd;
     }
     if (item.suggestions?.length) turn.suggestions = item.suggestions;
-    if (item.kind === "status" && (item.status === "failed" || item.status === "interrupted")) turn.ended = "failed";
-    if (item.kind === "status" && item.status === "cancelled") turn.ended = "cancelled";
+    if (item.kind === "status" && (item.status === "failed" || item.status === "cancelled" || item.status === "interrupted")) {
+      turn.ended = item.status;
+    }
     if (item.kind !== "tool" && item.kind !== "shell" && item.kind !== "edit") return;
     turn.toolCalls += 1;
     if (toolCategory(item.name || item.kind, item.kind) !== "edits" || item.phase !== "succeeded") return;

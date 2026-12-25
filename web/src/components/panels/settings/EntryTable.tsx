@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/Icon";
-import { useEffect, useEffectEvent, useId, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent } from "react";
 import { useT } from "../../../i18n";
 
 export type EntryColumn = { label: string; placeholder?: string; numeric?: boolean };
@@ -38,8 +38,12 @@ export function EntryTable({ label, format, stored, disabled, suggestions = [], 
   const focusNew = useRef<number | null>(null);
   const table = useRef<HTMLDivElement>(null);
   // Reset to what is saved only when the saved list itself changes, not when the parent re-renders.
-  const resetRows = useEffectEvent(() => setRows(rowsOf(stored, format)));
-  useEffect(() => { resetRows(); }, [savedKey]);
+  // Not in an effect: one that runs after the first paint would drop a row added until then.
+  const [shownKey, setShownKey] = useState(savedKey);
+  if (shownKey !== savedKey) {
+    setShownKey(savedKey);
+    setRows(rowsOf(stored, format));
+  }
 
   useEffect(() => {
     if (focusNew.current === null) return;

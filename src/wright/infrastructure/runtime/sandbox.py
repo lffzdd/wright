@@ -10,23 +10,34 @@ import socket
 import struct
 import subprocess
 import sys
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from ...core.local_ports import listen_on_loopback
 from ...domain.gateway.runtime_protocols import EgressDecider
 from ...domain.gateway.runtime_types import ExecutionPath
+from ...domain.policy.permission.credentials import (
+    ENV_FILE,
+    ENV_TEMPLATE,
+    SHELL_READS_OPENLY,
+)
 from ...domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from .egress_proxy import open_tcp_lease, open_unix_lease
 from .sandbox_profile import (
     SandboxUnavailable,
     ancestors_within,
+    authorized_files,
     clean_environment,
+    closed_places,
+    env_files,
     git_control_paths,
     profile_paths,
     runtime_roots,
+    tool_environment,
 )
 from .shell_script import bash_launch_script
 
@@ -51,9 +62,10 @@ def egress_mode(configured: str = "proxy") -> str:
 def egress_environment(port: int) -> dict[str, str]:
     """Proxy settings common clients read. Clients that ignore them stay offline."""
     http = f"http://127.0.0.1:{port}"
-    socks = f"socks5h://127.0.0.1:{port}"
     env = {}
-    for name, value in (("HTTP_PROXY", http), ("HTTPS_PROXY", http), ("ALL_PROXY", socks),
+    # Never a socks:// address: httpx, and with it the OpenAI and Anthropic SDKs, cannot even make
+    # a client then unless the project installed an extra package.
+    for name, value in (("HTTP_PROXY", http), ("HTTPS_PROXY", http), ("ALL_PROXY", http),
                         ("NO_PROXY", _LOCAL_DESTINATIONS)):
         env[name] = env[name.lower()] = value
     env.update(npm_config_proxy=http, npm_config_https_proxy=http, NODE_USE_ENV_PROXY="1",
@@ -116,46 +128,113 @@ def sandbox_status() -> dict:
 
 
 def linux_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress: tuple[Path, Path, Path] | None = None) -> list[str]:
-    """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network."""
+               egress: tuple[Path, Path, Path] | None = None, listeners: tuple[tuple[int, int], ...] = (),
+               reachable: tuple[int, ...] = (), cache: Path | None = None) -> list[str]:
+    """``egress`` is (proxy socket, seccomp program, launcher) when the proxy carries the network.
+
+    ``listeners`` are (port, descriptor) pairs of host sockets the launcher relays to the
+    command's own servers. ``reachable`` are ports of this computer that the
+    launcher offers on the command's own localhost. ``cache`` is the project's
+    folder of downloads, which the command may write to.
+    """
     program = _provider()
     readable, writable = profile_paths(grant)
     argv = [program, "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-            "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-    if egress is not None or not grant.network_enabled:
-        argv += ["--unshare-net"]
+            "--new-session", "--die-with-parent", "--cap-drop", "ALL"]
+    direct = grant.network_enabled and egress is None
+    if direct:
+        # Without the socket filter a command could reach the sockets that other
+        # programs keep in the shared /tmp and elsewhere. It gets a private /tmp
+        # and sees only what its tools need.
+        writable = [root for root in writable if root != Path("/tmp")]
+        argv += ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", *_needed_mounts()]
+        roots, places = [*readable, *writable, *authorized_files(grant)], ()
+        covered: list[Path] = [Path("/")]
+        opened: tuple[Path, ...] = ()
+    else:
+        argv += ["--unshare-net", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev"]
+        # Sockets of running programs live here; NixOS also keeps its programs here.
+        covered = [Path(path) for path in ("/tmp", "/run") if Path(path).is_dir()]
+        for path in covered:
+            argv += ["--tmpfs", str(path)]
+        if Path("/run/current-system").exists():
+            argv += ["--ro-bind", "/run/current-system", "/run/current-system"]
+        closed = closed_places(grant)
+        places, opened = tuple(path for path in closed.places if path.exists()), closed.opened
+        roots = [path for path in (*readable, *writable, *authorized_files(grant)) if path not in opened]
+    def bind(paths):
+        for path in paths:
+            argv.extend(("--bind" if path in writable else "--ro-bind", str(path), str(path)))
+    bind(roots)
+    locked: list[Path] = []
+    if places:
+        unreadable = scratch / "unreadable"
+        unreadable.touch(mode=0o000)
+        for path in (*places, *env_files(grant)):
+            if any(path.is_relative_to(place) for place in locked) or not _shown(path, roots, covered):
+                continue
+            if path.is_dir():
+                argv += ["--tmpfs", str(path)]
+                locked.append(path)
+            else:
+                argv += ["--ro-bind", str(unreadable), str(path)]
+        bind(opened)
+    if cache is not None:
+        argv += ["--bind", str(cache), str(cache)]
+    covered += locked
+    shown = [*roots, *opened]
     for root in runtime_roots():
-        argv += ["--ro-bind", str(root), str(root)]
-    for file in ("/etc/ld.so.cache", "/etc/resolv.conf", "/etc/hosts", "/etc/ssl"):
-        if Path(file).exists():
-            argv += ["--ro-bind", file, file]
-    for root in readable:
-        argv += ["--ro-bind", str(root), str(root)]
-    for root in writable:
-        argv += ["--bind", str(root), str(root)]
-    for root in runtime_roots():
-        argv += ["--ro-bind", str(root), str(root)]
-    for root in grant.shell_readonly:
-        argv += ["--ro-bind", root.value, root.value]
-    for path in git_control_paths(grant):
-        if path.exists():
-            argv += ["--ro-bind", str(path), str(path)]
-    hidden = []
+        if direct or any(root.is_relative_to(path) for path in writable):
+            argv += ["--ro-bind", str(root), str(root)]
+    for readonly in grant.shell_readonly:
+        # Elsewhere everything is read-only already, and a mount needs a place to be.
+        if any(Path(readonly.value).is_relative_to(path) for path in shown):
+            argv += ["--ro-bind", readonly.value, readonly.value]
+    controls = [path for path in git_control_paths(grant) if path.exists()]
+    # A mount point cannot be renamed, so a repository's folder cannot be swapped
+    # for another one whose settings are not protected.
+    # Writable roots are mounts already; another one would lay bare what is hidden inside.
+    for folder in dict.fromkeys(path.parent for path in controls if path.parent not in writable):
+        argv += ["--bind", str(folder), str(folder)]
+    for path in controls:
+        argv += ["--ro-bind", str(path), str(path)]
+    hidden: list[Path] = []
     for blocked in sorted(grant.blocked_paths, key=lambda item: len(Path(item.value).parts)):
         path = Path(blocked.value)
-        if any(path == root or path.is_relative_to(root) for root in hidden):
+        if any(path.is_relative_to(root) for root in hidden):
             continue
-        if any(path == root or path.is_relative_to(root) for root in (*readable, *writable)):
+        granted = any(path.is_relative_to(root) for root in shown)
+        if granted if direct else granted or (path.exists() and _shown(path, shown, covered)):
             argv += ["--tmpfs", str(path), "--remount-ro", str(path)] if path.is_dir() else ["--ro-bind", "/dev/null", str(path)]
             hidden.append(path)
-    argv += ["--bind", str(scratch), str(scratch), "--chdir", grant.cwd.value]
+    argv += ["--bind", str(scratch), str(scratch)]
+    # Last, since the mounts inside these folders have to be made first.
+    for path in locked:
+        argv += ["--remount-ro", str(path)]
+    argv += ["--chdir", grant.cwd.value]
     script = bash_launch_script(command, scratch, cwd_file)
     shell = ["/bin/bash", "--noprofile", "--norc", "-c", script]
     if egress is not None:
         socket_path, filter_path, launcher = egress
         shell = [_interpreter(), "-I", "-S", str(launcher), str(NAMESPACE_EGRESS_PORT), str(socket_path),
-                 str(filter_path), "--", *shell]
+                 str(filter_path), *(f"{port}={descriptor}" for port, descriptor in listeners), *map(str, reachable), "--", *shell]
     return [*argv, "--", *shell]
+
+
+def _needed_mounts() -> list[str]:
+    """The least a command starts with: installed programs and a few system files."""
+    argv = []
+    files = (Path(path) for path in ("/etc/ld.so.cache", "/etc/resolv.conf", "/etc/hosts", "/etc/ssl"))
+    for path in (*runtime_roots(), *(file for file in files if file.exists())):
+        argv += ["--ro-bind", str(path), str(path)]
+    return argv
+
+
+def _shown(path: Path, roots: Iterable[Path], covered: Iterable[Path]) -> bool:
+    """Whether a path is visible: the nearest mount above it shows it rather than hides it."""
+    def nearest(places):
+        return max((len(place.parts) for place in places if path.is_relative_to(place)), default=0)
+    return nearest(roots) >= nearest(covered)
 
 
 def _interpreter() -> str:
@@ -163,8 +242,13 @@ def _interpreter() -> str:
     return os.path.realpath(sys.executable)
 
 
+# Seatbelt lets a rule for one operation win over a rule for a whole family,
+# whichever comes last. Rules that must override each other name the same ones.
+_READ = "file-read* file-read-data file-read-xattr"
+
+
 def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
-               egress_port: int | None = None) -> list[str]:
+               egress_port: int | None = None, local_servers: bool = False, cache: Path | None = None) -> list[str]:
     program = _provider()
     readable, writable = profile_paths(grant)
     def quote(value):
@@ -175,19 +259,38 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     scratch = scratch.resolve()
     profile = ['(version 1)', '(deny default)', '(allow process-fork process-exec)',
                '(allow signal (target same-sandbox))', '(allow sysctl-read)', '(allow file-read-metadata)', '(allow mach-lookup (global-name "com.apple.system.logger"))']
-    # dyld's libignition opens the root directory to locate the system cryptex.
-    # A literal match allows that directory (including listing), never its children.
-    profile.append('(allow file-read-data (literal "/"))')
-    for path in (*runtime, *readable):
-        profile.append(f'(allow file-read* (subpath {quote(path)}))')
-    for path in (*writable, scratch):
-        profile.append(f'(allow file-read* file-write* (subpath {quote(path)}))')
-    for path in ("/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
-        profile.append(f'(allow file-read* (literal {quote(path)}))')
-    # System TLS configuration and CA certificates (Linux binds /etc/ssl too);
-    # without them TLS clients abort before any connection.
-    profile.append('(allow file-read* (subpath "/private/etc/ssl"))')
+    # The last matching rule decides, so what is open comes first and each limit after it.
+    # Tools read from all over the computer; writing and the network are what is confined.
+    profile.append('(allow file-read*)')
+    # Devices include other programs' terminals, where passwords are typed.
+    profile.append('(deny file-read-data (subpath "/dev"))')
+    for path in ("/dev", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom"):
+        profile.append(f'(allow {_READ} (literal {quote(path)}))')
+    # Only what the program already holds open; `> >(tee log)` writes to one.
+    profile.append(f'(allow {_READ} file-write* (subpath "/dev/fd"))')
     profile.append('(allow file-write* (literal "/dev/null"))')
+    # The Swift compiler links in a folder of this name whatever TMPDIR says.
+    profile.append(rf'(allow {_READ} file-write* (regex #"^/private/tmp/TemporaryDirectory\.[A-Za-z0-9]+(/|$)"))')
+    # A folder may be called .env too: an old virtual environment.
+    profile.append(f'(deny file-read-data (require-all (vnode-type REGULAR-FILE) (regex #"/{ENV_FILE}$")))')
+    profile.append(f'(allow file-read-data (regex #"/{ENV_TEMPLATE}$"))')
+    closed = closed_places(grant)
+
+    def allow(path):
+        access = f"{_READ} file-write*" if path in writable else _READ
+        profile.append(f'(allow {access} (subpath {quote(path)}))')
+    for path in (*readable, *writable, *authorized_files(grant)):
+        allow(path)
+    # Names and dates stay visible, or every listing of a home folder would fail.
+    for path in closed.places:
+        profile.append(f'(deny file-read-data file-read-xattr file-write* (subpath {quote(path)}))')
+    for path in closed.opened:
+        allow(path)
+    profile.append(f'(allow {_READ} file-write* (subpath {quote(scratch)}))')
+    if cache is not None:
+        profile.append(f'(allow {_READ} file-write* (subpath {quote(cache)}))')
+        # Replaced by a link, the folder itself would open another place to later commands.
+        profile.append(f'(deny file-write* (literal {quote(cache)}))')
     for path in runtime:
         profile.append(f'(deny file-write* (subpath {quote(path)}))')
     for path in grant.shell_readonly:
@@ -195,10 +298,11 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
     for path in git_control_paths(grant):
         profile.append(f'(deny file-write* (subpath {quote(path)}))')
     for path in grant.blocked_paths:
-        profile.append(f'(deny file-read* file-write* (subpath {quote(path.value)}))')
+        profile.append(f'(deny {_READ} file-write* (subpath {quote(path.value)}))')
     # Seatbelt rules follow paths, so a renamed parent would carry a boundary
     # out of its rule. Children of these directories remain writable.
-    bounded = (*(Path(item.value) for item in (*grant.shell_readonly, *grant.blocked_paths)), *git_control_paths(grant))
+    bounded = (*(Path(item.value) for item in (*grant.shell_readonly, *grant.blocked_paths)), *git_control_paths(grant),
+               *closed.places)
     parents = dict.fromkeys(parent for path in bounded for parent in ancestors_within(path.parent, [*writable, scratch]))
     for path in parents:
         profile.append(f'(deny file-write* (literal {quote(path)}))')
@@ -206,8 +310,23 @@ def macos_argv(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Pa
         # The egress proxy's listener for this command is the only reachable
         # endpoint; there is no DNS or other socket access.
         profile.append(f'(allow network-outbound (remote ip "localhost:{int(egress_port)}"))')
+        # Programs written in Go have macOS check certificates. The service may fetch
+        # what a certificate names, past the proxy; without it none of them connects.
+        profile.append('(allow mach-lookup (global-name "com.apple.trustd.agent"))')
     elif grant.network_enabled:
         profile.append('(allow network*)')
+    if local_servers and (egress_port is not None or not grant.network_enabled):
+        # Seatbelt cannot tell this command's own servers from other programs',
+        # so this opens every local port. "localhost" covers all addresses of this
+        # computer, so a server listening on 0.0.0.0 may be reached from outside.
+        profile.append('(allow network-bind network-inbound (local ip "localhost:*"))')
+        profile.append('(allow network-outbound (remote ip "localhost:*"))')
+    else:
+        # Only what this command declared and what the session's commands serve.
+        for port in grant.listen_ports:
+            profile.append(f'(allow network-bind network-inbound (local ip "localhost:{int(port)}"))')
+        for port in (*grant.listen_ports, *(grant.reachable_ports if egress_port is not None else ())):
+            profile.append(f'(allow network-outbound (remote ip "localhost:{int(port)}"))')
     script = bash_launch_script(command, scratch, cwd_file)
     return [program, "-p", "\n".join(profile), "/bin/bash", "--noprofile", "--norc", "-c", script]
 
@@ -265,40 +384,84 @@ def egress_socket_filter() -> bytes:
     return b"".join(struct.pack("<HBBI", *instruction) for instruction in instructions)
 
 
+class _OwnServers:
+    """Lets a command through to the servers of its session; everything else is up to the usual decider."""
+
+    def __init__(self, decider: EgressDecider, ports: frozenset[int]):
+        self._decider, self._ports = decider, ports
+
+    def _own(self, host: str, port: int) -> bool:
+        return port in self._ports and host in {"127.0.0.1", "localhost", "::1"}
+
+    def decide(self, host: str, port: int, *, private: bool) -> bool:
+        return self._own(host, port) or self._decider.decide(host, port, private=private)
+
+    def still_allowed(self, host: str, port: int, *, private: bool) -> bool:
+        return self._own(host, port) or self._decider.still_allowed(host, port, private=private)
+
+
 # Linux parent-death signals belong to the spawning thread. Tool workers are
 # short lived, so all native launches use an owner that lives with the runtime.
 _PROCESS_OWNER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="wright-sandbox-owner")
 
 
-def _spawn(argv, cwd, env, *, pass_fds=()):
+def _spawn(argv, cwd, env, *, pass_fds=(), interactive=False):
     return _PROCESS_OWNER.submit(subprocess.Popen, argv, cwd=cwd,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, bufsize=0,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE if interactive else subprocess.DEVNULL,
+        env=env, bufsize=-1 if interactive else 0,
         start_new_session=True, pass_fds=pass_fds).result()
 
 
-def _sandbox_environment(scratch: Path) -> dict[str, str]:
+# Stand-ins for programs that would start a sandbox of their own, which macOS refuses inside one.
+_MACOS_SHIMS = Path(__file__).with_name("macos_shims")
+
+
+def _sandbox_environment(scratch: Path, temporary: str = "", home: Path | None = None) -> dict[str, str]:
     env = clean_environment()
-    # Homebrew git reads <prefix>/etc/gitconfig, which stays outside the sandbox on purpose.
-    env.update(HOME=str(scratch), TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch), GIT_CONFIG_NOSYSTEM="1")
+    temporary = temporary or str(scratch)
+    # Homebrew git reads <prefix>/etc/gitconfig, which can hold credentials or name programs to run.
+    env.update(tool_environment() if SHELL_READS_OPENLY else {})
+    env.update(HOME=str(home or scratch), TMPDIR=temporary, TMP=temporary, TEMP=temporary, GIT_CONFIG_NOSYSTEM="1")
+    if home is not None:
+        # What an earlier command installed there; the user's own programs come first.
+        installed = (str(home / folder) for folder in (".local/bin", ".cargo/bin", "go/bin"))
+        env["PATH"] = os.pathsep.join((env.get("PATH") or os.defpath, *installed))
+    if sys.platform == "darwin":
+        env["PATH"] = os.pathsep.join((str(_MACOS_SHIMS), env.get("PATH") or os.defpath))
+        # A sandboxed command cannot open a window. matplotlib would try to, and abort, even to save a file.
+        env["MPLBACKEND"] = "Agg"
     return env
 
 
 def launch(
     command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, *,
     egress: EgressDecider | None = None, egress_setting: str = "proxy",
+    local_servers: bool = False, cache: Path | None = None, home: Path | None = None, interactive: bool = False,
 ):
     """Start the command; returns ``(process, egress lease or None)``.
 
     In proxy mode the command reaches the network only through a lease that
-    ``egress`` decides for; without a decider it runs offline.
+    ``egress`` decides for; without a decider it runs offline. ``local_servers``
+    opens localhost on macOS; on Linux a command has a localhost of its own.
+    ``home`` is the command's home folder, inside ``cache``; without one it is ``scratch``.
+    An ``interactive`` command has a pipe as its input and never gets the network.
     """
+    if interactive:
+        if sys.platform == "win32" or grant.network_enabled or egress is not None:
+            raise SandboxUnavailable("An interactive command runs offline, on macOS or Linux")
+        return _spawn_offline(command, grant, scratch, cwd_file, cache, home, interactive=True), None
+    if grant.listen_ports and egress_mode(egress_setting) != "proxy":
+        raise SandboxUnavailable("Listening on a port needs macOS or Linux and the sandbox.egress setting at its default")
     if sys.platform == "win32":
         from .windows_sandbox import launch as windows_launch
         return windows_launch(command, grant, scratch, cwd_file), None
     if egress_mode(egress_setting) == "proxy":
-        return _launch_with_egress(command, grant, scratch, cwd_file, egress)
-    argv = macos_argv(command, grant, scratch, cwd_file) if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file)
-    env = _sandbox_environment(scratch)
+        return _launch_with_egress(command, grant, scratch, cwd_file, egress, local_servers, cache, home)
+    argv = (
+        macos_argv(command, grant, scratch, cwd_file, local_servers=local_servers, cache=cache)
+        if sys.platform == "darwin" else linux_argv(command, grant, scratch, cwd_file, cache=cache)
+    )
+    env = _sandbox_environment(scratch, grant.temporary, home)
     if sys.platform == "linux" and not grant.network_enabled:
         filter_file = scratch / "socket-filter.bpf"
         filter_file.write_bytes(offline_socket_filter())
@@ -308,12 +471,33 @@ def launch(
     return _spawn(argv, grant.cwd.value, env), None
 
 
-def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, decider: EgressDecider | None):
+def _spawn_offline(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path, cache: Path | None,
+                   home: Path | None, *, interactive: bool = False):
+    env = _sandbox_environment(scratch, grant.temporary, home)
+    if sys.platform == "darwin":
+        argv = macos_argv(command, grant, scratch, cwd_file, cache=cache)
+        return _spawn(argv, grant.cwd.value, env, interactive=interactive)
+    filter_path = scratch / "socket-filter.bpf"
+    filter_path.write_bytes(offline_socket_filter())
+    with filter_path.open("rb") as descriptor:
+        argv = linux_argv(command, grant, scratch, cwd_file, cache=cache)
+        if "--unshare-net" not in argv:
+            argv[1:1] = ["--unshare-net"]
+        argv[1:1] = ["--seccomp", str(descriptor.fileno())]
+        return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),), interactive=interactive)
+
+
+def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd_file: Path,
+                        decider: EgressDecider | None, local_servers: bool = False, cache: Path | None = None,
+                        home: Path | None = None):
     # In proxy mode ``network_enabled`` only tells the decider that the command
     # was approved for every public host; the sandbox itself never opens up.
     grant = replace(grant, network_enabled=False)
-    env = _sandbox_environment(scratch)
+    env = _sandbox_environment(scratch, grant.temporary, home)
     lease = None
+    if grant.listen_ports and decider is None:
+        raise SandboxUnavailable("Listening on a port is off while the sandbox network is denied")
+    listeners: list[tuple[int, socket.socket]] = []
     try:
         if sys.platform == "darwin":
             port = None
@@ -321,31 +505,40 @@ def _launch_with_egress(command: str, grant: InvocationGrant, scratch: Path, cwd
                 lease = open_tcp_lease(decider)
                 port = lease.port
                 env.update(egress_environment(port))
-            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port)
+            argv = macos_argv(command, grant, scratch, cwd_file, egress_port=port, local_servers=local_servers,
+                              cache=cache)
             return _spawn(argv, grant.cwd.value, env), lease
+        if decider is None:
+            # Offline: the same launcher and confinement, with nothing behind the bridge.
+            return _spawn_offline(command, grant, scratch, cwd_file, cache, home), None
         bridge = scratch / "egress"
         bridge.mkdir(mode=0o700)
         filter_path = bridge / "socket-filter.bpf"
-        if decider is None:
-            # Offline: the same launcher and confinement, with nothing behind the bridge.
-            filter_path.write_bytes(offline_socket_filter())
-            with filter_path.open("rb") as descriptor:
-                argv = linux_argv(command, grant, scratch, cwd_file)
-                if "--unshare-net" not in argv:
-                    argv[1:1] = ["--unshare-net"]
-                argv[1:1] = ["--seccomp", str(descriptor.fileno())]
-                return _spawn(argv, grant.cwd.value, env, pass_fds=(descriptor.fileno(),)), None
         filter_path.write_bytes(egress_socket_filter())
+        # A command that serves on a port takes it over inside its namespace.
+        reachable = tuple(port for port in grant.reachable_ports if port not in (*grant.listen_ports, NAMESPACE_EGRESS_PORT))
+        decider = _OwnServers(decider, frozenset(reachable)) if reachable else decider
         launcher = bridge / "launcher.py"
         shutil.copyfile(Path(__file__).with_name("sandbox_launcher.py"), launcher)
         lease = open_unix_lease(decider, bridge / "proxy.sock")
         env.update(egress_environment(NAMESPACE_EGRESS_PORT))
-        argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher))
-        return _spawn(argv, grant.cwd.value, env), lease
+        # A socket keeps the namespace it was made in: these listen on the host, and
+        # the launcher's relay inside passes each connection to the command's server.
+        for port in grant.listen_ports:
+            if port == NAMESPACE_EGRESS_PORT:
+                raise SandboxUnavailable(f"Port {port} is taken inside the sandbox; use another one")
+            listeners.append((port, listen_on_loopback(port)))
+        descriptors = tuple((port, listener.fileno()) for port, listener in listeners)
+        argv = linux_argv(command, grant, scratch, cwd_file, egress=(bridge / "proxy.sock", filter_path, launcher),
+                          listeners=descriptors, reachable=reachable, cache=cache)
+        return _spawn(argv, grant.cwd.value, env, pass_fds=tuple(item[1] for item in descriptors)), lease
     except BaseException:
         if lease is not None:
             lease.close()
         raise
+    finally:
+        for _, listener in listeners:
+            listener.close()
 
 
 class LocalSandboxControl:

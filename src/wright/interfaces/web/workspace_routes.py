@@ -6,6 +6,7 @@ decide permission, memory, or schedule rules themselves.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -13,8 +14,8 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from ...application.composition.memory_assembly import assemble_memory_service
+from ...application.composition.settings import skill_switches
 from ...application.composition.stores import open_autonomy_store, skill_store
-from ...application.permission.service import PermissionConflict
 from ...application.session.dispatch import SLASH_COMMANDS
 from ...application.session_runtime.errors import SessionServiceError
 from ...application.workspace.catalog import WorkspaceCatalogError
@@ -23,7 +24,7 @@ from ...application.workspace.documents import DocumentError
 from ...application.workspace.files import PathRejected, list_directory, read_text
 from ...application.workspace.folders import FolderBrowseError, browse_folders
 from ...application.workspace.git_status import summarize_git
-from ...application.workspace.journal import ChangeJournalError, SessionChangeJournal
+from ...application.workspace.journal import ChangeJournalError
 from ...application.workspace.memory_view import (
     MemoryViewError,
     confirm_fact,
@@ -38,13 +39,9 @@ from ...application.workspace.memory_view import (
 from ...application.workspace.schedule_api import (
     ScheduleApiError,
     create_schedule,
-    delete_schedule,
     list_project_schedules,
     list_runs,
-    pause_schedule,
     project_action,
-    resume_schedule,
-    update_schedule,
 )
 from ...application.workspace.search import (
     resolve_file_references,
@@ -53,17 +50,8 @@ from ...application.workspace.search import (
     search_symbols,
     search_tasks,
 )
-from ...application.workspace.session_commands import (
-    add_grant,
-    move_session_rule,
-    review_action,
-    sandbox_action,
-    session_grants,
-)
-from ...application.workspace.session_commands import (
-    revoke_grant as revoke_session_grant,
-)
 from ...application.workspace.skill_files import (
+    SkillConflict,
     SkillFileError,
     delete_skill,
     get_skill,
@@ -72,7 +60,9 @@ from ...application.workspace.skill_files import (
 )
 from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
+from ..session_operations import run_on_session
 from .auth import BootstrapAuth
+from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 
 
@@ -109,6 +99,12 @@ class PolicyBody(BaseModel):
 class ResolveFilesBody(BaseModel):
     candidates: list[str] = Field(default_factory=list)
     context_paths: list[str] = Field(default_factory=list)
+
+
+class StartPlanBody(BaseModel):
+    prompt: str = Field(min_length=1)
+    command_id: str = Field(min_length=1)
+    permission_mode: Literal["default", "acceptEdits", "auto", "bypass"] | None = None
 
 
 class ConfirmBody(BaseModel):
@@ -171,10 +167,12 @@ class CommitmentPatchBody(BaseModel):
 
 
 class SkillBody(BaseModel):
-    scope: str = "project"
+    scope: Literal["project", "user"] = "project"
+    # A new skill comes from these two, an edited one from the whole file.
     description: str = ""
     body: str = ""
-    allowed_tools: list[str] = Field(default_factory=list)
+    text: str | None = None
+    expected_revision: str | None = None
     confirm: bool = False
 
 
@@ -190,9 +188,7 @@ class ScheduleBody(BaseModel):
 
 def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: BootstrapAuth) -> None:
     def require(request: Request) -> None:
-        from .auth import COOKIE_NAME
-
-        if not auth.valid(request.cookies.get(COOKIE_NAME)):
+        if not auth.valid(request.cookies.get(auth.cookie_name)):
             raise HTTPException(status_code=401, detail="authentication required")
 
     @router.get("/commands")
@@ -223,7 +219,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.register_workspace(body.path)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 400, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 400, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/select")
     def select_workspace(body: WorkspaceSelect, request: Request) -> dict[str, Any]:
@@ -231,7 +227,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.select_workspace(body.project_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.delete("/workspaces/{registered_id}")
     def unregister_workspace(registered_id: str, request: Request) -> dict[str, Any]:
@@ -239,7 +235,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.unregister_workspace(registered_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/sessions")
     def workspace_sessions(registered_id: str, request: Request) -> list[dict[str, Any]]:
@@ -247,7 +243,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         try:
             return manager.workspace_sessions(registered_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.post("/workspaces/{registered_id}/sessions")
     async def workspace_create_session(registered_id: str, request: Request) -> dict[str, Any]:
@@ -281,7 +277,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
             return snapshot
         except (RuntimeManagerError, WorkspaceCatalogError) as exc:
             status = getattr(exc, "status_code", None) or 409
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            raise HTTPException(status_code=status, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/tree")
     def workspace_tree(registered_id: str, request: Request, path: str = "") -> dict[str, Any]:
@@ -309,13 +305,27 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         except DiffError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # Read by the page header after turns, commits and focus, for the directory in view.
+    @router.get("/workspaces/{registered_id}/git")
+    def workspace_git(registered_id: str, request: Request) -> dict[str, Any]:
+        require(request)
+        # The launch project counts even when it was never added to the project list.
+        launched = registered_id == project_id(manager.project_root)
+        return summarize_git(manager.project_root if launched else resolve_project_root(manager, registered_id))
+
+    @router.get("/sessions/{session_id}/git")
+    def session_git(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
+        require(request)
+        root, _owner = _read_root(manager, session_id, project_id)
+        return summarize_git(root)
+
     @router.get("/workspaces/{registered_id}/references")
     def workspace_references(registered_id: str, request: Request, q: str = "") -> dict[str, Any]:
         require(request)
         try:
             return {"results": manager._directory_for(registered_id).search_references(q)}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/workspaces/{registered_id}/search")
     def workspace_search(
@@ -331,6 +341,37 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         require(request)
         return list_project_schedules(open_autonomy_store, resolve_project_root(manager, registered_id))
 
+    @router.post("/workspaces/{registered_id}/schedules")
+    def new_project_schedule(registered_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
+        require(request)
+        root = resolve_project_root(manager, registered_id)
+        if not body.name or not body.prompt or not body.trigger:
+            raise HTTPException(status_code=400, detail="name, prompt, and trigger are required")
+        try:
+            created = create_schedule(open_autonomy_store, root, **body.model_dump(exclude={"confirm"}))
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manager.run_schedules(registered_id)
+        return created
+
+    @router.get("/workspaces/{registered_id}/schedules/{schedule_id}/runs")
+    def project_schedule_runs(registered_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
+        require(request)
+        try:
+            runs = list_runs(open_autonomy_store, resolve_project_root(manager, registered_id), schedule_id)
+        except ScheduleApiError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return [{**run, "openable": manager.can_open_run(registered_id, str(run["id"]))} for run in runs]
+
+    @router.post("/workspaces/{registered_id}/runs/{run_id}/open")
+    def open_scheduled_run(registered_id: str, run_id: str, request: Request) -> dict[str, Any]:
+        """Make a finished run a session, so that it can be read and continued."""
+        require(request)
+        try:
+            return {"session_id": manager.open_run(registered_id, run_id)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
     @router.post("/workspaces/{registered_id}/schedules/{schedule_id}/{action}")
     def project_schedule_action(
         registered_id: str,
@@ -340,24 +381,14 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         request: Request,
     ) -> dict[str, Any]:
         require(request)
-        if action not in {"pause", "resume", "update", "delete"}:
-            raise HTTPException(status_code=400, detail="unsupported schedule action")
+        root = resolve_project_root(manager, registered_id)
         try:
-            return project_action(
-                open_autonomy_store,
-                resolve_project_root(manager, registered_id),
-                schedule_id,
-                action,
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy,
-                max_retries=body.max_retries,
-                retry_delay_seconds=body.retry_delay_seconds,
-                confirm=body.confirm,
-            )
+            changed = project_action(open_autonomy_store, root, schedule_id, action, **body.model_dump())
         except ScheduleApiError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if action in {"resume", "run"}:
+            manager.run_schedules(registered_id)
+        return changed
 
     @router.get("/sessions/{session_id}/workspace")
     def session_workspace(session_id: str, request: Request) -> dict[str, Any]:
@@ -428,32 +459,41 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
                 execution_mode=body.execution_mode,
             )
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/plan/start")
+    def start_plan(session_id: str, body: StartPlanBody, request: Request) -> dict[str, Any]:
+        """Leave Plan mode and carry out the plan written there."""
+        require(request)
+        try:
+            return _handle(manager, session_id).start_plan(body.prompt, body.command_id, body.permission_mode)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/grants")
     def grants(session_id: str, request: Request) -> dict[str, Any]:
         require(request)
-        return session_grants(_handle(manager, session_id).service)
+        return run_on_session(_handle(manager, session_id), "grants")
 
     @router.post("/sessions/{session_id}/grants")
     def create_grant(session_id: str, body: RuleBody, request: Request) -> dict[str, Any]:
         require(request)
-        service = _handle(manager, session_id).service
+        handle = _handle(manager, session_id)
         try:
-            return add_grant(service, body.resource, lifetime=body.lifetime, expected_version=body.expected_version)
-        except PermissionConflict as exc:
-            raise HTTPException(status_code=409, detail={"message": str(exc), "latest": session_grants(service)}) from exc
+            return _grant_change(run_on_session(
+                handle, "add_grant", body.resource, lifetime=body.lifetime, expected_version=body.expected_version,
+            ))
         except SessionServiceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/sessions/{session_id}/grants/{rule_id}/revoke")
     def revoke_grant(session_id: str, rule_id: str, body: RevokeBody, request: Request) -> dict[str, Any]:
         require(request)
-        service = _handle(manager, session_id).service
+        handle = _handle(manager, session_id)
         try:
-            return revoke_session_grant(service, rule_id, source=body.source, expected_version=body.expected_version)
-        except PermissionConflict as exc:
-            raise HTTPException(status_code=409, detail={"message": str(exc), "latest": session_grants(service)}) from exc
+            return _grant_change(run_on_session(
+                handle, "revoke_grant", rule_id, source=body.source, expected_version=body.expected_version,
+            ))
         except SessionServiceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -463,13 +503,11 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         body: MoveRuleBody, request: Request,
     ) -> dict[str, Any]:
         require(request)
-        service = _handle(manager, session_id).service
+        handle = _handle(manager, session_id)
         try:
-            return move_session_rule(service, identity, body.expected_version, undo=action == "undo-promotion")
-        except PermissionConflict as exc:
-            raise HTTPException(
-                status_code=409, detail={"message": str(exc), "latest": session_grants(service)},
-            ) from exc
+            return _grant_change(run_on_session(
+                handle, "move_grant", identity, body.expected_version, undo=action == "undo-promotion",
+            ))
         except SessionServiceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -477,7 +515,9 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def change_sandbox(session_id: str, body: SandboxBody, request: Request) -> dict[str, Any]:
         require(request)
         try:
-            return sandbox_action(_handle(manager, session_id).service, body.action)
+            return run_on_session(_handle(manager, session_id), "sandbox", body.action)
+        except RuntimeManagerError:
+            raise
         except (SessionServiceError, RuntimeError, OSError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -485,7 +525,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def review(session_id: str, request: Request) -> dict[str, Any]:
         require(request)
         try:
-            return _journal(manager, session_id).projection()
+            return run_on_session(_handle(manager, session_id), "review")
         except (ChangeJournalError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -493,7 +533,7 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def review_patch(session_id: str, path: str, request: Request) -> dict[str, Any]:
         require(request)
         try:
-            return _journal(manager, session_id).patch(path)
+            return run_on_session(_handle(manager, session_id), "review_patch", path)
         except (ChangeJournalError, OSError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -597,32 +637,28 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/workspaces/{registered_id}/skills")
     def skills(registered_id: str, request: Request) -> dict[str, Any]:
         require(request)
-        return list_skills(resolve_project_root(manager, registered_id), skill_store())
+        root = resolve_project_root(manager, registered_id)
+        return list_skills(root, skill_store(), skill_switches(root))
 
     @router.get("/workspaces/{registered_id}/skills/{skill_id}")
-    def skill(registered_id: str, skill_id: str, request: Request) -> dict[str, Any]:
+    def skill(registered_id: str, skill_id: str, scope: str, request: Request) -> dict[str, Any]:
         require(request)
+        root = resolve_project_root(manager, registered_id)
         try:
-            return get_skill(resolve_project_root(manager, registered_id), skill_store(), skill_id)
+            return get_skill(root, skill_store(), skill_switches(root), skill_id, scope)
         except SkillFileError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @router.put("/workspaces/{registered_id}/skills/{skill_id}")
     def put_skill(registered_id: str, skill_id: str, body: SkillBody, request: Request) -> dict[str, Any]:
         require(request)
-        if body.scope not in {"project", "user"}:
-            raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
             return save_skill(
-                resolve_project_root(manager, registered_id),
-                skill_store(),
-                skill_id,
-                scope=body.scope,  # type: ignore[arg-type]
-                description=body.description,
-                body=body.body,
-                allowed_tools=body.allowed_tools,
-                confirm=body.confirm,
+                resolve_project_root(manager, registered_id), skill_store(), skill_id, scope=body.scope,
+                description=body.description, body=body.body, text=body.text, expected_revision=body.expected_revision,
             )
+        except SkillConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -631,90 +667,13 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
         registered_id: str, skill_id: str, body: SkillBody, request: Request,
     ) -> dict[str, Any]:
         require(request)
-        if body.scope not in {"project", "user"}:
-            raise HTTPException(status_code=400, detail="scope must be project or user")
         try:
             return delete_skill(
-                resolve_project_root(manager, registered_id),
-                skill_store(),
-                skill_id,
-                scope=body.scope,  # type: ignore[arg-type]
-                confirm=body.confirm,
+                resolve_project_root(manager, registered_id), skill_store(), skill_id,
+                scope=body.scope, confirm=body.confirm,
             )
         except SkillFileError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.get("/sessions/{session_id}/schedules")
-    def session_schedules(session_id: str, request: Request) -> list[dict[str, Any]]:
-        require(request)
-        handle = _handle(manager, session_id)
-        project = Path(handle.runtime.session_state.project_root or handle.runtime.session_state.workspace_dir)
-        rows = list_project_schedules(open_autonomy_store, project)
-        return [row for row in rows if row.get("session_id") == handle.runtime.session_state.session_id]
-
-    @router.post("/sessions/{session_id}/schedules")
-    def post_schedule(session_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
-        require(request)
-        if not body.name or not body.prompt or not body.trigger:
-            raise HTTPException(status_code=400, detail="name, prompt, and trigger are required")
-        handle = _handle(manager, session_id)
-        try:
-            return create_schedule(
-                handle.runtime,
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy or "manual",
-                max_retries=body.max_retries or 0,
-                retry_delay_seconds=body.retry_delay_seconds or 30,
-            )
-        except (ScheduleApiError, TypeError, ValueError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.patch("/sessions/{session_id}/schedules/{schedule_id}")
-    def patch_schedule(session_id: str, schedule_id: str, body: ScheduleBody, request: Request) -> dict[str, Any]:
-        require(request)
-        handle = _handle(manager, session_id)
-        try:
-            return update_schedule(
-                handle.runtime,
-                schedule_id,
-                name=body.name,
-                prompt=body.prompt,
-                trigger=body.trigger,
-                recovery_policy=body.recovery_policy,
-                max_retries=body.max_retries,
-                retry_delay_seconds=body.retry_delay_seconds,
-            )
-        except ScheduleApiError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @router.post("/sessions/{session_id}/schedules/{schedule_id}/pause")
-    def pause(session_id: str, schedule_id: str, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(manager, session_id, lambda runtime: pause_schedule(runtime, schedule_id))
-
-    @router.post("/sessions/{session_id}/schedules/{schedule_id}/resume")
-    def resume(session_id: str, schedule_id: str, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(manager, session_id, lambda runtime: resume_schedule(runtime, schedule_id))
-
-    @router.delete("/sessions/{session_id}/schedules/{schedule_id}")
-    def remove_schedule(session_id: str, schedule_id: str, body: ConfirmBody, request: Request) -> dict[str, Any]:
-        require(request)
-        return _schedule_call(
-            manager, session_id, lambda runtime: delete_schedule(runtime, schedule_id, confirm=body.confirm),
-        )
-
-    @router.get("/sessions/{session_id}/schedules/{schedule_id}/runs")
-    def schedule_runs(session_id: str, schedule_id: str, request: Request) -> list[dict[str, Any]]:
-        require(request)
-        handle = _handle(manager, session_id)
-        project = Path(handle.runtime.session_state.project_root or handle.runtime.session_state.workspace_dir)
-        try:
-            return list_runs(open_autonomy_store, project, handle.runtime.session_state.session_id, schedule_id)
-        except ScheduleApiError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @router.post("/sessions/{session_id}/documents")
     async def upload_document(
@@ -724,10 +683,12 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     ) -> dict[str, Any]:
         require(request)
         try:
-            return _handle(manager, session_id).upload_document(file.filename or "file", await file.read())
+            return await asyncio.to_thread(
+                _handle(manager, session_id).upload_document, file.filename or "file", await file.read(),
+            )
         except (RuntimeManagerError, DocumentError) as exc:
             status = getattr(exc, "status_code", None) or 400
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            raise HTTPException(status_code=status, detail=error_detail(exc)) from exc
         finally:
             await file.close()
 
@@ -736,7 +697,7 @@ def _handle(manager: RuntimeManager, session_id: str):
     try:
         return manager.get(session_id)
     except RuntimeManagerError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
 
 def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | None):
@@ -744,15 +705,14 @@ def _read_root(manager: RuntimeManager, session_id: str, registered_id: str | No
     try:
         return manager.read_root(session_id, registered_id=registered_id)
     except RuntimeManagerError as exc:
-        raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
 
 def resolve_project_root(manager: RuntimeManager, registered_id: str) -> Path:
     try:
-        record = manager._catalog().get(registered_id)
-    except WorkspaceCatalogError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return Path(str(record["root"]))
+        return manager.project_root_for(registered_id)
+    except RuntimeManagerError as exc:
+        raise HTTPException(status_code=404, detail=error_detail(exc)) from exc
 
 
 def _files(root: Path, path: str, *, listing: bool) -> dict[str, Any]:
@@ -776,14 +736,11 @@ def _search(root: Path, sessions: list[dict[str, Any]], query: str, kind: str) -
     raise HTTPException(status_code=400, detail="kind must be file, content, symbol, or task")
 
 
-def _journal(manager: RuntimeManager, session_id: str) -> SessionChangeJournal:
-    return SessionChangeJournal(_handle(manager, session_id).runtime.session_state)
-
-
 def _review_action(manager: RuntimeManager, session_id: str, body: ReviewBody, action: str) -> dict[str, Any]:
     try:
-        return review_action(
-            _handle(manager, session_id).service,
+        return run_on_session(
+            _handle(manager, session_id),
+            "review_action",
             action,
             body.paths,
             confirm=body.confirm,
@@ -793,9 +750,7 @@ def _review_action(manager: RuntimeManager, session_id: str, body: ReviewBody, a
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-def _schedule_call(manager: RuntimeManager, session_id: str, call) -> dict[str, Any]:
-    handle = _handle(manager, session_id)
-    try:
-        return call(handle.runtime)
-    except ScheduleApiError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+def _grant_change(outcome: dict[str, Any]) -> dict[str, Any]:
+    if "conflict" in outcome:
+        raise HTTPException(status_code=409, detail={"message": outcome["conflict"], "latest": outcome["latest"]})
+    return outcome["result"]

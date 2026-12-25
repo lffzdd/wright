@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from ....common.errors import coded
 from ...gateway.credentials import (
     API_KEY,
     Credential,
@@ -138,6 +139,17 @@ _CATALOG: dict[str, CatalogModel] = {
 }
 
 
+# The small, quick model of each provider, for side work whose answer matters.
+_SMALL_MODELS = {
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-6-luna",
+    "google": "gemini-3.8-flash",
+    "deepseek": "deepseek-flash",
+    "zhipu": "glm-5.3-flash",
+    "qwen": "qwen3.8-flash",
+}
+
+
 class ModelRouteError(ValueError):
     """A model that cannot be reached with the current providers and keys."""
 
@@ -161,6 +173,8 @@ class ModelRoute:
     fixed_protocol: str | None = None
     # api_key expires; route again before each request for a live one.
     refreshes: bool = False
+    # Whether the model sees images; None when nothing says so.
+    sees_images: bool | None = None
 
 
 ProviderStatus = Literal["ready", "needs_key", "needs_base_url", "disabled"]
@@ -235,6 +249,7 @@ class ModelRouter:
         disabled: Iterable[str] = (),
         listed_context: Mapping[str, Mapping[str, int]] | None = None,
         metadata: MetadataCatalog | None = None,
+        listed_capabilities: Mapping[str, Mapping[str, Iterable[ModelCapability]]] | None = None,
     ) -> None:
         self.providers = providers
         self.catalog = catalog or ModelCatalog()
@@ -246,6 +261,10 @@ class ModelRouter:
         self._listed_context = {
             provider_id: {normalize_model_name(name): tokens for name, tokens in windows.items()}
             for provider_id, windows in (listed_context or {}).items()
+        }
+        self._listed_capabilities = {
+            provider_id: {normalize_model_name(name): frozenset(items) for name, items in table.items()}
+            for provider_id, table in (listed_capabilities or {}).items()
         }
         self._metadata = metadata
         # Model lists fetched from providers, by provider id.
@@ -328,6 +347,23 @@ class ModelRouter:
         found = self._metadata.lookup(name, provider=provider_id)
         return found.context_window if found is not None and found.context_window else None
 
+    def sees_images(self, provider_id: str, model: str) -> bool | None:
+        """What the provider's own list says, then live metadata, then the catalog; None when none does.
+
+        Only what is known of this provider counts: another one may serve a
+        model of the same name with or without images.
+        """
+        reported = self._listed_capabilities.get(provider_id, {}).get(normalize_model_name(model))
+        if reported is not None:
+            return "vision" in reported
+        found = self._metadata.served_by(provider_id, model) if self._metadata is not None else None
+        if found is not None and found.capabilities is not None:
+            return "vision" in found.capabilities
+        known = self.catalog.model(model)
+        if known is None or known.provider != provider_id or not known.capabilities:
+            return None
+        return "vision" in known.capabilities
+
     def resolve(self, ref: str) -> tuple[ProviderSpec, str]:
         """The provider and the API model name of ``ref``."""
         name = ref.strip()
@@ -356,10 +392,10 @@ class ModelRouter:
             provider = self.providers.get(known.provider)
             label = provider.name if provider is not None else known.provider
             raise ModelRouteError(f"{label} is switched off; turn it on in Settings > Models to use {name}")
-        raise ModelRouteError(
+        raise coded(ModelRouteError(
             f"No provider serves {name}; add its provider in Settings > Models, "
             "then pick the model as provider/model"
-        )
+        ), "error.model_unknown", model=name)
 
     def model_enabled(self, provider: str, name: str) -> bool:
         return normalize_model_name(f"{provider}/{name}") not in self._disabled
@@ -374,7 +410,11 @@ class ModelRouter:
         if state.status == "needs_key" or state.credential is None:
             label = SIGN_IN_NAMES.get(provider.sign_in, provider.sign_in)
             extra = f" or sign in with {label}" if provider.sign_in else ""
-            raise ModelRouteError(f"Set {provider.key_env}{extra} to use {provider.name} ({ref.strip()})")
+            raise coded(
+                ModelRouteError(f"Set {provider.key_env}{extra} to use {provider.name} ({ref.strip()})"),
+                "error.key_or_sign_in_missing" if provider.sign_in else "error.key_missing",
+                provider=provider.name, key_env=provider.key_env, model=ref.strip(),
+            )
         credential = state.credential
         try:
             secret = self._credentials.secret(provider, credential)
@@ -392,6 +432,7 @@ class ModelRouter:
             auth=credential.kind,
             fixed_protocol=credential.protocol,
             refreshes=credential.refreshes,
+            sees_images=self.sees_images(provider.id, model),
         )
 
     def display_ref(self, provider_id: str, model: str) -> str:
@@ -400,6 +441,16 @@ class ModelRouter:
         if known is not None and known.provider == provider_id and known.name == model:
             return model
         return f"{provider_id}/{model}"
+
+    def small_model(self, provider_id: str) -> str:
+        """The provider's small model if it can be used now, else ""."""
+        name = _SMALL_MODELS.get(provider_id, "")
+        listed = self.listed(provider_id)
+        if not name or not self.model_enabled(provider_id, name):
+            return ""
+        if listed and normalize_model_name(name) not in {normalize_model_name(item) for item in listed}:
+            return ""
+        return f"{provider_id}/{name}"
 
     def presets(self) -> tuple[str, ...]:
         """Catalog presets of every ready provider."""

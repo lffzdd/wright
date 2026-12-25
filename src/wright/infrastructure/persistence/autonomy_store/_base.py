@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ....core.sqlite_wal import use_wal
 from ....domain.gateway.scheduling import JobNotFoundError, SchedulingError
 
 
@@ -29,7 +30,7 @@ class _StoreBase:
     # Version three turns accepted_commands into a recoverable command ledger.
     # It deliberately stores command payloads, ownership and the Run link in
     # SQLite instead of treating the in-process SessionService queue as truth.
-    SCHEMA_VERSION = 6
+    SCHEMA_VERSION = 7
 
     def __init__(self, path: Path, *, session_id: str, workspace_dir: Path) -> None:
         self.path = path.resolve()
@@ -50,7 +51,7 @@ class _StoreBase:
         )
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
-        self._conn.execute("PRAGMA journal_mode = WAL")
+        use_wal(self._conn)
         with self._write():
             self._initialize_schema()
         try:

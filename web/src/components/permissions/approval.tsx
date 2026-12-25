@@ -18,12 +18,18 @@ import { useT } from "../../i18n";
 import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
+import { PublicationSummary } from "./PublicationSummary";
+import { DiffBody } from "../cards/ToolBodies";
 import { SubagentBadge } from "../timeline/SubagentBadge";
+import { useDelegationTitle } from "../timeline/subagentIndex";
 import { commandRuleDetails } from "./permission-resource";
 import {
   DIGIT_ARM_MS, IMPLIED_FLAGS, actionOf, approvalReason, describeChoice, directoryGroup, directoryLevels, displayPath,
   isMac, keptChoiceLabel, mayNeedNetwork, quickChoice, quickRuleDetails, rank, sentence, targetOf, type Choice,
 } from "./approvalChoices";
+
+/** Longer changes start folded: the answers should stay in view. */
+const CHANGE_ROWS = 40;
 
 export { DIGIT_ARM_MS, describeChoice, displayPath, quickChoice } from "./approvalChoices";
 
@@ -49,6 +55,17 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
 
   const action = actionOf(interaction);
   const target = targetOf(interaction, action);
+  const delegation = interaction.tool_name === "spawn_agent";
+  const delegationTitle = useDelegationTitle(interaction.subject ?? "");
+  const batch = interaction.choices?.find((choice) => choice.id === "allow_once_batch");
+  const tasks = batch?.resource?.tasks ?? [];
+  let ask = tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" });
+  if (batch) ask = tr("web.approval.ask.subagents", { count: tasks.length });
+  else if (interaction.publication) ask = tr(`permission.publication.ask_${interaction.publication.kind}`);
+  else if (delegation) ask = tr("web.approval.ask.subagent");
+  // Only this command: the session itself stays in the sandbox.
+  const leavesSandbox = interaction.reason_code === "permission.outside_sandbox";
+  if (leavesSandbox) ask = tr("web.approval.ask.outside_sandbox");
   const shownTarget = action === "file_read" || action === "file_write"
     ? target.split("\n").map((line) => displayPath(line, root)).join("\n")
     : target;
@@ -66,7 +83,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   // Most commands never touch the network; for them the option waits under More options.
   const networkUp = Boolean(onceNetwork) && mayNeedNetwork(interaction);
   const remembered = useMemo(
-    () => choices.filter((choice) => !["deny", "allow_once", "allow_once_network"].includes(choice.id)),
+    () => choices.filter((choice) => !["deny", "allow_once", "allow_once_network", "allow_once_batch"].includes(choice.id)),
     [choices],
   );
   const quick = quickChoice(remembered, outsideScope, network);
@@ -76,7 +93,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const [levelPick, setLevelPick] = useState<Record<string, string>>({});
   const shownLevel = (choice: Choice) => {
     const key = directoryGroup(choice);
-    return !key || (levelPick[key] ?? levels[key]?.[0]?.id) === choice.id;
+    if (!key) return true;
+    // The suggested folder is the one already selected, so its row has to show it.
+    const suggested = quick && directoryGroup(quick) === key ? quick.id : levels[key]?.[0]?.id;
+    return (levelPick[key] ?? suggested) === choice.id;
   };
   const listed = remembered
     .filter((choice) => (showGlobal || choice.lifetime !== "user") && shownLevel(choice))
@@ -88,9 +108,10 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
   const selected = remembered.find((choice) => choice.id === picked && usable(choice)) ?? defaultPick;
 
   const reason = approvalReason(interaction, risks, outsideScope);
-  const badges = [
+  // A push or pull request shows all it does, so flags would only repeat it.
+  const badges = interaction.publication ? [] : [
     ...(outsideScope ? ["path_outside_scope"] : []),
-    ...risks.filter((flag) => !IMPLIED_FLAGS.has(flag) && flag !== "path_outside_scope"),
+    ...risks.filter((flag) => !IMPLIED_FLAGS.has(flag) && !(delegation && flag === "starts_agent_execution") && flag !== "path_outside_scope"),
   ];
 
   useEffect(() => {
@@ -128,9 +149,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
     {label(quick.id, tr("web.approval.allow_quick", { rule: describeChoice(quick, root) }))}<kbd>2</kbd>
   </button>;
 
-  // Digits answer in button order: allow once, the quick rule, deny.
+  // Digits answer in button order: allow once, the quick rule or the whole batch, deny.
   const digitChoices: Record<string, string | undefined> = {
-    1: onceId, 2: quickShown ? quick?.id : undefined, 3: deny?.id,
+    1: onceId, 2: quickShown ? quick?.id : batch?.id, 3: deny?.id,
   };
   const copyTarget = () => {
     navigator.clipboard?.writeText(target).then(() => {
@@ -138,9 +159,12 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
       window.setTimeout(() => setCopied(false), 1200);
     }).catch(() => undefined);
   };
-  const sandboxPaths = (interaction.sandbox_readable ?? [])
+  const readsOpenly = Boolean(interaction.sandbox_reads_openly);
+  const sandboxPaths = ((readsOpenly ? interaction.sandbox_writable : interaction.sandbox_readable) ?? [])
     .map((path) => displayPath(path, root))
-    .map((path) => path === "." ? tr("web.sandbox.this_project") : path);
+    .map((path) => path === "." ? tr("web.sandbox.this_project") : path)
+    // The session's own folder, as core/temp_files.py names it.
+    .map((path) => /[\\/]wright-[^\\/]+[\\/]sessions[\\/][^\\/]+$/.test(path) ? tr("web.sandbox.temporary") : path);
   const networkToggle = onceNetwork && <label className="approval-toggle">
     <input type="checkbox" checked={network} onChange={(event) => setNetwork(event.target.checked)} disabled={busy || shellBlocked} />
     <Icon name="globe" size={13} />
@@ -169,28 +193,36 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
     >
       <header className={`approval-head perm-head${compact ? " pm-pend-h" : ""}`} title={tr("web.audit_recorded")}>
         {compact ? <span className="wdot" aria-hidden="true" /> : <Icon name="shield" className="approval-icon" />}
-        <h3 id={headingId}>{compact ? tr("web.approval.headline") : tr(`web.approval.ask.${action}`, { tool: interaction.tool_name || "" })}</h3>
+        <h3 id={headingId}>{compact ? tr("web.approval.headline") : ask}</h3>
         {interaction.tool_name && <span className="tool-tag mono">{interaction.tool_name}</span>}
         {!compact && <span className="hint-k">{tr("web.approval.digit_hint")}</span>}
       </header>
 
       <div className="approval-body">
         {interaction.agent_task_id && <SubagentBadge taskId={interaction.agent_task_id} />}
-        <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
+        {batch && <ol className="approval-tasks">{tasks.map((task, index) => <li key={index}>{task}</li>)}</ol>}
+        {batch && <p className="hint">{tr("web.approval.first_of_batch")}</p>}
+        {!batch && delegation && delegationTitle && <strong className="approval-delegation">{delegationTitle}</strong>}
+        {interaction.publication && <PublicationSummary publication={interaction.publication} />}
+        {!batch && !interaction.publication && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
           <code className="perm-target" title={target}>{shownTarget}</code>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")}
             onClick={copyTarget}>{copied ? <Icon name="check" size={12} strokeWidth={2.2} /> : <Icon name="copy" size={12} />}</button>
-        </div>
+        </div>}
         {action === "network" && interaction.command && <p className="approval-meta">{tr("web.approval.network_from", { command: interaction.command })}</p>}
         {action === "network" && <p className="approval-meta">{tr("web.approval.network_host_note")}</p>}
         {action === "shell" && interaction.cwd && displayPath(interaction.cwd, root) !== "." && <p className="approval-meta">{tr("web.approval.in_folder", { path: displayPath(interaction.cwd, root) })}</p>}
-        {action === "shell" && host && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
+        {action === "shell" && host && !leavesSandbox && <p className="approval-warn">{tr("web.execution.host_help")}</p>}
         {action === "shell" && !host && sandboxPaths.length > 0 && <div className="sandbox-scope">
-          <span title={tr("web.sandbox.scope_note")}>{tr("web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
+          <span title={tr(readsOpenly ? "web.sandbox.open_note" : "web.sandbox.scope_note")}>{tr(readsOpenly ? "web.sandbox.open_short" : "web.sandbox.scope_short", { paths: sandboxPaths.join(", ") })}</span>
         </div>}
 
-        {interaction.preview && <details className="permission-preview approval-preview" open={action === "file_write"}>
+        {interaction.change?.diff && <div className="approval-change tool-card-body">
+          <DiffBody text={interaction.change.diff} path={shownTarget} limit={CHANGE_ROWS} />
+        </div>}
+        {interaction.change?.diff_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}
+        {interaction.preview && !interaction.publication && <details className="permission-preview approval-preview" open={action === "file_write"}>
           <summary>{tr("web.content_preview")}</summary>
           <pre>{interaction.preview}</pre>
           {interaction.preview_truncated && <p role="status" className="hint">{tr("web.preview_truncated")}</p>}
@@ -222,6 +254,9 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
           <kbd title={isMac() ? "⌥↵" : "Alt+Enter"}>1</kbd>
         </button>}
         {!longRule && sessionButton}
+        {batch && <button type="button" className="perm-choice session" disabled={busy} onClick={() => choose(batch.id)}>
+          {label(batch.id, tr("web.approval.allow_batch", { count: tasks.length }))}{!quickShown && <kbd>2</kbd>}
+        </button>}
         {deny && <button type="button" className="perm-choice deny" disabled={busy} onClick={() => choose(deny.id)}>
           <Icon name="x" size={12} />{label(deny.id, tr("permission.choice.deny"))}<kbd title="Esc">3</kbd>
         </button>}
@@ -256,7 +291,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
                   tr(host ? "web.approval.host_command_boundary" : "web.approval.command_boundary"),
                 ].filter(Boolean).join(" ")}
               </small></>}
-              {choice.resource_kind === "tool" && <><br /><small>{tr("web.approval.tool_operations", { operations: (choice.operations ?? []).map((operation) => tr(`web.operation.${operation}`)).join(", ") })}</small></>}
+              {choice.resource_kind === "tool" && !choice.resource?.tool_name?.startsWith("mcp__") && <><br /><small>{tr("web.approval.tool_operations", { operations: (choice.operations ?? []).map((operation) => tr(`web.operation.${operation}`)).join(", ") })}</small></>}
             </span>
           </label>;
           })}

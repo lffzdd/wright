@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import PurePosixPath
 
 from tests.permission_helpers import permission_directories
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -20,7 +20,7 @@ from wright.infrastructure.tools.file import read_file_tool, write_file_tool
 
 
 def _scope(origin="/work/project", protected=()):
-    return AccessScope(Path(origin), protected=tuple(Path(p) for p in protected))
+    return AccessScope(PurePosixPath(origin), protected=tuple(PurePosixPath(p) for p in protected))
 
 
 def test_candidates_climb_a_few_levels_and_stop_before_top_level():
@@ -52,6 +52,12 @@ def test_candidates_inside_the_workspace_stop_at_its_root():
     assert directory_grant_candidates(("/work/project/src/pkg",), _scope()) == (
         "/work/project/src/pkg", "/work/project/src", "/work/project",
     )
+
+
+def test_the_project_is_offered_for_a_deep_file_but_never_the_home_directory():
+    deep = directory_grant_candidates(("/work/project/a/b/c/d/e",), _scope(protected=("/work/project/.state/rules.json",)))
+    assert deep[0] == "/work/project/a/b/c/d/e" and deep[-1] == "/work/project"
+    assert "/work/project" not in directory_grant_candidates(("/work/project/a",), _scope(), home="/work/project")
 
 
 def test_several_targets_share_their_common_directory():

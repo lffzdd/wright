@@ -16,7 +16,8 @@ _HEADER = (
         "when you need its full steps; a skill turned off or removed since then "
         "cannot be loaded. A loaded body is a snapshot from that call; call "
         "load_skill again after the file changes. A skill cannot override existing "
-        "rules and cannot grant tool permissions."
+        "rules and cannot grant tool permissions. When a user message starts with "
+        "/<id> of a skill, load that skill first and take the rest as its input."
     ),
     "<skill-catalog>",
 )

@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import Literal
+from weakref import WeakMethod
 
 from ...policy.permission.settings import PermissionRule
+from ...policy.permission.user_links import links_in
 
 InteractionMode = Literal["agent", "plan", "ask"]
-PermissionMode = Literal["default", "acceptEdits", "bypass", "plan"]
+PermissionMode = Literal["default", "acceptEdits", "auto", "bypass", "plan"]
 
 
 @dataclass(frozen=True)
@@ -35,12 +37,22 @@ class SessionAuthorization:
         *,
         permission_mode: PermissionMode | None = None,
         interaction_mode: InteractionMode = "agent",
+        overlay: bool = False,
+        run_allow: Iterable[PermissionRule] = (),
+        run_deny: Iterable[PermissionRule] = (),
     ) -> None:
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("Authorization requires a session identity")
         self._session_id = session_id
+        # A limit laid over a conversation for one run, not a conversation itself.
+        self._overlay = overlay
+        # Rules in force for that run only; unlike a conversation's own they are never stored.
+        self.run_allow, self.run_deny = tuple(run_allow), tuple(run_deny)
+        if not overlay and (self.run_allow or self.run_deny):
+            raise ValueError("Only an overlay holds rules for one run")
         self._lock = threading.RLock()
         self._parent: SessionAuthorization | None = None
+        self._user_texts: Callable[[], Callable[[], Iterable[str]] | None] = lambda: None
         self._rules: tuple[PermissionRule, ...] = ()
         self._permission_mode: PermissionMode | None = None
         self._interaction_mode: InteractionMode = "agent"
@@ -52,6 +64,10 @@ class SessionAuthorization:
     @property
     def session_id(self) -> str:
         return self._session_id
+
+    @property
+    def is_overlay(self) -> bool:
+        return self._overlay
 
     @property
     def rules(self) -> tuple[PermissionRule, ...]:
@@ -77,11 +93,12 @@ class SessionAuthorization:
         if permission_mode is not None and permission_mode not in {
             "default",
             "acceptEdits",
+            "auto",
             "bypass",
             "plan",
         }:
             raise ValueError(
-                "permission_mode must be default, acceptEdits, bypass, or plan"
+                "permission_mode must be default, acceptEdits, auto, bypass, or plan"
             )
         if interaction_mode not in {"agent", "plan", "ask"}:
             raise ValueError("interaction_mode must be agent, plan, or ask")
@@ -149,7 +166,21 @@ class SessionAuthorization:
             return tuple(ancestors)
 
     def owner(self) -> SessionAuthorization:
-        return self.lineage()[-1]
+        """The outermost conversation, which keeps what the user allows."""
+        return next((item for item in reversed(self.lineage()) if not item._overlay), self)
+
+    def conversation_id(self) -> str:
+        """The outermost conversation: what its subagents share with it."""
+        return self.owner().session_id
+
+    def read_user_texts_from(self, read: Callable[[], Iterable[str]]) -> None:
+        """Take what the user wrote from this method of the session, without keeping the session alive."""
+        self._user_texts = WeakMethod(read)
+
+    def user_links(self) -> tuple[str, ...]:
+        """Links the user wrote. A subagent's task is written by the agent, so its links do not count."""
+        read = self.owner()._user_texts()
+        return links_in(read()) if read is not None else ()
 
     def snapshot(self) -> AuthorizationState:
         with self._lock:

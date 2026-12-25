@@ -27,6 +27,7 @@ def list_grants(session: Any, permissions: PermissionService, sandbox: dict | No
             "sandbox_egress_mode": permissions.sandbox_egress_mode(),
             "sandbox": sandbox, "permission_data_version": 2,
             "effective_policy": summarize_policy(PermissionPolicy(snapshot.settings),
-                roots=[str(path) for path in snapshot.scope.roots], read_only=tuple(str(path) for path in snapshot.scope.read_only), session_rules=snapshot.rules,
+                # Skills and plugins are readable without anyone having granted them.
+                roots=[str(path) for path in snapshot.scope.roots if path not in snapshot.scope.extensions], read_only=tuple(str(path) for path in snapshot.scope.read_only), session_rules=snapshot.rules,
                 interaction_mode=snapshot.interaction_mode, permission_mode=snapshot.mode, execution_mode=session.execution_mode),
             "boundary_codes": ["web.boundary.protected", "web.boundary.priority", "web.boundary.shell" if session.execution_mode == "sandbox" else "web.boundary.host_shell"]}

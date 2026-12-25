@@ -35,13 +35,13 @@ def test_new_plan_rejects_invalid_input(objective, steps, error):
         PlanManager().apply_steps(steps, objective=objective)
 
 
-def test_only_one_step_can_be_in_progress():
+def test_steps_can_run_at_the_same_time():
     manager = PlanManager()
     manager.apply_steps(_s(("a", "in_progress"), ("b", "pending")), objective="goal")
 
-    with pytest.raises(PlanError, match="a is in progress") as error:
-        manager.apply_steps(_s(("a", "in_progress"), ("b", "in_progress")))
-    assert error.value.code == "plan.step_busy"
+    both = manager.apply_steps(_s(("b", "in_progress")))
+    assert [row[2] for row in _rows(both)] == ["in_progress", "in_progress"]
+    assert PlanManager.from_snapshot(both).snapshot() == both
 
     plan = manager.apply_steps(_s(("a", "completed"), ("b", "in_progress")))
     assert plan["status"] == "in_progress"
@@ -129,12 +129,18 @@ def test_prompt_block_is_empty_and_serializes_plan_as_data():
         ("x" * 241, _pending("a"), "objective cannot exceed"),
         ("goal", _pending("x" * 161), r"steps\[0\].title cannot exceed"),
         ("goal", _pending(*[str(index) for index in range(13)]), "steps cannot exceed"),
-        ("goal", [{"title": "a", "status": "pending", "note": "x" * 241}], "note cannot exceed"),
     ],
 )
 def test_plan_size_is_bounded(objective, steps, error):
     with pytest.raises(PlanError, match=error):
         PlanManager().apply_steps(steps, objective=objective)
+
+
+def test_a_long_note_is_shortened_and_does_not_lose_the_update():
+    manager = PlanManager()
+    manager.apply_steps([{"title": "a", "status": "in_progress", "note": "x" * 300}], objective="goal")
+    [step] = manager.snapshot()["steps"]
+    assert (step["status"], step["note"]) == ("in_progress", "x" * 239 + "…")
 
 
 def test_apply_steps_matches_titles_and_is_atomic():
@@ -148,8 +154,6 @@ def test_apply_steps_matches_titles_and_is_atomic():
     unchanged = manager.apply_steps([{"title": "a", "status": "in_progress"}, {"title": "b", "status": "pending"}])
     assert unchanged["revision"] == 1
 
-    with pytest.raises(PlanError):
-        manager.apply_steps([{"title": "a", "status": "in_progress"}, {"title": "b", "status": "in_progress"}])
     with pytest.raises(PlanError):
         # Fails on the second item, after the first was already changed on the working copy.
         manager.apply_steps([{"title": "a", "status": "completed"}, {"id": "step_9", "status": "pending"}])
@@ -224,19 +228,6 @@ def test_apply_steps_keeps_history_in_original_order():
     ]
 
 
-def test_starting_a_step_while_an_omitted_step_is_in_progress_is_rejected():
-    manager = PlanManager()
-    manager.apply_steps(_s(("a", "in_progress"), ("b", "pending")), objective="goal")
-
-    with pytest.raises(PlanError, match="step_1 is in progress") as error:
-        manager.apply_steps(_s(("b", "in_progress")))
-    assert error.value.code == "plan.step_busy"
-    assert error.value.params == {"active_id": "step_1", "step_id": "step_2"}
-
-    plan = manager.apply_steps(_s(("a", "pending"), ("b", "in_progress")))
-    assert [row[2] for row in _rows(plan)] == ["pending", "in_progress"]
-
-
 def test_completed_plan_accepts_repeats_and_appended_steps_without_objective():
     manager = PlanManager()
     manager.apply_steps(_s(("a", "in_progress")), objective="goal")
@@ -292,7 +283,7 @@ def test_step_id_matches_a_renamed_step():
         ])
 
 
-def test_skipped_steps_can_reopen_but_completed_steps_cannot():
+def test_finished_steps_can_reopen():
     manager = PlanManager()
     manager.apply_steps(_s(("a", "completed"), ("b", "skipped")), objective="goal")
 
@@ -301,8 +292,9 @@ def test_skipped_steps_can_reopen_but_completed_steps_cannot():
     assert reopened["steps"][1]["ended_at"] is None
     assert PlanManager.from_snapshot(reopened) is not None
 
-    with pytest.raises(PlanError, match="already terminal"):
-        manager.apply_steps(_s(("a", "pending"), ("b", "in_progress")))
+    again = manager.apply_steps(_s(("a", "in_progress")))["steps"][0]
+    assert again["status"] == "in_progress" and again["ended_at"] is None
+    assert manager.apply_steps(_s(("a", "skipped")))["steps"][0]["ended_at"] is not None
 
 
 def test_reset_keeps_revision_increasing():

@@ -1,4 +1,4 @@
-import { ArrowsClockwise, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
+import { ArrowsClockwise, ArrowsSplit, BookOpen, Brain, ChatCircleDots, Eye, FilePlus, FolderSimple, Globe, ListChecks, MagnifyingGlass, PencilSimple, TerminalWindow, Wrench, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 /** Display titles aligned with backend tool names where possible. */
 const REFERENCE_TOOL_LABELS: Record<string, string> = {
@@ -8,6 +8,7 @@ const REFERENCE_TOOL_LABELS: Record<string, string> = {
   write: "Write", write_file: "Write",
   edit: "Edit", edit_file: "Edit", apply_patch: "Edit", search_replace: "Edit",
   shell: "Shell", bash: "Shell", run_command: "Shell", execute_command: "Shell",
+  code_lookup: "Lookup",
   ls: "List", list_dir: "List", list_directory: "List",
 };
 
@@ -35,6 +36,7 @@ export function referenceToolKind(name: string, kind?: string): string {
   if (family === "edit") return "edit";
   if (family === "shell") return "shell";
   if (/glob/.test(key)) return "glob";
+  if (key === "code_lookup") return "grep";
   if (/grep/.test(key) || (family === "read" && /search/.test(key))) return "grep";
   if (family === "read" && (key.startsWith("read") || isDirectoryTool(key))) return isDirectoryTool(key) && !/glob/.test(key) ? "glob" : "read";
   if (isDirectoryTool(key)) return "glob";
@@ -48,7 +50,7 @@ export function referenceToolCompact(kind: string): boolean {
 export function toolFamily(name: string, kind?: string): "shell" | "edit" | "read" | "tool" {
   const normalized = name.toLowerCase();
   if (kind === "shell" || normalized === "execute_command" || normalized === "shell") return "shell";
-  if (kind === "edit" || ["write", "edit", "write_file", "edit_file", "search_replace", "apply_patch", "strreplace"].includes(normalized)) return "edit";
+  if (kind === "edit" || ["write", "edit", "notebook_edit", "write_file", "edit_file", "search_replace", "apply_patch", "strreplace"].includes(normalized)) return "edit";
   if (kind === "tool" && (normalized.startsWith("read") || isDirectoryTool(normalized) || normalized === "grep")) return "read";
   if (normalized.startsWith("read") || isDirectoryTool(normalized)) return "read";
   return "tool";
@@ -62,14 +64,14 @@ export function toolCategory(name: string, kind?: string): StepCategory {
   if (family === "shell") return "commands";
   if (family === "edit") return "edits";
   const lowered = name.toLowerCase();
-  if (lowered.startsWith("web_") || lowered.startsWith("http")) return "web";
+  if (lowered.startsWith("web_") || lowered.startsWith("http") || lowered.startsWith("browser_")) return "web";
   // Follow-ups on a background command: shell_output, shell_kill, list_commands (and older names).
   if (lowered.startsWith("shell_") || /_commands?$/.test(lowered)) return "commands";
   // Memory and knowledge lookups are recall, not code search, even when named "search_*".
   if (/memory|episode|knowledge|commitment/.test(lowered)) return "memory";
   if (lowered.includes("plan")) return "plans";
   if (isDirectoryTool(lowered)) return "directories";
-  if (/grep|glob|search/.test(lowered)) return "searches";
+  if (/grep|glob|search|code_lookup/.test(lowered)) return "searches";
   if (lowered.startsWith("read")) return "reads";
   return "tools";
 }
@@ -92,6 +94,7 @@ export function toolIcon(name: string, category: StepCategory, refKind?: string)
     case "searches": return /glob/.test(lowered) ? FolderSimple : MagnifyingGlass;
     case "reads": return Eye;
     default:
+      if (lowered === "spawn_agent") return ArrowsSplit;
       if (lowered === "ask_user") return ChatCircleDots;
       if (lowered.includes("loop")) return ArrowsClockwise;
       return Wrench;

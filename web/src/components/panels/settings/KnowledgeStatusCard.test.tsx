@@ -30,7 +30,7 @@ describe("KnowledgeStatusCard", () => {
     });
     render(<KnowledgeStatusCard projectId="p" refreshKey="" />);
     expect(await screen.findByText(/Keyword and vector search/)).toBeTruthy();
-    expect(screen.getByText("1 files indexed, 1 skipped")).toBeTruthy();
+    expect(screen.getByText("1 file indexed, 1 skipped")).toBeTruthy();
     expect(screen.getByText("Not text, skipped")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Rebuild index/ }));

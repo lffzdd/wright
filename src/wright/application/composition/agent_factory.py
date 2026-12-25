@@ -13,13 +13,14 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
 from ...domain.policy.verifier import Verifier
-from ...infrastructure.storage.project_instructions import read_project_instructions
+from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ..agent.assembly import (
     assemble_agent_components,
     bind_root_checkpoint,
     ensure_system_prompt,
     prepare_model_tools,
 )
+from ..agent.components import ToolSource
 from ..agent.runner import Agent
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -51,7 +52,6 @@ def create_agent(
     checkpoint_store: SessionRepository | None = None,
     usage_observer: Callable[[UsageRecord], None] | None = None,
     allow_background_tasks: bool = True,
-    on_shell_task_done: Callable[[str], None] | None = None,
     lifecycle=None,
     skills: ISkillCatalog | None = None,
     services: RuntimeServices | None = None,
@@ -66,6 +66,7 @@ def create_agent(
     project_instructions: str | None = None,
     request_log: RequestLog | None = None,
     summary_at: float | None = None,
+    tool_source: ToolSource | None = None,
 ) -> Agent:
     """Prepare tools, the system prompt, and events, then build an Agent.
 
@@ -85,11 +86,14 @@ def create_agent(
         runtime_resources = assembly.runtime_resources or resources
     prepared = prepare_model_tools(session_state, tools, profile)
     role_instruction = role_instruction or (profile.role_instruction if profile else "")
+    read_instructions = None
     if project_instructions is None:
-        project_instructions = read_project_instructions(session_state.workspace_dir)
+        read_instructions = (services.read_instructions if services is not None else None) or ProjectInstructions()
+        project_instructions = read_instructions(session_state.workspace_dir)
     ensure_system_prompt(
         session_state, prepared, memory,
         role_instruction=role_instruction, project_instructions=project_instructions,
+        permissions=assembly.permissions,
     )
     components = assemble_agent_components(
         session_state=session_state,
@@ -102,7 +106,6 @@ def create_agent(
         permission_workflow=permission_workflow,
         cancellation_check=cancellation_check,
         allow_background_tasks=allow_background_tasks,
-        on_shell_task_done=on_shell_task_done,
         lifecycle=lifecycle,
         execution_journal=execution_journal,
     )
@@ -129,8 +132,10 @@ def create_agent(
         expose_scheduling=expose_scheduling,
         role_instruction=role_instruction,
         project_instructions=project_instructions,
+        read_instructions=read_instructions,
         request_log=request_log,
         summary_at=summary_at,
+        tool_source=tool_source,
     )
     bind_root_checkpoint(agent)
     return agent

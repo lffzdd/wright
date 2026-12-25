@@ -9,15 +9,18 @@ uv run wright --no-open
 ```
 
 配置、项目注册表和 ApplicationHost
-统一使用 `wright.infrastructure.file_lock.FileLock`，通过 `portalocker`
+统一使用 `wright.core.file_lock.FileLock`，通过 `portalocker`
 获取操作系统级排他锁。项目代码不直接导入 `fcntl`。
 长期记忆是 SQLite 数据库，由 SQLite 自己的文件锁处理并发。
 
 - 存储写入等待其他进程释放锁，没有固定的等待超时。
-- ApplicationHost 非阻塞获取锁，同一执行目录的第二个实例立即报错。
+- ApplicationHost 非阻塞获取锁，同一执行目录的第二个实例待命，持有者退出后接手。
 - 正常退出、异常退出和进程被终止后，操作系统释放锁。
 - 获取失败或等待被中断时关闭文件句柄；释放后保留锁文件。
-- 原有线程锁和临时文件加 `os.replace` 的写入方式继续使用。
+- 原有线程锁和临时文件加 `os.replace` 的写入方式继续使用。别的进程正在读的文件不能删除或替换，会被其他进程频繁读取的记录（如会话拥有者）用 `core/open_files.py` 的 `once_free` 短暂重试。
+
+进程之间用命名管道连接（`infrastructure/ipc/windows.py`）：访问列表只含当前用户，拒绝远程客户端，两端核对对方进程的用户。
+系统调用集中在 `PipeSystem`，规则由假的 `PipeSystem` 在任何系统上测试；真实管道只能在 Windows 上验证。
 
 Windows 不导入 iTerm 专用的 POSIX 终端驱动；macOS 的 `libproc`
 推迟到进程管理功能实际使用时加载。
@@ -36,10 +39,18 @@ ARM64 兼容性检查仍运行 5.1 探测，仅作诊断。初始化按用户安
 所以允许容器内独立桌面初始化，关闭剪贴板、输入注入、桌面控制和系统设置。
 SDK、工具路径或隔离能力不可用时拒绝执行，不降级到无隔离进程。
 
+初始化不改 Windows 目录或 Program Files 根目录的 ACL。注册表只对已有的计算机和默认用户 PowerShell 策略项授予运行时 SID 读取权限，清理时撤销，不写入策略值。
+只为 Python、Git、Node 和 PowerShell 的安装目录配置运行时读执行权限。
+沙箱里的命令不以用户的账户运行，Git 会把用户的仓库当成别人的而拒绝，所以命令的环境里带 `safe.directory=*`；命令和钩子能碰到什么仍由沙箱决定。
+受限令牌额外识别系统向 Restricted Code（`S-1-5-12`）开放的资源，仍需通过低权限账户的访问检查。
+低权限账户只需读取专用 `runner/`
+目录中的启动脚本和绑定模块，无需列出存放凭据和状态的父目录。
+
 Windows 尚未接入 Shell 出口代理：沙箱命令要么离线，要么经批准访问全部网络，
 主机规则只约束 `web_fetch` 和 `http_request`。
 
-三平台原生隔离 CI 全部通过之前，Shell 支持仍处于待验收状态。
+CI 在 Windows 11 ARM64 上安装 SDK、启动 PowerShell 7 并运行原生隔离测试。x64 Windows 11
+没有对应的 CI 机器，仍需人工验证。
 完整权限语义、存储格式和验收入口见 [权限说明](permissions.md)。
 
 `tests/test_file_lock.py` 验证真实进程互斥、等待释放、崩溃释放和异常清理。

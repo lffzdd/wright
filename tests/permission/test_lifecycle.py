@@ -33,6 +33,8 @@ from wright.infrastructure.tools.file import (
     write_file_tool,
 )
 
+pytestmark = pytest.mark.usefixtures("asks_first")
+
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
@@ -346,16 +348,16 @@ def test_shell_session_grant_is_bound_to_command_cwd_and_profile(setup, tmp_path
     tool = replace(execute_command_tool, call=lambda *_: ToolResult.success())
     dispatch = ToolDispatchService({tool.name: tool}, assemble_tool_capabilities(session, None, None), session=session,
                                    permission_workflow=AuthorizationWorkflow(settings=load_permission_settings(), approval_handler=approve))
-    assert dispatch.execute([ToolCall(tool.name, {"command": "echo hello"}, "one")])[0].result.ok
-    assert dispatch.execute([ToolCall(tool.name, {"command": "echo hello"}, "two")])[0].result.ok
+    assert dispatch.execute([ToolCall(tool.name, {"command": "python3 hello.py"}, "one")])[0].result.ok
+    assert dispatch.execute([ToolCall(tool.name, {"command": "python3 hello.py"}, "two")])[0].result.ok
     assert len(offered) == 1
     assert not any(choice.lifetime in {"project", "user"} for choice in offered[0].choices if choice.resource_kind == "shell")
-    assert not dispatch.execute([ToolCall(tool.name, {"command": "echo changed"}, "three")])[0].result.ok
+    assert not dispatch.execute([ToolCall(tool.name, {"command": "python3 changed.py"}, "three")])[0].result.ok
     assert len(offered) == 2
     extra = tmp_path / "extra"
     extra.mkdir()
     grant(setup, extra, kind="directory")
-    assert not dispatch.execute([ToolCall(tool.name, {"command": "echo hello"}, "four")])[0].result.ok
+    assert not dispatch.execute([ToolCall(tool.name, {"command": "python3 hello.py"}, "four")])[0].result.ok
     assert len(offered) == 3
 
 

@@ -8,7 +8,7 @@
 
 - A **fact** stays true over time: a preference, a project convention or a correction. *“This project uses `uv` to manage dependencies.”*
 - An **episode** records one task: its goal, steps, result and the evidence that it worked. *“`pytest` failed on a missing dependency. `uv run pytest` passed.”*
-- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* If it has a due date, Wright brings it up during the week before. To run something automatically, create a [scheduled task](schedules.md).
+- A **commitment** is something to follow up on. *“Remind me to document the test setup before release.”* A dated commitment appears in session context a week ahead. When it comes due, Wright [shows a reminder](memory.md#due-reminders) in a connected session that can see it. To run something automatically, create a [scheduled task](schedules.md).
 
 ## Where does each memory belong?
 
@@ -22,16 +22,38 @@
 
 Facts and commitments can go in any space. Episodes stay with the project where the work happened. While a personal topic is open, new facts go there.
 
+| Start your message with | What happens |
+| --- | --- |
+| “Open the renovation topic.” | Opens the topic or creates it. New facts go there by default. |
+| “Let's talk about renovation. What countertop color did we pick?” | Resumes the existing renovation topic before answering. If there is no match, the current topic stays open. |
+| “Search memory in the renovation topic for the countertop color.” | Looks in that topic for this turn and keeps your current topic open. |
+| “Save this in the travel topic. I prefer a window seat on long train trips.” | Saves the preference to travel and leaves your default destination unchanged. |
+| “Let's stop talking about renovation.” | Closes the topic only if renovation is open. |
+| “Leave the current topic.” or “Let's get back to the project.” | Returns to the project and stops bringing in memories from the topic. |
+
+Asking about a countertop or discussing `renovation.py` won’t open the renovation topic. Leaving a topic keeps earlier messages in the conversation.
+
 A project is the folder the session started in. Changing directories in the shell doesn't change it, and every [worktree](worktrees.md) of a project shares its memory. A fix remembered from another branch may not be in yours yet, so check the files before relying on it.
+
+An empty search in this project won’t open other repositories. To look in another project, try *“Search memory in the alpha project for the staging nickname.”* To search more broadly, try *“Search memory across all projects for the nickname Blue Whale.”* This gives read access for one turn. The results remain in your conversation.
+
+## How do I pause memory for one turn?
+
+Start with “For this turn, don't use memory.” Wright skips global, project and personal memories. It also skips saving facts, recording a project episode and creating reminders. Your previous topic returns on the next turn. Wright won't save the skipped content later.
+
+If you interrupt a turn to pause memory, the pause applies to subsequent requests. Earlier requests and completed actions remain intact. Conversation history stays visible and existing reminders still arrive.
 
 ## Where do memories come from?
 
 ![Memories come from what you tell Wright, your corrections on the Memory page, the work it records and lessons it infers when a failure turns into a success.](assets/memory/sources.svg)
 
 - **You tell it.** Say *“Remember: run tests with `uv run pytest` in this project.”* or choose **Memory → Remember something**.
-- **You correct it.** On the **Memory** page, edit a fact, keep it always on or forget it.
-- **It records the work.** When a turn reads, edits or runs something, Wright saves it as an episode.
-- **It learns a lesson.** When a turn fails and then succeeds, or you ask Wright to remember something for later, it can turn what happened into a fact. The fact must cite evidence from that turn, and a preference needs your own words.
+- **You express a lasting preference or make a decision.** Wright may save a clear preference, feedback on its work or a settled project rule even if you don’t say “remember.” Specify “only in this repository” or “just this time” when appropriate. Saving a sensitive fact, such as a health detail, requires an explicit request to remember that detail.
+- **You correct it.** When a default changes, tell Wright which rule no longer applies. It can replace the fact and keep the old version in its history. If you say “It’s 180, not 182,” Wright can keep the original object and unit. If two records match, specify which one to change. On the **Memory** page, you can edit a fact directly, keep it always on or forget it.
+- **It records the work.** Wright usually saves project turns that read, edit or run something as episodes. Turns that use a personal space, look up another project’s memory or successfully forget a memory are excluded from project episodes and automatic extraction.
+- **It learns from a conversation.** Wright can connect a proposal, your “yes” and a later “only in this repository.” It reviews up to five eligible turns together, or runs sooner when the evidence reaches about 6,000 tokens, the session is idle for two minutes or you close it. If the agent already saved part of a turn, the review only adds what it left out. It skips turns where the agent forgot a fact. Inferred project facts must cite evidence, and preferences need your own words. This review cannot replace facts you stated, confirmed or pinned.
+
+When you ask Wright to remember something, it briefly confirms what changed and where. For example, “I saved the 182 cm bookcase width in your renovation topic.” Within a space, Wright recognizes some common ways of restating a preference. If you’ve already saved “Reply in English by default,” saying “I prefer replies in English” keeps the original record. If you then say “Reply in Chinese only for this project,” Wright saves a separate exception. Changing that project to Japanese later leaves English as the default elsewhere. If a record is pending review, confirm it on the **Memory** page before Wright can recall it. Wright aims to keep sensitive details out of the confirmation.
 
 An inferred fact starts on demand and links back to its episode. Wright can then treat *“this command worked last time”* as a clue without confusing it with *“you asked me to always use this command.”*
 
@@ -43,9 +65,15 @@ An inferred fact starts on demand and links back to its episode. Wright can then
 - **Indexed** puts a one-line summary in every request. The agent reads the rest when it needs to.
 - **On demand** adds a fact only when a search or the current message's recall picks it.
 
-Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. They stay the same for the whole session so the provider's prompt cache keeps working. Edits you make during a session take effect in the next one.
+Always-on facts, indexed summaries and commitments that are due soon are added when a session starts. Wright reuses this snapshot to keep the prompt cache effective. The next request that uses memory refreshes the snapshot after a topic switch, a replacement in this session or a deletion with **Forget** in any session or the console. Wright can search for other changes before the next refresh.
 
-For each message, Wright also picks a few facts and earlier episodes that match what you asked. The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
+You can say “I prefer a short answer in English. Save the details for follow-up questions.” An explicit request for this reply takes priority over a project or topic preference, which takes priority over a global preference. Even if you pin that global preference, you can still say “Explain this one in detail in French.”
+
+Suppose you normally use Chinese and ask for English in one repository. Entering a personal topic pauses the repository’s reply preferences. Wright uses the topic’s language preference if you set one, or Chinese otherwise. Leaving the topic restores English in that repository. A one-time language request leaves your saved preferences unchanged.
+
+Wright usually picks a few facts and earlier episodes that match what you asked. Standalone replies like “OK, continue” and “Run the tests” skip this selection. Always-on facts and the index remain available. To draw on earlier work, try “Run the tests the way we did last time.” The agent can look up more with `memory_search` and `memory_read`. Try asking *“Which test command worked last time, and what's your evidence?”* Then open **View model requests** under the reply and search for `uv run pytest`.
+
+If you ask about a business trip, a saved note might only mention flights and hotels. When the first selection misses the topic, Wright can try related words in the same readable spaces. If that finds new candidates, one extra model call checks them against your original question.
 
 Picking memories and learning lessons can add model calls. To use a smaller model for them or turn them off, see `llm.memory_model`, `memory.recall` and `memory.auto_extract` in [Configuration](configuration.md). Exact limits are in the [technical design (Chinese)](architecture/memory.md).
 
@@ -59,7 +87,9 @@ Picking memories and learning lessons can add model calls. To use a smaller mode
 - Facts taken from tool output wait for your confirmation and aren't recalled until then. Unconfirmed ones are removed after seven days.
 - Older episodes are compressed, so their detailed steps may not be kept.
 
-You can undo most changes on the **Memory** page. **Forget** can't be undone. It removes the record, its change history and any facts inferred only from it. Earlier conversations and anything already sent to a provider are not affected.
+You can undo most changes on the **Memory** page. **Forget** is permanent. Forgetting a current fact also removes its linked earlier versions in the same space, linked episodes dedicated to saving that fact and inferences based solely on those records. Wright clears their snapshots and notes from the change log. Forgetting an older version leaves newer versions intact.
+
+Past conversations, independent work episodes, older episodes without links and copies in other spaces may still contain the same information. You can review and remove separate memory records on the **Memory** page. Forgetting cannot recall information already sent to a provider.
 
 ## What can leave the machine?
 
@@ -75,6 +105,6 @@ The check reads tool arguments only. It can miss reworded text, writes outside t
 
 ![The loop: long-term memory is recalled into a request, each tool call is checked, the turn is recorded as an episode and a lesson can flow back. You can review and correct memory at any time.](assets/memory/overview.svg)
 
-A request brings in the memories that matter. Every tool call is checked before it runs. The turn is saved as an episode, and a lesson from it can become a fact for next time. You can review and correct any of it on the **Memory** page.
+A request brings in the memories that matter. Every tool call is checked before it runs. An eligible project turn is saved as an episode, and a lesson from it can become a fact for next time. You can review and correct any of it on the **Memory** page.
 
 [Try it on a real fact](memory.md) · [Review permissions](permissions.md) · [Technical design (Chinese)](architecture/memory.md)

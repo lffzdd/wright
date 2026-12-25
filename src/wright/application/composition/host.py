@@ -4,6 +4,11 @@ Unlike ``SessionService``, this host has no conversation queue, renderer, or
 source Session. A session may create a job definition, but an already persisted
 definition is subsequently executed by the host using its own control plane
 and background supervisor.
+
+Several processes may have hosts for one execution directory. One of them holds
+its lock and runs the jobs of the directory, whether the sessions that defined
+them are open here, elsewhere or not at all. The others stand by, and one of
+them continues when the holder exits.
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from ...core.file_lock import FileLock, FileLockUnavailable
+from ...core.logger import get_logger
 from ...domain.model.agent.control import AgentControlPlane
 from ...domain.model.scheduling import JobRun
 from ...domain.model.tool_definition import Tool
@@ -38,15 +44,22 @@ from ..permission.service import PermissionService
 from ..scheduling.scheduler import JobScheduler
 from .job_runner import launch_job_run
 
+logger = get_logger(__name__)
 
-class ProjectHostBusyError(RuntimeError):
-    """Another process already runs this project's ApplicationHost."""
+# How often a host looks whether the lock is free, or whether another session has defined a job.
+_WATCH_SECONDS = 1.0
 
-    def __init__(self, workspace_dir: Path) -> None:
-        super().__init__(
-            f"another ApplicationHost already owns {workspace_dir}. "
-            "Close the other Wright process using this project, then try again."
-        )
+
+def host_lock(tasks_path: Path, workspace_dir: Path) -> FileLock:
+    """The lock of whoever runs the jobs of one execution directory.
+
+    SQLite's atomic claim handles normal concurrent polling; this lock keeps a
+    second host from taking a live owner's running rows for crash leftovers. It
+    is per execution directory rather than per session, because two hosts on
+    one checkout could otherwise write to it at the same time.
+    """
+    scope = hashlib.sha256(str(workspace_dir.resolve()).encode("utf-8")).hexdigest()[:16]
+    return FileLock(tasks_path.parent / f"{scope}.host.lock", blocking=False)
 
 
 @dataclass(frozen=True)
@@ -56,6 +69,8 @@ class ApplicationHostSnapshot:
     state: str
     scheduler_host_id: str
     active_runs: int
+    # False while another process runs the jobs of this directory.
+    runs_jobs: bool = False
 
 
 class ApplicationHost:
@@ -79,9 +94,10 @@ class ApplicationHost:
         self.store = store
         self.llm = copy(llm)
         self.base_tools = tuple(base_tools)
-        self._host_tools = self.base_tools
         # Durable work must never borrow the Session's MCP manager: closing a
         # browser session tears that manager down while this host may live on.
+        # It connects at the first durable run, so a project without one does
+        # not run every server twice.
         self.mcp_manager = McpManager(list(mcp_configs), artifact_store=artifact_store)
         self.artifact_store = artifact_store
         self.permission_service = permission_service.for_background_execution()
@@ -93,6 +109,8 @@ class ApplicationHost:
         self._state = "new"
         self._closed = threading.Event()
         self._project_lock: FileLock | None = None
+        self._runs_jobs = False
+        self._watch_thread: threading.Thread | None = None
         self._event_thread: threading.Thread | None = None
         self._coordinator = directory_coordinator
         self._stop = threading.Event()
@@ -142,11 +160,12 @@ class ApplicationHost:
                 dispatch_run=lambda run_id: self._dispatch(run_id, scheduler),
                 claim_run=lambda: self._claim_next_run(scheduler),
             )
+            store.claim_jobs()
             self._stores[store.session_id] = store
             self._schedulers[store.session_id] = scheduler
             if self._state == "running":
                 try:
-                    scheduler.start()
+                    scheduler.start(run_jobs=self._runs_jobs)
                 except Exception:
                     self._schedulers.pop(store.session_id, None)
                     self._stores.pop(store.session_id, None)
@@ -172,7 +191,7 @@ class ApplicationHost:
         # Claim and the shared capacity check must be indivisible across all
         # source sessions: per-session limits alone allow concurrent writers.
         with self._lock:
-            if self._state != "running" or self._active_runs() >= 1:
+            if self._state != "running" or not self._runs_jobs or self._active_runs() >= 1:
                 return None
             return scheduler.claim_next_run()
 
@@ -200,7 +219,7 @@ class ApplicationHost:
 
     def start(self) -> None:
         try:
-            # Keep new source registrations behind MCP/lock initialization.
+            # Keep new source registrations behind lock initialization.
             # Scheduler threads may start here, but cannot claim until this
             # lock is released with the host fully assembled.
             with self._lock:
@@ -208,15 +227,21 @@ class ApplicationHost:
                     return
                 if self._state != "new":
                     raise RuntimeError("application host cannot be restarted after close")
-                self._acquire_project_lock()
-                self._host_tools = (*self.base_tools, *self.mcp_manager.start())
+                if self._acquire_project_lock():
+                    self._runs_jobs = True
+                else:
+                    logger.info("another Wright runs the scheduled tasks of %s; standing by", self.workspace_dir)
                 self._event_thread = threading.Thread(
                     target=self._forward_events, name="wright-application-events", daemon=True
                 )
                 self._event_thread.start()
                 self._state = "running"
                 for scheduler in self._schedulers.values():
-                    scheduler.start()
+                    scheduler.start(run_jobs=self._runs_jobs)
+                self._watch_thread = threading.Thread(
+                    target=self._watch, name="wright-application-watch", daemon=True
+                )
+                self._watch_thread.start()
         except Exception:
             with self._lock:
                 if self._state in {"closing", "closed"}:
@@ -225,26 +250,47 @@ class ApplicationHost:
             self.close()
             raise
 
-    def _acquire_project_lock(self) -> None:
-        """Acquire one advisory owner lock for this SQLite project scope.
-
-        SQLite's atomic claim handles normal concurrent polling, while this
-        lock prevents a second host from classifying a live owner's running
-        rows as crash recovery. The file lock is released by the OS if its process
-        dies, so it cannot leave a stale PID file behind.
-        """
-        # Durable definitions retain their source-session association, but
-        # process ownership is an execution-environment concern: two hosts
-        # pointed at one worktree/local checkout could otherwise run unknown
-        # writes concurrently merely because their source sessions differ.
-        scope = hashlib.sha256(str(self.workspace_dir).encode("utf-8")).hexdigest()[:16]
-        lock_path = self.store.path.parent / f"{scope}.host.lock"
-        lock = FileLock(lock_path, blocking=False)
+    def _acquire_project_lock(self) -> bool:
+        """Whether this host now runs the jobs of the directory. The system frees the lock if its process dies."""
+        lock = host_lock(self.store.path, self.workspace_dir)
         try:
             lock.acquire()
-        except FileLockUnavailable as exc:
-            raise ProjectHostBusyError(self.workspace_dir) from exc
+        except FileLockUnavailable:
+            return False
         self._project_lock = lock
+        return True
+
+    def _watch(self) -> None:
+        """Take over when the holder is gone; as the holder, look after every job of the directory."""
+        while not self._stop.wait(_WATCH_SECONDS):
+            try:
+                if not self._runs_jobs and not self._take_over():
+                    continue
+                self._adopt_sources()
+            except Exception as exc:
+                logger.warning("application host watch failed", exc_info=True)
+                self._publish("AUTONOMY_ERROR", f"{type(exc).__name__}: {exc}")
+
+    def _take_over(self) -> bool:
+        with self._lock:
+            if self._state != "running" or not self._acquire_project_lock():
+                return False
+            self._runs_jobs = True
+            schedulers = tuple(self._schedulers.values())
+        logger.info("now running the scheduled tasks of %s", self.workspace_dir)
+        for scheduler in schedulers:
+            scheduler.run_jobs()
+        return True
+
+    def _adopt_sources(self) -> None:
+        for session_id in self.store.sources_with_work():
+            with self._lock:
+                if self._state != "running":
+                    return
+                if session_id not in self._schedulers:
+                    self.scheduler_for(AutonomyStore(
+                        self.store.path, session_id=session_id, workspace_dir=self.workspace_dir,
+                    ))
 
     def _release_project_lock(self) -> None:
         lock, self._project_lock = self._project_lock, None
@@ -307,7 +353,7 @@ class ApplicationHost:
                 control_plane=self.control_plane,
                 scheduler=scheduler,
                 llm=self.llm,
-                base_tools=self._host_tools,
+                base_tools=(*self.base_tools, *self.mcp_manager.start()),
                 permission_service=self.permission_service,
                 background_runtime=self.background,
                 services=replace(
@@ -335,6 +381,9 @@ class ApplicationHost:
             event, payload = self.event_queue.get()
             if event == "__HOST_EXIT__":
                 return
+            if event == "SCHEDULE_NOTICES_DUE" and isinstance(payload, JobScheduler):
+                payload.poll_notices()
+                continue
             self._publish(event, payload)
 
     def snapshot(self) -> ApplicationHostSnapshot:
@@ -345,6 +394,7 @@ class ApplicationHost:
                 state=self._state,
                 scheduler_host_id=self._host_id,
                 active_runs=self._active_runs(),
+                runs_jobs=self._runs_jobs,
             )
 
     def run_history(self, run_id: str) -> dict[str, object]:

@@ -1,0 +1,270 @@
+[
+ {
+  "id": "nx-digraph-connectivity",
+  "repo": "networkx/networkx",
+  "fix": "416c3e26da0567c9242aa415810dcffca27d625f",
+  "files": [
+   "networkx/algorithms/connectivity/tests/test_connectivity.py",
+   "networkx/algorithms/connectivity/tests/test_cuts.py"
+  ],
+  "targets": [
+   "test_directed_node_connectivity_not_strongly_connected",
+   "test_node_connectivity_self_loops",
+   "test_node_connectivity_multigraphs",
+   "test_directed_node_connectivity_both_orders",
+   "test_directed_node_connectivity_both_orders_strongly_connected",
+   "test_directed_minimum_st_node_cut_reverse_edge",
+   "test_directed_minimum_node_cut",
+   "test_directed_minimum_node_cut_not_strongly_connected",
+   "test_directed_minimum_node_cut_both_orders",
+   "test_minimum_node_cut_self_loops"
+  ],
+  "task": "`nx.node_connectivity` and `nx.minimum_node_cut` are wrong for directed graphs. Example: a directed triangle 0→1→2→0 plus an edge 3→0 is not strongly connected, so its node connectivity must be 0, but we get a larger number; `minimum_node_cut` sometimes returns a set whose removal does not disconnect the digraph at all. Self-loops and parallel edges also inflate the result: a complete graph on 5 nodes with a self-loop on every node, or with every edge doubled, should still give 4, directed or not. Please make both functions correct for digraphs, and keep the results for simple undirected graphs as they are. For a digraph, a node cut is a set whose removal leaves it not strongly connected. `minimum_st_node_cut(G, s, t)` has the same kind of mistake: an edge from t to s makes it return the empty set, although only an edge from s to t makes the two inseparable."
+ },
+ {
+  "id": "nx-ismags-incoming",
+  "repo": "networkx/networkx",
+  "fix": "675034adb14a790336121e4e0f9d8097b880ec41",
+  "files": [
+   "networkx/algorithms/isomorphism/tests/test_common.py",
+   "networkx/algorithms/isomorphism/tests/test_ismags.py"
+  ],
+  "targets": [
+   "TestDiGraphISO::test_incoming_edge_subgraph_constraints[DiGraph-True]",
+   "TestDiGraphISO::test_incoming_edge_subgraph_constraints[DiGraph-False]",
+   "TestDiGraphISO::test_incoming_edge_subgraph_constraints[MultiDiGraph-True]",
+   "TestDiGraphISO::test_incoming_edge_subgraph_constraints[MultiDiGraph-False]",
+   "TestDiGraphISO::test_incoming_edge_monomorphism_multiplicity[True]",
+   "TestDiGraphISO::test_incoming_edge_monomorphism_multiplicity[False]",
+   "TestDiGraphISO::test_incoming_edge_monomorphism_color[True]",
+   "TestDiGraphISO::test_incoming_edge_monomorphism_color[False]"
+  ],
+  "task": "ISMAGS finds matches in directed graphs that are not there. With `graph = nx.DiGraph([(1, 3), (2, 3), (3, 1), (3, 2)])` and a directed triangle `nx.DiGraph([(0, 1), (1, 2), (2, 0)])` as the subgraph, `nx.isomorphism.ISMAGS(graph, subgraph).subgraph_is_isomorphic()` is True although the graph has no triangle. Monomorphisms on digraphs are wrong as well: with edge colours (`edge_match`) or parallel edges on the incoming side, mappings come out that do not respect them. It happens with `symmetry` on and off. Please fix it."
+ },
+ {
+  "id": "nx-view-cycles",
+  "repo": "networkx/networkx",
+  "fix": "083e47255d7087340e97ec13d256e9241ec25e77",
+  "files": [
+   "networkx/classes/tests/test_graph.py",
+   "networkx/classes/tests/test_reportviews.py"
+  ],
+  "targets": [
+   "TestGraph::test_views_do_not_create_reference_cycles"
+  ],
+  "task": "Memory grows in our service because graphs are only freed by the cyclic garbage collector. As soon as `G.edges`, `G.degree`, `G.in_edges` and so on have been read once (even `str(G)` or `G.number_of_edges()` does it), the graph and its cached view refer to each other, so `del G` no longer frees it by reference counting. Please make a graph go away with its last reference even after its views were read. Views must stay usable when the graph was only a temporary, for example `nx.Graph(edges).degree(weight=\"w\")` or `list(G.copy().edges([1]))`, and `copy.deepcopy` and `pickle` of a graph whose views were read must give a graph whose views (`D.edges._graph is D`) belong to the copy; a view that is pickled by itself must also still work after loading. A view must still be created only once and stay cached in the `__dict__` of the graph, as now; the existing tests of that must keep passing unchanged."
+ },
+ {
+  "id": "pylint-assigned-later",
+  "repo": "pylint-dev/pylint",
+  "fix": "2363d4f8f0cdefc2a61a307ddca84ca1ec09da7c",
+  "files": [
+   "tests/test_functional.py"
+  ],
+  "targets": [
+   "test_functional[used_before_assignment_issue10195]",
+   "test_functional[used_before_assignment_issue85]"
+  ],
+  "task": "False positive: pylint says `used-before-assignment` where the name is only *possibly* unassigned, if the same name is assigned again further down.\n\n```python\ndef f(cond, n):\n    if cond:\n        v = 2\n    print(v)  # reported: used-before-assignment; expected: possibly-used-before-assignment\n    v = n\n    return v\n```\n\nWithout the last assignment the right message is given. The same happens if the later assignment is in an `else` branch of another `if`, or a walrus. Names that really have no assignment before the use, including one used in an `except` handler before that handler assigns it, must still get `used-before-assignment`. In short, the later assignment should make no difference at all: the same message with the same confidence as if it were not there. The one exception is a name that is also a builtin (`if cond: len = print`, then `print(len)`, then `len = 3`): that stays `used-before-assignment`. That may change the confidence in expected results of existing tests.",
+  "ignore": [
+   "test_functional[missing_timeout]",
+   "test_functional[wrong_import_order]"
+  ]
+ },
+ {
+  "id": "pylint-unreachable-paths",
+  "repo": "pylint-dev/pylint",
+  "fix": "6bd8779e8c6d9c1113b22daf43ed9fa29ade9a1c",
+  "files": [
+   "tests/test_functional.py"
+  ],
+  "targets": [
+   "test_functional[unreachable]"
+  ],
+  "task": "pylint reports `unreachable` after a statement that contains `sys.exit()` (or another call that never returns) even if that call only runs on some paths:\n\n```python\n_ = sys.exit(1) if condition else 2\nprint(\"reachable\")   # wrongly reported\n_ = condition and sys.exit(1)\nprint(\"reachable\")   # wrongly reported\n```\n\nThe same goes for every other place in an expression that may be skipped: comprehension elements and conditions, later operands of a chained comparison, the message of an `assert`, and so on. It should still report code that no path reaches: after calls that together end every path (`sys.exit(1) if condition else os._exit(2)`, `condition and sys.exit(1) or sys.exit(2)`), and after a call that always runs, including where a constant decides it: `sys.exit(1) if True else 2`, `False or sys.exit(1)`, the iterable of the first `for` of a comprehension.",
+  "ignore": [
+   "test_functional[missing_timeout]",
+   "test_functional[wrong_import_order]"
+  ]
+ },
+ {
+  "id": "pylint-metaclass-crash",
+  "repo": "pylint-dev/pylint",
+  "fix": "b69dacef98edeeacb475e8721299aab48523a081",
+  "files": [
+   "tests/test_functional.py"
+  ],
+  "targets": [
+   "test_functional[metaclass_uninferable_attribute]"
+  ],
+  "task": "pylint crashes with an astroid `InferenceError` on classes whose metaclass has an attribute that cannot be inferred, for example\n\n```python\nclass Meta(type):\n    pass\n\nMeta.__match_args__, _ = foo   # foo is undefined\n\nclass C(metaclass=Meta):\n    pass\n\nmatch C():\n    case C(1):\n        pass\n```\n\nIt is not only `match`: the same crash happens in other checks with `__getattr__`, `__enter__` and similar attributes on such a metaclass, also with `\"{0.attr}\".format(C())`. Find the places and treat the attribute as unknown instead of crashing. That includes a class with `__slots__` that assigns `self.x` when `x` is such an attribute of its metaclass: no message there.",
+  "ignore": [
+   "test_functional[missing_timeout]",
+   "test_functional[wrong_import_order]"
+  ]
+ },
+ {
+  "id": "pylint-implicit-concat",
+  "repo": "pylint-dev/pylint",
+  "fix": "231df7f30a99fbbeb53504ec6eb03dedad2d45e6",
+  "files": [
+   "tests/test_functional.py"
+  ],
+  "targets": [
+   "test_functional[implicit_str_concat]",
+   "test_functional[implicit_str_concat_multiline]"
+  ],
+  "task": "`implicit-str-concat` misses two literals on the same line if the concatenation started on an earlier line:\n\n```python\nITEMS = [\n    \"first\"\n    \"second\" \"third\"   # nothing is reported\n]\n```\n\nIt should be reported once, on the line that has the two literals next to each other, in lists, tuples, sets, calls and assignments. Line breaks between literals stay allowed unless `check-str-concat-over-line-jumps` is on, comments between the lines and non-ASCII text earlier on the line must not confuse it, and the existing exemption for mixing raw and non-raw strings stays.",
+  "ignore": [
+   "test_functional[missing_timeout]",
+   "test_functional[wrong_import_order]"
+  ]
+ },
+ {
+  "id": "scrapy-fast-stop",
+  "repo": "scrapy/scrapy",
+  "fix": "15a3cf427b2cad59187d3ee20f5566ecd4fcbd12",
+  "files": [
+   "tests/test_core_downloader.py"
+  ],
+  "targets": [
+   "test_fast_stop_before_download_starts"
+  ],
+  "task": "With the asyncio reactor, `await crawler.stop_async(mode=\"fast\")` can hang forever. It happens when the stop is requested at the moment a request reaches the downloader (for example from a `request_reached_downloader` signal handler), so the download gets cancelled before it has begun: the crawl never ends and the downloader slot still counts the request as active. Please fix it."
+ },
+ {
+  "id": "scrapy-feed-batches",
+  "repo": "scrapy/scrapy",
+  "fix": "b2d4eedea8873700b2597a44dabafe7c9d169275",
+  "files": [
+   "tests/test_feedexport_batch.py"
+  ],
+  "targets": [
+   "TestBatchDeliveries::test_batch_delivered_when_full"
+  ],
+  "task": "With `FEED_EXPORT_BATCH_ITEM_COUNT` set, a finished batch file is only written to its storage when the spider closes. We run long crawls and need each batch delivered as soon as it is full. Closing the spider must still wait for all deliveries."
+ },
+ {
+  "id": "scrapy-empty-body-cert",
+  "repo": "scrapy/scrapy",
+  "fix": "544f4d2d52377c7a5d6e12b51e219a310ec1b43d",
+  "files": [
+   "tests/test_crawl.py",
+   "tests/test_downloader_handler_twisted_http11.py"
+  ],
+  "targets": [
+   "TestCrawlSpider::test_response_ssl_certificate[/status?n=200]",
+   "TestCrawlSpider::test_response_ip_address[/status?n=200]",
+   "TestHttpWithCrawler::test_response_ip_address_empty_body",
+   "TestHttpsWithCrawler::test_response_ssl_certificate_empty_body",
+   "TestHttpsWithCrawler::test_response_ip_address_empty_body"
+  ],
+  "task": "`response.certificate` and `response.ip_address` are None for HTTP/1.1 responses that have no body (for example a 200 with `Content-Length: 0`), although they are set for the same server when there is a body. They should always be set.\n\nMany existing tests of the HTTP/1.1 handler and of `tests/test_crawl.py` fail in this environment before any change, because of a DeprecationWarning from w3lib or because they need the network. Add `-W ignore::DeprecationWarning` to pytest to get past the first kind.",
+  "ignore": [
+   "TestHttpProxy::test_download_with_proxy",
+   "TestHttpProxy::test_download_without_proxy",
+   "TestHttpProxy::test_download_with_proxy_https_timeout",
+   "TestHttpProxy::test_download_with_proxy_without_http_scheme",
+   "TestHttpsProxy::test_download_with_proxy",
+   "TestHttpsProxy::test_download_without_proxy",
+   "TestHttpsProxy::test_download_with_proxy_https_timeout",
+   "TestHttpsProxy::test_download_with_proxy_without_http_scheme",
+   "TestCrawl::test_follow_all",
+   "TestCrawl::test_fixed_delay",
+   "TestCrawl::test_randomized_delay",
+   "TestCrawl::test_timeout_success",
+   "TestCrawl::test_start_bug_yielding",
+   "TestCrawl::test_start_dupes",
+   "TestCrawl::test_referer_header",
+   "TestCrawl::test_engine_status",
+   "TestCrawl::test_print_engine_status",
+   "TestCrawl::test_format_engine_status",
+   "TestCrawlSpider::test_crawlspider_with_parse",
+   "TestCrawlSpider::test_crawlspider_with_async_callback",
+   "TestCrawlSpider::test_crawlspider_with_async_generator_callback",
+   "TestCrawlSpider::test_crawlspider_with_errback",
+   "TestCrawlSpider::test_crawlspider_without_errback",
+   "TestCrawlSpider::test_crawlspider_process_request_cb_kwargs",
+   "TestCrawlSpider::test_response_ssl_certificate_none",
+   "TestCrawlSpider::test_response_ssl_certificate[/echo?body=test]",
+   "TestCrawlSpider::test_response_ip_address[/echo?body=test]",
+   "TestCrawlSpider::test_bytes_received_stop_download_callback",
+   "TestCrawlSpider::test_spider_callback_deferred_deprecated",
+   "TestCrawlSpider::test_spider_errback_request",
+   "TestCrawlSpider::test_spider_errback_downloader_error_request",
+   "TestCrawlSpider::test_raise_closespider",
+   "TestCrawlSpider::test_raise_closespider_reason",
+   "TestHttp::test_content_length_zero_bodyless_post_only_one",
+   "TestHttp::test_no_cookie_processing_or_persistence",
+   "TestHttp::test_download_allow_data_loss_broken",
+   "TestHttp::test_download_allow_data_loss_broken_chunked",
+   "TestHttps::test_content_length_zero_bodyless_post_only_one",
+   "TestHttps::test_no_cookie_processing_or_persistence",
+   "TestHttps::test_download_allow_data_loss_broken",
+   "TestHttps::test_download_allow_data_loss_broken_chunked",
+   "TestHttpWithCrawler::test_download",
+   "TestHttpWithCrawler::test_response_ip_address",
+   "TestHttpWithCrawler::test_bytes_received_stop_download_callback",
+   "TestHttpsWithCrawler::test_download",
+   "TestHttpsWithCrawler::test_response_ssl_certificate",
+   "TestHttpsWithCrawler::test_response_ip_address",
+   "TestHttpsWithCrawler::test_bytes_received_stop_download_callback",
+   "TestMitmProxy::test_proxy[HTTP dest-http]",
+   "TestMitmProxy::test_proxy[HTTP dest-https]",
+   "TestMitmProxy::test_proxy[HTTPS dest-http]",
+   "TestMitmProxy::test_proxy_auth_error[HTTP dest-http]",
+   "TestMitmProxy::test_proxy_auth_error[HTTP dest-https]",
+   "TestMitmProxy::test_proxy_auth_error[HTTPS dest-http]",
+   "TestMitmProxy::test_proxy_dont_leak_auth_header[HTTP dest-http]",
+   "TestMitmProxy::test_proxy_dont_leak_auth_header[HTTP dest-https]",
+   "TestMitmProxy::test_proxy_dont_leak_auth_header[HTTPS dest-http]",
+   "TestMitmProxy::test_proxy_redirect[HTTP dest-http]",
+   "TestMitmProxy::test_proxy_redirect[HTTP dest-https]",
+   "TestMitmProxy::test_proxy_redirect[HTTPS dest-http]"
+  ]
+ },
+ {
+  "id": "scrapy-cookie-prefixes",
+  "repo": "scrapy/scrapy",
+  "fix": "e397746c0e687c6a886f1b93e0550e7ff9ec23da",
+  "files": [
+   "tests/test_downloadermiddleware_cookies.py"
+  ],
+  "targets": [
+   "TestCookiesMiddleware::test_server_set_cookie_name_prefix[https-__Secure-a=b-False]",
+   "TestCookiesMiddleware::test_server_set_cookie_name_prefix[https-__Host-a=b; Path=/-False]",
+   "TestCookiesMiddleware::test_server_set_cookie_name_prefix[https-__Host-a=b; Secure; Path=/; Domain=a.example-False]",
+   "TestCookiesMiddleware::test_server_set_cookie_name_prefix[https-__Host-a=b; Secure-False]"
+  ],
+  "task": "Scrapy's cookie middleware accepts `Set-Cookie` headers that break the rules for the `__Secure-` and `__Host-` name prefixes (RFC 6265bis). Browsers reject those cookies; Scrapy should too: `__Secure-` needs the Secure attribute and a secure origin; `__Host-` also needs an explicit `Path=/` and no Domain. Prefixes are matched case-insensitively. Cookies that the user sets on a request through `cookies=` must not be affected."
+ },
+ {
+  "id": "sympy-trig-pi",
+  "repo": "sympy/sympy",
+  "fix": "6e0fbf835526ba851c5c2fdcf2822dcf98c1562f",
+  "files": [
+   "sympy/calculus/tests/test_util.py",
+   "sympy/solvers/tests/test_solveset.py"
+  ],
+  "targets": [
+   "test_issue_30386",
+   "test_issue_30401"
+  ],
+  "task": "`solveset` loses real solutions of some trigonometric equations: `solveset(sin(4*x) + sin(3*x), x, S.Reals)` does not contain `pi`, although it is a root, and `solveset(1 + cos(x)*cos(4*x), x, S.Reals)` misses it too. Because of this `function_range(cos(4*x)*cos(x), x, S.Reals)` is not `Interval(-1, 1)`. Please fix it without adding false solutions: `solveset(1/(tan(x) + 1), x, S.Reals)` must stay empty, and `invert_real(tan(x), oo, x)` must still give the empty set.",
+  "deselect": [
+   "sympy/solvers/tests/test_solveset.py::test_issue_30386"
+  ]
+ },
+ {
+  "id": "sympy-equivalent",
+  "repo": "sympy/sympy",
+  "fix": "df65e155943b81798890d08bae116405465c3729",
+  "files": [
+   "sympy/logic/tests/test_boolalg.py"
+  ],
+  "targets": [
+   "test_Equivalent"
+  ],
+  "task": "`Equivalent` with two relations that say the same gives a wrong result. `Equivalent(Eq(x, y), Eq(y, x), a)` should be true exactly when `a` has the same truth value as `Eq(x, y)`, but with `x=0, y=1, a=True` it is not false. The same goes for `Equivalent(x > 1, -x < -1, a)`. A relation together with its negation, as in `Equivalent(Eq(x, y), Eq(y, x), Ne(x, y))`, should give false."
+ }
+]

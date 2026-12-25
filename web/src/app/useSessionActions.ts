@@ -1,15 +1,16 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { api, ApiError } from "../api";
 import { useT } from "../i18n";
-import type { FileReference, SessionSummary, ViewState } from "../types";
+import type { FileReference, ReasoningEffort, SessionSummary, ViewState } from "../types";
 import type { Draft } from "../components/composer/draft";
-import { rewindImpact, sessionTitle } from "../components/session/session";
+import { rewindImpact, rewindNotes, sessionTitle } from "../components/session/session";
 import type { MessageActions } from "../components/timeline/Timeline";
-import { confirmDialog, promptDialog } from "../components/ui/dialogs";
+import { confirmDialog, promptDialog, type CheckOption } from "../components/ui/dialogs";
 import type { DraftPolicy, UpdateDraft } from "./useDrafts";
 import type { useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
+type RewindDialog = { message: string; check?: CheckOption };
 type Outcome = "accepted" | "rejected" | "unknown";
 
 /**
@@ -133,15 +134,23 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     const generation = epoch.current;
     if (!sessionId) return;
     try {
-      await api.setModel(sessionId, model);
+      const { takes_effort } = await api.setModel(sessionId, model);
       if (epoch.current !== generation) return;
       setState((current) => current && current.session.session_id === sessionId
-        ? { ...current, session: { ...current.session, model } }
+        ? { ...current, session: { ...current.session, model, takes_effort } }
         : current);
       refreshLater();
     } catch (error) {
       if (epoch.current === generation) setFatal(String(error));
     }
+  };
+
+  const changeEffort = async (effort: ReasoningEffort) => {
+    const sessionId = await resumeSelected();
+    const { reasoning_effort } = await api.setEffort(sessionId, effort);
+    setState((current) => current && current.session.session_id === sessionId
+      ? { ...current, session: { ...current.session, reasoning_effort } }
+      : current);
   };
 
   const updatePolicy = async (body: { interaction_mode?: string; permission_mode?: string }) => {
@@ -158,6 +167,10 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
       };
       return { ...current, session };
     });
+  };
+
+  const startPlan = async (permissionMode?: string) => {
+    await api.startPlan(await resumeSelected(), tr("web.plan.start_message"), permissionMode);
   };
 
   const summaryOf = (session: { session_id: string }) => listed(session.session_id)
@@ -243,16 +256,6 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   const findSession = async (sessionId: string) => listed(sessionId)
     ?? (await refreshSessions()).find((item) => item.session_id === sessionId);
 
-  /** Explains what a rewind drops and keeps; files on disk are never restored. */
-  const rewindNotes = (messageId: string) => {
-    const impact = rewindImpact(state?.timeline ?? [], messageId);
-    return [
-      tr("web.rewind_help"),
-      impact.files.length ? tr("web.rewind_files", { files: impact.files.join(", ") }) : "",
-      impact.shell ? tr("web.rewind_shell") : "",
-    ].filter(Boolean).join("\n\n");
-  };
-
   /** A history preview runs nothing; rewinding one resumes the session first, keeping its id. */
   const ensureLive = async (sessionId: string) => {
     if (browsing !== "preview") return sessionId;
@@ -262,10 +265,25 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
     return liveId;
   };
 
-  const rewind = async (sessionId: string, messageId: string, prompt?: string) => {
-    const liveId = await ensureLive(sessionId);
-    const edited = prompt === undefined ? {} : { prompt };
-    await api.rewind(liveId, { message_id: messageId, command_id: crypto.randomUUID(), ...edited });
+  /**
+   * Asks with ``ask``, then drops the turn and sends it again. ``ask`` gets the
+   * dialog text and resolves to null when dismissed; "" resends the original.
+   */
+  const rewind = async (messageId: string, ask: (dialog: RewindDialog) => Promise<string | null>) => {
+    if (!state) return;
+    const impact = rewindImpact(state.timeline ?? [], messageId);
+    const liveId = await ensureLive(state.session.session_id);
+    const plan = await api.rewindFiles(liveId, messageId);
+    const { message, restorable } = rewindNotes(impact, plan);
+    let restore = restorable;
+    const check = { label: tr("web.rewind_restore"), initial: true, onChange: (value: boolean) => { restore = value; } };
+    const prompt = await ask({ message, check: restorable ? check : undefined });
+    if (prompt === null) return;
+    await api.rewind(liveId, {
+      message_id: messageId, command_id: crypto.randomUUID(),
+      ...(prompt ? { prompt } : {}),
+      ...(restore ? { files_revision: plan.revision } : {}),
+    });
     refreshLater();
   };
 
@@ -275,20 +293,18 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   const canRewrite = browsing === "live" || (browsing === "preview" && recoverable);
   const messageActions: MessageActions | undefined = state && canRewrite ? {
     regenerate: (messageId) => {
-      const sessionId = state.session.session_id;
-      confirmDialog({ title: tr("web.regenerate_title"), message: rewindNotes(messageId), confirmLabel: tr("web.regenerate") })
-        .then((ok) => ok ? rewind(sessionId, messageId) : undefined)
-        .catch(fail);
+      rewind(messageId, async (dialog) => {
+        const ok = await confirmDialog({ title: tr("web.regenerate_title"), ...dialog, confirmLabel: tr("web.regenerate") });
+        return ok ? "" : null;
+      }).catch(fail);
     },
     edit: (messageId, text) => {
-      const sessionId = state.session.session_id;
-      promptDialog({
-        title: tr("web.edit_title"), message: rewindNotes(messageId), initial: text, multiline: true, confirmLabel: tr("web.resend"),
-      })
-        .then((edited) => {
-          if (edited !== null && edited.trim() && edited !== text) return rewind(sessionId, messageId, edited);
-        })
-        .catch(fail);
+      rewind(messageId, async (dialog) => {
+        const edited = await promptDialog({
+          title: tr("web.edit_title"), ...dialog, initial: text, multiline: true, confirmLabel: tr("web.resend"),
+        });
+        return edited?.trim() && edited !== text ? edited : null;
+      }).catch(fail);
     },
     fork: (replyId) => {
       const sessionId = state.session.session_id;
@@ -305,7 +321,7 @@ export function useSessionActions({ list, workspaces, state, setState, epoch, dr
   } : undefined;
 
   return {
-    beginTurn, resumeSelected, changeModel, updatePolicy, archiveSession, restoreSession, deleteSession, closeSession,
-    renameSession, selectSession, findSession, messageActions,
+    beginTurn, resumeSelected, changeModel, changeEffort, updatePolicy, startPlan, archiveSession, restoreSession,
+    deleteSession, closeSession, renameSession, selectSession, findSession, messageActions,
   };
 }

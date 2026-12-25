@@ -2,6 +2,7 @@
   "valid": [
     {"name": "model patch", "payload": {"session_id": "session", "model": "second"}},
     {"name": "directory queue", "payload": {"session_id": "session", "lifecycle": "open", "execution": "queued", "queue_reason": "directory busy"}},
+    {"name": "directory used by another process", "payload": {"session_id": "session", "execution": "queued", "queue_reason": "waiting", "queue_code": "queue.session_elsewhere", "queue_name": "other", "queue_pid": "12"}},
     {"name": "waiting for input", "payload": {"session_id": "session", "lifecycle": "open", "execution": "waiting_for_input", "queue_reason": "reply"}},
     {"name": "resume execution clears reason", "payload": {"session_id": "session", "lifecycle": "open", "execution": "running", "queue_reason": ""}},
     {"name": "root model step", "payload": {"session_id": "session", "turn_signal": "model_turn_started"}},

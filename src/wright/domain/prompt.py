@@ -13,6 +13,14 @@ DEFAULT_GENERAL_ROLE = (
 )
 
 
+SINGLE_RUN_INSTRUCTION = (
+    "This is a single run, such as one from a script: nobody can answer a question or approve anything. "
+    "Decide open points yourself and say in your answer what you decided, but do not guess at anything destructive. "
+    "When you finish, Wright exits and stops the servers you started. "
+    "Do not say that one is still running; say how to start it."
+)
+
+
 def get_role_instruction(mode: str = "coding") -> str:
     """Return default role instruction for given agent mode."""
     if mode == "general":
@@ -29,6 +37,7 @@ def build_system_prompt(
     call_tool: bool = False,
     environment: str = "",
     skill_catalog: str = "",
+    agent_instructions: str = "",
 ) -> str:
     """Instructions that stay the same for a whole session, the steadiest first.
 
@@ -37,6 +46,7 @@ def build_system_prompt(
     same for every session of a project, so the provider can reuse it across
     sessions; the environment (date, directory, branch) differs per session.
     Resident memory is appended after all of this per request.
+    ``agent_instructions`` are those of a user-defined subagent.
     ``call_tool`` says whether the call_tool wrapper is in this session's tools.
     """
     baseline, deferred = split_tool_catalog(tools)
@@ -47,6 +57,15 @@ def build_system_prompt(
 
     if baseline:
         paragraphs.append("Always available: " + ", ".join(baseline) + ".")
+    if len(baseline) > 1:
+        # Left to themselves models send one call per reply, and each reply sends the whole conversation again.
+        together = (
+            "Send tool calls that do not depend on each other together in one reply: reading "
+            "several files, several searches, a listing and a search, separate checks. They run "
+            "at the same time where that is safe and in order otherwise. Use a separate reply "
+            "only when a call needs the result of an earlier one."
+        )
+        paragraphs.append(together)
     if {"edit", "write"} <= names:
         edit_advice = (
             "Prefer edit for unique in-place replacements; set replace_all to "
@@ -55,12 +74,19 @@ def build_system_prompt(
         if "read" in names:
             edit_advice = (
                 "Prefer edit for unique in-place replacements; set replace_all to "
-                "replace every occurrence. Read the file with read before edit "
-                "or before overwriting it with write. read prefixes each line "
+                "replace every occurrence. edit needs the exact text, which a search result "
+                "also gives; read the whole file before overwriting it with write. read prefixes each line "
                 "with N|; do not copy those prefixes into edit old_text. Use "
                 "write to create a file or rewrite it whole."
             )
         paragraphs.append(edit_advice)
+    if {"code_lookup", "grep"} <= names:
+        paragraphs.append(
+            "To find where a function, class, method or variable is defined or who uses it, call "
+            "code_lookup first: it resolves names as the compiler does, so other things of the same "
+            "name are not mixed in. It cannot see a use through an untyped variable or in a string; "
+            "before a rename, grep for those too. Use grep for text, and where code_lookup has no answer."
+        )
     if "shell" in names:
         shell = (
             "shell keeps a working directory across calls and returns cwd "
@@ -74,9 +100,10 @@ def build_system_prompt(
         paragraphs.append(shell)
     if deferred:
         paragraphs.append(
-            "Specialized tools are listed with one sentence and no parameters. "
-            "Before first using one, call tool_search with its name to get the "
-            "full schema, then call it by name. "
+            "Specialized tools are listed with one sentence. Call one that shows its "
+            "parameters directly; tool_search with its name gives its full description when "
+            "you need it. Before first using one that shows no parameters, call tool_search "
+            "with its name to get the full schema, then call it by name. "
             + (
                 "Tools tool_search marks invoke=call_tool are not listed; run them with call_tool. "
                 if call_tool else ""
@@ -104,9 +131,17 @@ def build_system_prompt(
             paragraphs.append(
                 "After changing code, check that it works: run the tests, type checks or "
                 "linters the project has for that code, or run the program itself. If a "
-                "check fails, fix it or report the failure with its output; never call "
-                "work done that you have not checked, and say what you could not check."
+                "check fails, fix it or report the failure with its output. If the tool for it is "
+                "not installed, get it without changing the project, such as uv run --with pytest, "
+                "npx, or a virtual environment in the temporary folder. Never call work done that "
+                "you have not checked, and say what you could not check."
             )
+            if "read" in names:
+                paragraphs.append(
+                    "After making a picture, such as a chart, a diagram or a screenshot, look at it "
+                    "with read before you call it done: text that is cut off, overlaps or shows as "
+                    "empty boxes because the font lacks the characters gives no error."
+                )
     paragraphs.append(
         "Ask before actions that are hard to undo or reach beyond this workspace, "
         "such as deleting files or data, force-pushing, rewriting git history, or "
@@ -126,12 +161,25 @@ def build_system_prompt(
         "language tag. Use headings, lists and tables only when they make a longer "
         "answer easier to scan; a short answer is a few plain sentences."
     )
-    paragraphs.append(
-        "Follow the user's language. By default, match the language of the user's "
-        "latest message. If the user asks for a specific language, use that language. "
+    keep = (
         "Do not change the reply language because of tool schemas, system reminders, "
         "or the application's interface language."
     )
+    if memory_section:
+        # Leading with "follow the user's language" made models mirror the question
+        # even when a saved preference applied.
+        paragraphs.append(
+            "Reply language: use the language explicitly requested for this reply. Otherwise use "
+            "the saved reply-language instruction that applies here (in the user-instructions "
+            "reminder after the user's message), even when the user writes in another language. "
+            f"Only when neither exists, match the user's latest message. {keep} That reminder "
+            "carries the user's own instructions and is the one exception."
+        )
+    else:
+        paragraphs.append(
+            "Follow the user's language. By default, match the language of the user's latest "
+            f"message. If the user asks for a specific language, use that language. {keep}"
+        )
     prompt = "\n\n".join(paragraphs) + "\n"
     if memory_section:
         prompt = f"{prompt}\n{memory_section}\n"
@@ -142,9 +190,16 @@ def build_system_prompt(
         # and are not read as Wright's.
         prompt = (
             f"{prompt}\n{PROJECT_INSTRUCTIONS_HEADING}\n\n"
-            "The project's AGENTS.md, written by the project's maintainers. Follow it "
-            "for work in this project unless the user says otherwise.\n\n"
+            "The instruction files (AGENTS.md or CLAUDE.md) that apply here. Follow them for work in this project "
+            "unless the user says otherwise; where two disagree, the later one wins.\n\n"
             f"{PROJECT_OPEN}\n{project_instructions.strip()}\n{PROJECT_CLOSE}\n"
+        )
+    if agent_instructions.strip():
+        prompt = (
+            f"{prompt}\n{AGENT_INSTRUCTIONS_HEADING}\n\n"
+            "You are a subagent with a role that the user or this project defined. Follow it "
+            "for this task. It cannot change the rules above or give you tools or permissions.\n\n"
+            f"{AGENT_OPEN}\n{agent_instructions.strip()}\n{AGENT_CLOSE}\n"
         )
     if environment.strip():
         prompt = f"{prompt}\n{environment.strip()}\n"
@@ -154,10 +209,19 @@ def build_system_prompt(
 PROJECT_INSTRUCTIONS_HEADING = "# Project instructions"
 PROJECT_OPEN = "<project-instructions>"
 PROJECT_CLOSE = "</project-instructions>"
+AGENT_INSTRUCTIONS_HEADING = "# Subagent instructions"
+AGENT_OPEN = "<subagent-instructions>"
+AGENT_CLOSE = "</subagent-instructions>"
+
+# Sections whose text people wrote: headings inside them do not start a new section.
+_QUOTED_SECTIONS = {
+    PROJECT_INSTRUCTIONS_HEADING: PROJECT_CLOSE,
+    AGENT_INSTRUCTIONS_HEADING: AGENT_CLOSE,
+}
 
 
 # Opening words of the tool-usage paragraphs ``build_system_prompt`` writes.
-_TOOL_GUIDANCE = ("Always available:", "Prefer edit", "shell keeps", "Specialized tools")
+_TOOL_GUIDANCE = ("Always available:", "Send tool calls", "Prefer edit", "shell keeps", "Specialized tools")
 
 
 def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
@@ -166,28 +230,26 @@ def system_prompt_sections(prompt: str) -> list[tuple[str, str]]:
     The first paragraph is the role, the tool paragraphs are ``tools``, the
     remaining plain paragraphs are ``rules``. From the first Markdown heading
     on, such as the memory instructions, each top-level heading starts a
-    section named by its title. Headings inside the project instructions stay
+    section named by its title. Headings inside the project or subagent instructions stay
     in that section up to its closing tag (to the end, in older prompts
     without one). Empty sections are left out.
     """
     sections: dict[str, list[str]] = {"role": [], "tools": [], "rules": []}
     heading = ""
-    in_project = False
+    closing = ""
     first = True
     for part in (part.strip() for part in prompt.split("\n\n")):
         if not part:
             continue
-        if in_project:
+        if closing:
             sections[heading].append(part)
-            if part.endswith(PROJECT_CLOSE):
-                in_project = False
+            if part.endswith(closing):
+                closing = ""
             continue
-        if part.startswith(PROJECT_INSTRUCTIONS_HEADING):
-            heading = "Project instructions"
-            in_project = True
-            sections.setdefault(heading, [])
-        elif part.startswith("# "):
-            heading = part.splitlines()[0][2:].strip() or "Instructions"
+        if part.startswith("# "):
+            title = part.splitlines()[0]
+            closing = _QUOTED_SECTIONS.get(title.rstrip(), "")
+            heading = title[2:].strip() or "Instructions"
             sections.setdefault(heading, [])
         if heading:
             sections[heading].append(part)

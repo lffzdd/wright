@@ -380,10 +380,15 @@ def test_resumed_running_checkpoint_is_marked_interrupted_not_continued():
     runtime.session_state.mark_interrupted = lambda error="": marks.append(error)
     runtime.agent.continue_run = lambda: continued.append(True)
     runtime.agent.checkpoint = lambda: saved.append(True)
+    notices = []
+    runtime.publisher.add_listener(
+        lambda event: notices.append(event.payload.get("code")) if event.type == "system.notice" else None
+    )
     service = SessionService(runtime, shutdown=lambda _: None)
     service.start()
     assert service.close(wait_timeout=1)
     assert continued == []
+    assert notices == ["notice.run_interrupted"]
     assert len(marks) == 1 and saved == [True]
 
 
@@ -419,7 +424,10 @@ def test_running_turn_takes_queued_text_in_order_and_stops_at_commands(tmp_path)
     service.submit("after the command", "d")
     service.cancel_queued("cancel-b", "b")
 
+    assert service.interjection_waiting()
     taken = service.take_interjections()
+    # What is left has to start its own turn, so no wait may end for it.
+    assert not service.interjection_waiting()
 
     assert taken == [{"command_id": "a", "prompt": "first"}]
     assert [item["command_id"] for item in service.snapshot()["queued_commands"]] == ["c", "d"]
@@ -463,6 +471,17 @@ def test_rejected_interjection_is_reported_and_closed(tmp_path):
     assert service._consume("USER_INPUT", runtime.event_queue.get_nowait()[1]) is False
 
 
+def test_a_message_the_store_will_not_give_out_ends_no_more_waits(tmp_path):
+    runtime = _interjection_runtime(tmp_path)
+    service = SessionService(runtime, event_processor=lambda *_: False, shutdown=lambda _: None)
+    service.submit("first", "a")
+    runtime.autonomy_store.claim_command = lambda *args, **kwargs: None
+
+    assert service.interjection_waiting()
+    assert service.take_interjections() == []
+    assert not service.interjection_waiting()
+
+
 def test_messages_with_attachments_wait_for_the_next_turn(tmp_path):
     runtime = _interjection_runtime(tmp_path)
     image = SimpleNamespace(to_dict=lambda: {"id": "img", "filename": "a.png"})
@@ -482,3 +501,47 @@ def test_no_interjections_for_child_sessions(tmp_path):
     service.submit("text", "a")
 
     assert service.take_interjections() == []
+
+
+def test_idle_session_flushes_memory_on_its_worker_and_checkpoints_once():
+    runtime = _runtime()
+    flushed = threading.Event()
+    calls = []
+
+    def flush(session):
+        calls.append((session.session_id, threading.current_thread()))
+
+    runtime.agent.memory = SimpleNamespace(
+        extraction_delay=lambda: None if calls else 0.01, flush_extraction=flush,
+    )
+    runtime.agent.checkpoint = flushed.set
+    service = SessionService(runtime, shutdown=lambda _: None)
+    service.start()
+    try:
+        assert flushed.wait(1)
+        assert calls == [("session", service.runner.thread)]
+    finally:
+        assert service.close(wait_timeout=1)
+
+
+def test_a_message_waiting_for_the_directory_stays_listed_and_can_be_cancelled(tmp_path):
+    runtime = _interjection_runtime(tmp_path)
+    waiting = ["waiting for session other"]
+    runtime.directory_coordinator = SimpleNamespace(waiting_reason=lambda _session_id: waiting[0])
+    seen = []
+
+    def process(_runtime, _kind, _payload):
+        # Taken off the queue, but its turn cannot start yet.
+        seen.append([item["command_id"] for item in service.snapshot()["queued_commands"]])
+        seen.append(service.cancel_queued("cancel-a", "a")["type"])
+        seen.append(runtime.cancellation_event.is_set())
+        waiting[0] = None
+        seen.append(service.snapshot()["queued_commands"])
+        return False
+
+    service = SessionService(runtime, event_processor=process, shutdown=lambda _: None)
+    service.submit("after the other session", "a")
+    service._consume("USER_INPUT", runtime.event_queue.get_nowait()[1])
+
+    assert seen == [["a"], "command.accepted", True, []]
+    assert runtime.autonomy_store.get_command("session:session", "a")["status"] == "cancelled"

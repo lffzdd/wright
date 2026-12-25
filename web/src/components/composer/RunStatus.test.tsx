@@ -51,6 +51,13 @@ describe("RunStatus", () => {
     expect(screen.getByRole("status").textContent).toContain("1m 05s");
   });
 
+  it("counts from the start of the turn, also on a page opened later", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:02:05Z"));
+    render(<RunStatus state={view({ started_at: "2026-01-01T00:00:00.000000+00:00" })} />);
+    expect(screen.getByRole("status").textContent).toContain("2m 05s");
+  });
+
   it("renders nothing when no turn is running", () => {
     const { container } = render(<RunStatus state={view(null)} />);
     expect(container.textContent).toBe("");

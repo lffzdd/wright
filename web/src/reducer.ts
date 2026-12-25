@@ -1,10 +1,12 @@
+import { REASONING_EFFORTS } from "./types";
 import type { Attachment, Interaction, TimelineItem, UiEvent, ViewState } from "./types";
 import { validSessionStatus } from "./protocol";
-import { addNotice } from "./reducerNotices";
+import { addNotice, ownCode } from "./reducerNotices";
 import { adoptSavedIds } from "./reducerIds";
 import { toolTiming } from "./reducerTiming";
-import { eventOutput, knownNumber, toolPhase, toolResult, upsertTool } from "./reducerTools";
+import { eventOutput, knownNumber, mayChangeFiles, toolPhase, toolResult, upsertTool } from "./reducerTools";
 import { applyAgent, applyAgentTask, childIdentity } from "./reducerAgents";
+import { applyOwnCommand } from "./reducerOwnCommand";
 
 function turnKey(state: ViewState, event: UiEvent): string {
   return state.active_turn?.turn_id || event.turn_id || event.event_id;
@@ -40,7 +42,29 @@ function permissionDecision(status: string, choice: string) {
   return choice.startsWith("allow") && !choice.startsWith("allow_once") ? "always" : "allow";
 }
 
-/** Keep allow/always/cancel in the transcript; deny is already the failed tool card. */
+/** Notes an answer on the call it was about, so the call's own card shows it. */
+function stampApproval(state: ViewState, pending: Interaction | undefined, event: UiEvent): ViewState {
+  const callId = pending?.kind === "permission" ? pending.call_id : undefined;
+  const approval = permissionDecision(String(event.payload.status ?? ""), String(event.payload.choice ?? ""));
+  if (!callId || !approval) return state;
+  const stamp = <T extends { call_id?: string }>(items: T[]) => (
+    items.map((item) => item.call_id === callId ? { ...item, approval } : item)
+  );
+  const agentId = pending?.agent_task_id;
+  if (agentId) {
+    return {
+      ...state,
+      agents: state.agents?.map((agent) => agent.task_id === agentId ? { ...agent, tools: stamp(agent.tools) } : agent),
+    };
+  }
+  return {
+    ...state,
+    timeline: state.timeline && stamp(state.timeline),
+    active_turn: state.active_turn && { ...state.active_turn, tools: stamp(state.active_turn.tools) },
+  };
+}
+
+/** A line of its own for an answer no call in the transcript can show, such as one about a host a command reached. */
 function permissionRecord(pending: Interaction | undefined, event: UiEvent): TimelineItem | null {
   if (!pending || pending.kind !== "permission") return null;
   const status = String(event.payload.status ?? "");
@@ -112,9 +136,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     queued_commands: state.queued_commands ?? [],
     seen,
     last_seq: event.seq,
+    files_revision: mayChangeFiles(event) ? event.seq : state.files_revision,
     resync: false,
   };
   if (agentTask) return applyAgentTask(next, event.payload);
+  if (event.type.startsWith("user_command.")) return applyOwnCommand(next, event);
   if (child && event.type !== "interaction.requested" && event.type !== "interaction.resolved") {
     return applyAgent(next, event, child);
   }
@@ -126,6 +152,7 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next.active_turn = {
       turn_id: event.turn_id,
       run_id: typeof event.payload.run_id === "string" ? event.payload.run_id : undefined,
+      started_at: event.emitted_at,
       prompt: String(event.payload.prompt ?? ""),
       attachments: Array.isArray(event.payload.attachments) ? event.payload.attachments as Attachment[] : [],
       reasoning: "",
@@ -133,8 +160,9 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       tools: [],
       segment: 0,
     };
-    // Notices belong to the turn that produced them; a new turn starts clean.
-    next.notices = [];
+    // Notices belong to the turn that produced them; a new turn starts clean. One about the
+    // session's opening stays for its first turn: a message can start both at once.
+    next.notices = state.notices.filter((item) => item.kind === "opening").map((item) => ({ ...item, kind: "opened" }));
     next.session = { ...state.session, status: "running" };
     if (next.timeline) next.timeline = [...next.timeline, {
       id: `${event.turn_id || event.event_id}:user`, kind: "text", role: "user",
@@ -199,10 +227,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     if (event.type !== "turn.completed" && next.timeline) {
       // The outcome sits where the turn ended, not pinned under later turns.
       const runId = String(event.payload.run_id ?? next.active_turn?.run_id ?? "");
-      const status = event.type === "turn.cancelled" ? "cancelled" : "failed";
+      const failure = event.payload.status === "interrupted" ? "interrupted" : "failed";
+      const status = event.type === "turn.cancelled" ? "cancelled" : failure;
       const detail = event.type === "turn.failed" ? String(event.payload.error ?? "") : "";
       const id = `${runId || turnId || event.event_id}:status`;
-      next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail }];
+      next.timeline = [...next.timeline.filter((item) => item.id !== id), { id, turn_id: turnId, run_id: runId, kind: "status", status, text: detail, ...ownCode(event.payload) }];
     }
     // Saved ids replace the live ones, so actions on these messages work at once.
     if (next.timeline) next.timeline = adoptSavedIds(next.timeline, turnId, event.payload);
@@ -216,8 +245,11 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     const requestId = String(event.payload.request_id ?? "");
     const pending = next.pending_interactions.find((item) => item.request_id === requestId);
     next.pending_interactions = next.pending_interactions.filter((item) => item.request_id !== requestId);
+    next = stampApproval(next, pending, event);
     if (next.timeline) {
-      const record = permissionRecord(pending, event);
+      const onCard = !pending?.agent_task_id
+        && next.timeline.some((item) => item.call_id === pending?.call_id && item.approval);
+      const record = onCard ? null : permissionRecord(pending, event);
       next.timeline = record
         ? [...next.timeline.filter((item) => item.id !== requestId), record]
         : next.timeline.filter((item) => item.kind !== "approval" || item.id !== requestId);
@@ -282,11 +314,12 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
       ...next.session,
       ...(executionMode === "sandbox" || executionMode === "host" ? { execution_mode: executionMode } : {}),
       ...(interaction === "agent" || interaction === "plan" || interaction === "ask" ? { interaction_mode: interaction } : {}),
-      ...(permission === "default" || permission === "acceptEdits" || permission === "bypass" || permission === "plan" ? { permission_mode: permission } : {}),
+      ...(permission === "default" || permission === "acceptEdits" || permission === "auto" || permission === "bypass" || permission === "plan" ? { permission_mode: permission } : {}),
     };
   } else if (event.type === "session.status_changed") {
     if (event.payload.turn_signal === "model_turn_started") next = closeSegment(next, event);
     const model = event.payload.model;
+    const effort = REASONING_EFFORTS.find((value) => value === event.payload.reasoning_effort);
     const execution = event.payload.execution;
     const lifecycle = event.payload.lifecycle;
     const queueReason = event.payload.queue_reason;
@@ -296,9 +329,13 @@ export function applyEvent(state: ViewState, event: UiEvent): ViewState {
     next.session = {
       ...next.session,
       ...(typeof model === "string" && model.trim() ? { model: model.trim() } : {}),
+      ...(effort ? { reasoning_effort: effort } : {}),
       ...(lifecycle === "open" || lifecycle === "closing" || lifecycle === "closed" ? { lifecycle } : {}),
       ...(knownExecution ? { execution } : {}),
-      ...(typeof queueReason === "string" ? { queue_reason: queueReason } : {}),
+      ...(typeof queueReason === "string" ? {
+        queue_reason: queueReason, queue_code: String(event.payload.queue_code ?? ""),
+        queue_name: String(event.payload.queue_name ?? ""), queue_pid: String(event.payload.queue_pid ?? ""),
+      } : {}),
       ...(lifecycle !== undefined || knownExecution ? {
         status: effectiveLifecycle === "closing" || effectiveLifecycle === "closed"
           ? effectiveLifecycle : effectiveExecution ?? next.session.status,

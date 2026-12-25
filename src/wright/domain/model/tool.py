@@ -12,8 +12,11 @@ PermissionOperation = Literal[
     "file_read",
     "file_write",
     "shell",
+    "local_server",  # listen on a port of this computer
+    "operate_page",  # open and use a page in Wright's browser
     "network_read",
     "network_write",
+    "publish",
     "external_unknown",
     "internal_read",
     "plan_update",
@@ -22,6 +25,10 @@ PermissionOperation = Literal[
     "user_interaction",
     "unknown",
 ]
+
+
+# On a call that works in a website: the user approved that website for it.
+APPROVED_SITE = "approved_site"
 
 
 @dataclass(frozen=True)

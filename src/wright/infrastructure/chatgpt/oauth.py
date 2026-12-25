@@ -12,13 +12,13 @@ import webbrowser
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import httpx
-
+from ...core.lazy_import import lazy_module
+from ...core.loopback import LoopbackHTTPServer
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import (
     APP_NAME,
@@ -27,6 +27,9 @@ from ...domain.model.chatgpt import (
     disconnected,
 )
 from .store import ChatGPTProfile, ChatGPTStore, profile_from_token_response
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 AUTHORIZE_URL = "https://auth.openai.com/api/accounts/authorize"
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
@@ -80,7 +83,13 @@ class LocalChatGPTAuth:
         profile = self._require_sharing()
         if not profile.expired():
             return profile.access_token
-        return self._refresh(profile).access_token
+        # A refresh token works once. Every Wright process shares this sign-in, so
+        # one refreshes and the others wait and take what it saved.
+        with self._store.refresh_lock():
+            profile = self._require_sharing()
+            if not profile.expired():
+                return profile.access_token
+            return self._refresh(profile).access_token
 
     def start_login(self, redirect_uri: str) -> str:
         uri = _loopback_redirect(redirect_uri)
@@ -288,7 +297,7 @@ class LoopbackListener:
             def log_message(self, format: str, *args: Any) -> None:
                 return
 
-        self._httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        self._httpd = LoopbackHTTPServer(("127.0.0.1", 0), Handler)
         self.redirect_uri = f"http://127.0.0.1:{self._httpd.server_port}{CALLBACK_PATH}"
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
 

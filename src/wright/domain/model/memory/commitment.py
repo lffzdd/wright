@@ -8,13 +8,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any, Literal
 
 CommitmentStatus = Literal["open", "done", "dismissed", "expired"]
 COMMITMENT_STATUSES = ("open", "done", "dismissed", "expired")
 COMMITMENT_ID_RE = re.compile(r"c-[0-9a-f]{16}")
 MAX_COMMITMENT_CHARS = 500
-DUE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?")
+DUE_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{6})?)?"
+    r"(?:[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?"
+)
 
 
 class CommitmentError(ValueError):
@@ -76,6 +80,10 @@ def normalize_due(value: str) -> str:
         return ""
     if DUE_RE.fullmatch(text) is None:
         raise CommitmentError("due must look like YYYY-MM-DD or YYYY-MM-DDTHH:MM")
+    try:
+        datetime.fromisoformat(text).astimezone()
+    except (ValueError, OverflowError, OSError) as exc:
+        raise CommitmentError("invalid local due date or time") from exc
     return text.replace(" ", "T")
 
 

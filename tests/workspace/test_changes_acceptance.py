@@ -570,3 +570,36 @@ def test_subdirectory_commit_rechecks_hidden_staging_after_transaction_begins(en
     assert len(externally_staged) == 1
     assert facts(repository) == externally_staged[0]
     assert git(repository, "show", ":a.txt") == b"outside user edit\n"
+
+
+@pytest.mark.parametrize("repository, ending", [("false", "\n"), ("false", "\r\n"), ("true", "\r\n")])
+def test_discarding_a_hunk_keeps_the_line_endings_of_the_file(env, tmp_path, monkeypatch, repository, ending):
+    # Git for Windows turns autocrlf on for the system; a repository can say otherwise.
+    config = tmp_path / "global.gitconfig"
+    config.write_text("[core]\n\tautocrlf = true\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    git(env.root, "config", "core.autocrlf", repository)
+    original = [f"line-{index}{ending}" for index in range(1, 45)]
+    (env.root / "a.txt").write_bytes("".join(original).encode())
+    git(env.root, "add", "a.txt")
+    git(env.root, "commit", "-m", "many lines")
+    edited = original.copy()
+    edited[1], edited[38] = f"first edit{ending}", f"second edit{ending}"
+    (env.root / "a.txt").write_bytes("".join(edited).encode())
+    succeeded(action(env, "discard", scope="unstaged", paths=["a.txt"], hunk=0, confirm=True))
+    wanted = original.copy()
+    wanted[38] = f"second edit{ending}"
+    assert (env.root / "a.txt").read_bytes() == "".join(wanted).encode()
+    succeeded(action(env, "discard", scope="unstaged", paths=["a.txt"], confirm=True))
+    assert (env.root / "a.txt").read_bytes() == "".join(original).encode()
+
+
+def test_discarding_in_a_subdirectory_follows_its_git_attributes(tmp_path, git_workspace_unrelated):
+    from wright.application.workspace.changes import _source_state
+
+    folder = git_workspace_unrelated / "sub"
+    folder.mkdir()
+    (folder / ".gitattributes").write_bytes(b"x.txt text eol=crlf\n")
+    (folder / "x.txt").write_bytes(b"one\r\n")
+    git(folder, "add", ".")
+    assert _source_state(folder, "unstaged", "x.txt")[0] == b"one\r\n"

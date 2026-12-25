@@ -18,9 +18,16 @@ from ...domain.model.memory import (
     MAX_EVIDENCE_TEXT,
 )
 from ...domain.model.session import USER_AUTHORED_SOURCES
-from ...domain.policy.memory import bounded_safe_text
+from ...domain.policy.memory import (
+    bounded_masked_text,
+    mask_secrets,
+    tool_failure_text,
+    tool_target,
+)
+from ...domain.policy.memory.personal_scope import TopicRequest, topic_request
+from ...domain.policy.memory.user_text import requests_memory_pause
 
-_SUBJECT_KEYS = ("path", "file_path", "directory")
+FACT_OPERATIONS = frozenset({"memory_write", "memory_update", "memory_forget"})
 
 _RECALL_OR_HOOK_PREFIXES = (
     "<system-reminder",
@@ -48,6 +55,16 @@ def real_user_texts(session_state: Any) -> list[str]:
     return texts
 
 
+def turn_pauses_memory(session_state: Any) -> bool:
+    """An interjection can pause the rest of a turn, but cannot silently re-enable it."""
+    return any(requests_memory_pause(text) for text in real_user_texts(session_state))
+
+
+def turn_topic_request(session_state: Any) -> TopicRequest | None:
+    texts = real_user_texts(session_state)
+    return topic_request(texts[-1]) if texts else None
+
+
 _COMMIT_LINE = re.compile(r"^\[[^\]\s]+(?: \(root-commit\))? ([0-9a-f]{7,40})\]", re.MULTILINE)
 _PR_URL = re.compile(r"https://(?:github\.com|gitlab\.com)/[\w.-]+/[\w.-]+/(?:pull|merge_requests)/\d+")
 MAX_TOOL_TEXT = 20_000
@@ -67,11 +84,26 @@ def turn_tool_texts(session_state: Any) -> list[str]:
     return texts
 
 
+def _result_texts(session_state: Any) -> list[str]:
+    """Raw output strings of this turn's tool results, with line breaks intact."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    texts: list[str] = []
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        result = execution.result
+        if execution.step <= start or result is None:
+            continue
+        data = getattr(result, "data", None)
+        values = [data] if isinstance(data, str) else list(data.values()) if isinstance(data, dict) else []
+        values.append(getattr(result, "err", ""))
+        texts.extend(value[:MAX_TOOL_TEXT] for value in values if isinstance(value, str) and value)
+    return texts
+
+
 def turn_links(session_state: Any) -> dict[str, list[str]]:
     """Commits and PRs this turn produced, read from tool output."""
     commits: list[str] = []
     prs: list[str] = []
-    for text in turn_tool_texts(session_state):
+    for text in _result_texts(session_state):
         commits.extend(match.group(1) for match in _COMMIT_LINE.finditer(text))
         prs.extend(match.group(0) for match in _PR_URL.finditer(text))
     links: dict[str, list[str]] = {}
@@ -155,20 +187,9 @@ def _tool_message_id(records: list[Any], start: int, call_id: str) -> str:
     return ""
 
 
-def _command_and_subject(arguments: Any) -> tuple[str, str]:
-    if not isinstance(arguments, dict):
-        return "", ""
-    command = ""
-    raw_command = arguments.get("command")
-    if isinstance(raw_command, str):
-        command = bounded_safe_text(raw_command, 300)
-    subject = ""
-    for key in _SUBJECT_KEYS:
-        value = arguments.get(key)
-        if isinstance(value, str) and value.strip():
-            subject = bounded_safe_text(value, 300)
-            break
-    return command, subject
+def _command_and_subject(name: str, arguments: Any) -> tuple[str, str]:
+    command, subject = tool_target(name, arguments)
+    return bounded_masked_text(command, 300), bounded_masked_text(subject, 300)
 
 
 def _exit_code(result: Any) -> int | None:
@@ -180,6 +201,27 @@ def _exit_code(result: Any) -> int | None:
         if isinstance(value, int) and not isinstance(value, bool):
             return value
     return None
+
+
+def _plan_update(execution: Any) -> bool:
+    result = execution.result
+    return _tool_invocation(execution.call)[0] == "update_plan" and result is not None and bool(result.ok)
+
+
+def _keep_within(payloads: list[dict[str, Any]], budget: int) -> list[dict[str, Any]]:
+    """Fit tool observations to the budget: failures first, then the latest calls.
+
+    The end of a long turn is where it succeeded or gave up, so the oldest
+    successful calls are dropped first. Order is preserved.
+    """
+    if budget <= 0:
+        return []
+    if len(payloads) <= budget:
+        return payloads
+    failed = [index for index, item in enumerate(payloads) if item.get("ok") is False][-budget:]
+    rest = [index for index in range(len(payloads)) if index not in set(failed)]
+    chosen = set(failed) | set(rest[len(rest) - (budget - len(failed)):] if budget > len(failed) else [])
+    return [item for index, item in enumerate(payloads) if index in chosen]
 
 
 def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
@@ -213,7 +255,7 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
         if stripped.startswith(_RECALL_OR_HOOK_PREFIXES):
             continue
         evidence_id = _evidence_id("u", str(getattr(record, "id", "")), seen)
-        summary = bounded_safe_text(text, MAX_EVIDENCE_TEXT)
+        summary = bounded_masked_text(text, MAX_EVIDENCE_TEXT)
         if not evidence_id:
             continue
         add({
@@ -234,21 +276,23 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
         ),
         key=lambda execution: (execution.step, execution.call.id),
     )
+    tool_payloads: list[dict[str, Any]] = []
     for execution in executions:
-        if len(refs) >= MAX_EPISODE_EVIDENCE:
-            break
         call = execution.call
+        if _plan_update(execution):
+            continue  # The episode keeps the plan itself; a plan update observes nothing.
         evidence_id = _evidence_id("t", call.id, seen)
         if not evidence_id:
             continue
-        command, subject = _command_and_subject(call.arguments)
+        command, subject = _command_and_subject(call.name, call.arguments)
         result = execution.result
         error = ""
         exit_code = None
         ok = None
         if result is not None:
             ok = bool(result.ok)
-            error = bounded_safe_text(result.err, 400)
+            raw_error = result.err if result.ok else tool_failure_text(result.err, result.data)
+            error = bounded_masked_text(raw_error, 400)
             exit_code = _exit_code(result)
         bits = []
         if command:
@@ -280,6 +324,13 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
             payload["ok"] = ok
         if exit_code is not None:
             payload["exit_code"] = exit_code
+        tool_payloads.append(payload)
+    rejected = [
+        turn for turn in getattr(session_state, "turns", [])
+        if turn.step > start_step and turn.verification is not None and not turn.verification.approved
+    ]
+    budget = MAX_EPISODE_EVIDENCE - len(refs) - 1 - len(rejected)
+    for payload in _keep_within(tool_payloads, budget):
         add(payload)
 
     final_turns = [
@@ -304,19 +355,18 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
                 "run_id": str(turn.run_id or active_run_id or ""),
                 "message_id": str(turn.message_id),
                 "step_id": str(turn.step_id or ""),
-                "summary": bounded_safe_text(text, MAX_EVIDENCE_TEXT),
+                "summary": bounded_masked_text(text, MAX_EVIDENCE_TEXT),
             })
 
-    for turn in getattr(session_state, "turns", []):
-        if turn.step <= start_step or turn.verification is None:
-            continue
+    # An approved completion check carries no information; only rejections do.
+    for turn in rejected:
         if len(refs) >= MAX_EPISODE_EVIDENCE:
             break
         evidence_id = _evidence_id("v", turn.step_id or f"step-{turn.step}", seen)
         if not evidence_id:
             continue
         issues = turn.verification.issues or []
-        issue_text = bounded_safe_text(
+        issue_text = bounded_masked_text(
             "; ".join(
                 str(issue.get("message") or issue.get("code") or "")
                 if isinstance(issue, dict)
@@ -342,6 +392,122 @@ def turn_evidence(session_state: Any) -> tuple[dict[str, Any], ...]:
     return tuple(refs)
 
 
+def _tool_invocation(call: Any) -> tuple[str, dict]:
+    args = call.arguments if isinstance(call.arguments, dict) else {}
+    if call.name == "call_tool":
+        inner = args.get("arguments")
+        return str(args.get("name") or "").strip(), inner if isinstance(inner, dict) else {}
+    return call.name, args
+
+
+def turn_asked_user(session_state: Any) -> bool:
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    return any(
+        execution.step > start and _tool_invocation(execution.call)[0] == "ask_user"
+        for execution in getattr(session_state, "tool_executions", {}).values()
+    )
+
+
+def turn_write_results(session_state: Any) -> list[dict[str, Any]]:
+    """Successful fact write results for this turn, including deferred calls."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    results = []
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start or _tool_invocation(execution.call)[0] != "memory_write":
+            continue
+        result = execution.result
+        if result is not None and result.ok and isinstance(result.data, dict):
+            results.append(result.data)
+    return results
+
+
+def sole_memory_fact(session_state: Any) -> tuple[str, str] | None:
+    """A memory-only turn about a single fact. Never infer a link from text."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    targets = set()
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start:
+            continue
+        name, _ = _tool_invocation(execution.call)
+        if name in {"memory_read", "memory_search", "memory_space"}:
+            continue
+        if name not in {"memory_write", "memory_update"}:
+            return None
+        result = execution.result
+        if result is None or not result.ok:
+            continue
+        fact = result.data.get("fact") if isinstance(result.data, dict) else None
+        if not isinstance(fact, dict) or not fact.get("id") or not fact.get("space_id"):
+            return None
+        targets.add((fact["space_id"], fact["id"]))
+    return targets.pop() if len(targets) == 1 else None
+
+
+def turn_handled_facts(session_state: Any) -> tuple[str, ...]:
+    """Facts the agent wrote or updated this turn, from tool results only."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    ids: list[str] = []
+    executions = sorted(getattr(session_state, "tool_executions", {}).values(), key=lambda item: item.step)
+    for execution in executions:
+        if execution.step <= start or execution.result is None or not execution.result.ok:
+            continue
+        if _tool_invocation(execution.call)[0] not in ("memory_write", "memory_update"):
+            continue
+        data = execution.result.data
+        fact = data.get("fact") if isinstance(data, dict) else None
+        if isinstance(fact, dict) and isinstance(fact.get("id"), str) and fact["id"] not in ids:
+            ids.append(fact["id"])
+    return tuple(ids)
+
+
+def turn_forgot_memory(session_state: Any) -> bool:
+    """A successful forget cancels queued work even on a topic-switching turn."""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    return any(
+        execution.step > start
+        and _tool_invocation(execution.call)[0] == "memory_forget"
+        and execution.result is not None and execution.result.ok
+        for execution in getattr(session_state, "tool_executions", {}).values()
+    )
+
+
+def turn_memory_activity(session_state: Any) -> str:
+    """Freeze memory operations independently of the bounded episode tool list."""
+    # A direct switch or lookup may need no tool call, including on exit.
+    request = turn_topic_request(session_state)
+    if request and request.action in ("enter", "leave", "save", "restricted"):
+        return "personal_space"
+    reason = ""
+    start = int(getattr(session_state, "active_turn_start_step", 0))
+    for execution in getattr(session_state, "tool_executions", {}).values():
+        if execution.step <= start:
+            continue
+        name, args = _tool_invocation(execution.call)
+        if not name.startswith(("memory_", "commitment_")):
+            continue
+        if name == "memory_space" and args.get("action") in ("enter", "leave"):
+            return "personal_space"
+        if name in ("memory_write", "commitment_create"):
+            space = str(args.get("space") or "").strip()
+            if space not in ("", "current", "default", "repo", "project", "global") and not space.startswith("repo:"):
+                return "personal_space"
+        if name in FACT_OPERATIONS and execution.result is not None and execution.result.ok:
+            if name == "memory_forget":
+                return "forgotten"
+            reason = "fact_already_handled"
+        data = getattr(execution.result, "data", None)
+        if not isinstance(data, dict):
+            continue
+        if name == "memory_search" and any(str(s).startswith("personal:") for s in data.get("spaces", ())):
+            return "personal_space"
+        if data.get("other_projects"):
+            return "other_projects"
+        items = [data.get("fact"), data.get("commitment"), *(data.get("results") or [])]
+        if any(isinstance(item, dict) and str(item.get("space_id")).startswith("personal:") for item in items):
+            return "personal_space"
+    return reason
+
+
 def turn_tools(session_state: Any) -> tuple[dict[str, Any], ...]:
     start = int(getattr(session_state, "active_turn_start_step", 0))
     executions = sorted(
@@ -359,7 +525,7 @@ def turn_tools(session_state: Any) -> tuple[dict[str, Any], ...]:
             "status": execution.status,
             "ok": execution.result.ok if execution.result is not None else False,
             "error": (
-                execution.result.err[:500]
+                mask_secrets(execution.result.err)[:500]
                 if execution.result is not None and execution.result.err
                 else ""
             ),
@@ -421,16 +587,16 @@ def terminal_status(
 
 
 def bounded_outcome(final_answer: str | None) -> str:
-    """Store the delivered answer. Absence is an empty outcome, not a summary."""
+    """Store the delivered answer, credentials masked. Absence is an empty outcome."""
     if not isinstance(final_answer, str) or not final_answer.strip():
         return ""
-    return final_answer[:MAX_EPISODE_OUTCOME_CHARS]
+    return mask_secrets(final_answer)[:MAX_EPISODE_OUTCOME_CHARS]
 
 
 def current_goal(session_state: Any) -> str:
     goal_reader = getattr(session_state, "current_goal", None)
     goal = str(goal_reader() if callable(goal_reader) else "")
-    return goal[:MAX_EPISODE_GOAL_CHARS]
+    return mask_secrets(goal)[:MAX_EPISODE_GOAL_CHARS]
 
 
 def root_run_identity(session_state: Any) -> tuple[str, str]:
@@ -514,6 +680,7 @@ def apply_task_update(snapshot: dict[str, Any], task: dict[str, Any]) -> None:
 
 
 __all__ = [
+    "FACT_OPERATIONS",
     "apply_task_update",
     "bounded_outcome",
     "current_goal",
@@ -523,8 +690,13 @@ __all__ = [
     "root_run_identity",
     "sync_snapshot_agents",
     "terminal_status",
+    "turn_asked_user",
     "turn_evidence",
+    "turn_forgot_memory",
+    "turn_handled_facts",
+    "turn_pauses_memory",
     "turn_tools",
     "turn_usage",
     "turn_verification",
+    "turn_write_results",
 ]

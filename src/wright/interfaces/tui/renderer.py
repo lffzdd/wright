@@ -7,22 +7,27 @@ permission collection belong to the Textual app, not this class.
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 
+from rich.text import Text
+
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import format_issues, t
+from ..i18n import agent_failure_text, format_issues, t
+from ..rendering.activity import started_at, usage_line
 from ..rendering.contracts import Renderer
 from .messages import (
     AgentEventNotice,
     DraftFreeze,
     FinalAnswer,
-    RequestUsage,
+    SessionChanged,
     StatusChanged,
     StreamRefresh,
     SystemNotice,
     TaskUsage,
     ToolUpsert,
     TurnBegin,
+    UserMessage,
 )
 from .view_models import (
     ToolView,
@@ -30,6 +35,7 @@ from .view_models import (
     tool_call_args,
     tool_call_id,
     tool_call_name,
+    tool_view,
 )
 
 
@@ -53,12 +59,14 @@ class TUIRenderer(Renderer):
         self.tools: list[ToolView] = []
         # These are distinct views of usage. Context is the latest server-reported
         # request input, never an estimate of the next request.
-        self.request_usage = ""
         self.task_usage = ""
-        self._pending_request_usage = ""
         self.context_tokens: int | None = None
         self.context_limit: int | None = None
         self.notices: list[str] = []
+        # When the turn in progress started, on the monotonic clock. None between turns.
+        self.turn_started: float | None = None
+        # Tools before this one belong to earlier replies of the model.
+        self._reply_tools = 0
 
     def attach(self, target: Any) -> None:
         if self._target is None:
@@ -80,6 +88,7 @@ class TUIRenderer(Renderer):
         target = self._target
         if self._closed or target is None:
             return
+        message.source = self
         try:
             target.post_message(message)
         except Exception:
@@ -97,21 +106,54 @@ class TUIRenderer(Renderer):
             self._refresh_posted = False
             return self.reasoning, self.content
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def on_rejoin(self, session: Any, view: dict[str, Any]) -> None:
+        """Continue the text and tools of the turn in progress; the App draws them."""
+        del session
+        turn = view["active_turn"] or {}
+        with self._lock:
+            self.turn_started = started_at(str(turn.get("started_at") or ""))
+            self.reasoning = str(turn.get("reasoning") or "")
+            self.content = str(turn.get("content") or "")
+            self.tools = [
+                tool_view(item) for item in turn.get("timeline") or [] if item.get("kind") == "tool"
+            ]
+
+    def on_user_message(self, text: str, *, queued: bool = False) -> None:
+        del queued  # the transcript shows a waiting message like any other
+        self._emit(UserMessage(text))
+
+    def request_redraw(self) -> None:
+        self._emit(SessionChanged())
+
+    def on_waiting(self, reason: str) -> None:
+        # The status line has it too, but may be too narrow for who is being waited for.
+        self.on_system_notice(t("cli.once.waiting", reason=reason))
+
+    def on_turn_started(self) -> None:
+        self.turn_started = time.monotonic()
+
+    def on_turn_ended(self, outcome: str) -> None:
+        self.turn_started = None
+        if outcome == "cancelled":
+            self.on_system_notice(t("turn.stopped"))
+
+    def running_tools(self) -> list[ToolView]:
+        """The calls of the model's last reply that have not ended."""
+        with self._lock:
+            return [tool for tool in self.tools[self._reply_tools:] if tool.status not in {"done", "error"}]
+
     def on_turn_begin(self) -> None:
         with self._lock:
+            self._reply_tools = len(self.tools)
             self.reasoning = ""
             self.content = ""
             self.final_answer = None
             self._refresh_posted = False
-            self._pending_request_usage = ""
         self._emit(TurnBegin())
-
-    def _flush_request_usage(self) -> None:
-        with self._lock:
-            text = self._pending_request_usage
-            self._pending_request_usage = ""
-        if text:
-            self._emit(RequestUsage(text))
 
     def on_reasoning_delta(self, piece: str) -> None:
         if not piece:
@@ -144,7 +186,6 @@ class TUIRenderer(Renderer):
             self.tools.append(view)
         if freeze:
             self._emit(DraftFreeze(freeze))
-        self._flush_request_usage()
         self._emit(ToolUpsert(view))
 
     def on_tool_phase(self, tool_call: ToolCall | dict, phase: str) -> None:
@@ -198,20 +239,7 @@ class TUIRenderer(Renderer):
                     status="running",
                 )
                 self.tools.append(block)
-            ok = bool(tool_result.get("ok")) if isinstance(tool_result, dict) else False
-            block.status = "done" if ok else "error"
-            if isinstance(tool_result, dict):
-                block.display = tool_result.get("display")
-                if ok:
-                    block.result = tool_result.get("data")
-                    block.error = ""
-                else:
-                    data = tool_result.get("data") if isinstance(tool_result.get("data"), dict) else {}
-                    block.display_code = str(data.get("display_code") or "")
-                    params = data.get("display_params") if isinstance(data.get("display_params"), dict) else {}
-                    block.display_params = {str(key): str(value) for key, value in params.items()}
-                    block.error = str(tool_result.get("err") or "Unknown error")
-                    block.result = None
+            block.settle(tool_result)
             view = block
         self._emit(ToolUpsert(view))
 
@@ -222,7 +250,6 @@ class TUIRenderer(Renderer):
             self.content = text
             self._refresh_posted = False
         self._emit(FinalAnswer(text))
-        self._flush_request_usage()
 
     def on_completion_rejected(self, issues: Any = ()) -> None:
         detail = format_issues(issues)
@@ -234,7 +261,6 @@ class TUIRenderer(Renderer):
             self._refresh_posted = False
         if freeze:
             self._emit(DraftFreeze(freeze))
-        self._flush_request_usage()
         self.on_system_notice(t("verification.rejected", detail=detail))
 
     def on_usage(
@@ -244,11 +270,7 @@ class TUIRenderer(Renderer):
         total_tokens: int | None,
         context_limit: int | None,
     ) -> None:
-        inp = f"{prompt_tokens:,}" if prompt_tokens is not None else "?"
-        out = f"{completion_tokens:,}" if completion_tokens is not None else "?"
         with self._lock:
-            self.request_usage = f"{inp} in  ·  {out} out"
-            self._pending_request_usage = self.request_usage
             self.context_tokens = prompt_tokens
             self.context_limit = context_limit
         self._emit(StatusChanged())
@@ -267,8 +289,8 @@ class TUIRenderer(Renderer):
                 f"{completion_tokens:,} out\n"
                 f"{total_tokens:,} total"
             )
-        total_short = f"{total_tokens / 1_000:.1f}k" if total_tokens >= 1_000 else str(total_tokens)
-        self._emit(TaskUsage(f"usage  Σ {total_short}", detail))
+            started = self.turn_started
+        self._emit(TaskUsage(usage_line(total_tokens, None if started is None else time.monotonic() - started), detail))
 
     def on_context_compact(
         self,
@@ -288,7 +310,7 @@ class TUIRenderer(Renderer):
         self.on_system_notice(msg)
 
     def on_checkpoint_error(self, error: str) -> None:
-        self.on_system_notice(f"checkpoint failed: {error}")
+        self.on_system_notice(t("notice.checkpoint_failed", detail=error))
 
     def on_agent_event(self, event: dict[str, Any]) -> None:
         status = str(event.get("status", "unknown"))
@@ -300,12 +322,14 @@ class TUIRenderer(Renderer):
         line = f"agent {task_id[:8]} · d{depth} · {status}"
         if task:
             line += f"  {task}"
+        if reason := agent_failure_text(event):
+            line += f"\n  {reason}"
         with self._lock:
             self.notices.append(line)
         self._emit(AgentEventNotice(event, line))
 
-    def on_system_notice(self, text: str, *, code: str = "", params: dict | None = None) -> None:
+    def on_system_notice(self, text: str | Text, *, code: str = "", params: dict | None = None) -> None:
         del code, params
         with self._lock:
-            self.notices.append(text)
+            self.notices.append(str(text))
         self._emit(SystemNotice(text))

@@ -21,6 +21,7 @@ from wright.domain.model.session import (
     compact_summary_message,
     compact_summary_text,
 )
+from wright.infrastructure.tools.file import read_file_tool
 
 
 class ScriptLLM:
@@ -100,7 +101,9 @@ def test_compact_summarizes_and_the_next_request_starts_from_the_summary(tmp_pat
     agent.run("SECOND-QUESTION")
     request = json.dumps(llm.seen_messages[2], ensure_ascii=False)
     assert "SUMMARY: the user asked a first question" in request
-    assert "FIRST-QUESTION" not in request
+    # The user's own words stay; what the model said is only in the summary.
+    assert request.count("FIRST-QUESTION") == 1
+    assert "first answer" not in request
     assert "SECOND-QUESTION" in request
     # The summarized records stay in the transcript.
     stored = json.dumps([record.message for record in session.message_records], ensure_ascii=False)
@@ -190,3 +193,26 @@ def test_a_turn_compacted_after_it_ended_keeps_its_result_row(tmp_path):
     assert "turn_elapsed_ms" not in items[-1]
     reply = items[-2]
     assert reply["kind"] == "text" and reply["role"] == "assistant"
+
+
+def _reads(count: int):
+    return response(content="", calls=[
+        {"id": f"r{index}", "name": "read", "arguments": {"file": f"{index}.txt", "max_chars": 1_000_000}} for index in range(count)
+    ])
+
+
+def test_large_files_read_together_all_reach_the_model(tmp_path):
+    """They used to fill the window: a summary was written before the model had seen any of them."""
+    for index in range(4):
+        text = "".join(f"file {index} line {number}\n" for number in range(1, 6_000))
+        (tmp_path / f"{index}.txt").write_text(text, encoding="utf-8")
+    llm = ScriptLLM([_reads(4), _final("done")], context_limit=40_000)
+    agent = create_agent(llm, [read_file_tool], Session.create("large", tmp_path))
+    agent.run("read them")
+
+    assert not any(_is_summary_request(messages) for messages in llm.seen_messages)
+    results = [json.loads(message["content"]) for message in llm.seen_messages[1] if message.get("role") == "tool"]
+    assert len(results) == 4
+    for index, result in enumerate(results):
+        assert f"1|file {index} line 1\n" in result["data"]["content"]
+        assert result["data"]["truncated"] and result["data"]["next_start_line"] > 50

@@ -30,8 +30,20 @@ Model
 命令执行：
 
 - `shell` 在后台启动或超时转后台时返回 `command_id`
-- `shell_output` 读取一页输出；带 `timeout` 时先等待命令结束（超时不终止命令）
+- `shell_output` 读取输出；带 `timeout` 时先等待命令结束（超时不终止命令）
+- `timeout` 是模型愿意等多久，最多 600 秒：`shell` 默认 20 秒，到时转后台；子 Agent 和定时任务没有后台，到时会终止命令，
+  所以默认 120 秒，错误里会说明可以加长。执行器不改工具自己的 `timeout` 参数（MCP 工具可能以毫秒计）
+- 等待期间用户发来能并入本回合的消息时，`shell_output`、`wait_agent`、`wait_schedule_run` 立刻返回，被等的工作继续运行；
+  前台命令运行满 10 秒后转后台。没有后台的 Agent 不受影响
+- 输出太长时，`shell` 和不带 `offset` 的 `shell_output` 返回开头和结尾，中间用一行注明省略的字节数；
+  从 `next_offset` 起按页读取被省略的部分
+- `shell_output` 带 `pattern` 时，在保存的全部输出里找匹配的行（正则，不分大小写），每行前面是它的字节偏移，
+  接着可以用 `offset` 读它周围的内容。这样不用为了找一行错误而重跑命令
+- 每条命令最多保存 8 MB（`tools.shell_output` 可调）：一半是开头，一半是最新的结尾，中间没保存的部分会写明字节数。
+  偏移按完整输出计算，读到没保存的部分时跳到其后
 - `shell_kill` 终止命令及其进程组
+- 命令结束后要做的事用 `CommandOperations.at_end` 登记，在宣布结束之前执行。转后台的命令写的文件由此记入会话改动，
+  等到结束的一方（`shell_output`、`wright -p` 的结果）一定能看到；这些改动可能混有用户自己的编辑，不自动撤销；
 - `list_commands`（延迟加载）默认只列当前 user turn 的后台命令，可按状态过滤；
   `include_all_turns=true` 只扩展到当前 session
 
@@ -46,6 +58,12 @@ Agent worker 和 Shell reader 仍向 REPL 投递内部 `TASK_DONE`。REPL 读取
 交给模型的事件带有 `agent_task_id` 或 `command_id`，以及对应的后续工具名。
 所属 Run 已经失败时（例如额度用完、Key 无效）不再唤醒 Agent，只给用户一条通知：
 唤醒只会把同样会失败的请求再发一次。用户下一条消息时，Agent 可以用任务工具查结果。
+
+模型已经知道的结果不再通知，否则它会多跑一轮，用一句“之前已经报告过”盖住真正的回答：
+
+- 前台命令跑完、只因输出太长才登记 `command_id` 供翻页的，不投递 `TASK_DONE`。
+- 对话里已有工具结果说明该任务结束（`terminal=true`）的，REPL 收到 `TASK_DONE` 后不唤醒 Agent。
+  判断依据是对话历史，所以被取消的等待、被回退删掉的结果不算已读。
 
 ## 持久化调度
 

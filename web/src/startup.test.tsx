@@ -47,10 +47,36 @@ describe("web startup", () => {
       return jsonResponse({ changes: [], skills: [], rules: [] });
     }));
     render(<App />);
-    await screen.findByRole("button", { name: /Files accessed\s*1 files/ });
+    await screen.findByRole("button", { name: /Files accessed\s*1 file$/ });
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("25");
     expect(screen.getByRole("heading", { name: "Real task" })).toBeTruthy();
     expect(snapshots).toBeGreaterThan(1);
+  });
+
+  it("shows the session that Wright was started with, not the one last viewed", async () => {
+    window.location.hash = "#bootstrap=secret&session=started";
+    vi.stubGlobal("WebSocket", class { close() {} });
+    const shown: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", project_root: "/tmp/demo" });
+      if (path.includes("/snapshot")) {
+        shown.push(path);
+        return jsonResponse({ detail: "authentication required" }, 401);
+      }
+      if (path.includes("/sessions?")) {
+        return jsonResponse([
+          { session_id: "started", active: true, saved_at: "2026-01-01" },
+          { session_id: "newest", active: true, saved_at: "2026-02-01" },
+        ]);
+      }
+      return jsonResponse({});
+    }));
+    render(<App />);
+    await waitFor(() => expect(shown.length).toBeGreaterThan(0));
+    expect(shown.every((path) => path.includes("/sessions/started/"))).toBe(true);
+    expect(window.location.hash).toBe("");
   });
 
   it("calls APIs only after the bootstrap exchange resolves", async () => {
@@ -103,6 +129,40 @@ describe("web startup", () => {
     expect(sessionsAt).toBeGreaterThan(exchangeAt);
   });
 
+  it("signs in again when the address of a restarted Wright is opened in the same tab", async () => {
+    const tokens: string[] = [];
+    const shown: string[] = [];
+    vi.stubGlobal("WebSocket", class { close() {} });
+    const session = { session_id: "s1", active: true, status: "idle", user_goal: "Real task" };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.includes("/auth/exchange")) {
+        tokens.push(JSON.parse(String(init?.body)).token);
+        return jsonResponse({ ok: true });
+      }
+      if (path.includes("/workspaces")) return jsonResponse({ selected_project_id: "p", projects: [] });
+      if (path.includes("/project")) return jsonResponse({ project_id: "p", name: "demo", git: true, project_root: "/tmp/demo" });
+      if (path.includes("/snapshot")) shown.push(path);
+      if (path.includes("/snapshot")) {
+        if (!tokens.length) return jsonResponse({ detail: "authentication required" }, 401);
+        return jsonResponse({
+          stream_id: "s", last_seq: 0, session: { ...session, session_id: "other" }, history: [], timeline: [],
+          active_turn: null, plan: {}, pending_interactions: [], usage: {},
+        });
+      }
+      if (path.includes("/sessions?")) return jsonResponse([session]);
+      return jsonResponse({});
+    }));
+    render(<App />);
+    await screen.findByRole("alert");
+
+    window.location.hash = "#bootstrap=next&session=other";
+    await waitFor(() => expect(tokens).toEqual(["next"]));
+    await waitFor(() => expect(shown.at(-1)).toContain("/sessions/other/"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(window.location.hash).toBe("");
+  });
+
   it("does not poll sessions when startup is unauthorized", async () => {
     const intervals: number[] = [];
     vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number) => {
@@ -112,7 +172,8 @@ describe("web startup", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ detail: "authentication required" }, 401)));
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText("Wright Web could not start")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Sign in again")).toBeTruthy());
+    expect(screen.getByText(/Open the address Wright printed/)).toBeTruthy();
     expect(intervals).not.toContain(5_000);
   });
 

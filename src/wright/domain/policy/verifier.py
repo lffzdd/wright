@@ -1,9 +1,9 @@
 """Final-answer completion gate.
 
-Structural and deterministic: unfinished plans, in-flight tools, and claimed
-writes that are missing from disk. It runs after the model has already streamed
-a candidate answer, and only decides whether the agent loop may stop. A
-rejection is fed back so the agent can keep using its own tools.
+Structural and deterministic: unfinished plans and in-flight tools. It runs after
+the model has already streamed a candidate answer, and only decides whether the
+agent loop may stop. A rejection is fed back so the agent can keep using its own
+tools. A written file that is gone again is not checked: scratch files are removed.
 
 There is no second-model reviewer. Claims like "tests passed" are the main
 agent's job to substantiate with tool results.
@@ -12,10 +12,12 @@ agent's job to substantiate with tool results.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..model.session import Session
+from ..model.tool_names import SUBMIT_RESULT
 
 _RETRY_INSTRUCTION = (
     "Do not repeat the same final answer. Use the available tools to supply "
@@ -72,6 +74,14 @@ class VerificationResult:
         }
 
 
+def submitted_result(session: Session, before: Collection[str] = ()) -> dict[str, Any] | None:
+    """The last result handed in as data, apart from the calls ``before`` this run."""
+    return next((
+        execution.call.arguments for call_id, execution in reversed(session.tool_executions.items())
+        if call_id not in before and execution.call.name == SUBMIT_RESULT and execution.status == "succeeded"
+    ), None)
+
+
 class Verifier:
     """Deterministic completion checks. No LLM."""
 
@@ -90,7 +100,9 @@ class Verifier:
         plan = session.plan_manager
         # blocked 表示计划在等外部条件，可以结束本轮去汇报或提问。
         # 从上一轮带过来、本轮没动过的计划不约束本轮回答，例如用户插了一句提问。
-        if plan.has_plan and not plan.carried and plan.status not in {"completed", "blocked"}:
+        # 计划模式里写好计划就是答完了，没做的步骤留给用户批准后执行。
+        planning = "plan" in session.authorization.effective_modes("default")
+        if plan.has_plan and not plan.carried and not planning and plan.status not in {"completed", "blocked"}:
             issues.append(VerificationIssue(
                 "plan_incomplete",
                 (
@@ -112,29 +124,20 @@ class Verifier:
                 f"Tool calls are still unfinished: {', '.join(unfinished)}",
                 {"call_ids": ", ".join(unfinished)},
             ))
-        issues.extend(Verifier._artifact_issues(session))
         return issues
 
-    @staticmethod
-    def _artifact_issues(session: Session) -> list[VerificationIssue]:
-        """Re-stat files that successful first-party write tools claim to have made."""
-        issues: list[VerificationIssue] = []
-        workspace = session.workspace_dir.resolve()
-        for execution in session.tool_executions.values():
-            if (
-                execution.step <= session.active_turn_start_step
-                or execution.status != "succeeded"
-                or execution.call.name not in {"write", "edit"}
-            ):
-                continue
-            raw_path = execution.call.arguments.get("file")
-            if not isinstance(raw_path, str) or not raw_path:
-                continue
-            path = (workspace / raw_path).resolve()
-            if not path.is_relative_to(workspace) or not path.is_file():
-                issues.append(VerificationIssue(
-                    "artifact_missing",
-                    f"A tool reported a successful write, but the file is not on disk: {raw_path}",
-                    {"path": raw_path},
-                ))
-        return issues
+
+class ResultVerifier(Verifier):
+    """Also asks for the result as data, which a script waits for."""
+
+    def __init__(self, session: Session) -> None:
+        # A resumed session may hold the result of an earlier run.
+        self._before = frozenset(session.tool_executions)
+
+    def verify(self, session: Session, final_answer: str = "") -> VerificationResult:
+        found = super().verify(session, final_answer)
+        if not found.approved or submitted_result(session, self._before) is not None:
+            return found
+        return VerificationResult.reject([VerificationIssue(
+            "result_missing", f"The result has not been handed in. Call {SUBMIT_RESULT} with it before the final answer",
+        )])

@@ -7,13 +7,20 @@ after the application has opened one.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from typing import Any
 
-from ...application.session_runtime.events import UiEventEnvelope, model_turn_started
+from ...application.session.history_projection import command_result
+from ...application.session_runtime.events import (
+    UiEventEnvelope,
+    model_turn_started,
+    notice_display,
+)
+from ...application.workspace.references import shown_words
 from ...domain.model.tool import ToolCall, ToolResult
-from ..i18n import format_issues, present, t
-from .contracts import Renderer
+from ..i18n import failure_text, format_issues, present, queue_text, t
+from .contracts import Renderer, is_own_command
 
 
 class RendererEventSubscriber:
@@ -22,6 +29,8 @@ class RendererEventSubscriber:
     Root events update the main transcript. Child events stay out of that
     transcript and become delegation progress lines.
     """
+
+    receives_notices = True
 
     def __init__(
         self,
@@ -32,16 +41,42 @@ class RendererEventSubscriber:
         self.renderer = renderer
         self._calls: dict[str, ToolCall] = {}
         self._session_provider = session_provider
+        self._gate = threading.RLock()
+        self._stopped = False
+
+    def stop(self) -> None:
+        """Show nothing more. An event being drawn is finished first."""
+        with self._gate:
+            self._stopped = True
 
     def __call__(self, event: UiEventEnvelope) -> None:
+        with self._gate:
+            if not self._stopped:
+                self._project(event)
+
+    def _project(self, event: UiEventEnvelope) -> None:
         payload = event.payload
+        if (notifier := getattr(self.renderer, "notifier", None)) is not None:
+            notifier(event)
         if _agent_depth(payload) > 0:
             self._project_child(event)
             return
         if event.type == "session.history_requested":
             self._render_history(payload)
             return
-        if event.type == "reasoning.delta":
+        if event.type == "turn.started":
+            self.renderer.on_turn_started()
+        elif event.type in {"turn.completed", "turn.failed", "turn.cancelled"}:
+            if event.type != "turn.completed":
+                # What was being written gets no end of its own. Settle it before saying why.
+                self.renderer.on_turn_begin()
+            self.renderer.on_turn_ended(event.type.removeprefix("turn."))
+        if event.type == "command.accepted":
+            self._project_command(payload)
+            return
+        if event.type.startswith("user_command."):
+            self._project_user_command(event.type, payload)
+        elif event.type == "reasoning.delta":
             self.renderer.on_reasoning_delta(str(payload.get("piece", "")))
         elif event.type == "content.delta":
             self.renderer.on_content_delta(str(payload.get("piece", "")))
@@ -75,6 +110,7 @@ class RendererEventSubscriber:
                 display=payload.get("display"),
             )
             self.renderer.on_tool_result(call, result)
+            self._show_review(payload)
         elif event.type == "usage.request":
             self.renderer.on_usage(
                 payload.get("prompt_tokens"), payload.get("completion_tokens"),
@@ -88,7 +124,9 @@ class RendererEventSubscriber:
             )
         elif event.type == "system.notice":
             kind = payload.get("kind")
-            if kind == "completion_rejected":
+            if kind == "commitment_due":
+                self.renderer.on_system_notice(_notice_text(payload), code="commitment_due")
+            elif kind == "completion_rejected":
                 self.renderer.on_completion_rejected(payload.get("issues", ()))
             elif kind == "context_compact":
                 self.renderer.on_context_compact(
@@ -100,7 +138,11 @@ class RendererEventSubscriber:
             else:
                 self.renderer.on_system_notice(_notice_text(payload))
         elif event.type == "turn.failed" and payload.get("error"):
-            self.renderer.on_system_notice(t("notice.turn_failed", detail=str(payload.get("error"))))
+            code, params = notice_display(event.type, payload)
+            detail = failure_text(code if payload.get("code") else "", params, fallback=str(payload.get("error")))
+            self.renderer.on_system_notice(t("notice.turn_failed", detail=detail))
+        elif event.type == "turn.completed" and payload.get("plan_ready"):
+            self.renderer.on_system_notice(t("plan.ready"))
         elif event.type == "system.checkpoint_error":
             self.renderer.on_checkpoint_error(str(payload.get("error", "")))
         elif event.type == "task.updated":
@@ -108,12 +150,47 @@ class RendererEventSubscriber:
         elif event.type == "session.status_changed":
             if model_turn_started(payload):
                 self.renderer.on_turn_begin()
+            elif payload.get("execution") == "queued" and (reason := queue_text(payload)):
+                self.renderer.on_waiting(reason)
         elif event.type == "turn.interjected":
             # The terminal already echoed the text when it was typed.
             preview = " ".join(str(payload.get("prompt", "")).split())
             if len(preview) > 80:
                 preview = preview[:77] + "..."
             self.renderer.on_system_notice(t("cli.interjected_preview", preview=preview))
+
+    def _project_user_command(self, event_type: str, payload: dict[str, Any]) -> None:
+        """The person's own command, drawn as a shell call."""
+        identity = str(payload.get("id") or "")
+        if event_type == "user_command.output":
+            self.renderer.on_tool_output(identity, str(payload.get("piece") or ""))
+            return
+        call = ToolCall(name="shell", arguments={"command": str(payload.get("command") or "")}, id=identity)
+        if event_type == "user_command.started":
+            self.renderer.on_tool_call(call)
+            self.renderer.on_tool_phase(call, "running")
+            return
+        entry = command_result(payload)
+        self.renderer.on_tool_result(call, ToolResult(ok=entry["ok"], err=entry["err"], data=entry["data"]))
+
+    def _project_command(self, payload: dict[str, Any]) -> None:
+        """What was typed here is on screen already; show what came from another window."""
+        if payload.get("duplicate") or is_own_command(str(payload.get("command_id") or "")):
+            return
+        command = payload.get("command")
+        if command == "turn.submit":
+            names = ", ".join(str(item.get("filename") or "image") for item in payload.get("attachments") or [])
+            text = "\n".join(part for part in (shown_words(str(payload.get("prompt") or "")), f"🖼 {names}" if names else "") if part)
+            self.renderer.on_user_message(text, queued=bool(payload.get("queued")))
+        elif command in {"turn.cancel", "turn.cancel_all"}:
+            self.renderer.on_system_notice(t("session.stopped_elsewhere"))
+
+    def _show_review(self, payload: dict[str, Any], prefix: str = "") -> None:
+        """Say why ``auto`` let a call run. A blocked one says so in its error."""
+        audit = payload.get("permission_audit")
+        review = audit.get("review") if isinstance(audit, dict) else None
+        if isinstance(review, dict) and review.get("decision") == "allow":
+            self.renderer.on_system_notice(prefix + present(str(review.get("code")), review.get("params") or {}, fallback=""))
 
     def _project_child(self, event: UiEventEnvelope) -> None:
         payload = event.payload
@@ -129,6 +206,7 @@ class RendererEventSubscriber:
             )
         elif event.type == "tool.finished":
             name = payload.get("name", "tool")
+            self._show_review(payload, prefix)
             if payload.get("ok"):
                 self.renderer.on_system_notice(
                     t("agent.child.ok", prefix=prefix, depth=depth, name=name)
@@ -167,6 +245,8 @@ class RendererEventSubscriber:
     def _render_history(self, payload: dict[str, Any]) -> None:
         render = getattr(self.renderer, "render_session_history", None)
         session = self._session_provider() if self._session_provider is not None else None
+        if hasattr(session, "history_items"):
+            return  # asked for where the session runs; a window that joined it draws its own
         if not callable(render) or session is None:
             self.renderer.on_system_notice(t("history.above"))
             return

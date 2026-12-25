@@ -39,7 +39,7 @@ def _run_child(code: str, *args: str) -> subprocess.CompletedProcess[str]:
         env=_child_env(),
         text=True,
         capture_output=True,
-        timeout=8,
+        timeout=60,
         check=False,
     )
 
@@ -172,7 +172,7 @@ def _minimal_runtime(store, workspace):
     )
 
 
-def test_real_host_process_lock_is_released_for_takeover_after_crash(tmp_path):
+def test_a_standing_by_host_takes_over_when_the_running_one_is_killed(tmp_path):
     workspace, db = _store(tmp_path)
     child = r'''
         import sys
@@ -210,18 +210,15 @@ def test_real_host_process_lock_is_released_for_takeover_after_crash(tmp_path):
             workspace_dir=workspace, store=second_store, llm=ScriptLLM("done"),
             base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
         )
-        with pytest.raises(RuntimeError, match="already owns"):
-            second.start()
+        second.start()
+        assert (second.state, second.snapshot().runs_jobs) == ("running", False)
         process.kill()
         assert process.wait(timeout=3) == (1 if os.name == "nt" else -signal.SIGKILL)
-        takeover_store = AutonomyStore(db, session_id="takeover", workspace_dir=workspace)
-        takeover = ApplicationHost(
-            workspace_dir=workspace, store=takeover_store, llm=ScriptLLM("done"),
-            base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
-        )
-        takeover.start()
-        assert takeover.state == "running"
-        assert takeover.close()
+        deadline = time.monotonic() + 10
+        while not second.snapshot().runs_jobs and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert second.snapshot().runs_jobs
+        assert second.close()
     finally:
         if process.poll() is None:
             process.kill()
@@ -301,7 +298,7 @@ def test_real_process_child_agent_side_effect_becomes_unknown_without_replay(tmp
         env=_child_env(), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline and not started.exists():
             time.sleep(0.01)
         if not started.exists():

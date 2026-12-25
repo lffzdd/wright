@@ -40,17 +40,16 @@ describe("subagents in the transcript", () => {
     return state;
   };
 
-  it("shows the subagent under its spawn call with status, progress and its own tool calls", () => {
+  it("shows the subagent in place of its spawn call, on one row, with what it is doing", () => {
     const { container } = render(transcript(running()));
     const card = container.querySelector(".subagent-card") as HTMLElement;
-    expect(card.closest("[data-call-id]")).toBeNull();
-    const spawnCard = container.querySelector('[data-call-id="call-spawn"]') as HTMLElement;
-    expect(spawnCard.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll('[data-call-id="call-spawn"]')).toHaveLength(1);
+    expect(card.parentElement?.dataset.callId).toBe("call-spawn");
     expect(card.textContent).toContain("Read the backend routes");
     expect(card.textContent).toContain("Running");
     // No steps yet, and the budget is not shown: the card says what it is doing instead.
     expect(card.textContent).not.toContain("/20");
-    expect(card.textContent).toContain("Now: read");
+    expect(card.textContent).toContain("Read routes.py");
     expect(container.querySelectorAll(".subagent-card")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Read the backend routes/ }));
     expect(card.querySelector('[data-call-id="child-read"]')).toBeTruthy();
@@ -71,7 +70,6 @@ describe("subagents in the transcript", () => {
     expect(card.dataset.status).toBe("stopped");
     expect(card.textContent).toContain("Cancelled");
     expect(card.textContent).toContain("17 steps");
-    expect(card.textContent).toContain("513k tokens");
     expect(card.textContent).toContain("token budget is exhausted");
   });
 
@@ -87,14 +85,13 @@ describe("subagents in the transcript", () => {
     fireEvent.click(screen.getByRole("button", { name: /Subagent.*Saved task/ }));
     const card = container.querySelector(".subagent-card") as HTMLElement;
     expect(card.textContent).toContain("Completed");
-    expect(card.querySelector(".subagent-task-text")?.textContent).toBe("Saved task");
     expect(card.querySelector(".subagent-answer strong")?.textContent).toBe("three");
     expect(card.querySelector(".empty-small")).toBeNull();
   });
 });
 
 describe("revealing a subagent", () => {
-  it("opens and flashes the subagent card, leaving the spawn call folded", async () => {
+  it("opens and flashes the subagent row", async () => {
     const state = fresh();
     state.session.active = false;
     state.timeline = [
@@ -108,15 +105,33 @@ describe("revealing a subagent", () => {
     const { container, rerender } = render(<Timeline state={state} revealCall={null} />);
     rerender(<Timeline state={state} revealCall={{ callId: "call-spawn", agentTaskId: "task-9", request: 1 }} />);
     const target = container.querySelector('[data-agent-task-id="task-9"]') as HTMLElement;
-    await waitFor(() => expect(target.classList.contains("reveal-flash")).toBe(true));
-    expect(target.querySelector(".subagent-card")?.classList.contains("open")).toBe(true);
+    await waitFor(() => expect(target.querySelector("[data-reveal]")).toBeTruthy());
+    // The highlight is styled for this outer element, the same one every tool card has.
+    expect(target.classList.contains("tl-indent")).toBe(true);
+    expect(target.querySelector(".subagent-card.open")).toBeTruthy();
     expect(container.querySelector(".subagent-answer")?.textContent).toContain("Fine.");
-    const spawn = container.querySelector('[data-call-id="call-spawn"] [aria-expanded]');
-    expect(spawn?.getAttribute("aria-expanded")).toBe("false");
   });
 });
 
 describe("real timeline projection", () => {
+  it("does not repeat a turn's steps when a turn that took a message midway ends", () => {
+    let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });
+    state = emit(state, "tool.planned", { call_id: "c1", name: "read", arguments: { file: "a.txt" } });
+    state = emit(state, "tool.finished", { call_id: "c1", name: "read", ok: true });
+    const { container, rerender } = render(transcript(state));
+    state = emit(state, "turn.interjected", { command_id: "c2", prompt: "Skip B", message_index: 4 });
+    rerender(transcript(state));
+    state = emit(state, "content.delta", { piece: "Skipping B" });
+    rerender(transcript(state));
+    // The saved ids replace the live ones, so React has to match the parts by key.
+    state = emit(state, "turn.completed", { status: "completed", message_ids: [
+      { id: "msg_1", role: "user" }, { id: "msg_2", role: "user" }, { id: "msg_3", role: "assistant" },
+    ] });
+    rerender(transcript(state));
+    expect(container.querySelectorAll(".tool-card")).toHaveLength(1);
+    expect(container.textContent?.match(/Skipping B/g)).toHaveLength(1);
+  });
+
   it("shows a message sent mid-turn inside the running turn, marked as added while working", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Migrate the config" });
     state = emit(state, "content.delta", { piece: "Editing A" });
@@ -182,24 +197,53 @@ describe("real timeline projection", () => {
     expect(screen.getByText(/Collecting tests/).textContent).toContain("Running tests");
   });
 
-  it("replaces an answered prompt with Allowed and a reject mark with Denied", () => {
+  it("shows an answer on the call's own card, at once and after its result", () => {
     let state = emit(fresh(), "turn.started", { prompt: "run tests" });
-    state = emit(state, "tool.awaiting_approval", { call_id: "c", name: "shell", arguments: { command: "pnpm test src/auth" } });
-    state = emit(state, "interaction.requested", {
-      request_id: "perm-1", kind: "permission", tool_name: "shell", command: "pnpm test src/auth",
-    });
-    state = emit(state, "interaction.resolved", { request_id: "perm-1", kind: "permission", status: "approved", choice: "allow_once" });
-    const { rerender } = render(transcript(state));
-    expect(document.querySelector(".perm-done:not(.deny)")?.textContent).toMatch(/Allowed/);
-    expect(document.querySelector(".perm-done")?.textContent).toContain("pnpm test src/auth");
+    const args = { command: "pnpm test src/auth" };
+    state = emit(state, "tool.awaiting_approval", { call_id: "c", name: "shell", arguments: args });
+    state = emit(state, "interaction.requested", { request_id: "p", call_id: "c", kind: "permission", tool_name: "shell", ...args });
+    state = emit(state, "interaction.resolved", { request_id: "p", kind: "permission", status: "approved", choice: "allow_session" });
+    const { container, rerender } = render(transcript(state));
+    const tag = () => container.querySelector(".tool-card .approval-tag")?.textContent;
+    expect(tag()).toBe("Always allowed");
+    // The command shows once, on its card.
+    expect(container.querySelector(".perm-done")).toBeNull();
 
-    let denied = emit(fresh(), "turn.started", { prompt: "rm" });
-    denied = emit(denied, "tool.finished", {
-      call_id: "d", name: "shell", ok: false, arguments: { command: "rm a" },
-      data: { permission: { decision: "deny" } },
+    state = emit(state, "tool.finished", { call_id: "c", name: "shell", ok: true, data: { returncode: 0, output: "3 passed" },
+      permission_audit: { decision: "allow", source: "approval", remembered: true } });
+    rerender(transcript(state));
+    expect(tag()).toBe("Always allowed");
+    fireEvent.click(container.querySelector(".tool-card-head")!);
+    expect(container.querySelector(".tool-card-body")?.textContent).toContain("3 passed");
+  });
+
+  it("keeps a refused call's card, folded, with what it would have run", () => {
+    const refuse = (source: string) => emit(emit(fresh(), "turn.started", { prompt: "rm" }), "tool.finished", {
+      call_id: "d", name: "shell", ok: false, arguments: { command: "rm a" }, err: "Permission denied: a rule says no",
+      data: { permission: { decision: "deny", reason: "a rule says no" } }, permission_audit: { decision: "deny", source },
     });
-    rerender(transcript(denied));
-    expect(document.querySelector(".perm-done.deny")?.textContent).toMatch(/Denied/);
+    const { container, rerender } = render(transcript(refuse("approval")));
+    const card = () => container.querySelector(".tool-card")!;
+    expect(card().getAttribute("data-status")).toBe("denied");
+    expect(card().querySelector(".approval-tag")?.textContent).toBe("Denied");
+    expect(card().querySelector(".fail-pill")).toBeNull();
+    expect(card().querySelector(".tool-card-body")).toBeNull();
+    fireEvent.click(card().querySelector(".tool-card-head")!);
+    expect(card().querySelector(".tool-card-body")?.textContent).toBe("You denied this call, so it did not run.commandrm a");
+
+    rerender(transcript(refuse("rule_config")));
+    expect(card().querySelector(".approval-tag")?.textContent).toBe("Blocked");
+    expect(card().querySelector(".tool-card-body")?.textContent).toContain("Not run: a rule says no");
+  });
+
+  it("gives an answer about no call in view a line of its own", () => {
+    let state = emit(fresh(), "turn.started", { prompt: "fetch" });
+    state = emit(state, "tool.running", { call_id: "c", name: "shell", arguments: { command: "curl example.com" } });
+    state = emit(state, "interaction.requested", { request_id: "p", call_id: "c:egress:1", kind: "permission", subject: "example.com" });
+    state = emit(state, "interaction.resolved", { request_id: "p", kind: "permission", status: "approved", choice: "allow_once" });
+    const { container } = render(transcript(state));
+    expect(container.querySelector(".perm-done")?.textContent).toContain("example.com");
+    expect(container.querySelector(".approval-tag")).toBeNull();
   });
 
   it("keeps identical answers in distinct turns in the original summary cards", () => {
@@ -371,7 +415,6 @@ describe("real timeline projection", () => {
     const snapshotText = container.textContent;
     expect(screen.getByText("exit 2")).toBeTruthy();
     expect(screen.getByText(/Process failed/).textContent).toContain("problem on stderr");
-    expect(screen.queryByText(/Bug Confirmed/)).toBeNull();
     let state = emit(fresh(), "turn.started", { prompt: "Check failure" });
     state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "false" } });
     state = emit(state, "tool.finished", { call_id: "c", name: "shell", ...result });
@@ -383,17 +426,17 @@ describe("real timeline projection", () => {
     expect(container.textContent).toBe(snapshotText);
   });
 
-  it("tags a command the sandbox let through as read-only, live and saved", () => {
+  it("says nothing on a call nobody was asked about", () => {
     const audit = { decision: "allow", source: "default", reason_code: "permission.read_only_command" };
     const live = { call_id: "c", name: "shell", phase: "succeeded" as const, arguments: { command: "rg foo" },
       ok: true, data: { returncode: 0, output: "" }, permission_audit: audit };
     const { container, rerender } = render(toolCardFromState(live));
-    expect(container.querySelector(".auto-pill")?.textContent).toMatch(/Read-only|只读/);
+    expect(container.querySelector(".approval-tag")).toBeNull();
     rerender(toolCardFromTimeline({ id: "c", kind: "shell", name: "shell", call_id: "c", phase: "succeeded",
       arguments: { command: "rg foo" }, result: { ok: true, data: { returncode: 0 }, permission_audit: audit } } as never));
-    expect(container.querySelector(".auto-pill")).not.toBeNull();
-    rerender(toolCardFromState({ ...live, permission_audit: { ...audit, reason_code: "permission.allow_rule" } }));
-    expect(container.querySelector(".auto-pill")).toBeNull();
+    expect(container.querySelector(".approval-tag")).toBeNull();
+    rerender(toolCardFromState({ ...live, permission_audit: { decision: "allow", source: "approval" } }));
+    expect(container.querySelector(".approval-tag")?.textContent).toBe("Allowed");
   });
 
   it("explains a sandbox denial and grants the directory read-only on request", async () => {
@@ -404,6 +447,17 @@ describe("real timeline projection", () => {
     expect(screen.getByRole("status").textContent).toContain("/work");
     fireEvent.click(screen.getByRole("button", { name: /read-only|只读/ }));
     await waitFor(() => expect(addGrant).toHaveBeenCalledWith("s", { kind: "directory", path: "/outside", operations: ["file_read"] }, "session", "v1"));
+  });
+
+  it("says that a blocked path holds credentials and opens just that file", async () => {
+    vi.spyOn(api, "grants").mockResolvedValue({ version: "v1" } as never);
+    const addGrant = vi.spyOn(api, "addGrant").mockResolvedValue({} as never);
+    const data = { returncode: 1, output: "cat: /home/me/.npmrc: Operation not permitted\n", sandbox_denial: {
+      path: "/home/me/.npmrc", credential: true, reads_openly: true, grant_directory: "", grant_file: "/home/me/.npmrc", grant_write_directory: "", readable: ["/work"], writable: ["/work"] } };
+    render(toolCardFromState({ call_id: "c", name: "shell", phase: "failed", arguments: { command: "cat ~/.npmrc" }, data }, "s"));
+    expect(screen.getByText(/holds credentials|存放凭据/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /read-only|只读/ }));
+    await waitFor(() => expect(addGrant).toHaveBeenCalledWith("s", { kind: "file", path: "/home/me/.npmrc", operations: ["file_read"] }, "session", "v1"));
   });
 
   it("grants a directory read-write when the sandbox blocked a write", async () => {
@@ -482,6 +536,20 @@ describe("real timeline projection", () => {
     expect(screen.getByText("2 entries")).toBeTruthy();
   });
 
+  it.each([
+    [{ matches: [], incomplete: true, truncated: true }, "The search ran out of time. There may be more matches."],
+    [{ matches: [{ path: "a.ts", line: 1, text: "x" }], truncated: true }, "Only the first matches are shown."],
+    [{ matches: [] }, "No matches."],
+  ])("says when a search did not find everything", (data, note) => {
+    let state = emit(fresh(), "turn.started", { prompt: "Look around" });
+    state = emit(state, "tool.planned", { call_id: "g", name: "grep", arguments: { pattern: "x" } });
+    state = emit(state, "tool.finished", { call_id: "g", ok: true, data });
+    const { container } = render(transcript(state));
+    if (!screen.queryByText(note)) fireEvent.click(container.querySelector(".tool-card button") as HTMLElement);
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByText("No matches.") !== null).toBe(note === "No matches.");
+  });
+
   it("keeps a run of steps visible while live and folds it once the turn ends", () => {
     let state = emit(fresh(), "turn.started", { prompt: "Look around" });
     state = emit(state, "reasoning.delta", { piece: "Check the tree" });
@@ -515,6 +583,8 @@ describe("real timeline projection", () => {
     state = emit(state, "tool.planned", { call_id: "r", name: "read", arguments: { path: "a.py" } });
     const { container, rerender } = render(transcript(state));
     expect(screen.getByRole("button", { name: "Collapse steps" }).textContent).toContain("Working");
+    // A call that has not ended, or waits for an answer, is not counted as done.
+    expect(screen.getByRole("button", { name: "Collapse steps" }).textContent).not.toContain("Read 1 file");
     fireEvent.click(screen.getByRole("button", { name: "Collapse steps" }));
     expect(shown(container, ".tool-card")).toHaveLength(0);
 
@@ -701,11 +771,16 @@ describe("revealing a tool call", () => {
     const { container, rerender } = render(view(state, null));
     expect(container.querySelector('[data-call-id="c2"]')).toBeTruthy();
     const scroller = container.querySelector(".conversation-scroll") as HTMLElement;
-    const scrollTo = vi.fn();
-    scroller.scrollTo = scrollTo;
+    // Off screen, further down a long conversation.
+    Object.defineProperties(scroller, { clientHeight: { value: 300 }, scrollHeight: { value: 3000 } });
+    const card = container.querySelector('[data-call-id="c2"]') as HTMLElement;
+    card.getBoundingClientRect = () => ({ top: 900 - scroller.scrollTop }) as DOMRect;
+    const scrollTo = vi.fn((options: ScrollToOptions) => { scroller.scrollTop = options.top ?? 0; });
+    scroller.scrollTo = scrollTo as unknown as typeof scroller.scrollTo;
     rerender(view(state, { callId: "c2", request: 1 }));
-    await waitFor(() => expect(container.querySelector('[data-call-id="c2"]')?.classList.contains("reveal-flash")).toBe(true));
-    expect(scrollTo).toHaveBeenCalled();
+    await waitFor(() => expect(container.querySelector('[data-call-id="c2"] > [data-reveal]')).toBeTruthy());
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scroller.scrollTop).toBe(800);
   });
 
   it("says so when the call is not in the conversation", async () => {
@@ -840,4 +915,40 @@ describe("message actions", () => {
     expect(screen.queryByRole("button", { name: "Regenerate reply" })).toBeNull();
     expect(screen.getByRole("button", { name: "Edit and resend" })).toBeDefined();
   });
+});
+
+it("says whom a queued turn waits for, by code when there is one", () => {
+  const queued = (payload: Record<string, unknown>) => emit(fresh(), "session.status_changed", {
+    session_id: "session", execution: "queued", queue_reason: "raw reason", ...payload,
+  });
+  const { container, rerender } = render(transcript(queued({
+    queue_code: "queue.session_elsewhere", queue_name: "other", queue_pid: "12",
+  })));
+  const line = () => container.querySelector(".queue-reason")?.textContent;
+  expect(line()).toContain("session other in another Wright (process 12) is working in this directory");
+  rerender(transcript(queued({})));
+  expect(line()).toContain("raw reason");
+});
+
+it("marks a turn that Wright's exit cut off in the plain history", () => {
+  const state = { ...fresh(), timeline: undefined, history: [
+    { turn_id: "t", status: "interrupted", user: "go", assistant: "half of" },
+  ] } as unknown as ViewState;
+  const { container } = render(transcript(state));
+  expect(container.textContent).toContain("This turn was interrupted when Wright stopped.");
+  expect(container.textContent).toContain("half of");
+});
+
+it("says once that Wright's exit cut the turn off, and offers to go on", () => {
+  let state = emit(fresh(), "turn.started", { prompt: "go" });
+  state = emit(state, "tool.planned", { call_id: "c", name: "shell", arguments: { command: "make" } });
+  state = emit(state, "tool.finished", { call_id: "c", ok: true, data: { returncode: 0 } });
+  state = emit(state, "turn.failed", { status: "interrupted", error: "Wright stopped before this run finished" });
+  const suggest = vi.fn();
+  const { container } = render(<Timeline state={state} onSuggest={suggest} />);
+  expect(screen.getAllByText("This turn was interrupted when Wright stopped.")).toHaveLength(1);
+  expect(container.textContent).not.toContain("failed");
+  expect(container.textContent).not.toContain("before this run finished");
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(suggest).toHaveBeenCalledWith("Continue");
 });

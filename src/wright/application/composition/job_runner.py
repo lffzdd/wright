@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from copy import copy
 from dataclasses import dataclass, replace
 from typing import Any
 
 from wright.application.permission.workflow import AuthorizationWorkflow
 
+from ...common.errors import error_display
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.scheduling import RunExecution
@@ -26,6 +26,7 @@ from ...domain.model.llm.model_errors import resolve_transport
 from ...domain.model.scheduling import JobRun
 from ...domain.model.session import Session
 from ...domain.model.tool_definition import Tool
+from ...infrastructure.storage.project_instructions import ProjectInstructions
 from ..agent import (
     Agent,
     AgentBackgroundRuntime,
@@ -44,11 +45,14 @@ from ..execution.identity import bind_identity
 from ..execution.roles import tools_for_role
 from ..execution.services import RuntimeServices
 from ..memory.egress import EgressGuard, LazyEgressGuard
+from ..models.selection import client_for_model
 from ..scheduling.scheduler import JobScheduler
 from ..session_runtime.live_resources import RuntimeResources
 from ..session_runtime.publisher import open_session_events
 from ..tool_execution.capabilities import assemble_tool_capabilities
+from .auto_review import auto_reviewer
 from .memory_assembly import assemble_memory_service
+from .stores import run_conversations
 
 logger = get_logger(__name__)
 
@@ -143,6 +147,9 @@ class _RunJournal:
             event_key=event_key,
         )
 
+# How many finished runs of a project can still be opened; one that was opened is a session like any other.
+RUN_CONVERSATIONS_KEPT = 200
+
 # Isolated workers start at depth=1 and may spawn one leaf helper.
 DURABLE_MAX_DEPTH = 2
 
@@ -174,7 +181,8 @@ def _user_prompt_for_run(scheduler: JobScheduler, run_id: str) -> str:
     prompt = str(task.get("prompt") or task.get("name") or "durable task").strip()
     trigger_type = str(task.get("trigger_type") or "")
     trigger_payload = task.get("trigger_payload") or {}
-    if trigger_type in {"once", "interval"} and not trigger_payload:
+    # That its time came, or that a person started it, says nothing about the work.
+    if trigger_type in {"once", "interval", "cron"} and int(task.get("attempt") or 0) <= 1:
         return prompt
     meta = json.dumps(
         {
@@ -200,6 +208,7 @@ def _commit_job_run(
     final_answer: str | None,
     task_status: str,
     error: str,
+    failure: tuple[str, dict[str, str]] = ("", {}),
 ) -> JobRun:
     current = execution.get_run(run_id)
     if current.terminal:
@@ -225,8 +234,21 @@ def _commit_job_run(
         steps_used=session.step_count,
         result=finished.result if finished.terminal else "",
         error=finished.error,
+        error_code=failure[0] if finished.status == "failed" else "",
+        error_params=failure[1] if finished.status == "failed" else {},
     )
     return finished
+
+
+def _keep_conversation(session: Session, name: str, error: str) -> None:
+    """Save what the run did, so that it can be opened. The run counts as it ended even if this fails."""
+    try:
+        session.mark_failed(error)  # does nothing to a run that has ended
+        store = run_conversations(session.project_root or session.workspace_dir)
+        store.save(session.as_conversation(name))
+        store.keep_newest(RUN_CONVERSATIONS_KEPT)
+    except Exception:
+        logger.warning("could not keep the conversation of run %s", session.session_id, exc_info=True)
 
 
 def launch_job_run(
@@ -276,19 +298,12 @@ def launch_job_run(
     # host-shared client when a task selected a model: concurrent durable runs
     # must retain their own selection.  Retargeting a copy gives it its own
     # SDK client when the model belongs to another provider.
-    run_llm = copy(llm)
-    configured_model = run.run_config.get("model")
-    if configured_model:
-        retarget = getattr(run_llm, "retarget", None)
-        try:
-            if callable(retarget):
-                retarget(str(configured_model))
-            else:
-                run_llm.model = str(configured_model)
-        except ValueError as exc:
-            scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
-            release_directory()
-            return None
+    try:
+        run_llm = client_for_model(llm, str(run.run_config.get("model") or ""))
+    except ValueError as exc:
+        scheduler.finish_run(run_id, status="failed", error=f"model unavailable: {exc}")
+        release_directory()
+        return None
     configured_transport = run.run_config.get("transport")
     if configured_transport:
         route = getattr(run_llm, "route", None)
@@ -358,9 +373,18 @@ def launch_job_run(
         workspace_dir=(root_session.workspace_dir if root_session is not None else workspace_dir),
         max_steps=record.step_budget,
         execution_mode=inherited_mode,
+        session_id=run_id,
     )
     child_session.project_root = root_session.project_root if root_session is not None else workspace_dir
+    # Whoever continues the conversation goes on with the model that had it.
+    child_session.model_name = getattr(run_llm, "model", None)
+    child_session.llm_transport = getattr(run_llm, "transport_name", None)
     child_session.authorization.bind_parent(root_session.authorization if root_session is not None else None)
+    # Nobody is there to ask. In auto mode the reviewer alone decides, and what
+    # it would leave to the user does not run.
+    permission_workflow.reviewer = auto_reviewer(
+        lambda: child_session, run_llm, project_root=child_session.project_root, scheduled=True,
+    )
     child_session.control_plane = control
     child_session.agent_task_id = record.id
     child_session.agent_root_turn_id = root_turn_id
@@ -394,12 +418,15 @@ def launch_job_run(
         bind_identity(child_session),
         allow_background=False,
     )
+    read_instructions = ProjectInstructions()
+    instructions = read_instructions(child_session.workspace_dir)
     child_assembly = assemble_tool_capabilities(
         child_session,
         None,
         RuntimeResources(child_session.session_id, commands=durable_commands),
         execution_journal_factory=child_journal_factory,
         permissions=permission_service,
+        read_instructions=read_instructions,
     )
     # Unattended runs get the same egress check. With no one to ask, a hit
     # skips that call; the deterministic layers run, the model judge does not.
@@ -408,12 +435,14 @@ def launch_job_run(
         egress_guard=LazyEgressGuard(lambda: EgressGuard(assemble_memory_service())),
     )
     durable_profile = AgentProfile(
-        "durable", frozenset(tool.name for tool in child_tools),
+        "durable",
         max_steps=record.step_budget,
         allow_delegation=max_depth > 1,
     )
     durable_prepared = prepare_model_tools(child_session, child_tools, durable_profile)
-    ensure_system_prompt(child_session, durable_prepared, None)
+    ensure_system_prompt(
+        child_session, durable_prepared, None, project_instructions=instructions, permissions=child_assembly.permissions,
+    )
     child_events = open_session_events(child_session)
     child_components = assemble_agent_components(
         session_state=child_session,
@@ -439,6 +468,8 @@ def launch_job_run(
         services=None,
         execution_journal=root_journal,
         execution_journal_factory=child_journal_factory,
+        project_instructions=instructions,
+        read_instructions=read_instructions,
     )
     user_prompt = _user_prompt_for_run(scheduler, run_id)
 
@@ -446,6 +477,7 @@ def launch_job_run(
         final_answer: str | None = None
         task_status = "failed"
         error = ""
+        failure: tuple[str, dict[str, str]] = ("", {})
         token = None
         if directory_lease is not None and directory_coordinator is not None:
             token = bind_directory_work(directory_coordinator, directory_lease)
@@ -469,6 +501,7 @@ def launch_job_run(
                     "autonomous Agent ended with session status="
                     f"{child_session.current_run_status()}"
                 )
+                failure = child_session.run_failure()
             else:
                 task_status, error = "completed", ""
         except Exception as exc:
@@ -477,11 +510,14 @@ def launch_job_run(
                 "failed",
                 f"{type(exc).__name__}: {exc}",
             )
+            failure = error_display(exc)
         finally:
             if token is not None:
                 reset_directory_work(token)
             release_directory()
             durable_commands.close()
+            # Before the run counts as finished, so whoever sees that can open it.
+            _keep_conversation(child_session, run.job_name, error)
             finished = _commit_job_run(
                 scheduler=scheduler,
                 execution=execution,
@@ -492,6 +528,7 @@ def launch_job_run(
                 final_answer=final_answer,
                 task_status=task_status,
                 error=error,
+                failure=failure,
             )
             try:
                 root_journal.record_event(

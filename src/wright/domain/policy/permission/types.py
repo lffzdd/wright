@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from ...gateway.execution import ExecutionPath
+from ...model.publication import Publication
 from ...model.tool import (  # noqa: F401
     AccessTarget,
     PermissionOperation,
@@ -19,6 +20,14 @@ from .settings import PermissionRule
 PermissionDecision = Literal["allow", "deny", "ask"]
 
 
+class CallWouldFail(Exception):
+    """The call cannot succeed as it is, so nobody is asked to allow it."""
+
+    def __init__(self, result: ToolResult) -> None:
+        super().__init__(result.err)
+        self.result = result
+
+
 @dataclass(frozen=True)
 class PermissionSubject:
     """The narrow tool contract required by permission resolution."""
@@ -28,6 +37,16 @@ class PermissionSubject:
     describe_access: Callable[[dict], ToolAccess]
     validate: Callable[[dict], ToolResult | None]
     approval_details: Callable[[dict, str], dict] | None = None
+    publication: Publication | None = None
+    # A hook that judged this call: "allow" or "ask", and why.
+    hook_answer: tuple[str, str] = ("", "")
+    user_links: Callable[[], tuple[str, ...]] = tuple
+    # Ports of this computer that the session's running commands serve.
+    served_ports: Callable[[], frozenset[int]] = frozenset
+    # Whether a sandboxed command can connect to every server on this computer.
+    commands_reach_local_servers: Callable[[], bool] = lambda: False
+    # The diff of a file edit, from its arguments and the resolved path, or why it would fail.
+    proposed_change: Callable[[dict, ExecutionPath], dict | ToolResult] | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +98,20 @@ class InvocationGrant:
     # Deny rules that also bind resources this invocation reaches on its own.
     denied_rules: tuple[PermissionRule, ...] = ()
     origin: str = ""
+    # The project the origin belongs to; another folder for a session in its own worktree.
+    project: str = ""
+    # The one push or pull request this grant allows, exactly as approved.
+    publication: Publication | None = None
+    # The session's temporary folder, which commands get as TMPDIR.
+    temporary: str = ""
+    # Files authorized by name; see ``AccessScope.files``.
+    shell_files: tuple[ExecutionPath, ...] = ()
+    # File tools may read outside ``shell_readable`` whatever a sandboxed command can read there.
+    open_read: bool = False
+    # Ports of this computer the command may listen on.
+    listen_ports: tuple[int, ...] = ()
+    # Ports that commands of this session already serve on; this one may connect to them.
+    reachable_ports: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,9 +145,12 @@ class PermissionChoice:
     resource_kind: str = "invocation"
     operations: tuple[str, ...] = ()
     resource: Mapping[str, object] = field(default_factory=dict)
+    # The folder is the project itself, so interfaces can say that instead of a path.
+    whole_project: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
+            **({"whole_project": True} if self.whole_project else {}),
             "id": self.id,
             "label": self.label,
             "scope": self.scope,
@@ -155,6 +191,12 @@ class PermissionPrompt:
     risk_level: Literal["review", "elevated"] = "review"
     sandbox_readable: tuple[str, ...] = ()
     sandbox_writable: tuple[str, ...] = ()
+    # Everything but credentials can be read, not only ``sandbox_readable``.
+    sandbox_reads_openly: bool = False
+    # A push or pull request in structured form; ``preview`` has the same as text.
+    publication: Mapping[str, object] | None = None
+    # What a file edit changes: ``diff``, ``additions``, ``deletions``, ``diff_truncated``.
+    change: Mapping[str, object] | None = None
 
     def to_dict(self) -> dict[str, object]:
         payload = {
@@ -179,7 +221,12 @@ class PermissionPrompt:
             "risk_level": self.risk_level,
             "sandbox_readable": list(self.sandbox_readable),
             "sandbox_writable": list(self.sandbox_writable),
+            "sandbox_reads_openly": self.sandbox_reads_openly,
         }
+        if self.publication is not None:
+            payload["publication"] = dict(self.publication)
+        if self.change is not None:
+            payload["change"] = dict(self.change)
         if self.reason_code:
             payload["reason_code"] = self.reason_code
             payload["reason_params"] = dict(self.reason_params)
@@ -219,6 +266,8 @@ class PermissionResolution:
     prompt: PermissionPrompt | None = None
     reason_code: str = ""
     reason_params: tuple[tuple[str, str], ...] = ()
+    # What the reviewer of ``auto`` said about this call, when it was asked.
+    review: Mapping[str, object] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "final_arguments", MappingProxyType(dict(self.final_arguments)))

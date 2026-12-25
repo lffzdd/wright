@@ -1,5 +1,6 @@
 import os
 import re
+import signal
 import sys
 import time
 
@@ -56,6 +57,25 @@ def test_runs_commands_in_the_project_and_ctrl_c_stops_the_foreground_job(tmp_pa
     assert time.monotonic() - started < 3
     assert terminal.exit_code() is not None
     terminal.close()
+
+
+def test_ctrl_c_works_when_wright_itself_ignores_interrupts(tmp_path, plain_shell):
+    # A shell script's `wright &` starts it that way, and an ignored signal is inherited.
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        terminal = PtyTerminalLauncher().spawn(tmp_path, 80, 24)
+    finally:
+        signal.signal(signal.SIGINT, before)
+    try:
+        terminal.write(b"echo ready-$((40+2))\r")
+        _read_until(terminal, b"ready-42")
+        terminal.write(b"sleep 30\r")
+        time.sleep(0.5)
+        terminal.write(b"\x03")
+        terminal.write(b"printf '\\nafter-%s\\n' interrupt\r")
+        _read_until(terminal, b"\nafter-interrupt")
+    finally:
+        terminal.close()
 
 
 def test_exit_ends_the_output(tmp_path, plain_shell):

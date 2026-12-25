@@ -31,6 +31,7 @@ dependencies = [
     "python-multipart>=0.0.20",
     "anthropic>=1",
     "pyjwt[crypto]>=2.8",
+    "pypdfium2>=5",
 ]
 
 [project.scripts]
@@ -39,6 +40,10 @@ wright = "wright.main:main"
 [project.urls]
 Homepage = "https://github.com/lffzdd/wright"
 Repository = "https://github.com/lffzdd/wright"
+
+[project.optional-dependencies]
+# Lets the agent open and check pages of the project it works on.
+browser = ["playwright>=1.64"]
 
 [dependency-groups]
 dev = [

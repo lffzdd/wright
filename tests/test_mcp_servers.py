@@ -16,7 +16,9 @@ from wright.domain.model.session import Session, SessionAuthorization
 from wright.domain.model.tool import ToolResult
 from wright.domain.model.tool_definition import Tool
 from wright.domain.model.tool_runtime import ToolRuntime
-from wright.infrastructure.tools.mcp_client import _failed_status
+from wright.infrastructure.tools.mcp_client import McpServerConfig
+from wright.infrastructure.tools.mcp_connection import describe_failure
+from wright.infrastructure.tools.mcp_stdio import ServerOutput
 from wright.interfaces.interaction import InteractionBroker
 
 SERVERS = [
@@ -50,10 +52,10 @@ def test_tool_names_map_to_their_server():
 
 
 def test_failed_connections_say_whether_signing_in_again_would_help():
-    assert _failed_status(RuntimeError("401 Unauthorized"))["status"] == "auth_required"
-    failed = _failed_status(FileNotFoundError("npx"))
-    assert failed["status"] == "failed"
-    assert failed["error"] == "FileNotFoundError: npx"
+    config, output = McpServerConfig("s", transport="http", url="https://h/mcp"), ServerOutput()
+    assert describe_failure(RuntimeError("401 Unauthorized"), config, output)[0] == "auth_required"
+    # A port or a count that contains the digits is not an answer about credentials.
+    assert describe_failure(RuntimeError("port 14010 is closed"), config, output)[0] == "protocol"
 
 
 def test_server_rows_count_tools_and_only_the_schemas_the_next_request_sends():

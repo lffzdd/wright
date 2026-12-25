@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import socket
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.domain.gateway.runtime_types import ExecutionPath
 from wright.domain.policy.permission.types import InvocationGrant, InvocationIdentity
 from wright.infrastructure.runtime import sandbox, sandbox_profile
@@ -51,9 +53,8 @@ def test_macos_probe_runs_real_profile_with_temporary_authority(monkeypatch):
     assert "/usr/bin/true" not in arguments[7]
     assert observed["command"].startswith("/usr/bin/true\n")
     assert '(deny default)' in arguments[2]
-    assert '(allow file-read-data (literal "/"))' in arguments[2]
-    assert '(subpath "/")' not in arguments[2]
-    assert '(allow file-read*)' not in arguments[2]
+    assert '(allow file-read*)' in arguments[2]
+    assert '(allow file-write*)' not in arguments[2]
     assert '(allow network*)' not in arguments[2]
     grant = observed["grant"]
     assert grant.shell_readable == grant.shell_writable == (grant.cwd,)
@@ -61,6 +62,7 @@ def test_macos_probe_runs_real_profile_with_temporary_authority(monkeypatch):
     assert not observed["scratch"].exists()
 
 
+@posix_only
 def test_macos_profile_resolves_runtime_and_scratch_without_retargeting_grants(tmp_path, monkeypatch):
     monkeypatch.setattr(sandbox, "_provider", lambda: "/usr/bin/sandbox-exec")
     roots = {}
@@ -93,12 +95,11 @@ def test_macos_profile_resolves_runtime_and_scratch_without_retargeting_grants(t
         alias, target = roots[name]
         assert str(alias) not in profile
         assert str(target) in profile
-    assert f'(allow file-read* (subpath {json.dumps(str(roots["runtime"][1]))}))' in profile
     assert f'(deny file-write* (subpath {json.dumps(str(roots["runtime"][1]))}))' in profile
     assert str(unapproved) not in profile
-    assert f'(allow file-read* file-write* (subpath {json.dumps(str(workspace_alias))}))' in profile
+    assert f'(allow {sandbox._READ} file-write* (subpath {json.dumps(str(workspace_alias))}))' in profile
     assert f'(deny file-write* (subpath {json.dumps(str(roots["readonly"][0]))}))' in profile
-    assert f'(deny file-read* file-write* (subpath {json.dumps(str(workspace_alias / "secret"))}))' in profile
+    assert f'(deny {sandbox._READ} file-write* (subpath {json.dumps(str(workspace_alias / "secret"))}))' in profile
 
 
 def test_runtime_roots_cover_homebrew_libraries_but_not_its_state(tmp_path, monkeypatch):
@@ -172,7 +173,7 @@ def test_macos_startup_allowance_preserves_file_and_network_denials(tmp_path):
                             frozenset({"shell"}), shell_readable=(path(workspace),),
                             shell_writable=(path(workspace),), blocked_paths=(path(protected),))
     cwd_file = scratch / "cwd"
-    process = sandbox.launch("/usr/bin/true", grant, scratch, cwd_file)
+    process, _ = sandbox.launch("/usr/bin/true", grant, scratch, cwd_file)
     stdout, _ = process.communicate(timeout=10)
     assert process.returncode == 0, stdout
     assert cwd_file.read_text().strip() == str(workspace.resolve())
@@ -202,7 +203,7 @@ for name, operation in [
 print(json.dumps(results))
 """)
     interpreter = str(Path(getattr(sys, "_base_executable", sys.executable)).resolve())
-    process = sandbox.launch(shlex.join([interpreter, str(script)]), grant, scratch, cwd_file)
+    process, _ = sandbox.launch(shlex.join([interpreter, str(script)]), grant, scratch, cwd_file)
     try:
         stdout, _ = process.communicate(timeout=10)
     finally:
@@ -210,11 +211,11 @@ print(json.dumps(results))
     assert process.returncode == 0, stdout
     assert json.loads(stdout) == {
         "root_directory": True,
-        "outside_read": False,
+        "outside_read": True,
         "outside_write": False,
         "protected_read": False,
         "protected_write": False,
-        "system_child_read": False,
+        "system_child_read": True,
         "network_connection": False,
     }
     assert outside.read_text() == "outside"
@@ -224,6 +225,7 @@ print(json.dumps(results))
 
 @pytest.mark.native_sandbox
 @pytest.mark.skipif(sys.platform != "darwin", reason="Seatbelt integration requires macOS")
+@pytest.mark.usefixtures("asks_first")
 @pytest.mark.parametrize("choice", ["allow_once", "allow_session_rule", "allow_once_network"])
 def test_macos_approved_dispatch_starts_real_shell(tmp_path, monkeypatch, choice):
     import os
@@ -280,3 +282,33 @@ def test_macos_approved_dispatch_starts_real_shell(tmp_path, monkeypatch, choice
     finally:
         broker.close()
         commands.close()
+
+
+@posix_only
+@pytest.mark.parametrize(("arguments", "passed"), [
+    (["test", "--filter", "a b"], "test|--disable-sandbox|--filter|a b|"),
+    (["package", "describe"], "package|--disable-sandbox|describe|"),
+    (["--version"], "--version|"),
+    (["script.swift", "build"], "script.swift|build|"),
+])
+def test_swift_leaves_its_own_sandbox_out(tmp_path, monkeypatch, arguments, passed):
+    """macOS refuses a sandbox inside a sandbox, so SwiftPM could build nothing."""
+    installed = tmp_path / "tool chain"
+    installed.mkdir()
+    (installed / "swift").write_text("#!/bin/sh\nprintf '%s|' \"$@\"\n")
+    (installed / "swift").chmod(0o755)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("PATH", f"{installed}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    env = sandbox._sandbox_environment(tmp_path)
+    found = shutil.which("swift", path=env["PATH"])
+    assert found != str(installed / "swift")
+    assert subprocess.run([found, *arguments], env=env, capture_output=True, text=True).stdout == passed
+
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    missing = subprocess.run([found, "build"], env=sandbox._sandbox_environment(tmp_path), capture_output=True, text=True)
+    assert (missing.returncode, missing.stderr) == (127, "swift: command not found\n")
+
+
+def test_plots_are_drawn_without_a_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert sandbox._sandbox_environment(tmp_path)["MPLBACKEND"] == "Agg"

@@ -34,7 +34,20 @@
   border: 1px solid var(--border-subtle); border-radius: 16px 16px 5px 16px;
 }
 .msg-row.user-msg .msg-card-head { display: none; }
-.msg-row.user-msg .msg-body { overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--message-font-size, var(--text-md)); line-height: 1.6; }
+.msg-row.user-msg .msg-body { overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--message-font-size, var(--text-md)); line-height: var(--leading-body); }
+.msg-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-fold {
+  display: block; margin: 2px 0; padding: 0; border: 0; background: none;
+  color: var(--text-muted); font-size: var(--text-sm); cursor: pointer;
+}
+.msg-fold:hover { color: var(--text-primary); }
+.msg-body + .msg-files { margin-top: 8px; }
+.msg-files > span {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 240px; padding: 2px 8px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--bg-sub); font: 12px var(--font-mono);
+}
+.msg-files > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-files svg { flex: none; }
 .msg-row.assistant-msg .msg-body .markdown-body > :last-child > :last-child,
 .msg-row.assistant-msg .msg-body .markdown-body > p:last-child { margin-bottom: 0; }
 .msg-row:hover .msg-actions, .msg-actions:focus-within { opacity: 1; }
@@ -55,8 +68,9 @@
 .msg-body { margin: 0; }
 .msg-body .markdown-body { font-size: inherit; line-height: inherit; }
 .msg-body .markdown-body p, .msg-body .markdown-body ul, .msg-body .markdown-body ol { margin-bottom: 12px; }
-.msg-body .markdown-body li + li { margin-top: 3px; }
-.timeline .msg-body { font-size: var(--message-font-size, 14px); line-height: 1.6; }
+/* Wider than the gap between wrapped lines, so items stay apart. */
+:is(.msg-body, .subagent-body, .subagent-detail) .markdown-body li + li { margin-top: 6px; }
+.timeline .msg-body { font-size: var(--message-font-size, 14px); line-height: var(--leading-body); }
 .timeline .msg-body p { margin: 0 0 10px; }
 /* Message actions stay out of the way until the message is hovered or focused. */
 .msg-actions { display: flex; gap: 2px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }

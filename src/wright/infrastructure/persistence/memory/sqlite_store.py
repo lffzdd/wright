@@ -69,6 +69,13 @@ CREATE TABLE IF NOT EXISTS commitments (
     due TEXT NOT NULL DEFAULT '',
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS commitment_reminders (
+    commitment_id TEXT NOT NULL REFERENCES commitments(id) ON DELETE CASCADE,
+    due TEXT NOT NULL,
+    token TEXT UNIQUE,
+    lease_until REAL,
+    PRIMARY KEY(commitment_id, due)
+);
 CREATE TABLE IF NOT EXISTS changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,
@@ -118,6 +125,8 @@ class SqliteMemoryStore(IMemoryStore):
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=10000")
             self._conn.execute("PRAGMA foreign_keys=ON")
+            # A deleted row is zeroed, not left in a free page for anyone with the file.
+            self._conn.execute("PRAGMA secure_delete=ON")
             # executescript commits on its own, so it runs outside transaction().
             # Every statement in the schema is idempotent.
             self._conn.executescript(_SCHEMA)
@@ -140,6 +149,21 @@ class SqliteMemoryStore(IMemoryStore):
             self._conn.executescript(_BACKFILL_CHANGE_SCOPE)
         else:
             self._conn.execute("CREATE INDEX IF NOT EXISTS changes_by_scope ON changes(scope, id)")
+
+    def erase_residue(self) -> bool:
+        """Old page images stay in the write-ahead log until a checkpoint empties it."""
+        with self._lock:
+            if self._conn.in_transaction:
+                return False
+            # Never wait on a reader here; the caller retries after a later write.
+            self._conn.execute("PRAGMA busy_timeout=0")
+            try:
+                busy, _, _ = self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            except sqlite3.OperationalError:
+                busy = 1
+            finally:
+                self._conn.execute("PRAGMA busy_timeout=10000")
+            return not busy
 
     def close(self) -> None:
         with self._lock:
@@ -372,6 +396,36 @@ class SqliteMemoryStore(IMemoryStore):
     def delete_commitment(self, commitment_id: str) -> bool:
         return self._execute("DELETE FROM commitments WHERE id = ?", (commitment_id,)).rowcount > 0
 
+    def pending_reminders(self, space_ids: Sequence[str], now: float) -> list[Commitment]:
+        if not space_ids:
+            return []
+        rows = self._execute(
+            "SELECT c.body FROM commitments c LEFT JOIN commitment_reminders r "
+            "ON r.commitment_id = c.id AND r.due = c.due "
+            "WHERE c.status = 'open' AND c.due <> '' "
+            f"AND c.space_id IN ({', '.join('?' for _ in space_ids)}) "
+            "AND (r.commitment_id IS NULL OR r.lease_until <= ?) ORDER BY c.due, c.id",
+            (*space_ids, now),
+        ).fetchall()
+        return [Commitment.from_dict(json.loads(row["body"])) for row in rows]
+
+    def claim_reminder(self, item: Commitment, token: str, now: float, until: float) -> bool:
+        # NULL lease means already delivered. No content is copied into the receipt.
+        return self._execute(
+            "INSERT INTO commitment_reminders(commitment_id, due, token, lease_until) "
+            "SELECT id, due, ?, ? FROM commitments WHERE id = ? AND space_id = ? "
+            "AND status = 'open' AND due = ? "
+            "ON CONFLICT(commitment_id, due) DO UPDATE SET "
+            "token = excluded.token, lease_until = excluded.lease_until WHERE lease_until <= ?",
+            (token, until, item.id, item.space_id, item.due, now),
+        ).rowcount == 1
+
+    def finish_reminder(self, token: str, *, delivered: bool) -> None:
+        if delivered:
+            self._execute("UPDATE commitment_reminders SET token = NULL, lease_until = NULL WHERE token = ?", (token,))
+        else:
+            self._execute("DELETE FROM commitment_reminders WHERE token = ?", (token,))
+
     # change log --------------------------------------------------------
 
     def append_change(
@@ -416,7 +470,7 @@ class SqliteMemoryStore(IMemoryStore):
         return [_change(row) for row in self._execute(sql, params).fetchall()]
 
     def scrub_changes(self, target_id: str) -> None:
-        self._execute("UPDATE changes SET before = NULL, after = NULL WHERE target_id = ?", (target_id,))
+        self._execute("UPDATE changes SET before = NULL, after = NULL, note = '' WHERE target_id = ?", (target_id,))
 
     def get_change(self, change_id: int) -> ChangeRecord | None:
         row = self._execute("SELECT * FROM changes WHERE id = ?", (change_id,)).fetchone()

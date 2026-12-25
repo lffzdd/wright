@@ -59,7 +59,8 @@ export function ShellView({ shell, active, input, onEnded, onBusy }: {
         cursorBlink: true, fontSize: 12, lineHeight: 1.25, scrollback: 5000,
         // Prompt themes draw icons from Nerd Fonts; use one when the system has it.
         fontFamily: `${cssVar("--font-mono")}, "Symbols Nerd Font Mono", "MesloLGS NF", "MesloLGS Nerd Font"`,
-        theme: shellTheme(), allowProposedApi: false,
+        // Programs pick colours for a dark window; yellow on the light theme could not be read.
+        theme: shellTheme(), minimumContrastRatio: 4.5, allowProposedApi: false,
       });
       const fit = new FitAddon();
       term.loadAddon(fit);

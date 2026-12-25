@@ -3,7 +3,8 @@
 This reads and edits the files only; whether a server connects is shown per
 session. Values of ``env`` and ``headers`` often hold tokens, so they are
 never returned: the page sees their names, and an edit that leaves a value
-out keeps the stored one.
+out keeps the stored one. Credentials inside ``args`` or ``url`` are masked,
+and the mask sent back stands for the stored value.
 """
 
 from __future__ import annotations
@@ -12,10 +13,18 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain.gateway.mcp_config import McpConfigStore, McpScope
+from ...domain.gateway.mcp_config import McpConfigStore, McpScope, McpTrust
+from ...domain.model.mcp import (
+    MCP_TRANSPORTS,
+    REDACTED,
+    mask_mcp_args,
+    mask_mcp_url,
+    mcp_entry_problem,
+    mcp_entry_summary,
+    mcp_transport,
+)
 
 _NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
-_TRANSPORTS = ("stdio", "http", "sse")
 
 
 class McpConfigError(ValueError):
@@ -23,13 +32,29 @@ class McpConfigError(ValueError):
 
 
 class McpConfigService:
-    def __init__(self, store: McpConfigStore, *, project_trusted: bool) -> None:
+    def __init__(self, store: McpConfigStore, *, project_trusted: bool, trust: McpTrust | None = None) -> None:
         self.store = store
+        # Every project's servers may start, without an answer for each.
         self.project_trusted = project_trusted
+        self._trust = trust
+
+    def approval(self, name: str, entry: object) -> str:
+        """``approved``, ``rejected`` or, when nobody was asked about this entry, ``unasked``."""
+        answer = self._trust.answer(name, entry) if self._trust is not None else None
+        if answer is None:
+            return "approved" if self.project_trusted else "unasked"
+        return "approved" if answer else "rejected"
+
+    def decide(self, name: str, approved: bool) -> dict[str, Any]:
+        """Approve a server of the project as it is now, or refuse it."""
+        entry = self._servers("project").get(name)
+        if entry is None or self._trust is None:
+            raise McpConfigError(f"No project server named {name}")
+        self._trust.decide(name, entry, approved)
+        return self.describe()
 
     def describe(self) -> dict[str, Any]:
         layers: dict[str, Any] = {}
-        names: dict[str, set[str]] = {}
         for scope in ("user", "project"):
             path = self.store.path(scope)
             if path is None:
@@ -39,18 +64,21 @@ class McpConfigService:
                 error = None
             except ValueError as exc:
                 servers, error = {}, str(exc)
-            names[scope] = set(servers)
             layers[scope] = {"path": str(path), "error": error, "servers": servers}
+        approvals = {name: self.approval(name, entry) for name, entry in layers.get("project", {}).get("servers", {}).items()}
         rows = []
         for scope, layer in layers.items():
             for name, entry in layer["servers"].items():
+                approval = approvals[name] if scope == "project" else "approved"
                 rows.append({
                     **_public(entry),
                     "name": name,
                     "scope": scope,
-                    # A trusted project server of the same name replaces the user one.
-                    "shadowed": scope == "user" and self.project_trusted and name in names.get("project", set()),
-                    "active": scope == "user" or self.project_trusted,
+                    "file": str(self.store.file_of(scope, name) or layer["path"]),
+                    "approval": approval,
+                    # An approved project server of the same name replaces the user one.
+                    "shadowed": scope == "user" and approvals.get(name) == "approved",
+                    "active": approval == "approved",
                 })
         return {
             "project_trusted": self.project_trusted,
@@ -68,9 +96,15 @@ class McpConfigService:
         if previous and previous != name and name in stored:
             raise McpConfigError(f"A server named {name} already exists")
         entry = _entry(form, old)
+        # What the user writes here is approved, but editing an entry they were not asked about is no answer.
+        approve = scope == "project" and (not old or self.approval(old_name, stored.get(old_name)) == "approved")
         self.store.write_server(scope, name, entry)
         if previous and previous != name:
             self.store.write_server(scope, previous, None)
+        if approve and self._trust is not None:
+            self._trust.decide(name, entry, True)
+            if previous and previous != name:
+                self._trust.decide(previous, None, None)
         return self.describe()
 
     def set_enabled(self, scope: McpScope, name: str, enabled: bool) -> dict[str, Any]:
@@ -92,6 +126,8 @@ class McpConfigService:
         if name not in self._servers(scope):
             raise McpConfigError(f"No {scope} server named {name}")
         self.store.write_server(scope, name, None)
+        if scope == "project" and self._trust is not None:
+            self._trust.decide(name, None, None)
         return self.describe()
 
     def _servers(self, scope: McpScope) -> Mapping[str, Any]:
@@ -107,43 +143,28 @@ class McpConfigService:
             raise McpConfigError("No project is open")
 
 
-def _transport(entry: Mapping[str, Any]) -> str:
-    kind = entry.get("type")
-    if kind == "streamable-http":
-        return "http"
-    if kind in _TRANSPORTS:
-        return str(kind)
-    return "stdio" if entry.get("command") else "http" if entry.get("url") else "unknown"
-
-
 def _public(entry: object) -> dict[str, Any]:
     if not isinstance(entry, Mapping):
-        return {"transport": "unknown", "enabled": True, "problem": "The entry is not an object"}
-    transport = _transport(entry)
+        return {"transport": "unknown", "enabled": True, "problem": mcp_entry_problem(entry)}
+    transport = mcp_transport(entry)
     env = entry.get("env") if isinstance(entry.get("env"), Mapping) else {}
     headers = entry.get("headers") if isinstance(entry.get("headers"), Mapping) else {}
-    problem = None
-    if transport == "stdio" and not entry.get("command"):
-        problem = "stdio needs a command"
-    elif transport in {"http", "sse"} and not entry.get("url"):
-        problem = f"{transport} needs a url"
-    elif transport == "unknown":
-        problem = "Set a command or a url"
     return {
         "transport": transport,
         "command": str(entry.get("command") or ""),
-        "args": [str(item) for item in entry.get("args") or []] if isinstance(entry.get("args"), list) else [],
-        "url": str(entry.get("url") or ""),
+        "args": mask_mcp_args([str(item) for item in entry.get("args") or []]) if isinstance(entry.get("args"), list) else [],
+        "url": mask_mcp_url(str(entry.get("url") or "")),
         "env": sorted(str(key) for key in env),
         "headers": sorted(str(key) for key in headers),
         "enabled": entry.get("enabled") is not False,
-        "problem": problem,
+        "problem": mcp_entry_problem(entry),
+        "summary": "" if mcp_entry_problem(entry) else mcp_entry_summary(entry),
     }
 
 
 def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
     transport = form.get("transport")
-    if transport not in _TRANSPORTS:
+    if transport not in MCP_TRANSPORTS:
         raise McpConfigError("Transport must be stdio, http or sse")
     entry: dict[str, Any] = {}
     if transport == "stdio":
@@ -155,14 +176,16 @@ def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
             raise McpConfigError("args must be a list of strings")
         entry.update(type="stdio", command=command)
         if args:
-            entry["args"] = list(args)
+            stored = old.get("args") if isinstance(old.get("args"), list) else []
+            entry["args"] = _unmask(args, mask_mcp_args([str(item) for item in stored]), stored)
         values = _merge(form.get("env"), old.get("env"), "env")
         if values:
             entry["env"] = values
     else:
         url = str(form.get("url") or "").strip()
-        if not re.match(r"^https?://\S+$", url):
+        if not re.match(r"^(https?://|\$\{)\S+$", url):
             raise McpConfigError("url must start with http:// or https://")
+        url = _unmask([url], [mask_mcp_url(str(old.get("url") or ""))], [old.get("url")])[0]
         entry.update(type=transport, url=url)
         values = _merge(form.get("headers"), old.get("headers"), "headers")
         if values:
@@ -174,7 +197,29 @@ def _entry(form: Mapping[str, Any], old: Mapping[str, Any]) -> dict[str, Any]:
         raise McpConfigError("enabled must be true or false")
     if enabled is False:
         entry["enabled"] = False
+    # The page does not show these; saving it must not drop what the file says.
+    for name in ("timeout", "startup_timeout"):
+        if form.get(name, old.get(name)) is not None:
+            entry[name] = form.get(name, old.get(name))
+    if problem := mcp_entry_problem(entry):
+        raise McpConfigError(problem)
     return entry
+
+
+def _unmask(given: list[str], shown: list[str], stored: list[Any]) -> list[str]:
+    """Put stored values back where the form still holds their mask."""
+    originals = dict(zip(shown, stored, strict=True))
+    result: list[str] = []
+    for index, item in enumerate(given):
+        if REDACTED not in item:
+            result.append(item)
+        elif shown[index:index + 1] == [item]:
+            result.append(str(stored[index]))
+        elif shown.count(item) == 1:
+            result.append(str(originals[item]))
+        else:
+            raise McpConfigError(f"Enter the hidden value again: {item}")
+    return result
 
 
 def _merge(given: object, stored: object, label: str) -> dict[str, str]:

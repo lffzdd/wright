@@ -15,7 +15,7 @@ html.light .diff-viewer {
 }
 @media (max-width: 1024px) {
   .inspector { position: fixed; top: 38px; bottom: 0; z-index: 25; }
-  .inspector, .inspector.is-closed { right: 0; width: min(var(--inspector-width, 440px), 92vw); flex-basis: auto; transform: translateX(105%); opacity: 1; }
+  .inspector, .inspector.is-closed { right: 0; width: min(max(var(--inspector-width, 440px), 420px), 92vw); flex-basis: auto; transform: translateX(105%); opacity: 1; }
 
 }
 /* The content keeps its full width while the panel narrows, so it slides
@@ -218,7 +218,7 @@ body.inspector-split-resizing { cursor: row-resize; user-select: none; }
 /* Body copy and empty states */
 .inspector-body .hint, .inspector-body .empty-small { font-size: var(--text-xs); line-height: 1.45; color: var(--text-muted); }
 
-.inspector .in-tabs .inspector-split-toggle.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.inspector .in-tabs :is(.inspector-split-toggle, .terminal-toggle).on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
 .inspector .in-empty, .inspector-body .empty-small { color: var(--text-3); font-size: 13px; text-align: center; padding: 56px 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; line-height: 1.5; }
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from difflib import unified_diff
 
+from ....core.text_lines import file_lines
+
 MAX_DIFF_BYTES = 64 * 1024
 _TRUNCATION_MARKER = "\\ Diff truncated (64 KiB display limit)\n"
 
@@ -14,8 +16,8 @@ def edit_diff(before: str, after: str, file: str) -> dict:
     truncated = False
     in_hunk = False
     for line in unified_diff(
-        before.splitlines(keepends=True),
-        after.splitlines(keepends=True),
+        file_lines(before),
+        file_lines(after),
         fromfile=f"a/{file}",
         tofile=f"b/{file}",
         n=3,

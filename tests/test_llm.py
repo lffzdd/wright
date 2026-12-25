@@ -9,7 +9,7 @@ from wright.application.agent.parse import TurnAbort, parse_turn
 from wright.application.composition.agent_factory import create_agent
 from wright.application.memory.llm_util import side_query
 from wright.domain.model.llm import ModelRequest
-from wright.domain.model.llm.events import ContentDone, UsageEvent
+from wright.domain.model.llm.events import ContentDone, ModelWaiting, UsageEvent
 from wright.domain.model.llm.wire import assistant_message
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolResult
@@ -52,6 +52,24 @@ def _responses_client(handler, *, stream):
         http_client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
     return llm
+
+
+@pytest.mark.parametrize(("model", "sent"), [
+    ("gpt-5.5", True), ("gpt-6-luna", True), ("gpt-6.2-sol", True), ("gpt-10", True), ("o3", True),
+    ("openai/gpt-6-luna", True), ("gpt-4.1", False), ("gpt-4o", False), ("gpt-oss-120b", False), ("deepseek-v4-pro", False),
+])
+def test_reasoning_effort_reaches_every_model_that_takes_it(model, sent):
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=_reply({"role": "assistant", "content": "ok"}))
+
+    llm = _client(handler, stream=False)
+    llm.model = model
+    llm.reasoning_effort = "medium"
+    list(llm([{"role": "user", "content": "hi"}]))
+    assert seen[0].get("reasoning_effort") == ("medium" if sent else None)
 
 
 def _reply(message, finish="stop"):
@@ -520,7 +538,7 @@ def test_responses_stream_maps_text_usage_and_tool_continuation_state():
         SimpleNamespace(type="response.completed", response=completed),
     ])))
 
-    events = list(llm([{"role": "user", "content": "hello"}]))
+    events = [event for event in llm([{"role": "user", "content": "hello"}]) if not isinstance(event, ModelWaiting)]
 
     assert events[0].piece == "checking"
     assert isinstance(events[1], UsageEvent)

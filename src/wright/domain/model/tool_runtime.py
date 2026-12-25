@@ -11,6 +11,7 @@ from ..gateway.tool_capabilities import ToolCapabilities
 from ..policy.permission.scope import AccessScope
 
 if TYPE_CHECKING:
+    from ..gateway.publisher import AuthorizedPublicationPort
     from ..gateway.runtime_protocols import (
         AuthorizedExecutionPort,
         AuthorizedNetworkPort,
@@ -19,6 +20,16 @@ if TYPE_CHECKING:
 
 class ToolCancelledError(RuntimeError):
     """工具观察到取消信号后主动退出。"""
+
+
+@dataclass(frozen=True)
+class LastRequest:
+    """What the model had in front of it when it made the calls that run now."""
+
+    # Calls whose results it could read in full, not folded away or summarized.
+    shown_calls: frozenset[str] = frozenset()
+    # About how many tokens each result may take so that all of this reply's fit; None when unknown.
+    result_tokens: int | None = None
 
 
 @dataclass
@@ -31,15 +42,19 @@ class ToolRuntime:
     # Bound per invocation; None when the tool did not request the capability.
     execution: AuthorizedExecutionPort | None = None
     network: AuthorizedNetworkPort | None = None
+    publication: AuthorizedPublicationPort | None = None
     access_scope: AccessScope | None = None
     lifecycle: Any = None
     scratch_lock: RLock = field(default_factory=RLock, repr=False)
     scratch: dict[str, Any] = field(default_factory=dict)
     emit_output: Callable[[str], None] | None = None
     emit_progress: Callable[[dict[str, Any]], None] | None = None
-    notify_background_done: Callable[[str], None] | None = None
     cancellation_check: Callable[[], bool] | None = None
     cancellation_reason: Callable[[], str] | None = None
+    # True while a message from the user waits to join this turn.
+    message_check: Callable[[], bool] | None = None
+    # None for callers without a model, such as tests: every earlier result counts as shown.
+    last_request: LastRequest | None = None
     allow_background_tasks: bool = True
     # Optional session change journal. Infrastructure calls it; it does not
     # import the application package.
@@ -47,6 +62,10 @@ class ToolRuntime:
 
     def is_cancelled(self) -> bool:
         return bool(self.cancellation_check and self.cancellation_check())
+
+    def user_message_waiting(self) -> bool:
+        """A tool that only waits should return, so the model reads the message now."""
+        return bool(self.message_check and self.message_check())
 
     def raise_if_cancelled(self) -> None:
         if self.is_cancelled():

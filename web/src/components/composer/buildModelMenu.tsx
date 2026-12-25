@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { groupModelRows, modelHint, modelRows, ProviderMark, rowMark } from "../models/modelGroups";
 import { catalogForRefs } from "../panels/settings/modelCatalog";
 import type { MenuEntry } from "../ui/Menu";
-import type { ModelOverview } from "../../types";
+import { REASONING_EFFORTS, type ModelOverview, type ReasoningEffort } from "../../types";
 import { visibleModels } from "./visibleModels";
 
 type Tr = (key: string) => string;
@@ -16,6 +16,7 @@ export function buildComposerModelMenu(
   tr: Tr,
   pick: (ref: string) => void,
   onManage?: () => void,
+  effort?: { current: ReasoningEffort; pick: (effort: ReasoningEffort) => void },
 ): MenuEntry[] {
   // The current model is shown even when it cannot be used now, but only offered models can be picked.
   const offered = new Set(models.map((id) => id.trim().toLowerCase()));
@@ -38,6 +39,16 @@ export function buildComposerModelMenu(
     }
   }
   if (!entries.length) entries.push({ section: tr("web.model_menu.empty") });
+  if (effort) {
+    entries.push({ section: tr("web.setting.llm.reasoning_effort") });
+    for (const value of REASONING_EFFORTS) {
+      entries.push({
+        label: tr(`web.setting.choice.llm.reasoning_effort.${value}`),
+        checked: value === effort.current,
+        onSelect: () => effort.pick(value),
+      });
+    }
+  }
   if (onManage) {
     entries.push("separator", {
       label: tr("web.settings.manage_models"),

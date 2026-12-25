@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "mode": "default",
+  "mode": "acceptEdits",
   "permissions": {
     "allow": [],
     "ask": [

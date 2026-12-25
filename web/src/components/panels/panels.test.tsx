@@ -199,13 +199,13 @@ describe("workspace panels", () => {
     expect(await screen.findByText("No skills.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New skill" }));
     fireEvent.click(screen.getByRole("button", { name: "Save skill" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Skill id and instructions are required.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Name, when to use it and instructions are required.");
   });
 
   it("hides the skill form until a workspace is selected", () => {
     render(<SkillsPage projectId={null} />);
     expect(screen.getByText("No project is selected.")).toBeTruthy();
-    expect(screen.queryByLabelText("Skill id")).toBeNull();
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
     expect(screen.queryByRole("button", { name: "New skill" })).toBeNull();
   });
 
@@ -217,12 +217,78 @@ describe("workspace panels", () => {
         { id: "j1", name: "Nightly check", prompt: "Run the test suite", status: "active", trigger: { type: "interval", every_seconds: 7200 } },
       ]) };
     }));
-    render(<SchedulesPage sessionId="s" projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     expect(await screen.findByText("Every 2 hours")).toBeTruthy();
     const toggle = screen.getByRole("switch", { name: "Run Nightly check" });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(toggle);
     await vi.waitFor(() => expect(calls.some((call) => call.startsWith("POST") && call.endsWith("/schedules/j1/pause"))).toBe(true));
+  });
+
+  it("keeps a trigger the form does not know when it saves", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : [
+        { id: "j1", name: "Watch", prompt: "Look", status: "active", trigger: { type: "file_change", path: "a.txt" } },
+      ]) };
+    }));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    await screen.findByText("Watch");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    expect(screen.queryByLabelText("Run every")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Look closely" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    await vi.waitFor(() => expect(bodies).toEqual([{ name: "Watch", prompt: "Look closely" }]));
+  });
+
+  it("shows what each run of a schedule answered", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+      ok: true, statusText: "OK", json: async () => String(url).endsWith("/workspaces/p/schedules/j1/runs")
+        ? [{ id: "r1", status: "completed", started_at: 1_700_000_000, result: "Two TODOs are left." }]
+        : [{ id: "j1", name: "Review", prompt: "Look", status: "active", trigger: { type: "interval", every_seconds: 7200 } }],
+    })));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    await screen.findByText("Review");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+    expect(await screen.findByText("Two TODOs are left.")).toBeTruthy();
+  });
+
+  it("opens what a finished run did as a conversation", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+      ok: true, statusText: "OK", json: async () => {
+        if (String(url).endsWith("/runs/r1/open")) return { session_id: "r1" };
+        if (String(url).endsWith("/runs")) return [{ id: "r1", status: "completed", openable: true }, { id: "r0", status: "completed", openable: false }];
+        return [{ id: "j1", name: "Review", prompt: "Look", status: "active", trigger: { type: "interval", every_seconds: 7200 } }];
+      },
+    })));
+    const openSession = vi.fn(async () => undefined);
+    render(<SchedulesPage projectId="p" openSession={openSession} />);
+    await screen.findByText("Review");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }));
+    await vi.waitFor(() => expect(openSession).toHaveBeenCalledWith("r1"));
+  });
+
+  it("runs a schedule at once and shows the run", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return { ok: true, statusText: "OK", json: async () => {
+        if (init?.method === "POST") return { id: "r2", status: "queued" };
+        if (String(url).endsWith("/runs")) return [{ id: "r2", status: "queued" }];
+        return [{ id: "j1", name: "Review", prompt: "Look", status: "paused", trigger: { type: "interval", every_seconds: 7200 } }];
+      } };
+    }));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    await screen.findByText("Review");
+    fireEvent.click(screen.getByRole("button", { name: /actions|more/i }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Run now" }));
+    expect((await screen.findByRole("list", { name: "History" })).querySelectorAll("li")).toHaveLength(1);
+    expect(calls).toContain("POST /api/v1/workspaces/p/schedules/j1/run");
   });
 
   it("creates a schedule with an interval in hours", async () => {
@@ -231,16 +297,34 @@ describe("workspace panels", () => {
       if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
       return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
     }));
-    render(<SchedulesPage sessionId="s" projectId="p" />);
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
-    fireEvent.change(screen.getByLabelText("Schedule name"), { target: { value: "Digest" } });
-    fireEvent.change(screen.getByLabelText("Schedule prompt"), { target: { value: "Summarize changes" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });
     fireEvent.change(screen.getByLabelText("Run every"), { target: { value: "3" } });
     fireEvent.click(screen.getByRole("button", { name: "Interval unit" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "hours" }));
     fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
     await vi.waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ name: "Digest", trigger: { type: "interval", every_seconds: 10800 } });
+  });
+
+  it("creates a schedule for a time on weekdays", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)));
+      return { ok: true, statusText: "OK", json: async () => (init?.method === "POST" ? {} : []) };
+    }));
+    render(<SchedulesPage projectId="p" openSession={async () => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "New schedule" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Digest" } });
+    fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Summarize changes" } });
+    fireEvent.click(screen.getByRole("radio", { name: "At a time of day" }));
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:30" } });
+    for (const day of ["Sat", "Sun"]) fireEvent.click(screen.getByRole("button", { name: day }));
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ trigger: { type: "cron", cron: "30 8 * * 1,2,3,4,5" } });
   });
 
   it("saves settings from segmented controls", async () => {

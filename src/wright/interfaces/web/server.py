@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 import socket
+import sys
 import webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ...application.command.user_terminals import UserTerminals
 from ...application.composition.settings import chatgpt_service, model_directory
 from ...application.composition.terminals import user_terminals
+from ...application.session.directory import SessionDirectoryError
+from ...core.true_paths import resolved
 from ...domain.gateway.chatgpt import ChatGPTAuthError
 from ...domain.model.chatgpt import CALLBACK_PATH
-from .auth import COOKIE_NAME, BootstrapAuth
+from ...domain.model.workspace.worktree import WorktreeError
+from ..cli.startup import open_error_text
+from ..first_message import FirstMessage, first_message
+from ..i18n import error_text
+from .auth import BootstrapAuth
+from .errors import error_detail
 from .routes import create_api_router
-from .runtime_manager import RuntimeManager
+from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .terminal_routes import create_terminal_router, handle_terminal_stream
 from .websocket import handle_session_stream
 from .workspace_routes import resolve_project_root
@@ -72,10 +81,15 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
+    @app.exception_handler(RuntimeManagerError)
+    def session_error(_request: Request, exc: RuntimeManagerError) -> JSONResponse:
+        """Reaching the process that runs a session may fail in any route."""
+        return JSONResponse({"detail": error_detail(exc)}, status_code=exc.status_code or 409)
+
     app.include_router(create_api_router(manager, auth))
 
     def require(request: Request) -> None:
-        if not auth.valid(request.cookies.get(COOKIE_NAME)):
+        if not auth.valid(request.cookies.get(auth.cookie_name)):
             raise HTTPException(status_code=401, detail="authentication required")
 
     app.include_router(create_terminal_router(
@@ -142,36 +156,81 @@ def create_app(
     return app
 
 
-def _available_port(requested: int) -> int:
-    if requested:
-        return requested
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        return int(listener.getsockname()[1])
+def _listen(port: int) -> socket.socket:
+    """A socket that accepts connections from now on.
+
+    The URL is printed and opened before uvicorn has started. Browsers that
+    connect in between wait in the backlog instead of being refused.
+    """
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform != "win32":
+            # On Windows this option would let two processes share the port.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", port))
+        listener.listen(128)
+    except OSError as exc:
+        listener.close()
+        raise SystemExit(f"cannot listen on 127.0.0.1:{port}: {exc.strerror or exc}") from exc
+    return listener
+
+
+def _session_to_show(manager: RuntimeManager, args: Any, first: FirstMessage | None) -> str:
+    """Open the session the command line asks for, and send its task; empty when it asks for none."""
+    resume = getattr(args, "resume", None) or None
+    if first is None and not resume and not getattr(args, "continue_latest", False):
+        return ""
+    handle = manager.create(
+        environment=args.environment, model=args.model, resume=resume, continue_latest=args.continue_latest,
+    )
+    if first is not None:
+        images = [str(handle.upload_attachment(*image)["id"]) for image in first.images]
+        documents = [str(handle.upload_document(*document)["id"]) for document in first.documents]
+        handle.submit(first.text, uuid4().hex, images, documents, [])
+    return str(handle.session_id)
+
+
+def _start_failure(exc: Exception, project_root: Path) -> str:
+    cause = exc.__cause__
+    return open_error_text(cause, project_root) if isinstance(cause, SessionDirectoryError) else error_text(exc)
 
 
 def run_web(args: Any) -> None:
     import uvicorn
 
+    from ...application.composition.model_sdk import preload_model_sdk
     from ...application.composition.runtime import load_env
 
     load_env()
-    project_root = (args.workspace or Path.cwd()).expanduser().resolve()
+    project_root = resolved(args.workspace or Path.cwd())
+    first = first_message(args)
+    listener = _listen(args.web_port)
     manager = RuntimeManager(
         project_root,
         capacity=args.web_capacity,
         base_args=args,
     )
-    auth = BootstrapAuth()
-    port = _available_port(args.web_port)
-    url = f"http://127.0.0.1:{port}/#bootstrap={auth.bootstrap_token}"
-    print(f"Wright Web: {url}", flush=True)
-    if not args.no_open:
-        webbrowser.open(url)
-    uvicorn.run(
+    auth = BootstrapAuth(port=listener.getsockname()[1])
+    server = uvicorn.Server(uvicorn.Config(
         create_app(manager, auth),
-        host="127.0.0.1",
-        port=port,
         # Request access lines would bury the URL and real warnings.
         log_level="warning",
-    )
+    ))
+    url = f"http://127.0.0.1:{listener.getsockname()[1]}/#bootstrap={auth.bootstrap_token}"
+    try:
+        if session_id := _session_to_show(manager, args, first):
+            url += f"&session={session_id}"
+    except (RuntimeManagerError, WorktreeError) as exc:
+        manager.shutdown()
+        listener.close()
+        raise SystemExit(_start_failure(exc, project_root)) from exc
+    print(f"Wright Web: {url}", flush=True)
+    preload_model_sdk(project_root, model=args.model, transport=args.transport)
+    manager.run_schedules()
+    if not args.no_open:
+        webbrowser.open(url)
+    try:
+        server.run(sockets=[listener])
+    except KeyboardInterrupt:
+        # uvicorn has shut down cleanly and re-raised the signal it caught.
+        pass

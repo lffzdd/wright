@@ -1,5 +1,7 @@
+import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -89,3 +91,13 @@ def test_legacy_powershell_only_on_native_x64(tmp_path, monkeypatch, x64):
             sandbox._tools()
     tools["pwsh.exe"] = tmp_path / "pwsh.exe"
     assert sandbox._tools()[1] == tools["pwsh.exe"]
+
+
+def test_the_sandbox_starts_windows_tools_before_ones_found_on_the_path(monkeypatch, tmp_path):
+    from wright.infrastructure.runtime import windows_sandbox
+
+    (tmp_path / "whoami.exe").write_bytes(b"")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    first, *rest = windows_sandbox._broker_environment()["PATH"].split(os.pathsep)
+    assert (Path(first) / "whoami.exe").is_file() and first != str(tmp_path)
+    assert str(tmp_path) in rest

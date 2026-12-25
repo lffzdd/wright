@@ -54,8 +54,10 @@ def test_agent_and_execution_producers_share_status_dialect_and_terminal_signal(
     publisher = EventPublisher(project_id="project", session_id="session")
     signals = []
     publisher.add_listener(RendererEventSubscriber(SimpleNamespace(
+        on_turn_started=lambda: None,
         on_turn_begin=lambda: signals.append("begin"),
         on_reasoning_delta=lambda _piece: None,
+        on_waiting=lambda reason: signals.append(reason),
     )))
     runtime = SimpleNamespace(
         publisher=publisher, session_state=SimpleNamespace(session_id="session"),
@@ -64,7 +66,8 @@ def test_agent_and_execution_producers_share_status_dialect_and_terminal_signal(
     assert publisher.retained_events()[-1].payload == session_status(
         "session", lifecycle="open", execution="queued", queue_reason="directory busy",
     )
-    assert signals == []
+    assert signals == ["directory busy"]
+    signals.clear()
     publisher.publish("turn.started", {"prompt": "go"}, turn_id="turn")
     publisher.publish("reasoning.delta", {"piece": "first"})
     SessionEvents(publisher, scope=EventScope(depth=1, task_id="child")).on_turn_begin()

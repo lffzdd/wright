@@ -8,14 +8,25 @@ legacy rule keeps exactly the scope it had and never silently stops applying.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 READ = "read"
 WRITE = "write"
 EDIT = "edit"
+NOTEBOOK_EDIT = "notebook_edit"
 LIST = "ls"
+CODE_LOOKUP = "code_lookup"
 SHELL = "shell"
+WEB_FETCH = "web_fetch"
 # The fixed wrapper that runs deferred tools past the stub limit: call_tool(name, arguments).
 CALL_TOOL = "call_tool"
 TOOL_SEARCH = "tool_search"
+SPAWN_AGENT = "spawn_agent"
+GIT_PUSH = "git_push"
+CREATE_PULL_REQUEST = "create_pull_request"
+BROWSER_OPEN = "browser_open"
+SUBMIT_RESULT = "submit_result"
 
 LEGACY_TOOL_NAMES: dict[str, str] = {
     "read_file": READ,
@@ -28,10 +39,40 @@ LEGACY_TOOL_NAMES: dict[str, str] = {
     "terminate_command": "shell_kill",
 }
 
+# Every tool Wright itself has, whether or not a session offers it. A permission rule for
+# another name never applies, and the person is told so.
+BUILTIN_TOOL_NAMES = frozenset({
+    "ask_user", "browser_act", "browser_eval", "browser_open", "browser_read", "browser_screenshot", "call_tool", "code_lookup", "cancel_agent", "cancel_schedule", "cancel_schedule_run", "commitment_create",
+    "commitment_update", "create_pull_request", "create_schedule", "edit", "get_agent", "get_agent_tree",
+    "get_schedule", "get_schedule_run", "git_push", "glob", "grep", "http_request", "knowledge_search",
+    "list_commands", "list_schedule_runs", "list_schedules", "load_skill", "ls", "manage_loop", "memory_forget",
+    "memory_read", "memory_search", "memory_space", "memory_update", "memory_write", "notebook_edit", "pause_schedule", "read",
+    "resume_schedule", "shell", "shell_kill", "shell_output", "spawn_agent", "submit_result", "tool_search", "update_plan",
+    "wait_agent", "wait_schedule_run", "web_fetch", "web_search", "write",
+})
+
+
+# The tools that change one file, which their ``file`` argument names.
+FILE_CHANGE_TOOLS = frozenset({EDIT, WRITE, NOTEBOOK_EDIT})
+
+
+def names_tool(chosen: str, tool_name: str) -> bool:
+    """Whether a rule or switch for ``chosen`` holds for this tool: what is said of edit holds for notebooks too."""
+    return chosen == tool_name or (chosen == EDIT and tool_name == NOTEBOOK_EDIT)
+
 
 def canonical_tool_name(name: str) -> str:
     """Return the current name for ``name``; unknown names pass through."""
     return LEGACY_TOOL_NAMES.get(name, name)
+
+
+def called_tool(name: str, arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The tool a recorded call ran and its arguments: ``call_tool(name, arguments)`` stands for the tool it names."""
+    inner = arguments.get("name")
+    if name != CALL_TOOL or not isinstance(inner, str) or not inner.strip():
+        return name, dict(arguments)
+    given = arguments.get("arguments")
+    return canonical_tool_name(inner.strip()), dict(given) if isinstance(given, Mapping) else {}
 
 
 def legacy_tool_names(name: str) -> tuple[str, ...]:
@@ -40,12 +81,21 @@ def legacy_tool_names(name: str) -> tuple[str, ...]:
 
 
 __all__ = [
+    "BROWSER_OPEN",
+    "BUILTIN_TOOL_NAMES",
+    "CREATE_PULL_REQUEST",
     "EDIT",
+    "FILE_CHANGE_TOOLS",
+    "GIT_PUSH",
     "LEGACY_TOOL_NAMES",
     "LIST",
+    "NOTEBOOK_EDIT",
     "READ",
     "SHELL",
+    "SUBMIT_RESULT",
     "WRITE",
+    "called_tool",
     "canonical_tool_name",
     "legacy_tool_names",
+    "names_tool",
 ]

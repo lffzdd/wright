@@ -10,6 +10,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
+from ...domain.model.settings import REASONING_EFFORTS
 from ...domain.model.tool import ToolCall, ToolResult
 from .live_resources import RuntimeResources
 
@@ -26,7 +27,7 @@ UI_EVENT_TYPES = frozenset({
     "task.updated", "usage.request", "usage.task", "system.notice",
     "system.checkpoint_error", "command.accepted", "command.rejected",
     "session.history_requested", "plan.updated", "session.policy_updated",
-    "session.mcp_updated",
+    "session.mcp_updated", "user_command.started", "user_command.output", "user_command.finished",
 })
 
 
@@ -34,8 +35,9 @@ _STATUS_VALUES = {
     "lifecycle": {"open", "closing", "closed"},
     "execution": {"idle", "running", "queued", "waiting_for_input", "cancelling"},
     "turn_signal": {"model_turn_started"},
+    "reasoning_effort": set(REASONING_EFFORTS),
 }
-_STATUS_FIELDS = {"session_id", "model", "queue_reason", "agent_depth", "agent_task_id", *_STATUS_VALUES}
+_STATUS_FIELDS = {"session_id", "model", "queue_reason", "queue_code", "queue_name", "queue_pid", "agent_depth", "agent_task_id", *_STATUS_VALUES}
 
 
 def validate_session_status(payload: dict[str, Any], session_id: str) -> None:
@@ -78,6 +80,9 @@ def notice_display(event_type: str, payload: dict[str, Any]) -> tuple[str, dict[
     Shared Python/TS cases live in web/src/notice-contract.json.
     """
     if event_type == "turn.failed":
+        code, params = _own_code(payload)
+        if code:
+            return code, params
         detail = payload.get("error") or payload.get("status") or "unknown error"
         return "notice.turn_failed", {"detail": str(detail)}
     if event_type == "turn.cancelled":
@@ -88,6 +93,10 @@ def notice_display(event_type: str, payload: dict[str, Any]) -> tuple[str, dict[
         return "notice.completion_another", {}
     if payload.get("kind") == "context_compact":
         return "notice.context_compact", {"count": str(int(payload.get("folded_count") or 0))}
+    return _own_code(payload)
+
+
+def _own_code(payload: dict[str, Any]) -> tuple[str, dict[str, str]]:
     code = payload.get("code")
     params = payload.get("params")
     if isinstance(code, str) and code:

@@ -9,6 +9,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 
 # Fixed initial BM25 parameters. Not claimed to be optimal.
 BM25_K1 = 1.2
@@ -75,6 +76,31 @@ def _emit(piece: str, tokens: list[str]) -> None:
     flush(buffer, kind)
 
 
+def expansion_tokens(original: Sequence[str], suggestions: Sequence[str]) -> list[str]:
+    """Bound the extra BM25 query and avoid matching isolated Chinese characters."""
+    seen = set(original)
+    terms: list[str] = []
+    for phrase in suggestions[:6]:
+        if len(phrase) > 32:
+            continue
+        for token in tokenize(phrase):
+            if len(token) < 2:
+                continue
+            variants = [token]
+            if len(token) >= 4 and token.isascii() and token.isalpha():
+                if not token.endswith("s"):
+                    variants.append(token + "s")
+                elif not token.endswith(("ss", "us", "is")):
+                    variants.append(token[:-1])
+            for variant in variants:
+                if variant not in seen:
+                    seen.add(variant)
+                    terms.append(variant)
+                    if len(terms) >= 32:
+                        return terms
+    return terms
+
+
 def bm25_scores(
     documents: list[list[str]],
     query: list[str],
@@ -111,4 +137,4 @@ def bm25_scores(
     return scores
 
 
-__all__ = ["BM25_B", "BM25_K1", "bm25_scores", "tokenize"]
+__all__ = ["BM25_B", "BM25_K1", "bm25_scores", "expansion_tokens", "tokenize"]

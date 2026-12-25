@@ -40,3 +40,13 @@ def test_stop_ends_the_stream_and_keeps_the_visible_text(tmp_path):
     assert session.current_run_status() == "cancelled"
     assistant = [m for m in session.messages if m.get("role") == "assistant"]
     assert assistant and assistant[-1]["content"].startswith("word0 word1 word2")
+
+
+def test_a_turn_ended_by_wright_closing_is_not_called_cancelled(tmp_path):
+    stop = threading.Event()
+    session = Session.create("goal", tmp_path)
+    agent = create_agent(SlowLLM(stop), [], session)
+    agent.closing = True
+
+    assert agent.run("talk", cancellation_check=stop.is_set) is None
+    assert session.current_run_status() == "interrupted"

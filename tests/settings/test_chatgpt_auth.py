@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import httpx
@@ -255,3 +257,24 @@ def test_usage_limit_error_points_at_chatgpt_settings():
     text = describe_model_error(error)
     assert "ChatGPT plan usage limit" in text
     assert "chatgpt.com" in text
+
+
+def test_wright_processes_that_find_the_token_expired_refresh_it_once(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append(request.content.decode())
+        time.sleep(0.2)
+        return httpx.Response(200, json=_token_payload(access_token="access-2", refresh_token="refresh-2"))
+
+    store = ChatGPTStore(tmp_path)
+    profile = profile_from_token_response(
+        _token_payload(), identity={"email": "ada@example.com"}, client_id="oaiapp_1",
+        host_id=store.host_id(), scopes=("chatgpt.tokens.use.direct",),
+    )
+    store.save_profile(replace(profile, expires_at=0))
+    # Each has its own LocalChatGPTAuth, as separate processes would.
+    with ThreadPoolExecutor(4) as pool:
+        tokens = list(pool.map(lambda _: _auth(tmp_path, handler).access_token(), range(4)))
+    assert tokens == ["access-2"] * 4
+    assert len(seen) == 1

@@ -5,6 +5,9 @@ from wright.application.composition.agent_factory import create_agent
 from wright.application.lifecycle import HookRegistration, LifecycleManager
 from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.session import USER_INTERJECTION_SOURCE, Session
+from wright.domain.model.tool import ToolResult
+from wright.domain.model.tool_definition import Tool
+from wright.domain.policy import ToolAccess
 from wright.infrastructure.tools.plan_tools import update_plan_tool
 
 
@@ -33,6 +36,9 @@ class Inbox:
         self.taken = 0
         self.delivered = []
         self.rejected = []
+
+    def interjection_waiting(self):
+        return bool(self.batches and self.batches[0])
 
     def take_interjections(self):
         self.taken += 1
@@ -125,3 +131,21 @@ def test_timeline_shows_interjections_without_shifting_run_outcomes(tmp_path):
     status = next(item for item in items if item.get("kind") == "status")
     # The failed first run ends before the second user message, after the interjection.
     assert items.index(status) == items.index(users[2]) - 1
+
+
+def test_waiting_tools_hear_about_messages_for_the_root_agent_only(tmp_path):
+    heard = []
+    tool = Tool(
+        "wait", "", {"type": "object", "properties": {}},
+        lambda args, runtime: heard.append(runtime.user_message_waiting()) or ToolResult.success("ok"),
+        access_descriptor=lambda args: ToolAccess.internal_read(reason="test"),
+    )
+    for child in ("", "child-task"):
+        llm = ScriptLLM([response(calls=[{"name": "wait"}]), response(content="done", calls=[])])
+        session = Session.create("goal", tmp_path)
+        session.agent_task_id = child or None
+        agent = create_agent(llm, [tool], session)
+        agent.interjection_inbox = Inbox([{"command_id": "c2", "prompt": "stop, wrong branch"}])
+        assert agent.run("work") == "done"
+        assert ("stop, wrong branch" in _user_texts(llm.requests[1])) is (not child)
+    assert heard == [True, False]

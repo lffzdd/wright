@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import posixpath
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from functools import lru_cache
+from itertools import islice
 
+from ...core.true_paths import FOLDS_NAMES, alike
 from ...domain.gateway.runtime_protocols import ExecutionBackend, ProcessHandle
 from ...domain.gateway.runtime_types import (
+    CodeAnswer,
+    CodeProblem,
+    CodeQuery,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
+    FoundEntries,
     SearchMatch,
+    SearchSkips,
 )
 from ...domain.policy.permission.scope import is_under
 from ...domain.policy.permission.settings import MatchContext
@@ -19,6 +29,15 @@ from ...domain.policy.permission.types import (
     InvocationGrant,
     PermissionOperation,
 )
+
+# How old the last look at the policy may be while a search goes through its
+# files, the same as for running commands. Asking for each of several thousand
+# files took most of the time of a search.
+_SEARCH_RECHECK_SECONDS = 0.1
+# How soon a running command ends after what allowed it is withdrawn. Each check reads the permission files.
+_REVALIDATE_SECONDS = 0.5
+# Paths looked up on the disk together, so that a folder they share is asked about once.
+_SEARCH_GROUP = 128
 
 
 class AuthorizedExecution:
@@ -43,6 +62,7 @@ class AuthorizedExecution:
         # cwd for the whole invocation.
         self._dynamic_cwd = dynamic_cwd
         self._closed = False
+        self._blocked_alike = tuple(f"{alike(path.value)}/" for path in grant.blocked_paths)
         self._validator = validator
         self._process_validator = process_validator
         # Decides per host for a sandboxed command's egress proxy; absent, the
@@ -75,10 +95,20 @@ class AuthorizedExecution:
 
     def _target(self, path: ExecutionPath, operation: PermissionOperation) -> ExecutionPath:
         self._operation(operation)
+        self._ensure_blocked_roots_unchanged()
+        return self._granted(path, operation)
+
+    def _granted(self, path: ExecutionPath, operation: PermissionOperation) -> ExecutionPath:
+        """The part of :meth:`_target` that depends on the path."""
         if path.environment_id != self.environment_id:
             raise PermissionError("path belongs to another execution environment")
         current = self._backend.revalidate_path(path)
-        self._ensure_not_blocked(current)
+        self._ensure_allowed(current, operation)
+        return current
+
+    def _ensure_allowed(self, current: ExecutionPath, operation: PermissionOperation) -> None:
+        """Whether the grant covers a path that was just looked up."""
+        self._ensure_not_under_blocked(current)
         self._ensure_not_denied(current, operation)
         if operation == "file_write":
             self._ensure_writable(current)
@@ -87,7 +117,53 @@ class AuthorizedExecution:
             for item in self.grant.targets
         ):
             raise PermissionError("path is outside this invocation grant")
-        return current
+        if self.grant.open_read and not any(_is_under(current, root) for root in self.grant.shell_readable) \
+                and not self._backend.commands_read(current):
+            raise PermissionError("this place is closed to commands and needs its own approval")
+
+    def _look_at(self, paths: list[ExecutionPath]) -> list[DirectoryEntry]:
+        """Where each path leads now and what is there."""
+        look_at = getattr(self._backend, "look_at", None)
+        if callable(look_at):
+            return look_at(paths)
+        current = [self._backend.revalidate_path(path) for path in paths]
+        return [DirectoryEntry(path, self._backend.metadata(path)) for path in current]
+
+    def _search_targets(self, paths: Iterable[ExecutionPath]) -> Iterable[DirectoryEntry]:
+        """The paths a search may read. Every path is checked, the policy at least every 0.1 s.
+
+        A match goes through :meth:`_target`, and the paths of a glob through
+        :meth:`_ensure_unchanged`, before the caller sees them.
+        """
+        checked: float | None = None
+        remaining = iter(paths)
+        out_of_time: TimeoutError | None = None
+        while out_of_time is None:
+            group: list[ExecutionPath] = []
+            try:
+                for path in islice(remaining, _SEARCH_GROUP):
+                    group.append(path)
+            except TimeoutError as exc:
+                out_of_time = exc  # what was found before it still counts
+            if not group:
+                break
+            for entry in self._look_at([path for path in group if path.environment_id == self.environment_id]):
+                try:
+                    if self._closed or checked is None or time.monotonic() - checked >= _SEARCH_RECHECK_SECONDS:
+                        checked = None
+                        self._ensure_unchanged()
+                        checked = time.monotonic()
+                    self._ensure_allowed(entry.path, "file_read")
+                except PermissionError:
+                    continue
+                yield entry
+        if out_of_time is not None:
+            raise out_of_time
+
+    def _ensure_unchanged(self) -> None:
+        """The part of :meth:`_target` for reading that is the same for every path."""
+        self._operation("file_read")
+        self._ensure_blocked_roots_unchanged()
 
     def cwd(self) -> ExecutionPath:
         self._ensure_open()
@@ -122,6 +198,13 @@ class AuthorizedExecution:
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes:
         return self._backend.read_bytes(self._target(path, "file_read"), limit)
 
+    def read_line_range(
+        self, path: ExecutionPath, *, start_line: int, end_line: int | None, limit: int, cancelled: Callable[[], bool] = lambda: False,
+    ) -> bytes:
+        return self._backend.read_line_range(
+            self._target(path, "file_read"), start_line=start_line, end_line=end_line, limit=limit, cancelled=cancelled,
+        )
+
     def read_text(self, path: ExecutionPath, *, encoding: str, errors: str = "strict") -> str:
         return self._backend.read_text(
             self._target(path, "file_read"), encoding=encoding, errors=errors
@@ -129,6 +212,44 @@ class AuthorizedExecution:
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None:
         self._backend.write_text(self._target(path, "file_write"), content, encoding=encoding)
+
+    def check_edit(
+        self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = lambda: False,
+    ) -> list[tuple[ExecutionPath, CodeProblem]]:
+        """Errors that an edit caused, also in other files; see the backend."""
+        check = getattr(self._backend, "check_edit", None)
+        if check is None:
+            return []
+        current = self._target(path, "file_write")
+        return check(current, before, after, hidden=self.grant.blocked_paths, cancelled=cancelled)
+
+    def look_up_code(self, query: CodeQuery, *, cancelled: Callable[[], bool] = lambda: False) -> CodeAnswer:
+        """What a language server knows about a symbol.
+
+        A place in a file this call may not read, such as an installed package,
+        is given without its line of code; one that is denied is left out.
+        """
+        current = self._target(query.path, "file_read")
+        answer = self._backend.look_up_code(
+            replace(query, path=current), hidden=self.grant.blocked_paths, cancelled=cancelled)
+        paths = list(dict.fromkeys(place.path for place in answer.places))
+        readable: dict[ExecutionPath, bool] = {}
+        for path, entry in zip(paths, self._look_at(paths), strict=True):
+            try:
+                self._ensure_not_under_blocked(entry.path)
+                self._ensure_not_denied(entry.path, "file_read")
+            except PermissionError:
+                continue
+            try:
+                self._ensure_allowed(entry.path, "file_read")
+                readable[path] = True
+            except PermissionError:
+                readable[path] = False
+        self._ensure_unchanged()
+        return replace(answer, places=tuple(
+            place if readable[place.path] else replace(place, text="")
+            for place in answer.places if place.path in readable
+        ))
 
     def ensure_directory(self, path: ExecutionPath) -> None:
         """Create only a parent explicitly covered by a file-write grant."""
@@ -148,27 +269,54 @@ class AuthorizedExecution:
             raise PermissionError("directory is outside this invocation grant")
         self._backend.ensure_directory(current)
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]:
-        current = self._target(path, "file_read")
-        for entry in self._backend.iter_directory(current):
-            # Filter before the caller observes metadata/content.  The local
-            # backend itself also avoids following symlinked directories.
-            try:
-                yield DirectoryEntry(
-                    self._target(entry.path, "file_read"), entry.metadata
-                )
-            except PermissionError:
-                continue
+    def display_paths(self, paths: Iterable[ExecutionPath]) -> list[str | None]:
+        """Names for the results of a search, as its last step. None for a path that may not be shown (any more).
 
-    def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]:
-        current = self._target(path, "file_read")
-        for entry in self._backend.glob(current, pattern):
+        Every path is checked again, and after that the policy, once for all of
+        them: what changed while the search ran is seen here at the latest.
+        """
+        paths = list(paths)
+        named = [(path, self._backend.display_path(path)) for path in dict.fromkeys(paths)]
+        names: dict[ExecutionPath, str] = {}
+        for (path, name), entry in zip(named, self._look_at([path for path, _ in named]), strict=True):
             try:
-                yield DirectoryEntry(
-                    self._target(entry.path, "file_read"), entry.metadata
-                )
+                self._ensure_allowed(entry.path, "file_read")
             except PermissionError:
                 continue
+            if entry.path == path:  # not a link by now, whose target the name would give away
+                names[path] = name
+        self._ensure_unchanged()
+        return [names.get(path) for path in paths]
+
+    def glob(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> FoundEntries:
+        """Everything a pattern finds that may be read, given out only as a whole.
+
+        Asking for the policy takes far longer than finding a path. So it is not
+        asked for each one, but after the last one: a change at any time during
+        the search, or a protected folder that moved, leaves no result at all.
+        """
+        current = self._target(path, "file_read")
+        found: list[DirectoryEntry] = []
+        complete = True
+        try:
+            for entry in self._search_targets(self._backend.find_paths(
+                current, pattern, include_hidden=include_hidden, deadline=deadline,
+                cancellation_check=cancellation_check, skips=skips,
+            )):
+                found.append(entry)
+        except TimeoutError:
+            complete = False
+        self._ensure_unchanged()
+        return FoundEntries(tuple(found), complete)
 
     def iter_search_candidates(
         self,
@@ -177,6 +325,7 @@ class AuthorizedExecution:
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]:
         current = self._target(path, "file_read")
         metadata = self._backend.metadata(current)
@@ -187,19 +336,21 @@ class AuthorizedExecution:
             glob=glob,
             deadline=deadline,
             cancellation_check=cancellation_check,
+            skips=skips,
         )
         try:
-            for candidate in candidates:
-                try:
-                    authorized = self._target(candidate, "file_read")
-                    if self._backend.metadata(authorized).kind == "file":
-                        yield authorized
-                except PermissionError:
-                    continue
+            for entry in self._search_targets(candidates):
+                if entry.metadata.kind == "file":
+                    yield entry.path
         finally:
             close = getattr(candidates, "close", None)
             if callable(close):
                 close()
+
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        return self._backend.search_text(text, pattern, skips=skips)
 
     def search_files(
         self,
@@ -210,17 +361,10 @@ class AuthorizedExecution:
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]:
         """Pass only revalidated candidates to the backend content search."""
-
-        def authorized_candidates() -> Iterable[ExecutionPath]:
-            for path in paths:
-                try:
-                    yield self._target(path, "file_read")
-                except PermissionError:
-                    continue
-
-        candidates = authorized_candidates()
+        candidates = (entry.path for entry in self._search_targets(paths) if entry.metadata.kind == "file")
         matches = self._backend.search_files(
             candidates,
             pattern,
@@ -228,6 +372,7 @@ class AuthorizedExecution:
             fixed_string=fixed_string,
             deadline=deadline,
             cancellation_check=cancellation_check,
+            skips=skips,
         )
         try:
             for match in matches:
@@ -244,7 +389,7 @@ class AuthorizedExecution:
             if callable(close):
                 close()
 
-    def start_shell(self, command: str) -> ProcessHandle:
+    def start_shell(self, command: str, *, reachable_ports: tuple[int, ...] = ()) -> ProcessHandle:
         """Run the approved command text in a local process.
 
         The platform backend must enforce the immutable sandbox profile.
@@ -259,7 +404,7 @@ class AuthorizedExecution:
                 raise PermissionError("Sandbox resource changed since approval")
         cwd = self.cwd()
         grant = replace(self.grant, cwd=cwd) if self._dynamic_cwd else self.grant
-        grant = self._with_denied_resources(grant)
+        grant = replace(self._with_denied_resources(grant), reachable_ports=reachable_ports)
         if grant.command_argv:
             import shlex
 
@@ -283,7 +428,7 @@ class AuthorizedExecution:
                     except Exception:
                         handle.terminate(grace_seconds=0)
                         return
-                    threading.Event().wait(0.1)
+                    time.sleep(_REVALIDATE_SECONDS)
 
             threading.Thread(target=monitor, daemon=True).start()
         return handle
@@ -315,16 +460,42 @@ class AuthorizedExecution:
                 raise PermissionError("path is read-only")
 
     def _ensure_not_blocked(self, path: ExecutionPath) -> None:
+        self._ensure_blocked_roots_unchanged()
+        self._ensure_not_under_blocked(path)
+
+    def _ensure_blocked_roots_unchanged(self) -> None:
+        # The same look at the disk for all of them together, where the backend can.
+        unchanged = getattr(self._backend, "paths_unchanged", None)
+        if callable(unchanged) and unchanged(self.grant.blocked_paths):
+            return
         for root in self.grant.blocked_paths:
             if self._backend.revalidate_path(root) != root:
                 raise PermissionError("Protected boundary changed since approval")
-        if any(_is_under(path, blocked) for blocked in self.grant.blocked_paths):
+
+    def _ensure_not_under_blocked(self, path: ExecutionPath) -> None:
+        if any(_is_under(path, blocked) for blocked in self.grant.blocked_paths) or self._is_blocked_alike(path):
             raise PermissionError("path is protected from this invocation")
+
+    def _is_blocked_alike(self, path: ExecutionPath) -> bool:
+        """For a protected file that does not exist yet: it has no stored spelling that all others lead to."""
+        return FOLDS_NAMES and f"{alike(path.value)}/".startswith(self._blocked_alike)
+
+
+@lru_cache(maxsize=1024)
+def _is_plain(value: str) -> bool:
+    """An absolute POSIX path without repeated slashes, ``.`` or ``..``, as a resolved path is."""
+    return value.startswith("/") and not value.startswith("//") and posixpath.normpath(value) == value
 
 
 def _is_under(path: ExecutionPath, root: ExecutionPath) -> bool:
+    if path.environment_id != root.environment_id:
+        return False
+    if _is_plain(path.value) and _is_plain(root.value):
+        # What is_under answers for such paths, without splitting both of them:
+        # a search asks this of every file and every protected folder.
+        return path.value == root.value or path.value.startswith(root.value.rstrip("/") + "/")
     try:
-        return path.environment_id == root.environment_id and is_under(path.value, root.value)
+        return is_under(path.value, root.value)
     except ValueError:
         return False
 

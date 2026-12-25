@@ -1,28 +1,28 @@
-import { useMemo } from "react";
-import { useT } from "../../i18n";
+import { useEffect, useRef } from "react";
 import type { TerminalPanelState } from "../../app/useTerminalPanel";
 import type { ViewState } from "../../types";
-import { isShellItem, shellCallFromTimeline, type ShellCall } from "../cards/ToolCard";
+import { useAgentCalls } from "./agentCalls";
 import { TerminalPanel } from "./TerminalPanel";
 import { useUserShells } from "./useUserShells";
 
 /** The terminal for the open session: its shell calls, and the project's own shells. */
-export function SessionTerminal({ panel, projectId, state, onShow, onAsk }: {
+export function SessionTerminal({ panel, projectId, state, onShow, onAsk, onCommandEnd }: {
   panel: TerminalPanelState;
   projectId: string | null;
   state: ViewState;
   onShow?: (callId: string) => void;
   /** Adds text to the composer. */
   onAsk?: (text: string) => void;
+  /** A command typed in one of the shells ended; it may have changed files. */
+  onCommandEnd?: () => void;
 }) {
-  const tr = useT();
   const shells = useUserShells(projectId);
-  const timeline = state.timeline;
-  const calls = useMemo(() => (timeline ?? [])
-    .filter(isShellItem)
-    .map(shellCallFromTimeline), [timeline]);
-  const onFix = onAsk ? (call: ShellCall) => onAsk(tr("web.terminal.fix_prompt", {
-    command: call.command, code: call.code ?? "?",
-  })) : undefined;
+  const busy = shells.shells.some((shell) => shell.busy);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy) onCommandEnd?.();
+    wasBusy.current = busy;
+  }, [busy, onCommandEnd]);
+  const { calls, onFix } = useAgentCalls(state, onAsk);
   return <TerminalPanel panel={panel} shells={shells} calls={calls} onShow={onShow} onFix={onFix} />;
 }

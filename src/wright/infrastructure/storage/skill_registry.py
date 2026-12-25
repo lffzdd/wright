@@ -13,6 +13,8 @@ from ...domain.model.skills import (
     SkillNotFoundError,
     SkillStoreError,
 )
+from .plugins import PluginLibrary
+from .shared_folders import SharedFolders
 from .skills import (
     load_skill_file,
     normalize_skill_id,
@@ -26,7 +28,11 @@ logger = get_logger(__name__)
 class SkillRegistry:
     """一组 skill 目录上的线程安全只读视图。前面的目录同 id 优先。会话注入状态不在这里。"""
 
-    def __init__(self, directory: Path | str | Sequence[Path | str]) -> None:
+    def __init__(self, directory: Path | str | Sequence[Path | str], plugins: PluginLibrary | None = None,
+                 shared: SharedFolders | None = None) -> None:
+        self._plugins = plugins
+        # Next in line after the first directory, the project's own.
+        self._shared = shared
         if isinstance(directory, (str, Path)):
             dirs = [Path(directory)]
         else:
@@ -38,7 +44,7 @@ class SkillRegistry:
         self._lock = threading.RLock()
         self._skills: dict[str, SkillDefinition] = {}
         self._errors: tuple[str, ...] = ()
-        self._fingerprint: tuple[tuple[str, int, int], ...] | None = None
+        self._fingerprint: tuple[tuple, ...] | None = None
 
     def has_skills(self) -> bool:
         return bool(self.list_metas())
@@ -59,7 +65,9 @@ class SkillRegistry:
         ]
 
     def get(self, skill_id: str) -> SkillDefinition:
-        normalized = normalize_skill_id(skill_id)
+        # A plugin's skill is only ever found by the plugin's name: release:notes.
+        of_plugin = ":" in skill_id
+        normalized = skill_id.strip() if of_plugin else normalize_skill_id(skill_id)
         with self._lock:
             self._refresh_unlocked()
             found = self._skills.get(normalized)
@@ -67,7 +75,7 @@ class SkillRegistry:
                 return found
         # 缓存未命中时再读一次磁盘，给调用方可操作的错误。
         last_error: SkillStoreError | None = None
-        for directory in self.directories:
+        for directory in () if of_plugin else self.directories:
             path = skill_file_path(directory, normalized)
             if not path.is_file():
                 continue
@@ -100,14 +108,20 @@ class SkillRegistry:
             errors.extend(dir_errors)
             for item in definitions:
                 merged.setdefault(item.id, item)
+            if self._shared is not None and directory == self.directory:
+                errors.extend(self._shared.problems())
+                for item in self._shared.skills():
+                    merged.setdefault(item.id, item)
+        if self._plugins is not None:
+            merged.update((item.id, item) for item in self._plugins.skills())
         self._skills = merged
         self._errors = tuple(errors)
         self._fingerprint = fingerprint
         for message in self._errors:
             logger.warning("skill scan: %s", message)
 
-    def _current_fingerprint(self) -> tuple[tuple[str, int, int], ...]:
-        rows: list[tuple[str, int, int]] = []
+    def _current_fingerprint(self) -> tuple[tuple, ...]:
+        rows: list[tuple] = []
         for directory in self.directories:
             if not directory.is_dir():
                 continue
@@ -127,7 +141,11 @@ class SkillRegistry:
                     continue
                 rows.append((f"{directory}:{child.name}", stat.st_mtime_ns, stat.st_size))
         rows.sort()
-        return tuple(rows)
+        return (
+            *rows,
+            *(self._shared.stamp() if self._shared is not None else ()),
+            *(self._plugins.stamp() if self._plugins is not None else ()),
+        )
 
 
 __all__ = ["SkillRegistry"]

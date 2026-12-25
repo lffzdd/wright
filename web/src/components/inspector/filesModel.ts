@@ -56,9 +56,9 @@ export const EXT_GROUPS: Record<string, string> = {
  */
 const ACCESS_TAGS: Array<{ kind: string; tools: string[] }> = [
   // Current names first; the legacy names still appear in older sessions' data.
-  { kind: "modified", tools: ["edit", "write", "edit_file", "write_file"] },
+  { kind: "modified", tools: ["edit", "write", "notebook_edit", "edit_file", "write_file"] },
   { kind: "read", tools: ["read", "read_file"] },
-  { kind: "search", tools: ["grep"] },
+  { kind: "search", tools: ["grep", "code_lookup"] },
   { kind: "list", tools: ["ls", "glob", "list_directory"] },
 ];
 export const accessKind = (file: AccessedFile) => {

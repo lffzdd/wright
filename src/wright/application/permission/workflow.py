@@ -1,14 +1,16 @@
 """Application approval workflow; domain resolution never waits for a user."""
 from __future__ import annotations
 
-from copy import copy
+from copy import copy, deepcopy
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
+from ...core.logger import get_logger
 from ...domain.gateway.execution import ExecutionPath, PathResolver
-from ...domain.model.tool import ToolAccess, ToolCall
+from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_server_of
+from ...domain.model.tool import ToolAccess, ToolCall, ToolResult
 from ...domain.policy.permission.approval import (
     PermissionApprovalHandler,
     PermissionRequest,
@@ -16,9 +18,11 @@ from ...domain.policy.permission.approval import (
     UserInteractionHandler,
     normalize_response,
 )
+from ...domain.policy.permission.credentials import SHELL_READS_OPENLY
 from ...domain.policy.permission.resolver import (
     PermissionPolicy,
     PermissionResolver,
+    PreparedPermission,
     _pairs,
     _permission_shape,
     rememberable_access,
@@ -40,14 +44,56 @@ from ...domain.policy.permission.settings import (
 )
 from ...domain.policy.permission.types import (
     AuthorizationChange,
+    CallWouldFail,
     InvocationIdentity,
     PermissionChoice,
     PermissionPrompt,
     PermissionResolution,
+    PermissionResponse,
     PermissionSubject,
 )
+from .review import Review, Reviewer
 
+logger = get_logger(__name__)
 _PREVIEW_LIMIT = 800
+_BATCH_CHOICE = "allow_once_batch"
+
+
+class ApprovalBatch:
+    """Calls of one model step that one answer may allow together, each once.
+
+    The card lists every call the answer covers. Each call is still resolved on
+    its own, so deny rules and mode limits hold; only the question is not
+    repeated, and nothing is remembered.
+    """
+
+    def __init__(self, calls: tuple[tuple[ToolCall, str], ...]) -> None:
+        ids = [call.id for call, _ in calls]
+        # The answer is matched to calls by id, so ids have to tell them apart.
+        self._calls = calls if all(ids) and len(set(ids)) == len(ids) else ()
+        self._allowed: dict[str, dict] = {}
+
+    def following(self, tool_call: ToolCall) -> tuple[tuple[ToolCall, str], ...]:
+        """The calls after ``tool_call``, which nobody has been asked about yet."""
+        position = next((i for i, (call, _) in enumerate(self._calls) if call.id == tool_call.id), None)
+        return () if position is None else self._calls[position + 1:]
+
+    def allow_following(self, tool_call: ToolCall) -> None:
+        self._allowed.update((call.id, deepcopy(call.arguments)) for call, _ in self.following(tool_call))
+
+    def allows(self, tool_call: ToolCall) -> bool:
+        return tool_call.id in self._allowed and self._allowed[tool_call.id] == tool_call.arguments
+
+
+class BoundReview(Protocol):
+    """The reviewer as one session's call uses it; the session and its cancellation are bound."""
+
+    def __call__(self, request: PermissionRequest, *, attended: bool) -> Review: ...
+
+
+def is_attended(handler: Any) -> bool:
+    """Whether a person answers this handler. One that refuses everything has nobody behind it."""
+    return handler is not None and getattr(handler, "attended", True) is not False
 
 
 class AuthorizationWorkflow:
@@ -61,14 +107,24 @@ class AuthorizationWorkflow:
         *,
         settings: PermissionSettings | None = None,
         execution_mode: str = "sandbox",
+        leaves_sandbox: bool = False,
+        batch: ApprovalBatch | None = None,
+        reviewer: Reviewer | None = None,
+        review: BoundReview | None = None,
+        attended: bool | None = None,
     ):
+        """``reviewer`` answers questions in ``auto``; ``PermissionService`` binds it to a call as ``review``."""
         self.policy = policy or PermissionPolicy(settings)
         if settings is not None and self.policy.settings is None:
             self.policy = PermissionPolicy(settings)
         self.approval_handler = approval_handler
         self.interaction_handler = interaction_handler
+        self.batch = batch
+        self.reviewer = reviewer
+        self.review = review
+        self.attended = is_attended(approval_handler) if attended is None else attended
 
-        self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode)
+        self.resolver = PermissionResolver(self.policy, execution_mode=execution_mode, leaves_sandbox=leaves_sandbox)
 
     def for_agent(
         self, *, notify_phase: Any, origin: dict[str, Any], cancelled: Any = None,
@@ -84,6 +140,31 @@ class AuthorizationWorkflow:
         child = copy(self)
         child.approval_handler = scoped(notify_phase=notify_phase, origin=origin, cancelled=cancelled)
         return child
+
+    def for_batch(self, calls: tuple[tuple[ToolCall, str], ...]) -> AuthorizationWorkflow:
+        """This workflow for calls that one answer may allow together."""
+        grouped = copy(self)
+        grouped.batch = ApprovalBatch(calls)
+        return grouped
+
+    @staticmethod
+    def _denied_text(choice: str, reason: str, tool_name: str, command: str, attended: bool = True) -> str:
+        """What the model reads: why it was asked, and that the refusal covers the call as a whole."""
+        # The reason may quote a long command, which the model has just written itself.
+        shown = reason if len(reason) <= 200 else reason[:200] + "…"
+        text = f"Approval denied: {choice or 'empty choice'}. Asked because: {shown}"
+        if tool_name == "shell" and direct_command_argv(command) is None:
+            text += (
+                ". None of this command ran. The refusal is for the command as a whole; "
+                "parts that need no approval can run in a call of their own"
+            )
+        if not attended:
+            # Models otherwise try again, or answer as if the call had worked.
+            text += (
+                ". The call did not run and has no result. Nobody can approve anything in this run, so the same call "
+                "will be refused again: go on without it, and say in your answer what you could not do"
+            )
+        return text
 
     def resolve(
         self,
@@ -125,6 +206,7 @@ class AuthorizationWorkflow:
             reason_code=reason_code,
             reason_params=reason_params,
             details=subject.approval_details(arguments, fixed_cwd.value) if subject.approval_details else {},
+            change=_proposed_change(subject, arguments, resolved) if decision == "ask" else None,
             executable=prepared.executable,
             executable_target=prepared.executable_target,
             missing_command_rules=prepared.missing_command_rules,
@@ -165,6 +247,53 @@ class AuthorizationWorkflow:
                 reason_params=reason_params,
             )
 
+        def ask(question: PermissionRequest) -> PermissionResolution:
+            return self._ask(question, subject, access, prepared, session_rules, backend, interaction_mode,
+                             permission_mode, _rewrite_depth)
+
+        if not prepared.reviewable or self.review is None:
+            return ask(request)
+        review = self.review(request, attended=self.attended)
+        if review.decision == "allow":
+            network = "shell" in effective_access.operations and effective_access.operations & {"network_read", "network_write"}
+            resolution = self._allowed(
+                arguments, effective_access, resolved, fixed_cwd, identity, review.text, "auto_review",
+                backend=backend, scope=scope, session_rules=session_rules, tool_name=subject.name,
+                choice="allow_once_network" if network else "allow_once",
+                reason_code=review.code, reason_params=dict(review.params),
+            )
+        elif review.decision == "block":
+            resolution = PermissionResolution(
+                arguments, "deny", review.text, effective_access.risk_flags, "auto_review",
+                prompt=prompt, reason_code=review.code, reason_params=review.params,
+            )
+        else:
+            # The user decides after all, and reads why.
+            resolution = ask(PermissionRequest(
+                tool_call, arguments, effective_access, resolved, fixed_cwd, scope, identity,
+                replace(prompt, reason=review.text, reason_code=review.code, reason_params=review.params),
+            ))
+            if resolution.decision == "allow" and self.reviewer is not None:
+                self.reviewer.user_allowed()
+        return replace(resolution, review=review.audit())
+
+    def _ask(
+        self,
+        request: PermissionRequest,
+        subject: PermissionSubject,
+        access: ToolAccess,
+        prepared: PreparedPermission,
+        session_rules: tuple[PermissionRule, ...],
+        backend: PathResolver | None,
+        interaction_mode: str,
+        permission_mode: str | None,
+        _rewrite_depth: int,
+    ) -> PermissionResolution:
+        """Put the question to the user and act on the answer."""
+        tool_call, arguments, prompt = request.tool_call, request.arguments, request.prompt
+        effective_access, resolved, fixed_cwd = request.access, request.targets, request.cwd
+        scope, identity, reason = request.scope, request.identity, prompt.reason
+        remember_rule, access_subject = prepared.remember_rule, effective_access.subject
         handler = (
             self.interaction_handler
             if subject.requires_user_interaction
@@ -182,7 +311,10 @@ class AuthorizationWorkflow:
                 reason_params=_pairs({"reason": reason}),
             )
         try:
-            response = normalize_response(handler(request))
+            if self.batch is not None and self.batch.allows(tool_call):
+                response = PermissionResponse("allow_once")
+            else:
+                response = normalize_response(handler(request))
         except Exception as exc:
             return PermissionResolution(
                 arguments,
@@ -198,7 +330,7 @@ class AuthorizationWorkflow:
             return PermissionResolution(
                 arguments,
                 "deny",
-                f"Approval denied: {response.choice or 'empty choice'}",
+                self._denied_text(response.choice, reason, subject.name, access_subject, self.attended),
                 effective_access.risk_flags,
                 "approval",
                 prompt=prompt,
@@ -276,6 +408,8 @@ class AuthorizationWorkflow:
                 reason_code="permission.invalid_choice",
                 reason_params=_pairs({"choice": response.choice}),
             )
+        if response.choice == _BATCH_CHOICE and self.batch is not None:
+            self.batch.allow_following(tool_call)
         command_set = response.choice.endswith("_command_set")
         selected_rule = PermissionRule.from_mapping(dict(selected.resource)) if selected.resource.get("kind") and not command_set else None
         resolution = self._allowed(
@@ -323,6 +457,7 @@ class AuthorizationWorkflow:
         reason_code: str = "",
         reason_params: dict[str, str] | None = None,
         details: dict | None = None,
+        change: dict | None = None,
         executable: str = "",
         executable_target: str = "",
         missing_command_rules: tuple[PermissionRule, ...] = (),
@@ -339,7 +474,7 @@ class AuthorizationWorkflow:
                 resource_scope = f"{', '.join(remember_rule.methods)} {remember_rule.scheme}://{remember_rule.host}:{remember_rule.port}"
             elif remember_rule.kind == "shell":
                 resource_scope = f"{remember_rule.pattern} · {remember_rule.cwd}"
-            candidates = [("rule", remember_rule, resource_scope)]
+            candidates = [("publication" if remember_rule.kind == "publication" else "rule", remember_rule, resource_scope)]
             if remember_rule.kind == "network":
                 path = urlsplit(next((str(item.declaration.value) for item in targets if item.declaration.kind == "url"), "")).path or "/"
                 path_rule = replace(remember_rule, path=path, path_match="exact")
@@ -365,9 +500,14 @@ class AuthorizationWorkflow:
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
                     choices.append(PermissionChoice(f"allow_{lifetime}_command_set", label, ", ".join(programs), label, lifetime, "command", ("shell",),
                         {"kind": "command", "command_match": "executable", "argv": programs[:1], "programs": programs}))
+            if remember_rule.kind == "tool" and mcp_server_of(remember_rule.tool_name):
+                # The subject names the server, which may hold ``__`` itself.
+                every = replace(remember_rule, tool_name=f"{MCP_TOOL_PREFIX}{subject.partition(':')[0]}__*")
+                candidates.append(("mcp_server", every, every.describe()))
             for suffix, candidate, candidate_scope in candidates:
                 for lifetime, label in (("session", "This conversation (including resume)"), ("project", "This project"), ("user", "All projects")):
-                    if candidate.kind == "shell" and lifetime != "session":
+                    # A destination already names one repository, whatever the project.
+                    if (candidate.kind == "shell" and lifetime != "session") or (candidate.kind == "publication" and lifetime == "user"):
                         continue
                     record = replace(candidate, lifetime=lifetime)
                     choices.append(PermissionChoice(f"allow_{lifetime}_{suffix}", label, candidate_scope, label,
@@ -383,6 +523,13 @@ class AuthorizationWorkflow:
                     lifetime, "sandbox_network", network_ops, record.to_persistent(),
                 ))
             choices.append(PermissionChoice("allow_once_network", "Allow this command with network", "This command only; filesystem isolation remains", "Not saved"))
+        following = self.batch.following(tool_call) if self.batch is not None else ()
+        if following:
+            tasks = [subject, *(text for _, text in following)]
+            choices.append(PermissionChoice(
+                _BATCH_CHOICE, f"Allow all {len(tasks)}", "\n".join(f"{i}. {task}" for i, task in enumerate(tasks, 1)),
+                "Not saved", resource={"tasks": tasks},
+            ))
         choices.append(PermissionChoice("deny", "Deny", "No execution", "Not saved"))
         choices = tuple(choices)
         target_display = tuple(dict.fromkeys(_target_text(item) for item in targets))
@@ -394,12 +541,20 @@ class AuthorizationWorkflow:
         )
         if command and self.resolver.execution_mode == "host":
             shell_note = f"Approves this whole command on the host at {cwd.value}. No OS filesystem or network isolation applies; scripts and subprocesses have the host account access."
+        publication = (details or {}).get("publication")
+        if publication is not None:
+            # Nothing the user approves here may be cut off.
+            preview, preview_truncated = str((details or {}).get("preview", "")), False
         shown_subject = http_target or subject
         sandboxed = bool(command) and self.resolver.execution_mode == "sandbox"
         sandbox_readable = tuple(str(root) for root in scope.roots) if sandboxed else ()
         sandbox_writable = tuple(str(root) for root in scope.writable_roots) if sandboxed else ()
         if sandboxed:
-            shell_note += f" Readable directories: {', '.join(sandbox_readable)}, plus system runtime directories. Approval does not widen them."
+            shell_note += (
+                f" It can read this computer's files except credentials, and write only to {', '.join(sandbox_writable)}. Approval does not widen that."
+                if SHELL_READS_OPENLY else
+                f" Readable directories: {', '.join(sandbox_readable)}, plus system runtime directories. Approval does not widen them."
+            )
         return PermissionPrompt(
             request_id=tool_call.id or f"{identity.session_id}:{identity.call_id}",
             tool_name=tool_name,
@@ -420,11 +575,14 @@ class AuthorizationWorkflow:
             execution_mode=self.resolver.execution_mode,
             sandbox_readable=sandbox_readable,
             sandbox_writable=sandbox_writable,
+            sandbox_reads_openly=sandboxed and SHELL_READS_OPENLY,
             reason_code=reason_code,
             reason_params=_pairs(reason_params or {}),
             summary_code=summary_code,
             summary_params=_pairs(summary_params),
             preview_truncated=preview_truncated,
+            publication=publication,
+            change=change,
             risk_level="elevated" if set(access.risk_flags) & {
                 "deletes_files", "recursive_delete", "moves_files", "modifies_git_state", "mutates_remote_state",
             } else "review",
@@ -458,7 +616,7 @@ class AuthorizationWorkflow:
         persistent_rules: list[PermissionRule] = []
         project_rules: list[PermissionRule] = []
         persistable = selected_rule if selected_rule is not None else remember_rule
-        if persistable is not None and choice.startswith("allow_") and choice not in {"allow_once", "allow_once_network"}:
+        if persistable is not None and choice.startswith("allow_") and choice not in {"allow_once", "allow_once_network", _BATCH_CHOICE}:
             lifetime = choice.split("_")[1]
             rule = replace(persistable, lifetime=lifetime)
             if lifetime in {"session", "project"} and rule.kind in {"file", "directory"} and is_under(rule.root, str(scope.origin)):
@@ -522,6 +680,7 @@ def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], 
     ))
     candidates = directory_grant_candidates(directories, scope, home=str(Path.home()))
     writes = "file_write" in access.operations
+    same = path_module(directories[0]).normcase
     choices: list[PermissionChoice] = []
     for lifetime, label in _LIFETIMES:
         for level, directory in enumerate(candidates):
@@ -531,8 +690,24 @@ def _directory_choices(access: ToolAccess, targets: tuple[ResolvedTarget, ...], 
                     continue
                 record = PermissionRule("*", kind="directory", root=directory, recursive=True, operations=ops, lifetime=lifetime)
                 choices.append(PermissionChoice(f"allow_{lifetime}_directory_{access_kind}{suffix}", label,
-                    directory, label, lifetime, "directory", ops, record.to_persistent()))
+                    directory, label, lifetime, "directory", ops, record.to_persistent(),
+                    whole_project=same(directory) == same(str(scope.origin))))
     return choices
+
+
+def _proposed_change(subject: PermissionSubject, arguments: dict, targets: tuple[ResolvedTarget, ...]) -> dict | None:
+    path = next((item.path for item in targets if item.path is not None), None)
+    if subject.proposed_change is None or path is None:
+        return None
+    try:
+        change = subject.proposed_change(arguments, path)
+    except Exception:
+        # The question is still asked; the arguments remain on the call itself.
+        logger.warning("could not show what %s would change", subject.name, exc_info=True)
+        return None
+    if isinstance(change, ToolResult):
+        raise CallWouldFail(change)
+    return change
 
 
 def _display_details(details: dict, cwd: str) -> tuple[str, str, str, str, str, bool]:

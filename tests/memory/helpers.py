@@ -30,7 +30,7 @@ class ScriptedSelector(IContextSelector):
         self.failed = failed
         self.calls: list[dict[str, str]] = []
 
-    def select(self, *, task, fact_manifest, episode_manifest) -> SelectorChoice:
+    def select(self, *, task, fact_manifest, episode_manifest, allow_expansion=False, chosen="") -> SelectorChoice:
         self.calls.append({"task": task, "facts": fact_manifest, "episodes": episode_manifest})
         if self.failed:
             return SelectorChoice(failed=True, episodes_usable=False, failure_type="boom")

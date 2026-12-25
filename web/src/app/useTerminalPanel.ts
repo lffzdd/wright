@@ -24,9 +24,12 @@ function remember(key: string, value: number) {
  * Whether the terminal is open and how it sits: in the inspector's lower part or under the
  * conversation. `settingDock` is the saved choice; the panel's dock button overrides it until the
  * setting changes. Narrow screens always use the bottom, so there the dock button is not offered.
- * Moving into the inspector opens it (`openInspector`), or the terminal would vanish with it.
+ * Opening it brings where it sits into view: the inspector, or, on narrow screens where the
+ * inspector covers the page, the page. Moving it into the inspector opens that too.
  */
-export function useTerminalPanel(settingDock: "right" | "bottom", compact: boolean, openInspector?: () => void) {
+export function useTerminalPanel(
+  settingDock: "right" | "bottom", compact: boolean, inspector?: { open: () => void; close: () => void },
+) {
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [maximized, setMaximized] = useState(false);
@@ -44,14 +47,18 @@ export function useTerminalPanel(settingDock: "right" | "bottom", compact: boole
   const placement: TerminalPlacement = compact ? "bottom" : chosen;
   return {
     open, collapsed, maximized, placement, ratio, height, canDock: !compact,
-    toggle: () => setOpen((value) => !value),
+    toggle: () => {
+      if (!open && compact) inspector?.close();
+      else if (!open && placement === "inspector") inspector?.open();
+      setOpen(!open);
+    },
     show: () => { setOpen(true); setCollapsed(false); },
     close: () => { setOpen(false); setMaximized(false); },
     toggleCollapsed: () => { setCollapsed((value) => !value); setMaximized(false); },
     toggleMaximized: () => { setMaximized((value) => !value); setCollapsed(false); },
     switchDock: () => {
       const next = chosen === "inspector" ? "bottom" : "inspector";
-      if (next === "inspector") openInspector?.();
+      if (next === "inspector") inspector?.open();
       setOverride(next);
     },
     setRatio: (value: number) => { setRatioState(value); remember(RATIO_KEY, value); },

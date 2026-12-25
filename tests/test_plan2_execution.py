@@ -1,5 +1,7 @@
 import threading
 
+import pytest
+
 from tests.permission_helpers import authorize_directory, permission_directories
 from tests.responses import event, response
 from tests.runtime_helpers import tool_runtime_for_session
@@ -138,6 +140,7 @@ def test_final_safe_calls_overlap_after_sequential_preparation(tmp_path):
     assert peak == 2
 
 
+@pytest.mark.usefixtures("asks_first")
 def test_denied_rewrite_does_not_commit_or_execute(tmp_path):
     called = []
 

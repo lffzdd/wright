@@ -36,6 +36,7 @@ class AgentExecution:
         *,
         timeout: float,
         cancellation_check: Callable[[], bool] | None = None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> AgentTaskRecord:
         if timeout < 0:
             raise ValueError("timeout must be >= 0")
@@ -48,7 +49,7 @@ class AgentExecution:
             if cancellation_check is not None and cancellation_check():
                 raise ExecutionWaitCancelled(agent_task_id)
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            if remaining <= 0 or (message_waiting is not None and message_waiting()):
                 return record
             time.sleep(min(0.05, remaining))
 

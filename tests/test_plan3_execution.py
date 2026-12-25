@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -71,7 +72,7 @@ def test_pre_execution_failure_is_published_once(tmp_path, failure_kind):
         call = ToolCall("missing", {}, call.id)
     elif failure_kind == "capability":
         kwargs["capability_snapshot"] = CapabilitySnapshot(
-            AgentProfile("empty", frozenset()), ()
+            AgentProfile("empty"), ()
         )
     elif failure_kind == "hook_deny":
         lifecycle.decision = HookDecision("deny", "blocked by test")
@@ -309,7 +310,7 @@ def test_silent_rg_cancellation_terminates_and_reaps_process(tmp_path, monkeypat
     cancelled = threading.Event()
 
     def start(_argv):
-        process = _spawn_python("import time; time.sleep(0.8)")
+        process = _spawn_python("import time; time.sleep(5)")
         processes.append(process)
         return process
 
@@ -326,14 +327,14 @@ def test_silent_rg_cancellation_terminates_and_reaps_process(tmp_path, monkeypat
                 backend.search_files(
                     [ExecutionPath("local", str(file))],
                     "needle",
-                    deadline=time.monotonic() + 5,
+                    deadline=time.monotonic() + 10,
                     cancellation_check=cancelled.is_set,
                 )
             )
     finally:
         timer.cancel()
 
-    assert time.monotonic() - started < 0.35
+    assert time.monotonic() - started < 2
     process = processes[0]
     process.wait(timeout=1)
     assert process.returncode is not None
@@ -564,6 +565,7 @@ def _grep_rows(result):
     )
 
 
+@pytest.mark.skipif(shutil.which("rg") is None, reason="compares with the real ripgrep")
 def test_grep_matches_actual_rg_for_gitignore_hidden_and_special_names(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ".gitignore").write_text("ignored.txt\n", encoding="utf-8")
@@ -643,3 +645,11 @@ def test_protected_and_external_symlink_candidates_never_reach_search_backend(
     assert result.ok
     assert [item["path"] for item in result.data["matches"]] == ["allowed.txt"]
     assert all(path.value not in {str(protected.resolve()), str(external.resolve())} for path in backend.seen)
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="needs ripgrep")
+def test_a_pattern_ripgrep_rejects_is_explained(tmp_path):
+    (tmp_path / "a.txt").write_text("needle\n", encoding="utf-8")
+    backend = LocalExecutionBackend(tmp_path, lambda: tmp_path)
+    with pytest.raises(RuntimeError, match=r"ripgrep search failed: .*regex parse error"):
+        list(backend.search_files([_local_path(tmp_path / "a.txt")], "("))

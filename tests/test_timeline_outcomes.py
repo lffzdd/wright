@@ -16,7 +16,7 @@ from wright.domain.model.llm.usage import UsageRecord
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall, ToolResult
 from wright.domain.model.tool_definition import Tool
-from wright.interfaces.web.runtime_manager import _tool_state
+from wright.interfaces.session_handle import _tool_state
 
 
 def _turn(session, prompt, answer=None):
@@ -230,3 +230,38 @@ def test_a_tool_card_gets_how_long_the_tool_itself_ran(tmp_path):
 
     item = next(item for item in project_timeline(session) if item.get("name") == "slow")
     assert item["duration_ms"] is not None and 40 <= item["duration_ms"] < 5_000
+
+
+def test_a_turn_cut_off_with_its_process_is_not_shown_as_done(tmp_path):
+    session = Session.create("goal", tmp_path)
+    _turn(session, "first", answer="Partly there.")
+
+    assert not [item for item in project_timeline(session) if item["kind"] == "status"]
+    last = project_timeline(session, stopped=True)[-1]
+    assert (last["kind"], last["status"]) == ("status", "interrupted")
+
+    session.mark_completed()
+    assert not [item for item in project_timeline(session, stopped=True) if item["kind"] == "status"]
+
+
+def test_steps_are_counted_once_for_all_finished_runs(tmp_path):
+    class Counted(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    def reads(turns):
+        session = Session.create("goal", tmp_path)
+        for number in range(turns):
+            session.begin_user_turn(f"ask {number}")
+            session.append_user_message(f"ask {number}")
+            session.record_assistant_turn("done", {"final_answer": "done"}, "final")
+            session.mark_completed()
+        session.turns = Counted(session.turns)
+        rounds = [item["model_turns"] for item in project_timeline(session) if "model_turns" in item]
+        assert rounds == [1] * turns
+        return session.turns.reads
+
+    assert reads(3) == reads(30)

@@ -1,6 +1,6 @@
 """Boundaries that modes, grants and remembered rules must not cross."""
 
-from pathlib import Path
+from pathlib import PurePosixPath
 
 import pytest
 from scripts.generate_permission_fixtures import FixturePaths
@@ -10,6 +10,8 @@ from wright.application.permission.resources import resource_change
 from wright.application.permission.service import PermissionService
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.tool_execution.dispatch import ToolDispatchService
+from wright.core.paths import builtin_skills_dir
+from wright.core.true_paths import resolved
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall
 from wright.domain.policy import PermissionResponse
@@ -25,6 +27,7 @@ from wright.infrastructure.config.permission_store import (
     FilePermissionRepository,
     load_permission_settings,
 )
+from wright.infrastructure.config.plugin_list import plugins_dir
 from wright.infrastructure.runtime import AuthorizedExecution, LocalExecutionBackend
 from wright.infrastructure.tools.command import execute_command_tool
 from wright.infrastructure.tools.file import read_file_tool, write_file_tool
@@ -99,7 +102,8 @@ def test_read_only_grant_on_an_ancestor_keeps_the_workspace_writable(setup, tmp_
     grant = command.resolution.grant
     assert str(session.workspace_dir) in {path.value for path in grant.shell_writable}
     assert str(tmp_path) in {path.value for path in grant.shell_readable}
-    assert grant.shell_readonly == ()
+    # Only the folders of skills and plugins are, not the workspace.
+    assert {path.value for path in grant.shell_readonly} == {str(resolved(path)) for path in (builtin_skills_dir(), plugins_dir())}
 
 
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "bypass"])
@@ -190,7 +194,7 @@ class _Paths(FixturePaths):
 def test_git_read_prefix_is_only_offered_inside_the_sandbox(execution_mode, offered):
     result = AuthorizationWorkflow(PermissionPolicy(), execution_mode=execution_mode).resolve(
         ToolCall("shell", {"command": "git diff --ext-diff"}, "git"), execute_command_tool,
-        backend=_Paths(), scope=AccessScope(Path("/project")), identity=InvocationIdentity("session"))
+        backend=_Paths(), scope=AccessScope(PurePosixPath("/project")), identity=InvocationIdentity("session"))
     ids = {choice.id for choice in result.prompt.choices}
     assert ("allow_project_command_prefix" in ids) is offered
     assert "allow_project_command_executable" in ids

@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from ....core.logger import get_logger
@@ -55,7 +55,9 @@ class AgentControlConfig:
     max_tasks_per_turn: int = 32
     max_stored_tasks: int = 256
     max_concurrent_tasks: int = 8
-    max_steps_per_turn: int = 120
+    # A fuse for runaway loops, not a work allowance: steps are reserved up front, so
+    # this must fit every concurrent child at its full budget. Tokens limit the spend.
+    max_steps_per_turn: int = 2_000
     max_tokens_per_turn: int = 500_000
     max_result_chars: int = 8_000
 
@@ -127,6 +129,9 @@ class AgentTaskRecord:
     unpriced_requests: int = 0
     result: str = ""
     error: str = ""
+    # The stable code of a common failure, for interfaces; the model reads ``error``.
+    error_code: str = ""
+    error_params: dict[str, str] = field(default_factory=dict)
     cancel_requested: bool = False
     cancel_reason: str = ""
     children: list[str] = field(default_factory=list)
@@ -159,6 +164,8 @@ class AgentTaskRecord:
             },
             "result": self.result,
             "error": self.error,
+            "error_code": self.error_code,
+            "error_params": dict(self.error_params),
             "cancel_requested": self.cancel_requested,
             "cancel_reason": self.cancel_reason,
             "children": list(self.children),
@@ -261,6 +268,9 @@ class AgentTaskRecord:
             error=_bounded_string(
                 value.get("error", ""), "error", 4_000, allow_empty=True
             ),
+            # Sessions saved before the code existed show ``error`` as it is.
+            error_code=_bounded_string(value.get("error_code", ""), "error_code", 80, allow_empty=True),
+            error_params=_string_map(value.get("error_params", {}), "error_params"),
             cancel_requested=cancel_requested,
             cancel_reason=_bounded_string(
                 value.get("cancel_reason", ""),
@@ -415,9 +425,12 @@ class AgentControlPlane:
         reasoning_tokens: int = 0,
         cost_usd: float = 0.0,
         unpriced_requests: int = 0,
+        steps_used: int | None = None,
     ) -> None:
         with self._lock:
             record = self._require(task_id)
+            if steps_used is not None and record.status not in TERMINAL_AGENT_TASK_STATUSES:
+                record.steps_used = max(record.steps_used, min(int(steps_used), record.step_budget))
             record.cache_write_tokens += max(0, int(cache_write_tokens))
             record.reasoning_tokens += max(0, int(reasoning_tokens))
             record.prompt_tokens += max(0, int(prompt_tokens))
@@ -447,6 +460,8 @@ class AgentControlPlane:
         steps_used: int,
         result: str = "",
         error: str = "",
+        error_code: str = "",
+        error_params: dict[str, str] | None = None,
     ) -> AgentTaskRecord:
         if status not in TERMINAL_AGENT_TASK_STATUSES:
             raise AgentControlError("finish_task requires a terminal status")
@@ -459,6 +474,8 @@ class AgentControlPlane:
             record.steps_used = max(0, min(int(steps_used), record.step_budget))
             record.result = str(result)[: self.config.max_result_chars]
             record.error = str(error)[:4_000]
+            record.error_code = str(error_code)[:80]
+            record.error_params = {str(key): str(value) for key, value in (error_params or {}).items()}
             if status in {"cancelled", "timed_out"}:
                 record.cancel_requested = True
                 record.cancel_reason = record.cancel_reason or record.error
@@ -594,6 +611,29 @@ class AgentControlPlane:
         for task_id in finished[:overflow]:
             self._transcripts.pop(task_id, None)
 
+    def below(self, task_id: str) -> AgentControlPlane:
+        """The delegations a task made, as the registry of a session of its own."""
+        plane = AgentControlPlane(self.config)
+        with self._lock:
+            top = self._require(task_id)
+            waiting = list(top.children)
+            while waiting:
+                record = self._tasks.get(waiting.pop(0))
+                if record is None:
+                    continue
+                waiting += record.children
+                copy = AgentTaskRecord.from_dict(record.to_dict())
+                copy.depth -= top.depth
+                copy.children = [child for child in copy.children if child in self._tasks]
+                if copy.parent_id == task_id:
+                    copy.parent_id = None
+                plane._tasks[copy.id] = copy
+                plane._cancel_events[copy.id] = threading.Event()
+                if copy.id in self._transcripts:
+                    plane._transcripts[copy.id] = self._transcripts[copy.id]
+            plane._counter = self._counter
+        return plane
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {
@@ -613,7 +653,11 @@ class AgentControlPlane:
             return cls()
         if not isinstance(value, dict):
             raise AgentControlError("agent control snapshot must be an object")
-        plane = cls(AgentControlConfig.from_dict(value.get("config", {})))
+        config = AgentControlConfig.from_dict(value.get("config", {}))
+        # Sessions saved under the old, lower step fuse would keep refusing children.
+        plane = cls(replace(config, max_steps_per_turn=max(
+            config.max_steps_per_turn, AgentControlConfig.max_steps_per_turn,
+        )))
         counter = _nonnegative_int(value.get("counter", 0), "counter")
         rows = value.get("tasks", [])
         if not isinstance(rows, list):
@@ -736,6 +780,14 @@ def _nonnegative_int(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise AgentControlError(f"{field} must be a non-negative integer")
     return value
+
+
+def _string_map(value: Any, name: str) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str) and isinstance(item, str) for key, item in value.items()
+    ):
+        raise AgentControlError(f"agent task {name} must map strings to strings")
+    return dict(value)
 
 
 def _nonnegative_cost(value: Any) -> float:

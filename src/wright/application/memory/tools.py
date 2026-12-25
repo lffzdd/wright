@@ -10,17 +10,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...domain.model.memory import FACT_KINDS, FACT_SUBJECTS
+from ...domain.model.memory import (
+    FACT_KINDS,
+    FACT_SUBJECTS,
+    Commitment,
+    EpisodeRecord,
+    Fact,
+)
 from ...domain.model.tool import ToolAccess, ToolResult
 from ...domain.model.tool_definition import Tool
-from .dto import WriteRequest
+from ...domain.policy.memory import due_time
+from .dto import WriteOutcome, WriteRequest
 from .manager import MemoryManager
 from .service import MemoryServiceError
 
 _KIND_HELP = (
-    "preference: how the user likes things done. constraint: a rule that must hold. "
-    "fact: true about the user, a person or the project and not obvious from the code. "
-    "feedback: a correction or confirmation the user gave about your work, with the reason. "
+    "feedback: a correction to your behavior, even when phrased as a future rule. Preserve the reason. "
+    "preference: how the user likes things done. constraint: a binding project or process rule. "
+    "fact: a personal attribute (including a health detail with explicit consent), object or project detail. "
     "reference: where an external resource lives and what it is for."
 )
 
@@ -48,57 +55,124 @@ def _fail(message: str) -> ToolResult:
     return ToolResult.fail(message)
 
 
-def _spaces_for(manager: MemoryManager, value: Any) -> list[str]:
-    service = manager.service
-    readable = list(manager.readable_space_ids)
-    if value in (None, "", "current"):
-        return readable
-    if value == "all":
-        return [space.id for space in service.list_spaces()]
-    items = value if isinstance(value, list) else [value]
-    resolved: list[str] = []
-    for item in items:
-        resolved.append(service.resolve_space(str(item), current=manager.repo_space_id or manager.current_space_id))
-    return resolved
+def _write_result(outcome: WriteOutcome, requested_space: str, *, proposed_why: str = "") -> ToolResult:
+    """Report the actual change without turning a write into a read of older facts."""
+    if outcome.status in {"rejected", "needs_user"}:
+        return ToolResult.fail(outcome.message, outcome.to_dict(), summary="Not saved.")
+    if outcome.status == "needs_decision":
+        # Same readable space as the write; sensitive text stays out of the result.
+        related = [
+            {"id": item.id, "kind": item.kind, "subject": item.subject,
+             **({"content": item.content} if item.sensitivity != "sensitive" else {})}
+            for item in outcome.related
+        ]
+        return ToolResult.fail(outcome.message, {"status": outcome.status, "related": related},
+                               summary="Not saved yet: decide how it relates to existing facts.")
+
+    fact = outcome.fact
+    # The service can merge protection markers on a duplicate, but it never
+    # stores a new reason. Don't acknowledge a rule added only in that field.
+    if (outcome.status == "duplicate" and fact is not None and fact.is_active
+            and proposed_why and proposed_why != fact.why):
+        return ToolResult.fail(
+            "No new rule was saved. The content repeats an existing fact and the new why was discarded. "
+            "For an exception, retry with separate=true and only the user's exact scoped rule in content. "
+            "Otherwise skip the restatement.",
+            {"status": "duplicate"}, summary="Duplicate. The new reason was not saved.",
+        )
+    # A duplicate in a closed topic deliberately carries no prior record.
+    space = fact.space_id if fact else requested_space
+    if space.startswith("personal:"):
+        destination = f"personal topic {space.removeprefix('personal:')}"
+    elif space.startswith("repo:"):
+        destination = "this project"
+    else:
+        destination = "global memory"
+
+    data: dict[str, Any] = {"status": outcome.status, "message": outcome.message}
+    if fact is not None:
+        record = {
+            "id": fact.id, "space_id": fact.space_id, "kind": fact.kind, "subject": fact.subject,
+            "tier": fact.tier, "status": fact.status, "origin": fact.origin,
+            "sensitivity": fact.sensitivity, "revision": fact.revision,
+        }
+        if outcome.status == "created" and fact.sensitivity != "sensitive":
+            record["content"] = fact.content
+        data["fact"] = record
+    if outcome.related:
+        data["related_ids"] = [item.id for item in outcome.related]
+    if outcome.superseded:
+        data["superseded"] = outcome.superseded
+    if outcome.moved_to:
+        data["moved_to"] = outcome.moved_to
+
+    if fact is not None and fact.status == "quarantined":
+        summary = f"Awaiting user confirmation in {destination}. Not available for recall."
+    elif outcome.status == "duplicate":
+        summary = f"Duplicate in {destination}. Existing record unchanged."
+    elif outcome.superseded:
+        summary = f"Replaced the previous entry in {destination}. The old version is inactive and kept in history."
+    else:
+        summary = f"Saved in {destination}."
+    return ToolResult.success(data, summary=summary)
 
 
 def build_memory_tools(manager: MemoryManager) -> list[Tool]:
+    def guarded(call):
+        def invoke(args: dict[str, Any], runtime: Any = None) -> ToolResult:
+            if manager.memory_paused:
+                return _fail("Long-term memory is paused for this turn. Do not retry.")
+            return call(args, runtime)
+
+        return invoke
+
+    def read_result(data: dict[str, Any], space_ids: list[str]) -> ToolResult:
+        bound = manager.repo_space_id
+        other = {sid for sid in space_ids if sid.startswith("repo:") and sid != bound}
+        if other:
+            data["other_projects"] = {s.id: s.name for s in manager.service.list_spaces() if s.id in other}
+        return ToolResult.success(data)
+
     def write(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = manager.service.resolve_space(
-                str(args.get("space") or ""), current=manager.current_space_id, allow_create=True,
-            )
+            space_id = manager.tool_write_space(str(args.get("space") or "").strip())
         except (MemoryServiceError, ValueError) as exc:
-            return _fail(str(exc))
+            return _write_result(WriteOutcome("rejected", message=str(exc)), "")
         user_texts, tool_texts = manager.turn_sources()
         markers = args.get("markers")
-        outcome = manager.service.write_fact(WriteRequest(
+        request = WriteRequest(
             content=str(args.get("content") or ""),
             kind=str(args.get("kind") or ""),
             space_id=space_id,
+            create_only=space_id not in manager.readable_space_ids,
+            readable_space_ids=manager.readable_space_ids,
             subject=str(args.get("subject") or "other"),
             why=str(args.get("why") or ""),
             markers=tuple(str(item) for item in markers) if isinstance(markers, list) else (),
             pin=bool(args.get("pin", False)),
             sensitivity_hint="sensitive" if args.get("sensitive") else "",
             supersedes=str(args.get("supersedes") or ""),
+            overrides=str(args.get("overrides") or ""),
+            duplicate_of=str(args.get("duplicate_of") or ""),
+            separate=bool(args.get("separate", False)),
             actor="agent",
             user_texts=user_texts,
             external_texts=tool_texts,
-        ))
-        if outcome.status in {"rejected", "needs_user"}:
-            return ToolResult.fail(outcome.message, outcome.to_dict())
-        return ToolResult.success(outcome.to_dict())
+        )
+        return _write_result(
+            manager.write_agent_fact(request), space_id,
+            proposed_why="" if request.duplicate_of else request.why.strip(),
+        )
 
     def update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         fact_id = str(args.get("id") or "")
-        user_texts, tool_texts = manager.turn_sources()
         pin = args.get("pin")
         tier = None if pin is None else ("pinned" if pin else "indexed")
         markers = args.get("markers")
         try:
+            manager.tool_item(fact_id, write=True)
             fact = manager.service.update_fact(
                 fact_id,
                 actor="agent",
@@ -108,8 +182,6 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 kind=args.get("kind"),
                 tier=tier,
                 markers=[str(item) for item in markers] if isinstance(markers, list) else None,
-                user_texts=user_texts,
-                external_texts=tool_texts,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
@@ -120,7 +192,8 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def forget(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            removed = manager.service.forget(str(args.get("id") or ""), actor="agent", reason=str(args.get("reason") or ""))
+            item = manager.tool_item(str(args.get("id") or ""), write=True)
+            removed = manager.service.forget(item.id, actor="agent")
         except MemoryServiceError as exc:
             return _fail(str(exc))
         return ToolResult.success({"removed": removed})
@@ -128,7 +201,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
     def search(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            spaces = _spaces_for(manager, args.get("spaces"))
+            spaces = manager.search_spaces(args.get("spaces"))
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
         types = args.get("types")
@@ -141,111 +214,161 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             limit=limit,
             include_inactive=bool(args.get("include_inactive", False)),
         )
-        return ToolResult.success({"spaces": spaces, "results": [hit.to_dict() for hit in hits]})
+        return read_result({"spaces": spaces, "results": [hit.to_dict() for hit in hits]}, spaces)
 
     def read(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         item_id = str(args.get("id") or "")
         service = manager.service
-        if item_id.startswith("f-"):
-            fact = service.get_fact(item_id)
-            if fact is None:
-                return _fail(f"no such fact: {item_id}")
+        try:
+            item = manager.tool_item(item_id, write=False)
+        except MemoryServiceError as exc:
+            return _fail(str(exc))
+        if isinstance(item, Fact):
             service.touch([item_id])
-            payload: dict[str, Any] = {"fact": fact.to_dict()}
+            payload: dict[str, Any] = {"fact": item.to_dict()}
             if args.get("include_changes"):
                 payload["changes"] = [change.to_dict() for change in service.changes(target_id=item_id, limit=20)]
-            return ToolResult.success(payload)
-        if item_id.startswith("ep-"):
-            episode = service.get_episode(item_id)
-            if episode is None:
-                return _fail(f"no such episode: {item_id}")
-            payload = {"episode": episode.to_dict()}
+        elif isinstance(item, EpisodeRecord):
+            payload = {"episode": item.to_dict()}
             if args.get("include_evidence"):
-                payload["evidence"] = [read.to_dict() for read in service.read_evidence(episode)]
-            return ToolResult.success(payload)
-        if item_id.startswith("c-"):
-            items = [item for item in service.list_commitments() if item.id == item_id]
-            if not items:
-                return _fail(f"no such commitment: {item_id}")
-            return ToolResult.success({"commitment": items[0].to_dict()})
-        return _fail("id must start with f-, ep- or c-")
+                payload["evidence"] = [read.to_dict() for read in service.read_evidence(item)]
+        else:
+            payload = {"commitment": item.to_dict()}
+        return read_result(payload, [item.space_id])
 
     def space(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         action = str(args.get("action") or "list")
-        if action == "enter":
-            name = str(args.get("name") or "").strip()
-            if not name:
-                return _fail("name is required")
+        if action in ("enter", "leave"):
             try:
-                entered = manager.enter_space(name)
+                changed = manager.tool_switch(action, str(args.get("name") or "").strip())
             except (MemoryServiceError, ValueError) as exc:
                 return _fail(str(exc))
-            return ToolResult.success({"entered": entered, "readable": list(manager.readable_space_ids)})
-        if action == "leave":
-            return ToolResult.success({"left": manager.leave_space(), "readable": list(manager.readable_space_ids)})
-        return ToolResult.success({
+            key = "entered" if action == "enter" else "left"
+            return ToolResult.success({key: changed, "readable": list(manager.readable_space_ids)})
+        spaces = manager.tool_spaces()
+        return read_result({
             "current": manager.current_space_id,
             "readable": list(manager.readable_space_ids),
-            "spaces": [item.to_dict() for item in manager.service.list_spaces()],
-        })
+            "spaces": [item.to_dict() for item in spaces],
+        }, [item.id for item in spaces])
+
+    def _requested_due(args: dict[str, Any]) -> str:
+        if args.get("in_minutes") is None:
+            return str(args.get("due") or "")
+        if args.get("due"):
+            raise ValueError("Pass due or in_minutes, not both")
+        minutes = args["in_minutes"]
+        if isinstance(minutes, str) and minutes.strip().isdecimal():
+            minutes = int(minutes)
+        return manager.service.due_in(minutes)
+
+    def _commitment_result(item: Commitment) -> ToolResult:
+        # Keep UTC audit timestamps out of the local-time confirmation.
+        now = manager.service.local_now()
+        precision = "seconds" if now.second or now.microsecond else "minutes"
+        local_now = now.replace(tzinfo=None).isoformat(timespec=precision)
+        data: dict[str, Any] = {
+            "commitment": {
+                "id": item.id, "space_id": item.space_id, "content": item.content,
+                "status": item.status, "due": item.due,
+            },
+            "now": f"{local_now} {now:%A}",
+        }
+        moment = due_time(item.due)
+        if item.status == "open" and moment is not None:
+            local = moment.astimezone()
+            data["due_weekday"] = f"{local:%A}"
+            summary = f"Reminder saved for {local.isoformat(timespec='seconds')} local time."
+        else:
+            summary = f"Commitment saved ({item.status}). No reminder scheduled."
+        return ToolResult.success(data, summary=summary)
 
     def commitment_create(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
-            space_id = manager.service.resolve_space(
-                str(args.get("space") or ""), current=manager.current_space_id, allow_create=True,
-            )
+            space_id = manager.tool_write_space(str(args.get("space") or "").strip())
             item = manager.service.create_commitment(
-                str(args.get("content") or ""), space_id=space_id, due=str(args.get("due") or ""),
+                str(args.get("content") or ""), space_id=space_id, due=_requested_due(args),
+                separate=bool(args.get("separate", False)), model_checks=True,
+                readable_space_ids=manager.readable_space_ids,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success({"commitment": item.to_dict()})
+        return _commitment_result(item)
 
     def commitment_update(args: dict[str, Any], runtime: Any = None) -> ToolResult:
         del runtime
         try:
+            current = manager.tool_item(str(args.get("id") or ""), write=True)
             item = manager.service.update_commitment(
-                str(args.get("id") or ""),
+                current.id,
                 status=args.get("status"),
-                due=args.get("due"),
+                due=_requested_due(args) if "in_minutes" in args else args.get("due"),
                 content=args.get("content"),
+                model_checks=True,
             )
         except (MemoryServiceError, ValueError) as exc:
             return _fail(str(exc))
-        return ToolResult.success({"commitment": item.to_dict()})
+        return _commitment_result(item)
 
     space_help = (
         'Where it applies: "current" (default: the entered personal space, else this project), '
-        '"global" (about the user, everywhere), "repo" (this project), or a personal space name.'
+        '"global" (about the user, everywhere), "repo" (this project), or the personal topic explicitly named for this save.'
     )
-    return [
+    tools = [
         Tool(
             name="memory_write",
             description=(
-                "Save one self-contained fact to long-term memory. Origin and sensitivity are decided by the "
-                "system: text copied from tool output is quarantined until the user confirms it, and sensitive "
-                "personal details are refused unless the user asked you to remember them. Credentials are refused."
+                "Save one self-contained fact to long-term memory. First check the memory already in your context: "
+                "if a fact there says the same, do not write; if the new fact makes one no longer true, pass its id "
+                "as supersedes; a narrower exception is separate and leaves the default in force. When related facts "
+                "exist and you did not say how they relate, nothing is saved and they are shown to you. "
+                "Origin and sensitivity are decided by the system: text copied from tool output is quarantined until "
+                "the user confirms it, and sensitive personal details are refused unless the user asked you to "
+                "remember them. Credentials are refused."
             ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "content": {"type": "string", "description": "The fact, readable on its own."},
+                    "content": {"type": "string", "description": "Keep related details of one decision together. Use original wording even if replying in another language. No extra rules."},
                     "kind": {"type": "string", "enum": list(FACT_KINDS), "description": _KIND_HELP},
-                    "subject": {"type": "string", "enum": list(FACT_SUBJECTS), "default": "other"},
+                    "subject": {
+                        "type": "string", "enum": list(FACT_SUBJECTS),
+                        "description": (
+                            "user for the user's attributes, preferences or feedback, even in one repo. "
+                            "project for properties of the bound repository or team, including its contacts and names. "
+                            "In personal spaces choose other for objects, places and plans, even if considered a project."
+                        ),
+                    },
                     "why": {"type": "string", "description": "Why it matters or when it applies."},
                     "space": {"type": "string", "description": space_help},
                     "markers": {
                         "type": "array", "items": {"type": "string"},
                         "description": "Distinctive names, hostnames or code names in the fact. They keep it from leaking.",
                     },
-                    "pin": {"type": "boolean", "default": False, "description": "Show in full in every conversation."},
-                    "supersedes": {"type": "string", "description": "Id of an older fact this one replaces."},
+                    "pin": {"type": "boolean", "default": False, "description": "Only when asked to pin or preserving a pin. Check the returned tier."},
+                    "supersedes": {
+                        "type": "string",
+                        "description": "Id of an older fact in the same space that this one makes no longer true. "
+                        "Not for an exception or special case: when the user says the rest stays as before, the old "
+                        "fact still holds everywhere else, so use separate and keep it.",
+                    },
+                    "overrides": {
+                        "type": "string",
+                        "description": "Id of the user's global preference that this project or topic preference "
+                        "replaces there, such as a different reply language. Only when it replaces everything the "
+                        "global one says; the global one still applies elsewhere.",
+                    },
+                    "duplicate_of": {"type": "string", "description": "Id of an existing fact that already says this. Nothing is saved."},
+                    "separate": {
+                        "type": "boolean", "default": False,
+                        "description": "Both this and the related facts hold, for example an exception next to its default.",
+                    },
                     "sensitive": {"type": "boolean", "default": False, "description": "Mark as sensitive even if the rules would not."},
                 },
-                "required": ["content", "kind"],
+                "required": ["content", "kind", "subject"],
                 "additionalProperties": False,
             },
             call=write,
@@ -254,12 +377,11 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_update",
-            description="Change an existing fact. Use memory_forget to remove one, and memory_write with supersedes when the old fact became false.",
+            description="Change metadata or pin an existing fact. To change its content use memory_write with supersedes.",
             parameters={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
-                    "content": {"type": "string"},
                     "why": {"type": "string"},
                     "kind": {"type": "string", "enum": list(FACT_KINDS)},
                     "markers": {"type": "array", "items": {"type": "string"}},
@@ -275,10 +397,14 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_forget",
-            description="Permanently remove a fact (f-), episode (ep-) or commitment (c-), and facts inferred only from it.",
+            description=(
+                "Permanently remove a fact (f-), episode (ep-) or commitment (c-) and dependent inferences. "
+                "For a fact this includes its earlier versions and linked memory-only episodes. "
+                "Independent work episodes and chat history remain. Pass only the target ID."
+            ),
             parameters={
                 "type": "object",
-                "properties": {"id": {"type": "string"}, "reason": {"type": "string"}},
+                "properties": {"id": {"type": "string"}},
                 "required": ["id"],
                 "additionalProperties": False,
             },
@@ -294,7 +420,12 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
                 "properties": {
                     "query": {"type": "string", "description": "Words to look for; empty lists the newest."},
                     "spaces": {
-                        "description": '"current" (default), "all", or a list of spaces such as ["global", "repo", "装修"].',
+                        "description": (
+                            'Omit for the current scope. An empty result means unknown. Use "all" only for an '
+                            'explicit cross-project memory lookup. It includes only projects requested by the '
+                            'user this turn. Attribute other_projects results to their source, never to this repo. '
+                            'Use a list for specific space IDs or personal topics the user asked about.'
+                        ),
                         "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
                     },
                     "types": {"type": "array", "items": {"type": "string", "enum": list(_SEARCH_TYPES)}},
@@ -327,7 +458,7 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="memory_space",
-            description="List memory spaces, or enter / leave a personal space (a topic the user keeps apart).",
+            description="List visible spaces or confirm a topic switch explicitly requested by the user this turn.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -343,12 +474,22 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="commitment_create",
-            description="Record something you promised to do or to remind the user about. It shows up again when due.",
+            description="Create a commitment or one-time in-app reminder. A due time triggers a notice in an open matching session.",
             parameters={
                 "type": "object",
                 "properties": {
                     "content": {"type": "string"},
-                    "due": {"type": "string", "description": "YYYY-MM-DD or YYYY-MM-DDTHH:MM, local time."},
+                    "due": {"type": "string", "description": "Local YYYY-MM-DDTHH:MM, or YYYY-MM-DD for end of day. Omit for no alert."},
+                    "in_minutes": {
+                        "type": "integer",
+                        "description": "Instead of due, only for a duration counted from now, such as \"in two hours\" "
+                        "(120) or \"in 30 minutes\" (30). You cannot see the clock, so use it for those. A clock time "
+                        "on a day, such as \"tomorrow at 3pm\", goes in due. Check the returned due before confirming.",
+                    },
+                    "separate": {
+                        "type": "boolean", "default": False,
+                        "description": "Only after a refusal naming an open reminder, when this one is different.",
+                    },
                     "space": {"type": "string", "description": space_help},
                 },
                 "required": ["content"],
@@ -360,13 +501,14 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
         ),
         Tool(
             name="commitment_update",
-            description="Mark a commitment done or dismissed, or change its text or due date.",
+            description="Reschedule an existing reminder, dismiss it to cancel, mark it done or edit the text.",
             parameters={
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
                     "status": {"type": "string", "enum": ["open", "done", "dismissed"]},
-                    "due": {"type": "string"},
+                    "due": {"type": "string", "description": "Local date or datetime. Empty clears the alert."},
+                    "in_minutes": {"type": "integer", "description": "Instead of due: reschedule to this many minutes from now."},
                     "content": {"type": "string"},
                 },
                 "required": ["id"],
@@ -377,6 +519,9 @@ def build_memory_tools(manager: MemoryManager) -> list[Tool]:
             defer_to_model=True,
         ),
     ]
+    for tool in tools:
+        tool.call = guarded(tool.call)
+    return tools
 
 
 MEMORY_READ_TOOLS = frozenset({"memory_search", "memory_read", "memory_space"})

@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from tests.responses import event, response
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.agent import (
@@ -20,6 +22,8 @@ from wright.domain.policy import (
 )
 from wright.infrastructure.persistence.session.repository import FileSessionRepository
 from wright.infrastructure.tools.command import execute_command
+
+pytestmark = pytest.mark.usefixtures("asks_first")
 
 
 def _tool(name, **arguments):
@@ -241,6 +245,32 @@ def test_spawn_emits_structured_lifecycle_events(tmp_path):
     assert events[0]["result"] == "" and events[-1]["result"] == "done"
 
 
+def test_a_running_child_reports_each_step(tmp_path):
+    class MeteredLLM(ScriptLLM):
+        def __call__(self, messages, **kwargs):
+            yield UsageEvent(_Usage())
+            yield from super().__call__(messages, **kwargs)
+
+    events = []
+    session = Session.create("root", tmp_path)
+    session.begin_user_turn("root")
+    script = [_tool("missing_tool"), _final("done")]
+    spawn = make_spawn_agent_tool(MeteredLLM(script), [], max_depth=1, render_subagents=False)
+    runtime = tool_runtime_for_session(
+        session, tool_name="spawn_agent", tool_call_id="call_1", workspace_dir=tmp_path,
+        cwd_provider=session.get_cwd, emit_progress=events.append,
+    )
+
+    assert spawn.call({"task": "observable"}, runtime).ok
+
+    running = [event for event in events if event["status"] == "running"]
+    assert [event["steps"] for event in running] == [0, 1, 2]
+    assert running[0]["usage"] == 0 < running[1]["usage"] < running[2]["usage"]
+    assert all(event["started_at"] and event["ended_at"] is None for event in running)
+    assert events[-1]["status"] == "completed" and events[-1]["steps"] == 2
+    assert events[-1]["ended_at"] >= events[-1]["started_at"]
+
+
 def test_a_spawn_title_names_the_child_for_people(tmp_path):
     events = []
     session = Session.create("root", tmp_path)
@@ -319,11 +349,10 @@ def test_child_approval_names_the_child_and_stays_off_the_root_turn(tmp_path):
     assert (tmp_path / "note.txt").read_text() == "hi"
     child_id = session.control_plane.tree(session.agent_root_turn_id)[0]["id"]
     asked = [(p["tool_name"], p.get("agent_task_id"), p.get("agent_depth")) for p in hub.payloads]
-    assert asked == [("spawn_agent", None, None), ("write", child_id, 1)]
+    # Starting a subagent asks nothing; what it does is asked in its name.
+    assert asked == [("write", child_id, 1)]
     waiting = [e for e in publisher.retained_events() if e.type == "tool.awaiting_approval"]
-    assert [(e.payload["name"], e.payload.get("agent_task_id")) for e in waiting] == [
-        ("spawn_agent", None), ("write", child_id),
-    ]
+    assert [(e.payload["name"], e.payload.get("agent_task_id")) for e in waiting] == [("write", child_id)]
     # No event shows the child's call as the root agent's own.
     child_calls = [e for e in publisher.retained_events() if e.type.startswith("tool.") and e.payload.get("name") == "write"]
     assert child_calls and all(e.payload.get("agent_task_id") == child_id for e in child_calls)

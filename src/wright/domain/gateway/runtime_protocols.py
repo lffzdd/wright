@@ -7,10 +7,15 @@ from typing import Protocol, runtime_checkable
 
 from ..policy.permission.types import InvocationGrant
 from .runtime_types import (
+    CodeAnswer,
+    CodeProblem,
+    CodeQuery,
     DirectoryEntry,
     ExecutionPath,
     FileMetadata,
+    FoundEntries,
     SearchMatch,
+    SearchSkips,
 )
 
 
@@ -18,7 +23,12 @@ from .runtime_types import (
 class ProcessHandle(Protocol):
     """A backend-owned process handle; no caller may depend on ``Popen``."""
 
-    def read_output(self, max_bytes: int) -> bytes | None: ...
+    def read_output(self, max_bytes: int) -> bytes | None:
+        """Return what has arrived, ``b""`` when nothing has yet, or None at the end of the output.
+
+        Output can still arrive after the process exits, so ``b""`` is never the end.
+        """
+        ...
 
     def wait(self, timeout: float | None = None) -> int: ...
 
@@ -28,6 +38,10 @@ class ProcessHandle(Protocol):
     def returncode(self) -> int | None: ...
 
     def group_alive(self) -> bool: ...
+
+    def listens(self) -> bool:
+        """Whether the command serves a TCP port. False where that cannot be told."""
+        ...
 
     def terminate(self, *, grace_seconds: float = 2.0) -> bool: ...
 
@@ -54,6 +68,10 @@ class ExecutionBackend(Protocol):
 
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes: ...
 
+    def read_line_range(
+        self, path: ExecutionPath, *, start_line: int, end_line: int | None, limit: int, cancelled: Callable[[], bool] = ...,
+    ) -> bytes: ...
+
     def read_text(
         self, path: ExecutionPath, *, encoding: str, errors: str = "strict"
     ) -> str: ...
@@ -62,9 +80,18 @@ class ExecutionBackend(Protocol):
 
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]: ...
-
     def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]: ...
+
+    def find_paths(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> Iterable[ExecutionPath]: ...
 
     def iter_search_candidates(
         self,
@@ -73,6 +100,7 @@ class ExecutionBackend(Protocol):
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]: ...
 
     def search_files(
@@ -84,10 +112,21 @@ class ExecutionBackend(Protocol):
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
+
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        """Matches in text the caller already holds; ValueError when that is not possible, as with a wrong pattern."""
+        ...
 
     def start_shell(self, command: str, *, cwd: ExecutionPath, grant: InvocationGrant,
                     egress: EgressDecider | None = None) -> ProcessHandle: ...
+
+    def start_own_shell(self, command: str, *, cwd: ExecutionPath) -> ProcessHandle:
+        """Run a command the person typed, in their shell and environment. Never for the agent's commands."""
+        ...
 
 
 @runtime_checkable
@@ -109,15 +148,34 @@ class AuthorizedExecutionPort(Protocol):
 
     def read_bytes(self, path: ExecutionPath, limit: int | None = None) -> bytes: ...
 
+    def read_line_range(
+        self, path: ExecutionPath, *, start_line: int, end_line: int | None, limit: int, cancelled: Callable[[], bool] = ...,
+    ) -> bytes: ...
+
     def read_text(self, path: ExecutionPath, *, encoding: str, errors: str = "strict") -> str: ...
 
     def write_text(self, path: ExecutionPath, content: str, *, encoding: str) -> None: ...
 
+    def check_edit(
+        self, path: ExecutionPath, before: str | None, after: str, *, cancelled: Callable[[], bool] = ...,
+    ) -> list[tuple[ExecutionPath, CodeProblem]]: ...
+
+    def look_up_code(self, query: CodeQuery, *, cancelled: Callable[[], bool] = ...) -> CodeAnswer: ...
+
     def ensure_directory(self, path: ExecutionPath) -> None: ...
 
-    def iter_directory(self, path: ExecutionPath) -> Iterable[DirectoryEntry]: ...
+    def display_paths(self, paths: Iterable[ExecutionPath]) -> list[str | None]: ...
 
-    def glob(self, path: ExecutionPath, pattern: str) -> Iterable[DirectoryEntry]: ...
+    def glob(
+        self,
+        path: ExecutionPath,
+        pattern: str,
+        *,
+        include_hidden: bool = True,
+        deadline: float | None = None,
+        cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
+    ) -> FoundEntries: ...
 
     def iter_search_candidates(
         self,
@@ -126,6 +184,7 @@ class AuthorizedExecutionPort(Protocol):
         glob: str | None = None,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[ExecutionPath]: ...
 
     def search_files(
@@ -137,7 +196,14 @@ class AuthorizedExecutionPort(Protocol):
         fixed_string: bool = False,
         deadline: float | None = None,
         cancellation_check: Callable[[], bool] | None = None,
+        skips: SearchSkips | None = None,
     ) -> Iterable[SearchMatch]: ...
+
+    def search_text(
+        self, text: bytes, pattern: str, *, skips: SearchSkips | None = None,
+    ) -> Iterable[SearchMatch]:
+        """Matches in text the caller already holds; ValueError when that is not possible, as with a wrong pattern."""
+        ...
 
     def start_shell(self, command: str) -> ProcessHandle: ...
 

@@ -13,13 +13,27 @@ def test_a_model_error_ends_the_turn_not_the_session(stack, console):
     console.new_task()
     stack.script([{"quirk": "http400"}])
     console.send("trigger an error")
-    assert "Model request failed (HTTP 400): fake bad request" in console.timeline()
+    assert "The service did not accept the request" in console.timeline()
+    assert "fake bad request" in console.timeline()
 
     stack.script([{"content": "recovered after error", "finish_reason": "stop"}])
     console.send("try again")
     text = console.timeline()
     assert "recovered after error" in text
-    assert text.index("Model request failed") < text.index("try again")
+    assert text.index("The service did not accept the request") < text.index("try again")
+
+
+def test_a_refused_key_is_explained_with_the_next_step_and_never_shown(stack, console):
+    console.new_task()
+    stack.script([{"quirk": "http401"}])
+    console.send("use a wrong key")
+    assert "The provider refused the key or sign-in for" in console.timeline()
+    assert "Settings > Models" in console.timeline()
+    session = next(item for item in console.sessions() if item["user_goal"] == "use a wrong key")
+    saved = console.page.request.get(f"{stack.base}api/v1/sessions/{session['session_id']}/preview")
+    failure = next(item for item in saved.json()["timeline"] if item["kind"] == "status")
+    assert failure["code"] == "error.key_refused"
+    assert "sk-e2e" not in saved.text() + console.timeline()
 
 
 @pytest.mark.parametrize(("case", "reply"), [
@@ -79,8 +93,8 @@ def test_finished_sessions_never_block_a_new_task(stack, console):
     for index in range(5):
         console.new_task()
         stack.script([{"content": f"answer {index}", "finish_reason": "stop"}])
-        console.send(f"filler {index}", wait_ms=2500)
-        assert f"answer {index}" in console.timeline()
+        console.send(f"filler {index}", wait_ms=0)
+        console.page.locator("main").get_by_text(f"answer {index}").first.wait_for(timeout=20_000)
     sessions = console.sessions()
     assert sum(1 for item in sessions if item.get("active")) <= 4
     assert not any(item["session_id"] == "open_requests" for item in sessions)
@@ -96,14 +110,20 @@ def test_one_session_rule_covers_repeated_edits(stack, console):
     ])
     console.send("edit twice", wait_ms=4000)
     assert "Wright wants to change a file" in console.page.inner_text(".approval-card")
-    console.page.get_by_role("button", name="Allow edits to everything in src/", exact=False).first.click()
+    console.page.get_by_role("button", name="Allow all edits in this project", exact=False).first.click()
     console.page.wait_for_timeout(4000)
     assert "Both edits done." in console.timeline()
     assert console.page.query_selector(".approval-card") is None
     assert (stack.workspace / "src" / "calc.py").read_text().strip().endswith("b + a")
     console.page.get_by_text("Permissions", exact=True).first.click()
     console.page.wait_for_timeout(1500)
-    assert "Edit anything in" in console.page.inner_text("body")
+    # The one click left exactly one saved rule: the project, reads and edits, this session only.
+    rules = console.page.locator(".rule-row.allow")
+    assert rules.count() == 1
+    row = rules.first
+    assert row.locator(".rule-row-pattern").inner_text().endswith("/ws/**")
+    assert "This session" in row.inner_text() and "Write" in row.inner_text()
+    assert "Edit anything in" in row.get_attribute("title")
 
 
 def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
@@ -125,9 +145,67 @@ def test_reading_outside_the_project_makes_no_failing_requests(stack, console):
         assert "Outside this project" in card
         console.page.get_by_role("button", name="Allow Once").first.click()
         console.page.wait_for_timeout(3000)
-        console.page.get_by_text("Task", exact=True).first.click()
+        # The overview tab reads the session's files and changes.
+        inspector = console.page.locator("#workspace-inspector")
+        inspector.get_by_role("tab", name="Overview", exact=True).click()
         console.page.wait_for_timeout(2500)
+        assert "Files accessed" in inspector.inner_text()
         assert "read it" in console.timeline()
     finally:
         console.page.remove_listener("response", record)
     assert not [item for item in failures if "/tree" in item or "/changes" in item], failures
+
+
+def test_regenerating_restores_the_files_the_turn_changed(stack, console):
+    kept = stack.workspace / "hello.txt"
+    before = kept.read_text()
+    console.new_task()
+    stack.script([
+        {"content": "Reading.", "tool_calls": [tool_call("r0", "read", {"file": "hello.txt"})]},
+        {"content": "Editing.", "tool_calls": [
+            tool_call("r1", "edit", {"file": "hello.txt", "old_text": "hello", "new_text": "changed"}),
+            tool_call("r2", "write", {"file": "created.txt", "content": "new\n"}),
+        ]},
+        {"content": "First answer.", "finish_reason": "stop"},
+    ])
+    console.send("change files", wait_ms=0)
+    for name in ("hello.txt", "created.txt"):
+        card = console.page.locator(".approval-card", has_text=name)
+        card.locator("button.primary").click()
+        card.wait_for(state="detached")
+    console.page.locator(".timeline").get_by_text("First answer.").wait_for()
+    assert "changed" in kept.read_text() and (stack.workspace / "created.txt").exists()
+
+    stack.script([{"content": "Second answer.", "finish_reason": "stop"}])
+    console.page.get_by_role("button", name="Regenerate").last.click()
+    dialog = console.page.get_by_role("alertdialog")
+    dialog.wait_for()
+    text = dialog.inner_text()
+    assert "hello.txt" in text and "created.txt (created since, will be deleted)" in text
+    assert dialog.get_by_role("checkbox").is_checked()
+    dialog.get_by_role("button", name="Regenerate").click()
+    console.page.locator(".timeline").get_by_text("Second answer.").wait_for()
+    assert "First answer." not in console.timeline()
+    assert kept.read_text() == before
+    assert not (stack.workspace / "created.txt").exists()
+
+
+@pytest.mark.parametrize("width", [390, 320])
+def test_the_composer_fits_a_narrow_page(stack, console, width):
+    console.new_task()
+    stack.script([{"content": "narrow answer", "finish_reason": "stop"}])
+    console.send("narrow page")
+    size = console.page.viewport_size
+    try:
+        console.page.set_viewport_size({"width": width, "height": 800})
+        console.page.wait_for_timeout(500)
+        inside, outside = console.page.evaluate("""() => {
+            const box = document.querySelector('.composer').getBoundingClientRect();
+            const edges = [...document.querySelectorAll('.composer .cbar > *')].map((item) => item.getBoundingClientRect());
+            return [edges.every((edge) => edge.left >= box.left && edge.right <= box.right), box.right > innerWidth];
+        }""")
+        assert inside and not outside
+        # Without room for its label the button still says what it is.
+        assert console.page.get_by_role("button", name="Permission mode").is_visible()
+    finally:
+        console.page.set_viewport_size(size)

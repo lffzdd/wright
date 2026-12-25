@@ -8,6 +8,7 @@ import stat
 
 import pytest
 
+from tests.runtime_helpers import posix_only
 from wright.application.composition.settings import permission_defaults
 from wright.application.permission.defaults import PermissionDefaultsError
 from wright.application.settings.secrets import SecretsService
@@ -31,7 +32,7 @@ def test_a_key_is_written_privately_and_never_read_back(secrets):
     assert next(item for item in view["secrets"] if item["name"] == "TAVILY_API_KEY")["source"] == "file"
     text = store.path().read_text(encoding="utf-8")
     assert text == "# my keys\nOTHER=1\nTAVILY_API_KEY='tvly-new'\n"
-    assert stat.S_IMODE(os.stat(store.path()).st_mode) == 0o600
+    assert os.name == "nt" or stat.S_IMODE(os.stat(store.path()).st_mode) == 0o600
     # The next session sees it without a restart.
     assert environ["TAVILY_API_KEY"] == "tvly-new"
 
@@ -61,13 +62,13 @@ def test_a_key_set_outside_the_file_is_left_alone(secrets):
 
 def test_default_mode_is_written_to_the_user_file_and_bad_modes_are_refused(tmp_path):
     defaults = permission_defaults(tmp_path)
-    assert defaults.describe()["mode"] == "default"
-    assert defaults.set_mode("acceptEdits")["mode"] == "acceptEdits"
+    assert defaults.describe()["mode"] == "acceptEdits"
+    assert defaults.set_mode("default")["mode"] == "default"
     stored = json.loads(user_permission_settings_path().read_text(encoding="utf-8"))
-    assert stored["mode"] == "acceptEdits"
+    assert stored["mode"] == "default"
     with pytest.raises(PermissionDefaultsError):
         defaults.set_mode("yolo")
-    assert defaults.describe()["mode"] == "acceptEdits"
+    assert defaults.describe()["mode"] == "default"
 
 
 def test_rules_can_be_tightened_and_builtins_stay_locked(tmp_path):
@@ -111,6 +112,7 @@ def test_explicit_allow_grant_has_a_scoped_typed_resource(tmp_path):
         defaults.add_allow({**record, "kind": "tool"}, "project")
 
 
+@posix_only
 def test_explicit_command_prefix_binds_resolved_program_and_sandbox(tmp_path):
     program = tmp_path / "tool"
     program.write_text("#!/bin/sh\nexit 0\n")

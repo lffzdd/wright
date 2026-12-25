@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -16,9 +17,10 @@ from ..attachment import AttachmentRecord
 from ..command.record import CommandRecord
 from ..llm.usage import UsageRecord
 from ..planning import PlanError, PlanManager
-from ..tool import ToolCall, ToolResult
+from ..tool import ArtifactRef, ToolCall, ToolResult
 from .authorization import SessionAuthorization
 from .conversation import (
+    USER_AUTHORED_SOURCES,
     USER_INPUT_SOURCE,
     ConversationMessage,
     ImagePart,
@@ -37,9 +39,14 @@ from .records import (
     VerificationRecord,
 )
 from .run import TERMINAL_RUN_STATUSES, RunRecord, RunStatus, new_run_id
+from .user_text import user_words
 
 # Label every interactive session starts with until the user names it.
 INTERACTIVE_SESSION_LABEL = "(interactive session)"
+# Model calls one user turn may take. A fuse against runaway loops, not a cap on the work.
+DEFAULT_MAX_STEPS = 500
+# ``parsed["finish_reason"]`` of a reply whose process stopped while it was arriving.
+CUT_OFF_REPLY = "interrupted"
 
 
 class HistoryRewriteError(ValueError):
@@ -84,6 +91,9 @@ class Session:
     control_plane: AgentControlPlane = field(default_factory=AgentControlPlane)
     agent_task_id: str | None = None
     agent_root_turn_id: str = ""
+    # Whose record of file changes a subagent writes to: the root session, and
+    # the call there that started this branch of subagents. None for a root.
+    changes_owner: tuple[str, str] | None = None
     # Durable commit markers make a completed user turn idempotent across
     # crashes.  Status is presentation state; this ledger is the replay guard.
     committed_turn_ids: list[str] = field(default_factory=list)
@@ -103,6 +113,8 @@ class Session:
 
     # The active main-model choice is session state so /model survives resume.
     model_name: str | None = None
+    # Chosen for this conversation; None follows the llm.reasoning_effort setting.
+    reasoning_effort: str | None = None
     # Tokenizer estimate of the last assembled model request. Not billing usage.
     request_context_breakdown: dict[str, Any] = field(default_factory=dict)
     # Per request, oldest first: the tokenizer estimate and, once the request
@@ -139,13 +151,21 @@ class Session:
             raise ValueError("execution_mode must be sandbox or host")
         if self.authorization.session_id != self.session_id:
             raise ValueError("Session authorization identity must match its owner")
+        self.authorization.read_user_texts_from(self._user_texts)
+
+    def _user_texts(self) -> list[str]:
+        """What the user typed, without the files attached to it."""
+        return [
+            user_words(str(record.message.get("content") or ""))[0] for record in list(self.message_records)
+            if record.source in USER_AUTHORED_SOURCES and record.message.get("role") == "user"
+        ]
 
     @classmethod
     def create(
         cls,
         initial_goal: str,
         workspace_dir: Path,
-        max_steps: int = 50,
+        max_steps: int = DEFAULT_MAX_STEPS,
         *,
         session_id: str | None = None,
         project_root: Path | None = None,
@@ -261,6 +281,11 @@ class Session:
         run = self.current_run()
         return run.status if run is not None else "idle"
 
+    def run_failure(self) -> tuple[str, dict[str, str]]:
+        """The code and parameters of the common failure that ended the current run, if one did."""
+        run = self.current_run()
+        return (run.error_code, dict(run.error_params)) if run is not None and run.status == "failed" else ("", {})
+
     def current_goal(self) -> str:
         """Project the current/most-recent Run goal without duplicating it."""
         run = self.current_run()
@@ -359,6 +384,11 @@ class Session:
             raise ValueError("unknown attachment id")
         return [item for item in records if item is not None]
 
+    def artifact(self, artifact_id: str) -> ArtifactRef | None:
+        """A file one of this session's tools delivered; other sessions' files are not found."""
+        results = (execution.result for execution in self.tool_executions.values())
+        return next((ref for result in results if result is not None for ref in result.artifacts if ref.id == artifact_id), None)
+
     def _append_assistant_message(self, content: str) -> MessageId:
         """把这轮 assistant 原文落进 wire 记录,返回它的稳定 id。
 
@@ -449,6 +479,42 @@ class Session:
                 self.tool_executions[call_id].step_id = turn.step_id
         return turn
 
+    def record_cut_off_reply(self, text: str) -> None:
+        """Keep the visible part of a reply whose process stopped while it was arriving.
+
+        The model is told that it is not a finished answer. Two sources may know
+        the same reply up to different points; the longer one stays.
+        """
+        if not text.strip():
+            return
+        last = self.turns[-1] if self.turns else None
+        if last is not None and last.run_id == (self.active_run_id or ""):
+            record = next((item for item in reversed(self.message_records) if item.id == last.message_id), None)
+            kept = str(record.message.get("content") or "") if record is not None else ""
+            if kept.strip() == text.strip():
+                return
+            if record is not None and last.parsed.get("finish_reason") == CUT_OFF_REPLY:
+                if text.startswith(kept):
+                    self.context_tokens -= estimate_message_tokens(record.message)
+                    record.message = {**record.message, "content": text}
+                    last.parsed = {**last.parsed, "content": text}
+                    self.context_tokens += estimate_message_tokens(record.message)
+                    return
+                if kept.startswith(text):
+                    return
+        self.record_assistant_turn(
+            assistant_raw=text,
+            parsed={
+                "content": text, "reasoning": "", "tool_calls": [], "final_answer": None,
+                "finish_reason": CUT_OFF_REPLY,
+            },
+            route="final",
+        )
+        self.append_message({"role": "user", "content": json.dumps({
+            "error": "Wright stopped while you were writing the reply above. It is unfinished: only this text "
+                     "was kept, and no tool call in it ran.",
+        })}, source="system_feedback")
+
     def record_invalid_turn(
         self,
         assistant_raw: str,
@@ -519,9 +585,16 @@ class Session:
             name: max(0, value - getattr(self.task_usage_start, name))
             for name, value in vars(self.total_usage).items()
         })
+        return self._with_subagents(usage, self.agent_root_turn_id)
+
+    def session_usage(self) -> UsageRecord:
+        """What the whole conversation took so far, its subagents included."""
+        return self._with_subagents(UsageRecord(**vars(self.total_usage)))
+
+    def _with_subagents(self, usage: UsageRecord, root_turn_id: str | None = None) -> UsageRecord:
         if self.agent_task_id is None:
             for task in self.control_plane.snapshot()["tasks"]:
-                if task["root_turn_id"] == self.agent_root_turn_id:
+                if root_turn_id is None or task["root_turn_id"] == root_turn_id:
                     for name, value in task["usage"].items():
                         setattr(usage, name, getattr(usage, name) + value)
         return usage
@@ -568,6 +641,10 @@ class Session:
                 return index
         raise HistoryRewriteError("message not found in this session")
 
+    def calls_split_at(self, end: int) -> tuple[set[str], set[str]]:
+        """Ids of the tool calls before message ``end``, and from it on."""
+        return _message_calls(self.message_records[:end]), _message_calls(self.message_records[end:])
+
     def turn_end_index(self, message_id: MessageId) -> int:
         """Index just past the turn that contains ``message_id``."""
         position = next(
@@ -599,12 +676,7 @@ class Session:
         if active is not None and active.status not in TERMINAL_RUN_STATUSES:
             raise HistoryRewriteError("a turn is still running")
         dropped_ids = {record.id for record in dropped}
-        dropped_calls = {
-            str(call.get("id") or "")
-            for record in dropped
-            for call in record.message.get("tool_calls") or []
-            if isinstance(call, dict)
-        }
+        dropped_calls = _message_calls(dropped)
         kept_turns: list[TurnRecord] = []
         for turn in self.turns:
             if turn.message_id in dropped_ids:
@@ -623,6 +695,8 @@ class Session:
             run_ids = list(self.runs)
             for run_id in run_ids[run_ids.index(first_dropped.run_id):]:
                 del self.runs[run_id]
+                if self.semantic_extract_receipts.get(run_id, {}).get("status") == "queued":
+                    del self.semantic_extract_receipts[run_id]
         if self.active_run_id not in self.runs:
             self.active_run_id = None
 
@@ -687,6 +761,7 @@ class Session:
             agent_task_id=None,
             commands={},
             pending_episode_finalizes=[],
+            semantic_extract_receipts={},
             active_run_id=None,
             committed_turn_ids=[
                 new_prefix + item.removeprefix(old_prefix) if item.startswith(old_prefix) else item
@@ -700,13 +775,45 @@ class Session:
             _commands_lock=threading.RLock(),
         )
 
+    def as_conversation(self, label: str) -> Session:
+        """A finished delegated session as one a person can open and continue.
+
+        It keeps its id, so the file changes recorded under it stay with it,
+        and none of the grants of the session that started it.
+        """
+        control = self.control_plane.below(self.agent_task_id) if self.agent_task_id else self.control_plane
+        return replace(
+            self,
+            session_label=label,
+            authorization=SessionAuthorization(
+                self.session_id,
+                permission_mode=self.authorization.permission_mode,
+                interaction_mode=self.authorization.interaction_mode,
+            ),
+            control_plane=control,
+            agent_task_id=None,
+            runs={
+                run_id: replace(run, source="user_input") if run.source == "subagent" else run
+                for run_id, run in self.runs.items()
+            },
+            commands={},
+            max_steps=DEFAULT_MAX_STEPS,
+            _cwd_lock=threading.RLock(),
+            _commands_lock=threading.RLock(),
+        )
+
     def mark_max_steps(self) -> None:
         if self.active_run() is not None:
-            self.active_run().finish("failed", error="max steps reached")
+            run = self.active_run()
+            if run.status not in TERMINAL_RUN_STATUSES:
+                run.finish("failed", error="max steps reached")
+                run.error_code, run.error_params = "error.step_limit", {"max_steps": str(self.max_steps)}
 
-    def mark_failed(self, error: str = "") -> None:
-        if self.active_run() is not None:
-            self.active_run().finish("failed", error=error)
+    def mark_failed(self, error: str = "", code: str = "", params: dict[str, str] | None = None) -> None:
+        run = self.active_run()
+        if run is not None and run.status not in TERMINAL_RUN_STATUSES:
+            run.finish("failed", error=error)
+            run.error_code, run.error_params = code, dict(params or {})
 
     def mark_interrupted(self, error: str = "") -> None:
         """A run whose process stopped before it reached a terminal state."""
@@ -716,6 +823,15 @@ class Session:
     def mark_cancelled(self) -> None:
         if self.active_run() is not None:
             self.active_run().finish("cancelled", error="cancellation requested")
+
+
+def _message_calls(records: Iterable[MessageRecord]) -> set[str]:
+    return {
+        str(call.get("id") or "")
+        for record in records
+        for call in record.message.get("tool_calls") or []
+        if isinstance(call, dict)
+    }
 
 
 def _turn_index(turn_id: str, prefix: str) -> int:

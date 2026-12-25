@@ -1,0 +1,84 @@
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { useRef } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { useStickyScroll } from "./timelineHooks";
+
+afterEach(() => { VIEW = 400; cleanup(); vi.unstubAllGlobals(); });
+
+let VIEW = 400;
+let resized: () => void = () => undefined;
+
+function Box() {
+  const scroller = useRef<HTMLDivElement>(null);
+  const { stuck, onScroll } = useStickyScroll(scroller, {
+    restore: false, scrollKey: "k", growth: { history: 0 },
+  });
+  return <div ref={scroller} data-testid="box" data-stuck={stuck} onScroll={onScroll}><p /></div>;
+}
+
+/** A scroll box whose content height is set by hand, and which clamps its position as a browser does. */
+function setup() {
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: () => void) { resized = callback; }
+    observe() { /* Fired by hand. */ }
+    disconnect() { /* Nothing is held. */ }
+  });
+  const view = render(<Box />);
+  const node = view.getByTestId("box");
+  let height = 1000;
+  let top = 600;
+  const move = (next: number) => { top = Math.max(0, Math.min(next, height - VIEW)); };
+  Object.defineProperties(node, {
+    clientHeight: { get: () => VIEW },
+    scrollHeight: { get: () => height },
+    scrollTop: { get: () => top, set: move },
+    scrollTo: { value: (to: { top: number }) => move(to.top) },
+  });
+  fireEvent.scroll(node);
+  return {
+    node, move,
+    /** The height changes, the browser keeps the position valid and then reports the new size. */
+    resize: (next: number) => { height = next; move(top); act(() => resized()); },
+    height: (next: number) => { height = next; },
+    top: () => top,
+  };
+}
+
+it("keeps following when the content gets shorter and then longer", () => {
+  const box = setup();
+  box.resize(700);
+  expect(box.top()).toBe(300);
+  // More arrives before the browser tells about the move.
+  box.height(1500);
+  fireEvent.scroll(box.node);
+  expect(box.node.dataset.stuck).toBe("true");
+});
+
+it("stops following when the reader scrolls up", () => {
+  const box = setup();
+  box.move(200);
+  fireEvent.scroll(box.node);
+  expect(box.node.dataset.stuck).toBe("false");
+});
+
+it("keeps following when the window is resized and the browser moves the view", () => {
+  const box = setup();
+  VIEW = 500;
+  box.height(1600);
+  box.move(300);
+  // The scroll event of the new layout comes before the resize is reported.
+  fireEvent.scroll(box.node);
+  act(() => resized());
+  expect(box.node.dataset.stuck).toBe("true");
+  expect(box.top()).toBe(1100);
+});
+
+it("offers the way back only from further up, and once new output makes it far", () => {
+  const box = setup();
+  box.move(520);
+  fireEvent.scroll(box.node);
+  expect(box.node.dataset.stuck).toBe("true");
+  box.resize(1400);
+  expect(box.top()).toBe(520);
+  expect(box.node.dataset.stuck).toBe("false");
+});

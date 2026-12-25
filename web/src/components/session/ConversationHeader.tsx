@@ -2,24 +2,24 @@ import { GitBranch } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { downloadText } from "../../app/browser";
 import { useT } from "../../i18n";
-import { isShellItem } from "../cards/ToolCard";
 import type { ViewState } from "../../types";
 import { CopyIcon, PanelIcon, ShareIcon } from "../ui/chromeIcons";
-import { Icon } from "../ui/Icon";
 import { HeaderTitle } from "./HeaderTitle";
 import { conversationMarkdown, markdownFileName } from "./session";
 
-export function BranchChip({ branch, dirty }: { branch: string; dirty: number }) {
+/** The checked-out branch and every uncommitted file there; `null` is unknown and shows no number. */
+export function BranchChip({ branch, uncommitted }: { branch: string; uncommitted: number | null }) {
   const tr = useT();
   if (!branch) return null;
-  return <span className="branch-pill chip" title={branch}>
-    <GitBranch size={12} /><span>{branch}</span>
-    {dirty > 0 ? <span className="dirty">{tr("web.uncommitted", { count: dirty })}</span> : null}
+  return <span className="branch-pill chip">
+    <GitBranch size={12} /><span title={branch}>{branch}</span>
+    {uncommitted ? <span className="dirty" title={tr("web.uncommitted_help")}>
+      {tr("web.uncommitted", { count: uncommitted })}</span> : null}
   </span>;
 }
 
 const FINISHED = new Set(["completed", "failed", "cancelled", "interrupted"]);
-const ACTIVE = new Set(["waiting", "waiting-input", "queued", "cancelling", "failed", "running"]);
+const ACTIVE = new Set(["waiting", "waiting-input", "queued", "cancelling", "failed"]);
 
 /** The run state class for the top bar, most urgent first. */
 function statusClassOf(state: ViewState): string {
@@ -28,17 +28,19 @@ function statusClassOf(state: ViewState): string {
   if (state.pending_interactions.length) return "waiting";
   if (execution === "waiting_for_input") return "waiting-input";
   if (execution === "queued" || execution === "cancelling") return execution;
-  if (execution === "failed" || agent === "failed" || agent === "interrupted") return "failed";
+  // How the turn before it ended says nothing about the one that runs.
+  if (execution === "running") return "running";
+  if (execution === "failed" || agent === "failed") return "failed";
   if (execution === "cancelled" || agent === "cancelled") return "cancelled";
   if (execution === "completed" || agent === "completed") return "completed";
-  return execution === "running" ? "running" : "";
+  return "";
 }
 
 const PILL_CLASS: Record<string, string> = { "waiting-input": "waiting", queued: "waiting" };
 
 /**
- * Idle and finished turns are already visible in the sidebar; the top bar only
- * speaks up when something is happening.
+ * Idle and finished turns are already visible in the sidebar, and what a running one does
+ * above the message box; the top bar only speaks up when something needs attention.
  */
 function StatusPill({ state }: { state: ViewState }) {
   const tr = useT();
@@ -59,7 +61,7 @@ function StatusPill({ state }: { state: ViewState }) {
 
 export function ConversationHeader({
   state, title, projectName, railToggle, branchChip, onBeginRename, onRename,
-  terminalOpen, toggleTerminal, shellBusy = false, inspector,
+  terminalToggle, inspector,
 }: {
   state: ViewState;
   title: string;
@@ -68,10 +70,7 @@ export function ConversationHeader({
   branchChip: ReactNode;
   onBeginRename: () => void;
   onRename: (title: string) => void;
-  terminalOpen: boolean;
-  toggleTerminal: () => void;
-  /** A command is running in one of the person's own shells. */
-  shellBusy?: boolean;
+  terminalToggle: ReactNode;
   /** Absent while no session is selected. */
   inspector?: { shown: boolean; toggle: () => void };
 }) {
@@ -84,9 +83,6 @@ export function ConversationHeader({
     if (!timeline.some((item) => item.kind === "text" && item.text?.trim())) return;
     downloadText(markdownFileName(title), conversationMarkdown(title, timeline, tr));
   };
-  // While the terminal is hidden, a dot says a command (the agent's or the person's) is still running.
-  const agentBusy = timeline.some((item) => isShellItem(item) && item.phase === "running");
-  const busy = !terminalOpen && (agentBusy || shellBusy);
   const inspectorLabel = tr(inspector?.shown ? "web.close_inspector" : "web.open_inspector");
   return <header className="conversation-head topbar">
     {railToggle}
@@ -104,9 +100,7 @@ export function ConversationHeader({
         title={tr("web.copy_conversation")} onClick={copy}><CopyIcon /></button>
       <button type="button" className="icon-button" aria-label={tr("web.export_conversation")}
         title={tr("web.export_conversation")} onClick={exportFile}><ShareIcon /></button>
-      <button type="button" className={`icon-button terminal-toggle${terminalOpen ? " on" : ""}${busy ? " busy" : ""}`}
-        aria-label={tr(busy ? "web.terminal.title_busy" : "web.terminal.title")} aria-expanded={terminalOpen}
-        onClick={toggleTerminal}><Icon name="terminal" /></button>
+      {terminalToggle}
       {inspector && <button type="button" className={`icon-button${inspector.shown ? " on" : ""}`}
         aria-label={inspectorLabel} aria-expanded={inspector.shown} aria-controls="workspace-inspector"
         title={inspectorLabel} onClick={inspector.toggle}><PanelIcon /></button>}

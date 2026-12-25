@@ -13,7 +13,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-from ...core.paths import user_permission_settings_path
+from ...core.paths import extension_directories, user_permission_settings_path
+from ...domain.policy.permission.auto_review import STOCK_ASK_RULES
 from ...domain.policy.permission.settings import PermissionRule, PermissionSettings
 from ..permission_transaction import (
     _ensure_directory,
@@ -23,6 +24,7 @@ from ..permission_transaction import (
     transaction,
     unit_of_work,
 )
+from .plugin_list import plugin_folders, plugins_dir
 
 # Older installs copied these as user-level deny. They are now ask, except
 # cleartext HTTP which follows the same origin approval as HTTPS.
@@ -33,12 +35,6 @@ _LEGACY_STOCK_DENY = frozenset({
     "shell(*git push*)",
     "http_request(http://*)",
 })
-_STOCK_ASK = (
-    "shell(rm *)",
-    "shell(sudo *)",
-    "shell(* sudo *)",
-    "shell(*git push*)",
-)
 # Command-text globs for filesystem root and home. These are not a path check:
 # expanded home paths and other absolute targets still need a later matcher.
 _STOCK_DENY = (
@@ -163,7 +159,10 @@ def packaged_permission_document() -> dict:
 
 def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     from ...core.paths import (
+        mcp_trust_path,
         project_permission_settings_path,
+        user_agents_dir,
+        user_instructions_path,
         user_mcp_config_path,
         user_preferences_path,
         user_skills_dir,
@@ -174,9 +173,9 @@ def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
     home = wright_home()
     paths = [default_settings_path(), _user_path(), _packaged_path(),
              home / "sandbox", home / "projects", home / "permission-transaction.lock", journal_directory(),
-             home / ".env", user_mcp_config_path(), user_skills_dir(), home / "memory", user_preferences_path(),
+             home / ".env", user_instructions_path(), user_mcp_config_path(), mcp_trust_path(), user_skills_dir(), user_agents_dir(), home / "memory", user_preferences_path(),
              workspace_registry_path(), home / "backups", home / "mcp-oauth", home / "model-usage.sqlite3",
-             home / "model-usage.sqlite3-journal"]
+             home / "model-usage.sqlite3-journal", home / "run", home / "chatgpt"]
     if project is not None:
         paths.append(project_permission_settings_path(project))
     return tuple(dict.fromkeys(path.resolve() for path in paths))
@@ -203,7 +202,7 @@ class FilePermissionRepository:
         # Materialize protected boundaries before issuing any execution permit.
         # This also prevents creating a previously absent permission file via Shell.
         from ...core.paths import wright_home
-        for directory in (wright_home() / "projects", wright_home() / "sandbox"):
+        for directory in (wright_home() / "projects", wright_home() / "sandbox", plugins_dir()):
             _ensure_directory(directory)
         if not default_settings_path().exists():
             _update_settings(lambda _: None, None)
@@ -239,6 +238,9 @@ class FilePermissionRepository:
             )
             settings.ask.extend(_stamp_lifetime(rule, "project") for rule in project.ask)
         return settings, self.protected_paths()
+
+    def extension_paths(self) -> tuple[str, ...]:
+        return tuple(str(path) for path in (*extension_directories(), *plugin_folders()))
 
     def protected_paths(self) -> tuple[str, ...]:
         return tuple(str(path) for path in protected_permission_paths(self.project))
@@ -406,7 +408,7 @@ def _rewrite_legacy_stock_denies(data: dict) -> None:
         return
     if not ask and set(deny_keys) == _LEGACY_STOCK_DENY:
         permissions["deny"] = []
-        permissions["ask"] = list(_STOCK_ASK)
+        permissions["ask"] = list(STOCK_ASK_RULES)
         return
     kept = [item for item, key in zip(deny, deny_keys, strict=True) if key not in stock_deny]
     if len(kept) != len(deny):

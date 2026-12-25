@@ -1,7 +1,9 @@
 import json
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, ClassVar
+from pathlib import Path
+from typing import TYPE_CHECKING
 
+from ...common.errors import storage_failure
 from ...core.logger import get_logger
 from ...domain.gateway.llm_gateway import ILLMProvider
 from ...domain.gateway.request_log import RequestLog
@@ -14,10 +16,12 @@ from ...domain.model.llm import UsageRecord
 from ...domain.model.llm.events import (
     ContentDone,
 )
-from ...domain.model.llm.model_errors import describe_model_error
+from ...domain.model.llm.model_errors import (
+    describe_model_error,
+    model_error_display,
+)
 from ...domain.model.session import Session
 from ...domain.policy.verifier import Verifier
-from ...utils.token_counter import estimate_message_tokens
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
 from ..session_runtime.events import SessionEvents
@@ -26,13 +30,13 @@ from ..tool_execution.capabilities import (
     CapabilityAssembly,
     assemble_tool_capabilities,
 )
-from .components import AgentComponents, PreparedTools
+from .components import AgentComponents, PreparedTools, ToolSource
 from .context import ContextBudgetExceeded
 from .interjections import InterjectionInbox, deliver_interjections
 from .model_turn import ModelTurnRunner
-from .parse import TurnAbort, parse_turn
+from .parse import TurnAbort, parse_turn, rename_call
 from .prompt import AgentPromptManager
-from .run_events import AgentRunEvents
+from .run_events import AgentRunEvents, append_hook_context
 from .system_prompt import describe_environment, render_system_prompt
 from .turns import (
     RetryCounters,
@@ -50,10 +54,6 @@ logger = get_logger(__name__)
 
 
 class Agent:
-    _TERMINAL_MARKERS: ClassVar[dict[str, str]] = {
-        "failed": "mark_failed",
-        "max_steps": "mark_max_steps",
-    }
     def __init__(
         self,
         llm: ILLMProvider,
@@ -79,8 +79,11 @@ class Agent:
         expose_scheduling: bool = False,
         role_instruction: str = "",
         project_instructions: str = "",
+        read_instructions: Callable[[Path], str] | None = None,
         request_log: RequestLog | None = None,
         summary_at: float | None = None,
+        tool_source: ToolSource | None = None,
+        agent_type: str = "",
     ):
         self.llm = llm
         self.session_state = session_state
@@ -100,6 +103,8 @@ class Agent:
         self.checkpoint_store = checkpoint_store
         self.last_checkpoint_error: Exception | None = None
         self.last_error: str = ""
+        # Set when Wright is stopping, so an unfinished run is not called cancelled.
+        self.closing = False
         # The session service sets this so messages sent mid-turn reach the model.
         self.interjection_inbox: InterjectionInbox | None = None
         self._usage_observer = usage_observer
@@ -112,7 +117,7 @@ class Agent:
             self._recover_pending_episodes()
         self.lifecycle = lifecycle
         self._run_events = AgentRunEvents(
-            session_state, lifecycle=lifecycle, journal=execution_journal
+            session_state, lifecycle=lifecycle, journal=execution_journal, agent_type=agent_type,
         )
         self._memory_finalized_turns: set[str] = set()
         if max_verification_retries < 1:
@@ -121,12 +126,15 @@ class Agent:
         self.max_consecutive_invalid = max_consecutive_invalid
         self.profile = prepared.profile
         self.capabilities = prepared.capabilities
+        self._prepared = prepared
         self._schema_tools = prepared.tools
+        self._tool_source = tool_source
 
         self.cancellation = components.cancellation
         self.context_builder = components.context_builder
         self.compactor = self.context_builder.compactor
         self.tool_dispatcher = components.tool_dispatcher
+        self.tool_dispatcher.message_check = self._message_waiting
         self.executor = self.tool_dispatcher
 
         self._usage_tracker = AgentUsageTracker(
@@ -135,12 +143,19 @@ class Agent:
             usage_observer=usage_observer,
             has_live_agent_tasks=self._has_live_agent_tasks,
         )
+        self._project_instructions = project_instructions
+        self._read_instructions = read_instructions
         # Captured once: a prompt prefix that changes mid-session loses the provider's cache.
-        environment = describe_environment(session_state.workspace_dir)
+        permissions = self.tool_dispatcher.permissions
+        environment = describe_environment(
+            session_state.workspace_dir, temporary=permissions.temporary_folder(session_state),
+            folders=permissions.added_folders(session_state),
+        )
         self._prompt_manager = AgentPromptManager(
             session_state,
             skills=skills,
             schema_tools=self._schema_tools,
+            tool_source=tool_source,
         )
         self._model_turn = ModelTurnRunner(
             llm,
@@ -153,7 +168,7 @@ class Agent:
             tool_names=prepared.names,
             # The stored system prompt may predate this agent's tools or memory.
             render_system_prompt=lambda: render_system_prompt(
-                prepared, memory, role_instruction, project_instructions,
+                self._prepared, memory, role_instruction, self._project_instructions,
                 environment=environment,
                 skill_catalog=self._prompt_manager.skill_catalog_section(),
             ),
@@ -162,7 +177,10 @@ class Agent:
             record_auxiliary_usage=self._record_auxiliary_usage,
             request_log=request_log,
             summary_at=summary_at,
+            save_partial_reply=self._save_partial_reply if session_state.agent_task_id is None else None,
         )
+
+        self.tool_dispatcher.last_request = lambda: self._model_turn.last_request
 
     @property
     def context_limit(self) -> int | None:
@@ -195,18 +213,25 @@ class Agent:
 
     def compact(self, instructions: str = "") -> dict:
         """Summarize the conversation now; see ``ModelTurnRunner.compact``."""
-        result = self._model_turn.compact(instructions)
+        result = self._model_turn.compact(instructions, trigger="manual")
         self._checkpoint()
         return result
+
+    def _refresh_tools(self) -> None:
+        """Take up tools that changed since the last request. Never during one."""
+        prepared = self._tool_source.changed() if self._tool_source is not None else None
+        if prepared is None:
+            return
+        self._prepared = prepared
+        self.capabilities = prepared.capabilities
+        self._schema_tools = self._prompt_manager.schema_tools = prepared.tools
+        self.tool_dispatcher.replace_tools(prepared.tools, prepared.capabilities)
 
     def _run_turn(
         self,
         reminders: Sequence[dict] = (),
     ) -> tuple[ContentDone, UsageRecord | None]:
         return self._model_turn.run(reminders)
-
-    def _plan_reminder(self) -> dict | None:
-        return self._prompt_manager.plan_reminder()
 
     def _ephemeral_reminders(self) -> list[dict]:
         return self._prompt_manager.ephemeral_reminders()
@@ -221,10 +246,9 @@ class Agent:
         self,
         turn_record,
         usage_record: UsageRecord,
-        transient_plan_tokens: int,
     ) -> None:
         self._usage_tracker.record_usage_for_turn(
-            turn_record, usage_record, transient_plan_tokens
+            turn_record, usage_record
         )
 
     def _notify_usage(self, usage_record: UsageRecord) -> None:
@@ -242,6 +266,7 @@ class Agent:
             execution_journal_factory=self._execution_journal_factory,
             expose_scheduling=self._expose_scheduling,
             permissions=self.executor.permissions,
+            read_instructions=self._read_instructions,
         )
         self.executor.bind_run(
             assembly,
@@ -263,14 +288,20 @@ class Agent:
     def _stop_if_cancelled(self, *, record_memory: bool = True) -> bool:
         if not self._is_cancelled():
             return False
-        self.session_state.mark_cancelled()
+        # Wright going away is not the person's decision; the next start says so.
+        if self.closing and self.session_state.current_run_status() != "cancelling":
+            status, reason = "interrupted", "Wright stopped before this run finished"
+            self.session_state.mark_interrupted(error=reason)
+        else:
+            status, reason = "cancelled", "agent cancellation requested"
+            self.session_state.mark_cancelled()
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)
         if record_memory:
             self._finalize_memory(None, extract_semantic=False)
         self._checkpoint()
-        self._run_events.agent_stop("cancelled", reason="agent cancellation requested")
+        self._run_events.agent_stop(status, reason=reason)
         return True
 
     def run(
@@ -326,9 +357,9 @@ class Agent:
                 }
             )
             if prompt_decision is not None and prompt_decision.decision == "deny":
-                self.session_state.mark_failed()
-                self.ui.on_final(
-                    f"A lifecycle hook rejected the request: {prompt_decision.reason}"
+                self.session_state.mark_failed(
+                    error=f"A lifecycle hook rejected the request: {prompt_decision.reason}",
+                    code="error.hook_rejected", params={"reason": str(prompt_decision.reason)},
                 )
                 self._checkpoint()
                 self._run_events.agent_stop("failed", reason=prompt_decision.reason)
@@ -344,14 +375,7 @@ class Agent:
             event_key=f"user:{active_run.run_id}" if active_run is not None else "",
         )
         if prompt_decision is not None and prompt_decision.additional_context:
-            self.session_state.append_message({
-                "role": "user",
-                "content": (
-                    "<hook-additional-context>\n"
-                    f"{prompt_decision.additional_context}\n"
-                    "</hook-additional-context>"
-                ),
-            }, source="system_feedback")
+            append_hook_context(self.session_state, prompt_decision.additional_context)
 
         # Recall is projected onto the current user turn only. It is not appended
         # to the transcript, so later turns do not accumulate old recall blocks.
@@ -515,8 +539,14 @@ class Agent:
         except Exception as exc:
             # Persistence is a reliability sidecar: surface the failure for
             # callers/tests, but do not destroy an otherwise valid agent turn.
+            repeated = self.last_checkpoint_error is not None
             self.last_checkpoint_error = exc
-            self.ui.on_checkpoint_error(f"{type(exc).__name__}: {exc}")
+            if not repeated:  # every step saves; one notice covers a disk that stays full
+                self.ui.on_checkpoint_error(storage_failure(exc))
+
+    def _save_partial_reply(self, text: str) -> None:
+        if self.checkpoint_store is not None:
+            self.checkpoint_store.save_partial_reply(self.session_state, text)
 
     def checkpoint(self) -> None:
         """Persist process-local orchestration fields changed outside Agent."""
@@ -550,6 +580,10 @@ class Agent:
                     self.session_state.agent_root_turn_id
                 )
 
+    def _message_waiting(self) -> bool:
+        inbox = self.interjection_inbox
+        return inbox is not None and self.session_state.agent_task_id is None and inbox.interjection_waiting()
+
     def _has_live_agent_tasks(self, root_turn_id: str) -> bool:
         def live(nodes: list[dict]) -> bool:
             for node in nodes:
@@ -569,10 +603,18 @@ class Agent:
         reason: str,
         message: str,
         record_memory: bool,
+        code: str = "",
+        params: dict[str, str] | None = None,
     ) -> None:
-        """Single exit path: render, mark, persist memory, checkpoint, emit."""
-        self.ui.on_final(message)
-        getattr(self.session_state, self._TERMINAL_MARKERS[status])()
+        """Single exit path: mark, persist memory, checkpoint, emit.
+
+        The Run says why it ended, and every interface shows that in its own
+        language. The text already streamed stays what it is.
+        """
+        if status == "max_steps":
+            self.session_state.mark_max_steps()
+        else:
+            self.session_state.mark_failed(error=message, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)
@@ -585,6 +627,10 @@ class Agent:
         self._checkpoint()
         self._run_events.agent_stop(status, reason=reason)
 
+    def _model_label(self) -> str:
+        # A subagent's session does not record its model; the client knows it.
+        return self.session_state.model_name or str(getattr(self.llm, "model", "") or "")
+
     def _fail_run(self, exc: BaseException, *, record_memory: bool) -> None:
         detail = describe_model_error(exc)
         # The reason reaches every surface through the Run; the traceback is
@@ -594,7 +640,8 @@ class Agent:
         self.last_error = detail
         if self.session_state.current_run_status() in {"completed", "failed", "cancelled", "interrupted"}:
             return
-        self.session_state.mark_failed(error=detail)
+        code, params = model_error_display(exc, self._model_label())
+        self.session_state.mark_failed(error=detail, code=code, params=params)
         active_run = self.session_state.active_run()
         if active_run is not None:
             self.runtime_resources.responses.finish_response(active_run.run_id)
@@ -614,12 +661,16 @@ class Agent:
             if record_memory:
                 self._finalize_memory(answer, extract_semantic=extract_semantic)
 
-        def terminate(status: str, *, reason: str, message: str) -> None:
+        def terminate(
+            status: str, *, reason: str, message: str, code: str = "", params: dict[str, str] | None = None,
+        ) -> None:
             self._terminate(
                 status,
                 reason=reason,
                 message=message,
                 record_memory=record_memory,
+                code=code,
+                params={"model": self._model_label(), **(params or {})},
             )
 
         return TurnControl(
@@ -644,7 +695,6 @@ class Agent:
         turn,
         content: str,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         counters: RetryCounters,
         *,
         record_memory: bool,
@@ -654,9 +704,26 @@ class Agent:
             turn,
             content,
             usage_record,
-            transient_plan_tokens,
             counters,
         )
+
+    def _take_hook_feedback(self, *, record_memory: bool) -> bool:
+        """Add what hooks said to the conversation. False when the turn is over, by a hook or by the person."""
+        if self.lifecycle is None:
+            return True
+        feedback = self.lifecycle.take_feedback(self.session_state.agent_task_id, self._is_cancelled)
+        if feedback.context:
+            append_hook_context(self.session_state, feedback.context)
+            self._checkpoint()
+        if self._stop_if_cancelled(record_memory=record_memory):
+            return False
+        if feedback.stop is not None:
+            self._terminate(
+                "failed", reason="stopped by a hook", message=f"A lifecycle hook ended the turn: {feedback.stop}",
+                record_memory=record_memory, code="error.hook_stopped", params={"reason": feedback.stop},
+            )
+            return False
+        return True
 
     def _deliver_interjections(self) -> None:
         # A cancelled turn leaves the messages queued for a turn of their own.
@@ -671,7 +738,6 @@ class Agent:
         turn,
         content: str,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         *,
         record_memory: bool,
     ) -> bool:
@@ -680,7 +746,6 @@ class Agent:
             turn,
             content,
             usage_record,
-            transient_plan_tokens,
         )
 
     def _handle_invalid_turn(
@@ -688,7 +753,6 @@ class Agent:
         response: ContentDone,
         error: TurnAbort,
         usage_record: UsageRecord | None,
-        transient_plan_tokens: int,
         counters: RetryCounters,
         *,
         record_memory: bool,
@@ -698,7 +762,6 @@ class Agent:
             response,
             error,
             usage_record,
-            transient_plan_tokens,
             counters,
         )
 
@@ -707,6 +770,9 @@ class Agent:
         render_summary: bool = True,
     ) -> str | None:
         try:
+            # Files that were edited since the last turn count from here on; within a turn the prompt stays as it is.
+            if self._read_instructions is not None:
+                self._project_instructions = self._read_instructions(self.session_state.workspace_dir)
             return self._run_loop_impl(max_steps, record_memory=record_memory)
         except Exception as exc:
             # A failed model request or tool round ends this Run, not the
@@ -733,10 +799,10 @@ class Agent:
         for _ in range(max_steps):
             if self._stop_if_cancelled(record_memory=record_memory):
                 return None
+            if not self._take_hook_feedback(record_memory=record_memory):
+                return None
+            self._refresh_tools()
             reminders = self._ephemeral_reminders()
-            transient = sum(
-                estimate_message_tokens(message) for message in reminders
-            )
             try:
                 response, usage_record = self._run_turn(reminders)
             except ContextBudgetExceeded as exc:
@@ -745,6 +811,8 @@ class Agent:
                     reason="context budget exceeded",
                     message=f"The context could not be built inside the budget: {exc}",
                     record_memory=record_memory,
+                    code="error.context_full",
+                    params={"model": self._model_label(), "detail": str(exc)},
                 )
                 return None
             content = response.content
@@ -782,10 +850,16 @@ class Agent:
                     call.name = self._tool_names.get(call.name, call.name)
                     recorded["name"] = call.name
                 self.executor.model_callable_names = frozenset(self._tool_names.values())
+                for call in turn.tool_calls:
+                    meant = self.tool_dispatcher.intended_name(call)
+                    if meant != call.name:
+                        logger.info("a call of %s was meant for %s", call.name, meant)
+                        wire = next((wire for wire, real in self._tool_names.items() if real == meant), meant)
+                        rename_call(turn, call, meant, wire)
                 counters.invalid = 0
                 if turn.kind == "final":
                     answer, outcome = self._handle_final_turn(
-                        turn, content, usage_record, transient, counters,
+                        turn, content, usage_record, counters,
                         record_memory=record_memory,
                     )
                     if outcome == "done":
@@ -795,14 +869,15 @@ class Agent:
                     self._deliver_interjections()
                 elif turn.kind == "tool_calls":
                     if not self._handle_tool_calls_turn(
-                        turn, content, usage_record, transient,
+                        turn, content, usage_record,
                         record_memory=record_memory,
                     ):
                         return None
+                    counters.hook = 0
                     self._deliver_interjections()
             except TurnAbort as error:
                 outcome = self._handle_invalid_turn(
-                    response, error, usage_record, transient, counters,
+                    response, error, usage_record, counters,
                     record_memory=record_memory,
                 )
                 if outcome != "retry":

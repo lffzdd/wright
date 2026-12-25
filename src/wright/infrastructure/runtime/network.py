@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import socket
+import time
 from collections.abc import Callable
 
-import httpx
-
+from ...core.lazy_import import lazy_module
 from ...domain.policy.permission.hosts import is_public_address, normalize_host
 from ...domain.policy.permission.types import InvocationGrant
+
+# Loaded by the first request sent from here.
+httpx = lazy_module("httpx")
 
 Resolver = Callable[[str, int], list[str]]
 
@@ -91,12 +94,16 @@ def ensure_public_destination(host: str, port: int, *, resolver: Resolver = reso
         )
 
 
+# Long enough for a proxy or a server that is just starting.
+_RETRY_SECONDS = 0.5
+
+
 class AuthorizedNetwork:
     def __init__(self, grant: InvocationGrant, *, validator: Callable[[], None] | None = None, transport=None,
                  resolver: Resolver | None = None):
         self.grant = grant
         self._validator = validator
-        self._transport = transport or httpx.request
+        self._transport = transport
         # An injected transport never reaches the system resolver unless asked.
         self._resolver = resolver if resolver is not None else (resolve_addresses if transport is None else None)
 
@@ -127,4 +134,10 @@ class AuthorizedNetwork:
             parsed = httpx.URL(target)
             ensure_public_destination(parsed.host, parsed.port or (443 if parsed.scheme == 'https' else 80),
                                       resolver=self._resolver)
-        return self._transport(method, url, params=params, follow_redirects=False, **kwargs)
+        send = self._transport or httpx.request
+        try:
+            return send(method, url, params=params, follow_redirects=False, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # No connection means nothing was sent, so once more is safe for any method.
+            time.sleep(_RETRY_SECONDS)
+            return send(method, url, params=params, follow_redirects=False, **kwargs)

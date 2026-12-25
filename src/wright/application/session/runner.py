@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import queue
 import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -34,6 +35,8 @@ class SessionRunner:
         self._lock = threading.RLock()
         self._state = "new"
         self._closed = threading.Event()
+        # Set once a Run left by an earlier process is accounted for.
+        self.settled = threading.Event()
         self._cleanup_started = False
         self._thread: threading.Thread | None = None
 
@@ -85,9 +88,28 @@ class SessionRunner:
 
     def _run(self) -> None:
         try:
-            self._settle_resumed_run()
+            try:
+                self._settle_resumed_run()
+                self._report_rules_without_effect()
+            finally:
+                self.settled.set()
             while True:
-                event_type, payload = self.runtime.event_queue.get()
+                # Serialize idle extraction with turns, usage accounting and checkpoints.
+                agent = getattr(self.runtime, "agent", None)
+                memory = getattr(agent, "memory", None)
+                timeout = memory.extraction_delay() if memory is not None else None
+                try:
+                    event_type, payload = self.runtime.event_queue.get(timeout=timeout)
+                except queue.Empty:
+                    self.runtime.agent_idle.clear()
+                    try:
+                        memory.flush_extraction(self.runtime.session_state)
+                        agent.checkpoint()
+                    except Exception as exc:
+                        logger.info("memory_idle_flush failure_type=%s", type(exc).__name__)
+                    finally:
+                        self.runtime.agent_idle.set()
+                    continue
                 try:
                     if self._consume(event_type, payload):
                         break
@@ -108,6 +130,25 @@ class SessionRunner:
             )
         finally:
             self._finish()
+
+    def _report_rules_without_effect(self) -> None:
+        """Tell once per opening, where the person looks, about rules they may rely on in vain."""
+        permissions = getattr(self.runtime, "permissions", None)
+        find = getattr(permissions, "rules_without_effect", None)
+        if not callable(find):
+            return
+        try:
+            rules = find(self.runtime.session_state)
+        except Exception as exc:  # Each call checks the permissions itself and says what is wrong with them.
+            logger.info("rules_without_effect failure_type=%s", type(exc).__name__)
+            return
+        if rules:
+            self.runtime.publisher.publish("system.notice", {
+                "text": f"Permission rules that do nothing, because no tool has the name they give: {'; '.join(rules)}",
+                "kind": "opening",
+                "code": "notice.rules_without_effect",
+                "params": {"rules": "; ".join(rules)},
+            })
 
     def _settle_resumed_run(self) -> None:
         """Decide what happens to a Run that a previous process left running.
@@ -132,13 +173,20 @@ class SessionRunner:
             return
         mark = getattr(session, "mark_interrupted", None)
         if callable(mark):
+            # Only a process that followed the stopped one can know more than what is on disk.
+            unsaved = str(getattr(self.runtime, "unsaved_reply", "") or "")
+            if unsaved:
+                session.record_cut_off_reply(unsaved)
             mark(error="The previous Wright process stopped before this run finished.")
             checkpoint = getattr(self.runtime.agent, "checkpoint", None)
             if callable(checkpoint):
                 checkpoint()
             self.runtime.publisher.publish(
                 "system.notice",
-                {"text": "The previous run was interrupted. Send a message to continue."},
+                {
+                    "text": "The previous run was interrupted. Send a message to continue.",
+                    "code": "notice.run_interrupted",
+                },
             )
 
     def _finish(self) -> None:

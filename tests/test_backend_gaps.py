@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from tests.model_helpers import use_local_provider
 from tests.runtime_helpers import tool_runtime_for_session
+from wright.application.lifecycle import LifecycleManager
 from wright.application.permission.projection import summarize_policy
 from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.planning.projection import bind_plan_events, project_plan
@@ -18,6 +20,7 @@ from wright.domain.gateway.execution import ExecutionPath
 from wright.domain.model.planning import PlanError, PlanManager
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolAccess, ToolCall
+from wright.domain.policy.permission.credentials import SHELL_READS_OPENLY
 from wright.domain.policy.permission.resolver import (
     PermissionPolicy,
 )
@@ -160,7 +163,7 @@ def test_unstarted_terminal_steps_do_not_invent_elapsed_and_invalid_updates_are_
     )
     original = manager.snapshot()
     with pytest.raises(PlanError):
-        manager.apply_steps([{"title": "first", "status": "in_progress", "note": "x" * 241}])
+        manager.apply_steps([{"title": "first", "status": "in_progress"}, {"title": "x" * 161, "status": "pending"}])
     assert manager.snapshot() == original
     manager.apply_steps([{"title": "first", "status": "completed"}, {"title": "second", "status": "skipped"}])
     assert all(
@@ -368,7 +371,7 @@ def test_plan_projection_publishes_after_root_lifecycle_and_reset(
     ("mode", "inside", "outside"),
     [
         ("default", ["allow", "ask", "ask"], ["ask", "ask", "ask"]),
-        ("acceptEdits", ["allow", "allow", "ask"], ["ask", "ask", "ask"]),
+        ("acceptEdits", ["allow", "allow", "allow"], ["ask", "ask", "ask"]),
         ("bypass", ["allow", "allow", "allow"], ["ask", "ask", "ask"]),
         ("plan", ["allow", "deny", "deny"], ["ask", "deny", "deny"]),
     ],
@@ -383,8 +386,10 @@ def test_permission_summary_defaults_match_actual_policy(
         inside, outside = ["allow", "deny", "deny"], ["ask", "deny", "deny"]
     elif execution_mode == "host" and mode != "plan":
         inside[2] = outside[2] = "ask"
+    if execution_mode == "sandbox" and SHELL_READS_OPENLY:
+        outside[0] = "allow"  # as a command in the sandbox may
     policy = PermissionPolicy(PermissionSettings(mode=mode))
-    context = MatchContext(execution_mode=execution_mode)
+    context = MatchContext(execution_mode=execution_mode, open_read=SHELL_READS_OPENLY)
     summary = summarize_policy(
         policy, roots=["/project"], interaction_mode=interaction, execution_mode=execution_mode,
     )
@@ -505,6 +510,8 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
     root, extra, outside = (tmp_path / name for name in ("root", "extra", "outside"))
     for directory in (root, extra, outside):
         directory.mkdir()
+    if SHELL_READS_OPENLY:
+        outside = Path("/var/tmp/wright-outside")  # on Linux commands do not see the /tmp that holds tmp_path
     protected = root / "permissions.json"
     monkeypatch.setenv("WRIGHT_PERMISSION_CONFIG", str(protected))
     backend = LocalExecutionBackend(root, lambda: root)
@@ -530,7 +537,7 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
     def resolve(path):
         prompts.clear()
         arguments = (
-            {"command": "echo done"}
+            {"command": "touch done"}
             if operation == "shell"
             else {"file": str(path), "old_text": "a", "new_text": "b"}
         )
@@ -560,6 +567,7 @@ def test_summary_agrees_with_real_resolver_scopes_and_protected_paths(
         assert blocked.grant is None and not prompts
 
 
+@pytest.mark.usefixtures("asks_first")
 def test_scripted_web_session_projects_diff_wait_policy_and_history(
     tmp_path, monkeypatch
 ):
@@ -609,12 +617,12 @@ def test_scripted_web_session_projects_diff_wait_policy_and_history(
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setattr(assembly, "load_env", lambda: None)
     monkeypatch.setattr(assembly, "LLMClient", lambda **_: Model())
-    monkeypatch.setattr(assembly, "load_mcp_configs", lambda _: [])
+    monkeypatch.setattr("wright.application.composition.project_mcp.load_mcp_configs", lambda *_args, **_options: [])
     monkeypatch.setattr(assembly, "optional_knowledge_tools", lambda *args, **kwargs: [])
     monkeypatch.setattr(
         assembly,
         "load_lifecycle_manager",
-        lambda *a, **k: SimpleNamespace(emit=lambda *a, **k: None),
+        lambda *args, **kwargs: LifecycleManager("test"),
     )
     root = tmp_path / "workspace"
     root.mkdir()

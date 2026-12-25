@@ -8,6 +8,7 @@ lives in ``runner`` and only consumes the existing runtime event protocol.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import threading
 import time
@@ -16,6 +17,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from ...common.errors import coded
 from ...core.git import head_branch
 from ...core.logger import get_logger
 from ...domain.model.agent.control import (
@@ -24,16 +26,31 @@ from ...domain.model.agent.control import (
 )
 from ...domain.model.attachment import AttachmentError
 from ...domain.model.llm.model_adapters import available_models, has_responses_state
+from ...domain.model.llm.model_names import takes_reasoning_effort
+from ...domain.model.mcp import MCP_TOOL_PREFIX, mcp_prompt_arguments, mcp_prompt_usage
 from ...domain.model.session import HistoryRewriteError
+from ...domain.model.session.conversation import USER_INPUT_SOURCE
 from ...domain.model.session.run import TERMINAL_RUN_STATUSES
-from ...domain.model.settings import SettingsError
+from ...domain.model.session.user_command import USER_COMMAND_PREFIX
+from ...domain.model.settings import REASONING_EFFORTS, SettingsError
 from ...domain.model.skills import SkillNotFoundError
 from ...domain.policy.permission.resolver import sandbox_network_granted
+from ..execution.directory import wait_fields
 from ..session_runtime.errors import SessionClosedError, SessionServiceError
 from ..session_runtime.events import session_status
+from ..workspace.change_lock import ChangeBusyError, change_operation
+from ..workspace.context_usage import calibrate, empty_context
+from ..workspace.journal import ChangeJournalError, SessionChangeJournal
 from ..workspace.mcp_servers import project_mcp_servers
-from ..workspace.references import capture_turn_references
+from ..workspace.modes import ceiling_for
+from ..workspace.references import (
+    attached_part,
+    capture_turn_references,
+    split_captures,
+)
+from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
+from .history_projection import project_history, seed_ids
 from .runner import RuntimeShutdown, SessionRunner
 from .title import first_user_request, generate_title, is_unlabeled
 
@@ -52,7 +69,7 @@ def _last_assistant_text(session_state: Any) -> str:
     return ""
 
 
-def _plan_brief(session_state: Any) -> str:
+def plan_brief(session_state: Any) -> str:
     manager = getattr(session_state, "plan_manager", None)
     if manager is None or not getattr(manager, "has_plan", False):
         return ""
@@ -134,6 +151,42 @@ def set_session_model(runtime: WrightRuntime, model: str) -> tuple[str, str]:
         return current, cleaned
 
 
+def set_session_effort(runtime: WrightRuntime, effort: str) -> str:
+    """Use this reasoning effort for the rest of the conversation; it is saved with it."""
+    if not runtime.agent_idle.is_set():
+        raise SessionServiceError("cannot change reasoning effort while turn is running")
+    cleaned = effort.strip().lower()
+    if cleaned not in REASONING_EFFORTS:
+        raise SessionServiceError(f"reasoning effort must be one of: {', '.join(REASONING_EFFORTS)}")
+    state = runtime.session_state
+    previous, state.reasoning_effort = getattr(state, "reasoning_effort", None), cleaned
+    store = getattr(runtime.agent, "checkpoint_store", None)
+    if store is not None:
+        try:
+            store.save(state)
+        except Exception as exc:
+            state.reasoning_effort = previous
+            raise SessionServiceError(f"checkpoint failed: {exc}") from exc
+    for owner in (runtime.llm, getattr(runtime.agent, "llm", None)):
+        for client in (owner, getattr(owner, "plan_client", None), getattr(owner, "fallback_client", None)):
+            if client is not None:
+                client.reasoning_effort = cleaned
+    publisher = getattr(runtime, "publisher", None)
+    if publisher is not None:
+        publisher.publish("session.status_changed", session_status(state.session_id, reasoning_effort=cleaned))
+    return cleaned
+
+
+def _queue_flags(payload: dict[str, Any]) -> dict[str, bool]:
+    return {name: True for name in ("own_turn", "shell") if payload.get(name)}
+
+
+def _joins_a_turn(item: dict[str, Any]) -> bool:
+    """Plain text can join the running turn; anything else starts its own."""
+    prompt = str(item.get("prompt") or "").strip()
+    return bool(prompt) and not prompt.startswith("/") and not item.get("attachments") and not item.get("own_turn")
+
+
 class SessionService:
     """Common application service used by CLI, TUI and Web adapters."""
 
@@ -158,18 +211,34 @@ class SessionService:
         permissions = getattr(runtime, "permissions", None)
         if permissions is not None and permissions.policy_updated is None:
             permissions.policy_updated = lambda owner_id, payload: self.publisher.publish("session.policy_updated", payload)
+        manager = getattr(runtime, "mcp_manager", None)
+        if manager is not None:
+            # Servers connect late, drop out and come back on their own.
+            manager.on_change = lambda: self.publisher.publish("session.mcp_updated", {"mcp_servers": self.mcp_servers()})
         self.interactions = runtime.interaction_broker
         self._lock = threading.RLock()
         self._commands: set[str] = set()
         self._command_order: deque[str] = deque(maxlen=2_000)
         self._queued: dict[str, dict[str, Any]] = {}
+        self._unclaimed = ""  # a queued message the running turn could not take
+        # Short numbers people type to pick a queued message. Never given out twice,
+        # so a number cannot come to mean a later message.
+        self._queue_numbers = itertools.count(1)
         self.last_activity = time.monotonic()
         self._cancelled: set[str] = set()
+        # Messages left to the process that continues this session.
+        self._handed_over: set[str] = set()
+        # Other processes that follow this session now. The session directory sets it.
+        self.callers: Callable[[], list[Any]] = list
         # Queued messages handed to the running turn. Their USER_INPUT events
         # are still in the queue and must not start a turn of their own.
         self._absorbed: set[str] = set()
         self._interjected: dict[str, dict[str, Any]] = {}
         self._active_command: str | None = None
+        # The message being taken up, until its run begins; it may wait for the directory.
+        self._starting: dict[str, Any] | None = None
+        # Turns and runs on record before the message being worked on.
+        self._settled: tuple[set[str], set[str]] = (set(), set())
         self._active_attachment_ids: set[str] = set()
         self._staged_references: list[dict[str, Any]] = []
         self._title_attempted = False
@@ -185,6 +254,7 @@ class SessionService:
                 existing_run_started(run_id)
             with self._lock:
                 command_id = self._active_command
+                self._starting = None
             store = getattr(self.runtime, "autonomy_store", None)
             if command_id and store is not None:
                 try:
@@ -264,9 +334,11 @@ class SessionService:
                 continue
             with self._lock:
                 self._queued[command_id] = {
+                    "number": next(self._queue_numbers),
                     "prompt": str(payload.get("prompt", "")),
                     "attachments": attachments,
                     "references": list(payload.get("references") or []),
+                    **_queue_flags(payload),
                 }
             self.runtime.event_queue.put((
                 "USER_INPUT",
@@ -275,6 +347,7 @@ class SessionService:
                     "command_id": command_id,
                     "attachment_ids": attachment_ids,
                     "references": list(payload.get("references") or []),
+                    **_queue_flags(payload),
                 },
             ))
 
@@ -314,6 +387,7 @@ class SessionService:
         attachment_ids: list[str],
         attachments: list[dict[str, object]],
         references: list[dict[str, Any]] | None = None,
+        flags: dict[str, bool] | None = None,
     ) -> None:
         references = list(references or [])
         store = getattr(self.runtime, "autonomy_store", None)
@@ -334,9 +408,11 @@ class SessionService:
             already = command_id in self._queued
             if not already:
                 self._queued[command_id] = {
+                    "number": next(self._queue_numbers),
                     "prompt": prompt,
                     "attachments": attachments,
                     "references": references,
+                    **(flags or {}),
                 }
         if already:
             return
@@ -347,6 +423,7 @@ class SessionService:
                 "command_id": command_id,
                 "attachment_ids": attachment_ids,
                 "references": references,
+                **(flags or {}),
             },
         ))
 
@@ -469,17 +546,29 @@ class SessionService:
         attachment_ids: list[str] | None = None,
         document_ids: list[str] | None = None,
         references: list[dict[str, Any]] | None = None,
+        *,
+        own_turn: bool = False,
     ) -> dict[str, Any]:
+        """Queue a message. With ``own_turn`` it never becomes part of the turn in progress."""
         self._require_accepting_input()
         self.touch()
-        cleaned = prompt.strip()
+        cleaned = self._with_mcp_prompt(prompt.strip())
         attachment_ids = list(attachment_ids or [])
         attachments = self._attachments(attachment_ids)
-        from ..workspace.documents import DocumentError, render_documents
+        from ..workspace.documents import (
+            DocumentError,
+            render_documents,
+            restore_copies,
+        )
         from ..workspace.references import ReferenceError, prepare_submission_references
 
         try:
-            document_text = render_documents(self.runtime.session_state, list(document_ids or []))
+            state = self.runtime.session_state
+            folder = None
+            if getattr(state, "documents", None):
+                folder = self.runtime.agent.executor.permissions.temporary_folder(state)
+                restore_copies(state, folder)
+            document_text = render_documents(state, list(document_ids or []), folder)
         except DocumentError as exc:
             raise SessionServiceError(str(exc)) from exc
         if document_text:
@@ -500,18 +589,65 @@ class SessionService:
             raise SessionServiceError(str(exc)) from exc
         if not cleaned and not attachments and not prepared:
             raise SessionServiceError("prompt or attachment is required")
+        accepted = self._accept_input(
+            command_id, cleaned, attachment_ids, attachments, prepared, {"own_turn": True} if own_turn else {},
+        )
+        if references is None and not accepted["payload"]["duplicate"]:
+            with self._lock:
+                self._staged_references.clear()
+        return accepted
+
+    def start_plan(
+        self, prompt: str, command_id: str | None = None, *, permission_mode: str | None = None,
+    ) -> dict[str, Any]:
+        """Leave Plan mode and send ``prompt``, the go-ahead for the plan that was written there.
+
+        Sent again with the same ``command_id`` it does nothing twice: the mode is already changed then.
+        """
+        state = self.runtime.session_state
+        if state.plan_manager.status in {"empty", "completed"}:
+            raise coded(SessionServiceError("there is no plan to start"), "error.no_plan")
+        if ceiling_for(state) != "agent":
+            permission, _interaction = state.authorization.effective_modes("default")
+            self.set_execution_policy(
+                interaction_mode="agent",
+                permission_mode=permission_mode or ("default" if permission == "plan" else None),
+            )
+        return self.submit(prompt, command_id, references=[], own_turn=True)
+
+    def run_user_command(self, command: str, command_id: str | None = None) -> dict[str, Any]:
+        """Queue a shell command the person typed. It runs as them, unsandboxed, and starts no model request.
+
+        Only an interface may call this, and only with what a person typed there.
+        """
+        self._require_accepting_input()
+        self.touch()
+        cleaned = command.strip()
+        if not cleaned:
+            raise SessionServiceError("command is required")
+        return self._accept_input(
+            command_id, f"{USER_COMMAND_PREFIX}{cleaned}", [], [], [], {"own_turn": True, "shell": True},
+        )
+
+    def _accept_input(
+        self,
+        command_id: str | None,
+        cleaned: str,
+        attachment_ids: list[str],
+        attachments: list[dict[str, object]],
+        prepared: list[dict[str, Any]],
+        flags: dict[str, bool],
+    ) -> dict[str, Any]:
         command_id = command_id or uuid4().hex
         record, fresh = self._accept_command(command_id, {
             "command": "turn.submit", "prompt": cleaned,
             "attachment_ids": attachment_ids,
             "references": prepared,
+            **flags,
         })
         queued = not self.runtime.agent_idle.is_set() or not self.runtime.event_queue.empty()
         if fresh or record.get("status") == "accepted":
-            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared)
-            with self._lock:
-                if references is None:
-                    self._staged_references.clear()
+            self._queue_input(command_id, cleaned, attachment_ids, attachments, prepared, flags)
         return self.publisher.publish(
             "command.accepted",
             {
@@ -525,21 +661,102 @@ class SessionService:
             },
         ).to_dict()
 
+    def _with_mcp_prompt(self, text: str) -> str:
+        """The message with the text of the MCP prompt that its command names, or the message itself."""
+        command, _, rest = text.partition(" ")
+        if not command.lower().startswith(f"/{MCP_TOOL_PREFIX}"):
+            return text
+        for server in self.mcp_servers():
+            prompt = next((item for item in server["prompts"] if item["command"] == command.lower()), None)
+            if prompt is None:
+                continue
+            arguments = mcp_prompt_arguments(rest, [item["name"] for item in prompt["arguments"]])
+            missing = [item["name"] for item in prompt["arguments"] if item["required"] and not arguments.get(item["name"])]
+            if missing:
+                raise coded(
+                    SessionServiceError(f"{command} needs: {', '.join(missing)}"),
+                    "error.mcp_prompt_arguments", usage=mcp_prompt_usage(prompt), missing=", ".join(missing),
+                )
+            try:
+                filled = self.runtime.mcp_manager.get_prompt(server["name"], prompt["name"], arguments)
+            except ValueError as exc:
+                raise coded(
+                    SessionServiceError(f"MCP server {server['name']!r} did not give the prompt: {exc}"),
+                    "error.mcp_prompt", server=server["name"], detail=exc,
+                ) from exc
+            return f"{text}\n\n{filled}".strip()
+        return text
+
+    def rewind_files(self, message_id: str) -> dict[str, Any]:
+        """Files changed since ``message_id`` and what :meth:`rewind` can do with each."""
+        state = self.runtime.session_state
+        try:
+            kept, dropped = state.calls_split_at(state.user_message_index(message_id))
+            plan = SessionChangeJournal(state).rewind_plan(dropped, kept)
+        except (HistoryRewriteError, ChangeJournalError) as exc:
+            raise SessionServiceError(str(exc)) from exc
+        return {"files": plan["files"], "revision": plan["revision"]}
+
+    def rewind_points(self) -> list[dict[str, Any]]:
+        """The messages that started a turn, oldest first: what :meth:`rewind` and :meth:`take_back` accept."""
+        points: list[dict[str, Any]] = []
+        for record in list(self.runtime.session_state.message_records):
+            if record.source == USER_INPUT_SOURCE and record.message.get("role") == "user":
+                text, _files = split_captures(str(record.message.get("content") or ""))
+                points.append({
+                    "number": len(points) + 1, "message_id": record.id, "prompt": text,
+                    "images": len(record.message.get("attachments") or []),
+                })
+        return points
+
     def rewind(
-        self, message_id: str, command_id: str, prompt: str | None = None,
+        self, message_id: str, command_id: str, prompt: str | None = None, *, files_revision: str | None = None,
     ) -> dict[str, Any]:
         """Forget the turn started by ``message_id`` and everything after it,
-        then send that message again, or ``prompt`` in its place.
+        then send that message again, or ``prompt`` in its place. Files and
+        images attached to it are sent again either way.
 
-        Files the dropped turns changed are left as they are.
+        With the ``revision`` of :meth:`rewind_files`, the files it lists go
+        back to how they were before that turn. Without it files stay as they are.
         """
         self._require_accepting_input()
         if prompt is not None and not prompt.strip():
             raise SessionServiceError("prompt cannot be empty")
+        original, attachment_ids, _restored = self._drop_from(message_id, files_revision)
+        files = attached_part(original)
+        if prompt is not None and files and not attached_part(prompt):
+            prompt = f"{prompt.rstrip()}\n\n{files}"
+        return self.submit(
+            original if prompt is None else prompt, command_id, attachment_ids, references=[],
+        )
+
+    def take_back(self, message_id: str, *, files_revision: str | None = None) -> dict[str, Any]:
+        """Like :meth:`rewind`, but give the message back to be changed instead of sending it again.
+
+        Its images wait for the next message. ``files`` names what else was
+        added to it and has to be added again.
+        """
+        self._require_accepting_input()
+        original, attachment_ids, restored = self._drop_from(message_id, files_revision)
+        prompt, files = split_captures(original)
+        drafts = getattr(self.runtime, "draft_attachments", None)
+        images = drafts.put_back(attachment_ids) if drafts is not None and attachment_ids else []
+        self.touch()
+        return {
+            "prompt": prompt, "files": files, "restored": restored,
+            "images": [record.filename for record in images],
+        }
+
+    def _drop_from(self, message_id: str, files_revision: str | None) -> tuple[str, list[str], list[str]]:
+        """Cut the history before ``message_id``; its text, its images and the files that were restored."""
+        restored: list[str] = []
         with self._lock:
             if not self.is_evictable():
-                raise SessionServiceError(
-                    "wait until the session is idle, with nothing queued or running in the background"
+                raise coded(
+                    SessionServiceError(
+                        "wait until the session is idle, with nothing queued or running in the background"
+                    ),
+                    "error.rewind_busy",
                 )
             state = self.runtime.session_state
             try:
@@ -551,21 +768,40 @@ class SessionService:
             attachment_ids = [
                 str(item) for item in message.get("attachments") or [] if isinstance(item, str)
             ]
+            if files_revision is not None:
+                # First, so a refused restore leaves the conversation alone.
+                kept, dropped = state.calls_split_at(index)
+                try:
+                    with change_operation(self):
+                        restored = SessionChangeJournal(state).rewind(dropped, kept, expected_revision=files_revision)
+                except (ChangeJournalError, ChangeBusyError) as exc:
+                    raise SessionServiceError(str(exc)) from exc
+            runs_before = {run.run_id: (run.root_run_id or run.run_id) for run in state.runs.values()}
             try:
                 state.truncate_history(index)
             except HistoryRewriteError as exc:
                 raise SessionServiceError(str(exc)) from exc
+            # The record of a turn the user took back should not be recalled later.
+            memory = getattr(self.runtime.agent, "memory", None)
+            if memory is not None:
+                memory.discard_turns(state, [root for run_id, root in runs_before.items() if run_id not in state.runs])
             self.publisher.history_rewritten()
             self._checkpoint()
-        return self.submit(
-            original if prompt is None else prompt, command_id, attachment_ids, references=[],
-        )
+        return original, attachment_ids, restored
+
+    def interjection_waiting(self) -> bool:
+        """Whether ``take_interjections`` would hand over a message now."""
+        with self._lock:
+            head = next((item for item in self._queued.items() if item[0] not in self._cancelled), None)
+            # One the store would not give out must not end every wait of the turn.
+            return head is not None and head[0] != self._unclaimed and _joins_a_turn(head[1])
 
     def take_interjections(self) -> list[dict[str, Any]]:
         """Hand queued text messages to the running root turn, oldest first.
 
         Stops at the first message that has to start its own turn (a slash
-        command, or one with attachments), so nothing overtakes it.
+        command, one with attachments, or one sent as ``own_turn``), so nothing
+        overtakes it.
         """
         state = self.runtime.session_state
         if getattr(state, "agent_task_id", None) is not None:
@@ -578,16 +814,16 @@ class SessionService:
             for command_id, item in list(self._queued.items()):
                 if command_id in self._cancelled:
                     continue
-                prompt = str(item.get("prompt") or "")
-                if item.get("attachments") or not prompt.strip() or prompt.lstrip().startswith("/"):
+                if not _joins_a_turn(item):
                     break
-                if store is not None:
-                    if store.claim_command(self._command_scope, command_id, self._consumer_id) is None:
-                        break
-                    if not store.start_command(
+                if store is not None and (
+                    store.claim_command(self._command_scope, command_id, self._consumer_id) is None
+                    or not store.start_command(
                         self._command_scope, command_id, self._consumer_id, run_id=run_id
-                    ):
-                        break
+                    )
+                ):
+                    self._unclaimed = command_id
+                    break
                 del self._queued[command_id]
                 self._absorbed.add(command_id)
                 taken.append((command_id, item))
@@ -693,6 +929,26 @@ class SessionService:
             },
         ).to_dict()
 
+    def queued_messages(self) -> list[dict[str, Any]]:
+        """Messages that wait for their turn, oldest first, each with its ``number``."""
+        with self._lock:
+            return [
+                {"command_id": command_id, **turn}
+                for command_id, turn in self._queued.items()
+                if command_id not in self._cancelled
+            ]
+
+    def _directory_wait(self) -> str:
+        """Why this session waits for its directory, or "" while it does not."""
+        coordinator = getattr(self.runtime, "directory_coordinator", None)
+        return (coordinator.waiting_reason(self.session_id) or "") if coordinator is not None else ""
+
+    def _waiting_message(self) -> dict[str, Any] | None:
+        """The message taken off the queue whose turn waits for the directory and has not started."""
+        with self._lock:
+            message = self._starting
+        return message if message is not None and self._directory_wait() else None
+
     def cancel_queued(self, command_id: str, target_command_id: str) -> dict[str, Any]:
         self._require_accepting_input()
         if not command_id or not target_command_id:
@@ -704,6 +960,11 @@ class SessionService:
             queued = target_command_id in self._queued
             if fresh and queued:
                 self._cancelled.add(target_command_id)
+        waiting = self._waiting_message() if fresh and not queued else None
+        ends_wait = waiting is not None and waiting["command_id"] == target_command_id
+        if ends_wait:
+            # Its turn has not started; ending the wait drops it, and _consume records that.
+            self.runtime.cancellation_event.set()
         if fresh:
             store = getattr(self.runtime, "autonomy_store", None)
             if store is not None:
@@ -713,9 +974,10 @@ class SessionService:
                     )
                 store.complete_command(
                     self._command_scope, command_id,
-                    {"target_command_id": target_command_id, "cancelled": queued},
-                    status="completed" if queued else "failed",
+                    {"target_command_id": target_command_id, "cancelled": queued or ends_wait},
+                    status="completed" if queued or ends_wait else "failed",
                 )
+        queued = queued or ends_wait
         event_type = "command.accepted" if queued or not fresh else "command.rejected"
         return self.publisher.publish(event_type, {
             "command_id": command_id,
@@ -758,6 +1020,94 @@ class SessionService:
         self._require_accepting_input()
         set_session_model(self.runtime, model)
         return self.summary()
+
+    def set_effort(self, effort: str) -> dict[str, Any]:
+        self._require_accepting_input()
+        set_session_effort(self.runtime, effort)
+        return self.summary()
+
+    def context_breakdown(self) -> dict[str, Any]:
+        """What fills the context.
+
+        While idle, that is what the next request will send, so turning an MCP
+        server off or a plan change shows at once. While a request runs, it is
+        the one in flight.
+        """
+        state = self.runtime.session_state
+        breakdown = getattr(state, "request_context_breakdown", None)
+        idle = getattr(self.runtime, "agent_idle", None)
+        if not isinstance(breakdown, dict) or not breakdown or (idle is not None and idle.is_set()):
+            breakdown = self._preview_context() or breakdown or empty_context(
+                getattr(self.runtime.llm, "context_limit", None)
+            )
+        return calibrate(breakdown, getattr(state, "context_history", ()))
+
+    def _preview_context(self) -> dict[str, Any] | None:
+        """Estimate the next request until a real one has been assembled.
+
+        Snapshots are frequent; the estimate only changes with the transcript
+        and the visible tools, so it is cached on those.
+        """
+        agent = getattr(self.runtime, "agent", None)
+        preview = getattr(agent, "preview_context", None)
+        if not callable(preview):
+            return None
+        state = self.runtime.session_state
+        plan = getattr(state, "plan_manager", None)
+        key = (
+            len(getattr(state, "message_records", ()) or ()),
+            tuple(getattr(state, "disabled_mcp_servers", ()) or ()),
+            repr(plan.snapshot()) if plan is not None and hasattr(plan, "snapshot") else "",
+            getattr(self.runtime.llm, "context_limit", None),
+        )
+        cached = getattr(self, "_context_preview", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            result = preview()
+        except Exception:
+            logger.debug("context preview failed", exc_info=True)
+            return None
+        self._context_preview = (key, result)
+        return result
+
+    def context_usage(self) -> dict[str, Any]:
+        """What fills the context, and what the conversation has used so far."""
+        usage = self.runtime.session_state.session_usage()
+        return {
+            "context": self.context_breakdown(),
+            "usage": {**vars(usage), "cost_usd": round(usage.cost_usd, 6) if usage.cost_known else None},
+        }
+
+    def session_changes(self, wanted: str = "") -> dict[str, Any]:
+        """The files this conversation changed. ``wanted`` adds the diff of one, by number or path, or of ``all``."""
+        journal = SessionChangeJournal(self.runtime.session_state)
+        rows = [
+            {"number": number, **{key: item[key] for key in ("path", "additions", "deletions", "committed")}, "kind": item.get("kind", "")}
+            for number, item in enumerate(journal.projection()["changes"], 1)
+        ]
+        if not wanted:
+            return {"changes": rows}
+        path = wanted.removeprefix("./")
+        chosen = [row for row in rows if wanted in {"all", str(row["number"])} or path == row["path"]]
+        # A name alone is enough while it is the only one.
+        if not chosen and len(named := [row for row in rows if row["path"].endswith("/" + path)]) == 1:
+            chosen = named
+        if not chosen:
+            return {"changes": rows, "unknown": wanted}
+        patches = [journal.patch(row["path"]) for row in chosen]
+        return {"changes": rows, "patches": [
+            {"path": item["path"], "patch": item["patch"], "reason": item.get("reason") or ""} for item in patches
+        ]}
+
+    def opened_paths(self) -> list[dict[str, Any]]:
+        return opened_paths(self)
+
+    def open_path(self, path: str, *, write: bool = False) -> dict[str, Any]:
+        return open_path(self, path, write=write)
+
+    def close_path(self, path: str) -> dict[str, Any]:
+        return close_path(self, path)
 
     def mcp_servers(self) -> list[dict[str, Any]]:
         """Configured MCP servers as this conversation sees them."""
@@ -807,6 +1157,37 @@ class SessionService:
         self.publisher.publish("session.mcp_updated", {"mcp_servers": rows})
         return rows
 
+    def reconnect_mcp_server(self, name: str) -> list[dict[str, Any]]:
+        """Connect a server again. Returns at once; its new state follows as ``session.mcp_updated``."""
+        with self._lock:
+            self._require_accepting_input()
+            row = next((item for item in self.mcp_servers() if item["name"] == name), None)
+            if row is None:
+                raise SessionServiceError(f"unknown MCP server: {name}")
+            if row["reason"] == "config":
+                raise SessionServiceError(f"{row['error']}. Correct the file, then start a new session")
+            if row["status"] == "untrusted":
+                raise SessionServiceError(f"MCP server {name} was not approved; use /mcp trust {name}")
+            if row["status"] in {"connected", "disabled"} and not self.runtime.agent_idle.is_set():
+                raise SessionServiceError("a turn is still executing; reconnect MCP servers when the session is idle")
+        self.runtime.mcp_manager.reconnect(name, wait=False)
+        return self.mcp_servers()
+
+    def trust_mcp_server(self, name: str, approved: bool) -> list[dict[str, Any]]:
+        """Answer for a server this repository brings along. The answer is kept; an approved one connects now."""
+        with self._lock:
+            self._require_accepting_input()
+            row = next((item for item in self.mcp_servers() if item["name"] == name), None)
+            if row is None:
+                raise SessionServiceError(f"unknown MCP server: {name}")
+            if row["status"] != "untrusted":
+                raise SessionServiceError(f"MCP server {name} is not waiting for approval")
+            try:
+                self.runtime.project_mcp.decide(name, approved)
+            except OSError as exc:
+                raise SessionServiceError(f"could not save the answer: {exc}") from exc
+        return self.mcp_servers()
+
     def skills(self) -> list[dict[str, Any]]:
         """Every skill on disk and whether the model is offered it."""
         catalog = getattr(self.runtime, "skills", None)
@@ -836,55 +1217,67 @@ class SessionService:
         permission_mode: str | None = None,
         execution_mode: str | None = None,
     ) -> dict[str, Any]:
-        """Apply mode changes only while this session is idle.
+        """Change what the session may do.
 
-        An in-flight tool keeps the grant it already received. The new ceiling
-        is used the next time permission is resolved.
+        What runs without asking can change at any time: a tool in flight keeps
+        the grant it received, and the new mode is used the next time permission
+        is resolved. Everything else changes what the turn is about, or where it
+        runs, and waits until the session is idle.
         """
 
         with self._lock:
             self._require_accepting_input()
-            if not self.runtime.agent_idle.is_set() or self._interaction_snapshot():
-                raise SessionServiceError(
-                    "a turn is still executing; change the mode when the session is idle"
-                )
             state = self.runtime.session_state
-            if execution_mode is not None:
-                if self._inherits_execution_mode(state):
-                    raise SessionServiceError(
-                        "child sessions inherit the root execution mode and cannot change it"
-                    )
-                if execution_mode != state.execution_mode and not self.is_evictable():
-                    raise SessionServiceError(
-                        "execution mode requires an idle conversation with no queued work, live commands or child tasks"
-                    )
-            permissions = self.runtime.permissions
-            previous_permission_mode = state.authorization.permission_mode
-            try:
-                permissions.set_modes(
-                    state,
-                    interaction_mode=interaction_mode,
-                    permission_mode=permission_mode,
-                    execution_mode=execution_mode,
+            working = not self.runtime.agent_idle.is_set() or bool(self._interaction_snapshot())
+            if working and (
+                interaction_mode is not None or execution_mode is not None
+                or "plan" in (permission_mode, state.authorization.permission_mode)
+            ):
+                raise coded(
+                    SessionServiceError("a turn is still executing; change the mode when the session is idle"), "error.mode_busy",
                 )
-            except (ValueError, OSError, RuntimeError) as exc:
-                raise SessionServiceError(str(exc)) from exc
-            if permission_mode == "bypass" and previous_permission_mode != "bypass":
-                self._grant_project_auto_network(state)
-            result = {
-                "session_id": state.session_id,
-                "interaction_mode": state.authorization.interaction_mode,
-                "permission_mode": state.authorization.permission_mode,
-                "execution_mode": state.execution_mode,
-                "effective": "next permission resolution",
-            }
-            return result
+            if not working:
+                if execution_mode is not None:
+                    if self._inherits_execution_mode(state):
+                        raise SessionServiceError(
+                            "child sessions inherit the root execution mode and cannot change it"
+                        )
+                    if execution_mode != state.execution_mode and not self.is_evictable():
+                        raise SessionServiceError(
+                            "execution mode requires an idle conversation with no queued work, live commands or child tasks"
+                        )
+                return self._change_modes(
+                    interaction_mode=interaction_mode, permission_mode=permission_mode, execution_mode=execution_mode,
+                )
+        # Without the lock, which the working thread may need while it holds the permissions.
+        return self._change_modes(permission_mode=permission_mode)
+
+    def _change_modes(self, **modes: str | None) -> dict[str, Any]:
+        state = self.runtime.session_state
+        previous = state.authorization.permission_mode
+        try:
+            self.runtime.permissions.set_modes(state, **modes)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise SessionServiceError(str(exc)) from exc
+        if modes.get("permission_mode") == "bypass" and previous != "bypass":
+            self._grant_project_auto_network(state)
+        return {
+            "session_id": state.session_id,
+            "interaction_mode": state.authorization.interaction_mode,
+            "permission_mode": state.authorization.permission_mode,
+            "execution_mode": state.execution_mode,
+            "effective": "next permission resolution",
+        }
+
+    def start_in_mode(self, permission_mode: str) -> None:
+        """Take the mode of the command line, before the session starts to work."""
+        self._change_modes(permission_mode=permission_mode)
 
     def _grant_project_auto_network(self, state) -> None:
-        """Entering Project auto in the sandbox also opts this session into network.
+        """Entering bypass in the sandbox also opts this session into network.
 
         It is an ordinary session grant: visible in the Permissions tab and
-        revocable there. Saving Project auto again does not restore it once
+        revocable there. Saving bypass again does not restore it once
         revoked; only switching into the mode does. Host mode has no network
         isolation to relax, and a failed grant leaves network asking.
         """
@@ -903,7 +1296,7 @@ class SessionService:
                 snapshot.version,
             )
         except Exception:
-            logger.warning("could not grant sandbox network for Project auto", exc_info=True)
+            logger.warning("could not grant sandbox network for bypass", exc_info=True)
 
     def add_document(self, session_id: str, filename: str, data: bytes) -> dict[str, Any]:
         self._require_accepting_input()
@@ -942,10 +1335,12 @@ class SessionService:
         run_status = getattr(state, "current_run_status", None)
         agent_status = run_status() if callable(run_status) else "idle"
         execution, queue_reason = self._execution(lifecycle)
+        llm = getattr(self.runtime, "llm", None)
         return {
             "session_id": state.session_id,
             "lifecycle": lifecycle,
             "execution": execution,
+            **wait_fields(queue_reason),
             "queue_reason": queue_reason,
             "status": lifecycle if lifecycle != "open" else execution,
             "agent_status": agent_status,
@@ -953,6 +1348,9 @@ class SessionService:
             # request), projected from Runs rather than a writable field.
             "user_goal": state.display_title() if hasattr(state, "display_title") else state.user_goal,
             "model": state.model_name,
+            "reasoning_effort": str(getattr(llm, "reasoning_effort", "") or "default"),
+            "takes_effort": takes_reasoning_effort(state.model_name or "")
+            and getattr(llm, "transport_name", None) != "messages",
             "interaction_mode": state.authorization.interaction_mode,
             "permission_mode": state.authorization.permission_mode,
             "execution_mode": state.execution_mode,
@@ -996,6 +1394,30 @@ class SessionService:
         Such a session is fully described by its checkpoint, so the host may
         close it to make room and reopen it later without losing anything.
         """
+        commands = self._running_commands()
+        return self._is_idle() and not (commands is not None and commands.has_live())
+
+    def is_finished(self) -> bool:
+        """Like ``is_evictable``, but a server the agent started is no work left to wait for."""
+        return self._is_idle() and not self.unfinished_commands()
+
+    def waits_only_for_commands(self) -> bool:
+        """Nothing but commands in the background can still bring this session a turn."""
+        return self._is_idle() and bool(self.unfinished_commands())
+
+    def unfinished_commands(self) -> list[str]:
+        """Commands running in the background that may end by themselves."""
+        commands = self._running_commands()
+        return commands.unfinished() if commands is not None else []
+
+    def _running_commands(self) -> Any:
+        """The command service, or None for a session that has ended."""
+        if self.runner.state not in {"new", "running"}:
+            return None
+        return getattr(getattr(self.runtime, "runtime_resources", None), "commands", None)
+
+    def _is_idle(self) -> bool:
+        """Idle as far as turns, messages and subagents go; commands are not looked at."""
         if self.runner.state not in {"new", "running"}:
             return True
         if self._execution("open")[0] != "idle":
@@ -1003,11 +1425,6 @@ class SessionService:
         with self._lock:
             if self._queued or self._active_command:
                 return False
-        resources = getattr(self.runtime, "runtime_resources", None)
-        commands = getattr(resources, "commands", None)
-        has_live = getattr(commands, "has_live", None)
-        if callable(has_live) and has_live():
-            return False
         plane = getattr(self.runtime.session_state, "control_plane", None)
         live_tasks = getattr(plane, "has_live_tasks", None)
         if callable(live_tasks) and live_tasks():
@@ -1017,11 +1434,9 @@ class SessionService:
     def _execution(self, lifecycle: str) -> tuple[str, str | None]:
         if lifecycle != "open":
             return "idle", None
-        coordinator = getattr(self.runtime, "directory_coordinator", None)
-        if coordinator is not None:
-            reason = coordinator.waiting_reason(self.session_id)
-            if reason:
-                return "queued", reason
+        reason = self._directory_wait()
+        if reason:
+            return "queued", reason
         if self._interaction_snapshot():
             return "waiting_for_input", "waiting for permission or a reply"
         if not self.runtime.agent_idle.is_set():
@@ -1029,6 +1444,17 @@ class SessionService:
                 return "cancelling", "stopping the current turn"
             return "running", None
         return "idle", None
+
+    @property
+    def busy(self) -> bool:
+        """Whether a message is being worked on or waits for its turn."""
+        with self._lock:
+            return not self.runtime.agent_idle.is_set() or bool(self._active_command) or bool(self._queued)
+
+    def relabel(self, label: str) -> dict[str, Any]:
+        self.runtime.session_state.session_label = label
+        self.persist()
+        return self.summary()
 
     def persist(self) -> None:
         """Save the session checkpoint. Adapters do not touch the store."""
@@ -1042,11 +1468,31 @@ class SessionService:
         return list(store.list_recent_sessions(limit=limit))
 
     def history(self) -> list[dict[str, Any]]:
-        from .history_projection import project_history, seed_ids
-
         state = self.runtime.session_state
         turn_ids, run_ids = seed_ids(state)
         return project_history(state, turn_ids, run_ids)
+
+    def rejoin(self, attach: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        """What to draw for a session that may be working: past turns, the one in progress, the queue.
+
+        ``attach`` gets the same view and starts listening. No event can fall
+        between the two, so nothing is missing or shown twice.
+        """
+
+        def build(_seq: int, _stream: str) -> dict[str, Any]:
+            state = self.runtime.session_state
+            active = self.publisher.display.view()["active_turn"]
+            starting = [self._starting] if self._starting is not None and active is None else []
+            view = {
+                "history": project_history(state, *(seed_ids(state) if active is None else self._settled)),
+                "active_turn": active,
+                "queued": [*starting, *self.queued_messages()],
+            }
+            attach(view)
+            return view
+
+        self.touch()
+        return self.capture(build)
 
     def view(self) -> dict[str, Any]:
         """Stable status snapshot for a terminal or browser status line."""
@@ -1063,7 +1509,7 @@ class SessionService:
             "context_tokens": getattr(state, "context_tokens", 0),
             "context_limit": limit,
             "workspace_dir": str(getattr(state, "workspace_dir", "") or ""),
-            "plan_brief": _plan_brief(state),
+            "plan_brief": plan_brief(state),
             "staged_references": self.staged_references(),
             "draft_attachments": [
                 {
@@ -1075,13 +1521,20 @@ class SessionService:
             ],
         }
 
+    def capture(self, build: Callable[[int, str], Any]) -> Any:
+        """``EventPublisher.capture`` for a ``build`` that reads this service.
+
+        Commands publish while holding the session lock, so that lock always
+        comes before the publisher's. Taking them the other way round here
+        would deadlock with, for example, a permission change.
+        """
+        with self._lock:
+            return self.publisher.capture(build)
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
-            queued = [
-                {"command_id": command_id, **turn}
-                for command_id, turn in self._queued.items()
-                if command_id not in self._cancelled
-            ]
+            waiting = self._waiting_message()
+            queued = [*([waiting] if waiting else []), *self.queued_messages()]
             active_command = self._active_command
         run = getattr(self.runtime.session_state, "active_run", lambda: None)()
         active_run = None
@@ -1149,22 +1602,27 @@ class SessionService:
         snap = self.snapshot()
         state = self.runtime.session_state
         snap["timeline"] = project_timeline(state, snap["pending_interactions"])
+        snap["active_turn_start"] = state.active_turn_start_message_index
         snap["subagents"] = project_subagents(state)
         snap["accessed_files"] = project_accessed_files(state)
-        snap["plan"] = _plan_brief(state)
+        snap["plan"] = plan_brief(state)
         snap["staged_references"] = self.staged_references()
         return snap
 
     def close(self, *, wait_timeout: float | None = None) -> bool:
         if self.runner.state == "closed":
             return True
+        agent = getattr(self.runtime, "agent", None)
+        if agent is not None and not self.runtime.cancellation_event.is_set():
+            agent.closing = True
         self.runtime.cancellation_event.set()
         self._cancel_interactions(close=True)
         # A close is not a request to run the rest of a now-detached queue.
         # Events remain in FIFO order, but are rejected by _consume before they
         # reach Agent; this lets the worker observe its EXIT event safely.
+        # When another process has this session open, it goes on with them.
         with self._lock:
-            self._cancelled.update(self._queued)
+            (self._handed_over if self.callers() else self._cancelled).update(self._queued)
         self.runner.request_close()
         return self.runner.join(wait_timeout)
 
@@ -1181,6 +1639,7 @@ class SessionService:
 
     def _consume(self, event_type: str, payload: object) -> bool:
         self.last_activity = time.monotonic()
+        shell = event_type == "USER_INPUT" and isinstance(payload, dict) and bool(payload.get("shell"))
         command_id = (
             str(payload.get("command_id", ""))
             if event_type == "USER_INPUT" and isinstance(payload, dict)
@@ -1192,11 +1651,15 @@ class SessionService:
                     # Already delivered into an earlier turn.
                     self._absorbed.discard(command_id)
                     return False
+                if command_id in self._handed_over:
+                    return False  # still queued in the store
                 item = self._queued.pop(command_id, None)
                 cancelled = command_id in self._cancelled
                 self._cancelled.discard(command_id)
                 if not cancelled:
                     self._active_command = command_id
+                    self._starting = {"command_id": command_id, **item} if item else None
+                    self._settled = seed_ids(self.runtime.session_state)
                     self._active_attachment_ids = {
                         str(attachment["id"])
                         for attachment in ((item or {}).get("attachments") or [])
@@ -1218,26 +1681,33 @@ class SessionService:
                 claimed = store.claim_command(
                     self._command_scope, command_id, self._consumer_id
                 )
-                if claimed is None:
+                # The person's own command has effects at once, so a crash must not run it again.
+                if claimed is None or (shell and not store.start_command(
+                    self._command_scope, command_id, self._consumer_id, run_id=""
+                )):
                     return False
+            if shell:
+                with self._lock:
+                    self._starting = None
         try:
             stop = self._event_processor(self.runtime, event_type, payload)
             if command_id:
                 try:
                     store = getattr(self.runtime, "autonomy_store", None)
                     if store is not None:
-                        run = getattr(self.runtime.session_state, "active_run", lambda: None)()
+                        run = None if shell else getattr(self.runtime.session_state, "active_run", lambda: None)()
                         result = {
                             "run_id": getattr(run, "run_id", ""),
                             "run_status": getattr(run, "status", "completed"),
                         }
-                        status = "cancelled" if self.runtime.cancellation_event.is_set() else (
+                        stopped = self.runtime.cancellation_event.is_set() and result["run_status"] != "interrupted"
+                        status = "cancelled" if stopped else (
                             "completed" if result["run_status"] == "completed" else "failed"
                         )
                         store.complete_command(self._command_scope, command_id, result, status=status)
                 except Exception:
                     logger.warning("could not persist command completion", exc_info=True)
-                if not stop:
+                if not stop and not shell:
                     self._schedule_title()
             return stop
         except Exception as exc:
@@ -1256,6 +1726,7 @@ class SessionService:
                 with self._lock:
                     if self._active_command == command_id:
                         self._active_command = None
+                        self._starting = None
                         self._active_attachment_ids = set()
 
     def _schedule_title(self) -> None:

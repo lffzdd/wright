@@ -1,12 +1,16 @@
 import type {
   ChangeAction, ContextDetail, ContextDetailQuery, ContextRequest, RecordedRequest, SkillView, ChangeActionResult,
   ChangePatch,
-  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, Grants, HooksView,
+  ChangesSummary, ConfigFileView, ExecutionMode, FolderListing, GitChangeScope, GitStatus, Grants, HookRun, HooksView,
   KnowledgeRebuildView, KnowledgeSearchView, KnowledgeStatusView,
-  McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView, ProviderForm,
-  ProviderStatus, ReviewSummary, RuntimeSettingsView, SandboxStatus, SecretsView, SessionSummary,
-  SettingScope, SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
+  McpConfigView, McpServerForm, MemorySummaryView, ModelUsageView, PermissionDefaultsView,
+  PluginOutcome, PluginRow, ProviderForm,
+  ProviderStatus, ReasoningEffort, ReviewSummary, RewindFiles, RuntimeSettingsView, SandboxStatus, SecretsView,
+  SessionPanels, SessionSummary,
+  SettingScope, SkillFileRow, SkillFileView,
+  SkillSwitchesView, Snapshot, SubagentTimeline, UserTerminal, UserTerminalsView,
 } from "./types";
+import { present } from "./i18n";
 import type { ThoughtStyle } from "./thoughtStyle";
 import type { TurnSteps } from "./turnSteps";
 
@@ -20,6 +24,13 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public latest?: Grants) { super(message); }
 }
 
+/** The reason in an error answer. A common failure has a code, explained in the interface language. */
+async function readFailure(response: Response): Promise<{ message: string; latest?: Grants }> {
+  const { detail } = await response.json().catch(() => ({ detail: response.statusText }));
+  const message = String(detail?.message ?? detail ?? response.statusText);
+  return { message: present(detail?.code, detail?.params, message), latest: detail?.latest };
+}
+
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
@@ -27,19 +38,35 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({ detail: response.statusText }));
-    const message = String(detail.detail?.message ?? detail.detail ?? response.statusText);
-    throw new ApiError(message, response.status, detail.detail?.latest);
+    const { message, latest } = await readFailure(response);
+    throw new ApiError(message, response.status, latest);
   }
   return response.json() as Promise<T>;
 }
 
-export async function bootstrap(): Promise<void> {
+/** Signs in with the token of the address; false when the address has none. */
+export async function bootstrap(): Promise<boolean> {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get("bootstrap");
-  if (!token) return;
+  if (!token) return false;
   await json("/api/v1/auth/exchange", { method: "POST", body: JSON.stringify({ token }) });
-  history.replaceState(null, "", `${location.pathname}${location.search}`);
+  params.delete("bootstrap");
+  setFragment(params);
+  return true;
+}
+
+/** The session Wright was started with, named in the address until it is shown; empty without one. */
+export function takeStartSession(): string {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const session = params.get("session") ?? "";
+  params.delete("session");
+  setFragment(params);
+  return session;
+}
+
+function setFragment(params: URLSearchParams): void {
+  const rest = String(params);
+  history.replaceState(null, "", `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`);
 }
 
 function settingsPath(projectId: string | null): string {
@@ -133,6 +160,15 @@ export const api = {
   removePermissionRule: (projectId: string | null, scope: string, id: string) => json<PermissionDefaultsView>(`${settingsPath(projectId)}/permissions/rules/${encodeURIComponent(scope)}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   skillSwitches: (projectId: string | null) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills`),
   setSkillSwitch: (projectId: string | null, id: string, enabled: boolean) => json<SkillSwitchesView>(`${settingsPath(projectId)}/skills/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  plugins: () => json<{ plugins: PluginRow[] }>("/api/v1/settings/plugins"),
+  installPlugin: (body: { source: string; name?: string; agreed?: string[] }) =>
+    json<PluginOutcome>("/api/v1/settings/plugins", { method: "POST", body: JSON.stringify(body) }),
+  updatePlugin: (name: string, agreed: string[]) =>
+    json<PluginOutcome>(`/api/v1/settings/plugins/${encodeURIComponent(name)}/update`, { method: "POST", body: JSON.stringify({ agreed }) }),
+  setPluginEnabled: (name: string, enabled: boolean) =>
+    json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  removePlugin: (name: string) =>
+    json<{ plugins: PluginRow[] }>(`/api/v1/settings/plugins/${encodeURIComponent(name)}`, { method: "DELETE" }),
   mcpConfig: (projectId: string | null) => json<McpConfigView>(`${settingsPath(projectId)}/mcp`),
   saveMcpServer: (projectId: string | null, name: string, body: McpServerForm) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify(body) }),
   setMcpServerEnabled: (projectId: string | null, scope: SettingScope, name: string, enabled: boolean) =>
@@ -140,6 +176,10 @@ export const api = {
       `${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}/enabled`,
       { method: "PUT", body: JSON.stringify({ enabled }) },
     ),
+  approveMcpServer: (projectId: string | null, name: string, approved: boolean) => json<McpConfigView>(
+    `${settingsPath(projectId)}/mcp/${encodeURIComponent(name)}/trust`,
+    { method: "PUT", body: JSON.stringify({ approved }) },
+  ),
   checkMcp: (projectId: string | null, scope: SettingScope, name: string, authenticate: boolean) =>
     json<{ status: string; tool_count: number; log: string[]; error?: string | null }>(
       `${settingsPath(projectId)}/mcp/${scope}/${encodeURIComponent(name)}/check?authenticate=${authenticate}`,
@@ -147,10 +187,14 @@ export const api = {
     ),
   removeMcpServer: (projectId: string | null, scope: SettingScope, name: string) => json<McpConfigView>(`${settingsPath(projectId)}/mcp/${encodeURIComponent(scope)}/${encodeURIComponent(name)}`, { method: "DELETE" }),
   hooks: () => json<HooksView>("/api/v1/settings/hooks"),
+  openHooksFile: () => json<{ opened: "file" }>("/api/v1/settings/hooks/open", { method: "POST" }),
+  hookRuns: (projectId: string | null) => json<{ runs: HookRun[] }>(`${settingsPath(projectId)}/hooks/runs`),
   sessions: (allProjects = false, archived = false) => json<SessionSummary[]>(
     `/api/v1/sessions?all_projects=${allProjects}${archived ? "&archived=true" : ""}`,
   ),
   snapshot: (id: string) => json<Snapshot>(`/api/v1/sessions/${id}/snapshot`),
+  /** What the panels beside the conversation show; without the conversation, which grows with the session. */
+  sessionPanels: (id: string) => json<SessionPanels>(`/api/v1/sessions/${id}/snapshot?transcript=false`),
   contextDetail: (id: string, query: ContextDetailQuery) => json<ContextDetail>(`/api/v1/sessions/${id}/context/detail?${"category" in query ? `category=${encodeURIComponent(query.category)}` : `turn=${query.turn}`}`),
   create: (body: Record<string, unknown>) => json<Snapshot & { submit_error?: string }>("/api/v1/sessions", { method: "POST", body: JSON.stringify(body) }),
   preview: (id: string, projectId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/preview${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
@@ -161,18 +205,19 @@ export const api = {
   unarchive: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}/unarchive${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: "{}" }),
   deleteSession: (id: string, projectId?: string) => json(`/api/v1/sessions/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE" }),
   relabel: (id: string, label: string, projectId?: string) => json(`/api/v1/sessions/${id}/label${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "POST", body: JSON.stringify({ label }) }),
-  rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
+  rewindFiles: (id: string, messageId: string) => json<RewindFiles>(
+    `/api/v1/sessions/${id}/rewind/files?message_id=${encodeURIComponent(messageId)}`,
+  ),
+  rewind: (id: string, body: { message_id: string; command_id: string; prompt?: string; files_revision?: string }) => json<Record<string, unknown>>(`/api/v1/sessions/${id}/rewind`, { method: "POST", body: JSON.stringify(body) }),
   fork: (id: string, messageId?: string) => json<Snapshot>(`/api/v1/sessions/${id}/fork`, { method: "POST", body: JSON.stringify(messageId ? { message_id: messageId } : {}) }),
-  setModel: (id: string, model: string) => json(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
+  setEffort: (id: string, effort: ReasoningEffort) => json<SessionSummary>(`/api/v1/sessions/${id}/effort`, { method: "POST", body: JSON.stringify({ effort }) }),
+  setModel: (id: string, model: string) => json<SessionSummary>(`/api/v1/sessions/${id}/model`, { method: "POST", body: JSON.stringify({ model }) }),
   commandStatus: (id: string, commandId: string) => json<{ command_id: string; status: string }>(`/api/v1/sessions/${id}/commands/${commandId}`),
   uploadAttachment: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/attachments`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json();
   },
   deleteAttachment: (id: string, attachmentId: string) => json(`/api/v1/sessions/${id}/attachments/${attachmentId}`, { method: "DELETE" }),
@@ -187,6 +232,9 @@ export const api = {
   registerWorkspace: (path: string) => json<Record<string, unknown>>("/api/v1/workspaces", { method: "POST", body: JSON.stringify({ path }) }),
   selectWorkspace: (projectId: string) => json<Record<string, unknown>>("/api/v1/workspaces/select", { method: "POST", body: JSON.stringify({ project_id: projectId }) }),
   unregisterWorkspace: (projectId: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}`, { method: "DELETE" }),
+  /** Branch and uncommitted-file count of a session's own directory; never opens the session. */
+  sessionGit: (sessionId: string, projectId?: string) => json<GitStatus>(sessionRead(sessionId, "git", projectId)),
+  workspaceGit: (projectId: string) => json<GitStatus>(`/api/v1/workspaces/${projectId}/git`),
   /** Read-only git status of a registered project, for sessions whose runtime is not running. */
   workspaceChanges: (projectId: string) => json<ChangesSummary>(`/api/v1/workspaces/${projectId}/changes`),
   workspaceTree: (projectId: string, path = "") => json<{ path: string; entries: Array<{ name: string; path: string; kind: string; size: number | null; ignored?: boolean }> }>(`/api/v1/workspaces/${projectId}/tree?path=${encodeURIComponent(path)}`),
@@ -211,6 +259,12 @@ export const api = {
   }>(sessionRead(sessionId, `file?path=${encodeURIComponent(path)}`, projectId)),
   workspaceInfo: (sessionId: string) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/workspace`),
   policy: (sessionId: string, body: { interaction_mode?: string; permission_mode?: string; execution_mode?: ExecutionMode }) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/policy`, { method: "POST", body: JSON.stringify(body) }),
+  /** Leaves Plan mode and sends `prompt`, the go-ahead for the plan. */
+  startPlan: (sessionId: string, prompt: string, permissionMode?: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/plan/start`, {
+      method: "POST",
+      body: JSON.stringify({ prompt, command_id: crypto.randomUUID(), permission_mode: permissionMode }),
+    }),
   /** Only called for servers the snapshot marks `toggleable`. */
   contextRequest: (sessionId: string, raw = false) => json<ContextRequest>(`/api/v1/sessions/${sessionId}/context/request${raw ? "?raw=true" : ""}`),
   turnRequests: (sessionId: string, ordinal: number) => json<{ requests: string[] }>(`/api/v1/sessions/${sessionId}/turns/${ordinal}/requests`),
@@ -222,6 +276,13 @@ export const api = {
   skills: (sessionId: string) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills`),
   setSkill: (sessionId: string, skillId: string, enabled: boolean) => json<{ skills: SkillView[] }>(`/api/v1/sessions/${sessionId}/skills/${encodeURIComponent(skillId)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
   setMcpServer: (sessionId: string, name: string, enabled: boolean) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  trustMcpServer: (sessionId: string, name: string, approved: boolean) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/trust`,
+    { method: "POST", body: JSON.stringify({ approved }) },
+  ),
+  reconnectMcpServer: (sessionId: string, name: string) => json<Record<string, unknown>>(
+    `/api/v1/sessions/${sessionId}/mcp/${encodeURIComponent(name)}/reconnect`, { method: "POST" },
+  ),
   grants: (sessionId: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants`),
   revokeGrant: (sessionId: string, ruleId: string, source: string, expected_version: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants/${ruleId}/revoke`, { method: "POST", body: JSON.stringify({ source, expected_version }) }),
   addGrant: (sessionId: string, resource: Record<string, unknown>, lifetime: string, expected_version: string) => json<Grants>(`/api/v1/sessions/${sessionId}/grants`, { method: "POST", body: JSON.stringify({ resource, lifetime, expected_version }) }),
@@ -242,27 +303,31 @@ export const api = {
   updateCommitment: (projectId: string, commitmentId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/commitments/${commitmentId}`, { method: "PATCH", body: JSON.stringify(body) }),
   revertMemoryChange: (projectId: string, changeId: number) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/memory/changes/${changeId}/revert`, { method: "POST" }),
   workspaceSearch: (projectId: string, q: string, kind: string) => json<{ kind: string; results: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/search?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}`),
-  skillFiles: (projectId: string) => json<{ skills: Array<Record<string, unknown>> }>(`/api/v1/workspaces/${projectId}/skills`),
-  saveSkillFile: (projectId: string, skillId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "PUT", body: JSON.stringify(body) }),
+  skillFiles: (projectId: string) => json<{ skills: SkillFileRow[]; errors: string[] }>(`/api/v1/workspaces/${projectId}/skills`),
+  skillFile: (projectId: string, id: string, scope: string) => json<SkillFileView>(
+    `/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(id)}?scope=${scope}`),
+  /** `text` is the whole file; a new skill may give `description` and `body` instead, and no `expected_revision`. */
+  saveSkillFile: (projectId: string, id: string, body: {
+    scope: string; description?: string; body?: string; text?: string; expected_revision?: string;
+  }) => json<SkillFileView>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(id)}`, {
+    method: "PUT", body: JSON.stringify(body),
+  }),
   deleteSkillFile: (projectId: string, skillId: string, scope: string) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/skills/${encodeURIComponent(skillId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true, scope }) }),
   terminals: (projectId: string) => json<UserTerminalsView>(`/api/v1/workspaces/${projectId}/terminals`),
   openTerminal: (projectId: string, size: { cols: number; rows: number }) => json<UserTerminal>(`/api/v1/workspaces/${projectId}/terminals`, { method: "POST", body: JSON.stringify(size) }),
   renameTerminal: (terminalId: string, title: string) => json<UserTerminal>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "PATCH", body: JSON.stringify({ title }) }),
   closeTerminal: (terminalId: string) => json<{ closed: boolean }>(`/api/v1/terminals/${encodeURIComponent(terminalId)}`, { method: "DELETE" }),
   terminalStreamUrl: (terminalId: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/terminals/${encodeURIComponent(terminalId)}/stream`,
-  schedules: (sessionId: string) => json<Array<Record<string, unknown>>>(`/api/v1/sessions/${sessionId}/schedules`),
   projectSchedules: (projectId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules`),
-  createSchedule: (sessionId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/sessions/${sessionId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
+  createSchedule: (projectId: string, body: Record<string, unknown>) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules`, { method: "POST", body: JSON.stringify(body) }),
   scheduleAction: (projectId: string, scheduleId: string, action: string, body: Record<string, unknown> = {}) => json<Record<string, unknown>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/${action}`, { method: "POST", body: JSON.stringify(body) }),
-  scheduleRuns: (sessionId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/sessions/${sessionId}/schedules/${scheduleId}/runs`),
+  openRun: (projectId: string, runId: string) => json<{ session_id: string }>(`/api/v1/workspaces/${projectId}/runs/${runId}/open`, { method: "POST" }),
+  scheduleRuns: (projectId: string, scheduleId: string) => json<Array<Record<string, unknown>>>(`/api/v1/workspaces/${projectId}/schedules/${scheduleId}/runs`),
   uploadDocument: async (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);
     const response = await fetch(`/api/v1/sessions/${id}/documents`, { method: "POST", credentials: "same-origin", body });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(String(detail.detail?.message ?? detail.detail ?? response.statusText));
-    }
+    if (!response.ok) throw new Error((await readFailure(response)).message);
     return response.json() as Promise<{ id: string; filename: string }>;
   },
 };

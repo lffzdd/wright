@@ -36,7 +36,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 To upgrade later, run `uv tool upgrade wright`. See [Getting started](docs/getting-started.md#update-or-remove-wright) to remove it.
 
-Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md).
+Run `wright` from your project directory. In the Web console, open **Settings → Models**, add an API key and choose a model, or [sign in with ChatGPT](docs/models.md). To stay in the terminal, follow [these steps](docs/getting-started.md#work-only-in-the-terminal).
 
 In a new session, ask Wright to find the test command.
 
@@ -47,8 +47,11 @@ Open **View model requests** under the reply to check which files the model saw.
 | Command | Interface |
 |---|---|
 | `wright` | Web console on `127.0.0.1` |
+| `wright "…"` | Web console, starting with this task |
 | `wright --ui tui` | Terminal UI |
 | `wright --ui cli` | Plain REPL |
+| `wright -p "…"` | [One task](docs/scripting.md), then exit. Also as a [GitHub Action](docs/github-action.md) |
+| `wright --ui acp` | [Inside an editor](docs/editors.md) such as Zed |
 | `wright --ui headless` | [Scheduled tasks](docs/schedules.md) without a UI |
 
 ## Long-term memory
@@ -111,7 +114,7 @@ Each fact shows whether you said it or Wright inferred it. Facts taken from tool
 
 Wright stores sessions locally under `~/.wright` and keeps model requests for 14 days by default. Your provider receives the context for each call, which can include code, tool output and [recalled memories](docs/how-memory-works.md#what-can-leave-the-machine).
 
-Shell commands run in a sandbox by default. Some read-only commands run automatically. Edits and network access normally require [approval](docs/permissions.md).
+Shell commands run in a sandbox by default. Inside the project, edits and sandboxed commands run without asking. Network access and changes outside the project normally require [approval](docs/permissions.md).
 
 ## Documentation
 

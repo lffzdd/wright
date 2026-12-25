@@ -1,6 +1,7 @@
 import { CaretDoubleUp, CaretRight, ArrowClockwise, Eye, EyeSlash, MagnifyingGlass, PencilSimple, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { markRevealed } from "../ui/revealMark";
 import { SegmentedControl } from "../ui/SegmentedControl";
 import { FilePreview } from "./FilePreview";
 import { FilesSplit } from "./FilesSplit";
@@ -22,8 +23,6 @@ type FileMeta = { size?: number; additions?: number; deletions?: number };
 
 /** The refresh icon spins at least this long, so a fast reload still reads as one. */
 const MIN_SPIN_MS = 500;
-/** How long a revealed tree row stays highlighted after "show in tree". */
-const REVEAL_FLASH_MS = 1800;
 
 // Expanded folders per session, kept while the panel is open. Module scope so a
 // switch away from a session and back restores the same tree.
@@ -76,7 +75,6 @@ export function FilesPanel({
   const [showCache, setShowCacheState] = useState(() => readFlag("wright.files.showCache"));
   const setShowCache = (next: boolean) => { setShowCacheState(next); writeFlag("wright.files.showCache", next); };
   const [revealPath, setRevealPath] = useState<string | null>(null);
-  const [flashPath, setFlashPath] = useState<string | null>(null);
   const generation = useRef(0);
   const [spinning, setSpinning] = useState(false);
   // The header switches the body between the project tree and the files this session used.
@@ -110,7 +108,7 @@ export function FilesPanel({
     ++generation.current;
     const saved = expandedBySession.get(sessionKey) ?? [];
     setBranches({}); setExpanded(new Set(saved)); setQuery(""); setSearchOpen(false); setResults(null);
-    setRevealPath(null); setFlashPath(null); setView("tree");
+    setRevealPath(null); setView("tree");
     if (canReadFiles) { load(""); for (const path of saved) load(path); }
   }, [sessionKey, canReadFiles, load]);
 
@@ -126,7 +124,7 @@ export function FilesPanel({
     return () => { current = false; window.clearTimeout(timer); };
   }, [query, canReadFiles, searchFiles]);
 
-  // After "show in tree", scroll to and flash the row once its folders have loaded.
+  // After "show in tree", scroll to and mark the row once its folders have loaded.
   useEffect(() => {
     if (!revealPath || !treeRef.current) return;
     const rows = [...treeRef.current.querySelectorAll<HTMLElement>("[data-path]")];
@@ -134,7 +132,7 @@ export function FilesPanel({
     if (row) {
       row.scrollIntoView?.({ block: "center" });
       row.focus({ preventScroll: true });
-      setFlashPath(revealPath);
+      markRevealed(row);
       setRevealPath(null);
       return;
     }
@@ -142,11 +140,6 @@ export function FilesPanel({
       .some((path) => !branches[path] || branches[path].status === "loading");
     if (!pending) setRevealPath(null);
   }, [revealPath, branches, expanded, query]);
-  useEffect(() => {
-    if (!flashPath) return;
-    const timer = window.setTimeout(() => setFlashPath(null), REVEAL_FLASH_MS);
-    return () => window.clearTimeout(timer);
-  }, [flashPath]);
 
   const treeLoading = Object.values(branches).some((branch) => branch.status === "loading");
   useEffect(() => {
@@ -183,7 +176,6 @@ export function FilesPanel({
     }
     updateExpanded(next);
     setQuery(""); setResults(null); setSearchOpen(false); setView("tree");
-    setFlashPath(path);
     setRevealPath(path);
   };
 
@@ -265,7 +257,7 @@ export function FilesPanel({
       const pad = { paddingLeft: indent(depth) };
       const shared = { "data-path": entry.path, role: "treeitem", "aria-level": depth + 1, style: pad,
         title: absolutePath(entry.path, projectRoot) };
-      const marks = [entry.ignored && "files-ignored", flashPath === entry.path && "files-reveal",
+      const marks = [entry.ignored && "files-ignored",
         filePath === entry.path && "active"];
       if (entry.kind === "dir") {
         const open = expanded.has(entry.path);

@@ -12,7 +12,8 @@ import { InspectorTabs, TAB_ICONS, type InspectorTab } from "./InspectorTabs";
 import { ChangesPanel } from "./ChangesPanel";
 import { ContextPanel } from "./ContextPanel";
 import { FilesPanel, isWorkUse } from "./FilesPanel";
-import { TaskOverview, type OverviewRow } from "./TaskOverview";
+import { OverviewPanel } from "./OverviewPanel";
+import type { OverviewRow } from "./TaskOverview";
 import { mergeAccessed, normalizeRoot, projectRelative } from "./filesModel";
 import { useWorkspaceFiles } from "./useWorkspaceFiles";
 
@@ -62,7 +63,8 @@ function SplitBar({ tab, count, ratio, onResize, onDrag, onFocus, onClose }: {
 
 export function Inspector({
   onPermissionSettings, respondToApproval, state, sessionId, open, narrow = false, focusPath = null, focusLine,
-  focusRequest = 0, tabRequest, close, onResume, onFeedback, onReference, showCall, showMessage, terminal,
+  focusRequest = 0, tabRequest, subagentRequest, close, onResume, onFeedback, onReference, showCall, showMessage,
+  terminal, terminalToggle, uncommitted = null, onFilesChanged,
 }: {
   onPermissionSettings?: () => void;
   respondToApproval?: (id: string, answer: unknown) => Promise<boolean>;
@@ -74,6 +76,8 @@ export function Inspector({
   focusLine?: number;
   focusRequest?: number;
   tabRequest?: { tab: InspectorTab; request: number };
+  /** A subagent to show in the Overview tab; a new `request` repeats it. */
+  subagentRequest?: { taskId: string; request: number } | null;
   close: () => void;
   onResume?: () => Promise<unknown>;
   onFeedback?: (feedback: string) => void;
@@ -82,6 +86,11 @@ export function Inspector({
   showMessage?: (target: MessageTarget) => void;
   /** The terminal, when it is docked in the inspector's lower part. */
   terminal?: ReactNode;
+  terminalToggle?: ReactNode;
+  /** Uncommitted files in the session's directory, the header's own number; null when unknown. */
+  uncommitted?: number | null;
+  /** The Changes panel found or made changes the count does not have yet. */
+  onFilesChanged?: () => void;
 }) {
   const tr = useT();
   // Stable per session, so the Context detail pane fetches once per selection.
@@ -106,7 +115,22 @@ export function Inspector({
   // Other parts of the window (the header's context meter) can ask for a tab.
   const requestedTab = tabRequest?.tab;
   const tabRequestId = tabRequest?.request;
-  useEffect(() => { if (requestedTab) setTab(requestedTab); }, [requestedTab, tabRequestId]);
+  const [subagentId, setSubagentId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!requestedTab) return;
+    setTab(requestedTab);
+    if (requestedTab === "task") setSubagentId(null);
+  }, [requestedTab, tabRequestId]);
+  useEffect(() => {
+    if (!subagentRequest) return;
+    setSubagentId(subagentRequest.taskId);
+    setTab("task");
+  }, [subagentRequest]);
+  // Choosing Overview while a subagent's details fill it goes back to the overview.
+  const chooseTab = (next: InspectorTab) => {
+    if (next === "task" && tab === "task") setSubagentId(null);
+    setTab(next);
+  };
   const [filesVisited, setFilesVisited] = useState(false);
   const [changesVisited, setChangesVisited] = useState(false);
   // The split is opt-in and only pairs Files with Changes; the lower pane has its own header and close button.
@@ -136,7 +160,7 @@ export function Inspector({
     window.addEventListener("pointerup", stop);
   };
   const [changes, setChanges] = useState<GitChange[] | null>(null);
-  const [changeCount, setChangeCount] = useState(0);
+  const changeCount = uncommitted ?? 0;
   const [changesFocus, setChangesFocus] = useState<{ path: string; request: number } | null>(null);
   const [recentFileMeta, setRecentFileMeta] = useState<Record<string, FileMeta>>({});
   const [filePath, setFilePath] = useState("");
@@ -174,7 +198,7 @@ export function Inspector({
   const changesGeneration = useRef(0);
   useEffect(() => {
     ++changesGeneration.current;
-    setChanges(null); setChangeCount(0); setPermissionsError("");
+    setChanges(null); setPermissionsError("");
     setRecentFileMeta({}); setFilePath(""); setChangesFocus(null);
     setGrants(null);
   }, [sessionId, historyOnly]);
@@ -184,20 +208,14 @@ export function Inspector({
     const request = ++changesGeneration.current;
     readChanges().then((result) => {
       if (changesGeneration.current !== request) return;
-      setChanges(result.changes); setChangeCount(result.changes.length);
-    }).catch(() => { if (changesGeneration.current === request) { setChanges(null); setChangeCount(0); } });
+      setChanges(result.changes);
+    }).catch(() => { if (changesGeneration.current === request) setChanges(null); });
   }, [historyOnly, historyProjectId, readChanges]);
-  const filesBusy = useRef(false);
+  // The listing only marks files in the tree, so it is read while the tree is on screen; the Changes tab lists its own.
   useEffect(() => {
-    const busy = state.connection !== "connected" || ["running", "queued", "waiting_for_input", "cancelling"].includes(execution);
-    const becameIdle = filesBusy.current && !busy;
-    filesBusy.current = busy;
-    if (tab === "changes") {
-      ++changesGeneration.current;
-      return;
-    }
-    if (tab === "files" || becameIdle) refresh();
-  }, [refresh, tab, execution, state.connection]);
+    if (tab === "changes") ++changesGeneration.current;
+    else if (tab === "files") refresh();
+  }, [refresh, tab, execution, state.connection, uncommitted]);
   useEffect(() => {
     let current = true;
     if (tab === "permissions" && !historyOnly) {
@@ -270,10 +288,13 @@ export function Inspector({
   const pendingCount = state.pending_interactions.length;
   const modeKey = `web.perm_short.${permissionMode}`;
   const modeLabel = tr(modeKey) === modeKey ? permissionMode : tr(modeKey);
-  const fileCount = (count: number) => count ? tr("web.files_count", { count }) : tr("web.overview.none");
+  const fileCount = (count: number) => {
+    if (!count) return tr("web.overview.none");
+    return tr(count === 1 ? "web.files_count_one" : "web.files_count", { count });
+  };
   const overviewRows: OverviewRow[] = [
     { tab: "files", label: tr("web.accessed_files"), value: fileCount(workFiles) },
-    { tab: "changes", label: tr("web.overview.changes"), value: fileCount(changeCount) },
+    { tab: "changes", label: tr("web.overview.changes"), value: uncommitted === null ? "—" : fileCount(uncommitted) },
     { tab: "context", label: tr("web.tab.context"),
       value: contextShare === null ? "—" : tr("web.overview.context_used", { percent: contextShare }) },
     { tab: "permissions", label: tr("web.tab.permissions"), alert: pendingCount > 0,
@@ -314,11 +335,11 @@ export function Inspector({
     role={narrow ? "dialog" : undefined} aria-modal={narrow || undefined} aria-label={tr("web.inspector")}
     className={`inspector ${open ? "" : "is-closed"} ${narrow ? "narrow-open" : ""}`} onKeyDown={trapFocus}>
     <div className="inspector-inner in-inner">
-    <InspectorTabs tab={tab} onTab={setTab} counts={{ changes: changeCount, files: tabCount("files") }}
+    <InspectorTabs tab={tab} onTab={chooseTab} counts={{ changes: changeCount, files: tabCount("files") }}
       onClose={close} pending={state.pending_interactions.length} splitWith={splitWith} split={split}
-      onSplit={() => setSplit(!split)} />
-    {tab === "task" && <TaskOverview state={state} live={livePlan} rows={overviewRows} onTab={setTab}
-      onShowSubagent={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))} />}
+      onSplit={() => setSplit(!split)} terminalToggle={terminalToggle} />
+    {tab === "task" && <OverviewPanel state={state} live={livePlan} rows={overviewRows} subagentId={subagentId}
+      onOpenSubagent={setSubagentId} onTab={setTab} onShow={showMessage} onAsk={onFeedback} />}
     {/* Kept mounted once opened, so the tree and preview survive tab switches. In a split
         both stay in place and only their order and size change, so neither remounts. */}
     {(shows("files") || shows("changes") || filesVisited || changesVisited) && <div ref={panesRef}
@@ -335,7 +356,8 @@ export function Inspector({
     {(shows("changes") || changesVisited) && <div {...paneProps("changes")}>
       {historyOnly
         ? resumeStatus ?? <p className="hint">{tr("web.inspector_history_changes")}</p>
-        : <ChangesPanel sessionId={sessionId} state={state} onCount={setChangeCount} onWorkingChanges={setChanges}
+        : <ChangesPanel sessionId={sessionId} state={state} onWorkingChanges={setChanges}
+          uncommitted={open && showsChanges ? uncommitted : null} onChanged={onFilesChanged}
           onFeedback={onFeedback} focus={changesFocus} onOpenFile={(path) => { setFilePath(path); setTab("files"); }} />}
     </div>}
     {splitTab && <SplitBar tab={splitTab} count={tabCount(splitTab)} ratio={splitRatio} onResize={setSplitRatio}
@@ -349,7 +371,8 @@ export function Inspector({
         permissionMode={state.session.permission_mode ?? "default"}
         executionMode={state.session.execution_mode ?? "sandbox"}
         onPermissionSettings={onPermissionSettings}
-        activity={<InspectorPermissionActivity state={state} sessionId={sessionId} respond={respondToApproval} />}
+        activity={<InspectorPermissionActivity state={state} sessionId={sessionId} respond={respondToApproval}
+          onShow={showMessage && ((callId, agentTaskId) => showMessage({ callId, agentTaskId }))} />}
         executionBusy={executionBusy}
       />
       </>}
@@ -358,6 +381,8 @@ export function Inspector({
       <ContextPanel breakdown={breakdown} usage={state.usage} historyOnly={historyOnly} model={state.session.model}
         mcpServers={state.mcp_servers} onCommand={onFeedback}
         onToggleMcp={(name, enabled) => api.setMcpServer(sessionId, name, enabled)}
+        onReconnectMcp={(name) => api.reconnectMcpServer(sessionId, name)}
+        onTrustMcp={(name) => api.trustMcpServer(sessionId, name, true)}
         onShowCall={showCall} onShowMessage={showMessage} sessionId={sessionId}
         loadDetail={historyOnly ? undefined : loadContextDetail}
         loadRequest={historyOnly ? undefined : loadContextRequest}

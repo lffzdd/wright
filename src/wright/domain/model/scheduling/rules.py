@@ -6,6 +6,9 @@ directory leases stay in the runtime that owns them.
 
 from __future__ import annotations
 
+import math
+
+from .cron import parse_cron
 from .records import RecoveryPolicy, TriggerSpec
 
 
@@ -46,17 +49,20 @@ def initial_next_run(trigger: TriggerSpec, now: float) -> float | None:
             if trigger.start_at is not None
             else now + float(trigger.every_seconds or 0)
         )
+    if trigger.type == "cron":
+        return parse_cron(trigger.cron).next_after(now)
     if trigger.type == "web_change":
         return now
     return None
 
 
-def advance_interval(due: float, every_seconds: float, now: float) -> float:
-    next_run = float(due)
-    step = float(every_seconds)
-    while next_run <= now:
-        next_run += step
-    return next_run
+def next_run_after(trigger: TriggerSpec, due: float, now: float) -> float | None:
+    """When a repeating job is due again. What was missed since ``due`` is not made up for."""
+
+    if trigger.type == "cron":
+        return parse_cron(trigger.cron).next_after(max(due, now))
+    step = float(trigger.every_seconds or 0)
+    return due + (max(0, math.floor((now - due) / step)) + 1) * step
 
 
 def resume_next_run(trigger: TriggerSpec, now: float) -> float | None:
@@ -64,6 +70,8 @@ def resume_next_run(trigger: TriggerSpec, now: float) -> float | None:
         return max(now, float(trigger.run_at or now))
     if trigger.type == "interval":
         return now + float(trigger.every_seconds or 0)
+    if trigger.type == "cron":
+        return parse_cron(trigger.cron).next_after(now)
     if trigger.type == "web_change":
         return now
     return None

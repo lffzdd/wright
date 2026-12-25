@@ -13,6 +13,7 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 ## Work on a project
 
 - [Web console and sessions](web-console.md)
+- [Use pages in a browser](browser.md)
 - [Worktrees and changes](worktrees.md)
 - [Manage memory](memory.md)
 - [How Wright memory works](how-memory-works.md)
@@ -22,6 +23,11 @@ Start with [your first task](getting-started.md). Then [check that a saved rule 
 
 - [Connect an MCP server](mcp.md)
 - [Skills and document search](skills.md)
+- [Plugins](plugins.md)
+- [Your own subagents](subagents.md)
+- [Use Wright in an editor](editors.md)
+- [Run from a script](scripting.md)
+- [Run in GitHub Actions](github-action.md)
 - [Scheduled tasks](schedules.md)
 
 ## Help

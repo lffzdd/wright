@@ -10,6 +10,8 @@ export default defineConfig({
   build: {
     outDir: resolve(rootDir, "../src/wright/interfaces/web/static"),
     emptyOutDir: true,
+    // The page's security policy takes fonts from files only.
+    assetsInlineLimit: (path) => path.endsWith(".woff2") ? false : undefined,
     rollupOptions: {
       output: {
         // Vendor code changes rarely; keeping it apart means a rebuild only
@@ -31,5 +33,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     setupFiles: ["src/test-setup.ts"],
+    // CI machines take several times as long as a computer someone works on.
+    testTimeout: 20_000,
   },
 });

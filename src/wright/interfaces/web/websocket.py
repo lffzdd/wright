@@ -9,7 +9,8 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from .auth import COOKIE_NAME, BootstrapAuth
+from ..session_operations import run_on_session
+from .auth import BootstrapAuth
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 
 
@@ -22,7 +23,7 @@ def websocket_allowed(websocket: WebSocket, auth: BootstrapAuth) -> bool:
     return (
         host in {"127.0.0.1", "localhost", "testserver"}
         and origin in expected_origins
-        and auth.valid(websocket.cookies.get(COOKIE_NAME))
+        and auth.valid(websocket.cookies.get(auth.cookie_name))
     )
 
 
@@ -47,7 +48,7 @@ def opening_frames(
 
 
 async def send_snapshot(websocket: WebSocket, handle: Any) -> int:
-    snapshot = handle.snapshot()
+    snapshot = await asyncio.to_thread(handle.snapshot)
     await websocket.send_json({"type": "snapshot_required", "snapshot": snapshot})
     return int(snapshot["last_seq"])
 
@@ -63,7 +64,7 @@ async def handle_session_stream(
         await websocket.close(code=1008)
         return
     try:
-        handle = manager.get(session_id)
+        handle = await asyncio.to_thread(manager.get, session_id)
     except RuntimeManagerError:
         await websocket.close(code=1008)
         return
@@ -80,7 +81,7 @@ async def handle_session_stream(
             last_seq = int(last_seq_value) if last_seq_value is not None else None
         except ValueError:
             last_seq = None
-        opening, last_sent = opening_frames(handle, stream_id, last_seq)
+        opening, last_sent = await asyncio.to_thread(opening_frames, handle, stream_id, last_seq)
         for frame in opening:
             await websocket.send_json(frame)
 
@@ -129,7 +130,8 @@ async def handle_session_stream(
                             for item in references
                         ):
                             raise RuntimeManagerError("references must be objects with a path")
-                        handle.submit(
+                        await asyncio.to_thread(
+                            handle.submit,
                             str(command.get("prompt", "")),
                             command_id,
                             attachment_ids,
@@ -137,16 +139,18 @@ async def handle_session_stream(
                             references,
                         )
                     elif command_type == "turn.cancel":
-                        handle.cancel(command_id)
+                        await asyncio.to_thread(handle.cancel, command_id)
                     elif command_type == "turn.cancel_all":
-                        handle.cancel_all(command_id)
+                        await asyncio.to_thread(handle.cancel_all, command_id)
                     elif command_type == "turn.cancel_queued":
-                        handle.cancel_queued(
+                        await asyncio.to_thread(
+                            handle.cancel_queued,
                             command_id,
                             str(command.get("target_command_id", "")),
                         )
                     elif command_type == "interaction.respond":
-                        handle.respond(
+                        await asyncio.to_thread(
+                            handle.respond,
                             command_id,
                             str(command.get("request_id", "")),
                             command.get("answer"),
@@ -154,10 +158,8 @@ async def handle_session_stream(
                     else:
                         raise RuntimeManagerError("unknown command")
                 except (ValueError, RuntimeManagerError) as exc:
-                    handle.publisher.publish("command.rejected", {
-                        "command_id": str(command.get("command_id", "")) if isinstance(command, dict) else "",
-                        "reason": str(exc),
-                    })
+                    rejected = str(command.get("command_id", "")) if isinstance(command, dict) else ""
+                    await asyncio.to_thread(run_on_session, handle, "reject_command", rejected, str(exc))
 
         sender = asyncio.create_task(send_events())
         receiver = asyncio.create_task(receive_commands())
@@ -170,5 +172,9 @@ async def handle_session_stream(
             task.result()
     except WebSocketDisconnect:
         pass
+    except RuntimeManagerError:
+        # The process that runs the session cannot be reached. The page connects again and
+        # asks what became of its last command.
+        await websocket.close(code=1012)
     finally:
         handle.publisher.unsubscribe(subscriber_id)

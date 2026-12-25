@@ -24,6 +24,12 @@ class ParsedTurn:
     tool_calls: list[ToolCall] = field(default_factory=list)
 
 
+def reply_was_cut(finish_reason: str | None) -> bool:
+    """The reply stopped without the provider ending it, so the connection broke."""
+    reason = finish_reason or ""
+    return reason == "incomplete" or reason.startswith("incomplete:missing_")
+
+
 def parse_turn(response: ContentDone) -> ParsedTurn:
     # "function_call" is the legacy name some compatible servers still send.
     if response.finish_reason not in {None, "stop", "tool_calls", "function_call"}:
@@ -82,4 +88,34 @@ def parse_turn(response: ContentDone) -> ParsedTurn:
     return ParsedTurn("final", parsed, message, final_answer=response.content)
 
 
-__all__ = ["ParsedTurn", "TurnAbort", "parse_turn"]
+def rename_call(turn: ParsedTurn, call: ToolCall, name: str, wire_name: str) -> None:
+    """Make a reply say that it called another tool, wherever it is kept or sent again.
+
+    Left as it was, the model would see its slip succeed and repeat it.
+    """
+    call.name = name
+    for recorded in turn.parsed["tool_calls"]:
+        if recorded["id"] == call.id:
+            recorded["name"] = name
+    kept = []
+    for item in turn.assistant_message.get("tool_calls") or ():
+        if item.get("id") == call.id:
+            item = {**item, "function": {**item["function"], "name": wire_name}}
+            if "name" in item:
+                item["name"] = wire_name
+        kept.append(item)
+    turn.assistant_message["tool_calls"] = kept
+    # Some providers get their own items back instead: ``call_id`` in Responses, ``id`` in Messages.
+    state = turn.assistant_message.get("provider_state")
+    if isinstance(state, dict):
+        turn.assistant_message["provider_state"] = {
+            key: [
+                {**item, "name": wire_name}
+                if isinstance(item, dict) and "name" in item and call.id in (item.get("call_id"), item.get("id")) else item
+                for item in value
+            ] if isinstance(value, list) else value
+            for key, value in state.items()
+        }
+
+
+__all__ = ["ParsedTurn", "TurnAbort", "parse_turn", "rename_call", "reply_was_cut"]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import (
@@ -16,13 +18,15 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ...application.workspace.change_lock import ChangeBusyError
-from ...application.workspace.changes import ChangeConflict, git_action
+from ...application.workspace.changes import ChangeConflict
 from ...core.preferences import load_preferences, save_preference
 from ...domain.model.workspace.worktree import WorktreeError
 from ..i18n import t
 from ..i18n.locale import LOCALE_LABELS, SUPPORTED_LOCALES, get_locale, set_locale
-from .auth import COOKIE_NAME, BootstrapAuth
-from .diff import DiffError, change_patch, list_changes
+from ..session_operations import run_on_session
+from .auth import BootstrapAuth
+from .diff import DiffError
+from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
 from .settings_routes import add_settings_routes
 from .workspace_routes import add_workspace_routes, resolve_project_root
@@ -52,6 +56,10 @@ class LabelRequest(BaseModel):
     label: str
 
 
+class McpTrustRequest(BaseModel):
+    approved: bool
+
+
 class McpServerRequest(BaseModel):
     """An on/off switch: an MCP server or a skill."""
 
@@ -62,11 +70,17 @@ class ModelRequest(BaseModel):
     model: str
 
 
+class EffortRequest(BaseModel):
+    effort: str
+
+
 class RewindRequest(BaseModel):
     message_id: str
     command_id: str
     # Omitted: send the original message again.
     prompt: str | None = None
+    # From GET .../rewind/files; omitted: leave files as they are.
+    files_revision: str | None = None
 
 
 class ForkRequest(BaseModel):
@@ -112,7 +126,7 @@ class ChangeActionRequest(BaseModel):
 
 
 def _require_auth(request: Request, auth: BootstrapAuth) -> None:
-    if not auth.valid(request.cookies.get(COOKIE_NAME)):
+    if not auth.valid(request.cookies.get(auth.cookie_name)):
         raise HTTPException(status_code=401, detail="authentication required")
 
 
@@ -130,7 +144,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         if session_token is None:
             raise HTTPException(status_code=401, detail="invalid bootstrap token")
         response.set_cookie(
-            COOKIE_NAME,
+            auth.cookie_name,
             session_token,
             httponly=True,
             samesite="strict",
@@ -186,7 +200,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.project()
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions")
     def sessions(request: Request, all_projects: bool = False, archived: bool = False) -> list[dict[str, Any]]:
@@ -222,7 +236,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 snapshot["submit_error"] = handle.submit_error
             return snapshot
         except (RuntimeManagerError, ValueError, WorktreeError) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise HTTPException(status_code=409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/preview")
     def preview_session(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
@@ -231,7 +245,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.preview(session_id, registered_id=project_id) if project_id else manager.preview(session_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/agents/{task_id}/timeline")
     def subagent_timeline(
@@ -242,7 +256,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.subagent_timeline(session_id, task_id, registered_id=project_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/agents/{task_id}/cancel")
     def cancel_subagent(session_id: str, task_id: str, request: Request) -> dict[str, Any]:
@@ -251,7 +265,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).cancel_subagent(task_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/references")
     def references(request: Request, q: str = "") -> dict[str, Any]:
@@ -260,12 +274,13 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         return {"results": manager.search_references(q)}
 
     @router.get("/sessions/{session_id}/snapshot")
-    def snapshot(session_id: str, request: Request) -> dict[str, Any]:
+    def snapshot(session_id: str, request: Request, transcript: bool = True) -> dict[str, Any]:
+        """``transcript=false`` leaves out the conversation, which grows with the session."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).snapshot()
+            return manager.get(session_id).snapshot(transcript=transcript)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/context/detail")
     def context_detail(
@@ -278,7 +293,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).context_detail(category=category, turn=turn)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"no such context entry: {exc.args[0]}") from exc
 
@@ -289,7 +304,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).context_request(raw=raw)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/turns/{ordinal}/requests")
     def turn_requests(session_id: str, ordinal: int, request: Request) -> dict[str, Any]:
@@ -298,7 +313,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).turn_requests(ordinal)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/requests/{request_id}")
     def recorded_request(session_id: str, request_id: str, request: Request) -> dict[str, Any]:
@@ -307,7 +322,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).recorded_request(request_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/commands/{command_id}")
     def command_status(session_id: str, command_id: str, request: Request) -> dict[str, Any]:
@@ -316,7 +331,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.get(session_id).command_status(command_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/runs/{run_id}")
     def durable_run_history(run_id: str, request: Request) -> dict[str, Any]:
@@ -325,7 +340,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.run_history(run_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/turns")
     def submit_turn(session_id: str, body: TurnRequest, request: Request) -> dict[str, Any]:
@@ -343,16 +358,27 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 body.references,
             )
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.get("/sessions/{session_id}/rewind/files")
+    def rewind_files(session_id: str, message_id: str, request: Request) -> dict[str, Any]:
+        """List the files a rewind to this message could restore."""
+        _require_auth(request, auth)
+        try:
+            return manager.get(session_id).rewind_files(message_id)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/rewind")
     def rewind_turn(session_id: str, body: RewindRequest, request: Request) -> dict[str, Any]:
         """Forget a turn and everything after it, then send it again."""
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).rewind(body.message_id, body.command_id, body.prompt)
+            return manager.get(session_id).rewind(
+                body.message_id, body.command_id, body.prompt, body.files_revision,
+            )
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/fork")
     def fork_session(session_id: str, body: ForkRequest, request: Request) -> dict[str, Any]:
@@ -361,7 +387,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.fork(session_id, body.message_id).snapshot()
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/mcp/{name}")
     def set_mcp_server(session_id: str, name: str, body: McpServerRequest, request: Request) -> dict[str, Any]:
@@ -370,7 +396,25 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return {"mcp_servers": manager.set_mcp_server(session_id, name, body.enabled)}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/mcp/{name}/reconnect")
+    def reconnect_mcp_server(session_id: str, name: str, request: Request) -> dict[str, Any]:
+        """Connect one MCP server again. The result arrives as ``session.mcp_updated``."""
+        _require_auth(request, auth)
+        try:
+            return {"mcp_servers": manager.reconnect_mcp_server(session_id, name)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/mcp/{name}/trust")
+    def trust_mcp_server(session_id: str, name: str, body: McpTrustRequest, request: Request) -> dict[str, Any]:
+        """Approve or refuse a server that the repository brings along."""
+        _require_auth(request, auth)
+        try:
+            return {"mcp_servers": manager.trust_mcp_server(session_id, name, body.approved)}
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/skills")
     def session_skills(session_id: str, request: Request) -> dict[str, Any]:
@@ -379,7 +423,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return {"skills": manager.skills(session_id)}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/skills/{skill_id}")
     def set_skill(session_id: str, skill_id: str, body: McpServerRequest, request: Request) -> dict[str, Any]:
@@ -388,7 +432,15 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return {"skills": manager.set_skill(session_id, skill_id, body.enabled)}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
+
+    @router.post("/sessions/{session_id}/effort")
+    def set_session_effort(session_id: str, body: EffortRequest, request: Request) -> dict[str, Any]:
+        _require_auth(request, auth)
+        try:
+            return manager.set_effort(session_id, body.effort)
+        except RuntimeManagerError as exc:
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/model")
     def set_session_model(session_id: str, body: ModelRequest, request: Request) -> dict[str, Any]:
@@ -409,11 +461,11 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     ) -> dict[str, object]:
         _require_auth(request, auth)
         try:
-            return manager.get(session_id).upload_attachment(
-                file.filename or "image", await file.read()
+            return await asyncio.to_thread(
+                manager.get(session_id).upload_attachment, file.filename or "image", await file.read(),
             )
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
         finally:
             await file.close()
 
@@ -421,37 +473,28 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def get_attachment(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            record, path = manager.get(session_id).attachment_path(attachment_id)
-            return FileResponse(
-                path,
-                media_type=record.media_type,
-                filename=record.filename,
-                content_disposition_type="inline",
-            )
+            file = manager.session_file(session_id, "attachment_file", attachment_id)
+            return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/attachments/{attachment_id}/thumbnail")
     def get_attachment_thumbnail(session_id: str, attachment_id: str, request: Request) -> FileResponse:
         _require_auth(request, auth)
         try:
-            _record, path = manager.get(session_id).attachment_thumbnail_path(attachment_id)
-            return FileResponse(path, media_type="image/webp")
+            return FileResponse(**manager.session_file(session_id, "attachment_thumbnail", attachment_id))
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.get("/sessions/{session_id}/artifacts/{artifact_id}")
     def get_artifact(session_id: str, artifact_id: str, request: Request) -> FileResponse:
         """Authenticated delivery of a registered tool artifact only."""
         _require_auth(request, auth)
         try:
-            ref, path = manager.get(session_id).artifact_path(artifact_id)
-            return FileResponse(
-                path, media_type=ref.media_type, filename=ref.name,
-                content_disposition_type="inline",
-            )
+            file = manager.session_file(session_id, "artifact_file", artifact_id)
+            return FileResponse(**file, content_disposition_type="inline")
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
 
     @router.delete("/sessions/{session_id}/attachments/{attachment_id}")
     def delete_attachment(session_id: str, attachment_id: str, request: Request) -> dict[str, bool]:
@@ -460,7 +503,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
             manager.get(session_id).remove_attachment(attachment_id)
             return {"ok": True}
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/close")
     def close_session(session_id: str, request: Request) -> dict[str, Any]:
@@ -476,7 +519,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             return manager.relabel(session_id, body.label, registered_id=project_id) if project_id else manager.relabel(session_id, body.label)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/archive")
     def archive_session(session_id: str, request: Request, project_id: str | None = None) -> dict[str, Any]:
@@ -491,7 +534,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
                 "branch_name": result.branch_name,
             }
         except (RuntimeManagerError, ValueError, WorktreeError) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise HTTPException(status_code=409, detail=error_detail(exc)) from exc
 
     @router.post("/sessions/{session_id}/unarchive")
     def unarchive_session(session_id: str, request: Request, project_id: str | None = None) -> dict[str, bool]:
@@ -499,7 +542,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             manager.unarchive(session_id, registered_id=project_id) if project_id else manager.unarchive(session_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
         return {"archived": False}
 
     @router.delete("/sessions/{session_id}")
@@ -508,7 +551,7 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
         try:
             result = manager.delete(session_id, registered_id=project_id) if project_id else manager.delete(session_id)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=exc.status_code or 409, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 409, detail=error_detail(exc)) from exc
         except (ValueError, WorktreeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {
@@ -523,9 +566,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def changes(session_id: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return list_changes(manager.get(session_id).runtime.project_context, scope)
+            return run_on_session(manager.get(session_id), "changes", scope)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except DiffError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -533,9 +576,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def change_action(session_id: str, body: ChangeActionRequest, request: Request) -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return git_action(manager.get(session_id).service, **body.model_dump())
+            return run_on_session(manager.get(session_id), "change_action", **body.model_dump())
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except (ChangeConflict, ChangeBusyError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (DiffError, OSError) as exc:
@@ -545,9 +588,9 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def change(session_id: str, path: str, request: Request, scope: Literal["working", "unstaged", "staged"] = "working") -> dict[str, Any]:
         _require_auth(request, auth)
         try:
-            return change_patch(manager.get(session_id).runtime.project_context, path, scope)
+            return run_on_session(manager.get(session_id), "change_patch", path, scope)
         except RuntimeManagerError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=exc.status_code or 404, detail=error_detail(exc)) from exc
         except ChangeConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (DiffError, OSError) as exc:
@@ -557,7 +600,12 @@ def create_api_router(manager: RuntimeManager, auth: BootstrapAuth) -> APIRouter
     def require(request: Request) -> None:
         _require_auth(request, auth)
 
-    add_settings_routes(router, require, lambda registered_id: resolve_project_root(manager, registered_id))
+    hooks_option = getattr(getattr(manager, "base_args", None), "hooks_config", None)
+    add_settings_routes(
+        router, require, lambda registered_id: resolve_project_root(manager, registered_id),
+        hooks_option=Path(hooks_option) if hooks_option else None,
+        session_hooks=lambda: manager.session_hooks(),
+    )
     return router
 
 

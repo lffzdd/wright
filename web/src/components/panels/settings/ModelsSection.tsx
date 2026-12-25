@@ -20,6 +20,7 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
   const modelsItem = runtime.item("llm.models");
   const effort = runtime.item("llm.reasoning_effort");
   const output = runtime.item("llm.output_limit");
+  const idle = runtime.item("llm.idle_timeout");
   const providerTerms = [
     tr("web.settings.group.connection"), tr("web.providers.add"),
     ...(overview?.providers ?? []).flatMap((provider) => [provider.name, provider.key_env, provider.base_url ?? ""]),
@@ -38,6 +39,9 @@ export function modelsEntries(ctx: SectionContext): Entry[] {
     }, "reasoning"),
     output && ctx.row(output.key, {
       showMenu: false, control: (props) => <OutputLimit item={output} {...props} />,
+    }, "reasoning"),
+    idle && ctx.row(idle.key, {
+      control: (props) => <TextSetting item={idle} {...props} suffix={tr("web.unit.seconds")} />,
     }, "reasoning"),
   ]);
 }
@@ -81,7 +85,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   if (!item) return null;
   const { tr } = ctx;
   const current = resolveCatalogModel(overview, display(item.value));
-  const followsMain = key !== "llm.model" && key !== "llm.fallback_model";
+  const followsMain = !["llm.model", "llm.fallback_model", "llm.review_model"].includes(key);
   let advice: string | undefined;
   if (key === "llm.fallback_model" && main && current?.provider === main.provider) {
     advice = tr("web.models.same_provider", { provider: main.providerName });
@@ -93,6 +97,7 @@ function roleEntry(ctx: SectionContext, key: string, overview: ModelOverview | u
   let empty = "";
   if (followsMain) empty = tr(fastDefault ? "web.models.same_as_memory" : "web.models.same_as_main");
   if (key === "llm.fallback_model") empty = tr("web.models.no_fallback");
+  if (key === "llm.review_model") empty = tr("web.models.small_of_provider");
   return ctx.row(key, {
     advice, problem: overview?.problems?.[key], showMenu: false, resetInControl: Boolean(empty),
     control: ({ label, stored, disabled, apply, actions }: ControlProps) => <ModelRolePicker

@@ -112,6 +112,7 @@ it("reopens the same historical session and retries an uncertain submit with the
 it("keeps a new conversation draft with its project across project switches", async () => {
   setup(); await screen.findByRole("heading", { name: "Alpha conversation" });
   fireEvent.click(screen.getByRole("button", { name: /^New session/ }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Wright")));
   fireEvent.change(screen.getByLabelText("Message Wright"), { target: { value: "New One draft" } });
   switchProject("One", "Two");
   expect((screen.getByLabelText("Message Wright") as HTMLTextAreaElement).value).toBe("");

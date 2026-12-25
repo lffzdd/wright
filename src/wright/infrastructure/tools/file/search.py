@@ -6,14 +6,43 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ....domain.gateway.runtime_types import SearchMatch, SearchSkips
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
 from ....domain.model.tool_runtime import ToolRuntime
+from ....utils.line_excerpt import around
 from .common import (
     _backend,
     _describe_file_read,
     _safe_path,
 )
+
+# Characters of one matching line, and of all matches in one result.
+MAX_GREP_LINE_CHARS = 500
+MAX_GREP_CHARS = 50_000
+# What a search may take. After that it returns what it has found.
+SEARCH_SECONDS = 20
+
+
+def _count(number: int, one: str, many: str) -> str:
+    return f"{number:,} {one if number == 1 else many}"
+
+
+def _outcome(*notes: str, truncated: bool, incomplete: bool, skips: SearchSkips) -> dict[str, Any]:
+    """The fields that tell the model what its result leaves out, and nothing when it is whole."""
+    said = [note for note in notes if note]
+    if skips.unreadable:
+        said.append(f"{_count(skips.unreadable, 'file or folder', 'files or folders')} could not be read.")
+    if skips.binary:
+        said.append(f"{_count(skips.binary, 'binary file also matches', 'binary files also match')}; not shown.")
+    if skips.oversized:
+        said.append(f"{_count(skips.oversized, 'matching line is', 'matching lines are')} too long to show.")
+    fields: dict[str, Any] = {"truncated": truncated or incomplete}
+    if incomplete:
+        fields["incomplete"] = True
+    if said:
+        fields["note"] = " ".join(said)
+    return fields
 
 
 def list_directory(
@@ -25,31 +54,41 @@ def list_directory(
     try:
         assert runtime is not None
         runtime.raise_if_cancelled()
+        backend = _backend(runtime)
         safe_directory = _safe_path(directory, runtime)
-        directory_meta = _backend(runtime).metadata(safe_directory)
+        directory_meta = backend.metadata(safe_directory)
         if directory_meta.kind != "directory":
             return ToolResult.fail("Not a directory", data={"entries": []})
         max_entries = max(1, min(int(max_entries), 2_000))
-        entries = []
-        for entry in sorted(_backend(runtime).iter_directory(safe_directory), key=lambda item: item.path.name.lower()):
-            runtime.raise_if_cancelled()
-            if not include_hidden and entry.path.name.startswith("."):
-                continue
-            kind = entry.metadata.kind
-            entries.append({
+        skips = SearchSkips()
+        listing = backend.glob(
+            safe_directory, "*", include_hidden=include_hidden,
+            deadline=time.monotonic() + SEARCH_SECONDS, cancellation_check=runtime.is_cancelled, skips=skips,
+        )
+        found = sorted(
+            (entry for entry in listing.entries if include_hidden or not entry.path.name.startswith(".")),
+            key=lambda item: item.path.name.lower(),
+        )
+        shown = found[:max_entries]
+        names = backend.display_paths([entry.path for entry in shown])
+        entries = [
+            {
                 "name": entry.path.name,
-                "path": _backend(runtime).display_path(entry.path),
-                "type": kind,
-                "size": entry.metadata.size if kind == "file" else None,
-            })
-            if len(entries) > max_entries:
-                break
-        truncated = len(entries) > max_entries
-        entries = entries[:max_entries]
+                "path": name,
+                "type": entry.metadata.kind,
+                "size": entry.metadata.size if entry.metadata.kind == "file" else None,
+            }
+            for entry, name in zip(shown, names, strict=True) if name is not None
+        ]
+        truncated = len(found) > len(shown)
         return ToolResult.success({
-            "directory": _backend(runtime).display_path(safe_directory),
+            "directory": backend.display_path(safe_directory),
             "entries": entries,
-            "truncated": truncated,
+            **_outcome(
+                f"Not finished after {SEARCH_SECONDS} s: the folder has more entries." if not listing.complete else "",
+                f"The folder has {len(found):,} entries; only the first {len(shown):,} are listed. Use glob to find particular names." if truncated else "",
+                truncated=truncated, incomplete=not listing.complete, skips=skips,
+            ),
         })
     except Exception as e:
         return ToolResult.fail(str(e), data={"entries": []})
@@ -68,28 +107,38 @@ def glob_files(
         runtime.raise_if_cancelled()
         if not pattern or Path(pattern).is_absolute() or ".." in Path(pattern).parts:
             return ToolResult.fail("pattern must be a non-empty workspace-relative glob")
+        backend = _backend(runtime)
         root = _safe_path(directory, runtime)
-        if _backend(runtime).metadata(root).kind != "directory":
+        if backend.metadata(root).kind != "directory":
             return ToolResult.fail("Not a directory", data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
-        matches: list[dict[str, Any]] = []
-        backend = _backend(runtime)
+        skips = SearchSkips()
+        search = backend.glob(
+            root, pattern, include_hidden=include_hidden,
+            deadline=time.monotonic() + SEARCH_SECONDS, cancellation_check=runtime.is_cancelled, skips=skips,
+        )
         root_parts = tuple(part for part in root.value.rstrip("/").split("/") if part)
-        for entry in backend.glob(root, pattern):
-            runtime.raise_if_cancelled()
-            displayed = backend.display_path(entry.path)
-            hidden_parts = tuple(part for part in entry.path.value.rstrip("/").split("/") if part)[len(root_parts):]
-            if not include_hidden and any(part.startswith(".") for part in hidden_parts):
-                continue
-            matches.append({
-                "path": displayed,
-                "type": entry.metadata.kind,
-            })
-        matches.sort(key=lambda item: item["path"])
-        truncated = len(matches) > max_results
+        # A link can lead to a hidden path, or to one that was found as well.
+        found = {
+            entry.path: entry.metadata.kind for entry in search.entries
+            if include_hidden or not any(
+                part.startswith(".") for part in [part for part in entry.path.value.split("/") if part][len(root_parts):]
+            )
+        }
+        shown = sorted(found, key=lambda path: path.value)[:max_results]
+        matches = [
+            {"path": name, "type": found[path]}
+            for path, name in zip(shown, backend.display_paths(shown), strict=True) if name is not None
+        ]
+        truncated = len(found) > len(shown)
         return ToolResult.success({
-            "matches": matches[:max_results],
-            "truncated": truncated,
+            "matches": matches,
+            **_outcome(
+                f"The search was not finished: it was stopped after {SEARCH_SECONDS} s. Not every folder was looked into, so paths "
+                "may be missing. Narrow it with directory, or with a pattern that starts with a folder." if not search.complete else "",
+                f"{len(found):,} paths match{'' if search.complete else ' so far'}; only the first {len(shown):,} are listed. Narrow pattern or directory to see others." if truncated else "",
+                truncated=truncated, incomplete=not search.complete, skips=skips,
+            ),
         })
     except Exception as e:
         return ToolResult.fail(str(e), data={"matches": []})
@@ -115,14 +164,19 @@ def grep_files(
             return ToolResult.fail("Path does not exist", data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         matches: list[dict[str, Any]] = []
-        truncated = False
+        found: list[SearchMatch] = []
+        limit = ""
+        incomplete = False
+        total_chars = 0
+        skips = SearchSkips()
         backend = _backend(runtime)
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + SEARCH_SECONDS
         candidates = backend.iter_search_candidates(
             target,
             glob=glob,
             deadline=deadline,
             cancellation_check=runtime.is_cancelled,
+            skips=skips,
         )
         search = backend.search_files(
             candidates,
@@ -131,19 +185,24 @@ def grep_files(
             fixed_string=fixed_string,
             deadline=deadline,
             cancellation_check=runtime.is_cancelled,
+            skips=skips,
         )
         try:
             for match in search:
                 runtime.raise_if_cancelled()
-                matches.append({
-                    "path": backend.display_path(match.path),
-                    "line": match.line,
-                    "column": match.column,
-                    "text": match.text,
-                })
-                if len(matches) >= max_results:
-                    truncated = True
+                text = around(match.text, match.column, MAX_GREP_LINE_CHARS)
+                total_chars += len(text)
+                if total_chars > MAX_GREP_CHARS:
+                    limit = f"Stopped after {_count(len(found), 'match', 'matches')}, at the limit of {MAX_GREP_CHARS:,} characters"
                     break
+                found.append(SearchMatch(match.path, match.line, match.column, text))
+                if len(found) >= max_results:
+                    limit = f"Stopped after the first {_count(len(found), 'match', 'matches')}"
+                    break
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+        except TimeoutError:
+            incomplete = True
         finally:
             close = getattr(search, "close", None)
             if callable(close):
@@ -151,7 +210,19 @@ def grep_files(
             close = getattr(candidates, "close", None)
             if callable(close):
                 close()
-        return ToolResult.success({"matches": matches, "truncated": truncated})
+        for match, name in zip(found, backend.display_paths([match.path for match in found]), strict=True):
+            if name is not None:
+                matches.append({"path": name, "line": match.line, "column": match.column, "text": match.text})
+        return ToolResult.success({
+            "matches": matches,
+            **_outcome(
+                f"The search was not finished: it was stopped after {SEARCH_SECONDS} s with "
+                f"{_count(len(matches), 'match', 'matches') if matches else 'no match'} so far, and not every file was searched. "
+                "Narrow it with path or glob." if incomplete else "",
+                f"{limit}; there may be more. Narrow it with pattern, path or glob." if limit else "",
+                truncated=bool(limit), incomplete=incomplete, skips=skips,
+            ),
+        })
     except Exception as e:
         return ToolResult.fail(str(e), data={"matches": []})
 
@@ -180,11 +251,11 @@ list_directory_tool = Tool(
 glob_tool = Tool(
     name="glob",
     roles=ALL_ROLES,
-    description="Find files or directories by a workspace-relative glob pattern. Use ls for one known directory and grep for content.",
+    description="Find files or directories by a workspace-relative glob pattern. Use ls for one known directory and grep for content. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {
-            "pattern": {"type": "string", "description": "Glob such as **/*.py"},
+            "pattern": {"type": "string", "description": "Glob such as **/*.py or src/**/*.{ts,tsx}"},
             "directory": {"type": "string", "default": "."},
             "include_hidden": {"type": "boolean", "default": False},
             "max_results": {"type": "integer", "minimum": 1, "maximum": 2000, "default": 200},
@@ -200,7 +271,7 @@ glob_tool = Tool(
 grep_tool = Tool(
     name="grep",
     roles=ALL_ROLES,
-    description="Search file contents with ripgrep and return path, line, column, and matching text.",
+    description="Search file contents with ripgrep and return path, line, column, and matching text. Files that Git ignores and hidden files are left out unless path names one, binary files always. Long lines are cut around the match. A note says when the result is not complete.",
     parameters={
         "type": "object",
         "properties": {

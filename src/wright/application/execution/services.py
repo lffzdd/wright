@@ -6,7 +6,9 @@ They travel with ToolRuntime and are intentionally absent from checkpoints.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -26,3 +28,5 @@ class RuntimeServices:
     artifact_store: Any = None
     # Memory egress check (IEgressGuard); None when memory is not assembled.
     egress_guard: Any = None
+    # What the instruction files that apply in a directory say; subagents are given it too.
+    read_instructions: Callable[[Path], str] | None = None

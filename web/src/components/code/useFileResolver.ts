@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
+import type { ViewState } from "../../types";
 import type { FileResolverMeta } from "./openFile";
 
 const BATCH_DELAY_MS = 16;
@@ -78,4 +79,11 @@ export function useFileResolver(
   );
 
   return useMemo(() => ({ resolve, requestResolve }), [resolve, requestResolve]);
+}
+
+/** The resolver for text about a session, wherever it shows: the conversation or the side panel. */
+export function useSessionFiles(state: ViewState): FileResolverMeta {
+  const { session, accessed_files: accessed } = state;
+  const paths = useMemo(() => (accessed ?? []).map((item) => item.path), [accessed]);
+  return useFileResolver(session.session_id, paths, session.active ? undefined : session.project_id);
 }

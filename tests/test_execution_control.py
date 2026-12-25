@@ -3,6 +3,7 @@
 import json
 import time
 
+from tests.runtime_helpers import posix_only
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import assemble_tool_capabilities
 from wright.application.execution.identity import bind_identity
@@ -92,11 +93,28 @@ def test_command_tools_follow_background_and_timeout_handoff(tmp_path):
     _call(executor, "shell_kill", command_id=timed.data["command_id"])
 
 
+@posix_only
+def test_a_line_left_out_of_a_long_output_is_found_without_running_again(tmp_path):
+    executor = _executor(_session(tmp_path))
+    ran = _call(executor, "shell", command="seq 1 9000; echo 'ERROR: link.c:88'; seq 1 9000; exit 1", timeout=20)
+    assert not ran.ok and "ERROR" not in ran.data["output"]
+    assert "shell_output with pattern" in ran.data["output"]
+
+    command_id = ran.data["command_id"]
+    found = _call(executor, "shell_output", command_id=command_id, pattern="^error:")
+    offset, _, line = found.data["output"].partition("|")
+    assert line == "ERROR: link.c:88\n"
+    page = _call(executor, "shell_output", command_id=command_id, offset=int(offset), limit=20)
+    assert page.data["output"].startswith("ERROR: link.c:88")
+    wrong = _call(executor, "shell_output", command_id=command_id, pattern="(")
+    assert not wrong.ok and wrong.err
+
+
 def test_wait_timeout_does_not_terminate_and_list_stays_in_session(tmp_path):
     session = _session(tmp_path, "turn-one")
     current = _executor(session)
     first = _call(
-        current, "shell", command="sleep 5", run_in_background=True
+        current, "shell", command="sleep 60", run_in_background=True
     )
     session.append_message({"role": "user", "content": "next turn"})
     session.begin_user_turn("turn-two")
@@ -169,6 +187,7 @@ def test_unknown_command_is_not_a_successful_completion(tmp_path):
     assert "not a successful completion" in result.data["note"]
 
 
+@posix_only
 def test_terminate_command_kills_the_process_tree(tmp_path):
     session = _session(tmp_path)
     ready = tmp_path / "child.ready"

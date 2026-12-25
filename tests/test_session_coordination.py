@@ -13,7 +13,7 @@ import pytest
 
 from wright.application.command.execution import CommandExecution
 from wright.application.composition.capabilities import local_permission_service
-from wright.application.composition.host import ApplicationHost, ProjectHostBusyError
+from wright.application.composition.host import ApplicationHost
 from wright.application.execution.directory import (
     DirectoryExecutionCoordinator,
     bind_directory_work,
@@ -179,6 +179,30 @@ def test_same_directory_turns_queue_and_cancel_does_not_stop_the_holder(tmp_path
         release.set()
         first.close(wait_timeout=2)
         second.close(wait_timeout=2)
+
+
+def test_a_client_told_idle_reads_an_idle_session(tmp_path):
+    """No later event would correct a snapshot that still said "running"."""
+    runtime = _runtime("session-a", tmp_path, DirectoryExecutionCoordinator(), lambda *_args, **_kwargs: None)
+    service = _service(runtime)
+    seen: list[str] = []
+    finished = threading.Event()
+    publish = runtime.publisher.publish
+
+    def observe(event_type, payload, **kwargs):
+        event = publish(event_type, payload, **kwargs)
+        if event_type == "session.status_changed" and payload.get("execution") == "idle":
+            seen.append(service.summary()["execution"])
+            finished.set()
+        return event
+
+    runtime.publisher.publish = observe
+    try:
+        service.submit("do the work", "command-a")
+        assert finished.wait(timeout=5)
+        assert seen == ["idle"]
+    finally:
+        service.close(wait_timeout=5)
 
 
 def test_queued_turn_starts_after_the_holder_releases(tmp_path):
@@ -443,7 +467,7 @@ def test_two_local_sessions_share_a_host_and_capacity_does_not_close_busy_ones(t
         # Releasing one checkout session (archive or delete) leaves the shared
         # checkout and host to the session still open there. The scripted
         # runtime saves no checkpoint, so this calls the release step only.
-        result = directory._release(second.session_id)
+        result = directory._release(second.session_id, second.runtime.project_context)
         assert result.retained is True and result.removed is False
         assert created[0].closed == 0
         assert first.session_id in {
@@ -458,6 +482,54 @@ def test_two_local_sessions_share_a_host_and_capacity_does_not_close_busy_ones(t
     assert created[0].closed == 1
     directory.close(first.session_id)
     directory.close("missing")
+
+
+def test_shutdown_lets_slow_sessions_close_side_by_side(tmp_path, monkeypatch):
+    """Every closing session may wait for a model; the waits must overlap."""
+    together = threading.Barrier(2)
+    met: list[bool] = []
+
+    def slow_shutdown(_runtime):
+        try:
+            together.wait(timeout=2)
+            met.append(True)
+        except threading.BrokenBarrierError:
+            met.append(False)
+
+    monkeypatch.setattr("wright.application.session.directory.shutdown_runtime", slow_shutdown)
+
+    def assemble(_config, *, session_id=None, application_host=None, interaction_broker=None, publisher=None, project_context=None, **_kwargs):
+        host = application_host or _Host()
+        host.start()
+        return _scripted_open_runtime(session_id, project_context.execution_root, host, interaction_broker, publisher)
+
+    directory = SessionDirectory(tmp_path, capacity=2, assemble=assemble)
+    directory.open(environment="local")
+    directory.open(environment="local")
+    directory.shutdown()
+    assert met == [True, True]
+
+
+def test_shutdown_gives_up_on_all_sessions_at_one_deadline(tmp_path, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(
+        "wright.application.session.directory.shutdown_runtime", lambda _runtime: release.wait(timeout=30),
+    )
+
+    def assemble(_config, *, session_id=None, application_host=None, interaction_broker=None, publisher=None, project_context=None, **_kwargs):
+        host = application_host or _Host()
+        host.start()
+        return _scripted_open_runtime(session_id, project_context.execution_root, host, interaction_broker, publisher)
+
+    directory = SessionDirectory(tmp_path, capacity=3, assemble=assemble)
+    for _ in range(3):
+        directory.open(environment="local")
+    started = time.monotonic()
+    try:
+        directory.shutdown(deadline=started + 0.5)
+        assert time.monotonic() - started < 1.4
+    finally:
+        release.set()
 
 
 def test_isolated_worktree_is_not_released_while_another_open_session_uses_it(tmp_path, monkeypatch):
@@ -522,25 +594,6 @@ def test_failed_open_rolls_back_a_new_worktree(tmp_path, monkeypatch):
     directory = SessionDirectory(tmp_path, assemble=assemble)
     with pytest.raises(RuntimeError, match="assembly failed"):
         directory.open(environment="worktree")
-    listing = subprocess.run(
-        ["git", "-C", str(tmp_path), "worktree", "list"],
-        check=True, capture_output=True, text=True,
-    )
-    assert listing.stdout.strip().count("\n") == 0
-
-
-def test_project_owned_by_another_process_rolls_back_the_worktree_and_names_the_cause(tmp_path, monkeypatch):
-    _git_repo(tmp_path)
-    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
-
-    def assemble(*_args, **_kwargs):
-        raise ProjectHostBusyError(tmp_path)
-
-    directory = SessionDirectory(tmp_path, assemble=assemble)
-    with pytest.raises(SessionDirectoryError) as caught:
-        directory.open(environment="worktree")
-    assert caught.value.kind == "host_busy"
-    assert "Close the other Wright process" in str(caught.value)
     listing = subprocess.run(
         ["git", "-C", str(tmp_path), "worktree", "list"],
         check=True, capture_output=True, text=True,

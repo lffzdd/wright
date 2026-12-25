@@ -172,7 +172,7 @@ it("jumps from the Skills switches to the skill files page", async () => {
   render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" onOpenSkills={openSkills} />);
   openSection("Tools");
 
-  fireEvent.click(await screen.findByRole("button", { name: "Edit skill files" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View and edit skills" }));
   expect(openSkills).toHaveBeenCalledTimes(1);
 });
 
@@ -287,4 +287,33 @@ it("lists the built-in read-only allows as locked rules and turns them off from 
     method: "PUT", body: { enabled: false },
     url: expect.stringContaining("/permissions/read-only-commands"),
   })));
+});
+
+it("marks a rule that names no tool and says what it probably meant", async () => {
+  const rule = { effect: "deny" as const, scope: "user" as const, description: "", locked: false };
+  stubApi({ permissions: { rules: [
+    { ...rule, id: "a", text: "Read(.env)", no_effect: true, suggestion: "read(.env)" },
+    { ...rule, id: "b", text: "deploy(x)", no_effect: true, suggestion: "" },
+    { ...rule, id: "c", text: "read(.key)", no_effect: false, suggestion: "" },
+  ] } });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Permissions");
+  fireEvent.click(await screen.findByRole("radio", { name: "Deny" }));
+
+  const row = (text: string) => within(screen.getByText(text).closest("li")!);
+  expect(row("Read(.env)").getByText(/Did you mean read\(\.env\)\?/)).toBeTruthy();
+  expect(row("deploy(x)").getByText("No tool has this name, so the rule never applies.")).toBeTruthy();
+  expect(row("Read(.env)").getByText("No effect")).toBeTruthy();
+  expect(row("read(.key)").queryByText("No effect")).toBeNull();
+});
+
+it("offers auto review as a default and edits what its reviewer trusts", async () => {
+  const settings = baseView();
+  settings.settings.push(setting("auto_mode.environment", { kind: "list", default: [], value: ["github.com/acme"], user_value: ["github.com/acme"], source: "user" }));
+  stubApi({ settings, permissions: { modes: ["default", "acceptEdits", "auto", "plan", "bypass"] } });
+  render(<SettingsPage theme="light" inspectorOpen save={async () => undefined} projectId="ws" />);
+  openSection("Permissions");
+  expect(await screen.findByText("Trusted places")).toBeTruthy();
+  expect(screen.getByDisplayValue("github.com/acme")).toBeTruthy();
+  expect(screen.getAllByText("Auto review").length).toBeGreaterThan(1);
 });

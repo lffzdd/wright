@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.tool_execution.tool_search import make_tool_search_tool
@@ -164,10 +166,57 @@ def test_encode_tools_sends_deferred_tools_as_stubs():
 
     assert [item["name"] for item in schemas] == ["read", "special"]
     stub = schemas[1]
-    assert stub["parameters"] == {"type": "object"}
-    # Only the first sentence: the system prompt says once that stubs need tool_search first.
+    assert stub["parameters"] == {"type": "object", "properties": {"job": {"type": "string"}}, "required": ["job"]}
+    # Only the first sentence: the system prompt says once where the rest is.
     assert stub["description"] == "Run a specialized job."
     assert names["special"] == "special"
+
+
+def _stub_of(parameters):
+    tool = Tool(
+        name="special", description="Do it.", parameters=parameters, defer_to_model=True,
+        call=lambda args, runtime: ToolResult.success(),
+    )
+    return encode_tools([tool])[0][0]["parameters"]
+
+
+def test_a_stub_keeps_what_a_first_call_needs():
+    assert _stub_of({
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "action": {"type": "string", "enum": ["click", "fill"], "description": "x" * 81},
+            "ref": {"type": "string", "description": "Such as e12", "pattern": "^e"},
+            "sizes": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 2},
+        },
+        "required": ["action"],
+    }) == {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["click", "fill"]},
+            "ref": {"type": "string", "description": "Such as e12"},
+            "sizes": {"type": "array", "items": {"type": "integer"}},
+        },
+        "required": ["action"],
+    }
+    assert _stub_of({}) == {"type": "object", "properties": {}}
+
+
+def test_a_stub_drops_the_notes_before_the_parameters():
+    noted = {f"field_{index}": {"type": "string", "description": "y" * 60} for index in range(8)}
+    assert _stub_of({"type": "object", "properties": noted}) == {
+        "type": "object", "properties": {name: {"type": "string"} for name in noted},
+    }
+
+
+@pytest.mark.parametrize("parameters", [
+    {"type": "object", "properties": {"item": {"type": "object", "properties": {"a": {"type": "string"}}}}},
+    {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "object"}}}},
+    {"type": "object", "properties": {"value": {"anyOf": [{"type": "string"}, {"type": "integer"}]}}},
+    {"type": "object", "properties": {"a": {"type": "string"}}, "oneOf": [{"required": ["a"]}, {}]},
+    {"type": "object", "properties": {f"field_{index}": {"type": "string"} for index in range(40)}},
+])
+def test_a_stub_shows_no_parameters_when_a_short_form_would_mislead(parameters):
+    assert _stub_of(parameters) == {"type": "object"}
 
 
 def _filler(count: int) -> list[Tool]:
@@ -219,12 +268,13 @@ def test_builtin_capabilities_use_hybrid_loading():
     }
 
     assert core <= by_name.keys()
-    assert all(not tool.defer_to_model for tool in built_in_tools)
+    # Few projects have notebooks, so their tool costs a line until it is needed.
+    assert {tool.name for tool in built_in_tools if tool.defer_to_model} == {"notebook_edit"}
 
     schemas, _ = encode_tools(built_in_tools)
     assert {
         item["name"] for item in schemas
-    } == core
+    } == core | {"notebook_edit"}
 
 
 def test_core_tools_are_baseline_and_follow_ups_are_deferred(tmp_path):
@@ -455,7 +505,7 @@ def test_call_tool_is_only_offered_when_tools_overflow(tmp_path):
     assert llm.schema_names == [["create_schedule", "tool_search"]]
 
 
-def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
+def test_call_tool_rejects_unknown_and_hidden_targets(tmp_path):
     invoked: list = []
     tools = [
         _recording_tool("read", invoked),
@@ -465,9 +515,9 @@ def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
     llm = _ScriptLLM([
         response(calls=[
             {"name": "call_tool", "arguments": {"name": "nope", "arguments": {}}},
-            {"name": "call_tool", "arguments": {"name": "read", "arguments": {}}},
             {"name": "call_tool", "arguments": {"name": "internal", "arguments": {}}},
             {"name": "call_tool", "arguments": {"name": "call_tool", "arguments": {}}},
+            {"name": "internal", "arguments": {}},
         ]),
         response(content="done"),
     ])
@@ -477,9 +527,23 @@ def test_call_tool_rejects_unknown_baseline_and_hidden_targets(tmp_path):
 
     results = _tool_results(session)
     assert [item["ok"] for item in results] == [False, False, False, False]
-    assert "tool_search" in results[0]["err"]
-    assert "directly" in results[1]["err"]
+    assert all("tool_search" in item["err"] for item in results)
     assert invoked == []
+
+
+def test_call_tool_runs_a_baseline_tool_too(tmp_path):
+    invoked: list = []
+    tools = [_recording_tool("read", invoked), *_overflow_tools(invoked)]
+    llm = _ScriptLLM([
+        response(calls=[{"name": "call_tool", "arguments": {"name": "read", "arguments": {}}}]),
+        response(content="done"),
+    ])
+    session = Session.create("baseline", tmp_path)
+
+    assert create_agent(llm, tools, session).run("go") == "done"
+
+    assert _tool_results(session)[0]["ok"] is True
+    assert invoked == [("read", {})]
 
 
 def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
@@ -492,6 +556,7 @@ def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
         response(calls=[
             {"name": "create_schedule", "arguments": {}},
             {"name": "call_tool", "arguments": {"name": "mcp__srv__create", "arguments": {}}},
+            {"name": "mcp__srv__create", "arguments": {}},
         ]),
         response(content="done"),
     ])
@@ -503,15 +568,17 @@ def test_interaction_mode_blocks_the_real_tool_at_execution(tmp_path):
 
     # The schema list still offers the tool; execution refuses it.
     assert "create_schedule" in llm.schema_names[0]
-    direct, wrapped = _tool_results(session)
-    for result, name in ((direct, "create_schedule"), (wrapped, "mcp__srv__create")):
+    direct, wrapped, unlisted = _tool_results(session)
+    for result, name in (
+        (direct, "create_schedule"), (wrapped, "mcp__srv__create"), (unlisted, "mcp__srv__create"),
+    ):
         assert result["ok"] is False
         assert name in result["err"]
         assert "ask mode" in result["err"]
     assert invoked == []
 
 
-def test_overflow_tool_called_directly_fails_only_that_call(tmp_path):
+def test_an_overflow_tool_called_by_its_name_runs(tmp_path):
     invoked: list = []
     tools = [_recording_tool("read", invoked), *_overflow_tools(invoked)]
     llm = _ScriptLLM([
@@ -525,11 +592,8 @@ def test_overflow_tool_called_directly_fails_only_that_call(tmp_path):
 
     assert create_agent(llm, tools, session).run("go") == "done"
 
-    deferred, read = _tool_results(session)
-    assert deferred["ok"] is False
-    assert "call_tool" in deferred["err"]
-    assert read["ok"] is True
-    assert invoked == [("read", {})]
+    assert [item["ok"] for item in _tool_results(session)] == [True, True]
+    assert sorted(invoked) == [("mcp__srv__create", {}), ("read", {})]
     assert all(turn.route != "invalid" for turn in session.turns)
 
 
@@ -548,6 +612,8 @@ def test_searched_schemas_survive_request_folding(tmp_path):
             "arguments": {"query": "schedule recurring task"},
         }]),
         response(calls=[{"name": "read", "arguments": {}}]),
+        # The model has seen the text by now, so the next request folds it.
+        response(calls=[{"name": "tool_search", "arguments": {"query": "schedule recurring task"}}]),
         response(content="done"),
     ])
     llm.context_limit = 16_000

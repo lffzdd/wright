@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import threading
+import weakref
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ....common.errors import coded
 from ....core.git import branch_at
 from ....core.logger import get_logger
 from ....domain.gateway.session_repository import ISessionRepository
@@ -30,12 +32,17 @@ from .codec import (
 from .codec import (
     _deserialize_session as _decode_session,
 )
-from .codec import (
-    _serialize_session as _encode_session,
-)
+from .encoder import CheckpointEncoder, dump_checkpoint
+from .partial_reply import PartialReplyFiles
 
 logger = get_logger(__name__)
 
+
+def _not_found(session_id: str) -> _CheckpointError:
+    return coded(
+        _CheckpointError(f"checkpoint not found: {session_id}"),
+        "error.session_not_found", session_id=session_id,
+    )
 
 
 def _checkpoint_title(session_info: dict[str, Any]) -> str:
@@ -71,14 +78,22 @@ class FileSessionRepository(ISessionRepository):
     def __init__(self, directory: Path) -> None:
         self.directory = directory.resolve()
         self._save_lock = threading.RLock()
+        self._partial_replies = PartialReplyFiles(self.directory)
+        # One encoder per live session object; a reloaded session is a new object.
+        self._encoders: dict[int, tuple[weakref.ref[Session], CheckpointEncoder]] = {}
         register_checkpoint_root(self.directory)
         with transaction():
             pass
 
     def path_for(self, session_id: str) -> Path:
         if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
-            raise _CheckpointError("invalid session_id")
+            raise coded(
+                _CheckpointError("invalid session_id"), "error.session_not_found", session_id=session_id,
+            )
         return self.directory / f"{session_id}.json"
+
+    def exists(self, session_id: str) -> bool:
+        return _SESSION_ID_PATTERN.fullmatch(session_id) is not None and self.path_for(session_id).is_file()
 
     def save(self, session: Session) -> Path:
         with transaction(), self._save_lock:
@@ -90,10 +105,21 @@ class FileSessionRepository(ISessionRepository):
             raise _CheckpointError(
                 f"cannot save an unrecoverable session; workspace_dir does not exist: {session.workspace_dir}"
             )
-        payload = _encode_session(session)
-
-        atomic_write(path, json.dumps(payload, ensure_ascii=False, indent=2).encode())
+        atomic_write(path, self._encoder_for(session).encode(session))
+        self._partial_replies.drop_outdated(session)
         return path
+
+    def save_partial_reply(self, session: Session, text: str) -> None:
+        self.path_for(session.session_id)  # refuses an id that is not a file name
+        with self._save_lock:
+            self._partial_replies.write(session, text)
+
+    def _encoder_for(self, session: Session) -> CheckpointEncoder:
+        self._encoders = {key: kept for key, kept in self._encoders.items() if kept[0]() is not None}
+        kept = self._encoders.get(id(session))
+        if kept is None:
+            kept = self._encoders[id(session)] = (weakref.ref(session), CheckpointEncoder())
+        return kept[1]
 
     def relabel(self, session_id: str, label: str) -> dict[str, Any]:
         """Write a display name onto a checkpoint without requiring a live workspace."""
@@ -103,7 +129,7 @@ class FileSessionRepository(ISessionRepository):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except FileNotFoundError as exc:
-                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+                raise _not_found(session_id) from exc
             except (OSError, json.JSONDecodeError) as exc:
                 raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
             if data.get("version") != CHECKPOINT_VERSION:
@@ -112,7 +138,7 @@ class FileSessionRepository(ISessionRepository):
             if not isinstance(session, dict):
                 raise _CheckpointError(f"cannot read checkpoint: {session_id}")
             session["session_label"] = label
-            atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+            atomic_write(path, dump_checkpoint(data))
         return {"session_id": session_id, "user_goal": label, "active": False}
 
     def set_archived(self, session_id: str, archived: bool) -> None:
@@ -123,7 +149,7 @@ class FileSessionRepository(ISessionRepository):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except FileNotFoundError as exc:
-                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+                raise _not_found(session_id) from exc
             except (OSError, json.JSONDecodeError) as exc:
                 raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
             if not isinstance(data, dict):
@@ -132,17 +158,26 @@ class FileSessionRepository(ISessionRepository):
                 data["archived_at"] = datetime.now().astimezone().isoformat()
             elif data.pop("archived_at", None) is None:
                 return
-            atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2).encode())
+            atomic_write(path, dump_checkpoint(data))
 
     def delete(self, session_id: str) -> None:
         """Remove a checkpoint for good."""
 
         path = self.path_for(session_id)
         with transaction(), self._save_lock:
+            # First, so that a kill in between leaves nothing of the text without its session.
+            self._partial_replies.delete(session_id)
             try:
                 path.unlink()
             except FileNotFoundError as exc:
-                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+                raise _not_found(session_id) from exc
+
+    def keep_newest(self, count: int) -> None:
+        """Delete all but the ``count`` sessions saved last."""
+        with transaction(), self._save_lock:
+            paths = sorted(self._checkpoint_paths(), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+            for path in paths[count:]:
+                path.unlink(missing_ok=True)
 
     def load(self, session_id: str) -> Session:
         return self.load_with_saved_at(session_id)[0]
@@ -154,10 +189,13 @@ class FileSessionRepository(ISessionRepository):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except FileNotFoundError as exc:
-                raise _CheckpointError(f"checkpoint not found: {session_id}") from exc
+                raise _not_found(session_id) from exc
             except (OSError, json.JSONDecodeError) as exc:
                 raise _CheckpointError(f"cannot read checkpoint: {exc}") from exc
+            partial = self._partial_replies.read(session_id)
         session = _decode_session(data)
+        if partial is not None and partial.continues(session):
+            session.record_cut_off_reply(partial.text)
         try:
             saved_at = datetime.fromisoformat(data["saved_at"]).timestamp()
         except (KeyError, TypeError, ValueError) as exc:
@@ -187,7 +225,7 @@ class FileSessionRepository(ISessionRepository):
         with transaction():
             session_id = self.latest_session_id()
             if session_id is None:
-                raise _CheckpointError("no checkpoint to resume")
+                raise coded(_CheckpointError("no checkpoint to resume"), "error.no_saved_session")
             return self.load(session_id)
 
     def list_recent_sessions(self, limit: int = 5) -> list[dict[str, Any]]:

@@ -1,15 +1,21 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { api, bootstrap } from "../api";
+import { api, ApiError, bootstrap, takeStartSession } from "../api";
+import { t } from "../i18n";
 import { consoleSettings } from "./consoleSettings";
 import type { useConsolePreferences } from "./useConsolePreferences";
 import type { useDrafts } from "./useDrafts";
 import { restorableSession, type useSessionList } from "./useSessionList";
 import type { useWorkspaces } from "./useWorkspaces";
 
+function startFailure(error: unknown): string {
+  if (error instanceof ApiError && error.status === 401) return t("web.signed_out");
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Loads the console once: preferences, the launch project, registered
  * projects and settings, then reopens the session last viewed (when the
- * restore setting allows). `booted` turns true when that is done; from then
+ * restore setting allows). A session named in the address goes first. `booted` turns true when that is done; from then
  * on the session list refreshes every few seconds.
  */
 export function useConsoleBoot({ preferences, workspaces, list, drafts, setProject, setFatal }: {
@@ -41,6 +47,12 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
     if (registry) workspaces.applyRegistry(registry);
     const items = await list.refreshSessions();
     if (cancelled()) return;
+    const started = takeStartSession();
+    if (started) {
+      list.showSession(started, true);
+      setBooted(true);
+      return;
+    }
     const restore = consoleSettings(runtimeSettings).restoreSession;
     const match = restore ? restorableSession(items, workspaces.projectKey()) : undefined;
     if (match) list.showSession(match.session_id, Boolean(match.active));
@@ -50,8 +62,26 @@ export function useConsoleBoot({ preferences, workspaces, list, drafts, setProje
   useEffect(() => {
     document.documentElement.classList.add("dark");
     let cancelled = false;
-    boot(() => cancelled).catch((error) => { if (!cancelled) setFatal(String(error)); });
+    boot(() => cancelled).catch((error) => { if (!cancelled) setFatal(startFailure(error)); });
     return () => { cancelled = true; };
+  }, [setFatal]);
+
+  // The address of a restarted Wright, opened in this tab, changes only the fragment, which loads nothing.
+  // Signed in again, the page reconnects by itself, with what was typed still there.
+  const signInAgain = useEffectEvent(async () => {
+    if (!await bootstrap()) return;
+    if (!booted) {
+      location.reload();
+      return;
+    }
+    setFatal("");
+    const started = takeStartSession();
+    if (started) list.showSession(started, true);
+  });
+  useEffect(() => {
+    const opened = () => { signInAgain().catch((error) => setFatal(startFailure(error))); };
+    window.addEventListener("hashchange", opened);
+    return () => window.removeEventListener("hashchange", opened);
   }, [setFatal]);
 
   // Once loaded, keep the session list fresh so other windows' changes show up.

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from typing import TypeVar
+
+from ....common.constants import MAX_TOOL_WAIT_SECONDS
 from ....domain.model.command import CommandOutcome
 from ....domain.model.tool import ToolResult
 from ....domain.model.tool_definition import ALL_ROLES, Tool
@@ -11,24 +16,41 @@ from .permissions import (
     is_execute_command_concurrency_safe,
 )
 
+logger = logging.getLogger(__name__)
+_T = TypeVar("_T")
+_FOREGROUND_SECONDS = 20
+_ONLY_FOREGROUND_SECONDS = 120
+# Other agents take milliseconds, and models write them here out of habit. Nobody waits this many seconds.
+_SURELY_MILLISECONDS = 10_000
+
 
 def execute_command(
     command: str,
-    timeout: int = 20,
+    timeout: float | None = None,
     run_in_background: bool = False,
     network: bool = False,
+    ports: list[int] | None = None,
+    outside_sandbox: bool = False,
     runtime: ToolRuntime | None = None,
 ) -> ToolResult:
     """执行 shell 命令。启动、输出、后台转换和清理由命令运行时负责。"""
-    del network  # The immutable grant alone controls networking.
+    if not command.strip():
+        return ToolResult.fail("command is empty; nothing was run")
+    del network, ports, outside_sandbox  # The immutable grant alone controls isolation and networking.
     capabilities = runtime.capabilities if runtime is not None else None
     commands = capabilities.commands if capabilities is not None else None
     if runtime is None or commands is None or capabilities is None:
         return ToolResult.fail("command tool requires command execution")
     if runtime.execution is None:
         return ToolResult.fail("command tool requires an invocation authorization")
+    if timeout is None:
+        # Without a background, running out of time ends the command.
+        timeout = _FOREGROUND_SECONDS if runtime.allow_background_tasks else _ONLY_FOREGROUND_SECONDS
+    elif timeout >= _SURELY_MILLISECONDS:
+        timeout /= 1_000
+    timeout = min(timeout, MAX_TOOL_WAIT_SECONDS)
     journal = getattr(runtime, "file_journal", None)
-    before = journal.capture() if journal is not None else None
+    before = _journaled(lambda: journal.capture()) if journal is not None else None
     outcome = commands.execute(
         command=command,
         timeout=timeout,
@@ -41,22 +63,28 @@ def execute_command(
         run_id=capabilities.scope.run_id,
         access_scope=runtime.access_scope,
         set_cwd=capabilities.set_cwd,
+        message_waiting=runtime.user_message_waiting,
     )
     if journal is not None and before is not None:
         data = outcome.data or {}
         if "returncode" in data:
-            try:
-                journal.commit_capture(
-                    before,
-                    call_id=getattr(runtime, "tool_call_id", ""),
-                    tool_name="shell",
-                )
-            except Exception:
-                import logging
-                logging.getLogger(__name__).exception("change journal missed a command")
+            _journaled(lambda: journal.commit_capture(
+                before, call_id=getattr(runtime, "tool_call_id", ""), tool_name="shell",
+            ))
         elif data.get("command_id"):
-            journal.hold(str(data["command_id"]), before, call_id=getattr(runtime, "tool_call_id", ""))
+            command_id = str(data["command_id"])
+            _journaled(lambda: journal.hold(command_id, before, call_id=getattr(runtime, "tool_call_id", "")))
+            commands.at_end(command_id, lambda: _journaled(lambda: journal.finish_held(command_id)))
     return _project(outcome)
+
+
+def _journaled(record: Callable[[], _T]) -> _T | None:
+    """The journal only serves undo; a damaged one or a full disk must not stop the command."""
+    try:
+        return record()
+    except Exception as exc:
+        logger.warning("change_journal_missed_a_command reason=%s", exc)
+        return None
 
 
 def _project(outcome: CommandOutcome) -> ToolResult:
@@ -74,28 +102,62 @@ execute_command_tool = Tool(
     description=(
         "Execute a shell command in the workspace, isolated by default. "
         "On macOS and Linux the sandbox reaches the network only through Wright's egress proxy "
-        "(HTTP_PROXY/HTTPS_PROXY/ALL_PROXY are set): hosts allowed by rule connect, unknown hosts are "
+        "(HTTP_PROXY/HTTPS_PROXY/ALL_PROXY are set): package registries such as PyPI, npm and crates.io and hosts "
+        "allowed by rule connect, so installing packages needs no network=true; other hosts are "
         "asked about while the command runs in the foreground and otherwise refused and listed in "
         "network_denials. Programs that ignore proxy settings have no network. "
+        "There, commands can also read files outside the workspace, except credentials such as ~/.ssh and "
+        "other projects' .env files; the user can allow one of those by name. "
+        "gh, docker and cloud or cluster CLIs need the user's sign-ins or services and fail in there, so run them with "
+        "outside_sandbox=true from the start: the user is asked, and it runs as if they had typed it. "
         "The working directory persists across calls (cd works) and is returned as cwd "
         "on every result — do not cd into the directory you are already in. "
-        "Long-running commands auto-background after timeout and return a command_id. "
+        "Put temporary files in the session's temporary folder; $TMPDIR points to it in the sandbox and its files stay across calls. "
+        "Long-running commands auto-background after timeout and return a command_id; for a subagent or a "
+        "scheduled job, which have no background, they are stopped instead. "
+        "To start a server that others should reach, such as a development server, name the ports it listens on in "
+        "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
+        "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
         "Set run_in_background=true to background immediately and return a command_id. "
         "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
-        "Large output includes offset, next_offset, and truncated so you can keep reading."
+        "Of a large output you get the beginning and the end; find lines in the rest with "
+        "shell_output(pattern=...) instead of running the command again."
     ),
     parameters={
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
+                "minLength": 1,
                 "description": "The shell command to execute",
             },
-            "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. On Windows it is the only way to get network access."},
+            "network": {"type": "boolean", "default": False, "description": "Ask up front to let this command reach any public host (no per-host questions); requires separate approval and keeps file isolation. Not needed to install packages from the usual registries. On Windows it is the only way to get network access."},
+            "outside_sandbox": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "Ask to run this command outside the sandbox. For programs that need the user's sign-ins or keychain "
+                    "(gh, cloud and cluster CLIs), Docker, a device, or another app of this computer, and for a command "
+                    "that failed because of the sandbox. A sign-in that seems missing in the sandbox usually exists "
+                    "outside. Keep the command to what needs it; never use this after the user or a rule refused"
+                ),
+            },
+            "ports": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": (
+                    "Ports of this computer the command listens on. Make the program use exactly these (for example "
+                    "vite --port 5173 --strictPort) and only localhost, not 0.0.0.0. Start servers that talk to each "
+                    "other in one command, with every port listed. Not available on Windows"
+                ),
+            },
             "timeout": {
                 "type": "integer",
-                "description": "Timeout in seconds before auto-backgrounding (default: 20)",
-                "default": 20,
+                "description": (
+                    f"Seconds to wait before auto-backgrounding, up to {MAX_TOOL_WAIT_SECONDS} "
+                    f"(default: {_FOREGROUND_SECONDS}; {_ONLY_FOREGROUND_SECONDS} without a background). "
+                    "Set it for builds and test suites whose result you need next"
+                ),
             },
             "run_in_background": {
                 "type": "boolean",

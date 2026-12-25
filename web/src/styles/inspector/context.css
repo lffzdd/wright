@@ -161,11 +161,18 @@ button.ctx-item { cursor: pointer; }
 .mcp-list { list-style: none; margin: 0; padding: 12px 14px; display: flex; flex-direction: column; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
 
 /* ── .mcp-row ── */
+.mcp-item { min-width: 0; padding: 6px 0; border-top: 1px solid var(--border-subtle); }
+.mcp-item:first-child { padding-top: 0; border-top: 0; }
+.mcp-item:last-child { padding-bottom: 0; }
+.mcp-item > .mcp-row { padding: 0; border-top: 0; }
+.mcp-row-detail { padding: 4px 0 2px 16px; font-size: var(--text-xs); color: var(--text-muted); }
+.mcp-row-detail p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-row-detail .mcp-row-error { color: var(--danger); }
 .mcp-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
 .mcp-row:first-child { padding-top: 0; border-top: 0; }
 .mcp-row:last-child { padding-bottom: 0; }
 .mcp-row.connected .status-dot { background: var(--ok); }
-.mcp-row.auth_required .status-dot { background: var(--warning); }
+.mcp-row.auth_required .status-dot, .mcp-row.disconnected .status-dot { background: var(--warning); }
 .mcp-row.failed .status-dot { background: var(--danger); }
 .mcp-row .switch[aria-checked="true"] { background: var(--ok); }
 .mcp-row .mono { font: var(--text-xs) var(--font-mono); }
@@ -315,11 +322,6 @@ button.mcp-row-show:hover .mcp-row-show-icon, button.mcp-row-show:focus-visible 
 .ctx-request-section > button.ctx-group-head:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .ctx-request-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); }
 .ctx-request-section.open > .ctx-group-head .ctx-caret { transform: rotate(90deg); }
-/* Where a jump landed: the same flash as in the conversation. */
-.ctx-request-section > .ctx-group-head.reveal-flash, .ctx-request .ctx-entry.reveal-flash { border-radius: 8px; animation: reveal-flash 2s var(--ease-out); }
-@media (prefers-reduced-motion: reduce) {
-  .ctx-request-section > .ctx-group-head.reveal-flash, .ctx-request .ctx-entry.reveal-flash { animation: none; outline: 2px solid var(--accent); }
-}
 .ctx-request-section > .ctx-detail-list { margin: 4px 0 4px 15px; padding-left: 10px; border-left: 1px solid var(--border-subtle); }
 .ctx-request-section .ctx-content pre { max-height: 55vh; }
 @media (max-width: 720px) {

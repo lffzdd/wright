@@ -84,6 +84,8 @@ class Fact:
     revision: int = 1
     # Set only through an explicit user action. Lets a P1/P2 fact leave the machine.
     shareable: bool = False
+    # Broader user preferences this one replaces wherever it applies.
+    overrides: tuple[str, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -94,6 +96,14 @@ class Fact:
     @property
     def is_active(self) -> bool:
         return self.status == "active"
+
+    @property
+    def is_user_preference(self) -> bool:
+        """An active preference stated or confirmed by the user about themselves."""
+        return (
+            self.is_active and self.kind == "preference"
+            and self.subject == "user" and self.origin in USER_ORIGINS
+        )
 
     def evolve(self, **changes: Any) -> Fact:
         return replace(self, **changes)
@@ -121,6 +131,7 @@ class Fact:
             "use_count": self.use_count,
             "revision": self.revision,
             "shareable": self.shareable,
+            "overrides": list(self.overrides),
         }
 
     @classmethod
@@ -155,6 +166,7 @@ class Fact:
             use_count=int(value.get("use_count") or 0),
             revision=int(value.get("revision") or 1),
             shareable=bool(value.get("shareable", False)),
+            overrides=tuple(str(item) for item in value.get("overrides") or ()),
         )
 
 

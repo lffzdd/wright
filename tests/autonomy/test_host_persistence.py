@@ -173,27 +173,55 @@ def test_run_config_is_a_constrained_snapshot_not_a_permission_grant(tmp_path):
     store.close()
 
 
-def test_second_application_host_cannot_recover_a_live_owner(tmp_path):
+def _wait_for(condition, timeout=10):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "the condition did not come true in time"
+        time.sleep(0.02)
+
+
+def test_a_second_application_host_stands_by_and_leaves_the_work_of_a_live_owner_alone(tmp_path):
     workspace, store = _store(tmp_path)
-    first = ApplicationHost(
-        workspace_dir=workspace, store=store, llm=ScriptLLM("done"), base_tools=[],
-        permission_service=memory_permissions(PermissionSettings(), workspace),
-    )
+    started, release = threading.Event(), threading.Event()
+
+    class Working(ScriptLLM):
+        def __call__(self, *args, **kwargs):
+            started.set()
+            assert release.wait(20)
+            yield from super().__call__(*args, **kwargs)
+
+    def host(work_store, llm):
+        return ApplicationHost(
+            workspace_dir=workspace, store=work_store, llm=llm, base_tools=[], poll_interval=0.02,
+            permission_service=memory_permissions(PermissionSettings(), workspace),
+        )
+
+    def add(name):
+        store.create_job(
+            name=name, prompt="work", trigger=TriggerSpec(type="once", run_at=0), recovery_policy="retry", now=0,
+        )
+
+    add("first")
+    first = host(store, Working("done"))
     first.start()
-    second_store = AutonomyStore(
-        tmp_path / "tasks.sqlite3", session_id="origin-session", workspace_dir=workspace
-    )
-    second = ApplicationHost(
-        workspace_dir=workspace, store=second_store, llm=ScriptLLM("done"), base_tools=[],
-        permission_service=memory_permissions(PermissionSettings(), workspace),
-    )
-    with pytest.raises(RuntimeError, match="already owns"):
-        second.start()
-    assert second.state == "closed"
+    assert started.wait(10)
+    second_store = AutonomyStore(tmp_path / "tasks.sqlite3", session_id="origin-session", workspace_dir=workspace)
+    second = host(second_store, ScriptLLM("done"))
+    second.start()
+    assert (second.state, second.snapshot().runs_jobs) == ("running", False)
+    # Recovering it would mark the live run as lost, or start it a second time.
+    assert [run.status for run in second_store.list_runs().records] == ["running"]
+    release.set()
+    _wait_for(lambda: second_store.list_runs().records[0].status == "completed")
     first.close()
+    _wait_for(lambda: second.snapshot().runs_jobs)
+    store = second_store
+    add("second")
+    _wait_for(lambda: [run.status for run in second_store.list_runs().records] == ["completed"] * 2)
+    assert second.close()
 
 
-def test_second_source_session_cannot_run_same_execution_environment(tmp_path):
+def test_only_one_host_runs_the_jobs_of_an_execution_directory(tmp_path):
     workspace, store = _store(tmp_path)
     first = ApplicationHost(
         workspace_dir=workspace, store=store, llm=ScriptLLM("done"), base_tools=[],
@@ -207,8 +235,9 @@ def test_second_source_session_cannot_run_same_execution_environment(tmp_path):
         workspace_dir=workspace, store=second_store, llm=ScriptLLM("done"), base_tools=[],
         permission_service=memory_permissions(PermissionSettings(), workspace),
     )
-    with pytest.raises(RuntimeError, match="already owns"):
-        second.start()
+    second.start()
+    assert (first.snapshot().runs_jobs, second.snapshot().runs_jobs) == (True, False)
+    second.close()
     first.close()
 
 
@@ -422,14 +451,14 @@ def test_sessions_sharing_host_share_dispatch_capacity(tmp_path):
         first.create_job(name="first", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         host.start()
         assert entered.wait(3)
-        second.create_job(name="second", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         scheduler = host.scheduler_for(second)
+        second.create_job(name="second", prompt="work", trigger=TriggerSpec(type="once", run_at=0))
         second.materialize_due()
         assert host._claim_next_run(scheduler) is None
         assert host.snapshot().active_runs == 1
         release.set()
         assert all_done.wait(3)
-        assert first.list_runs().records[0].status == second.list_runs().records[0].status == "completed"
+        assert [run.status for run in first.list_runs().records] == ["completed", "completed"]
     finally:
         release.set()
         host.close()

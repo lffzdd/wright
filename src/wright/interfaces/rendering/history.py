@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...application.session.history_projection import project_history, seed_ids
+from ...application.workspace.references import shown_words
+from ..i18n import t
 
 
 @dataclass(frozen=True)
@@ -20,9 +22,13 @@ class AttachmentLabel:
     height: int
 
 
-def _items(session_state: Any, *, max_turns: int | None) -> list[dict[str, Any]]:
-    turn_ids, run_ids = seed_ids(session_state)
-    items = project_history(session_state, turn_ids, run_ids)
+def _items(
+    session_state: Any, *, max_turns: int | None, items: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    if items is None and hasattr(session_state, "history_items"):
+        items = session_state.history_items()
+    if items is None:
+        items = project_history(session_state, *seed_ids(session_state))
     if max_turns is None:
         return items
     return items[-max_turns:]
@@ -37,7 +43,7 @@ def collect_history_pairs(
 
     pairs: list[tuple[str, str]] = []
     for item in _items(session_state, max_turns=max_turns):
-        user_text = str(item.get("user") or "")
+        user_text = shown_words(str(item.get("user") or ""))
         answer = str(item.get("assistant") or "")
         if user_text or answer:
             pairs.append((user_text, answer))
@@ -48,11 +54,12 @@ def collect_history_entries(
     session_state: Any,
     *,
     max_turns: int | None = 5,
+    items: list[dict[str, Any]] | None = None,
 ) -> list[tuple[str, str, tuple[AttachmentLabel, ...]]]:
-    """History pairs plus safe attachment labels. No storage paths."""
+    """History pairs plus safe attachment labels. No storage paths. ``items`` is a projection already made."""
 
     entries: list[tuple[str, str, tuple[AttachmentLabel, ...]]] = []
-    for item in _items(session_state, max_turns=max_turns):
+    for item in _items(session_state, max_turns=max_turns, items=items):
         labels = tuple(
             AttachmentLabel(
                 filename=str(attachment.get("filename") or "image"),
@@ -62,8 +69,28 @@ def collect_history_entries(
             for attachment in item.get("attachments") or []
             if isinstance(attachment, dict)
         )
-        user_text = str(item.get("user") or "")
+        user_text = shown_words(str(item.get("user") or ""))
         answer = str(item.get("assistant") or "")
+        # A run without any reply is listed under its own id, and its text already is the reason.
+        if answer and item.get("status") == "interrupted" and item.get("turn_id") != item.get("run_id"):
+            answer = f"{answer}\n\n{t('history.interrupted')}"
         if user_text or answer or labels:
             entries.append((user_text, answer, labels))
     return entries
+
+
+def show_joined_history(renderer: Any, service: Any, text: str) -> bool:
+    """Answer /history here for a session that runs elsewhere, so that only this window shows it."""
+    words = text.split()
+    session = getattr(getattr(service, "runtime", None), "session_state", None)
+    if words[:1] != ["/history"] or not hasattr(session, "history_items"):
+        return False
+    render = getattr(renderer, "render_session_history", None)
+    argument = words[1].lower() if len(words) > 1 else ""
+    if argument not in {"", "all"} and not argument.isdigit():
+        renderer.on_system_notice(t("notice.history_usage"))
+    elif not callable(render):
+        renderer.on_system_notice(t("history.above"))
+    else:
+        render(session, pager=True) if argument == "all" else render(session, max_turns=int(argument or 5))
+    return True

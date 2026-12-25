@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 
+import pytest
+
 from tests.permission_helpers import authorize_directory
 from tests.runtime_helpers import tool_runtime_for_session
 from wright.application.composition.capabilities import assemble_tool_capabilities
@@ -10,6 +12,7 @@ from wright.application.permission.workflow import AuthorizationWorkflow
 from wright.application.tool_execution.dispatch import ToolDispatchService
 from wright.domain.model.session import Session
 from wright.domain.model.tool import ToolCall
+from wright.domain.model.tool_runtime import LastRequest
 from wright.domain.policy import (
     PermissionResponse,
 )
@@ -145,16 +148,17 @@ def test_read_outside_asks_until_permission_allows(tmp_path):
     extra = tmp_path / "extra"
     workspace.mkdir()
     extra.mkdir()
-    (extra / "a.txt").write_text("secret\n", encoding="utf-8", newline="")
+    # Closed to sandboxed commands as well, so reading it is a question.
+    (extra / ".env").write_text("secret\n", encoding="utf-8", newline="")
     session = Session.create("read outside", workspace)
     denied = _file_executor(
         session, [read_file_tool]
-    ).execute([ToolCall("read", {"file": str(extra / "a.txt")}, "c1")])[0].result
+    ).execute([ToolCall("read", {"file": str(extra / ".env")}, "c1")])[0].result
     allowed = _file_executor(
         session,
         [read_file_tool],
         handler=lambda request: PermissionResponse("allow_once"),
-    ).execute([ToolCall("read", {"file": str(extra / "a.txt")}, "c2")])[0].result
+    ).execute([ToolCall("read", {"file": str(extra / ".env")}, "c2")])[0].result
 
     assert not denied.ok
     assert "path_outside_scope" in denied.data["permission"]["risk_flags"]
@@ -275,6 +279,56 @@ def test_edit_file_not_found_reports_whitespace_mismatch(tmp_path):
     assert "1|hello world" in result.data["occurrences"][0]["preview"]
 
 
+_CODE = """import a
+
+const check = (value) => {
+\tif (value < 0) {
+\t\tthrow new Error(`Expected \\`value\\`, got ${value}`);
+\t}
+};
+
+const other = (value) => {
+\treturn value;
+};
+"""
+
+
+@pytest.mark.parametrize(("wrong", "line"), [
+    (("\\`", "\\\\`"), 5),  # an escape too many, as models write them
+    (("\t\t", "    "), 5),
+    (("value < 0", "value <= 0"), 4),
+])
+def test_a_failed_edit_shows_the_nearest_text_and_what_differs(tmp_path, wrong, line):
+    (tmp_path / "a.ts").write_text(_CODE, encoding="utf-8", newline="")
+    asked = "\n".join(_CODE.splitlines()[2:7]).replace(*wrong)
+    data = edit_file("a.ts", edits=[
+        {"old_text": "import a\n", "new_text": ""}, {"old_text": asked, "new_text": ""},
+    ], runtime=_runtime(tmp_path)).data
+    assert data["edit_index"] == 1
+    closest = data["closest"]
+    assert (closest["start_line"], closest["end_line"]) == (3, 7)
+    assert closest["first_difference"]["line"] == line
+    assert closest["first_difference"]["file"] == _CODE.splitlines()[line - 1]
+    assert closest["first_difference"]["old_text"] == asked.splitlines()[line - 3]
+    assert "7|};" in closest["text"]
+
+
+def test_one_mistyped_line_is_found_and_unrelated_text_is_not(tmp_path):
+    (tmp_path / "a.ts").write_text(_CODE, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    assert edit_file("a.ts", "const chekc = (value) => {", "", runtime=runtime).data["closest"]["start_line"] == 3
+    assert "closest" not in edit_file("a.ts", "SELECT name FROM people", "", runtime=runtime).data
+
+
+def test_an_edit_whose_text_an_earlier_one_replaced_says_so(tmp_path):
+    (tmp_path / "a.txt").write_text("one two\n", encoding="utf-8", newline="")
+    result = edit_file("a.txt", edits=[
+        {"old_text": "one", "new_text": "1"}, {"old_text": "one two", "new_text": "x"},
+    ], runtime=_runtime(tmp_path))
+    assert "earlier edit" in str(result)
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "one two\n"
+
+
 def test_edit_file_caps_ambiguous_previews(tmp_path):
     (tmp_path / "a.txt").write_text("foo\n" * 6, encoding="utf-8", newline="")
     runtime = _runtime(tmp_path)
@@ -286,28 +340,36 @@ def test_edit_file_caps_ambiguous_previews(tmp_path):
     assert result.data["truncated"] is True
 
 
-def test_edit_file_requires_a_fresh_read(tmp_path):
-    (tmp_path / "a.txt").write_text("old line\n", encoding="utf-8", newline="")
+def test_edit_needs_the_exact_text_and_no_earlier_read(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_text("one\ntwo\nthree\n", encoding="utf-8", newline="")
     runtime = _runtime(tmp_path)
 
-    unread = edit_file("a.txt", "old line\n", "new line\n", runtime=runtime)
-    assert not unread.ok
-    assert unread.data["reason"] == "not_read"
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "old line\n"
+    unseen = edit_file("a.txt", "two\n", "TWO\n", runtime=runtime)
+    assert unseen.ok and "note" not in unseen.data
+    assert not edit_file("a.txt", "four\n", "x\n", runtime=runtime).ok
+    # One line of it was known, not the rest, so it cannot be replaced as a whole.
+    blind = write_file("a.txt", "all new\n", runtime=runtime)
+    assert not blind.ok and blind.data["reason"] == "incomplete"
+    assert path.read_text(encoding="utf-8") == "one\nTWO\nthree\n"
 
     assert read_file("a.txt", runtime=runtime).ok
-    (tmp_path / "a.txt").write_text("tampered\n", encoding="utf-8", newline="")
-    stale = edit_file("a.txt", "tampered\n", "new line\n", runtime=runtime)
-    assert not stale.ok
-    assert stale.data["reason"] == "stale"
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "tampered\n"
+    assert edit_file("a.txt", "one\n", "ONE\n", runtime=runtime).ok
+    assert write_file("a.txt", "all new\n", runtime=runtime).ok
 
+
+def test_edit_says_when_the_file_changed_since_it_was_read(tmp_path):
+    path = tmp_path / "a.txt"
+    path.write_text("mine\nother\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
     assert read_file("a.txt", runtime=runtime).ok
-    edited = edit_file("a.txt", "tampered\n", "new line\n", runtime=runtime)
-    assert edited.ok
-    second = edit_file("a.txt", "new line\n", "again\n", runtime=runtime)
-    assert second.ok
-    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "again\n"
+    path.write_text("mine\nchanged by the user\n", encoding="utf-8", newline="")
+
+    edited = edit_file("a.txt", "mine\n", "MINE\n", runtime=runtime)
+
+    assert edited.ok and "had changed" in edited.data["note"]
+    assert path.read_text(encoding="utf-8") == "MINE\nchanged by the user\n"
+    assert write_file("a.txt", "all new\n", runtime=runtime).data["reason"] == "incomplete"
 
 
 def test_write_file_grounds_a_follow_up_edit(tmp_path):
@@ -356,19 +418,19 @@ def test_write_and_edit_put_the_patch_in_display_not_model_data(tmp_path):
 
 def test_write_file_requires_a_complete_read_to_overwrite(tmp_path):
     path = tmp_path / "a.txt"
-    path.write_text("old line\n", encoding="utf-8", newline="")
+    path.write_text("old line\nand another\n", encoding="utf-8", newline="")
     runtime = _runtime(tmp_path)
 
     unread = write_file("a.txt", "new line\n", runtime=runtime)
     assert not unread.ok
     assert unread.data["reason"] == "not_read"
-    assert path.read_text(encoding="utf-8") == "old line\n"
+    assert path.read_text(encoding="utf-8") == "old line\nand another\n"
 
     assert read_file("a.txt", start_line=1, end_line=1, runtime=runtime).ok
     incomplete = write_file("a.txt", "new line\n", runtime=runtime)
     assert not incomplete.ok
     assert incomplete.data["reason"] == "incomplete"
-    assert path.read_text(encoding="utf-8") == "old line\n"
+    assert path.read_text(encoding="utf-8") == "old line\nand another\n"
 
     assert read_file("a.txt", runtime=runtime).ok
     written = write_file("a.txt", "new line\n", runtime=runtime)
@@ -444,20 +506,6 @@ def test_edit_file_accepts_complete_view_when_mtime_lies(tmp_path):
 
     assert result.ok
     assert path.read_text(encoding="utf-8") == "new line\n"
-
-
-def test_edit_file_rejects_partial_view_when_mtime_lies(tmp_path):
-    path = tmp_path / "a.txt"
-    path.write_text("one\ntwo\n", encoding="utf-8", newline="")
-    runtime = _runtime(tmp_path)
-    assert read_file("a.txt", start_line=1, end_line=1, runtime=runtime).ok
-    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
-
-    stale = edit_file("a.txt", "one\n", "uno\n", runtime=runtime)
-
-    assert not stale.ok
-    assert stale.data["reason"] == "stale"
-    assert path.read_text(encoding="utf-8") == "one\ntwo\n"
 
 
 def test_file_view_stores_raw_content_not_numbered_output(tmp_path):
@@ -552,3 +600,82 @@ def test_edit_rejects_mixed_or_empty_edit_forms(tmp_path):
     assert not edit_file("a.txt", runtime=runtime).ok
     empty = edit_file("a.txt", edits=[{"old_text": "", "new_text": "y"}], runtime=runtime)
     assert not empty.ok and "non-empty" in empty.err
+
+
+def test_a_match_in_a_very_long_line_returns_only_the_text_around_it(tmp_path):
+    line = "x" * 40_000 + "needle" + "y" * 40_000
+    (tmp_path / "bundle.js").write_text(line + "\n")
+    (tmp_path / "short.py").write_text("find the needle here\n")
+
+    result = grep_files("needle", runtime=_runtime(tmp_path))
+
+    rows = {row["path"]: row for row in result.data["matches"]}
+    assert rows["short.py"]["text"] == "find the needle here"
+    cut = rows["bundle.js"]
+    assert cut["column"] == 40_001
+    assert "needle" in cut["text"] and len(cut["text"]) <= 502
+    assert cut["text"].startswith("…") and cut["text"].endswith("…")
+
+
+def test_the_whole_result_has_a_size_limit(tmp_path):
+    (tmp_path / "many.txt").write_text(("needle " + "z" * 480 + "\n") * 500)
+    result = grep_files("needle", max_results=500, runtime=_runtime(tmp_path))
+    assert result.data["truncated"] is True
+    assert sum(len(row["text"]) for row in result.data["matches"]) <= 50_000
+
+
+def _call(runtime, call_id, *shown, tokens=None):
+    return replace(runtime, tool_call_id=call_id, last_request=LastRequest(frozenset(shown), tokens))
+
+
+def test_a_file_is_shown_again_once_its_first_reading_left_the_context(tmp_path):
+    (tmp_path / "a.txt").write_text("one\ntwo\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    read_file("a.txt", runtime=_call(runtime, "c1"))
+
+    assert read_file("a.txt", runtime=_call(runtime, "c2", "c1")).data["unchanged"] is True
+    # Folded or summarized since: "unchanged" would leave the model without the text.
+    again = read_file("a.txt", runtime=_call(runtime, "c3", "c2"))
+    assert again.data["content"] == "1|one\n2|two\n"
+    assert read_file("a.txt", runtime=_call(runtime, "c4", "c3")).data["unchanged"] is True
+
+
+def test_a_read_is_cut_to_what_the_context_window_can_take(tmp_path):
+    text = "".join(f"line {number}\n" for number in range(1, 2_001))
+    (tmp_path / "a.txt").write_text(text, encoding="utf-8", newline="")
+    (tmp_path / "zh.txt").write_text("字" * 10_000, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+
+    cut = read_file("a.txt", max_chars=1_000_000, runtime=_call(runtime, "c1", tokens=1_000)).data
+    assert cut["truncated"] and len(cut["content"]) < 4_500 and "next_start_line" in cut["note"]
+    assert cut["next_start_column"] == 1 and cut["next_start_line"] == cut["end_line"] + 1
+    assert cut["content"].endswith(f"line {cut['end_line']}\n")
+    # The model's own limit needs no explanation.
+    assert "note" not in read_file("a.txt", max_chars=100, runtime=_call(runtime, "c2", tokens=1_000)).data
+    chinese = read_file("zh.txt", max_chars=1_000_000, runtime=_call(runtime, "c3", tokens=1_000)).data
+    assert len(chinese["content"].encode()) < 3_100
+
+
+def test_a_file_read_part_by_part_counts_as_read_whole(tmp_path):
+    text = "".join(f"line {number}\n" for number in range(1, 101))
+    (tmp_path / "a.txt").write_text(text, encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+
+    first = read_file("a.txt", max_chars=205, runtime=_call(runtime, "c1")).data
+    refused = write_file("a.txt", "new\n", runtime=runtime)
+    assert refused.data["reason"] == "incomplete"
+    second = read_file(
+        "a.txt", start_line=first["next_start_line"], start_column=first["next_start_column"], end_line=60,
+        runtime=_call(runtime, "c2", "c1"),
+    ).data
+    assert second["end_line"] == 60
+    read_file("a.txt", start_line=61, end_line=100, runtime=_call(runtime, "c3", "c1", "c2"))
+    assert write_file("a.txt", "new\n", runtime=runtime).ok
+
+
+def test_parts_with_a_gap_are_not_the_whole_file(tmp_path):
+    (tmp_path / "a.txt").write_text("1\n2\n3\n4\n", encoding="utf-8", newline="")
+    runtime = _runtime(tmp_path)
+    read_file("a.txt", end_line=1, runtime=runtime)
+    read_file("a.txt", start_line=3, runtime=runtime)
+    assert write_file("a.txt", "new\n", runtime=runtime).data["reason"] == "incomplete"

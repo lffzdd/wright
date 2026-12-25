@@ -30,11 +30,12 @@ function byRecency(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => time(b) - time(a));
 }
 
-function sessStatus(state: string, pending?: boolean): "running" | "waiting" | "error" | "idle" {
+function sessStatus(state: string, pending?: boolean): "running" | "waiting" | "error" | "interrupted" | "idle" {
   if (pending) return "waiting";
   if (state === "running" || state === "cancelling") return "running";
   if (state === "waiting_for_input" || state === "queued") return "waiting";
-  if (state === "failed" || state === "interrupted") return "error";
+  if (state === "failed") return "error";
+  if (state === "interrupted") return "interrupted";
   return "idle";
 }
 
@@ -88,19 +89,22 @@ function SessionRow({ session, selected, renaming, actions, onSelect, onRenameSu
   const statusLabel = status === "idle" ? "" : tr(`web.sess.${status}`);
   const branch = session.branch_name?.trim() || session.git_branch?.trim() || "";
   const time = rowTime(session.saved_at);
+  const elsewhere = session.running_in;
+  const hint = elsewhere ? `${title}\n${tr("web.sess.elsewhere_detail", { interface: elsewhere.interface, pid: elsewhere.pid })}` : title;
   return <div className={`session-entry${selected ? " selected" : ""}`} onContextMenu={renaming ? undefined : context.onContextMenu}>
     {renaming
       ? <div className="session-row renaming">
         <StateMark state={state} pending={pending} />
         <InlineRename value={title} label={tr("web.rename_prompt")} onSubmit={(next) => onRenameSubmit?.(next)} onCancel={() => onRenameCancel?.()} />
       </div>
-      : <button type="button" className={`session-row sess${selected ? " selected active" : ""}`} aria-current={selected ? "page" : undefined} onClick={onSelect} onDoubleClick={() => actions.onRenameStart?.(session)} title={title}>
+      : <button type="button" className={`session-row sess${selected ? " selected active" : ""}`} aria-current={selected ? "page" : undefined} onClick={onSelect} onDoubleClick={() => actions.onRenameStart?.(session)} title={hint}>
         <StateMark state={state} pending={pending} />
         <span className="s-main">
           <span className="session-title s-title">{title}</span>
-          {(statusLabel || branch || time) && <span className={`session-meta s-sub${pending ? " attention" : ""}`}>
+          {(statusLabel || elsewhere || branch || time) && <span className={`session-meta s-sub${pending ? " attention" : ""}`}>
             {statusLabel && <span className={`st-label ${status}`}>{statusLabel}</span>}
             {statusLabel && " · "}
+            {elsewhere && <><span className="st-label">{tr("web.sess.elsewhere")}</span>{(branch || time) && " · "}</>}
             {branch && <><BranchIcon size={11} /><span>{branch}</span>{" · "}</>}
             {time && <span className="st-label">{time}</span>}
           </span>}

@@ -1,0 +1,223 @@
+"""How a tool call and its result read in the terminal, for the fullscreen interface and the plain console.
+
+The model gets results as data. A person gets one line that says what was done
+and what came of it, and the rest as text.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from rich.text import Text
+
+from ...domain.model.tool_names import CALL_TOOL, canonical_tool_name
+from ..i18n import t
+from .diff import caused_errors_text, diff_text, without_file_names
+
+_PATH_ARGUMENTS = ("path", "file_path", "file", "directory")
+_QUERY_ARGUMENTS = ("query", "pattern")
+_TASK_ARGUMENTS = ("description", "task", "instruction", "prompt", "url", "skill_id")
+_PLAN_MARKS = {"completed": "✓", "in_progress": "▸", "blocked": "!", "cancelled": "✗"}
+ICONS = {"planned": "○", "awaiting_approval": "⚠", "running": "⏳", "done": "✓", "error": "✗"}
+
+
+def shown_call(name: str, arguments: Any) -> tuple[str, dict[str, Any]]:
+    """The tool a call runs: ``call_tool`` only wraps another one."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    inner = arguments.get("name")
+    if name == CALL_TOOL and isinstance(inner, str) and inner.strip():
+        nested = arguments.get("arguments")
+        return canonical_tool_name(inner.strip()), nested if isinstance(nested, dict) else {}
+    return canonical_tool_name(name), arguments
+
+
+def call_subject(name: str, arguments: dict[str, Any], width: int = 36) -> str:
+    """What the call is about, on one line."""
+
+    def text(*keys: str) -> str:
+        return next((" ".join(arguments[key].split()) for key in keys if isinstance(arguments.get(key), str) and arguments[key].strip()), "")
+
+    if command := text("command"):
+        return f"$ {_cut(command, width)}"
+    if name == "code_lookup" and text("symbol"):
+        return _cut(f"{text('action')} {text('symbol')}", width)
+    if path := text(*_PATH_ARGUMENTS) if not text("pattern") else "":
+        parts = re.split(r"[\\/]", path)
+        absolute = path[:1] in {"/", "~"} or path[1:2] == ":"
+        return path if not absolute or len(parts) <= 3 else "/".join(["…", *parts[-2:]])
+    if query := text(*_QUERY_ARGUMENTS):
+        return f'"{_cut(query, width)}"'
+    if task := text(*_TASK_ARGUMENTS):
+        return _cut(task, width)
+    return next((_cut(" ".join(value.split()), width) for value in arguments.values() if isinstance(value, str) and value.strip()), "")
+
+
+def _cut(text: str, width: int) -> str:
+    return text if len(text) <= width else f"{text[:max(1, width - 1)]}…"
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """A successful result: a few words for the title, and the text behind them."""
+
+    summary: str = ""
+    detail: Text = field(default_factory=Text)
+    # The words say enough; the text is for a reader who asks for it.
+    quiet: bool = False
+    # What matters is at the end, as in the output of a command.
+    from_end: bool = False
+
+
+def result_outcome(name: str, result: Any) -> Outcome:
+    """What a settled call shows besides its error. A failed command still says in its output what went wrong."""
+    result = result if isinstance(result, dict) else {}
+    data = result.get("data")
+    if result.get("ok") or (name in {"shell", "shell_output"} and isinstance(data, dict) and "output" in data):
+        return outcome(name, data, result.get("display"))
+    return Outcome()
+
+
+def outcome(name: str, data: Any, display: Any = None) -> Outcome:
+    if isinstance(display, dict):
+        if isinstance(display.get("diff"), str):
+            return _change(data, display)
+        if isinstance(display.get("steps"), list):
+            return _plan(display["steps"])
+    if not isinstance(data, dict):
+        return Outcome(detail=Text(plain(data)))
+    known = _command(data) if name in {"shell", "shell_output"} and "output" in data else _listing(data) or _read(data)
+    if known is not None:
+        return known
+    if isinstance(data.get("content"), str) and data["content"].strip():
+        return Outcome(detail=Text(data["content"]))
+    message = data.get("message")
+    if isinstance(message, str) and message and "\n" not in message and len(data) == 1:
+        return Outcome(summary=message)
+    return Outcome(detail=fields(data))
+
+
+def _change(data: Any, display: dict[str, Any]) -> Outcome:
+    patch = display["diff"]
+    if not patch.strip():
+        return Outcome(summary=t("tool.no_changes"))
+    detail = diff_text(without_file_names(patch))
+    if caused := caused_errors_text(data):
+        detail.append(caused, style="red")
+    added, removed = display.get("additions"), display.get("deletions")
+    return Outcome(f"+{added} −{removed}" if isinstance(added, int) and isinstance(removed, int) else "", detail)
+
+
+def _plan(steps: list[Any]) -> Outcome:
+    steps = [step for step in steps if isinstance(step, dict)]
+    done = sum(step.get("status") == "completed" for step in steps)
+    lines = [
+        f"{_PLAN_MARKS.get(str(step.get('status')), '○')} {step.get('title') or ''}" + (f" ({step['note']})" if step.get("note") else "")
+        for step in steps
+    ]
+    return Outcome(t("tool.plan_done", done=done, count=len(steps)), Text("\n".join(lines)))
+
+
+def _command(data: dict[str, Any]) -> Outcome:
+    parts = [str(data[key]).rstrip("\n") for key in ("output", "message") if data.get(key)]
+    output = "\n".join(parts)
+    looks_like_diff = re.search(r"^@@ ", output, re.MULTILINE)
+    return Outcome(detail=diff_text(output) if looks_like_diff else Text(output), from_end=True)
+
+
+def _listing(data: dict[str, Any]) -> Outcome | None:
+    """Searches and folders: how much was found, and the places."""
+    note = [str(data["note"])] if data.get("note") else []
+    more = "+" if data.get("truncated") or data.get("incomplete") else ""
+    for key, noun in (("matches", "match"), ("entries", "entry"), ("results", "result"), ("symbols", "symbol")):
+        items = data.get(key)
+        if not isinstance(items, list):
+            continue
+        lines = [_item(item) for item in items]
+        if key == "matches" and items and not any(isinstance(item, dict) and item.get("line") for item in items):
+            noun = "path"
+        return Outcome(_count(noun, len(items), more), Text("\n".join([*lines, *note])), quiet=True)
+    return None
+
+
+def _item(item: Any) -> str:
+    if not isinstance(item, dict):
+        return plain(item)
+    if item.get("path"):
+        place = f"{item['path']}:{item['line']}" if item.get("line") else str(item["path"])
+        return f"{place}: {str(item['text']).strip()}" if item.get("text") else place
+    if item.get("title") or item.get("url"):
+        return "  ".join(str(item[key]) for key in ("title", "url") if item.get(key))
+    if item.get("name"):
+        return f"{item['name']}/" if item.get("type") == "directory" else str(item["name"])
+    return plain(item)
+
+
+def _read(data: dict[str, Any]) -> Outcome | None:
+    """Files, pages and pictures: how much was read, and the text."""
+    if data.get("type") == "image":
+        return Outcome(f"{data.get('width')}×{data.get('height')}", quiet=True)
+    if data.get("unchanged"):
+        return Outcome(t("tool.unchanged"), quiet=True)
+    content = data.get("content")
+    if data.get("skill_id") and data.get("body"):
+        return Outcome(str(data.get("name") or ""), Text(str(data.get("body") or "")), quiet=True)
+    if not isinstance(content, str):
+        return None
+    start, end = data.get("start_line"), data.get("end_line")
+    if isinstance(start, int) and isinstance(end, int):
+        whole = start == 1 and not data.get("truncated")
+        return Outcome(
+            _count("line", max(0, end - start + 1)) if whole else t("tool.line_range", start=start, end=end), Text(content), quiet=True)
+    if data.get("url") and isinstance(data.get("total_chars"), int):
+        return Outcome(str(data.get("title") or _count("character", data["total_chars"])), Text(content), quiet=True)
+    return None
+
+
+def _count(noun: str, count: int, more: str = "") -> str:
+    return t(f"tool.count.{noun}{'_one' if count == 1 and not more else ''}", count=f"{count:,}{more}")
+
+
+def fields(value: Any) -> Text:
+    """Named values, one a line, without those that are empty."""
+    text = Text()
+    if not isinstance(value, dict):
+        return Text(plain(value))
+    for key, item in value.items():
+        if item is None or item in ("", [], {}):
+            continue
+        shown = plain(item)
+        text.append(f"{key}: ", style="bold dim")
+        text.append(("\n" + "\n".join(f"  {line}" for line in shown.splitlines()) if "\n" in shown else shown) + "\n")
+    text.rstrip()
+    return text
+
+
+def plain(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and all(isinstance(item, (str, int, float)) for item in value):
+        return ", ".join(map(str, value))
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def shorten(text: Text, limit: int, *, from_end: bool = False) -> Text:
+    """At most ``limit`` lines, with a note on how many are left out."""
+    text.rstrip()
+    lines = text.split("\n")
+    hidden = len(lines) - limit
+    if hidden <= 0:
+        return text
+    note = Text(f"… {_count('hidden', hidden)}", style="dim italic")
+    kept = [note, *lines[-limit:]] if from_end else [*lines[:limit], note]
+    return Text("\n").join(kept)
+
+
+__all__ = ["ICONS", "Outcome", "call_subject", "fields", "outcome", "plain", "result_outcome", "shorten", "shown_call"]

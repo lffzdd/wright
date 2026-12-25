@@ -9,18 +9,21 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
-from pathlib import Path
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from functools import partial
 
+from ...common.constants import MAX_TOOL_WAIT_SECONDS
+from ...core.local_ports import port_in_use, port_open_to_network, port_serves
 from ...core.logger import get_logger
+from ...core.temp_files import private_directory
 from ...domain.gateway.runtime_protocols import ProcessHandle
-from ...domain.gateway.runtime_types import ExecutionPath
+from ...domain.gateway.runtime_types import ExecutionPath, SearchMatch
 from ...domain.model.command import CommandOutcome, CommandRecord
+from ...domain.model.execution import WAIT_ENDED_BY_MESSAGE
 from ...domain.policy.permission.scope import AccessScope
 from ..execution.directory import current_directory_binding
 from ..execution.identity import (
@@ -30,9 +33,10 @@ from ..execution.identity import (
     ExecutionWaitCancelled,
 )
 from ..execution.paging import bounded_page_limit, decode_cursor, encode_cursor
-from .output_log import CommandOutputLog, OutputSlice
+from .output_log import DEFAULT_MAX_BYTES, CommandOutputLog, OutputSlice
 from .sandbox_denial import (
     describe_sandbox_denial,
+    needs_outside_message,
     network_denial_message,
     sandbox_denial_message,
 )
@@ -41,13 +45,20 @@ logger = get_logger(__name__)
 
 DEFAULT_OUTPUT_LIMIT = 8_000
 MAX_OUTPUT_LIMIT = 32_000
-_STORAGE_NOTE = (
-    "\n[stored output truncated; earlier bytes remain readable from offset 0]"
-)
+# A message from the user moves a foreground command to the background, but not
+# one that is about to end.
+_MESSAGE_GRACE_SECONDS = 10.0
+# How long to wait for the end of the output once every process has exited. A
+# child that left the process group can hold the pipe open, so it is bounded.
+_DRAIN_SECONDS = 1.0
+# How long a command that serves on a port may take until it answers there.
+_SERVER_SECONDS = 60.0
 
 
 class CommandCancelled(RuntimeError):
     """The invoking turn was cancelled. The owned process group was signaled."""
+# Asking the system what a command listens on starts a program.
+_SERVES_CHECK_SECONDS = 1.0
 
 
 @dataclass
@@ -60,6 +71,12 @@ class _LiveCommand:
     notified: bool = False
     cwd_reset: bool = False
     cwd_message: str = ""
+    ports: tuple[int, ...] = ()
+    search_text: Callable[..., Iterable[SearchMatch]] | None = None
+    serves: bool = False
+    serves_checked: float = float("-inf")
+    # What to do once it has ended, before anyone learns that it has. None from then on.
+    at_end: list[Callable[[], None]] | None = field(default_factory=list)
 
 
 class CommandExecution:
@@ -70,7 +87,7 @@ class CommandExecution:
         *,
         allow_background: bool = True,
         notify: Callable[[str], None] | None = None,
-        max_output_bytes: int = 1_048_576,
+        max_output_bytes: int = DEFAULT_MAX_BYTES,
         hard_timeout: int = 0,
     ) -> None:
         self._session = session
@@ -81,7 +98,7 @@ class CommandExecution:
         self._hard_timeout = hard_timeout
         self._live: dict[str, _LiveCommand] = {}
         self._lock = threading.RLock()
-        self._log_dir = Path(tempfile.mkdtemp(prefix=f"wright-cmd-{session.session_id}-"))
+        self._log_dir = private_directory(f"wright-cmd-{session.session_id}-")
         os.chmod(self._log_dir, 0o700)
         self._closed = False
         self._coordinator = None
@@ -112,10 +129,13 @@ class CommandExecution:
         run_id: str,
         access_scope: AccessScope | None,
         set_cwd: Callable[[ExecutionPath], None] | None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> CommandOutcome:
         if self._closed:
             return CommandOutcome(False, "command runtime is closed", {"cwd": "."})
         background_allowed = self._allow_background and allow_background
+        ports = tuple(getattr(getattr(execution, "grant", None), "listen_ports", ()))
+        run_in_background = run_in_background or bool(ports)
         if run_in_background and not background_allowed:
             return CommandOutcome(
                 False,
@@ -124,12 +144,17 @@ class CommandExecution:
             )
         if execution is None:
             return CommandOutcome(False, "command tool requires an invocation authorization")
+        taken = [port for port in ports if port_in_use(port)]
+        if taken:
+            return CommandOutcome(False, self._ports_taken(taken), self._cwd_payload(execution))
         active = self._session.active_run()
         root_turn_id = self._session.agent_root_turn_id or root_turn_id
         if active is not None:
             run_id = active.run_id
         try:
-            process = execution.start_shell(command)
+            # A test or a request can reach the server an earlier command runs.
+            served = tuple(sorted(self.served_ports()))
+            process = execution.start_shell(command, **({"reachable_ports": served} if served else {}))
         except FileNotFoundError:
             program = command.split()[0] if command.split() else command
             return CommandOutcome(False, f"command not found: {program}")
@@ -146,7 +171,9 @@ class CommandExecution:
         log = CommandOutputLog(
             self._log_dir, command_id, max_bytes=self._max_output_bytes
         )
-        live = _LiveCommand(process, log, threading.Event())
+        live = _LiveCommand(
+            process, log, threading.Event(), ports=ports, search_text=getattr(execution, "search_text", None),
+        )
         with self._lock:
             self._live[command_id] = live
         live.reader = threading.Thread(
@@ -163,11 +190,17 @@ class CommandExecution:
             threading.Thread(target=lambda: (live.done.wait(), watchdog.cancel()), daemon=True).start()
         if run_in_background:
             self._publish(command_id, record, live)
-            return CommandOutcome(True, data=self._background_payload(
-                command_id, execution, timed_out=False
-            ))
+            servers = self._await_servers(
+                live, min(timeout, _SERVER_SECONDS), is_cancelled,
+                confined=getattr(execution.grant, "execution_mode", "") == "sandbox",
+            ) if ports else {}
+            return CommandOutcome(True, data={
+                **self._background_payload(command_id, execution, timed_out=False), **servers,
+            })
 
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
+        for_message = False
         while not live.done.is_set():
             if is_cancelled():
                 record.cancel_requested = True
@@ -179,6 +212,12 @@ class CommandExecution:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
+            if (
+                background_allowed and message_waiting is not None
+                and time.monotonic() - started >= _MESSAGE_GRACE_SECONDS and message_waiting()
+            ):
+                for_message = True
+                break
             live.done.wait(timeout=min(0.05, remaining))
 
         if not live.done.is_set():
@@ -187,26 +226,29 @@ class CommandExecution:
                 record.cancel_reason = f"Command exceeded {timeout}s"
                 process.terminate()
                 live.done.wait(timeout=2)
-                page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+                page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
                 self._drop_unpublished(command_id, live)
                 return CommandOutcome(
                     False,
-                    f"Command exceeded {timeout}s; this Agent cannot convert it to a background task",
+                    f"Command was stopped after {timeout}s: this Agent cannot use the background. If it needs "
+                    f"longer, run it again with a larger timeout (up to {MAX_TOOL_WAIT_SECONDS}).",
                     {**self._output_fields(page), **self._cwd_payload(execution), "timed_out": True},
                 )
             self._publish(command_id, record, live)
-            data = self._background_payload(command_id, execution, timed_out=True)
+            data = self._background_payload(command_id, execution, timed_out=not for_message)
+            why = "The user sent a message, so the command" if for_message else f"Command exceeded {timeout}s and"
             data["message"] = (
-                f"Command exceeded {timeout}s and is running in the background "
+                f"{why} is running in the background "
                 f"as command_id {command_id}. Use shell_output (set timeout to wait) "
                 "or shell_kill."
             )
             data["output_so_far"] = data.pop("output")
             return CommandOutcome(True, data=data)
 
-        page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
         if page.truncated:
-            self._publish(command_id, record, live)
+            # Registered only so the other pages can be read; the caller has the result.
+            self._publish(command_id, record, live, announce=False)
         else:
             self._drop_unpublished(command_id, live)
         data = {
@@ -231,11 +273,81 @@ class CommandExecution:
         if denial is not None:
             data["sandbox_denial"] = denial
             data["message"] = sandbox_denial_message(denial)
+        elif outside := needs_outside_message(page.text, getattr(execution, "grant", None)):
+            data["message"] = outside
         return CommandOutcome(
             False,
             f"Command exited with code {process.returncode}",
             data,
         )
+
+    def at_end(self, command_id: str, action: Callable[[], None]) -> None:
+        """Run ``action`` when the command has ended, or now if it has.
+
+        Whoever waits for the command goes on only after it.
+        """
+        with self._lock:
+            live = self._live.get(command_id)
+            if live is not None and live.at_end is not None:
+                live.at_end.append(action)
+                return
+        action()
+
+    def _run_at_end(self, live: _LiveCommand) -> None:
+        with self._lock:
+            actions, live.at_end = live.at_end or [], None
+        for action in actions:
+            try:
+                action()
+            except Exception:
+                logger.exception("what was to follow a command failed")
+
+    def served_ports(self) -> frozenset[int]:
+        """Ports this session's running commands were approved to serve on."""
+        with self._lock:
+            return frozenset(port for live in self._live.values() if not live.done.is_set() for port in live.ports)
+
+    def _ports_taken(self, taken: list[int]) -> str:
+        own = self.served_ports()
+        names = ", ".join(map(str, taken))
+        if own.issuperset(taken):
+            return f"Port {names} is served by a command you already started. Use it, or stop that command first (list_commands, shell_kill)."
+        return f"Port {names} is in use by another program on this computer. Choose another port."
+
+    @staticmethod
+    def _await_servers(
+        live: _LiveCommand, timeout: float, is_cancelled: Callable[[], bool], *, confined: bool,
+    ) -> dict:
+        deadline = time.monotonic() + timeout
+        waiting = list(live.ports)
+        while waiting and not live.done.is_set() and not is_cancelled() and time.monotonic() < deadline:
+            waiting = [port for port in waiting if not port_serves(port)]
+            if waiting:
+                live.done.wait(timeout=0.1)
+        ready = [port for port in live.ports if port not in waiting]
+        data: dict = {"serving": [f"http://localhost:{port}" for port in ready]}
+        notes = []
+        if live.done.is_set():
+            notes.append("The command ended, so nothing is served. Its output says why.")
+        elif waiting:
+            notes.append(
+                f"Nothing answers on port {', '.join(map(str, waiting))} yet. If the output names another port, stop the "
+                "command and start it again with that port in ports, or make the program use the port you asked for."
+            )
+        if ready and confined:
+            notes.append(
+                "Other commands run in a sandbox of their own and cannot connect to it. Check it with browser_open; "
+                "browser_eval can send it requests with fetch()."
+            )
+        if exposed := [port for port in ready if port_open_to_network(port)]:
+            data["open_to_network"] = exposed
+            notes.append(
+                f"Port {', '.join(map(str, exposed))} listens on all addresses, so other devices in the network may "
+                "reach it. Restart the server so that it listens on localhost only, unless the user wants this; tell them."
+            )
+        if notes:
+            data["server_note"] = " ".join(notes)
+        return data
 
     @staticmethod
     def _expire(live, record) -> None:
@@ -246,20 +358,23 @@ class CommandExecution:
         live.process.terminate()
 
     def get(
-        self, command_id: str, *, offset: int = 0, limit: int = DEFAULT_OUTPUT_LIMIT
+        self, command_id: str, *, offset: int | None = None, limit: int = DEFAULT_OUTPUT_LIMIT,
+        pattern: str = "",
     ) -> dict:
         self._identity.require(command_id, "command")
         record = self._require_record(command_id)
-        return self._view(record, offset=_bounded_offset(offset), limit=_bounded_limit(limit))
+        return self._view(record, offset=_bounded_offset(offset), limit=_bounded_limit(limit), pattern=pattern)
 
     def wait(
         self,
         command_id: str,
         *,
         timeout: float,
-        offset: int = 0,
+        offset: int | None = None,
         limit: int = DEFAULT_OUTPUT_LIMIT,
+        pattern: str = "",
         cancellation_check: Callable[[], bool] | None = None,
+        message_waiting: Callable[[], bool] | None = None,
     ) -> dict:
         if timeout < 0:
             raise ValueError("timeout must be >= 0")
@@ -269,12 +384,12 @@ class CommandExecution:
         offset = _bounded_offset(offset)
         limit = _bounded_limit(limit)
         if live is None:
-            view = self._view(record, offset=offset, limit=limit)
+            view = self._view(record, offset=offset, limit=limit, pattern=pattern)
             view["wait_completed"] = view["terminal"]
             view["wait_timed_out"] = not view["terminal"]
             return view
         deadline = time.monotonic() + timeout
-        timed_out = False
+        timed_out = for_message = False
         while not live.done.is_set():
             if cancellation_check is not None and cancellation_check():
                 raise ExecutionWaitCancelled(command_id)
@@ -282,10 +397,15 @@ class CommandExecution:
             if remaining <= 0:
                 timed_out = True
                 break
+            if message_waiting is not None and message_waiting():
+                for_message = True
+                break
             live.done.wait(timeout=min(0.05, remaining))
-        view = self._view(record, offset=offset, limit=limit)
+        view = self._view(record, offset=offset, limit=limit, pattern=pattern)
         view["wait_completed"] = bool(view["terminal"])
         view["wait_timed_out"] = timed_out and not view["terminal"]
+        if for_message and not view["terminal"]:
+            view["message"] = WAIT_ENDED_BY_MESSAGE
         return view
 
     def terminate(self, command_id: str, reason: str = "terminated by tool") -> dict:
@@ -294,7 +414,7 @@ class CommandExecution:
         live = self._live.get(command_id)
         already = record.disposition != "running"
         if live is None or live.done.is_set():
-            view = self._view(record, offset=0, limit=DEFAULT_OUTPUT_LIMIT)
+            view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
             view["already_terminal"] = already or view["terminal"]
             view["terminated"] = False
             return view
@@ -302,7 +422,7 @@ class CommandExecution:
         record.cancel_reason = reason[:1_000]
         stopped = live.process.terminate()
         live.done.wait(timeout=2)
-        view = self._view(record, offset=0, limit=DEFAULT_OUTPUT_LIMIT)
+        view = self._view(record, offset=None, limit=DEFAULT_OUTPUT_LIMIT)
         view["already_terminal"] = False
         view["terminated"] = bool(stopped and view["terminal"])
         if not view["terminated"]:
@@ -401,6 +521,28 @@ class CommandExecution:
         with self._lock:
             return any(not live.done.is_set() for live in self._live.values())
 
+    def unfinished(self) -> list[str]:
+        """The running commands that may still end by themselves; one that serves a port does not."""
+        with self._lock:
+            running = [(command_id, live) for command_id, live in self._live.items() if not live.done.is_set()]
+        found = []
+        for command_id, live in running:
+            record = self._session.get_command(command_id)
+            if not self._is_server(live) and record is not None:
+                found.append(record.command)
+        return found
+
+    @staticmethod
+    def _is_server(live: _LiveCommand) -> bool:
+        """Named with ``ports``, or found to listen. A program may take a while to begin with that."""
+        if live.ports or live.serves:
+            return True
+        if time.monotonic() - live.serves_checked >= _SERVES_CHECK_SECONDS:
+            listens = getattr(live.process, "listens", None)
+            live.serves = bool(callable(listens) and listens())
+            live.serves_checked = time.monotonic()
+        return live.serves
+
     def close(self) -> tuple[str, ...]:
         with self._lock:
             if self._closed:
@@ -451,11 +593,14 @@ class CommandExecution:
         if lease_id and coordinator is not None:
             coordinator.release(lease_id)
 
-    def _publish(self, command_id: str, record: CommandRecord, live: _LiveCommand) -> None:
+    def _publish(
+        self, command_id: str, record: CommandRecord, live: _LiveCommand, *, announce: bool = True
+    ) -> None:
         self._session.register_command(record)
         notify = False
         with self._lock:
             live.background = True
+            live.notified = live.notified or not announce
             if live.done.is_set() and not live.notified:
                 live.notified = True
                 notify = True
@@ -480,22 +625,33 @@ class CommandExecution:
         set_cwd: Callable[[ExecutionPath], None] | None,
     ) -> None:
         process = live.process
+        drain_deadline: float | None = None
+        quiet_since = time.monotonic()
         try:
             while True:
                 chunk = process.read_output(65_536)
                 if chunk:
+                    quiet_since = time.monotonic()
                     live.log.append(chunk)
                     if emit_output is not None:
                         emit_output(chunk.decode("utf-8", errors="replace"))
                     continue
-                # The leader can exit before its children. An empty read is not
-                # the end of the execution while any owned group member remains.
-                if process.poll() is None:
-                    time.sleep(0.02)
-                    continue
-                if not process.group_alive():
+                if drain_deadline is None:
+                    # The leader can exit before its children. An empty read is not
+                    # the end of the execution while any owned group member remains.
+                    if process.poll() is None:
+                        # A server may run for days without a word.
+                        time.sleep(0.02 if time.monotonic() - quiet_since < 2 else 0.1)
+                        continue
+                    if process.group_alive():
+                        time.sleep(0.05)
+                        continue
+                    drain_deadline = time.monotonic() + _DRAIN_SECONDS
+                # Everyone has exited, but their last output may still be on its
+                # way from the pipe; only None says there is no more.
+                if chunk is None or time.monotonic() >= drain_deadline:
                     break
-                time.sleep(0.05)
+                time.sleep(0.005)
             try:
                 process.wait(timeout=2)
             except Exception:
@@ -504,6 +660,7 @@ class CommandExecution:
             if not live.background:
                 self._apply_cwd(process, execution, access_scope, set_cwd, record)
         finally:
+            self._run_at_end(live)
             live.done.set()
             self._release_background(record.command_id)
             notify = False
@@ -549,16 +706,17 @@ class CommandExecution:
         self,
         record: CommandRecord,
         *,
-        offset: int,
+        offset: int | None,
         limit: int,
+        pattern: str = "",
         summary: bool = False,
     ) -> dict:
         live = self._live.get(record.command_id)
         status = self._status(record)
         if live is None and record.disposition == "running":
-            page = OutputSlice("", offset, None, 0, False)
+            page = OutputSlice("", offset or 0, None, 0, False)
         else:
-            page = self._page(live, 0 if summary else offset, 500 if summary else limit)
+            page = self._page(live, 0 if summary else offset, 500 if summary else limit, pattern)
         text_limit = 500 if summary else limit
         fields = self._output_fields(page)
         if summary:
@@ -578,6 +736,7 @@ class CommandExecution:
             "created_at": record.created_at,
             "started_at": record.started_at,
             "ended_at": record.ended_at,
+            **({"ports": list(live.ports)} if live is not None and live.ports else {}),
             **fields,
         }
         if status == "unknown":
@@ -609,10 +768,13 @@ class CommandExecution:
             return "running"
         return record.disposition
 
-    def _page(self, live: _LiveCommand | None, offset: int, limit: int) -> OutputSlice:
+    def _page(self, live: _LiveCommand | None, offset: int | None, limit: int, pattern: str = "") -> OutputSlice:
+        """One page from ``offset``; without an offset, the beginning and the end. With a pattern, its lines."""
         if live is None:
-            return OutputSlice("", offset, None, 0, False)
-        return live.log.read(offset, limit)
+            return OutputSlice("", offset or 0, None, 0, False)
+        if pattern:
+            return live.log.search(partial(live.search_text, pattern=pattern), offset or 0, limit)
+        return live.log.read_ends(limit) if offset is None else live.log.read(offset, limit)
 
     def _require_record(self, command_id: str) -> CommandRecord:
         record = self._session.get_command(command_id)
@@ -622,7 +784,7 @@ class CommandExecution:
 
     def _background_payload(self, command_id: str, execution, *, timed_out: bool) -> dict:
         live = self._live[command_id]
-        page = self._page(live, 0, DEFAULT_OUTPUT_LIMIT)
+        page = self._page(live, None, DEFAULT_OUTPUT_LIMIT)
         data = {
             "command_id": command_id,
             "timed_out": timed_out,
@@ -645,11 +807,8 @@ class CommandExecution:
 
     @staticmethod
     def _output_fields(page: OutputSlice) -> dict:
-        text = page.text
-        if page.storage_truncated and page.next_offset is None:
-            text += _STORAGE_NOTE
         return {
-            "output": text,
+            "output": page.text,
             "offset": page.offset,
             "next_offset": page.next_offset,
             "truncated": page.truncated,
@@ -671,7 +830,9 @@ def _network_denials(process) -> list[dict]:
         return []
 
 
-def _bounded_offset(offset: int) -> int:
+def _bounded_offset(offset: int | None) -> int | None:
+    if offset is None:
+        return None
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise ValueError("offset must be an integer >= 0")
     return offset

@@ -43,6 +43,14 @@ load_skill
   相对路径以 skill_root 为基准；不预读资源，不执行脚本
 ```
 
+人在网页的 Skills 页面管理技能文件，走 `application/workspace/skill_files.py`：按原文读写
+整个 `SKILL.md`，所以页面不认识的 frontmatter 字段不会丢，加载失败的文件也能打开修好。
+写入前先解析一遍，不合格就不落盘；保存要带打开时的 `revision`，磁盘上已变则拒绝（409）。
+内置技能、插件技能和下面的共用技能只读。模型没有对应的工具。
+
+项目的 `.claude` 和 `.agents` 里的技能、命令和子 Agent 由 `storage/shared_folders.py` 读取，复用插件的宽松解析（`plugin_files.py`），但不加前缀。
+优先级在 `.wright` 之后、用户目录之前。这两个文件夹可以链接到项目里的另一个文件夹，不能链接到项目外。里面的钩子和设置不读，因为那会运行用户没为 Wright 批准过的程序。
+
 `tool_search` 只发现被 `defer_to_model` 标出的工具。技能不走这条路：
 目录直接给出 id 和用途，`load_skill` 在有技能时属于当轮 schema。
 
@@ -188,7 +196,8 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
   父 Agent 应在 spawn 描述里写清流程。durable run 把步骤写进调度 prompt，避免
   用步数去发现和展开 skill。两者都没有技能目录。
 
-每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行。
+每个工具在 `Tool.roles` 上声明可以给哪些角色，由 `tools_for_role` 执行
+（见 [Multi-Agent 控制面](multiagent-control-plane.md#谁拿到哪些工具)）。
 默认只有 root：新工具不写声明就不会进子 Agent 或 durable run。共享的基础
 工具（文件、shell、计划、网络、MCP）声明 `ALL_ROLES`，`knowledge_search`
 声明 `INTERACTIVE_ROLES`；`load_skill` 不声明，所以只留在 root。
@@ -206,3 +215,14 @@ rerank 模型给的相关度；它没打分的候选排在后面。失败时和�
   tool result 里；请求投影从那里保留最新全文。
 - **不做按任务检索技能。** 当前规模下，目录给出全部 id；超预算只截描述。
 - **不把技能发现塞进 `tool_search`。** 目录和常驻 `load_skill` 是同一条路径。
+
+## 插件
+
+插件把技能、子 Agent、MCP 服务器和钩子放在一个文件夹里，沿用 Claude Code 的目录结构。
+
+- `infrastructure/config/plugin_list.py` 管 `~/.wright/plugins/installed.json`；`storage/plugins.py` 负责下载、安装和 `PluginLibrary`；`storage/plugin_files.py` 读文件夹。
+- 技能和子 Agent 以 `插件:名称` 出现，MCP 服务器以 `插件-名称` 出现，所以不会替换用户自己写的。
+- 只有插件文件用宽松的读法（缺名称、描述里有冒号、Claude Code 的工具名）。放宽的只是写法：工具范围看不懂（如 `disallowedTools`）或一个工具都不剩时，子 Agent 不能启动，不会得到更多工具。
+- `PluginLibrary` 按文件时间判断变化，技能随改随用；MCP 服务器和钩子只在会话启动时读取。启用的插件钩子文件损坏时会话不启动，因为钩子可能是一道拦截。
+- 安装和更新只下载和读取，不运行插件里的任何东西。会在沙箱外运行的程序（MCP 命令、钩子）要先得到同意；更新时，只有出现新的程序才再问。网页的接口不保存中间状态：先回答 `confirm` 和程序清单，确认时带回清单并重新下载，内容变了就再问一次。
+- 整个 `~/.wright/plugins` 和原处使用的文件夹是 `AccessScope.extensions`：可读，任何授权都不能写。它们不进 `shell_fingerprint`，装插件不会让记住的命令失效。

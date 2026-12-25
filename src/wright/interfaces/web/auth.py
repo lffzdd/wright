@@ -10,7 +10,9 @@ COOKIE_NAME = "wright_web_session"
 
 
 class BootstrapAuth:
-    def __init__(self, bootstrap_token: str | None = None) -> None:
+    def __init__(self, bootstrap_token: str | None = None, *, port: int | None = None) -> None:
+        # Browsers share cookies between ports of one host, so each server names its own.
+        self.cookie_name = COOKIE_NAME if port is None else f"{COOKIE_NAME}_{port}"
         self.bootstrap_token = bootstrap_token or secrets.token_urlsafe(32)
         self._sessions: set[str] = set()
         self._lock = threading.Lock()

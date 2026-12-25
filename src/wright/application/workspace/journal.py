@@ -3,6 +3,10 @@
 Git determines the working-tree view. This journal records a different thing:
 bytes before and after this session wrote a file. Git cleanliness never means
 that a journal-known file is absent.
+
+A subagent writes to the journal of the session that started it, under the call
+that started it: its edits are part of what that call did, so they are reviewed,
+undone and taken back with it.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -22,6 +27,7 @@ from ...core.file_lock import FileLock
 from ...core.git import git_command
 from ...core.paths import session_dir
 from ...domain.model.workspace.review import ChangeHead, disposition, preflight
+from . import known_files
 from .change_lock import workspace_change_lock
 
 MAX_BLOB_BYTES = 1_000_000
@@ -32,6 +38,9 @@ _LOCKS: dict[str, _JournalLock] = {}
 
 class ChangeJournalError(ValueError):
     pass
+
+
+_UNCERTAIN = "It changed while a background command ran, so the edit may be yours; undo would lose it."
 
 
 class _JournalLock:
@@ -70,12 +79,35 @@ def _journal_lock(directory: Path) -> _JournalLock:
         return _LOCKS.setdefault(str(directory), _JournalLock(directory))
 
 
+class _Capture(dict[str, dict[str, Any]]):
+    """The files as they were, and how many calls each had recorded by then."""
+
+    recorded: dict[str, int]
+
+
+# Written by package managers and interpreters. Files in them are nobody's work,
+# also where no .gitignore says so yet; ones that Git tracks still count.
+_INSTALLED_FOLDERS = frozenset({"node_modules", "__pycache__", ".venv"})
+
+
+# A file that marks its folder as a virtual environment, or as output that can be
+# made again: Cargo's target and the caches of many tools carry the second one.
+_FOLDER_MARKS = ("pyvenv.cfg", "CACHEDIR.TAG")
+
+
+def _without_marked_folders(paths: set[str]) -> set[str]:
+    marked = tuple(path[:-len(mark)] for path in paths for mark in _FOLDER_MARKS if path.endswith(f"/{mark}"))
+    return {path for path in paths if not path.startswith(marked)} if marked else paths
+
+
 class SessionChangeJournal:
     def __init__(self, session: Any) -> None:
         project = Path(getattr(session, "project_root", None) or session.workspace_dir)
         self.project_root = project.expanduser().resolve()
         self.execution_root = Path(session.workspace_dir).expanduser().resolve()
-        self.session_id = str(session.session_id)
+        owner = getattr(session, "changes_owner", None)
+        self.session_id = str(owner[0] if owner else session.session_id)
+        self._owner_call = str(owner[1]) if owner else ""
         if not self.session_id or self.session_id in {".", ".."} or Path(self.session_id).name != self.session_id or "\\" in self.session_id:
             raise ChangeJournalError("invalid session id")
         self.directory = session_dir(self.project_root) / "changes" / self.session_id
@@ -113,22 +145,35 @@ class SessionChangeJournal:
     def capture(self) -> dict[str, dict[str, Any]]:
         with self._lock:
             self.ensure_baseline()
-            return self._snapshot()
+            captured = _Capture(self._snapshot())
+            captured.recorded = self._recorded_calls()
+            return captured
+
+    def _recorded_calls(self) -> dict[str, int]:
+        return {path: len(head.get("calls") or []) for path, head in (self._load().get("heads") or {}).items()}
 
     def commit_capture(self, before: dict[str, dict[str, Any]], *, call_id: str,
-                       tool_name: str) -> None:
+                       tool_name: str, uncertain: bool = False) -> None:
+        """Record what changed since ``before``; ``uncertain`` when the person may have made some of it."""
         with self._lock:
-            self._apply_delta(before, self._snapshot(), call_id=call_id, tool_name=tool_name)
+            self._apply_delta(before, self._snapshot(before), call_id=call_id, tool_name=tool_name, uncertain=uncertain)
 
     def hold(self, command_id: str, before: dict[str, dict[str, Any]], *, call_id: str) -> None:
+        """A command goes on in the background: record its changes so far, and watch for more."""
         with self._lock:
-            self._held[command_id] = {"before": before, "call_id": call_id}
+            # One look at the files for both: the command writes on, and nothing may fall between two.
+            now = self.capture()
+            self._apply_delta(before, now, call_id=call_id, tool_name="shell")
+            now.recorded = self._recorded_calls()
+            self._held[command_id] = {"before": now, "call_id": call_id}
 
     def finish_held(self, command_id: str) -> None:
         with self._lock:
             held = self._held.pop(command_id, None)
         if held is not None:
-            self.commit_capture(held["before"], call_id=held["call_id"], tool_name="shell")
+            # A server can run for hours while the person edits the same files.
+            # Contents do not tell whose change it was, so none of it is undone.
+            self.commit_capture(held["before"], call_id=held["call_id"], tool_name="shell", uncertain=True)
 
     def ensure_baseline(self) -> None:
         with self._lock:
@@ -151,16 +196,19 @@ class SessionChangeJournal:
             # Review needs actual current bytes for owned/diagnostic paths,
             # not a repeated full-repository capture on every UI refresh.
             current = {path: self._read_path(path) for path in set(heads) | set(preexisting)}
+            git_head = self._git_head()
             changes: list[dict[str, Any]] = []
             for path, raw in sorted(heads.items()):
+                if _back_as_it_was(raw):
+                    continue
                 info = current.get(path) or self._read_path(path)
                 head = _head_from_dict(path, raw)
                 live = disposition(head, current_sha256=info.get("sha256"), exists=bool(info.get("exists")))
                 if raw.get("ownership_conflict") or (raw.get("after_mode") is not None and info.get("mode") != raw["after_mode"]):
                     live = "conflict"
                 details = self._patch_details(path, raw)
-                committed = self._committed(path, raw, info)
-                contains_committed = bool(raw.get("contains_committed_edits") or self._crosses_commit(path, raw))
+                committed = self._committed(path, raw, info, git_head)
+                contains_committed = bool(raw.get("contains_committed_edits") or self._crosses_commit(path, raw, git_head))
                 unknown_commit_base = "commit_base" not in raw and "recorded_head" not in raw
                 reason = ""
                 if info.get("unsupported"):
@@ -169,14 +217,14 @@ class SessionChangeJournal:
                     reason = "The file was changed outside this task; undo would overwrite later edits."
                 elif live == "unsafe" or details.get("unavailable"):
                     reason = str(details.get("reason") or "Stored bytes are unavailable for safe undo.")
+                elif raw.get("uncertain"):
+                    reason = _UNCERTAIN
                 elif committed:
                     reason = "This task edit is already committed; inspect it as history."
                 elif contains_committed:
                     reason = "This task spans a commit; its original undo snapshot is historical."
                 elif unknown_commit_base:
                     reason = "This older task has no recorded Git baseline; its historical undo cannot be verified."
-                elif raw.get("before_sha256") == raw.get("after_sha256") and raw.get("before_mode") == raw.get("after_mode"):
-                    reason = "This task has no remaining byte changes."
                 changes.append({
                     **raw, "path": path, "state": live,
                     "current_sha256": info.get("sha256"),
@@ -298,30 +346,149 @@ class SessionChangeJournal:
                         state.get("heads", {}).pop(path, None)
                     self._save(state)
             except Exception as exc:
-                rollback_errors = []
+                rollback_errors: list[str] = []
                 rollback_results: dict[str, str] = {}
                 if action == "revert":
-                    for path in reversed(attempted):
-                        try:
-                            info = backups[path]
-                            now = _file_token(self._read_path(path))
-                            if now == _file_token(info):
-                                rollback_results[path] = "not_applied"
-                                continue
-                            if now != undo_tokens[path]:
-                                rollback_results[path] = "rollback_conflict"
-                                rollback_errors.append(f"{path}: changed outside this undo; its latest contents were preserved")
-                                continue
-                            self._write_bytes(self._target(path), info.get("bytes"), info.get("mode"), expected=undo_tokens[path])
-                            rollback_results[path] = "rolled_back"
-                        except Exception as rollback:
-                            rollback_results[path] = "rollback_failed"
-                            rollback_errors.append(f"{path}: {rollback}")
+                    rollback_results, rollback_errors = self._roll_back(attempted, backups, undo_tokens)
                 return {"ok": False, "applied": False, "action": action,
                         "error": str(exc), "rollback_errors": rollback_errors,
                         "results": [{**item, "result": rollback_results.get(item["path"], "not_applied")} for item in checked]}
             return {"ok": True, "applied": True, "action": action,
                     "results": [{**item, "result": "applied"} for item in checked]}
+
+    def _roll_back(self, attempted: list[str], backups: dict[str, dict[str, Any]],
+                   written: dict[str, tuple[Any, ...]]) -> tuple[dict[str, str], list[str]]:
+        """Put back what a failed batch wrote, except where someone wrote after it."""
+        results: dict[str, str] = {}
+        errors: list[str] = []
+        for path in reversed(attempted):
+            try:
+                info = backups[path]
+                now = _file_token(self._read_path(path))
+                if now == _file_token(info):
+                    results[path] = "not_applied"
+                    continue
+                if now != written[path]:
+                    results[path] = "rollback_conflict"
+                    errors.append(f"{path}: changed outside this undo; its latest contents were preserved")
+                    continue
+                self._write_bytes(self._target(path), info.get("bytes"), info.get("mode"), expected=written[path])
+                results[path] = "rolled_back"
+            except Exception as rollback:
+                results[path] = "rollback_failed"
+                errors.append(f"{path}: {rollback}")
+        return results, errors
+
+    def rewind_plan(self, dropped: set[str], kept: set[str]) -> dict[str, Any]:
+        """What restoring files to before the ``dropped`` calls would do; changes nothing.
+
+        ``kept`` holds the calls that stay in the conversation. ``action`` is
+        ``restore``, ``delete``, ``unchanged`` or ``blocked`` with a reason.
+        """
+        with self._lock:
+            files = [
+                self._rewind_row(path, raw, dropped, kept)
+                for path, raw in sorted((self._load().get("heads") or {}).items())
+                if any(call.get("call_id") in dropped for call in raw.get("calls") or [])
+            ]
+            _block_half_renames(files)
+            token = json.dumps([[row["path"], row["action"], row["from"], row["to"]] for row in files], sort_keys=True)
+            return {
+                "files": [{key: row[key] for key in ("path", "action", "reason")} for row in files],
+                "revision": hashlib.sha256(token.encode()).hexdigest(),
+                "rows": files,
+            }
+
+    def _rewind_row(self, path: str, raw: dict[str, Any], dropped: set[str], kept: set[str]) -> dict[str, Any]:
+        calls = raw["calls"]
+        first = next(index for index, call in enumerate(calls) if call.get("call_id") in dropped)
+        tail = calls[first:]
+        current = self._read_path(path)
+        now = _file_token(current)
+        row = {"path": path, "first": first, "tail": tail, "action": "blocked", "reason": "", "from": now, "to": None}
+        # Some providers number calls per reply, so one id can name two calls.
+        if any(call.get("call_id") not in dropped or call.get("call_id") in kept for call in tail):
+            row["reason"] = "A part of the conversation that stays may have changed it too."
+            return row
+        if any("before_exists" not in call for call in tail):
+            row["reason"] = "Recorded by an older version of Wright, without the contents before this turn."
+            return row
+        row["to"] = target = _call_token(tail[0], "before")
+        if now == target:
+            row["action"] = "unchanged"
+            return row
+        if any(call.get("uncertain") for call in tail):
+            row["reason"] = _UNCERTAIN
+            return row
+        steps_join = all(_call_token(a, "after") == _call_token(b, "before") for a, b in pairwise(tail))
+        if current.get("unsupported"):
+            row["reason"] = str(current["unsupported"])
+        elif now != _call_token(tail[-1], "after") or not steps_join:
+            row["reason"] = "Changed outside this conversation as well; restoring would lose those edits."
+        elif self._crosses_commit(path, {"commit_base": tail[0].get("head")}, self._git_head()):
+            row["reason"] = "Already committed."
+        elif current.get("binary") or current.get("truncated"):
+            row["reason"] = "Binary or large files are not kept for undo."
+        else:
+            try:
+                if target[0] and target[1] is None:
+                    raise ChangeJournalError("the earlier contents could not be read")
+                self._blob(target[1])
+                row["action"] = "restore" if target[0] else "delete"
+            except ChangeJournalError:
+                row["reason"] = "Its earlier contents were not kept."
+        return row
+
+    def rewind(self, dropped: set[str], kept: set[str], *, expected_revision: str) -> list[str]:
+        """Restore every file the plan can restore, or none; return their paths."""
+        with workspace_change_lock(self.execution_root), self._lock:
+            plan = self.rewind_plan(dropped, kept)
+            if plan["revision"] != expected_revision:
+                raise ChangeJournalError("files changed since the list was shown; check it again")
+            state = self._load()
+            rows = [row for row in plan["rows"] if row["action"] in {"restore", "delete"}]
+            backups = {row["path"]: self._read_path(row["path"]) for row in rows}
+            written = {row["path"]: row["to"] for row in rows}
+            attempted: list[str] = []
+            try:
+                for row in rows:
+                    path, target = row["path"], row["to"]
+                    attempted.append(path)
+                    self._write_bytes(self._target(path), self._blob(target[1]), target[2], expected=row["from"])
+                    if _file_token(self._read_path(path)) != target:
+                        raise ChangeJournalError(f"{path} changed while it was restored")
+                for row in plan["rows"]:
+                    if row["action"] != "blocked":
+                        self._forget_calls(state, row)
+                self._save(state)
+            except Exception as exc:
+                _, errors = self._roll_back(attempted, backups, written)
+                raise ChangeJournalError("; ".join([f"files were not restored: {exc}", *errors])) from exc
+            return [row["path"] for row in rows]
+
+    def _forget_calls(self, state: dict[str, Any], row: dict[str, Any]) -> None:
+        """Leave the head as it was before the calls that ``row`` took back."""
+        path, before = row["path"], row["tail"][0]
+        head = state["heads"][path]
+        calls = head["calls"][:row["first"]]
+        if not calls:
+            del state["heads"][path]
+            return
+        last = calls[-1]
+        # An outside edit between the two is on disk again, and stays a conflict.
+        same = last.get("after_sha256") == before["before_sha256"]
+        exists = before["before_exists"] if same else last.get("after_exists", last.get("after_sha256") is not None)
+        head.update(
+            calls=calls, after_sha256=last.get("after_sha256"), after_exists=exists,
+            after_mode=before["before_mode"] if same else last.get("after_mode"),
+            kind="add" if not head.get("before_exists") else "modify" if exists else "delete",
+            recorded_head=last.get("head", head.get("recorded_head")),
+            uncertain=any(call.get("uncertain") for call in calls),
+        )
+        if all("before_exists" in call for call in calls):
+            head["ownership_conflict"] = any(
+                a["after_sha256"] != b["before_sha256"] for a, b in pairwise(calls)
+            )
 
     def _mark_accepted(self, path: str) -> None:
         state = self._load()
@@ -372,8 +539,21 @@ class SessionChangeJournal:
     def _record_task(self, relative: str, *, kind: str, before: bytes | None,
                      after: bytes | None, call_id: str, tool_name: str,
                      before_info: dict[str, Any] | None = None,
-                     after_info: dict[str, Any] | None = None) -> None:
+                     after_info: dict[str, Any] | None = None, uncertain: bool = False) -> None:
+        with self._lock:
+            state = self._load()
+            self._record_in(state, relative, kind=kind, before=before, after=after, call_id=call_id,
+                            tool_name=tool_name, before_info=before_info, after_info=after_info, uncertain=uncertain)
+            self._save(state)
+
+    def _record_in(self, state: dict[str, Any], relative: str, *, kind: str, before: bytes | None,
+                   after: bytes | None, call_id: str, tool_name: str,
+                   before_info: dict[str, Any] | None = None,
+                   after_info: dict[str, Any] | None = None, git_head: str | None = None,
+                   uncertain: bool = False) -> None:
+        """Add one file's change to ``state``; the caller saves it. ``git_head`` is HEAD now, when already known."""
         self._target(relative)
+        call_id = self._owner_call or call_id
         with self._lock:
             before_sha, before_ok = self._store_blob(before)
             after_sha, after_ok = self._store_blob(after)
@@ -383,7 +563,6 @@ class SessionChangeJournal:
             after_sha = new.get("sha256", after_sha)
             before_ok = before_ok and (not old.get("exists", kind != "add") or before is not None)
             after_ok = after_ok and (not new.get("exists", kind != "delete") or after is not None)
-            state = self._load()
             if not state.get("baseline_ready"):
                 state["baseline"] = {path: info["sha256"] for path, info in self._snapshot().items()}
                 state["baseline"][relative] = before_sha
@@ -391,7 +570,10 @@ class SessionChangeJournal:
                 state["version"] = 2
             heads = state.setdefault("heads", {})
             previous = heads.get(relative)
-            contains_committed = bool(previous and (previous.get("contains_committed_edits") or self._committed(relative, previous, old)))
+            if git_head is None:
+                git_head = self._git_head()
+            recorded_head = old.get("head_commit", git_head)
+            contains_committed = bool(previous and (previous.get("contains_committed_edits") or self._committed(relative, previous, old, git_head)))
             first_before = previous.get("before_sha256") if previous else before_sha
             first_exists = previous.get("before_exists", first_before is not None) if previous else old.get("exists", kind != "add")
             after_exists = new.get("exists", kind != "delete")
@@ -405,44 +587,79 @@ class SessionChangeJournal:
                 "after_mode": new.get("mode"),
                 "binary": bool(old.get("binary") or new.get("binary") or (previous or {}).get("binary")),
                 "truncated": bool(old.get("truncated") or new.get("truncated") or (previous or {}).get("truncated")),
-                "recorded_head": old.get("head_commit", self._git_head()),
-                "commit_base": (previous or {}).get("commit_base", (previous or {}).get("recorded_head", old.get("head_commit", self._git_head()))),
+                "recorded_head": recorded_head,
+                "commit_base": (previous or {}).get("commit_base", (previous or {}).get("recorded_head", recorded_head)),
                 "contains_committed_edits": contains_committed,
                 "ownership_conflict": bool((previous or {}).get("ownership_conflict") or (previous and previous.get("after_sha256") != before_sha)),
+                "uncertain": bool(uncertain or (previous or {}).get("uncertain")),
                 "calls": [*(previous.get("calls", []) if previous else []),
-                          {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha}],
+                          {"call_id": call_id, "tool_name": tool_name, "after_sha256": after_sha,
+                           "after_exists": after_exists, "after_mode": new.get("mode"),
+                           "before_sha256": before_sha, "before_exists": old.get("exists", kind != "add"),
+                           "before_mode": old.get("mode"), "head": recorded_head,
+                           **({"uncertain": True} if uncertain else {})}],
             }
-            self._save(state)
 
     def _apply_delta(self, before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]],
-                     *, call_id: str, tool_name: str) -> None:
-        for path in sorted(set(before) | set(after)):
-            old = before.get(path) or {"exists": False, "sha256": None}
-            new = after.get(path) or {"exists": False, "sha256": None}
-            if _file_token(old) == _file_token(new):
-                continue
-            if old.get("unsupported") or new.get("unsupported"):
-                continue
-            self._record_task(path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
-                              before=old.get("bytes"), after=new.get("bytes"),
-                              before_info=old, after_info=new, call_id=call_id, tool_name=tool_name)
+                     *, call_id: str, tool_name: str, uncertain: bool = False) -> None:
+        recorded = getattr(before, "recorded", {})
+        state = self._load()
+        heads = state.get("heads") or {}
+        git_head = self._git_head()
+        changed = False
+        try:
+            for path in sorted(set(before) | set(after)):
+                old = before.get(path) or {"exists": False, "sha256": None}
+                new = after.get(path) or {"exists": False, "sha256": None}
+                if _file_token(old) == _file_token(new):
+                    continue
+                if old.get("unsupported") or new.get("unsupported"):
+                    continue
+                # A subagent working at the same time may have recorded this already.
+                meanwhile = (heads.get(path) or {}).get("calls", [])[recorded.get(path, 0):]
+                if meanwhile and _call_token(meanwhile[0], "before") == _file_token(old):
+                    last = meanwhile[-1]
+                    if _call_token(last, "after") == _file_token(new):
+                        continue
+                    old = {"exists": last.get("after_exists"), "sha256": last.get("after_sha256"), "mode": last.get("after_mode"),
+                           "bytes": self._recorded_bytes(last.get("after_sha256"))}
+                self._record_in(state, path, kind="add" if not old.get("exists") else "delete" if not new.get("exists") else "modify",
+                                before=old.get("bytes"), after=new.get("bytes"),
+                                before_info=old, after_info=new, call_id=call_id, tool_name=tool_name, git_head=git_head,
+                                uncertain=uncertain)
+                changed = True
+        finally:
+            # One write for the command, which may have changed thousands of files.
+            if changed:
+                self._save(state)
 
-    def _snapshot(self) -> dict[str, dict[str, Any]]:
+    def _recorded_bytes(self, sha: str | None) -> bytes | None:
+        try:
+            return self._blob(sha)
+        except ChangeJournalError:
+            return None
+
+    def _snapshot(self, before: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+        """Every file as it is now. Next to ``before``, files that are still the same may come without bytes."""
         if not self.execution_root.is_dir():
             raise ChangeJournalError("the execution workspace no longer exists")
-        result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"), capture_output=True, check=False)
+        result = subprocess.run(git_command(self.execution_root, "ls-files", "--cached", "--others", "--exclude-standard",
+                                            *(f"--exclude={name}/" for name in _INSTALLED_FOLDERS), "-z"), capture_output=True, check=False)
         if result.returncode == 0:
-            paths = set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0")))
+            paths = _without_marked_folders(set(filter(None, result.stdout.decode("utf-8", errors="surrogateescape").split("\0"))))
         else:
             paths = set()
             for directory, folders, files in os.walk(self.execution_root, followlinks=False):
-                folders[:] = [name for name in folders if name not in {".git", ".wright", "node_modules", ".venv"} and not (Path(directory) / name).is_symlink()]
+                folders[:] = [name for name in folders if name not in _INSTALLED_FOLDERS | {".git", ".wright"}
+                              and not any((Path(directory) / name / mark).exists() for mark in _FOLDER_MARKS)
+                              and not (Path(directory) / name).is_symlink()]
                 paths.update((Path(directory) / name).relative_to(self.execution_root).as_posix() for name in files)
         state = self._load()
         paths.update(state.get("baseline", {}))
         paths.update(state.get("heads", {}))
         head = self._git_head()
-        return {path: {**self._read_path(path), "head_commit": head} for path in sorted(paths)}
+        found = known_files.scan(self.execution_root, sorted(paths), self._read_path, before=before)
+        return {path: {**info, "head_commit": head} for path, info in found.items()}
 
     def _read_path(self, path: str) -> dict[str, Any]:
         try:
@@ -450,11 +667,23 @@ class SessionChangeJournal:
         except ChangeJournalError as exc:
             return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
         try:
-            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            # Without O_BINARY, Windows drops carriage returns and stops at
+            # Ctrl-Z; undo would then write back a different file.
+            descriptor = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                                 | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
         except FileNotFoundError:
             return {"exists": False, "sha256": None, "bytes": None, "missing": True}
         except OSError as exc:
             return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
+        try:
+            return self._read_open(descriptor)
+        except OSError as exc:
+            # Windows opens a file whose contents another program has locked,
+            # and refuses only the read. One such file must not stop a command.
+            return {"exists": True, "sha256": None, "bytes": None, "unsupported": str(exc)}
+
+    @staticmethod
+    def _read_open(descriptor: int) -> dict[str, Any]:
         with os.fdopen(descriptor, "rb") as handle:
             metadata = os.fstat(handle.fileno())
             if not stat.S_ISREG(metadata.st_mode):
@@ -576,13 +805,13 @@ class SessionChangeJournal:
         result = subprocess.run(git_command(self.execution_root, "rev-parse", "--verify", "HEAD"), capture_output=True, check=False)
         return result.stdout.decode().strip() if result.returncode == 0 else ""
 
-    def _committed(self, path: str, raw: dict[str, Any], info: dict[str, Any]) -> bool:
+    def _committed(self, path: str, raw: dict[str, Any], info: dict[str, Any], head: str) -> bool:
         if info.get("sha256") != raw.get("after_sha256") or bool(info.get("exists")) != raw.get("after_exists", raw.get("after_sha256") is not None):
             return False
-        head = self._git_head()
         if not head or head == raw.get("recorded_head"):
             return False
-        if raw.get("after_mode") is not None and raw.get("after_sha256") is not None:
+        # Windows has no executable bit, so Git keeps the one it has recorded.
+        if os.name != "nt" and raw.get("after_mode") is not None and raw.get("after_sha256") is not None:
             tree = subprocess.run(git_command(self.execution_root, "ls-tree", "HEAD", "--", path), capture_output=True, check=False)
             expected_mode = b"100755" if raw["after_mode"] & 0o111 else b"100644"
             if not tree.stdout.startswith(expected_mode + b" "):
@@ -590,17 +819,26 @@ class SessionChangeJournal:
         # Revision object paths are repository-relative unless prefixed ./.
         # Pathspec-based commands above already honor the execution cwd.
         result = subprocess.run(git_command(self.execution_root, "show", f"HEAD:./{path}"), capture_output=True, check=False)
-        if raw.get("after_sha256") is None:
-            return result.returncode != 0
-        return result.returncode == 0 and _sha(result.stdout) == raw.get("after_sha256")
+        if raw.get("after_sha256") is None or result.returncode != 0:
+            return raw.get("after_sha256") is None and result.returncode != 0
+        return _sha(result.stdout) == raw["after_sha256"] or self._stored_as(path, raw["after_sha256"], result.stdout)
 
-    def _crosses_commit(self, path: str, raw: dict[str, Any]) -> bool:
+    def _stored_as(self, path: str, sha: str, committed: bytes) -> bool:
+        """Whether Git turns the task's bytes into ``committed``, as when it converts line endings."""
+        try:
+            data = self._blob(sha)
+        except ChangeJournalError:  # binary and large files are not kept, nor converted
+            return False
+        ids = [subprocess.run(git_command(self.execution_root, "hash-object", "--stdin", *option), input=content, capture_output=True, check=False)
+               for content, option in ((data, ("--path", path)), (committed, ()))]
+        return all(item.returncode == 0 for item in ids) and ids[0].stdout == ids[1].stdout
+
+    def _crosses_commit(self, path: str, raw: dict[str, Any], current: str) -> bool:
         """A partial/index commit may contain an earlier task write, not the
         latest after snapshot. It still makes the cumulative undo historical.
         Unrelated commits with no change to this path do not block undo.
         """
         base = raw.get("commit_base", raw.get("recorded_head"))
-        current = self._git_head()
         if not current or base is None or base == current:
             return False
         if not base:
@@ -637,8 +875,8 @@ class SessionChangeJournal:
         descriptor, temporary = tempfile.mkstemp(prefix=".journal-", dir=self.directory)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(state, handle, ensure_ascii=True, indent=2)
-                handle.write("\n")
+                # Not indented, and not json.dump: both use Python's slow encoder.
+                handle.write(json.dumps(state, ensure_ascii=True) + "\n")
             os.replace(temporary, target)
         finally:
             if os.path.exists(temporary):
@@ -658,6 +896,42 @@ def _relative_parts(value: str) -> tuple[str, ...]:
 
 def _file_token(info: dict[str, Any]) -> tuple[Any, ...]:
     return (bool(info.get("exists", not info.get("missing", False))), info.get("sha256"), info.get("mode"), info.get("unsupported"))
+
+
+def _call_token(call: dict[str, Any], side: str) -> tuple[Any, ...]:
+    """The ``_file_token`` of a file just before or after one recorded call."""
+    if not call.get(f"{side}_exists"):
+        return (False, None, None, None)
+    return (True, call.get(f"{side}_sha256"), call.get(f"{side}_mode"), None)
+
+
+def _block_half_renames(rows: list[dict[str, Any]]) -> None:
+    """A rename is taken back at both paths or at neither, along a whole chain of renames."""
+    pairs = [
+        (source, target)
+        for source in rows
+        for call in source["tail"]
+        if not call.get("after_exists", True) and call.get("before_sha256")
+        for target in rows
+        if any(
+            other.get("call_id") == call.get("call_id") and not other.get("before_exists", True)
+            and other.get("after_sha256") == call["before_sha256"]
+            for other in target["tail"]
+        )
+    ]
+    # Each pass can block a path that belongs to another pair.
+    while half := [pair for pair in pairs if (pair[0]["action"] == "blocked") != (pair[1]["action"] == "blocked")]:
+        for row in (row for pair in half for row in pair):
+            row["reason"] = row["reason"] or "The other path of this rename cannot be restored."
+            row["action"] = "blocked"
+
+
+def _back_as_it_was(raw: dict[str, Any]) -> bool:
+    """The task changed the file and later changed it back, so there is nothing to review or undo."""
+    return (
+        raw.get("before_sha256") == raw.get("after_sha256") and raw.get("before_mode") == raw.get("after_mode")
+        and not raw.get("uncertain") and not raw.get("ownership_conflict")
+    )
 
 
 def _annotate_renames(changes: list[dict[str, Any]]) -> None:
