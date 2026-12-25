@@ -122,7 +122,7 @@ function ReadOnlyCommandsRow({ permissions }: { permissions: PermissionDefaultsS
 }
 
 const MODE_ICONS: Record<string, IconName> = {
-  default: "shield", acceptEdits: "zap", auto: "eye", plan: "compass", bypass: "shieldCheck",
+  default: "shield", acceptEdits: "edit", auto: "eye", plan: "compass", bypass: "shieldCheck",
 };
 
 const effectIcon = (effect: string): IconName => {

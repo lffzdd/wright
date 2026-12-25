@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, PencilSimple, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -63,7 +63,7 @@ const MODE_ICONS = {
 } as const;
 const PERM_ICONS = {
   default: <Shield size={15} />,
-  acceptEdits: <Lightning size={15} />,
+  acceptEdits: <PencilSimple size={15} />,
   auto: <ShieldCheck size={15} />,
   bypass: <Warning size={15} />,
   plan: <Compass size={15} />,
