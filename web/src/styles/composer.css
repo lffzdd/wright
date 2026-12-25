@@ -82,6 +82,8 @@
 button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var(--border-strong); color: var(--text-primary); }
 .env-pill.static { background: transparent; border-color: transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
 .env-pill.warn, .env-pill.warn svg { color: var(--warning); }
+/* The line above already names the project, and on a phone the choices need the row. */
+@media (max-width: 600px) { .env-pill.static { display: none; } }
 .env-pill-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .environment-warning { max-width: 520px; text-align: center; color: var(--warning); }
 .queue-item { border: 1px dashed var(--border-strong); border-radius: 10px; padding: 6px 8px 6px 12px; font-size: var(--text-sm); color: var(--text-secondary); }
