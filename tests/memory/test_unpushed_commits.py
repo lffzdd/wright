@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 
 import pytest
 
@@ -72,11 +73,13 @@ def test_what_only_the_merge_commit_adds_is_read(repo):
 
 @pytest.mark.parametrize("committed", [True, False])
 def test_file_names_are_read_as_they_are(repo, committed):
-    git(repo, "mv", "old.py", "给小美的\t游戏.py")
+    # Git quotes a tab even where it leaves other letters alone; Windows allows none in a name.
+    name = "给小美的游戏.py" if sys.platform == "win32" else "给小美的\t游戏.py"
+    git(repo, "mv", "old.py", name)
     if committed:
         git(repo, "commit", "-qm", "Rename")
     found = read_unpushed(repo, Push(uncommitted=not committed)).files
-    assert "给小美的\t游戏.py" in found and "old.py" not in found
+    assert name in found and "old.py" not in found
 
 
 def test_an_added_line_that_looks_like_a_header_is_read(repo):
