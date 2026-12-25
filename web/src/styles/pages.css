@@ -184,6 +184,15 @@
 @media (max-width: 640px) {
   .welcome-starters { grid-template-columns: minmax(0, 1fr); } }
 
+/* ── .welcome-connect ── */
+.welcome-connect {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; width: 100%; max-width: 640px;
+  margin-bottom: 14px; padding: 18px 20px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-card);
+}
+.welcome-connect > div { flex: 1 1 280px; min-width: 0; text-align: left; }
+.welcome-connect b { color: var(--text-primary); font-size: var(--text-md); font-weight: 600; }
+.welcome-pane .welcome-connect p { margin: 4px 0 0; text-align: left; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+
 /* ── .welcome-starter ── */
 .welcome-starter {
   display: grid; align-content: start; gap: 3px; padding: 14px 14px 13px; text-align: left; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);

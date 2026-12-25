@@ -1,5 +1,5 @@
 import { BookOpen, Bug, Compass, Lightning } from "@phosphor-icons/react";
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { Composer, ComposerHints, EnvironmentChoice } from "../composer/Composer";
 import { ProjectHooksApproval } from "../composer/HooksApproval";
@@ -15,6 +15,15 @@ const STARTERS = [
 ] as const;
 
 type ComposerProps = ComponentProps<typeof Composer>;
+
+/** Stands in for the starters while there is no model that could answer them. */
+function ConnectModel({ onConnect }: { onConnect?: () => void }) {
+  const tr = useT();
+  return <section className="welcome-connect" aria-label={tr("web.connect_model_title")}>
+    <div><b>{tr("web.connect_model_title")}</b><p>{tr("web.connect_model_help")}</p></div>
+    <button type="button" className="button primary" onClick={onConnect}>{tr("web.connect_model")}</button>
+  </section>;
+}
 
 /** The new-session screen: starters, where the work runs, and the first prompt. Nothing is created until it is sent. */
 export function WelcomePane({
@@ -33,6 +42,15 @@ export function WelcomePane({
     | "interactionMode" | "permissionMode" | "onPolicy" | "submit">;
 }) {
   const tr = useT();
+  const chosen = composer.currentModel;
+  // The complaint about a missing model is over once there is one.
+  const before = useRef(chosen);
+  useEffect(() => {
+    if (chosen && !before.current) {
+      updateDraft(draftKey, (current) => current.phase === "rejected" ? { ...current, phase: "idle", reason: "" } : current);
+    }
+    before.current = chosen;
+  }, [chosen, draftKey, updateDraft]);
   const applyStarter = (key: (typeof STARTERS)[number][0]) =>
     updateDraft(draftKey, (current) => ({ ...current, prompt: tr(`web.starter.${key}.prompt`) }));
   return <>
@@ -46,13 +64,15 @@ export function WelcomePane({
             <span className="welcome-mark logo" aria-hidden="true"><LogoMark size={24} /></span>
             <h1 className="welcome-title">{tr("web.welcome_today")}</h1>
             <p className="hint">{tr("web.welcome_help", { name: projectName })}</p>
-            <div className="welcome-starters sugs">
-              {STARTERS.map(([key, StarterIcon]) => <button type="button" key={key} className="welcome-starter sug"
-                onClick={() => applyStarter(key)}>
-                <b><StarterIcon className="ic" size={15} aria-hidden="true" />{tr(`web.starter.${key}.title`)}</b>
-                <span>{tr(`web.starter.${key}.help`)}</span>
-              </button>)}
-            </div>
+            {composer.modelOverview && !chosen && !composer.models?.length
+              ? <ConnectModel onConnect={composer.onManageModels} />
+              : <div className="welcome-starters sugs">
+                {STARTERS.map(([key, StarterIcon]) => <button type="button" key={key} className="welcome-starter sug"
+                  onClick={() => applyStarter(key)}>
+                  <b><StarterIcon className="ic" size={15} aria-hidden="true" />{tr(`web.starter.${key}.title`)}</b>
+                  <span>{tr(`web.starter.${key}.help`)}</span>
+                </button>)}
+              </div>}
             <EnvironmentChoice sessionId={draftKey} draft={draft} updateDraft={updateDraft}
               git={git} workLabel={workLabel} />
           </div>
