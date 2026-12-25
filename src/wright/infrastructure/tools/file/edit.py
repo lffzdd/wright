@@ -194,7 +194,7 @@ def edit_file(
         with _path_lock(safe_path):
             runtime.raise_if_cancelled()
             if (now := _backend(runtime).metadata(safe_path)).kind != "file":
-                return _not_a("file", safe_path, now)
+                return _not_a("file", safe_path, now, runtime)
             # Text that is found exactly is proof enough of knowing it, from a search for instance.
             view = _remembered_file_view(runtime, safe_path)
             content, encoding = _read_text(safe_path, runtime)
@@ -235,7 +235,7 @@ def _proposed_change(
     if isinstance(planned, str):
         return ToolResult.fail(planned)
     if now.kind != "file":
-        return _not_a("file", path, now)
+        return _not_a("file", path, now, runtime)
     view = _remembered_file_view(runtime, path)
     if view is not None and view.is_complete and view.untouched(now):
         outcome = _apply_edits(

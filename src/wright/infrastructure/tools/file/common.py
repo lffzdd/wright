@@ -51,10 +51,11 @@ def _path_lock(path: ExecutionPath) -> threading.RLock:
 
 
 def _not_a(
-    wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata, data: Any = None
+    wanted: Literal["file", "directory", "file or directory"], path: ExecutionPath, now: FileMetadata, runtime: ToolRuntime,
+    data: Any = None,
 ) -> ToolResult:
-    """Why a path cannot be used. It is written in full, so a wrong starting folder shows."""
-    params = {"path": path.value}
+    """Why a path cannot be used. The model reads it in full, so a wrong starting folder shows."""
+    params = {"path": _shown_path(path, runtime)}
     if now.kind == "missing":
         return ToolResult.fail(
             f"Not a {wanted}: {path.value} does not exist.", data=data, code="error.path_missing", params=params,
@@ -63,6 +64,12 @@ def _not_a(
         "directory": ("directory", "error.path_is_folder"), "file": ("file", "error.path_is_file"),
     }.get(now.kind, ("special file", "error.path_is_special"))
     return ToolResult.fail(f"Not a {wanted}: {path.value} is a {kind}.", data=data, code=code, params=params)
+
+
+def _shown_path(path: ExecutionPath, runtime: ToolRuntime) -> str:
+    """A path as a person reads it: short inside the project, in full elsewhere and for the project itself."""
+    name = runtime.path_name(path) if runtime.path_name is not None else "."
+    return path.value if name == "." else name
 
 
 def _relative_file(path: ExecutionPath, runtime: ToolRuntime) -> str:

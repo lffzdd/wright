@@ -69,7 +69,7 @@ def list_directory(
         safe_directory = _safe_path(directory, runtime)
         directory_meta = backend.metadata(safe_directory)
         if directory_meta.kind != "directory":
-            return _not_a("directory", safe_directory, directory_meta, data={"entries": []})
+            return _not_a("directory", safe_directory, directory_meta, runtime, data={"entries": []})
         max_entries = max(1, min(int(max_entries), 2_000))
         skips = SearchSkips()
         listing = backend.glob(
@@ -140,7 +140,7 @@ def glob_files(
         backend = _backend(runtime)
         root = _safe_path(directory, runtime)
         if (now := backend.metadata(root)).kind != "directory":
-            return _not_a("directory", root, now, data={"matches": []})
+            return _not_a("directory", root, now, runtime, data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         skips = SearchSkips()
         search = backend.glob(
@@ -197,7 +197,7 @@ def grep_files(
             return ToolResult.fail("pattern cannot be empty", data={"matches": []})
         target = _safe_path(path, runtime)
         if (now := _backend(runtime).metadata(target)).kind == "missing":
-            return _not_a("file or directory", target, now, data={"matches": []})
+            return _not_a("file or directory", target, now, runtime, data={"matches": []})
         max_results = max(1, min(int(max_results), 2_000))
         context = 0 if files_only else max(0, min(int(context), MAX_CONTEXT))
         room = result_room(runtime, MAX_GREP_CHARS)

@@ -10,6 +10,7 @@ from wright.application.tool_execution.tool_search import unavailable_tool_resul
 from wright.application.tool_execution.validation import validate_model_call
 from wright.common.errors import error_display
 from wright.domain.gateway.execution import ExecutionPath
+from wright.domain.gateway.runtime_types import FileMetadata
 from wright.domain.model.session import Session
 from wright.domain.policy.permission.types import (
     InvocationGrant,
@@ -25,6 +26,7 @@ from wright.infrastructure.tools.file import (
     read_file,
     write_file,
 )
+from wright.infrastructure.tools.file.common import _not_a, _safe_path
 from wright.infrastructure.tools.web_fetch import clear_web_fetch_cache, web_fetch
 from wright.interfaces.i18n import error_text, set_locale, tool_error_text
 
@@ -49,10 +51,11 @@ def shown(result):
 
 def test_a_path_that_cannot_be_used_says_why(runtime, tmp_path):
     missing = read_file("gone.txt", runtime=runtime)
-    path = missing.display["error"]["params"]["path"]
-    assert missing.err == f"Not a file: {path} does not exist." and path.endswith("gone.txt")
-    assert shown(missing) == f"{path} 不存在。"
-    assert shown(read_file(".", runtime=runtime)).endswith("是文件夹，不是文件。")
+    assert missing.err == f"Not a file: {(tmp_path / 'gone.txt').resolve()} does not exist."
+    assert shown(missing) == "gone.txt 不存在。"
+    outside = _safe_path(".", runtime).parent
+    assert shown(_not_a("file", outside, FileMetadata("missing"), runtime)) == f"{outside} 不存在。"
+    assert shown(read_file(".", runtime=runtime)) == f"{tmp_path.resolve()} 是文件夹，不是文件。"
     assert shown(list_directory("a.txt", runtime=runtime)).endswith("a.txt 是文件，不是文件夹。")
 
 

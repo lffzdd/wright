@@ -141,6 +141,11 @@ def test_nobody_is_asked_about_an_edit_that_would_fail(asked, calls, reason):
     assert not asked.result.ok and reason in asked.result.err
 
 
+def test_a_refused_edit_names_the_file_as_the_project_does(asked):
+    asked(("edit", {"file": "gone.txt", "old_text": "a", "new_text": "x"}))
+    assert asked.result.display["error"] == {"code": "error.path_missing", "params": {"path": "gone.txt"}}
+
+
 def test_a_file_that_changed_since_is_not_judged_by_its_old_text(asked, tmp_path):
     asked(READ)
     (tmp_path / "a.txt").write_text("something else, and longer\n" * 40, encoding="utf-8")

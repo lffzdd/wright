@@ -338,6 +338,7 @@ class ToolDispatchService:
             tool_call_id=tool_call.id,
             capabilities=self.capabilities.restricted(tool.required_capabilities),
             access_scope=scope,
+            path_name=self._execution_backend.display_path if self._execution_backend is not None else None,
             cancellation_check=lambda: local_cancel.is_set()
             or bool(self.cancellation_check and self.cancellation_check()),
             message_check=self.message_check,

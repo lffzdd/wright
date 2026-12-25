@@ -157,7 +157,7 @@ def read_file(
         safe_path = _safe_path(file, runtime)
 
         if (now := _backend(runtime).metadata(safe_path)).kind != "file":
-            return _not_a("file", safe_path, now, data={"content": ""})
+            return _not_a("file", safe_path, now, runtime, data={"content": ""})
 
         whole_lines = max_chars is None  # a limit the model set is kept to the character
         usual = DEFAULT_READ_CHARS if end_line is None else RANGE_READ_CHARS

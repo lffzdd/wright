@@ -59,6 +59,8 @@ class ToolRuntime:
     last_request: LastRequest | None = None
     # The session's successful calls on one file, oldest first; they outlive ``scratch``.
     earlier_file_calls: Callable[[ExecutionPath], list[ToolExecutionRecord]] | None = None
+    # How a person reads a path. Only a name: it also works before the call is approved, and grants nothing.
+    path_name: Callable[[ExecutionPath], str] | None = None
     allow_background_tasks: bool = True
     # Optional session change journal. Infrastructure calls it; it does not
     # import the application package.
