@@ -18,16 +18,25 @@ import { WakeDivider } from "./WakeDivider";
 
 const NO_ITEMS: TimelineItem[] = [];
 
+/** What Wright is doing about a problem: said while it does it, and over with the next notice or a failed turn. */
+const PASSING = new Set(["notice.model_retry", "notice.context_overflow", "notice.compacting"]);
+
+function stillPassing(state: ViewState): boolean {
+  if (state.active_turn || state.session.execution === "running") return true;
+  return state.timeline?.at(-1)?.kind !== "status";
+}
+
 /** Keeps a compaction notice only if no later one replaced it, and the last five notices. */
-const visibleNotices = (notices: ViewState["notices"]) => notices
+const visibleNotices = (notices: ViewState["notices"], passing: boolean) => notices
+  .filter((notice, index, all) => !PASSING.has(notice.code ?? "") || (passing && index === all.length - 1))
   .filter((notice, index, all) => notice.code !== "notice.context_compact"
     || !all.slice(index + 1).some((item) => item.code === notice.code))
   .slice(-5);
 
 /** Notices that say the same one after another, as one line with how often it was said. */
-function NoticeList({ notices }: { notices: ViewState["notices"] }) {
+function NoticeList({ state }: { state: ViewState }) {
   const lines: { id: string; text: string; count: number }[] = [];
-  for (const notice of visibleNotices(notices)) {
+  for (const notice of visibleNotices(state.notices, stillPassing(state))) {
     const text = present(notice.code, notice.params, notice.text);
     const last = lines.at(-1);
     if (last?.text === text) last.count += 1;
@@ -220,6 +229,6 @@ export const Transcript = memo(function Transcript({
       ) })}
     </p>}
     <UnplacedSubagents placed={spawnCallIds([...segments, ...liveSegments])} />
-    <NoticeList notices={state.notices} />
+    <NoticeList state={state} />
   </LatestPlanContext.Provider>;
 });

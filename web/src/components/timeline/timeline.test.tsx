@@ -966,3 +966,19 @@ it("says once that Wright's exit cut the turn off, and offers to go on", () => {
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(suggest).toHaveBeenCalledWith("Continue");
 });
+
+it("shows only the latest retry while it waits, and none once the turn has failed", () => {
+  const retry = (attempt: number) => ({ code: "notice.model_retry", text: `Retry ${attempt}`,
+    params: { detail: "HTTP 500", seconds: "2", attempt: String(attempt), attempts: "5" } });
+  let state = emit(fresh(), "turn.started", { prompt: "Go" });
+  state = emit(state, "system.notice", retry(2));
+  state = emit(state, "system.notice", retry(3));
+  const { container, rerender } = render(transcript(state));
+  const lines = () => [...container.querySelectorAll(".system-notice")].map((line) => line.textContent);
+  expect(lines()).toHaveLength(1);
+  expect(lines()[0]).toContain("attempt 3 of 5");
+  const failed: ViewState = { ...state, active_turn: null, session: { ...state.session, execution: "idle", status: "idle" },
+    timeline: [...state.timeline!, { id: "s1", kind: "status", status: "failed", text: "no luck", turn_id: "turn-1", order: 9 }] };
+  rerender(transcript(failed));
+  expect(lines()).toEqual([]);
+});
