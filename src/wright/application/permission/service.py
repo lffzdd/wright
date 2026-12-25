@@ -298,14 +298,17 @@ class PermissionService:
         )
 
     def _temporary(self, session, protected) -> tuple[Path, ...]:
-        apart = (session.workspace_dir, session.project_root or session.workspace_dir, *map(Path, protected))
-        return self.temporary_roots(session.authorization.conversation_id(), tuple(map(Path, apart)))
+        """``protected`` as the repository gives them, without links."""
+        own = {Path(session.workspace_dir), Path(session.project_root or session.workspace_dir)}
+        return self.temporary_roots(session.authorization.conversation_id(), (*(path.resolve() for path in own), *map(Path, protected)))
 
     def _token(self, session):
         nodes = session.authorization.lineage()
         states = tuple(item.snapshot() for item in nodes)
-        return (self._repository.revision_token(tuple(item.session_id for item in nodes if not item.is_overlay)), states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
-                self._temporary(session, self._repository.protected_paths()), self._extensions())
+        protected = self._repository.protected_paths()
+        revision = self._repository.revision_token(tuple(item.session_id for item in nodes if not item.is_overlay), protected)
+        return (revision, states, str(session.workspace_dir), str(session.project_root), session.execution_mode,
+                self._temporary(session, protected), self._extensions())
 
     def validate(self, session, version: str) -> None:
         if self.snapshot(session).version != version:

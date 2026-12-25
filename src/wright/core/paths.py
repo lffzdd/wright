@@ -13,12 +13,23 @@ from pathlib import Path
 
 from .true_paths import resolved
 
+# Every permission check asks for it many times, and finding a true path looks at each folder above it.
+_homes: dict[str, Path] = {}
+
 
 def wright_home() -> Path:
-    override = os.environ.get("WRIGHT_HOME", "").strip()
-    if override:
-        return resolved(override)
-    return resolved(Path.home() / ".wright")
+    named = os.path.expanduser(os.environ.get("WRIGHT_HOME", "").strip() or os.path.join("~", ".wright"))
+    known = _homes.get(named)
+    try:
+        if known is not None and os.path.samestat(os.stat(named), os.stat(known)):
+            return known
+    except OSError:
+        pass
+    home = resolved(named)
+    # A relative one follows the working directory, and one that does not exist yet may become a link.
+    if os.path.isabs(named) and home.is_dir():
+        _homes[named] = home
+    return home
 
 
 def user_instructions_path() -> Path:

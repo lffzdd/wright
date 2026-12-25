@@ -346,6 +346,7 @@ class TemporaryRoots:
         self._pruned = False
 
     def __call__(self, session_id: str, apart: tuple[Path, ...]) -> tuple[Path, ...]:
+        """``apart`` are paths without links."""
         try:
             own = session_temp(session_id)
         except OSError:
@@ -357,7 +358,7 @@ class TemporaryRoots:
         shared = shared_temp() if self._shared_allowed() else None
         # A project in /tmp keeps its neighbours out of reach, and nothing Wright
         # itself relies on may sit in a folder that commands can change.
-        if shared is None or any(path.resolve().is_relative_to(shared) for path in (own, *apart)):
+        if shared is None or any(path.is_relative_to(shared) for path in (own.resolve(), *apart)):
             return (own,)
         return own, shared
 

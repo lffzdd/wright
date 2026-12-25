@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -179,7 +180,20 @@ def protected_permission_paths(project: Path | None = None) -> tuple[Path, ...]:
              home / "model-usage.sqlite3-journal", home / "run", home / "chatgpt"]
     if project is not None:
         paths.append(project_permission_settings_path(project))
-    return tuple(dict.fromkeys(path.resolve() for path in paths))
+    return tuple(dict.fromkeys(_without_links(path, home) for path in paths))
+
+
+def _without_links(path: Path, home: Path) -> Path:
+    """``path.resolve()``. ``home`` has no links, so directly in it only the last part can be one."""
+    if path.parent == home:
+        try:
+            if not stat.S_ISLNK(os.lstat(path).st_mode):
+                return path
+        except FileNotFoundError:
+            return path
+        except OSError:
+            pass
+    return path.resolve()
 
 
 class FilePermissionRepository:
@@ -246,7 +260,7 @@ class FilePermissionRepository:
     def protected_paths(self) -> tuple[str, ...]:
         return tuple(str(path) for path in protected_permission_paths(self.project))
 
-    def revision_token(self, identities: tuple[str, ...]):
+    def revision_token(self, identities: tuple[str, ...], protected: tuple[str, ...]):
         project = (self.project_path,) if self.project_path is not None else ()
         paths = (default_settings_path(), _user_path(), _packaged_path(), *project, *(self._session_path(identity) for identity in identities))
         def stamp(path):
@@ -255,7 +269,7 @@ class FilePermissionRepository:
                 return (str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
             except FileNotFoundError:
                 return (str(path), None)
-        return (tuple(stamp(path) for path in paths), tuple(str(p) for p in protected_permission_paths(self.project)))
+        return (tuple(stamp(path) for path in paths), protected)
 
     def _session_path(self, identity: str) -> Path:
         if self.project_path is None:
