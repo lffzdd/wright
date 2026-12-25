@@ -22,19 +22,24 @@ export function OverviewPanel({ state, live, rows, subagentId, onOpenSubagent, o
   /** Adds text to the composer. */
   onAsk?: (text: string) => void;
 }) {
-  const { calls, onFix } = useAgentCalls(state, onAsk);
+  const { calls: allCalls, onFix } = useAgentCalls(state, onAsk);
   const index = subagentIndex(state.agents, state.subagents, state.pending_interactions);
   const agents = [...index.values()].reverse();
   const show = (target: MessageTarget | undefined) => (onShow && target ? () => onShow(target) : undefined);
   const background = live || state.session.active !== false
     ? (state.background_tasks ?? []).filter((task) => task.kind === "command") : [];
+  // One still running has its own card, with its address and Stop; the list below is for the rest.
+  const runningIds = new Set(background.map((task) => task.id));
+  const calls = allCalls.filter((call) => !call.backgroundId || !runningIds.has(call.backgroundId));
+  const startedBy = (taskId: string) => allCalls.find((call) => call.backgroundId === taskId);
   // Kept here, so coming back from a subagent's details finds the list where it was.
   const agentScroll = useRef(0);
   return <SubagentPanel state={state} taskId={subagentId} onOpen={onOpenSubagent}
     onShow={onShow && ((callId, agentTaskId) => onShow({ callId, agentTaskId }))}>
     <TaskOverview state={state} live={live} rows={rows} onTab={onTab}
       activity={agents.length + calls.length + background.length > 0 && <>
-        {background.length > 0 && <BackgroundCommands sessionId={state.session.session_id} tasks={background} />}
+        {background.length > 0 && <BackgroundCommands sessionId={state.session.session_id} tasks={background}
+          locate={(task) => { const call = startedBy(task.id); return show(call && { callId: call.callId }); }} />}
         {agents.length > 0 && <SubagentActivity agents={agents} scroll={agentScroll} onOpen={onOpenSubagent}
           locate={(agent) => show(subagentCard(index, agent))} />}
         {calls.length > 0 && <CommandActivity calls={calls} onFix={onFix}

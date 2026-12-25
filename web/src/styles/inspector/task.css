@@ -161,8 +161,9 @@
   flex: none; color: var(--tone); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
 }
 .activity-item[data-tone="running"] .activity-status { color: var(--text-muted); }
-.inspector-body .activity-locate { flex: none; width: 26px; height: 26px; margin-right: 4px; color: var(--text-muted); }
-.inspector-body .activity-locate:hover { color: var(--accent); }
+.inspector-body :is(.activity-locate, .background-locate) { flex: none; width: 26px; height: 26px; margin-right: 4px; color: var(--text-muted); }
+.background-item > .background-locate { margin: 0 -4px; }
+.inspector-body :is(.activity-locate, .background-locate):hover { color: var(--accent); }
 /* With a pointer to hover, the button takes the figure's place; on touch both stay. */
 @media (hover: hover) {
   .activity-locate { position: absolute; right: 0; opacity: 0; }

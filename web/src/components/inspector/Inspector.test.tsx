@@ -527,6 +527,20 @@ describe("Inspector overview activity", () => {
     expect(list().scrollTop).toBe(120);
   });
 
+  it("lists a command that still runs in the background once, with the way to its call", () => {
+    const state = view();
+    const server = { ...shell(3, 0), result: { data: { command_id: "cmd_1", output: "" } } };
+    const over = { ...shell(4, 0), result: { data: { command_id: "cmd_2", output: "" } } };
+    state.timeline = [shell(1, 0), server, over] as unknown as ViewState["timeline"];
+    state.background_tasks = [{ number: 1, kind: "command", id: "cmd_1", name: "step 3", started_at: null, ports: [] }];
+    const showMessage = vi.fn();
+    render(<Inspector state={state} sessionId="a" open close={() => undefined} showMessage={showMessage} />);
+    expect(names("Shell commands")).toEqual(["step 4", "step 1"]);
+    const running = screen.getByRole("region", { name: "Running in the background" });
+    fireEvent.click(within(running).getByRole("button", { name: "Show in conversation" }));
+    expect(showMessage).toHaveBeenCalledWith({ callId: "call-3" });
+  });
+
   it("shows the agent's commands, and opens one in place with its output, its place in the chat and the fix", () => {
     const state = view();
     state.timeline = [shell(1, 0), shell(2, 3)] as unknown as ViewState["timeline"];
