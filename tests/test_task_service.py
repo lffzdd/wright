@@ -142,11 +142,11 @@ def test_agent_and_shell_completion_share_runtime_event_shape(tmp_path):
         notify_background_done=notifications.put,
     )
     launched = execute_command(
-        "echo done",
+        "sleep 0.6; echo done",
         run_in_background=True,
         runtime=runtime,
     )
-    shell_id = notifications.get(timeout=2)
+    shell_id = notifications.get(timeout=5)
 
     agent_event = agent_completion_notice(session.control_plane, agent_record.id)
     shell_event = runtime.capabilities.commands.notice(shell_id)

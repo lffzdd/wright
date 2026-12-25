@@ -64,7 +64,7 @@ def test_command_tools_follow_background_and_timeout_handoff(tmp_path):
     session = _session(tmp_path)
     executor = _executor(session)
     launched = _call(
-        executor, "shell", command="echo handed-off", run_in_background=True
+        executor, "shell", command="echo handed-off; sleep 0.6", run_in_background=True
     )
     assert launched.ok
     command_id = launched.data["command_id"]

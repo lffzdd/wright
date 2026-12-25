@@ -90,13 +90,17 @@ def project_timeline(
                 items.append(item)
             text = _text(message)
             if text:
-                items.append({
+                item = {
                     "id": record_id,
                     "kind": "text",
                     "role": "assistant",
                     "text": text,
                     "order": index,
-                })
+                }
+                if getattr(next(iter(records[index + 1:index + 2]), None), "source", "") == "runtime_event":
+                    # Wright woke the agent after this answer, so what follows is not its work.
+                    item["answer"] = True
+                items.append(item)
             for call in message.get("tool_calls") or []:
                 if not isinstance(call, dict):
                     continue

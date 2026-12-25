@@ -155,3 +155,38 @@ def test_the_ports_of_a_process_group_are_found():
         server.kill()
         server.wait()
         server.stdout.close()
+
+
+def _launch(commands, script, notices):
+    commands._notify = notices.append
+    execution = SimpleNamespace(
+        grant=SimpleNamespace(listen_ports=()), cwd=lambda: ".", display_path=str,
+        start_shell=lambda _command, **_options: script,
+    )
+    return commands.execute(
+        command="serve", timeout=5, run_in_background=True, execution=execution, allow_background=True,
+        emit_output=None, is_cancelled=lambda: False, root_turn_id="", run_id="", access_scope=None, set_cwd=None,
+    )
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_a_background_command_that_ends_at_once_is_not_said_to_run(commands, returncode):
+    notices, ended = [], Process()
+    ended.returncode = returncode
+    outcome = _launch(commands, ended, notices)
+    assert outcome.ok is (returncode == 0)
+    assert outcome.data["returncode"] == returncode and outcome.data["terminal"] is True
+    assert "already ended" in outcome.data["message"] and "is running" not in outcome.data["message"]
+    # The model just read it, so nothing wakes it for this later.
+    assert notices == []
+
+
+def test_the_end_of_a_background_command_is_announced_once_it_ran(commands):
+    notices, process = [], Process()
+    outcome = _launch(commands, process, notices)
+    assert outcome.ok and "is running in the background" in outcome.data["message"] and notices == []
+    process.returncode = 1
+    deadline = time.monotonic() + 3
+    while not notices and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert notices == [outcome.data["command_id"]]

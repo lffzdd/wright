@@ -247,6 +247,8 @@ export type TimelineItem = {
   turn_id?: string;
   /** A user message sent while its turn was already running. */
   interjection?: boolean;
+  /** A reply that ended its run, though a notice to the agent made it go on. */
+  answer?: boolean;
   attachments?: Attachment[];
   output?: string;
   kind: "text" | "reasoning" | "tool" | "shell" | "edit" | "approval" | "status" | "compaction" | "command";

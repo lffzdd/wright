@@ -108,6 +108,17 @@ describe("latestPlanCall", () => {
 });
 
 describe("narrationIds", () => {
+  it("keeps an answer in view when a notice made the agent go on", () => {
+    const items = [
+      item("a", "text", { role: "assistant", text: "Looking." }),
+      item("t1", "shell", { name: "shell", call_id: "t1" }),
+      item("b", "text", { role: "assistant", text: "Done.", answer: true }),
+      item("t2", "shell", { name: "shell_output", call_id: "t2" }),
+      item("c", "text", { role: "assistant", text: "That was the old server." }),
+    ];
+    expect([...narrationIds(items, items.map(() => "t"))]).toEqual(["a"]);
+  });
+
   it("marks text with a step after it in the same turn, and live text while live steps follow", () => {
     const items = [
       item("u", "text", { role: "user", turn_id: "t1" }),

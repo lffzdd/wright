@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 
@@ -60,6 +60,8 @@ class CommandCancelled(RuntimeError):
 # Asking the system what a command listens on starts a program.
 _SERVES_CHECK_SECONDS = 1.0
 _NO_PORT_CHECK_SECONDS = 0.2
+# A command sent to the background that has a typo ends within this.
+_FAILS_AT_ONCE_SECONDS = 0.3
 
 
 @dataclass
@@ -201,11 +203,25 @@ class CommandExecution:
             watchdog.start()
             threading.Thread(target=lambda: (live.done.wait(), watchdog.cancel()), daemon=True).start()
         if run_in_background:
-            self._publish(command_id, record, live)
-            servers = self._await_servers(
-                live, min(timeout, _SERVER_SECONDS), is_cancelled,
-                confined=getattr(execution.grant, "execution_mode", "") == "sandbox",
-            ) if ports else {}
+            self._publish(command_id, record, live, announce=False)
+            servers = {}
+            if ports:
+                servers = self._await_servers(
+                    live, min(timeout, _SERVER_SECONDS), is_cancelled,
+                    confined=getattr(execution.grant, "execution_mode", "") == "sandbox",
+                )
+            else:
+                live.done.wait(timeout=min(timeout, _FAILS_AT_ONCE_SECONDS))
+            with self._lock:
+                # From here on its end is news. An end this result already tells is none.
+                ended = live.done.is_set()
+                live.notified = ended
+            if ended:
+                outcome = self._ended(record, live, execution, self._page(live, None, DEFAULT_OUTPUT_LIMIT))
+                message = "The command has already ended; nothing runs in the background."
+                return replace(outcome, data={
+                    "message": message, **outcome.data, "command_id": command_id, "terminal": True, **servers,
+                })
             return CommandOutcome(True, data={
                 **self._background_payload(command_id, execution, timed_out=False), **servers,
             })
@@ -263,6 +279,11 @@ class CommandExecution:
             self._publish(command_id, record, live, announce=False)
         else:
             self._drop_unpublished(command_id, live)
+        return self._ended(record, live, execution, page)
+
+    def _ended(self, record: CommandRecord, live: _LiveCommand, execution, page: OutputSlice) -> CommandOutcome:
+        """The result of a command that has ended."""
+        process = live.process
         data = {
             "returncode": process.returncode,
             **self._output_fields(page),
@@ -272,7 +293,7 @@ class CommandExecution:
             data["cwd_reset"] = True
             data["message"] = live.cwd_message
         if page.truncated:
-            data["command_id"] = command_id
+            data["command_id"] = record.command_id
         if record.disposition == "unknown":
             data["outcome"] = "unconfirmed"
         network_denials = _network_denials(process)

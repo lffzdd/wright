@@ -53,7 +53,8 @@ export function stepFromTool(tool: ToolState, turnId?: string): Step {
 /**
  * Replies the model wrote on its way to more work: text with a step after it in the same turn
  * (`keys` holds each item's turn), or text in the running turn when live steps follow it.
- * They read as narration between steps, not as answers of their own.
+ * They read as narration between steps, not as answers of their own. An answer stays one when
+ * something that ended in the background woke the agent afterwards.
  */
 export function narrationIds(
   items: TimelineItem[], keys: Array<string | undefined>, live?: { key?: string; steps: boolean },
@@ -66,7 +67,7 @@ export function narrationIds(
     if (!key) continue;
     if (isStepItem(item)) stepAfter.add(key);
     const continues = stepAfter.has(key) || (live?.steps && key === live.key);
-    if (item.kind === "text" && item.role === "assistant" && continues) ids.add(item.id);
+    if (item.kind === "text" && item.role === "assistant" && !item.answer && continues) ids.add(item.id);
   }
   return ids;
 }

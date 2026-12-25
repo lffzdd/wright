@@ -82,3 +82,17 @@ it("offers the way back only from further up, and once new output makes it far",
   expect(box.top()).toBe(520);
   expect(box.node.dataset.stuck).toBe("false");
 });
+
+it("keeps following when a card is laid out anew before the browser tells about the move", async () => {
+  const box = setup();
+  box.resize(700);
+  box.height(1500);
+  await act(async () => { box.node.firstElementChild!.append(document.createElement("i")); });
+  expect(box.top()).toBe(1100);
+  // The content was short once more, and is long again.
+  box.move(500);
+  await act(async () => { box.node.firstElementChild!.append(document.createElement("i")); });
+  fireEvent.scroll(box.node);
+  expect(box.node.dataset.stuck).toBe("true");
+  expect(box.top()).toBe(1100);
+});

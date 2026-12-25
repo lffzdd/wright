@@ -139,6 +139,8 @@
 .head-sep { color: var(--text-muted); opacity: .6; }
 /* No room for the project's name on a phone: the title keeps the space, without a stray slash. */
 @media (max-width: 600px) { .head-crumb, .head-sep { display: none; } }
+/* With room for all, a long title gives way: it is the part that reads well when cut. */
+@media (min-width: 900px) { .head-crumb, .conversation-head .branch-pill, .conversation-head .branch-pill .dirty { flex-shrink: 0; } }
 
 /* ── .crumbs ── */
 .conversation-head.topbar .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13.5px; }

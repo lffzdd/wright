@@ -163,6 +163,7 @@ export default function App() {
   const execution = state?.session.execution ?? state?.session.status;
   const running = execution === "running" || execution === "waiting_for_input";
   const directoryQueued = execution === "queued";
+  const cardWaits = browsing === "live" && Boolean(state?.pending_interactions.length);
   const draftKey = projectKey() ? `draft:${projectKey()}` : "draft:local";
   const composerOwner = selected && browsing !== "draft" ? selected : draftKey;
   const draft = drafts.draftFor(composerOwner);
@@ -318,17 +319,16 @@ export default function App() {
           >
           {(jump) => <>
           {browsing === "preview" && state.session.recoverable === false && <p className="hint conversation-footnote">{tr("web.history_unavailable")}</p>}
-          {browsing === "live" && state.pending_interactions.length > 0 && (
+          {/* The way back stands above a waiting card, which it would cover. */}
+          {cardWaits && <>{jump}
             <InteractionDock
-              sessionId={state.session.session_id}
+              sessionId={state.session.session_id} root={state.session.execution_root}
               pending={state.pending_interactions}
-              root={state.session.execution_root}
               respond={(requestId, answer) => respondToInteraction(requestId, answer)}
-            />
-          )}
+            /></>}
           <div className="composer-wrap">
             <div className="composer-inner">
-            {jump}
+            {!cardWaits && jump}
             <ComposerBars state={state} live={browsing === "live"} busy={Boolean(running || directoryQueued)}
               onOpenSubagents={() => showInspectorTab("task")} onStop={() => { cancelTurn().catch(() => undefined); }}
               onCancelQueued={(target) => {

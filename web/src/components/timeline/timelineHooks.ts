@@ -115,7 +115,11 @@ export function useStickyScroll(
     observer.observe(content);
     // The approval dock takes height from the scroller, not from its content.
     observer.observe(node);
-    return () => observer.disconnect();
+    // A card that is laid out anew can be gone for a moment. The browser moves the view up for it,
+    // and by the time it says so the content is long again, as if the reader had scrolled.
+    const changed = new MutationObserver(() => { if (stick.current) pin(); });
+    changed.observe(content, { childList: true, subtree: true });
+    return () => { observer.disconnect(); changed.disconnect(); };
   }, [scroller, pin]);
   const { history, content, reasoning, tools, timeline } = growth;
   useLayoutEffect(() => {
