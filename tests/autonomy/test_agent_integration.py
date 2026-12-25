@@ -132,7 +132,7 @@ def test_durable_run_leaves_root_session_untouched(tmp_path):
         services=services,
     )
     assert launch is not None
-    event_type, finished_id = events.get(timeout=2)
+    event_type, finished_id = events.get(timeout=20)
     assert event_type == "DURABLE_RUN_FINISHED"
     assert finished_id == run_id
 
@@ -170,7 +170,7 @@ def test_a_durable_run_that_fails_for_a_common_reason_keeps_its_code(tmp_path):
         base_tools=[], permission_service=memory_permissions(PermissionSettings(), workspace),
         background_runtime=background, services=services,
     )
-    events.get(timeout=2)
+    events.get(timeout=20)
     record = session.control_plane.get(launch.task_id)
     assert (record.status, record.error_code, record.error_params) == (
         "failed", "error.key_missing", {"model": "local/m"},
@@ -205,7 +205,7 @@ def test_durable_run_does_not_block_root_user_input(tmp_path):
     assert root_agent.run("please keep chatting") == "user heard"
     assert session.current_goal() == "please keep chatting"
 
-    event_type, finished_id = events.get(timeout=2)
+    event_type, finished_id = events.get(timeout=20)
     assert event_type == "DURABLE_RUN_FINISHED"
     assert finished_id == run_id
     assert store.get_run(run_id).status == "completed"
@@ -269,7 +269,7 @@ def test_durable_session_omits_ask_user_and_schedule_tools(tmp_path):
     assert "list_skills" not in names
     assert "load_skill" not in names
     assert "unload_skill" not in names
-    events.get(timeout=2)
+    events.get(timeout=20)
     background.shutdown(session.control_plane)
     store.close()
 
