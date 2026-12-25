@@ -9,6 +9,8 @@
 /* An empty card collapses to one row: title left, empty state right. */
 .goal-card:has(> .empty-small) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 8px; }
 .goal-card:has(> .empty-small) > .empty-small { margin: 0; text-align: right; }
+/* A long first message is in the conversation; here it only has to be recognised. */
+.goal-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .goal-card.inspector-plan .step-list:empty { display: none; }
 /* Task sections stand on their labels and spacing, as in Permissions. */
 .inspector-body .goal-card + .goal-card { margin-top: 8px; }

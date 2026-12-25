@@ -148,7 +148,7 @@ export function TaskOverview({ state, live, rows, onTab, activity }: {
       <div className="card-kicker"><span>{tr("web.goal")}</span>
         {steps.length > 0 && <span className="goal-progress-copy">
           {tr("web.steps_completed", { done, total: steps.length })}</span>}</div>
-      {goal ? <p>{goal}</p> : <p className="empty-small">{tr("web.no_goal")}</p>}
+      {goal ? <p className="goal-text" title={goal}>{goal}</p> : <p className="empty-small">{tr("web.no_goal")}</p>}
       {steps.length > 0
         && <div className="progress"><i style={{ width: `${Math.round((done / steps.length) * 100)}%` }} /></div>}
     </section>
