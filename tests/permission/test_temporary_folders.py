@@ -221,3 +221,15 @@ def test_a_folder_with_read_only_files_goes_too(how):
         os.utime(own, (0, 0))
         temp_files.prune_session_temps()
     assert not own.exists()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only there do files take the group of their folder")
+def test_files_of_a_session_get_the_persons_own_group():
+    own = temp_files.session_temp("s1")
+    others = next((group for group in os.getgroups() if group != os.getgid()), None)
+    if others is None:
+        pytest.skip("this account is in one group only")
+    os.chown(own, -1, others)
+    made = temp_files.session_temp("s1") / "a"
+    made.write_text("")
+    assert made.stat().st_gid == os.getgid()

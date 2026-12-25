@@ -114,7 +114,22 @@ def session_temp(session_id: str) -> Path:
     path = parent / _folder_name(session_id)
     if not _make_private(parent) or not _make_private(path):
         raise OSError(f"{path} is not a private directory")
+    _use_own_group(path)
     return path
+
+
+def _use_own_group(path: Path) -> None:
+    """On macOS files take the group of their folder, which below ``/var/tmp`` is wheel.
+
+    Programs and tests expect a file they create to belong to the person's own group.
+    """
+    if sys.platform == "win32":
+        return
+    try:
+        if path.stat().st_gid != os.getgid():
+            os.chown(path, -1, os.getgid())
+    except OSError:
+        pass  # The folder works all the same.
 
 
 def delete_session_temp(session_id: str) -> None:
