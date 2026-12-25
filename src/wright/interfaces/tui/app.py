@@ -51,7 +51,7 @@ from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.gateway.runtime_types import EditorUnavailable
 from ...domain.model.mcp import MCP_TOOL_PREFIX
 from ...domain.model.settings import REASONING_EFFORTS
-from ..cli.first_model import open_with_model
+from ..cli.first_model import connect_provider_beside_a_loop, open_with_model
 from ..cli.resume_select import choose_resume_session
 from ..cli.startup import (
     joined_text,
@@ -684,6 +684,9 @@ class WrightTUI(App):
         if value == "/help":
             self.renderer.on_system_notice(tui_help_text())
             return
+        if value == "/connect":
+            self._connect_provider()
+            return
         action = interpret_control(value)
         if action is not None and action.name in _PICKED and not action.argument and self.service is not None:
             self.run_worker(self._pick(action), group="session-control", exit_on_error=False)
@@ -822,6 +825,15 @@ class WrightTUI(App):
         if chosen:
             self._run_control(replace(action, argument=chosen))
 
+    def _connect_provider(self) -> None:
+        """Hand the terminal to the questions about provider and key, as on the first start."""
+        try:
+            with self.suspend():
+                said = connect_provider_beside_a_loop(str(self.service.summary().get("model") or "") if self.service is not None else "")
+        except SuspendNotSupported:
+            said = t("cli.connect.unavailable")
+        if said:
+            self.renderer.on_system_notice(said)
 
     def _set_language(self, raw: str) -> None:
         """Change interface copy without rebuilding the agent or clearing the session."""

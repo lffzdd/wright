@@ -56,6 +56,11 @@ def session_commands() -> tuple[SlashCommand, ...]:
     )
 
 
+def terminal_commands() -> tuple[SlashCommand, ...]:
+    """Those of a session, and what only a terminal can ask for."""
+    return (*session_commands(), SlashCommand("/connect", t("tui.command.connect"), "/connect"))
+
+
 def unknown_session_command(text: str, service: Any) -> str:
     """The command at the start of ``text`` that this session does not have, or nothing."""
     skills = getattr(service, "skills", None)
@@ -75,4 +80,4 @@ def mcp_prompt_commands(servers: Iterable[dict[str, Any]]) -> tuple[SlashCommand
     )
 
 
-__all__ = ["mcp_prompt_commands", "session_commands", "unknown_session_command"]
+__all__ = ["mcp_prompt_commands", "session_commands", "terminal_commands", "unknown_session_command"]

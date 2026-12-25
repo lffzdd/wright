@@ -26,7 +26,7 @@ uv tool install git+https://github.com/lffzdd/wright
 
 1. 在项目目录运行 `wright --ui tui`。
 2. 第一次启动时会让你选厂商：粘贴它的 API Key，或登录使用 [ChatGPT 套餐](models.md)。然后选一个模型，它会成为默认模型。使用 Ollama 或自定义服务时选最后一项，按打印的步骤操作。
-3. 直接说你想做什么。以后用 `/model` 换模型。
+3. 直接说你想做什么。以后用 `/model` 换模型。Key 失效时用 `/connect` 更换，不用退出会话。
 
 界面语言跟随系统，用 `/language en` 或 `/language zh-CN` 更改。
 

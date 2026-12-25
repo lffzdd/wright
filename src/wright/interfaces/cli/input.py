@@ -23,7 +23,7 @@ from ...application.session_runtime.errors import SessionServiceError
 from ...domain.gateway.prompt_history import PromptHistory
 from ...domain.model.session.errors import CheckpointError
 from ...domain.model.workspace.worktree import WorktreeError
-from ..command_names import session_commands, unknown_session_command
+from ..command_names import terminal_commands, unknown_session_command
 from ..commands import control_text, help_text, waiting_text
 from ..first_message import FirstMessage
 from ..i18n import error_text, t
@@ -36,6 +36,7 @@ from ..rendering.history import show_joined_history
 from ..take_out import take_out, terminal_clipboard
 from ..typed_input import send_typed
 from .console_renderer import ConsoleRenderer
+from .first_model import connect_provider
 from .main_prompt import main_prompt
 from .prompter import ConsolePrompter, is_terminal
 from .startup import joined_text
@@ -217,7 +218,11 @@ class CliInputController:
         action = interpret_control(value)
         renderer = self._renderer
         if renderer is not None and value == "/help":
-            renderer.on_system_notice(help_text(session_commands()))
+            renderer.on_system_notice(help_text(terminal_commands()))
+            return True
+        if renderer is not None and value == "/connect":
+            if said := connect_provider(str(self._service.summary().get("model") or "")):
+                renderer.on_system_notice(said)
             return True
         if renderer is not None and (unknown := unknown_session_command(value, self._service)):
             renderer.on_system_notice(t("cli.command.unknown", command=unknown))

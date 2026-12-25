@@ -26,7 +26,7 @@ If you later ask Wright to run tests, check the command and directory before app
 
 1. Run `wright --ui tui` in your project.
 2. The first time, it asks for a provider. Paste its API key, or sign in to use a [ChatGPT plan](models.md). Then choose a model, which becomes the default. For Ollama or a custom server, choose the last entry and follow the steps it prints.
-3. Say what you want done. `/model` changes the model later.
+3. Say what you want done. `/model` changes the model later. If a key stops working, `/connect` replaces it without leaving the session.
 
 The interface follows the language of your system. `/language en` or `/language zh-CN` changes it.
 

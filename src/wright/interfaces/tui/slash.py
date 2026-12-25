@@ -11,7 +11,7 @@ from ...application.session.dispatch import (
     SlashCommand,
     slash_command_matches,
 )
-from ..command_names import session_commands
+from ..command_names import terminal_commands
 from ..commands import help_text
 from ..i18n import t
 from ..skill_text import localized_skills
@@ -20,7 +20,7 @@ from ..skill_text import localized_skills
 def tui_slash_commands() -> tuple[SlashCommand, ...]:
     """Commands for the fullscreen host, in the active interface language."""
     return (
-        *session_commands(),
+        *terminal_commands(),
         SlashCommand("/language", t("tui.command.language"), "/language [en|zh-CN]"),
     )
 

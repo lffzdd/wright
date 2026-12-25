@@ -41,7 +41,8 @@ class _World:
         refused = self.secrets["ACME_API_KEY"] != "good" and not self.error
         return ListedModels((), 0.0, error=self.error or ("refused" if refused else ""), refused=refused)
 
-    def _choose(self, _question, *, options):
+    def _choose(self, _question, *, options, default=None):
+        self.offered = default
         wanted = self.answers.pop(0)
         return next(value for value, label in options if wanted in label)
 
@@ -60,6 +61,31 @@ def test_a_refused_key_is_asked_for_again_and_not_kept(monkeypatch, capsys):
     assert world.secrets == {"ACME_API_KEY": None}
     assert world.saved == []
     assert "refused this key" in capsys.readouterr().out
+
+
+def test_a_refused_key_leaves_the_one_that_was_there(monkeypatch):
+    monkeypatch.setenv("ACME_API_KEY", "good")
+    world = _World(monkeypatch, answers=["Acme", "Another provider"], keys=["wrong", ""])
+    assert "Settings > Models" in first_model.connect_provider("acme/one")
+    assert world.secrets == {"ACME_API_KEY": "good"}
+
+
+def test_a_running_session_connects_again(monkeypatch):
+    world = _World(monkeypatch, answers=["Acme"], keys=["good"])
+    assert "Acme is connected" in first_model.connect_provider("acme/one")
+    assert world.offered == ("key", PROVIDER)
+    assert world.secrets == {"ACME_API_KEY": "good"} and world.saved == []
+
+
+def test_leaving_the_questions_of_a_running_session_changes_nothing(monkeypatch):
+    world = _World(monkeypatch, answers=[], keys=[])
+
+    def leave(*_args, **_kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(first_model, "shortcuts", SimpleNamespace(choice=leave))
+    assert first_model.connect_provider_beside_a_loop() == ""
+    assert world.secrets == {}
 
 
 def test_a_key_that_could_not_be_checked_is_kept(monkeypatch, capsys):

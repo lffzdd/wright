@@ -202,7 +202,7 @@ def test_a_failed_turn_is_explained_in_the_terminal():
     show = RendererEventSubscriber(SimpleNamespace(on_system_notice=notices.append, on_turn_begin=lambda: None, on_turn_ended=str))
     show(_failed_event(error="HTTP 401", code="error.key_refused", params={"model": "openai/m"}))
     show(_failed_event(error="odd {thing}"))
-    assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "wright --chatgpt-login" in notices[0]
+    assert notices[0].startswith("本轮失败：厂商拒绝了 openai/m 的 Key") and "/connect" in notices[0] and "wright --chatgpt-login" in notices[0]
     assert notices[1] == "本轮失败：odd {thing}"
 
 
