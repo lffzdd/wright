@@ -10,11 +10,14 @@ from tests.responses import event, response
 from wright.application.composition.agent_factory import create_agent
 from wright.application.session.dispatch import process_session_event
 from wright.application.session.history_projection import project_history, seed_ids
+from wright.application.session.notices import ended_meanwhile
 from wright.application.session_runtime.events import SessionEvents
 from wright.application.session_runtime.loops import SessionLoopRegistry
 from wright.application.session_runtime.publisher import EventPublisher
 from wright.application.workspace.timeline import project_timeline
 from wright.domain.model.session import Session
+from wright.domain.model.tool import ToolAccess, ToolResult
+from wright.domain.model.tool_definition import Tool
 
 
 class Host:
@@ -24,7 +27,7 @@ class Host:
         self.session = Session.create("root", folder)
         self.publisher = EventPublisher(project_id="project", session_id=self.session.session_id)
         self.stop = threading.Event()
-        self.answers, self.asked, self.notices = list(answers), [], []
+        self.answers, self.asked, self.notices, self.requests = list(answers), [], [], []
         self.done = {}
         host = self
 
@@ -32,14 +35,27 @@ class Host:
             context_limit = 128_000
 
             def __call__(self, messages, **kwargs):
+                host.requests.append(list(messages))
                 answer = host.answers.pop(0)
                 host.asked.append(answer)
                 if callable(answer):
                     answer = answer()
-                yield event(response(content=answer, calls=[]))
+                if isinstance(answer, dict):
+                    yield event(response(content=None, calls=[answer]))
+                else:
+                    yield event(response(content=answer, calls=[]))
 
+        def work(args, _runtime):
+            # Something started earlier ends while this tool runs.
+            self.put(args["ends"], self.session.active_run_id)
+            return ToolResult.success("worked")
+
+        tool = Tool(
+            name="work", description="work", call=work, access_descriptor=lambda _args: ToolAccess.internal_read(),
+            parameters={"type": "object", "properties": {"ends": {"type": "string"}}},
+        )
         self.agent = create_agent(
-            Model(), [], self.session, SessionEvents(self.publisher), cancellation_check=self.stop.is_set,
+            Model(), [tool], self.session, SessionEvents(self.publisher), cancellation_check=self.stop.is_set,
         )
         idle = threading.Event()
         idle.set()
@@ -47,21 +63,31 @@ class Host:
         self.loops = SessionLoopRegistry(self.due, idle, min_interval=0.05)
         self.rt = SimpleNamespace(
             session_state=self.session, agent=self.agent, agent_idle=idle, publisher=self.publisher,
-            cancellation_event=self.stop, lifecycle=SimpleNamespace(has_context=lambda: False),
+            cancellation_event=self.stop, event_queue=queue.Queue(), lifecycle=SimpleNamespace(has_context=lambda: False),
             services=SimpleNamespace(loop_registry=self.loops, job_scheduler=None, agent_background=None),
             runtime_resources=SimpleNamespace(commands=SimpleNamespace(notice=self.done.get)),
             event_renderer=SimpleNamespace(on_system_notice=lambda text, **_: self.notices.append(text)),
         )
 
+        self.agent.ended_meanwhile = ended_meanwhile(self.rt)
+
     def say(self, text):
         process_session_event(self.rt, "USER_INPUT", {"prompt": text, "command_id": "typed"})
         return self.session.active_run_id
 
-    def ended(self, command, run_id):
+    def put(self, command, run_id):
         self.done[command] = {"type": "task_notification", "task": {
             "object": "command", "command_id": command, "run_id": run_id, "status": "completed", "description": f"run {command}",
         }}
-        process_session_event(self.rt, "TASK_DONE", command)
+        self.rt.event_queue.put(("TASK_DONE", command))
+
+    def ended(self, command, run_id):
+        self.put(command, run_id)
+        self.catch_up()
+
+    def catch_up(self):
+        while not self.rt.event_queue.empty():
+            process_session_event(self.rt, *self.rt.event_queue.get())
 
     def loop(self, prompt):
         self.loops.start()
@@ -167,3 +193,43 @@ def test_a_turn_that_cannot_run_is_reported_and_leaves_the_session_usable(host):
     host.agent.run_runtime_event = works
     host.say("hello")
     assert host.turns()[-1].type == "turn.completed"
+
+
+def test_the_model_learns_during_its_turn_what_ended_in_the_background(host):
+    host = host({"name": "work", "arguments": {"ends": "build"}}, {"name": "work", "arguments": {"ends": "tests"}}, "All done.")
+    host.say("work on it")
+    told = [[message["content"] for message in request if '"task_notification"' in str(message["content"])] for request in host.requests]
+    # Each once, in the next request, after the result of the tool that ran meanwhile.
+    assert [len(texts) for texts in told] == [0, 1, 2]
+    assert "run build" in told[1][0] and "run tests" in told[2][1]
+    assert host.requests[1][-1]["content"] == told[1][0]
+
+    host.catch_up()
+    assert [item.type for item in host.turns()] == ["turn.started", "turn.completed"]  # no turn only about them
+    # The person sees one turn, not a message they never wrote.
+    assert [entry[0] for entry in shown(project_timeline(host.session))] == ["text", "tool", "tool", "text"]
+
+
+def test_two_endings_at_once_need_one_turn(host):
+    host = host("Started both.", "Both are done.")
+    run_id = host.say("run both")
+    host.put("one", run_id)
+    host.put("two", run_id)
+    host.catch_up()
+    assert host.asked == ["Started both.", "Both are done."]
+
+
+def test_an_ending_too_long_to_tell_whole_is_still_told_once(host):
+    host = host({"name": "work", "arguments": {"ends": "build"}}, {"name": "work", "arguments": {"ends": "tests"}}, "Done.")
+    put = host.put
+
+    def noisy(command, run_id):
+        put(command, run_id)
+        host.done[command]["task"]["output"] = "\x1b" * 4_000  # six characters each in JSON
+
+    host.put = noisy
+    host.say("work on it")
+    host.catch_up()
+    last = [message["content"] for message in host.requests[-1] if '"runtime_event"' in str(message["content"])]
+    assert len(last) == 2 and "build" in last[0] and "tests" in last[1]
+    assert len(host.asked) == 3

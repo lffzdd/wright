@@ -136,7 +136,9 @@ execute_command_tool = Tool(
         "ports. The command then runs in the background, the call returns once the server answers, and its page can be "
         "opened with browser_open and its port reached by later commands. Tests that start their own servers need no ports. "
         "Set run_in_background=true to background immediately and return a command_id. "
-        "Follow up with shell_output (set timeout to wait for it) or shell_kill. "
+        "You are told when a background command ends, with its output, both while you work and after your reply, "
+        "so do not poll it: go on with other work, or end your turn. "
+        "Use shell_output to look at it before that, or with timeout when you can do nothing else until it ends, and shell_kill to stop it. "
         "Of a large output you get the beginning and the end; find lines in the rest with "
         "shell_output(pattern=...) instead of running the command again."
     ),

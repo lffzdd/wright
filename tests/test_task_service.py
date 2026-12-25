@@ -154,9 +154,15 @@ def test_agent_and_shell_completion_share_runtime_event_shape(tmp_path):
     assert shell_id == launched.data["command_id"]
     assert agent_event["type"] == shell_event["type"] == "task_notification"
     assert agent_event["task"]["agent_task_id"] == agent_record.id
-    assert "get_agent" in agent_event["follow_up"]
+    # A tool to read the rest with is named only when something is left out.
+    assert "whole result" in agent_event["follow_up"]
     assert shell_event["task"]["command_id"] == shell_id
-    assert "shell_output" in shell_event["follow_up"]
+    assert shell_event["task"]["output"] == "done\n" and "nothing more to read" in shell_event["follow_up"]
+    execute_command("sleep 0.6; seq 5000", run_in_background=True, runtime=runtime)
+    long_event = runtime.capabilities.commands.notice(notifications.get(timeout=5))
+    assert "shell_output" in long_event["follow_up"]
+    # The end of a long output counts most, such as the summary of a test run.
+    assert long_event["task"]["output"].endswith("4999\n5000\n") and len(long_event["task"]["output"]) < 5_000
     assert "id" not in agent_event["task"]
     assert "id" not in shell_event["task"]
 

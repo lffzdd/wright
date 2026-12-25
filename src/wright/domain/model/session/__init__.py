@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .authorization import SessionAuthorization
 from .conversation import (
+    BACKGROUND_NOTICE_SOURCE,
     COMPACT_SUMMARY_HEADER,
     COMPACT_SUMMARY_SOURCE,
     USER_AUTHORED_SOURCES,
@@ -34,6 +35,7 @@ from .session import INTERACTIVE_SESSION_LABEL, HistoryRewriteError, Session
 from .transcript import DelegatedTranscript
 
 __all__ = [
+    "BACKGROUND_NOTICE_SOURCE",
     "COMPACT_SUMMARY_HEADER",
     "COMPACT_SUMMARY_SOURCE",
     "INTERACTIVE_SESSION_LABEL",

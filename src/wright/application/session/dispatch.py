@@ -21,7 +21,6 @@ from ...domain.model.session.user_command import typed_command
 from ..composition.job_runner import launch_job_run
 from ..composition.runtime import WrightRuntime
 from ..composition.settings import settings_service
-from ..execution.agent_operations import agent_completion_notice
 from ..execution.directory import (
     DirectoryWaitCancelled,
     bind_directory_work,
@@ -43,6 +42,7 @@ from .history_projection import (
     latest_turn_history_id,
     public_attachment,
 )
+from .notices import completion_notice, end_already_read
 from .user_command import run_user_command
 
 logger = get_logger(__name__)
@@ -58,39 +58,6 @@ class SlashCommand:
     description: str
     usage: str
     handler: SlashHandler | None = None
-
-
-def _completion_notice(rt: WrightRuntime, identifier: str) -> dict | None:
-    """Ask the command owner, then the agent control plane. No flattened task."""
-    commands = rt.runtime_resources.commands
-    if commands is not None:
-        notice = commands.notice(identifier)
-        if notice is not None:
-            return notice
-    return agent_completion_notice(rt.session_state.control_plane, identifier)
-
-
-def _end_already_read(session, identifier: str) -> bool:
-    """Whether a tool result in the conversation already told the model that this task ended.
-
-    Read from the history, not from a flag: a wait that was cancelled, or a
-    result that a rewind removed, never reached the model.
-    """
-    for record in reversed(session.message_records):
-        content = record.message.get("content")
-        if record.message.get("role") != "tool" or not isinstance(content, str) or identifier not in content:
-            continue
-        try:
-            data = json.loads(content).get("data")
-        except (ValueError, AttributeError):
-            continue
-        if (
-            isinstance(data, dict)
-            and data.get("terminal") is True
-            and identifier in (data.get("command_id"), data.get("agent_task_id"))
-        ):
-            return True
-    return False
 
 
 def _notice(rt: WrightRuntime, text: str, *, code: str = "", **params: object) -> None:
@@ -585,7 +552,7 @@ def process_session_event(
     if event_type == "TASK_DONE":
         agent_idle.clear()
         try:
-            notice = _completion_notice(rt, str(payload))
+            notice = completion_notice(rt, str(payload))
             if notice is None:
                 logger.warning("ignored unknown background completion event: %s", payload)
             else:
@@ -603,7 +570,7 @@ def process_session_event(
                     # would send the same request again. Or the person stopped it, and
                     # it should stay stopped. The next message picks the result up.
                     _tell_ended(rt, task, str(identifier))
-                elif _end_already_read(rt.session_state, str(identifier)):
+                elif end_already_read(rt.session_state, str(identifier)):
                     logger.debug("background task %s was already read by the agent", identifier)
                 else:
                     _wake(rt, notice)

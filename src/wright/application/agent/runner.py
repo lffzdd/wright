@@ -20,7 +20,7 @@ from ...domain.model.llm.model_errors import (
     describe_model_error,
     model_error_display,
 )
-from ...domain.model.session import Session
+from ...domain.model.session import BACKGROUND_NOTICE_SOURCE, Session
 from ...domain.policy.verifier import Verifier
 from ..execution.services import RuntimeServices
 from ..memory import MemoryManager
@@ -51,6 +51,27 @@ if TYPE_CHECKING:
     from ...domain.gateway.session_repository import SessionRepository
 
 logger = get_logger(__name__)
+
+
+def _event_message(event: dict) -> str:
+    """An internal event as the model reads it: clearly typed data, not words of the person."""
+    try:
+        content = json.dumps({"runtime_event": event}, ensure_ascii=False, default=repr)
+    except Exception as exc:
+        raise ValueError(f"runtime event cannot be serialized: {exc}") from exc
+    if len(content) <= 12_000:
+        return content
+    # Which task it is about must survive: it shows later that the model was told.
+    task = event.get("task") if isinstance(event.get("task"), dict) else {}
+    known = {name: task[name] for name in ("command_id", "agent_task_id", "status", "description") if name in task}
+    return json.dumps({
+        "runtime_event": {
+            "type": str(event.get("type") or "unknown")[:200],
+            **({"task": known} if known else {}),
+            "truncated": True,
+            "preview": content[:8_000],
+        }
+    }, ensure_ascii=False)
 
 
 class Agent:
@@ -107,6 +128,7 @@ class Agent:
         self.closing = False
         # The session service sets this so messages sent mid-turn reach the model.
         self.interjection_inbox: InterjectionInbox | None = None
+        self.ended_meanwhile: Callable[[], list[dict]] | None = None
         self._usage_observer = usage_observer
         self._execution_journal = execution_journal
         if self.memory is not None:
@@ -414,21 +436,7 @@ class Agent:
         budget = self.session_state.max_steps if max_steps is None else max_steps
         if budget <= 0:
             raise ValueError("max_steps must be > 0")
-        try:
-            content = json.dumps(
-                {"runtime_event": event}, ensure_ascii=False, default=repr
-            )
-        except Exception as exc:
-            raise ValueError(f"runtime event cannot be serialized: {exc}") from exc
-        if len(content) > 12_000:
-            content = json.dumps({
-                "runtime_event": {
-                    "type": str(event.get("type") or "unknown")[:200],
-                    "truncated": True,
-                    "preview": content[:8_000],
-                }
-            }, ensure_ascii=False)
-
+        content = _event_message(event)
         active_run = self.session_state.active_run()
         if active_run is None:
             # A loop can come due before anyone sent a message.
@@ -730,6 +738,24 @@ class Agent:
             return False
         return True
 
+    def _tell_what_ended(self) -> None:
+        """Tell the model now, not after this turn, what ended in the background."""
+        if self.ended_meanwhile is None or self.session_state.agent_task_id is not None:
+            return
+        try:
+            notices = self.ended_meanwhile()
+        except Exception:
+            # They stay queued and are told after this turn.
+            logger.warning("could not collect what ended in the background", exc_info=True)
+            return
+        for notice in notices:
+            self._run_events.emit("runtime_event", notice)
+            self.session_state.append_message(
+                {"role": "user", "content": _event_message(notice)}, source=BACKGROUND_NOTICE_SOURCE,
+            )
+        if notices:
+            self._checkpoint()
+
     def _deliver_interjections(self) -> None:
         # A cancelled turn leaves the messages queued for a turn of their own.
         if self._is_cancelled():
@@ -806,6 +832,7 @@ class Agent:
                 return None
             if not self._take_hook_feedback(record_memory=record_memory):
                 return None
+            self._tell_what_ended()
             self._refresh_tools()
             reminders = self._ephemeral_reminders()
             try:

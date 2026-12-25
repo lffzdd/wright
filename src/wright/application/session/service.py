@@ -52,6 +52,7 @@ from ..workspace.references import (
 from ..workspace.session_commands import close_path, open_path, opened_paths
 from ..workspace.timeline import project_subagent_timeline
 from .history_projection import project_history, seed_ids
+from .notices import ended_meanwhile
 from .runner import RuntimeShutdown, SessionRunner
 from .title import first_user_request, generate_title, is_unlabeled
 
@@ -280,6 +281,7 @@ class SessionService:
         if agent is not None:
             agent.on_run_started = persist_run_id
             agent.interjection_inbox = self
+            agent.ended_meanwhile = ended_meanwhile(runtime)
         self.runner = SessionRunner(runtime, self._consume, shutdown=shutdown)
 
     @property

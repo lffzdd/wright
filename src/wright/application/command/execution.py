@@ -45,6 +45,7 @@ logger = get_logger(__name__)
 
 DEFAULT_OUTPUT_LIMIT = 8_000
 MAX_OUTPUT_LIMIT = 32_000
+_NOTICE_OUTPUT = 4_000
 # A message from the user moves a foreground command to the background, but not
 # one that is about to end.
 _MESSAGE_GRACE_SECONDS = 10.0
@@ -267,8 +268,8 @@ class CommandExecution:
             why = "The user sent a message, so the command" if for_message else f"Command exceeded {timeout}s and"
             data["message"] = (
                 f"{why} is running in the background "
-                f"as command_id {command_id}. Use shell_output (set timeout to wait) "
-                "or shell_kill."
+                f"as command_id {command_id}. You are told when it ends. Use shell_output to look at it before "
+                "(set timeout to wait), or shell_kill."
             )
             data["output_so_far"] = data.pop("output")
             return CommandOutcome(True, data=data)
@@ -527,7 +528,8 @@ class CommandExecution:
         record = self._session.get_command(command_id)
         if record is None:
             return None
-        view = self._view(record, offset=0, limit=2_000)
+        view = self._view(record, offset=None, limit=_NOTICE_OUTPUT)
+        whole = not view["truncated"] and view["next_offset"] is None
         body = {
             "command_id": command_id[:100],
             "object": "command",
@@ -536,7 +538,7 @@ class CommandExecution:
             "root_turn_id": record.root_turn_id[:180],
             "description": record.command[:500],
             "result": "",
-            "output": view["output"][:2_000],
+            "output": view["output"],
             "error": view["error"][:1_000],
             "returncode": view["returncode"],
             "cancel_requested": view["cancel_requested"],
@@ -550,8 +552,8 @@ class CommandExecution:
         return {
             "type": "task_notification",
             "follow_up": (
-                "Use shell_output (set timeout to wait) or shell_kill "
-                "with command_id."
+                "This is all of its output; there is nothing more to read."
+                if whole else "Part of the output is left out. Find lines in it with shell_output and this command_id."
             ),
             "task": body,
         }
@@ -850,7 +852,7 @@ class CommandExecution:
             "timed_out": timed_out,
             "message": (
                 f"Command is running in the background as command_id {command_id}. "
-                "Use shell_output (set timeout to wait) or shell_kill."
+                "You are told when it ends. Use shell_output to look at it before (set timeout to wait), or shell_kill."
             ),
             **self._output_fields(page),
             **self._cwd_payload(execution),

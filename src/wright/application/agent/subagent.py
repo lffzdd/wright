@@ -102,7 +102,7 @@ SPAWN_AGENT_DESCRIPTION = (
     "history, long-term memory, or ask_user: put everything it needs in the task. "
     "agent_task_id identifies this delegation, not a reusable Agent. "
     "Use get_agent, wait_agent, or cancel_agent with that id. "
-    "run_in_background=true is root-only; completion notifies the parent session."
+    "run_in_background=true is root-only; you are told when it ends, with its result, both while you work and after your reply."
 )
 
 
@@ -568,8 +568,8 @@ def make_spawn_agent_tool(
                 return ToolResult.fail(finished.error, data=agent_execution_view(finished))
             launched = agent_execution_view(record)
             launched["message"] = (
-                "Delegation is running in the background. Use get_agent, "
-                "wait_agent, or cancel_agent with this agent_task_id."
+                "Delegation is running in the background. You are told when it ends. Use get_agent, "
+                "wait_agent, or cancel_agent with this agent_task_id before that."
             )
             return ToolResult.success(launched)
         return run_child()
