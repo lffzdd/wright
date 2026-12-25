@@ -982,3 +982,17 @@ it("shows only the latest retry while it waits, and none once the turn has faile
   rerender(transcript(failed));
   expect(lines()).toEqual([]);
 });
+
+it("leads from a refused key to the model settings, and not from other failures", () => {
+  const failed = (code: string): ViewState => ({ ...fresh(), timeline: [
+    { id: "msg_1", kind: "text", role: "user", text: "Go", turn_id: "turn-1", order: 1 },
+    { id: "s1", kind: "status", status: "failed", code, params: {}, text: "no", turn_id: "turn-1", order: 2 },
+  ] } as ViewState);
+  const modelSettings = vi.fn();
+  const offered = { regenerate: vi.fn(), edit: vi.fn(), fork: vi.fn(), modelSettings };
+  const { rerender } = render(<Timeline state={failed("error.key_refused")} messageActions={offered} />);
+  fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
+  expect(modelSettings).toHaveBeenCalledOnce();
+  rerender(<Timeline state={failed("error.model_server")} messageActions={offered} />);
+  expect(screen.queryByRole("button", { name: "Model settings" })).toBeNull();
+});

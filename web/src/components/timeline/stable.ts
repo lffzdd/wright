@@ -21,6 +21,7 @@ export function useStableActions(actions: MessageActions | undefined): MessageAc
     regenerate: (id) => latest.current?.regenerate(id),
     edit: (id, text) => latest.current?.edit(id, text),
     fork: (id) => latest.current?.fork(id),
+    modelSettings: () => latest.current?.modelSettings?.(),
   } : undefined, [offered]);
 }
 

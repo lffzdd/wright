@@ -14,6 +14,7 @@ export type MessageActions = {
   regenerate: (userMessageId: string) => void;
   edit: (userMessageId: string, text: string) => void;
   fork: (replyId: string) => void;
+  modelSettings?: () => void;
 };
 
 export const persisted = (id: string) => /^msg_\d+$/.test(id);
@@ -54,15 +55,24 @@ export type TurnBlockProps = {
 
 const OUTCOME_LABELS: Record<string, string> = { cancelled: "web.turn_cancelled", interrupted: "web.turn_interrupted" };
 
-function TurnOutcome({ status, detail, enter, onRetry }: {
-  status?: string; detail?: string; enter?: boolean; onRetry?: () => void;
+/** Failures that are put right under Settings > Models. */
+const MODEL_SETUP = new Set([
+  "error.key_missing", "error.key_or_sign_in_missing", "error.key_refused", "error.sign_in",
+  "error.model_unknown", "error.model_unreachable",
+]);
+
+function TurnOutcome({ status, detail, enter, onRetry, onSettings }: {
+  status?: string; detail?: string; enter?: boolean; onRetry?: () => void; onSettings?: () => void;
 }) {
   const tr = useT();
   const label = tr(OUTCOME_LABELS[status ?? ""] ?? "web.turn_failed");
   return <div className={`turn-outcome ${status === "cancelled" ? status : "failed"}${enter ? " enter" : ""}`} role="status">
     <strong>{label}</strong>
     {detail && <span className="turn-outcome-detail">{detail}</span>}
-    {onRetry && <button type="button" className="button" onClick={onRetry}>{tr("web.retry")}</button>}
+    {(onRetry || onSettings) && <div className="turn-outcome-actions">
+      {onSettings && <button type="button" className="button" onClick={onSettings}>{tr("web.open_model_settings")}</button>}
+      {onRetry && <button type="button" className="button" onClick={onRetry}>{tr("web.retry")}</button>}
+    </div>}
   </div>;
 }
 
@@ -93,6 +103,7 @@ function TurnSegment({ segment, narration, turn }: { segment: Segment; narration
     const canRetry = actions && retryFrom && item.status === "failed";
     return <TurnOutcome status={item.status} enter={entering(item.id)}
       onRetry={canRetry ? () => actions.regenerate(retryFrom) : undefined}
+      onSettings={MODEL_SETUP.has(item.code ?? "") ? actions?.modelSettings : undefined}
       detail={present(item.code, item.params, item.text ?? "")} />;
   }
   if (item.kind === "approval" && item.interaction && item.decision) {

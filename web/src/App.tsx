@@ -313,7 +313,7 @@ export default function App() {
             state={state}
             restoreScroll={ui.restoreSession} queuedBehind={titleOf(sessions, state.session.queue_name, tr)}
             revealCall={focus.callFocus?.sessionId === state.session.session_id ? focus.callFocus : null}
-            messageActions={actions.messageActions}
+            messageActions={actions.messageActions && { ...actions.messageActions, modelSettings: () => openSettings("models") }}
             onViewChanges={() => showInspectorTab("changes")}
             onSuggest={(text) => toComposer((current) => ({ ...current, prompt: text }))}
           >
