@@ -227,6 +227,7 @@ html.light .tool-card .term-line.test-summary { color: var(--text-muted); }
 /* Turn outcome, shown inline where the turn ended. */
 .turn-outcome { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); border-radius: 10px; font-size: var(--text-sm); }
 .turn-outcome strong { color: var(--danger); font-weight: 600; }
+.turn-outcome .button { align-self: flex-start; margin-top: 4px; }
 .turn-outcome.cancelled { border-color: var(--line-strong); background: transparent; }
 .turn-outcome.cancelled strong { color: var(--muted); }
 .turn-outcome-detail { color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-sm); white-space: pre-wrap; word-break: break-word; }

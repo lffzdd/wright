@@ -169,6 +169,7 @@ export const Transcript = memo(function Transcript({
       footer={closingSegment.get(key) === first + group.length - 1}
       summary={summaries.get(key)} reply={reply}
       regenerateFrom={reply && reply.id === regenerateReplyId ? editableId : undefined}
+      retryFrom={key === latestKey ? editableId : undefined}
       ordinal={ordinals.get(key)} thinkingId={live ? thinkingId : undefined} sessionId={sessionId}
       actions={actions} entering={entering} onViewChanges={onViewChanges} onSuggest={onSuggest}
       onViewRequests={onViewRequests} />;

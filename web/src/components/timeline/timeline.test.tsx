@@ -909,6 +909,17 @@ describe("message actions", () => {
     expect(container.querySelectorAll(".turn-foot .warn")).toHaveLength(1);
   });
 
+  it("offers to try a failed turn again, and nothing of the kind while it cannot be", () => {
+    const state = { ...settled(), timeline: [...(settled().timeline ?? []).slice(0, 3),
+      { id: "s1", kind: "status", status: "failed", text: "no network", order: 5 }] } as ViewState;
+    const offered = actions();
+    const { rerender } = render(<Timeline state={state} messageActions={offered} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(offered.regenerate).toHaveBeenCalledOnce();
+    rerender(<Timeline state={state} />);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
   it("does not offer regenerate when the last prompt has no reply yet", () => {
     const state = { ...settled(), timeline: (settled().timeline ?? []).slice(0, 3) };
     render(<Timeline state={state} messageActions={actions()} />);
