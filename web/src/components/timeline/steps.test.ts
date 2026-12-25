@@ -55,6 +55,19 @@ describe("segmentTimeline", () => {
       ["tool:t1", "tool:t2"], ["tool:e1"], ["tool:e2"], ["tool:t3"],
     ]);
   });
+
+  it("counts an edit that failed among the steps, but not one the person refused", () => {
+    const refused = { ok: false, data: { permission: { decision: "deny", source: "approval" } } };
+    const segments = segmentTimeline([
+      item("t1", "tool", { name: "read", call_id: "t1" }),
+      item("e1", "edit", { name: "edit", call_id: "e1", phase: "failed" }),
+      item("e2", "edit", { name: "edit", call_id: "e2", phase: "failed", result: refused }),
+      item("e3", "edit", { name: "edit", call_id: "e3", phase: "succeeded" }),
+    ]);
+    expect(segments.map((segment) => segment.type === "item" ? segment.item.id : segment.steps.map((step) => step.key))).toEqual([
+      ["tool:t1", "tool:e1"], ["tool:e2"], ["tool:e3"],
+    ]);
+  });
 });
 
 describe("summarizeSteps", () => {
@@ -83,6 +96,11 @@ describe("summarizeSteps", () => {
       stepFromItem(item("s", "shell", { name: "shell", phase: "failed" })),
     ];
     expect(summarizeSteps(steps).failed).toBe(1);
+  });
+
+  it("does not say that a failed edit changed a file", () => {
+    const steps = ["failed", "succeeded"].map((phase, index) => stepFromItem(item(`e${index}`, "edit", { name: "edit", phase })));
+    expect(summarizeSteps(steps)).toMatchObject({ counts: { edits: 1 }, failed: 1 });
   });
 });
 

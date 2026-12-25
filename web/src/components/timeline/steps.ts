@@ -86,10 +86,13 @@ export function isQuestionStep(step: Step): boolean {
 /**
  * Steps that stand on their own instead of folding into a group: questions
  * are decisions, and edits are the result the person came for, so their diff
- * stays in the record rather than behind a one-line summary.
+ * stays in the record rather than behind a one-line summary. An edit that
+ * failed changed nothing: the model tried again, so it is part of the way.
  */
 export function isStandaloneStep(step: Step): boolean {
-  return isQuestionStep(step) || (step.kind === "tool" && toolCategory(step.name, step.toolKind) === "edits");
+  if (isQuestionStep(step)) return true;
+  if (step.kind !== "tool" || toolCategory(step.name, step.toolKind) !== "edits") return false;
+  return step.phase !== "failed" || Boolean(refusalOf(step.phase, step.item?.result?.data ?? step.tool?.data));
 }
 
 /** Adds a step to the run it continues, or starts a new run. */
@@ -145,7 +148,10 @@ export function summarizeSteps(steps: Step[], notFailed: ReadonlySet<string> = n
       summary.reasoning += 1;
       continue;
     }
-    summary.counts[category] = (summary.counts[category] ?? 0) + 1;
+    // An edit that failed changed no file.
+    if (category !== "edits" || step.phase !== "failed") {
+      summary.counts[category] = (summary.counts[category] ?? 0) + 1;
+    }
     // A plan update the plan rules turned down changed nothing and is not a failure.
     const rejectedPlan = category === "plans" && planRejection(step.item?.result?.display ?? step.tool?.display);
     const audit = (step.item?.result?.permission_audit ?? step.tool?.permission_audit) as PermissionAudit | undefined;
