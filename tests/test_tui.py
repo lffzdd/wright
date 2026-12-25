@@ -425,13 +425,13 @@ def test_skills_in_use_complete_as_slash_commands():
 
 
 def test_the_selected_slash_command_stays_in_the_visible_rows():
-    from wright.interfaces.tui.slash import SlashCompletion
+    from wright.interfaces.tui.slash import MENU_ROWS, SlashCompletion
 
     completion = SlashCompletion()
     completion.update("/")
     for _ in completion.matches:
         rows = completion.window()
-        assert len(rows) == 5
+        assert len(rows) == MENU_ROWS
         assert [command for selected, command in rows if selected] == [completion.selected]
         completion.move(1)
 
@@ -770,6 +770,23 @@ async def test_the_key_for_tool_details_works_while_the_message_box_has_the_focu
         assert [card.collapsed for card in cards] == [False, False]
         await pilot.press("ctrl+o")
         assert [card.collapsed for card in cards] == [True, True]
+
+
+@pytest.mark.anyio
+async def test_every_suggested_file_can_be_seen_when_it_is_chosen():
+    app = ScrollTestApp(SimpleNamespace(
+        renderer=TUIRenderer(), event_queue=SimpleNamespace(put_nowait=lambda _event: None),
+    ))
+    async with app.run_test(size=(80, 40)) as pilot:
+        app._mentions = [{"path": f"src/file{n}.py"} for n in range(8)]
+        for index in range(8):
+            app._mention_index = index
+            app._render_mention_suggestions()
+            await pilot.pause()
+            menu = app.query_one("#slash-suggestions")
+            rows = str(menu.render()).splitlines()
+            assert f"❯ src/file{index}.py" in rows[: menu.content_size.height]
+            assert menu.content_size.height == len(rows)
 
 
 @pytest.mark.anyio

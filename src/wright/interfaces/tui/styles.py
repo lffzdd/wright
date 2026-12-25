@@ -115,7 +115,7 @@ Screen {
 #slash-suggestions {
     display: none;
     height: auto;
-    max-height: 8;
+    max-height: 11;
     margin: 0 1;
     padding: 0 1;
     background: #202a35;

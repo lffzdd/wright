@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 from ...application.session.dispatch import (
     SLASH_COMMANDS,
@@ -15,6 +15,11 @@ from ..command_names import terminal_commands
 from ..commands import help_text
 from ..i18n import t
 from ..skill_text import localized_skills
+
+# The box in ``styles.py`` has room for these, a line of keys and its frame.
+MENU_ROWS = 8
+
+_Row = TypeVar("_Row")
 
 
 def tui_slash_commands() -> tuple[SlashCommand, ...]:
@@ -46,6 +51,12 @@ def _skill_commands(
     )
 
 
+def menu_window(items: Sequence[_Row], chosen: int, size: int = MENU_ROWS) -> list[tuple[bool, _Row]]:
+    """The rows that fit the menu, with the chosen one always among them."""
+    start = max(0, min(chosen - size // 2, len(items) - size))
+    return [(index == chosen, item) for index, item in enumerate(items[start:start + size], start)]
+
+
 @dataclass
 class SlashCompletion:
     """Tracks matches and selection without depending on Textual widgets."""
@@ -68,13 +79,8 @@ class SlashCompletion:
         if self.matches:
             self.selected_index = (self.selected_index + offset) % len(self.matches)
 
-    def window(self, size: int = 5) -> list[tuple[bool, SlashCommand]]:
-        """The rows that fit the menu, with the selected one always among them."""
-        start = max(0, min(self.selected_index - size // 2, len(self.matches) - size))
-        return [
-            (index == self.selected_index, command)
-            for index, command in enumerate(self.matches[start:start + size], start)
-        ]
+    def window(self, size: int = MENU_ROWS) -> list[tuple[bool, SlashCommand]]:
+        return menu_window(self.matches, self.selected_index, size)
 
     def accept(self, text: str) -> tuple[str, bool]:
         """What Enter makes of ``text``: the chosen command, and whether it can run as it is."""

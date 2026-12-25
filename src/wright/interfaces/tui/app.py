@@ -119,7 +119,7 @@ from .modals import (
 )
 from .renderer import TUIRenderer
 from .session_control import available_models
-from .slash import SlashCompletion, tui_help_text, tui_slash_commands
+from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
 from .styles import APP_CSS
 from .view_models import ToolView
 
@@ -1120,11 +1120,11 @@ class WrightTUI(App):
         if not self._mentions:
             suggestions.update("")
             return
-        lines = []
-        for index, item in enumerate(self._mentions):
-            marker = "❯" if index == self._mention_index else " "
-            lines.append(f"{marker} {item.get('path')}")
-        suggestions.update("\n".join(lines))
+        lines = [
+            f"{'❯' if selected else ' '} {item.get('path')}"
+            for selected, item in menu_window(self._mentions, self._mention_index)
+        ]
+        suggestions.update(Text("\n".join([*lines, "  " + t("tui.slash_hint")])))
 
     def _render_slash_suggestions(self) -> None:
         suggestions = self.query_one("#slash-suggestions", Static)
@@ -1139,7 +1139,8 @@ class WrightTUI(App):
             f"{'❯' if selected else ' '} {command.name:<{width}} {' '.join(command.description.split())}"
             for selected, command in self._slash_completion.window()
         ]
-        suggestions.update(Text("\n".join([*lines, "  " + t("tui.slash_hint")])))
+        place = f"{self._slash_completion.selected_index + 1}/{len(matches)}  ·  " if len(matches) > len(lines) else ""
+        suggestions.update(Text("\n".join([*lines, f"  {place}{t('tui.slash_hint')}"])))
 
     def _request_quit(self) -> None:
         if self.directory is None and self.service is not None:
