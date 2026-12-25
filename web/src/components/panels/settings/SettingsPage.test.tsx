@@ -4,6 +4,7 @@ import type {
   McpConfigView, ModelOverview, PermissionDefaultsView, ProviderStatus, RuntimeSetting, RuntimeSettingsView,
   SecretsView, SkillSwitchesView,
 } from "../../../types";
+import { api } from "../../../api";
 import { SettingsPage } from "../SettingsPage";
 
 afterEach(() => {
@@ -877,6 +878,19 @@ it("places About last and renders Loom usage cards, bar chart, and budget meter"
 
   openSection("About");
   expect(await screen.findByText("v0.1.0 · macOS (arm64)")).toBeTruthy();
+});
+
+it("shows no amount when none of the month's requests has a price", async () => {
+  stubServer();
+  const totals = {
+    cost_usd: 0, tokens: 2200, input_tokens: 2000, output_tokens: 200, requests: 21,
+    sessions: 7, avg_session_minutes: 1, unknown: 21, reserved_usd: 0, pending: 0,
+  };
+  vi.spyOn(api, "modelUsage").mockResolvedValue({ month: "2026-12", days: [], totals });
+  const { container } = page();
+  openSection("Usage & billing");
+  expect(await screen.findByText("No price known for these models")).toBeTruthy();
+  expect(container.querySelector(".ustat-v")?.textContent).toBe("—");
 });
 
 it("toggles an MCP server persistently without a live session and renders model capability icons", async () => {
