@@ -62,6 +62,7 @@ from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
 from ..command_names import session_commands
 from ..session_operations import run_on_session
+from ..skill_text import localized_skills
 from .auth import BootstrapAuth
 from .errors import error_detail
 from .runtime_manager import RuntimeManager, RuntimeManagerError
@@ -641,7 +642,8 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     def skills(registered_id: str, request: Request) -> dict[str, Any]:
         require(request)
         root = resolve_project_root(manager, registered_id)
-        return list_skills(root, skill_store(), skill_switches(root))
+        view = list_skills(root, skill_store(), skill_switches(root))
+        return {**view, "skills": localized_skills(view["skills"])}
 
     @router.get("/workspaces/{registered_id}/skills/{skill_id}")
     def skill(registered_id: str, skill_id: str, scope: str, request: Request) -> dict[str, Any]:

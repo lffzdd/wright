@@ -50,6 +50,7 @@ from ...domain.model.chatgpt import CALLBACK_PATH
 from ...domain.model.llm.providers import ProviderConfigError
 from ...domain.model.settings import SettingsError
 from ...domain.model.skills import SkillNotFoundError
+from ..skill_text import localized_skills
 from .plugin_routes import add_plugin_routes
 
 Scope = Literal["user", "project"]
@@ -482,7 +483,7 @@ def _skills_view(root: Path | None) -> dict[str, Any]:
     except SettingsError as exc:
         raise _refused(exc, 409) from exc
     catalog = skill_switches(root)
-    return {"skills": catalog.rows(), "errors": list(catalog.scan_errors()), "locked": source == "env"}
+    return {"skills": localized_skills(catalog.rows()), "errors": list(catalog.scan_errors()), "locked": source == "env"}
 
 
 def _project_hooks(root: Path | None) -> ProjectHooks:

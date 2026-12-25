@@ -14,6 +14,7 @@ from ...application.session.dispatch import (
 from ..command_names import session_commands
 from ..commands import help_text
 from ..i18n import t
+from ..skill_text import localized_skills
 
 
 def tui_slash_commands() -> tuple[SlashCommand, ...]:
@@ -40,7 +41,7 @@ def _skill_commands(
     taken = {*SLASH_COMMANDS, *(command.name for command in commands)}
     return tuple(
         SlashCommand(f"/{skill['id']}", str(skill["description"]), f"/{skill['id']}")
-        for skill in skills
+        for skill in localized_skills(skills)
         if skill["enabled"] and f"/{skill['id']}" not in taken
     )
 

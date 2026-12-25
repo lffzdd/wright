@@ -10,6 +10,8 @@ from wright.application.session.dispatch import SLASH_COMMANDS
 from wright.application.skills.prompt import catalog_section
 from wright.core.paths import builtin_skills_dir, project_skills_dir
 from wright.domain.policy.permission.settings import shell_rule_matches
+from wright.interfaces.i18n import lookup, set_locale
+from wright.interfaces.skill_text import localized_skills
 
 
 def test_builtin_skills_load_and_have_free_command_names(tmp_path, monkeypatch):
@@ -38,3 +40,15 @@ def test_the_command_a_skill_shows_is_not_refused():
     for effect in ("deny", "ask"):
         rules = [rule.removeprefix("shell(").removesuffix(")") for rule in defaults[effect]]
         assert not [rule for rule in rules if shell_rule_matches(rule, command, effect=effect)]
+
+
+def test_descriptions_are_shown_in_the_interface_language_and_only_for_these_skills(tmp_path, monkeypatch):
+    monkeypatch.setenv("WRIGHT_HOME", str(tmp_path / "home"))
+    own = [{"id": meta.id, "description": meta.description} for meta in skill_switches(tmp_path).list_metas()]
+    # A changed skill file needs its words changed in the catalog too.
+    assert own and all(lookup("en", f"skill.{row['id']}") == row["description"] for row in own)
+    assert localized_skills(own) == own
+    set_locale("zh-CN")
+    assert "拉取请求" in {row["id"]: row["description"] for row in localized_skills(own)}["pr"]
+    mine = [{"id": "pr", "description": "Our way of opening a pull request"}]
+    assert localized_skills(mine) == mine
