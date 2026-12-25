@@ -42,6 +42,23 @@ describe("composer input", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("shows a picture that waits to be sent as itself", async () => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:shot", revokeObjectURL: () => undefined }));
+    function Harness() {
+      const [draft, setDraft] = useState<Draft>(emptyDraft());
+      return <Composer sessionId="draft:p" connection="connected" draft={draft} deferUploads running={false}
+        updateDraft={(_, patch) => setDraft(patch)} submit={async () => "accepted"} cancel={async () => undefined} />;
+    }
+    const { container } = render(<Harness />);
+    const files = [new File(["x"], "shot.png", { type: "image/png" }), new File(["x"], "notes.md", { type: "text/markdown" })];
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } });
+    await screen.findByText("shot.png");
+    expect(Array.from(container.querySelectorAll(".chip img"), (image) => image.getAttribute("src"))).toEqual(["blob:shot"]);
+    fireEvent.click(screen.getByRole("button", { name: /Remove shot\.png/ }));
+    expect(container.querySelector(".chip img")).toBeNull();
+    expect(screen.getByText("notes.md")).toBeDefined();
+  });
+
   it("does not submit while an attachment is still uploading", async () => {
     let finish!: (value: Awaited<ReturnType<typeof api.uploadAttachment>>) => void;
     vi.spyOn(api, "uploadAttachment").mockReturnValue(new Promise((resolve) => { finish = resolve; }));

@@ -1,4 +1,4 @@
-import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, PencilSimple, Shield, ShieldCheck, ShieldWarning, Square, Warning, X } from "@phosphor-icons/react";
+import { ArrowUp, At, CaretDown, ChatCircleDots, Compass, Desktop, FolderSimple, GitFork, Lightning, Paperclip, PencilSimple, Shield, ShieldCheck, ShieldWarning, Square, Warning } from "@phosphor-icons/react";
 import { FormEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelOverview } from "../../types";
 import { resolveCatalogModel } from "../panels/settings/modelCatalog";
@@ -7,6 +7,7 @@ import { api } from "../../api";
 import { useT } from "../../i18n";
 import { commandAfter } from "../../protocol";
 import type { Attachment, ExecutionMode, FileReference, McpServerView, ReasoningEffort, ViewState } from "../../types";
+import { AttachmentChips } from "./AttachmentChips";
 import { emptyDraft, type Draft } from "./draft";
 import { MentionPopup } from "./MentionPopup";
 import { nextMode } from "./nextMode";
@@ -256,20 +257,7 @@ export function Composer({
       <EnvironmentChoice sessionId={sessionId} draft={draft} updateDraft={updateDraft} git={git}
         workLabel={workLabel} />
     )}
-    {(draft.attachments.length > 0 || (draft.documents ?? []).length > 0 || (draft.references ?? []).length > 0 || (draft.localFiles ?? []).length > 0 || draft.command) && <div className="attachments chips">
-      {draft.attachments.map((attachment) => <span className="att chip" key={attachment.id}><span>{attachment.filename}</span><button type="button" aria-label={tr("web.remove", { name: attachment.filename })} onClick={() => {
-        const owner = sessionId;
-        api.deleteAttachment(owner, attachment.id).then(() => {
-          updateDraft(owner, (current) => ({
-            ...current, attachments: current.attachments.filter((item) => item.id !== attachment.id),
-          }));
-        }).catch((error) => updateDraft(owner, (current) => ({ ...current, reason: String(error) })));
-      }}><X size={10} /></button></span>)}
-      {(draft.documents ?? []).map((document) => <span className="chip" key={document.id}>{document.filename}<button type="button" aria-label={tr("web.remove", { name: document.filename })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, documents: (current.documents ?? []).filter((item) => item.id !== document.id) }))}><X size={10} /></button></span>)}
-      {(draft.references ?? []).map((reference) => <span className="chip reference-chip" key={reference.path} title={tr("web.capture_hint")}><span className="chip-marker">@</span>{reference.path}<button type="button" aria-label={tr("web.remove", { name: reference.name })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, references: (current.references ?? []).filter((item) => item.path !== reference.path) }))}><X size={10} /></button></span>)}
-      {(draft.localFiles ?? []).map((file, index) => <span className="chip" key={`${file.name}-${index}`}>{file.name}<button type="button" aria-label={tr("web.remove", { name: file.name })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, localFiles: (current.localFiles ?? []).filter((_, item) => item !== index) }))}><X size={10} /></button></span>)}
-      {draft.command && <span className="chip command-chip"><span className="chip-marker">/</span>{draft.command.replace(/^\/+/, "")}<button type="button" aria-label={tr("web.remove", { name: draft.command })} onClick={() => updateDraft(sessionId, (current) => ({ ...current, command: null }))}><X size={10} /></button></span>}
-    </div>}
+    <AttachmentChips sessionId={sessionId} draft={draft} updateDraft={updateDraft} />
     <textarea ref={box} aria-label={tr("web.message")} rows={2} value={draft.prompt} placeholder={running ? tr("web.queue_placeholder") : tr("web.message_placeholder")} onChange={(event) => {
       const value = event.target.value;
       updateDraft(sessionId, (item) => ({ ...item, prompt: value }));

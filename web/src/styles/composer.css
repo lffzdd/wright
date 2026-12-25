@@ -114,7 +114,7 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   border: 0; outline: 0; resize: none; background: transparent; font-size: 14.5px; line-height: 1.55;
 }
 .composer textarea::placeholder { color: var(--text-3); }
-.composer .attachments { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
+.composer .attachments { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px 0; }
 .composer .attachments:empty { display: none; }
 .composer .att, .composer .chip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 8px; border-radius: 7px;
@@ -122,6 +122,9 @@ button.env-pill:hover, button.env-pill[aria-expanded="true"] { border-color: var
   font: 12px var(--font-mono); max-width: 240px;
 }
 .composer .att { animation: pop .15s var(--ease); }
+.composer .chip.picture { height: 48px; padding-left: 4px; }
+.composer .chip.picture img { width: 40px; height: 40px; border-radius: 5px; object-fit: cover; }
+.composer .chip.picture > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-actions, .composer .cbar {
   display: flex; align-items: center; flex-wrap: nowrap; gap: 2px; padding: 4px 8px 8px; overflow: visible;
 }
