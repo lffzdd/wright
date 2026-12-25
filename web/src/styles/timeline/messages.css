@@ -172,6 +172,9 @@ html .markdown-body[data-can-open="true"] code[data-file-resolvable="true"]:not(
   text-align: left;
   vertical-align: top; padding: 7px 12px;
 }
+/* Columns of numbers written as `---:` line up at their digits. */
+.markdown-body :is(th, td)[align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
+.markdown-body :is(th, td)[align="center"] { text-align: center; }
 .markdown-chunk th,
 .markdown-body th {
   background: transparent;
