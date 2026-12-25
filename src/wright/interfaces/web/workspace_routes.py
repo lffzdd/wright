@@ -60,6 +60,7 @@ from ...application.workspace.skill_files import (
 )
 from ...core.paths import project_id
 from ...domain.model.workspace.project import ProjectContext
+from ..command_names import session_commands
 from ..session_operations import run_on_session
 from .auth import BootstrapAuth
 from .errors import error_detail
@@ -194,8 +195,10 @@ def add_workspace_routes(router: APIRouter, manager: RuntimeManager, auth: Boots
     @router.get("/commands")
     def commands(request: Request) -> list[dict[str, str]]:
         require(request)
+        # In the interface language, as the terminals say it.
+        described = {command.name: command.description for command in session_commands()}
         return [
-            {"name": command.name, "description": command.description, "usage": command.usage}
+            {"name": command.name, "description": described.get(command.name, command.description), "usage": command.usage}
             for command in SLASH_COMMANDS.values()
             if command.handler is not None
         ]

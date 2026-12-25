@@ -894,6 +894,11 @@ def test_workspace_http_isolates_projects_and_preferences(tmp_path: Path, monkey
         commands = client.get("/api/v1/commands")
         assert commands.status_code == 200
         assert any(item["name"] == "/help" for item in commands.json())
+        assert client.put(
+            "/api/v1/preferences", json={"interface_language": "zh-CN"}, headers={"origin": "http://testserver"},
+        ).status_code == 200
+        said = {item["name"]: item["description"] for item in client.get("/api/v1/commands").json()}
+        assert said["/compact"] == "总结目前的对话以腾出上下文"
         removed = client.delete(
             f"/api/v1/workspaces/{other_id}",
             headers={"origin": "http://testserver"},
