@@ -146,7 +146,11 @@ def clear_web_tool_caches():
 
 
 @pytest.fixture(autouse=True)
-def _english_interface():
-    """The interface language belongs to the process; a test that changes it must not affect the next one."""
+def _english_interface(monkeypatch):
+    """The interface language belongs to the process; a test that changes it must not affect the next one.
+
+    A Wright that a test starts would otherwise speak the language of the machine.
+    """
+    monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
     yield
     set_locale("en")

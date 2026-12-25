@@ -93,8 +93,9 @@ MCP 工具返回的图片会复制到项目的托管产物里，历史和 checkp
 界面语言是应用级偏好，不属于项目或会话。它覆盖 Web、TUI 和 CLI 里的按钮、菜单、设置、
 帮助、状态和权限提示，但不控制助手回复的语言：回复跟随用户的语言，发给模型的内部指令保持英文。
 
-偏好保存在 `~/.wright/preferences.json` 的 `interface_language`。支持 `en`（默认）和
-`zh-CN`，无效值回退到英文。
+偏好保存在 `~/.wright/preferences.json` 的 `interface_language`。支持 `en` 和
+`zh-CN`，无效值回退到英文。还没有保存时跟随系统：终端看 `LC_ALL`、`LC_MESSAGES`、`LANG`，
+Web 看浏览器语言，都不是中文就用英文。
 
 - CLI：`wright --interface-language zh-CN` 保存偏好并在本进程生效；`--help` 也使用已保存的语言。运行中的 CLI 不会切换。
 - TUI：`/language` 查看当前语言，`/language en` 或 `/language zh-CN` 立即更新界面并保存，不重建 Agent、不清空会话、不中断任务。

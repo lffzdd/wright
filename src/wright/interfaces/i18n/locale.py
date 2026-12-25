@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import threading
+from collections.abc import Mapping
 
 from ...core.preferences import preference_value, save_preference
 
@@ -40,9 +42,15 @@ def set_locale(value: object, *, persist: bool = False) -> str:
     return locale
 
 
+def system_locale(environ: Mapping[str, str]) -> str:
+    """The language the terminal is set to, as far as Wright speaks it."""
+    value = next((found for name in ("LC_ALL", "LC_MESSAGES", "LANG") if (found := environ.get(name))), "")
+    return "zh-CN" if value.lower().startswith("zh") else DEFAULT_LOCALE
+
+
 def activate_saved_locale() -> str:
-    """Load the application preference. Invalid or missing values stay English."""
-    return set_locale(preference_value("interface_language"), persist=False)
+    """Load the application preference; until one is saved, follow the system."""
+    return set_locale(preference_value("interface_language") or system_locale(os.environ), persist=False)
 
 
 def language_label(locale: str | None = None) -> str:
@@ -59,4 +67,5 @@ __all__ = [
     "language_label",
     "normalize_locale",
     "set_locale",
+    "system_locale",
 ]
