@@ -117,8 +117,10 @@ export function SchedulesPage({ projectId, openSession }: {
     {!projectId ? <EmptyState icon={<Clock size={22} />} title={tr("web.panel.no_project")} /> : <div className="cap-stack">
       {formOpen && <div className="cap-form">
         <h3>{tr(editing ? "web.panel.edit_schedule" : "web.panel.add_schedule")}</h3>
-        <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus /></Field>
-        <Field label={tr("web.panel.prompt")}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4} /></Field>
+        <Field label={tr("web.panel.name")}><input value={name} onChange={(event) => setName(event.target.value)} autoFocus
+          placeholder={tr("web.panel.schedule_name_example")} /></Field>
+        <Field label={tr("web.panel.prompt")}><textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={4}
+          placeholder={tr("web.panel.schedule_prompt_example")} /></Field>
         {when && <WhenField value={when} onChange={setWhen} />}
         <div className="dialog-actions">
           <button type="button" className="button" onClick={() => { setFormOpen(false); setEditing(null); }}>{tr("web.cancel")}</button>

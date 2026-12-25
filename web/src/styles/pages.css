@@ -139,7 +139,7 @@
 .search-results .cv { overflow-x: auto; }
 .cap-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-full); background: var(--accent-subtle); color: var(--accent); }
 .cap-empty-title { color: var(--text-primary); font-size: var(--text-md); font-weight: 500; }
-.interval-field { display: grid; grid-template-columns: 96px minmax(0, 160px); gap: 8px; }
+.interval-field { display: grid; grid-template-columns: max-content 96px minmax(0, 160px); justify-content: start; align-items: center; gap: 8px; }
 .clock-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dialog-field .clock-field input { width: 128px; }
 .dialog-field > .segmented-control { justify-self: start; align-self: flex-start; }
