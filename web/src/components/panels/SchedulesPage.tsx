@@ -9,7 +9,6 @@ import { Field, PageNotice, noteOf, preview, stamp, type Notice } from "./shared
 import { api } from "../../api";
 import { useT } from "../../i18n";
 
-const STATUS_TONES: Record<string, "ok" | "warning"> = { active: "ok", paused: "warning" };
 
 function runTone(status: string): "ok" | "danger" | "accent" | "neutral" {
   if (status === "completed") return "ok";
@@ -136,7 +135,7 @@ export function SchedulesPage({ projectId, openSession }: {
         return <Row key={id} title={title} preview={preview(row.prompt)}
           meta={<>
             <Tag>{describeTrigger(row.trigger as Trigger | undefined, tr)}</Tag>
-            {status && <Tag tone={STATUS_TONES[status] ?? "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
+            {status && status !== "active" && <Tag tone={status === "paused" ? "warning" : "neutral"}>{tr(`web.panel.schedule_status.${status}`)}</Tag>}
             {next && status === "active" && <span className="cap-row-time">{tr("web.panel.next_run", { time: shortTime(next) })}</span>}
           </>}
           side={<Switch label={tr("web.panel.toggle_schedule", { name: title })} checked={status === "active"} disabled={!toggleable} onChange={(on) => { act(id, on ? "resume" : "pause").catch(() => undefined); }} />}
