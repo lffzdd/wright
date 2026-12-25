@@ -69,6 +69,8 @@ class _LiveCommand:
     reader: threading.Thread | None = None
     background: bool = False
     notified: bool = False
+    # The folder the command left the shell in, once it has ended.
+    cwd: ExecutionPath | None = None
     cwd_reset: bool = False
     cwd_message: str = ""
     ports: tuple[int, ...] = ()
@@ -254,7 +256,7 @@ class CommandExecution:
         data = {
             "returncode": process.returncode,
             **self._output_fields(page),
-            **self._cwd_payload(execution),
+            **self._cwd_payload(execution, live.cwd),
         }
         if live.cwd_reset:
             data["cwd_reset"] = True
@@ -266,7 +268,7 @@ class CommandExecution:
         network_denials = _network_denials(process)
         if network_denials:
             data["network_denials"] = network_denials
-            data["message"] = network_denial_message(network_denials)
+            data["message"] = network_denial_message(network_denials, succeeded=process.returncode == 0)
         if process.returncode == 0:
             return CommandOutcome(True, data=data)
         denial = describe_sandbox_denial(page.text, getattr(execution, "grant", None))
@@ -697,10 +699,13 @@ class CommandExecution:
             origin = ExecutionPath(new_cwd.environment_id, str(access_scope.origin))
             set_cwd(origin)
             if live is not None:
+                live.cwd = origin
                 live.cwd_reset = True
                 live.cwd_message = f"Shell cwd was reset to {access_scope.origin}"
             return
         set_cwd(new_cwd)
+        if live is not None:
+            live.cwd = new_cwd
 
     def _view(
         self,
@@ -753,7 +758,7 @@ class CommandExecution:
         if denials:
             view["network_denials"] = denials
             if not summary:
-                view["network_message"] = network_denial_message(denials)
+                view["network_message"] = network_denial_message(denials, succeeded=status == "completed")
         if record.cancel_requested and status == "running":
             view["message"] = (
                 "Termination was requested. The command has not exited yet."
@@ -816,10 +821,11 @@ class CommandExecution:
         }
 
     @staticmethod
-    def _cwd_payload(execution) -> dict:
+    def _cwd_payload(execution, now: ExecutionPath | None = None) -> dict:
+        """``now`` is where the command left the shell; the grant only knows where it started."""
         if execution is None:
             return {"cwd": "."}
-        return {"cwd": execution.display_path(execution.cwd())}
+        return {"cwd": execution.display_path(now or execution.cwd())}
 
 
 def _network_denials(process) -> list[dict]:

@@ -96,12 +96,13 @@ def test_command_cwd_is_isolated_per_session(tmp_path):
     first_runtime = tool_runtime_for_session(first, workspace_dir=tmp_path)
     second_runtime = tool_runtime_for_session(second, workspace_dir=tmp_path)
 
-    assert execute_command("cd first", runtime=first_runtime).ok
+    moved = execute_command("cd first", runtime=first_runtime)
+    assert moved.ok and moved.data["cwd"] == "first"  # where the next command starts
     assert execute_command("cd second", runtime=second_runtime).ok
 
     assert first.get_cwd() == first_dir
     assert second.get_cwd() == second_dir
-    listed = execute_command("pwd", runtime=first_runtime)
+    listed = execute_command("pwd", runtime=tool_runtime_for_session(first, workspace_dir=tmp_path))
     assert listed.ok
     assert listed.data["cwd"] == "first"
 

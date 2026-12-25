@@ -48,7 +48,6 @@ class AuthorizedExecution:
         backend: ExecutionBackend,
         grant: InvocationGrant,
         *,
-        dynamic_cwd: bool = False,
         validator: Callable[[], None] | None = None,
         process_validator: Callable[[], None] | None = None,
         egress=None,
@@ -57,10 +56,6 @@ class AuthorizedExecution:
             raise ValueError("grant and execution backend use different environments")
         self._backend = backend
         self.grant = grant
-        # Only direct tool-test adapters use a live cwd. Production callers
-        # leave this false so the grant remains bound to the resolver's fixed
-        # cwd for the whole invocation.
-        self._dynamic_cwd = dynamic_cwd
         self._closed = False
         self._blocked_alike = tuple(f"{alike(path.value)}/" for path in grant.blocked_paths)
         self._validator = validator
@@ -171,8 +166,6 @@ class AuthorizedExecution:
 
     def cwd(self) -> ExecutionPath:
         self._ensure_open()
-        if self._dynamic_cwd:
-            return self._backend.cwd()
         if self.grant.cwd.environment_id != self.environment_id:
             raise PermissionError("cwd belongs to another execution environment")
         current = self._backend.revalidate_path(self.grant.cwd)
@@ -409,8 +402,7 @@ class AuthorizedExecution:
             if self._backend.revalidate_path(path) != path:
                 raise PermissionError("Sandbox resource changed since approval")
         cwd = self.cwd()
-        grant = replace(self.grant, cwd=cwd) if self._dynamic_cwd else self.grant
-        grant = replace(self._with_denied_resources(grant), reachable_ports=reachable_ports)
+        grant = replace(self._with_denied_resources(self.grant), reachable_ports=reachable_ports)
         if grant.command_argv:
             import shlex
 
