@@ -168,8 +168,8 @@ def test_a_dropped_stream_catches_up_with_a_turn_that_ended_meanwhile(stack, con
     _wait_text(console.page, "After the drop.")
     _open(stack, other, "After the drop.")
     other.evaluate(DROP_STREAM)
-    _wait_text(other, "Offline")
-    _wait(other, lambda: "Offline" not in other.inner_text("main"), "never reconnected")
+    _wait_text(other, "Not connected to Wright")
+    _wait(other, lambda: "Not connected to Wright" not in other.inner_text("main"), "never reconnected")
     _assert_same(console.page, other)
 
     other.evaluate("window.unreachable = true")
