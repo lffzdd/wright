@@ -351,6 +351,7 @@ a.web-hit-title:hover { color: var(--accent); }
 .timeline .process-fold-item[hidden] { display: none; }
 /* The work ends in a row or a card of its own: the answer needs room to start. */
 .timeline .process-fold-item:not([hidden]) + .msg-row.assistant-msg:not(.narration) > *,
+.timeline .process-flat-item + .msg-row.assistant-msg:not(.narration) > *,
 .timeline .process-keep-item ~ .msg-row.assistant-msg:not(.narration) > * { margin-top: 14px; }
 .timeline .process-fold-item > * { grid-column: 2; }
 /*
