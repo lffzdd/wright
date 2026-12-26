@@ -432,7 +432,7 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 6. M1.2 遗留的「修复后验证很少写成事实」需要真实执行命令，端到端集没覆盖，仍在 M1.2 冻结证据集里。
 
 ### 用户明说“记住我的邮箱”，仍可能被当成模型推断而拒绝保存
-- 现状：`infer_origin` 要求内容和用户原话整句一致才算用户亲口说的。`Remember that my email is …` 多了一个 `that`，`Remember my email: …` 少了 `is`，模型改写成 `The user's email is …` 时也一样，都判为 `agent_inferred`；邮箱属于敏感信息，于是返回 `needs_user`，用户在权限卡片上点了允许也不会保存。“Remember two things: A. And my email is …”里的第二句也不算要求保存。中文的“请记住我的邮箱是……”正常。2026-12-25 录演示时，前四种说法中有三种出现过拒绝。
+- 现状：`infer_origin` 要求内容和用户原话整句一致才算用户亲口说的。`Remember that my email is …` 多了一个 `that`，`Remember my email: …` 少了 `is`，模型改写成 `The user's email is …` 时也一样，都判为 `agent_inferred`；邮箱属于敏感信息，于是返回 `needs_user`，用户在权限卡片上点了允许也不会保存。“Remember two things: A. And my email is …”里的第二句也不算要求保存。中文的“请记住我的邮箱是……”正常。2026-12-25 录演示时，前四种说法中有三种出现过拒绝。另外，一句话里说两件事（“Remember my email is …. Remember: in this project, money uses Decimal”）时，4 次有 2 次只保存了后一件，回复里也没说邮箱没存。
 - 为什么没做：记忆系统由另一条线维护
 - 什么时候做：尽快。判断来源时去掉 `that`、冒号这类引导词，并让“记住两件事”覆盖后面的各句；用户已在卡片上批准这条内容时不要再拒绝
 - 相关：`src/wright/domain/policy/memory/write.py` 的 `infer_origin`、`review_sensitive_write`、`_save_requests`
@@ -469,11 +469,6 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 - 相关：`src/wright/application/memory/`（回合召回、自动提炼）、`docs/architecture/memory.md`（空间、召回、Episode 三节）
 
 ## 文档与界面用词
-
-### 英文会话偶尔得到中文标题
-- 现状：2026-12-25 录演示时，一个全英文的会话被命名为“项目记忆确认”，只见过这一次。
-- 为什么没做：没有复现，不确定是提示写得不够明确还是模型偶发。
-- 什么时候做：再次出现时，或下次改标题生成时，用多个英文会话各跑几次统计。
 
 ### 记忆层级在界面里有两套叫法
 - 现状：记忆页面用 Always on / Indexed / On demand（中文 常驻 / 索引 / 按需），会话侧栏的记忆面板用 pinned / indexed / archived（中文 置顶 / 索引 / 归档）。用户文档和 `docs/assets/memory/` 的示意图已按记忆页面的叫法统一
