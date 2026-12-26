@@ -19,6 +19,7 @@ import type { Interaction } from "../../types";
 import { useShellReadiness } from "./useShellReadiness";
 import { Select } from "../ui/Select";
 import { PublicationSummary } from "./PublicationSummary";
+import { Expandable } from "../cards/StructuredOutput";
 import { DiffBody } from "../cards/ToolBodies";
 import { shownTool } from "../cards/toolKinds";
 import { SubagentBadge } from "../timeline/SubagentBadge";
@@ -218,7 +219,7 @@ export function PermissionApproval({ sessionId, interaction, respond, root, comp
         </p>}
         {!batch && !interaction.publication && <div className={`approval-target perm-cmd ${action === "shell" ? "is-command" : ""}`}>
           {action === "shell" && <span className="approval-prompt pr" aria-hidden="true">$ </span>}
-          <code className="perm-target" title={target}>{shownTarget}</code>
+          <Expandable><code className="perm-target" title={target}>{shownTarget}</code></Expandable>
           <button type="button" className="icon-button approval-copy" aria-label={tr("web.copy_target")}
             onClick={copyTarget}>{copied ? <Icon name="check" size={12} strokeWidth={2.2} /> : <Icon name="copy" size={12} />}</button>
         </div>}

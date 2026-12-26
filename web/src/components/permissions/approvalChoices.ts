@@ -85,6 +85,8 @@ export function describeChoice(choice: Choice, root?: string): string {
   }
   if (kind === "shell") {
     const [command] = choice.scope.split(" · ");
+    // The card shows the whole command above; a script again in the button would crowd out the reason.
+    if (choice.scope.length > LONG_RULE || choice.scope.includes("\n")) return t("web.approval.rule_same_command", { lifetime });
     return t("web.approval.rule_shell", { command: command || choice.scope, lifetime });
   }
   if (kind === "command") {

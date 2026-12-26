@@ -155,7 +155,11 @@ html.light .permission-preview {
 
 /* ── .approval-target ── */
 .approval-target { display: flex; align-items: flex-start; gap: 6px; padding: 8px 12px; border-radius: var(--radius-md); background: var(--bg-card); border: 1px solid var(--border-subtle); }
-.approval-target .perm-target { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 140px; overflow: auto; font: 500 12.5px/1.55 var(--font-mono); color: var(--text-primary); }
+.approval-target .expandable { flex: 1; min-width: 0; }
+.approval-target .expandable-body { max-height: 140px; }
+.approval-target .expandable.open .expandable-body { max-height: none; }
+.approval-target .expandable-toggle { margin-left: -6px; }
+.approval-target .perm-target { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 12.5px/1.55 var(--font-mono); color: var(--text-primary); }
 .approval-delegation { color: var(--text-primary); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
 .approval-tasks { margin: 0; padding: 8px 12px 8px 32px; max-height: 260px; overflow: auto; border-radius: var(--radius-md); background: var(--bg-card); border: 1px solid var(--border-subtle); color: var(--text-primary); font-size: var(--text-sm); }
 .approval-tasks li { white-space: pre-wrap; overflow-wrap: anywhere; }
