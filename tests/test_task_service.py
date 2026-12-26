@@ -1,3 +1,4 @@
+import os
 import queue
 
 import pytest
@@ -158,7 +159,8 @@ def test_agent_and_shell_completion_share_runtime_event_shape(tmp_path):
     assert "whole result" in agent_event["follow_up"]
     assert shell_event["task"]["command_id"] == shell_id
     assert shell_event["task"]["output"].splitlines() == ["done"] and "nothing more to read" in shell_event["follow_up"]
-    execute_command("sleep 0.6; seq 5000", run_in_background=True, runtime=runtime)
+    numbers = "1..5000" if os.name == "nt" else "seq 5000"
+    execute_command(f"sleep 0.6; {numbers}", run_in_background=True, runtime=runtime)
     long_event = runtime.capabilities.commands.notice(notifications.get(timeout=5))
     assert "shell_output" in long_event["follow_up"]
     # The end of a long output counts most, such as the summary of a test run.
