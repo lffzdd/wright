@@ -15,6 +15,7 @@ from textual.widgets import Input, OptionList, Static
 
 from ...domain.gateway.prompt_history import PastPrompt
 from ..i18n import t
+from .format import key_line
 
 _SHOWN = 200
 _FITS = 45
@@ -48,7 +49,7 @@ class HistorySearchModal(ModalScreen[str | None]):
             yield Input(placeholder=t("tui.history.placeholder"), id="history-query")
             yield OptionList(id="history-list", markup=False)
             yield Static("", id="history-preview", markup=False)
-            yield Static(t("tui.history.hint"), classes="dialog-hint", markup=False)
+            yield Static(key_line(t("tui.history.hint")), classes="dialog-hint")
 
     def on_mount(self) -> None:
         self.query_one(OptionList).can_focus = False

@@ -327,7 +327,6 @@ ModalScreen {
 
 .dialog-kicker {
     color: #787878;
-    text-style: italic;
 }
 
 .dialog-title {

@@ -125,7 +125,7 @@ def _call_parts(tool: ToolView) -> tuple[str, str]:
     subject = result_subject(name, tool.result, tool.display, _SUBJECT_WIDTH) or call_subject(name, arguments, _SUBJECT_WIDTH)
     if name == "shell":
         subject = subject.removeprefix("$ ")
-    return t(f"tool.verb.{name}") if name in _VERBS else call_name(name), subject
+    return verb_of(name), subject
 
 
 def tool_call_line(tool: ToolView) -> str:
@@ -143,6 +143,10 @@ def _tool_title(tool: ToolView) -> Content:
     if name == "shell" and tool.status == "done":  # the one kind of work that can end well or badly by itself
         title = Content.assemble((f"{_MARK} ", GREEN), title[2:])
     return title + Content.styled(f" · {summary}", RED if tool.status == "error" else GRAY) if summary else title
+
+
+def verb_of(name: str) -> str:
+    return t(f"tool.verb.{name}") if name in _VERBS else call_name(name)
 
 
 def _failure_note(tool: ToolView) -> str:

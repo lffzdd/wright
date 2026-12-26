@@ -16,6 +16,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult, SuspendNotSupported
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
 from textual.events import Key
 from textual.markup import escape
 from textual.timer import Timer
@@ -125,7 +126,7 @@ from .modals import (
 from .renderer import TUIRenderer
 from .session_control import available_models
 from .slash import SlashCompletion, menu_window, tui_help_text, tui_slash_commands
-from .styles import ANSI_COLORS, APP_CSS
+from .styles import ANSI_COLORS, APP_CSS, GRAY
 from .view_models import ToolView
 from .welcome import Welcome, WelcomeRow
 
@@ -1185,7 +1186,7 @@ class WrightTUI(App):
             f"{'❯' if selected else ' '} {item.get('path')}"
             for selected, item in menu_window(self._mentions, self._mention_index)
         ]
-        suggestions.update(Text("\n".join([*lines, "  " + t("tui.slash_hint")])))
+        suggestions.update(Content("\n").join([Content("\n".join(lines)), Content("  ") + key_line(t("tui.slash_hint"))]))
 
     def _render_slash_suggestions(self) -> None:
         suggestions = self.query_one("#slash-suggestions", Static)
@@ -1200,8 +1201,8 @@ class WrightTUI(App):
             f"{'❯' if selected else ' '} {command.name:<{width}} {' '.join(command.description.split())}"
             for selected, command in self._slash_completion.window()
         ]
-        place = f"{self._slash_completion.selected_index + 1}/{len(matches)}  ·  " if len(matches) > len(lines) else ""
-        suggestions.update(Text("\n".join([*lines, f"  {place}{t('tui.slash_hint')}"])))
+        place = f"{self._slash_completion.selected_index + 1}/{len(matches)}  │  " if len(matches) > len(lines) else ""
+        suggestions.update(Content("\n").join([Content("\n".join(lines)), Content.styled(f"  {place}", GRAY) + key_line(t("tui.slash_hint"))]))
 
     def _request_quit(self) -> None:
         if self.directory is None and self.service is not None:
