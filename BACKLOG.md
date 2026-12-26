@@ -23,7 +23,7 @@
 
 ### 并行跑测试时有偶发失败
 - 现状：做 Anthropic 适配器的会话报告并行跑 pytest 时有 4–7 个测试偶发失败，单独跑能过，当时没记下测试名。后来记下名字的两个都已了结：`test_names_resolving_privately_are_decided_again_as_private` 由 `5a36d98` 修复（代理先记录拒绝再回应客户端），`test_api_embedder_missing_key_raises` 随旧知识库适配器一起删除
-- 又见一次（2026-12-25）：`tests/e2e_web/test_reconnect.py::test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done` 和后端全量测试同时跑时失败，刷新后的页面与原页面文字不同，具体差异没记下。之后单条连跑 21 次、整套再跑一次都通过。再出现时用 `-vv` 留下差异。
+- 又见一次（2026-12-25）：`tests/e2e_web/test_reconnect.py::test_a_reload_knows_which_parallel_calls_of_a_subagent_are_done` 和后端全量测试同时跑时失败，刷新后的页面与原页面文字不同，具体差异没记下。之后单条连跑 21 次、整套再跑一次都通过。同日又见一次，之后同样组合再跑 21 次都通过。现在失败时会直接打印两页的差异，再出现时照着查。
 - 2026-12-22 排查：出口代理测试 3 路并行循环 21 遍、`-n 3` 跑全量，都没有失败
 - 2026-12-25：三个真实模型任务同时在跑时，`tests/mcp_servers/test_project_servers.py` 的 `test_an_unanswered_server_does_not_take_the_place_of_the_users` 和 `test_what_the_user_adds_is_approved_but_an_edit_is_no_answer` 一起失败过一次，没留下报错。8 路并行重跑 64 遍都通过
 - 为什么没做：剩下的没有测试名，也没能复现
@@ -431,6 +431,12 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 5. Codex 语义判定不稳定，同样的正确行为在不同轮次判法不同，每轮都要人工复核。下次改评测时，把「存储没变」「只剩原记录」这类检查改成程序判定，只把措辞是否等价交给模型。
 6. M1.2 遗留的「修复后验证很少写成事实」需要真实执行命令，端到端集没覆盖，仍在 M1.2 冻结证据集里。
 
+### 用户明说“记住我的邮箱”，仍可能被当成模型推断而拒绝保存
+- 现状：`infer_origin` 要求内容和用户原话整句一致才算用户亲口说的。`Remember that my email is …` 多了一个 `that`，`Remember my email: …` 少了 `is`，模型改写成 `The user's email is …` 时也一样，都判为 `agent_inferred`；邮箱属于敏感信息，于是返回 `needs_user`，用户在权限卡片上点了允许也不会保存。“Remember two things: A. And my email is …”里的第二句也不算要求保存。中文的“请记住我的邮箱是……”正常。2026-12-25 录演示时，前四种说法中有三种出现过拒绝。
+- 为什么没做：记忆系统由另一条线维护
+- 什么时候做：尽快。判断来源时去掉 `that`、冒号这类引导词，并让“记住两件事”覆盖后面的各句；用户已在卡片上批准这条内容时不要再拒绝
+- 相关：`src/wright/domain/policy/memory/write.py` 的 `infer_origin`、`review_sensitive_write`、`_save_requests`
+
 ### 批量提炼对短会话成本和响应时间的影响
 - 当前由会话工作线程串行提炼，正常关闭也会处理不足一批的证据。短会话即使没有产生事实也可能增加一次调用，提炼期间的新消息需要等待。
 - 本轮先复用现有的会话、计量和 checkpoint 生命周期。独立执行需要另行处理取消、并发遗忘和关闭时的写入顺序。
@@ -464,17 +470,16 @@ H31、H35 把一句里两条可各自变化的规则拆开存，评分 v3 用 `s
 
 ## 文档与界面用词
 
+### 英文会话偶尔得到中文标题
+- 现状：2026-12-25 录演示时，一个全英文的会话被命名为“项目记忆确认”，只见过这一次。
+- 为什么没做：没有复现，不确定是提示写得不够明确还是模型偶发。
+- 什么时候做：再次出现时，或下次改标题生成时，用多个英文会话各跑几次统计。
+
 ### 记忆层级在界面里有两套叫法
 - 现状：记忆页面用 Always on / Indexed / On demand（中文 常驻 / 索引 / 按需），会话侧栏的记忆面板用 pinned / indexed / archived（中文 置顶 / 索引 / 归档）。用户文档和 `docs/assets/memory/` 的示意图已按记忆页面的叫法统一
 - 为什么没做：整理文档时发现，改界面文案不在那次范围内
 - 什么时候做：下次改记忆面板时，把 `web.panel.tier_*` 和 `web.panel.facts_hint` 改成和 `web.memory.tier.*` 一致
 - 相关：`web/src/i18n.ts`
-
-### README 里的动图还是旧界面
-- 现状：静态的网页和终端截图已在 2026-12-24、25 重拍。`docs/assets/` 里的 `demo`、`tour-*` 动图和视频还是 12 月初的界面，`tour-memory.gif` 第一帧邮箱后缀有一块异常高亮，动图有 1280 和 1600 两种宽度
-- 为什么没做：需要真实运行 Web 控制台和模型重新录制，和文字修改分开做
-- 什么时候做：下次重录演示时一起做，统一 1600×1000；录制脚本在被忽略的 `scripts/local/readme-assets/`
-- 相关：`README.md`、`README.zh-CN.md`
 
 ## 故障与恢复
 

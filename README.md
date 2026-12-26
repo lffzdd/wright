@@ -12,9 +12,9 @@ Write code in your terminal or the local Web console. Wright carries project con
 
 [Quick start](#quick-start) · [Memory](#long-term-memory) · [Demos](#wright-in-action) · [Privacy and permissions](#privacy-and-permissions) · [User guide](docs/README.md)
 
-![Wright uses Decimal in a new session and asks before writing a remembered email address to a file](docs/assets/tour-memory.gif)
+![Wright uses Decimal in a new session and asks before pushing a remembered email address](docs/assets/tour-memory.gif)
 
-<sub>Wright remembers to use <code>Decimal</code> for money. When asked to add a saved email address to <code>AUTHORS</code>, it pauses for approval. <a href="docs/assets/tour-memory.mp4">Watch the full demo (42s)</a></sub>
+<sub>Wright remembers to use <code>Decimal</code> for money. When a push would send a saved email address, it pauses for approval. <a href="docs/assets/tour-memory.mp4">Watch the full demo (71s)</a></sub>
 
 > Wright is in early development. Expect breaking changes.
 
@@ -70,11 +70,11 @@ Each fact shows whether you said it or Wright inferred it. Facts taken from tool
 
 ## Wright in action
 
-**Inspect a model request.** Follow a failing test through the tool calls and see the results the model received. [Watch MP4](docs/assets/tour-context.mp4)
+**Inspect a model request.** Step back through the calls behind a bug fix and see exactly what the model received. [Watch MP4](docs/assets/tour-context.mp4)
 
 ![Stepping through the calls behind a bug fix, from the system prompt to tool results and the reply](docs/assets/tour-context.gif)
 
-**Fix two bugs and run the tests.** This DeepSeek V4 Pro run took 17 seconds and cost $0.006. [Watch MP4](docs/assets/demo.mp4)
+**Fix two bugs and run the tests.** This gpt-6-luna run took 22 seconds on a ChatGPT plan. [Watch MP4](docs/assets/demo.mp4)
 
 ![Wright fixing two bugs and running the tests in the Web console](docs/assets/demo.gif)
 
