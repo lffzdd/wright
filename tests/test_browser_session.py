@@ -57,7 +57,7 @@ def rules():
 @pytest.fixture
 def browser(served, rules):
     return BrowserSession(
-        Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, "ask"),
+        Engine, lambda: frozenset(served), lambda host, _port, _private: rules.get(host, ""),
         answers=lambda port: port != SILENT,
     )
 
@@ -101,6 +101,20 @@ def test_the_proxy_lets_through_served_ports_while_they_are_served(browser, serv
         assert not browser.decide(host, port, private=False)
     served.clear()
     assert not browser.still_allowed("localhost", 5173, private=True)
+
+
+def test_a_page_of_this_computer_loads_common_fonts_libraries_and_pictures(browser, rules):
+    fonts = ("fonts.googleapis.com", 443)
+    assert not browser.decide(*fonts, private=False)
+    run(browser, "browser_open", OWN)
+    assert browser.decide(*fonts, private=False) and browser.decide("Images.Unsplash.com", 443, private=False)
+    # Unencrypted, look-alikes and a name that leads into the user's network stay out.
+    assert not browser.decide("fonts.googleapis.com", 80, private=False)
+    assert not browser.decide("fonts.googleapis.com.evil.example", 443, private=False)
+    assert not browser.decide(*fonts, private=True)
+    for verdict in ("deny", "ask"):
+        rules["fonts.googleapis.com"] = verdict
+        assert not browser.decide(*fonts, private=False)
 
 
 def test_an_approved_page_holds_until_another_one_is_opened(browser):

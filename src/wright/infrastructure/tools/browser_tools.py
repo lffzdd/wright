@@ -46,7 +46,8 @@ def _page_result(answer: dict[str, Any], **extra: Any) -> dict[str, Any]:
     if answer.get("blocked"):
         answer["blocked_note"] = (
             "The page wanted these addresses and did not get them. A page of this computer reaches only servers this "
-            "conversation started and hosts the user allowed; a website reaches nothing in the user's own network. "
+            "conversation started, the usual hosts of fonts, libraries and sample pictures, and hosts the user allowed; "
+            "a website reaches nothing in the user's own network. "
             "What comes from there is missing here and may work for the user."
         )
     return {**answer, **extra}

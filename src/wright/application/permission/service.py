@@ -546,9 +546,10 @@ class PermissionService:
         return self.snapshot(session).mode == "auto"
 
     def host_rule(self, session, host: str, port: int, private: bool) -> str:
-        """What the rules now in force say about a host: ``allow``, ``deny`` or, when none decides, ``ask``."""
+        """What the rules now in force say about a host: ``allow``, ``deny``, ``ask`` or, when none decides, nothing."""
         snapshot = self.snapshot(session)
-        return decide_egress(host, port, private=private, settings=snapshot.settings, session_rules=snapshot.rules).verdict
+        decision = decide_egress(host, port, private=private, settings=snapshot.settings, session_rules=snapshot.rules)
+        return decision.verdict if decision.rule is not None else ""
 
     def _egress_policy(self, session, grant, workflow, tool_call, scope, cancelled) -> ShellEgressPolicy:
         """Per-host decisions for this command's egress proxy, from live rules."""

@@ -1,5 +1,7 @@
 """Shell egress decisions issued and remembered through the permission service."""
 
+from dataclasses import replace
+
 import pytest
 
 from wright.application.permission.service import PermissionService
@@ -52,6 +54,16 @@ def test_host_answer_is_saved_as_a_shared_host_rule(boundary):
     assert rows and rows[0]["target"] == "pypi.org:443"
     later, later_prompts = authorize(boundary, ["allow_once"])
     assert later.decide("pypi.org", 443, private=False) and len(later_prompts) == 1
+
+
+def test_the_browser_learns_whether_a_rule_decides_a_host(boundary, monkeypatch):
+    session, service, _ = boundary
+    rules = {"allow": ["network(api.example.com)"], "ask": ["network(unpkg.com)"], "deny": ["network(cdn.jsdelivr.net)"]}
+    settings = PermissionSettings.from_dict({"version": 2, "permissions": rules})
+    snapshot = service.snapshot(session)
+    monkeypatch.setattr(service, "snapshot", lambda _session: replace(snapshot, settings=settings))
+    hosts = ("api.example.com", "unpkg.com", "cdn.jsdelivr.net", "fonts.gstatic.com")
+    assert [service.host_rule(session, host, 443, False) for host in hosts] == ["allow", "ask", "deny", ""]
 
 
 def test_background_commands_are_never_asked(boundary):
